@@ -1,0 +1,60 @@
+format: 1
+id: quote-and-estimate-drafting
+version: 1.0.0
+title: Quote and estimate drafting
+summary: Turn trade enquiries and owner-supplied costs into versioned quotes. Hold incomplete prices, approve each edition and reconcile its send receipt.
+category: professional-services
+tags: [quoting, estimating, fabrication, revisions]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+icon: receipt
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards, files]
+parameters:
+  - {id: desk_name, question: What name signs the desk’s offer to shops?, kind: text, sample: Juniper Estimating Desk, shareable: false}
+  - {id: city, question: Where should the scout look for a first group of fabrication shops?, kind: text, sample: Pune}
+  - {id: desk_mailbox, question: Which desk-owned mailbox writes to shop prospects?, kind: connection, sample: con_quote_desk, shareable: false}
+  - {id: pilot_fee, question: What fee did you agree for the pilot batch?, kind: money, sample: "3200"}
+  - {id: due_days, question: How many days from issue is the desk’s invoice due?, kind: integer, default: 14}
+  - {id: tax_treatment, question: What GST treatment applies to the desk fee?, kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: What GST rate applies to the desk fee when tax is charged?, kind: percent, required: false, sample: "18"}
+permissions:
+  - id: research-shop-pages
+    title: Read public business pages and record suitable shop prospects
+    why: A scout can document where it found a published work address and evidence of relevant trade work.
+    rule: allow
+    tools: [browser.read, objects.create]
+    agents: [shop-scout]
+    count_per_day: 10
+  - id: no-direct-send
+    title: Deny direct sending by the two playbook agents
+    why: Buyer quotes and first notes go through a person's review of the exact message.
+    rule: deny
+    tools: [inbox.send]
+    agents: [shop-scout, scope-reader]
+sources:
+  - id: shop-speed
+    title: Five steps to faster quoting in the job shop
+    publisher: The Fabricator
+    url: https://www.thefabricator.com/thefabricator/article/shopmanagement/5-steps-to-faster-quoting-in-the-job-shop
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The supplied research note identifies manual spreadsheets and quoting delays as trade-shop bottlenecks.
+  - id: estimating
+    title: What makes estimating effective in metal fabrication
+    publisher: The Fabricator
+    url: https://www.thefabricator.com/thefabricator/article/shopmanagement/what-makes-estimating-effective-in-metal-fabrication-
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: Trade estimating practice provides context for separating inputs, rate evidence and review of what the price covers.
+  - id: invoice-ninja
+    title: Invoice Ninja source repository
+    publisher: Invoice Ninja
+    url: https://github.com/invoiceninja/invoiceninja
+    checked: "2026-12-16"
+    review_by: "2027-06-30"
+    supports: The supplied research note identifies a quotation and invoicing software alternative.
+changes: ["1.0.0. Add referenced costing, owner-approved revisions and confirmed transport receipts."]

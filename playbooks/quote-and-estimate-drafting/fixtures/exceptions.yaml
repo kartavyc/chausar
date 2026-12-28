@@ -1,0 +1,26 @@
+note: Fictional canopy flashing and shelf bracket jobs for exception tests.
+records:
+  - ref: shop
+    type: qed_shop
+    state: piloting
+    fields: {shop_name: Alder Fold Fabrication, owner_contact: Ira Salvi, pilot_scope: AF-MINI-PILOT}
+  - ref: job
+    type: qed_enquiry
+    state: open
+    fields: {job_ref: AF-220, shop: shop, buyer_name: Jaya Damle, buyer_email: jaya@alder-court.example, enquiry_ref: AF-220 sheet M2, trade_scope_clear: true, active_edition: 1}
+  - ref: missing
+    type: qed_revision
+    fields:
+      edition_ref: AF-220-R1
+      enquiry: job
+      shop: shop
+      edition_no: 1
+      scope: Cut galvanised flashing in lengths on the owner's reviewed sketch.
+      exclusions: Site survey and fitting.
+      terms: Pay the balance before pickup.
+      valid_through: "2027-03-05"
+      rate_book: AF-CARD-V2
+      tax_ref: AF-TAX-01
+      gst_bps: 1800
+      priced_lines:
+        - {label: Galvanised flashing, unit: m, qty_milli: 3500}

@@ -1,0 +1,1183 @@
+{
+  "id": "review-quote",
+  "title": "Review and prepare a buyer quote",
+  "summary": "Calculate an edition from dated shop rates, hold gaps, and prepare one exact email and file for approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "revision",
+        "kind": "tool",
+        "title": "Read the selected edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.revision_id }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "revision_kind",
+        "kind": "condition",
+        "title": "Is this an edition eligible for preparation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.revision.output.type }}",
+              "op": "eq",
+              "to": "qed_revision"
+            },
+            {
+              "value": "{{ nodes.revision.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.revision.output.state }}",
+              "op": "in",
+              "to": [
+                "draft",
+                "held",
+                "prepared"
+              ]
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "enquiry",
+        "kind": "tool",
+        "title": "Read the buyer and active edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.revision.output.fields.enquiry }}"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "shop",
+        "kind": "tool",
+        "title": "Read the shop that will issue the quote",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.revision.output.fields.shop }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "belongs",
+        "kind": "condition",
+        "title": "Do the proposed edition and shop match this enquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.enquiry.output.type }}",
+              "op": "eq",
+              "to": "qed_enquiry"
+            },
+            {
+              "value": "{{ nodes.enquiry.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.shop.output.type }}",
+              "op": "eq",
+              "to": "qed_shop"
+            },
+            {
+              "value": "{{ nodes.shop.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.shop.output.state }}",
+              "op": "eq",
+              "to": "piloting"
+            },
+            {
+              "value": "{{ nodes.enquiry.output.fields.shop }}",
+              "op": "eq",
+              "to": "{{ nodes.shop.output.id }}"
+            },
+            {
+              "value": "{{ nodes.enquiry.output.fields.active_edition }}",
+              "op": "eq",
+              "to": "{{ nodes.revision.output.fields.edition_no }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 330,
+          "y": 170
+        }
+      },
+      {
+        "id": "scope_check",
+        "kind": "tool",
+        "title": "Check the scope and buyer authority",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authorised_scope",
+            "record": "{{ nodes.enquiry.output.id }}"
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 170
+        }
+      },
+      {
+        "id": "scope_ok",
+        "kind": "condition",
+        "title": "Can this desk quote the confirmed scope?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope_check.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 990,
+          "y": 170
+        }
+      },
+      {
+        "id": "siblings",
+        "kind": "tool",
+        "title": "Look for another record for this enquiry and edition",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "qed_revision",
+            "where": [
+              {
+                "field": "enquiry",
+                "op": "eq",
+                "value": "{{ nodes.enquiry.output.id }}"
+              },
+              {
+                "field": "edition_no",
+                "op": "eq",
+                "value": "{{ nodes.revision.output.fields.edition_no }}"
+              }
+            ],
+            "limit": 2,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "unique",
+        "kind": "condition",
+        "title": "Is there exactly one record for the numbered edition?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.siblings.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 330,
+          "y": 340
+        }
+      },
+      {
+        "id": "history",
+        "kind": "tool",
+        "title": "Find any earlier email about this exact edition",
+        "config": {
+          "tool": "outreach.about",
+          "input": {
+            "type": "qed_revision",
+            "id": "{{ nodes.revision.output.id }}",
+            "purpose": "service"
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 340
+        }
+      },
+      {
+        "id": "unused",
+        "kind": "condition",
+        "title": "Has no email about this edition been prepared?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.history.output.sequences | length }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 990,
+          "y": 340
+        }
+      },
+      {
+        "id": "terms_check",
+        "kind": "tool",
+        "title": "Check the required terms and evidence references",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "edition_terms",
+            "record": "{{ nodes.revision.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        }
+      },
+      {
+        "id": "terms_ok",
+        "kind": "condition",
+        "title": "Are all required edition terms present?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.terms_check.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 330,
+          "y": 510
+        }
+      },
+      {
+        "id": "record_missing_terms",
+        "kind": "tool",
+        "title": "Record missing edition terms",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.revision.output.id }}",
+            "version": "{{ nodes.revision.output.version }}",
+            "fields": {
+              "hold_reason": "Complete the scope, exclusions, payment terms, validity date, rate-book version and accountant reference."
+            }
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "cost",
+        "kind": "code",
+        "title": "Extend the dated rates and compute subtotal, GST and total",
+        "config": {
+          "code": "const {edition, job, now} = input;\nconst hold = reason => ({ready: false, reason});\nconst single = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit && !/[\\r\\n]/.test(value);\nconst block = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit;\nconst endOfIndiaDate = value => {\n  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return NaN;\n  const midnight = Date.parse(value + 'T00:00:00Z');\n  if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== value) return NaN;\n  return midnight + 86400000 - 19800000;\n};\nif (!/^[A-Z0-9][A-Z0-9-]{1,40}$/.test(job.job_ref) || !Number.isSafeInteger(edition.edition_no) || edition.edition_no < 1 ||\n    edition.edition_ref !== job.job_ref + '-R' + edition.edition_no) {\n  return hold('Use the unique shop job reference followed by -R and the selected positive edition number.');\n}\nif (edition.edition_no > 1 && !single(edition.changed, 220)) return hold('Describe the change from the previous edition.');\nif (![edition.scope, edition.exclusions, edition.terms].every(value => block(value, 1200))) {\n  return hold('Supply readable scope, exclusions and payment terms, each no longer than 1,200 characters.');\n}\nconst validUntil = endOfIndiaDate(edition.valid_through);\nif (!Number.isFinite(validUntil) || validUntil - Date.parse(now) <= 90 * 60000) {\n  return hold('Validity has ended or there is less than 90 minutes left for review and dispatch. Confirm a new date.');\n}\nif (!Number.isSafeInteger(edition.gst_bps) || edition.gst_bps < 0 || edition.gst_bps > 10000) {\n  return hold('Enter the accountant-confirmed GST rate in whole basis points, including zero where instructed.');\n}\nif (!Array.isArray(edition.priced_lines) || edition.priced_lines.length < 1 || edition.priced_lines.length > 20) {\n  return hold('Enter between one and twenty scoped lines with a quantity, exact unit and dated selling rate.');\n}\nconst money = minor => {\n  const rupees = String(minor / 100n).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');\n  return rupees + '.' + String(minor % 100n).padStart(2, '0');\n};\nconst decimal = (value, places) => value.toFixed(places).replace(/\\.?0+$/, '');\nconst labels = new Set();\nconst lines = [];\nconst sources = [];\nconst line_minor = [];\nlet subtotal = 0n;\nfor (const [index, row] of edition.priced_lines.entries()) {\n  const n = index + 1;\n  if (!row || !single(row.label, 100) || !single(row.unit, 24) ||\n      !Number.isSafeInteger(row.qty_milli) || row.qty_milli <= 0 || row.qty_milli > 100000000) {\n    return hold('Line ' + n + ' needs a readable description, exact unit and positive quantity in thousandths.');\n  }\n  const key = row.label.trim().toLowerCase();\n  if (labels.has(key)) return hold('Line ' + n + ' repeats a line description. Consolidate or name the distinct work.');\n  labels.add(key);\n  if (!Number.isSafeInteger(row.rate_minor) || row.rate_minor <= 0 || row.rate_minor > 1000000000 ||\n      !single(row.rate_ref, 120) || !Number.isFinite(endOfIndiaDate(row.rate_through))) {\n    return hold('Missing usable cost for line ' + n + ' (' + row.label + '). Enter the positive owner-confirmed INR rate in paise, its source and its last valid date.');\n  }\n  if (row.unit !== row.rate_unit) {\n    return hold('Unit mismatch on line ' + n + ' (' + row.label + '). Have the owner put the scope and rate in the same unit.');\n  }\n  if (endOfIndiaDate(row.rate_through) < validUntil) {\n    return hold('Rate evidence for line ' + n + ' (' + row.label + ') expires before the quote. Refresh the rate or shorten the quote validity.');\n  }\n  const extended = (BigInt(row.qty_milli) * BigInt(row.rate_minor) + 500n) / 1000n;\n  if (extended === 0n) return hold('Line ' + n + ' rounds to zero paise. Correct its quantity or rate.');\n  subtotal += extended;\n  line_minor.push(Number(extended));\n  lines.push(n + '. ' + row.label + ' — ' + decimal(row.qty_milli / 1000, 3) + ' ' + row.unit + ' × ' + money(BigInt(row.rate_minor)) + ' = ' + money(extended));\n  sources.push(n + '. ' + row.label + ' from ' + row.rate_ref + ', valid through ' + row.rate_through);\n}\nif (subtotal > 1000000000000n) return hold('The subtotal is above this desk’s supported limit. Split the scope and have the owner review it.');\nconst tax = (subtotal * BigInt(edition.gst_bps) + 5000n) / 10000n;\nreturn {\n  ready: true, valid_until: validUntil, sources: sources.join('\\n'), lines: lines.join('\\n'), line_minor,\n  subtotal_minor: Number(subtotal), tax_minor: Number(tax), total_minor: Number(subtotal + tax),\n  subtotal: money(subtotal), tax: money(tax), total: money(subtotal + tax),\n  tax_rate: decimal(edition.gst_bps / 100, 2)\n};",
+          "input": {
+            "edition": "{{ nodes.revision.output.fields }}",
+            "job": "{{ nodes.enquiry.output.fields }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 510
+        }
+      },
+      {
+        "id": "cost_ready",
+        "kind": "condition",
+        "title": "Did every line price from matching, current evidence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.cost.output.result.ready }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 680
+        }
+      },
+      {
+        "id": "record_hold",
+        "kind": "tool",
+        "title": "Record the specific pricing gap",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.revision.output.id }}",
+            "version": "{{ nodes.revision.output.version }}",
+            "fields": {
+              "hold_reason": "{{ nodes.cost.output.result.reason }}"
+            }
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "first_hold",
+        "kind": "condition",
+        "title": "Is the edition still an unreviewed draft?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.revision.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 680
+        }
+      },
+      {
+        "id": "mark_held",
+        "kind": "tool",
+        "title": "Mark the draft as held",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.revision.output.id }}",
+            "event": "hold"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Write the quote with exact totals and scope",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "buyer-quote",
+            "record": "{{ nodes.revision.output.id }}",
+            "with": {
+              "job": "{{ nodes.enquiry.output.fields }}",
+              "shop": "{{ nodes.shop.output.fields }}",
+              "pricing": "{{ nodes.cost.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 850
+        }
+      },
+      {
+        "id": "check_words",
+        "kind": "tool",
+        "title": "Check the finished buyer text",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "quote_words",
+            "record": "{{ nodes.revision.output.id }}",
+            "text": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 850
+        }
+      },
+      {
+        "id": "words_ok",
+        "kind": "condition",
+        "title": "Does the final text include the review boundaries?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.check_words.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 850
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the edition with the shop owner",
+        "config": {
+          "question": "Approve preparation of {{ nodes.revision.output.title }} for {{ nodes.enquiry.output.fields.buyer_email }}?",
+          "details": "Compare the scope and exclusions with {{ nodes.enquiry.output.fields.enquiry_ref }}. Check the rates against {{ nodes.revision.output.fields.rate_book }} and GST against {{ nodes.revision.output.fields.tax_ref }}.\n\n{{ nodes.cost.output.result.sources }}\n\n{{ nodes.render.output.body }}",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Prepare for separate send approval"
+            },
+            {
+              "id": "hold",
+              "label": "Return without preparing it"
+            }
+          ]
+        },
+        "position": {
+          "x": 990,
+          "y": 850
+        }
+      },
+      {
+        "id": "fresh_enquiry",
+        "kind": "tool",
+        "title": "Read the enquiry after the owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.enquiry.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_revision",
+        "kind": "tool",
+        "title": "Read the source edition after the owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.revision.output.id }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 1020
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Are the reviewed enquiry and edition still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh_enquiry.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.enquiry.output.version }}"
+            },
+            {
+              "value": "{{ nodes.fresh_revision.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.revision.output.version }}"
+            },
+            {
+              "value": "{{ nodes.fresh_enquiry.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.fresh_revision.output.archived }}",
+              "op": "eq",
+              "to": false
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 1020
+        }
+      },
+      {
+        "id": "slot",
+        "kind": "code",
+        "title": "Set an exact release slot safely before the validity limit",
+        "config": {
+          "code": "const now = Date.parse(input.now);\nconst at = now + 45 * 60000;\nif (!Number.isFinite(now) || at + 30 * 60000 >= input.valid_until) return {ready: false};\nreturn {\n  ready: true,\n  at,\n  time_label: new Date(at + 19800000).toISOString().slice(0, 16).replace('T', ' ') + ' India time',\n  path: 'Quote editions/' + input.edition_ref + '/' + input.record_id + '-v' + input.version + '/' + input.edition_ref + '.txt'\n};",
+          "input": {
+            "now": "{{ now }}",
+            "valid_until": "{{ nodes.cost.output.result.valid_until }}",
+            "edition_ref": "{{ nodes.revision.output.fields.edition_ref }}",
+            "record_id": "{{ nodes.revision.output.id }}",
+            "version": "{{ nodes.revision.output.version }}"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 1020
+        }
+      },
+      {
+        "id": "slot_ok",
+        "kind": "condition",
+        "title": "Is there still a safe timed release window?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.slot.output.result.ready }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 1190
+        }
+      },
+      {
+        "id": "write",
+        "kind": "tool",
+        "title": "Save the exact quote as a text attachment",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.slot.output.result.path }}",
+            "text": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 1190
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "store_edition",
+        "kind": "tool",
+        "title": "Record the prepared file and exact INR total",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.revision.output.id }}",
+            "version": "{{ nodes.revision.output.version }}",
+            "fields": {
+              "prepared_file": "{{ nodes.write.output.id }}",
+              "total": {
+                "minor": "{{ nodes.cost.output.result.total_minor }}",
+                "currency": "INR"
+              },
+              "hold_reason": ""
+            }
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 1190
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "already_prepared",
+        "kind": "condition",
+        "title": "Did an earlier run save a file without queuing email?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.revision.output.state }}",
+              "op": "eq",
+              "to": "prepared"
+            }
+          ]
+        },
+        "position": {
+          "x": 990,
+          "y": 1190
+        }
+      },
+      {
+        "id": "mark_prepared",
+        "kind": "tool",
+        "title": "Record that the owner reviewed this edition",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.revision.output.id }}",
+            "event": "prepare"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1360
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "latest_history",
+        "kind": "tool",
+        "title": "Look once more for an edition already in Outreach",
+        "config": {
+          "tool": "outreach.about",
+          "input": {
+            "type": "qed_revision",
+            "id": "{{ nodes.revision.output.id }}",
+            "purpose": "service"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 1360
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "still_unused",
+        "kind": "condition",
+        "title": "Is this edition still absent from Outreach?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.latest_history.output.sequences | length }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 1360
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Queue the exact edition for separate Outreach approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.enquiry.output.fields.buyer_email }}",
+              "name": "{{ nodes.enquiry.output.fields.buyer_name }}",
+              "channel": "email"
+            },
+            "from": {
+              "whose": {
+                "type": "qed_shop",
+                "id": "{{ nodes.shop.output.id }}"
+              }
+            },
+            "about": {
+              "type": "qed_revision",
+              "id": "{{ nodes.revision.output.id }}"
+            },
+            "basis": {
+              "type": "qed_enquiry",
+              "id": "{{ nodes.enquiry.output.id }}"
+            },
+            "purpose": "service",
+            "approval": "each",
+            "timezone": "Asia/Kolkata",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "files": [
+                  "{{ nodes.write.output.id }}"
+                ],
+                "at": "{{ nodes.slot.output.result.at }}",
+                "timing": "Target {{ nodes.slot.output.result.time_label }}",
+                "only_while": [
+                  {
+                    "id": "{{ nodes.revision.output.id }}",
+                    "field": "state",
+                    "is": "prepared",
+                    "words": "The reviewed edition is still prepared."
+                  },
+                  {
+                    "id": "{{ nodes.enquiry.output.id }}",
+                    "field": "state",
+                    "is": "open",
+                    "words": "The enquiry is still open."
+                  },
+                  {
+                    "id": "{{ nodes.enquiry.output.id }}",
+                    "field": "active_edition",
+                    "is": "{{ nodes.revision.output.fields.edition_no }}",
+                    "words": "The shop has not moved to a different edition."
+                  },
+                  {
+                    "id": "{{ nodes.enquiry.output.id }}",
+                    "field": "buyer_email",
+                    "is": "{{ nodes.enquiry.output.fields.buyer_email }}",
+                    "words": "The buyer's confirmed address is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.enquiry.output.id }}",
+                    "field": "trade_scope_clear",
+                    "is": true,
+                    "words": "The shop still confirms the work is clear to quote."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 1360
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "Preparation stopped. Check the selected records and the failed step before reviewing again.",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 1530
+        }
+      },
+      {
+        "id": "out_of_scope",
+        "kind": "end",
+        "title": "The shop must confirm the scope and buyer authority before pricing can proceed.",
+        "config": {},
+        "position": {
+          "x": 330,
+          "y": 1530
+        }
+      },
+      {
+        "id": "duplicate",
+        "kind": "end",
+        "title": "More than one record uses this number. Select a new edition number before preparing the quote.",
+        "config": {},
+        "position": {
+          "x": 660,
+          "y": 1530
+        }
+      },
+      {
+        "id": "already",
+        "kind": "end",
+        "title": "An Outreach record already exists. Review it and reconcile its receipt before taking any further action.",
+        "config": {},
+        "position": {
+          "x": 990,
+          "y": 1530
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Read the current hold reason and resolve it with the price owner.",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 1700
+        }
+      },
+      {
+        "id": "declined",
+        "kind": "end",
+        "title": "The owner declined preparation. No email was queued.",
+        "config": {},
+        "position": {
+          "x": 330,
+          "y": 1700
+        }
+      },
+      {
+        "id": "expired",
+        "kind": "end",
+        "title": "The review finished too close to expiry. Confirm new terms and review them again.",
+        "config": {},
+        "position": {
+          "x": 660,
+          "y": 1700
+        }
+      },
+      {
+        "id": "queue_failure",
+        "kind": "end",
+        "title": "The file is saved. Check the sender, recipient and Outreach error before retrying.",
+        "config": {},
+        "position": {
+          "x": 990,
+          "y": 1700
+        }
+      },
+      {
+        "id": "queued",
+        "kind": "end",
+        "title": "The edition waits in Outreach for approval of the exact recipient, body and attachment.",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 1870
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "revision",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "revision_kind",
+        "to": "enquiry",
+        "port": "yes"
+      },
+      {
+        "from": "revision_kind",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "enquiry",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "shop",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "belongs",
+        "to": "scope_check",
+        "port": "yes"
+      },
+      {
+        "from": "belongs",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "scope_ok",
+        "to": "siblings",
+        "port": "yes"
+      },
+      {
+        "from": "scope_ok",
+        "to": "out_of_scope",
+        "port": "no"
+      },
+      {
+        "from": "unique",
+        "to": "history",
+        "port": "yes"
+      },
+      {
+        "from": "unique",
+        "to": "duplicate",
+        "port": "no"
+      },
+      {
+        "from": "unused",
+        "to": "terms_check",
+        "port": "yes"
+      },
+      {
+        "from": "unused",
+        "to": "already",
+        "port": "no"
+      },
+      {
+        "from": "terms_ok",
+        "to": "cost",
+        "port": "yes"
+      },
+      {
+        "from": "terms_ok",
+        "to": "record_missing_terms",
+        "port": "no"
+      },
+      {
+        "from": "record_missing_terms",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "cost_ready",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "cost_ready",
+        "to": "record_hold",
+        "port": "no"
+      },
+      {
+        "from": "record_hold",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "first_hold",
+        "to": "mark_held",
+        "port": "yes"
+      },
+      {
+        "from": "first_hold",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "mark_held",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "words_ok",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "words_ok",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "fresh_enquiry",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "fresh_revision",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "unchanged",
+        "to": "slot",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "slot_ok",
+        "to": "write",
+        "port": "yes"
+      },
+      {
+        "from": "slot_ok",
+        "to": "expired",
+        "port": "no"
+      },
+      {
+        "from": "write",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "store_edition",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "already_prepared",
+        "to": "latest_history",
+        "port": "yes"
+      },
+      {
+        "from": "already_prepared",
+        "to": "mark_prepared",
+        "port": "no"
+      },
+      {
+        "from": "mark_prepared",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "latest_history",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "still_unused",
+        "to": "queue",
+        "port": "yes"
+      },
+      {
+        "from": "still_unused",
+        "to": "already",
+        "port": "no"
+      },
+      {
+        "from": "queue",
+        "to": "queue_failure",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "revision"
+      },
+      {
+        "from": "revision",
+        "to": "revision_kind"
+      },
+      {
+        "from": "enquiry",
+        "to": "shop"
+      },
+      {
+        "from": "shop",
+        "to": "belongs"
+      },
+      {
+        "from": "scope_check",
+        "to": "scope_ok"
+      },
+      {
+        "from": "siblings",
+        "to": "unique"
+      },
+      {
+        "from": "history",
+        "to": "unused"
+      },
+      {
+        "from": "terms_check",
+        "to": "terms_ok"
+      },
+      {
+        "from": "cost",
+        "to": "cost_ready"
+      },
+      {
+        "from": "record_missing_terms",
+        "to": "first_hold"
+      },
+      {
+        "from": "record_hold",
+        "to": "first_hold"
+      },
+      {
+        "from": "mark_held",
+        "to": "held"
+      },
+      {
+        "from": "render",
+        "to": "check_words"
+      },
+      {
+        "from": "check_words",
+        "to": "words_ok"
+      },
+      {
+        "from": "review",
+        "to": "fresh_enquiry",
+        "port": "prepare"
+      },
+      {
+        "from": "review",
+        "to": "declined",
+        "port": "hold"
+      },
+      {
+        "from": "fresh_enquiry",
+        "to": "fresh_revision"
+      },
+      {
+        "from": "fresh_revision",
+        "to": "unchanged"
+      },
+      {
+        "from": "slot",
+        "to": "slot_ok"
+      },
+      {
+        "from": "write",
+        "to": "store_edition"
+      },
+      {
+        "from": "store_edition",
+        "to": "already_prepared"
+      },
+      {
+        "from": "mark_prepared",
+        "to": "latest_history"
+      },
+      {
+        "from": "latest_history",
+        "to": "still_unused"
+      },
+      {
+        "from": "queue",
+        "to": "queued"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "revision_id",
+        "label": "Quote revision record",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  },
+  "main": true
+}

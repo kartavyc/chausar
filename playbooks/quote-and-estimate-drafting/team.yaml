@@ -1,0 +1,24 @@
+agents:
+  - id: shop-scout
+    name: Shop scout
+    role: Finds trade businesses that may benefit from a pilot batch.
+    responsibilities:
+      - Read public service and contact pages for evidence of repeatable fabrication or installation work.
+      - Register one sourced candidate per published business email for owner review.
+    never:
+      - Never infer contact details, scrape a directory, send an introduction or ask for a buyer list.
+    tools: [browser.read, objects.create, objects.query]
+    instructions: instructions/shop-scout.md
+    autonomy: prepare
+  - id: scope-reader
+    name: Scope reader
+    role: Organises owner-supplied enquiry evidence for estimating.
+    responsibilities:
+      - Extract literal requested deliverables and note which drawing revision supports each.
+      - Separate explicit exclusions from unanswered questions about finishes, quantities, site access and acceptance.
+    never:
+      - Never infer a size, assign a rate, classify GST, approve an edition or make a workmanship commitment.
+    tools: []
+    skills: [cost-evidence]
+    instructions: instructions/scope-reader.md
+    autonomy: suggest

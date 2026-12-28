@@ -1,0 +1,116 @@
+steps:
+  - id: intake
+    title: Confirm the buyer, requested work and technical boundaries
+    owner: owner
+    consumes: [qed_shop.pilot_scope]
+    produces: [qed_enquiry.job_ref, qed_enquiry.buyer_name, qed_enquiry.buyer_email, qed_enquiry.enquiry_ref, qed_enquiry.trade_scope_clear, qed_enquiry.active_edition, qed_enquiry.outcome_ref]
+    workflow: read-scope#read
+    checks: [authorised_scope]
+    how: Read the original or drawing against the supplied excerpt, confirm the authorised buyer address and enter one enquiry for the shop. Preserve the source reference and resolve any design work with a specialist.
+    if_fails: Keep clearance off and tell the shop which dimension, authority or technical responsibility is unresolved.
+  - id: price
+    title: Price dated, matched units and record the buyer terms
+    owner: owner
+    consumes: [intake]
+    produces: [qed_revision.edition_ref, qed_revision.edition_no, qed_revision.changed, qed_revision.scope, qed_revision.exclusions, qed_revision.terms, qed_revision.valid_through, qed_revision.rate_book, qed_revision.tax_ref, qed_revision.gst_bps, qed_revision.priced_lines]
+    workflow: review-quote#cost
+    checks: [edition_terms]
+    how: Enter the matching selling rate, same unit, source reference and final rate date for every scope line. Use the accountant’s single confirmed GST rate and enter the owner’s payment terms and explicit exclusions.
+    if_fails: Open the recorded hold and obtain the priced input or a revised scope before rerunning. Preserve the earlier prepared edition if any.
+  - id: resolve
+    title: Recover an edition held for missing or stale cost
+    owner: owner
+    consumes: [price]
+    produces: [qed_revision.hold_reason]
+    workflow: review-quote#record_hold
+    how: Ask the named price owner for a dated rate for the exact unit, or a narrower scope and validity. Correct only an edition that has not had a sequence prepared.
+    if_fails: Leave the priced edition blocked and discuss the missing source with the shop privately. Do not send a partial estimate.
+  - id: approve
+    title: Review the exact edition and then approve its email
+    owner: owner
+    consumes: [price, resolve]
+    produces: [qed_revision.prepared_file, qed_revision.total]
+    workflow: review-quote#queue
+    checks: [quote_words, scope_matches]
+    approval: true
+    how: Compare the buyer text with the original drawing, scope and owner-approved cost basis. Approve preparation and then approve the exact message, attachment and connected shop account in Outreach before the timed slot.
+    if_fails: Change the active number before preparing a replacement edition. Check any earlier approved sequence and leave uncertain attempts untouched until resolved.
+  - id: confirm
+    title: Reconcile the actual dispatch with the prepared edition
+    owner: owner
+    consumes: [approve]
+    produces: [qed_revision.receipt_ref, qed_revision.dispatched_at]
+    workflow: record-receipt#proof
+    how: Read the exact edition’s sequence in Outreach and match the sent state, approval, attachment and transport receipt. Keep the attached text and sequence for review.
+    if_fails: Check whether the step is waiting, skipped, bounced or uncertain. Resolve uncertain delivery with mailbox evidence before deciding any next action.
+  - id: acknowledge
+    title: Record buyer confirmation separately from the carrier receipt
+    owner: owner
+    consumes: [confirm]
+    produces: [qed_revision.acknowledgment_ref, qed_shop.pilot_acceptance]
+    how: Read the buyer’s reply in its original thread and make sure it names this edition. Record its reference and mark that edition acknowledged. Record actual order acceptance on the enquiry only when the buyer separately agrees to the work and the shop confirms.
+    if_fails: Leave the edition dispatched and ask the shop to review the thread. A transport receipt proves no decision by the buyer.
+checks:
+  - id: authorised_scope
+    title: Buyer route is confirmed and the desk can quote the supplied scope
+    applies_to: qed_enquiry
+    kind: rule
+    rule: "state == 'open' and fields.trade_scope_clear == true and not empty(fields.enquiry_ref) and not empty(fields.buyer_email) and fields.active_edition > 0"
+    severity: block
+    fail: Confirm an approved route and a scope that needs no engineering judgment from the desk.
+  - id: edition_terms
+    title: Buyer terms, validity and checked source references are present
+    applies_to: qed_revision
+    kind: rule
+    rule: "not empty(fields.scope) and not empty(fields.exclusions) and not empty(fields.valid_through) and not empty(fields.terms) and not empty(fields.rate_book) and not empty(fields.tax_ref)"
+    severity: block
+    fail: Fill the scope, exclusions, end date, payment terms and pricing and tax reference.
+  - id: quote_words
+    title: The buyer’s quote includes the reviewed terms, date and total
+    applies_to: message
+    kind: rule
+    rule: "contains(text, fields.edition_ref) and contains(text, date(fields.valid_through)) and contains(text, 'Exclusions') and contains(text, 'Payment terms') and contains(text, 'Total including GST') and not contains(text, fields.rate_book) and not contains(text, fields.tax_ref)"
+    severity: block
+    fail: Restore the edition, validity and buyer terms. Keep internal rate and accountant references off the quote.
+  - id: scope_matches
+    title: The named trade owner reviews scope against the buyer source
+    applies_to: qed_revision
+    kind: judge
+    rubric:
+      - Compare quantities and units against the drawings, especially metres, feet and item counts, and flag any unpriced requested work.
+      - Make sure the exclusions, capacity assumptions and payment terms agree with what the shop can offer and that the change from any earlier edition is clear.
+    severity: warn
+    fail: Ask the owner to check the source again before preparing the next edition.
+evidence:
+  - {id: cost-sheet, what: 'Drawing edition, exact units and dated source for each shop selling rate', kind: record, proves: The reviewed rates and quantities underlying one edition., required_for: [price, approve]}
+  - {id: edition-file, what: Reviewed text attachment with the same line items and terms as the email., kind: file, proves: The specific buyer-facing scope and price reviewed before release., required_for: [approve, confirm]}
+  - {id: send-receipt, what: 'The Outreach approval, message and confirmed send receipt for the exact file.', kind: receipt, proves: When the connected mail transport accepted the edition., required_for: [confirm]}
+  - {id: buyer-reply, what: Buyer reply in the same thread naming the edition., kind: reply, proves: The buyer acknowledged that specific edition., required_for: [acknowledge]}
+exceptions:
+  - id: rate-gap
+    when: A line is missing a positive supported cost, has incompatible units or outlives the rate.
+    handled_by: owner
+    action: Obtain the missing rate or narrow the quote’s scope or validity using the owner’s decision. Keep the buyer note out of Outreach while the gap remains.
+    detect: {type: qed_revision, state: held}
+    raise_after_hours: 8
+  - id: incomplete-drawing
+    when: The drawing version or unit cannot be read or the scope needs engineering approval.
+    handled_by: owner
+    action: Hold clearance, ask for a clearer source or bring in the shop’s specialist. Write the selected source version on the enquiry before pricing.
+  - id: superseded-edition
+    when: The price, validity, scope, drawing or target recipient changes after review.
+    handled_by: owner
+    action: Select a higher edition number on the enquiry, stop any waiting earlier sequence and review the replacement from the new evidence. Keep the earlier attachment and receipt.
+  - id: release-went-stale
+    when: The timed slot passed or the recipient or active edition changed after approval.
+    handled_by: owner
+    action: Inspect the old sequence for a confirmed send or skip. For a confirmed skip prepare a new edition after validating the dates. Investigate any uncertain sending state before replacing it.
+  - id: receipt-gap
+    when: The carrier has not confirmed transport or the buyer has not confirmed receipt.
+    handled_by: owner
+    action: Use Outreach to distinguish transport from buyer acknowledgment. Do not resend an uncertain attempt or infer purchase acceptance from the send history.
+first_delivery:
+  - Confirm the pilot scope, writing authority and shop-owned mailbox. Have the shop introduce only the buyer records covered by the pilot.
+  - Independently extend each cost rate against its quantity and repeat the GST rounding before approving the first edition.
+  - Item by item, compare the rendered exclusions and scope to the approved buyer input. In Outreach confirm the correct sender, recipient, edition and attached text.
+  - Compare the send receipt with the preserved edition. Ask for an acknowledgment in the thread and record separately any decision on the work.

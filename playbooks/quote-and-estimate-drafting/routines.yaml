@@ -1,0 +1,6 @@
+routines:
+  - id: weekly-shop-search
+    title: Look for suitable fabrication shops
+    schedule: {weekly: tuesday, at: "09:30"}
+    do: {workflow: find-shops}
+    why: Give the owner a small review queue of sourced candidates for a pilot. Outreach still requires the owner's approval.

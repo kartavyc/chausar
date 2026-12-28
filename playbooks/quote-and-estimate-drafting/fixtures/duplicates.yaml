@@ -1,0 +1,16 @@
+note: Fictional duplicate draft records for a single console bracket job.
+records:
+  - ref: shop
+    type: qed_shop
+    state: piloting
+    fields: {shop_name: Dovetail Square Workshop, owner_contact: Rima Patil, pilot_scope: DS-PILOT-01}
+  - ref: job
+    type: qed_enquiry
+    state: open
+    fields: {job_ref: DS-14, shop: shop, buyer_name: Rima Kale, buyer_email: rima@dovetail-hall.example, enquiry_ref: DS bracket sketch B, trade_scope_clear: true, active_edition: 1}
+  - ref: first
+    type: qed_revision
+    fields: {edition_ref: DS-14-R1, shop: shop, enquiry: job, edition_no: 1}
+  - ref: second
+    type: qed_revision
+    fields: {edition_ref: DS-14-R1, shop: shop, enquiry: job, edition_no: 1}

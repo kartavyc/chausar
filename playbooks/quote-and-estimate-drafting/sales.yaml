@@ -1,0 +1,95 @@
+channels:
+  - id: public-shop-pages
+    title: Trade shops with a published business enquiry mailbox
+    why: Small shops that take drawing-led job enquiries can explain where quote preparation is slowing them down.
+    steps:
+      - Read the shop’s own pages to verify the services and authorised business contact channel.
+      - Prepare one relevant introduction and let the owner verify the recipient and the public evidence before approving it.
+    limits:
+      - No private numbers, bulk sequences, repeat first messages, bought lists or enquiries where the source prohibits solicitation.
+      - Leave opt-outs in Outreach and suppress future contact.
+    needs: [mail, web]
+    messages: [shop-intro]
+  - id: trade-introductions
+    title: Referrals from local trade hosts, architects and builders
+    why: A trade partner can introduce the person who actually prices fabrication jobs.
+    steps:
+      - Ask for a permissioned introduction and show a fictional edition with the same units the shop uses.
+      - Agree one representative pilot batch against the shop’s actual estimating burden.
+    limits:
+      - Use the agreed introduction thread and keep buyer and rate-card records out of group channels.
+    messages: [pilot-scope]
+research:
+  - id: public-fit
+    step: Record evidence of drawing-led repeat work and a published business contact.
+    source: The shop’s own service and contact pages.
+    fills: [qed_shop.shop_name, qed_shop.email, qed_shop.fit_note, qed_shop.source_page]
+    rule: Cite the exact published route rather than deducing an address from a domain.
+    tools: [browser.read]
+  - id: pricing-owner
+    step: Ask who signs quotes and which dated rates they can share.
+    source: A reply from the permissioned shop representative.
+    fills: [qed_shop.owner_contact, qed_shop.rate_card_ready]
+    rule: A contact without authority to set or confirm prices cannot approve the work.
+  - id: type-of-work
+    step: Confirm which work repeats and whether the buyer wants a design or a price for specified work.
+    source: The owner's scoping call or written pilot direction.
+    fills: [qed_shop.repeat_work, qed_shop.design_only]
+    rule: Decline engineering-only work before receiving measurements or drawings.
+qualification:
+  type: qed_shop
+  rules:
+    - {id: priced, when: "fields.rate_card_ready == true", points: 3, reason: Pricing inputs are traceable to the shop.}
+    - {id: repeat, when: "fields.repeat_work == true", points: 2, reason: A batch can test the same estimating method.}
+    - {id: signer, when: "not empty(fields.owner_contact)", points: 2, reason: The person responsible for commercial terms is named.}
+  disqualify:
+    - {id: engineering, when: "fields.design_only == true", reason: Send engineering certification questions back to the shop's specialist.}
+  tiers:
+    - {id: ready, min: 7, action: Agree a representative pilot batch.}
+    - {id: clarify, min: 3, action: Obtain the named owner and dated price basis.}
+    - {id: wait, min: 0, action: Keep the opportunity idle.}
+process:
+  - id: research
+    state: qed_shop.prospect
+    goal: Verify a source and a realistic trial job before contacting the shop.
+    actions: [Inspect published scope and the work address.]
+    owner: shop-scout
+    messages: [shop-intro]
+    exit: The owner reviews the first note or declines the route.
+  - id: qualify
+    state: qed_shop.approached
+    goal: Separate lack of estimating time from lack of usable commercial inputs.
+    actions: [Confirm owner, rate evidence and a representative job before recording qualification.]
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: The desk has evidence of a suitable paid pilot or closes the prospect.
+  - id: proposal
+    state: qed_shop.qualified
+    goal: Agree the pilot fee and the documents the desk is allowed to read.
+    actions: [Record scope and open the pilot after the shop accepts.]
+    owner: owner
+    messages: [pilot-scope]
+    exit: The shop supplies a written scope, cost evidence and an approved route to each buyer.
+onboarding:
+  type: qed_shop
+  message: pilot-scope
+  form:
+    - {field: owner_contact, label: Who signs the shop’s price and terms?, sample: Mina Kulkarni, missing: Name the person who reviews prices., sensitive: true}
+    - {field: pilot_scope, label: Which repricing and revision work did you agree?, sample: JW-PILOT-05, missing: Cite the agreed pilot scope., sensitive: true}
+    - {field: email, label: Which shop contact receives desk correspondence?, sample: office@larkspur-workshop.example, valid: "contains(value, '@')", missing: Give the authorised shop address., sensitive: true}
+    - {field: shop_name, label: Which shop name appears on the buyer quote?, sample: Larkspur Workshop, missing: Name the business issuing quotes.}
+  required:
+    - {id: rate-inputs, what: Dated selling rates and units with the reference supporting each line., why: Cost and selling rate should be decided by the owner before the edition can be priced., how: Use an authorised location for the source and transcribe rates in paise into the edition., until: Keep the affected edition held.}
+    - {id: authorised-route, what: Written pilot consent and a shop mailbox explicitly connected to the shop record., why: The buyer must hear from the business quoting the work., how: Connect the account and associate it with the shop before release., until: Keep the edition inside the workspace.}
+retention:
+  - id: batch-review
+    type: qed_shop
+    when: "state == 'piloting'"
+    every: month
+    action: Review owner approval minutes, stale rate evidence and the proportion of held editions with the shop. Agree whether to expand or finish the batch.
+upsell:
+  - id: separate-order-handover
+    type: qed_shop
+    when: "state == 'completed'"
+    action: Offer a separate order-confirmation and deposit handover if approved quotes regularly become jobs. Get written scope and fee before starting.

@@ -1,0 +1,15 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+invoices:
+  - id: pilot-fee
+    title: Accepted estimating desk pilot
+    every: once
+    for: {type: qed_shop, bill_to: customer, if: "state == 'completed' and not empty(fields.pilot_acceptance)"}
+    components: [pilot]
+    message: desk-invoice
+terms: Draft one desk invoice for the agreed pilot fee after written handover acceptance. The owner reviews the client and issues the invoice in Money.
+late:
+  - Verify the issued desk invoice reached the shop’s accounts contact before discussing any overdue payment.
+disputes: Compare the signed pilot scope and handover reference with the invoice, then have the owner resolve the difference with the shop.
+tax: The desk’s accountant confirms its own invoice treatment. Buyer quote GST fields are separate and do not create an invoice.

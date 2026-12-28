@@ -1,0 +1,297 @@
+{
+  "id": "record-receipt",
+  "title": "Reconcile a quote dispatch",
+  "summary": "Read the edition’s Outreach sequence and record a confirmed transport receipt.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "revision",
+        "kind": "tool",
+        "title": "Read the prepared quote edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.revision_id }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "prepared",
+        "kind": "condition",
+        "title": "Is this an edition waiting for receipt reconciliation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.revision.output.type }}",
+              "op": "eq",
+              "to": "qed_revision"
+            },
+            {
+              "value": "{{ nodes.revision.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.revision.output.state }}",
+              "op": "eq",
+              "to": "prepared"
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "history",
+        "kind": "tool",
+        "title": "Find the exact edition’s Outreach sequence",
+        "config": {
+          "tool": "outreach.about",
+          "input": {
+            "type": "qed_revision",
+            "id": "{{ nodes.revision.output.id }}",
+            "purpose": "service"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 0
+        }
+      },
+      {
+        "id": "one",
+        "kind": "condition",
+        "title": "Is there exactly one sequence for this edition?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.history.output.sequences | length }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "sequence",
+        "kind": "tool",
+        "title": "Read the send step, attachment and receipt",
+        "config": {
+          "tool": "outreach.get",
+          "input": {
+            "id": "{{ nodes.history.output.sequences[0].id }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "proof",
+        "kind": "code",
+        "title": "Verify confirmed mail transport and the edition attachment",
+        "config": {
+          "code": "const {edition, sequence} = input;\nif (!Array.isArray(sequence.steps) || sequence.steps.length !== 1) return {verified: false};\nconst step = sequence.steps[0];\nconst verified = step.state === 'sent' && !!step.receipt_id && !!step.message_id &&\n  !!step.approved_by && Number.isSafeInteger(step.sent_at) &&\n  typeof step.subject === 'string' && step.subject.startsWith('Quote ' + edition.edition_ref + ' | ') &&\n  Array.isArray(step.files) && step.files.length === 1 && step.files[0].id === edition.prepared_file;\nreturn {verified, receipt: step.receipt_id, sent_at: step.sent_at};",
+          "input": {
+            "edition": "{{ nodes.revision.output.fields }}",
+            "sequence": "{{ nodes.sequence.output }}"
+          }
+        },
+        "position": {
+          "x": 660,
+          "y": 170
+        }
+      },
+      {
+        "id": "verified",
+        "kind": "condition",
+        "title": "Can this edition be marked as dispatched?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.proof.output.result.verified }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 990,
+          "y": 170
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Record the confirmed transport receipt and send time",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.revision.output.id }}",
+            "version": "{{ nodes.revision.output.version }}",
+            "fields": {
+              "receipt_ref": "{{ nodes.proof.output.result.receipt }}",
+              "dispatched_at": "{{ nodes.proof.output.result.sent_at }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "confirm",
+        "kind": "tool",
+        "title": "Mark this edition dispatched",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.revision.output.id }}",
+            "event": "confirm"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "unconfirmed",
+        "kind": "end",
+        "title": "No confirmed transport receipt was written. Check Outreach for a pending, skipped, bounced or uncertain send.",
+        "config": {},
+        "position": {
+          "x": 660,
+          "y": 340
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Receipt reconciliation ended. Any buyer acknowledgment is a separate owner record.",
+        "config": {},
+        "position": {
+          "x": 990,
+          "y": 340
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "revision",
+        "to": "unconfirmed",
+        "port": "error"
+      },
+      {
+        "from": "prepared",
+        "to": "history",
+        "port": "yes"
+      },
+      {
+        "from": "prepared",
+        "to": "done",
+        "port": "no"
+      },
+      {
+        "from": "one",
+        "to": "sequence",
+        "port": "yes"
+      },
+      {
+        "from": "one",
+        "to": "unconfirmed",
+        "port": "no"
+      },
+      {
+        "from": "sequence",
+        "to": "unconfirmed",
+        "port": "error"
+      },
+      {
+        "from": "verified",
+        "to": "save",
+        "port": "yes"
+      },
+      {
+        "from": "verified",
+        "to": "unconfirmed",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "unconfirmed",
+        "port": "error"
+      },
+      {
+        "from": "confirm",
+        "to": "unconfirmed",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "revision"
+      },
+      {
+        "from": "revision",
+        "to": "prepared"
+      },
+      {
+        "from": "history",
+        "to": "one"
+      },
+      {
+        "from": "sequence",
+        "to": "proof"
+      },
+      {
+        "from": "proof",
+        "to": "verified"
+      },
+      {
+        "from": "save",
+        "to": "confirm"
+      },
+      {
+        "from": "confirm",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "revision_id",
+        "label": "Quote revision record",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

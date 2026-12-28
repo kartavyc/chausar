@@ -1,0 +1,30 @@
+id: stale-and-expired
+title: An older approved edition is skipped before transport, and an expired replacement stays held
+kind: edge
+fixtures: [fixtures/timed.yaml]
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_lumen]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_lumen, to: {type: qed_shop, id: "$fixture:shop"}}, expect: {}}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:older"}
+      choices: {review: prepare}
+      expect:
+        output:
+          steps:
+            - {node_id: cost, output: {result: {subtotal_minor: 390004, tax_minor: 0, total_minor: 390004}}}
+            - {node_id: queue, output: {state: needs_approval}}
+  - approve: {expect: 1, to: pari@willow-panel.example}
+  - call: {op: objects.update, input: {id: "$fixture:job", fields: {active_edition: 2}}, expect: {output: {fields: {active_edition: 2}}}}
+  - next_hours: {hours: 1}
+  - workflow:
+      id: record-receipt
+      input: {revision_id: "$fixture:older"}
+      expect: {output: {steps: [{node_id: sequence, output: {steps: [{state: skipped, problem: '"LS-15" changed: active_edition was 1 and is now 2, so this message was not sent.'}]}}, {node_id: proof, output: {result: {verified: false}}}]}}
+  - call: {op: objects.get, input: {id: "$fixture:older"}, expect: {output: {state: prepared}}}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:expired"}
+      expect: {output: {steps: [{node_id: cost, output: {result: {ready: false, reason: "Validity has ended or there is less than 90 minutes left for review and dispatch. Confirm a new date."}}}, {node_id: mark_held, output: {state: held}}]}}
+  - approve: {expect: 0, to: pari@willow-panel.example}
+  - sent: {expect: 0}

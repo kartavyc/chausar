@@ -1,0 +1,160 @@
+{
+  "id": "draft-pilot-fee",
+  "title": "Draft the accepted desk fee",
+  "summary": "Draft one desk invoice after written acceptance. The owner reviews and issues it in Money.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "shop",
+        "kind": "tool",
+        "title": "Read the shop handover",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.shop_id }}"
+          }
+        },
+        "position": {
+          "x": 330,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "accepted",
+        "kind": "condition",
+        "title": "Is there written acceptance and a bill-to organisation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.shop.output.type }}",
+              "op": "eq",
+              "to": "qed_shop"
+            },
+            {
+              "value": "{{ nodes.shop.output.state }}",
+              "op": "eq",
+              "to": "completed"
+            },
+            {
+              "value": "{{ nodes.shop.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.shop.output.fields.customer }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.shop.output.fields.pilot_acceptance }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 660,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft one invoice in Money",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.shop.output.id }}",
+            "rule": "pilot-fee",
+            "period": "{{ trigger.billing_month }}"
+          }
+        },
+        "position": {
+          "x": 990,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Check the fee draft in Money. The shop’s buyer quote is separate.",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "Confirm handover, bill-to organisation and the billing month before drafting.",
+        "config": {},
+        "position": {
+          "x": 330,
+          "y": 170
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "shop",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "accepted",
+        "to": "bill",
+        "port": "yes"
+      },
+      {
+        "from": "accepted",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "bill",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "shop"
+      },
+      {
+        "from": "shop",
+        "to": "accepted"
+      },
+      {
+        "from": "bill",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "shop_id",
+        "label": "Completed estimating client",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "billing_month",
+        "label": "Completed billing month, YYYY-MM",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

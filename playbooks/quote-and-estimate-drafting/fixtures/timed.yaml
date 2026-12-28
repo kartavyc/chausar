@@ -1,0 +1,43 @@
+note: Fictional enclosure covers, one superseded and one beyond its validity.
+records:
+  - ref: shop
+    type: qed_shop
+    state: piloting
+    fields: {shop_name: Lumen Shelf Workshop, owner_contact: Isai More, pilot_scope: LS-01}
+  - ref: job
+    type: qed_enquiry
+    state: open
+    fields: {job_ref: LS-15, shop: shop, buyer_name: Pari Salunkhe, buyer_email: pari@willow-panel.example, enquiry_ref: LS-15 drawing 4, trade_scope_clear: true, active_edition: 1}
+  - ref: older
+    type: qed_revision
+    fields:
+      edition_ref: LS-15-R1
+      enquiry: job
+      shop: shop
+      edition_no: 1
+      scope: Four covers from the supplied enclosure drawings with the shop's standard deburring.
+      exclusions: Site access and fitting.
+      terms: Pay before pickup.
+      valid_through: "2027-03-01"
+      rate_book: LS-RATES-08
+      tax_ref: LS-TAX-01
+      gst_bps: 0
+      priced_lines:
+        - {label: Galvanised enclosure cover, unit: piece, qty_milli: 4000, rate_unit: piece, rate_minor: 97501, rate_ref: LS-RATES-08 line 2, rate_through: "2027-03-01"}
+  - ref: expired
+    type: qed_revision
+    fields:
+      edition_ref: LS-15-R2
+      enquiry: job
+      shop: shop
+      edition_no: 2
+      changed: Mounting holes moved after the buyer issued drawing number 5.
+      scope: Four covers from the supplied enclosure drawings with the revised holes and standard deburring.
+      exclusions: Site access and fitting.
+      terms: Pay before pickup.
+      valid_through: "2026-12-15"
+      rate_book: LS-RATES-08
+      tax_ref: LS-TAX-01
+      gst_bps: 0
+      priced_lines:
+        - {label: Galvanised enclosure cover with revised holes, unit: piece, qty_milli: 4000, rate_unit: piece, rate_minor: 99501, rate_ref: LS-RATES-08 line 3, rate_through: "2027-03-01"}

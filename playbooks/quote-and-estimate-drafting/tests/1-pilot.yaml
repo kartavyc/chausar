@@ -1,0 +1,103 @@
+id: gates-pilot
+title: Two separately approved editions, paise arithmetic, and a confirmed dispatch with buyer acknowledgment
+kind: normal
+fixtures: [fixtures/pilot.yaml]
+model:
+  - {when: "- not_now:", step: 31, data: {intent: other, summary: Buyer confirms receipt of LW-104-R2., asks_to_stop: false}}
+steps:
+  - qualify: {record: shop, expect: {tier: ready, points: 7}}
+  - check: {id: authorised_scope, record: gate-job, expect: pass}
+  - check: {id: edition_terms, record: first, expect: pass}
+  - call: {op: sandbox.connect, input: {ids: [con_quote_desk, con_larkspur]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_larkspur, to: {type: qed_shop, id: "$fixture:shop"}}, expect: {}}
+  - workflow:
+      id: find-shops
+      answers: {research: {reviewed: true}}
+      expect: {output: {steps: [{node_id: prepare, state: done}]}}
+  - approve: {expect: 1, to: workshop@mica-grove.example}
+  - workflow:
+      id: read-scope
+      input: {excerpt: Ten mild-steel gates from drawing A3 and three and an eighth metres of trim. Confirm finish on the trim separately.}
+      answers: {read: {requested: Ten mild-steel gates and 3.125 metres of trim., questions: Confirm trim finish and the drawing revision.}}
+      choices: {inspect: noted}
+      expect: {output: {steps: [{node_id: read, output: {data: {questions: Confirm trim finish and the drawing revision.}}}]}}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:first"}
+      choices: {review: prepare}
+      expect:
+        output:
+          steps:
+            - {node_id: cost, output: {result: {line_minor: [9750010, 75003], subtotal_minor: 9825013, tax_minor: 1768502, total_minor: 11593515}}}
+            - {node_id: queue, output: {existing: false, state: needs_approval}}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:first"}
+      expect: {output: {steps: [{node_id: already, state: done}]}}
+  - workflow:
+      id: record-receipt
+      input: {revision_id: "$fixture:first"}
+      expect: {output: {steps: [{node_id: proof, output: {result: {verified: false}}}]}}
+  - call: {op: sandbox.outbox, input: {to: nila@lotus-courtyard.example}, expect: {output: {count: 0}}}
+  - approve: {expect: 1, to: nila@lotus-courtyard.example}
+  - next_hours: {hours: 1}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:first"}
+      expect: {output: {steps: [{node_id: already, state: done}]}}
+  - sent: {expect: 2}
+  - call: {op: sandbox.outbox, input: {to: nila@lotus-courtyard.example, contains: "115,935.15"}, expect: {output: {count: 1}}}
+  - workflow:
+      id: record-receipt
+      input: {revision_id: "$fixture:first"}
+      expect: {output: {steps: [{node_id: proof, output: {result: {verified: true}}}, {node_id: confirm, output: {state: dispatched}}]}}
+  - call: {op: objects.get, input: {id: "$fixture:first"}, expect: {output: {state: dispatched, fields: {total: {minor: 11593515, currency: INR}}}}}
+  - next_hours: {hours: 1}
+  - call: {op: objects.update, input: {id: "$fixture:gate-job", fields: {active_edition: 2}}, expect: {output: {fields: {active_edition: 2}}}}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:second"}
+      choices: {review: hold}
+      expect: {output: {steps: [{node_id: declined, state: done}]}}
+  - approve: {expect: 0, to: nila@lotus-courtyard.example}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:second"}
+      choices: {review: prepare}
+      expect:
+        output:
+          steps:
+            - {node_id: cost, output: {result: {line_minor: [9750010, 80003], subtotal_minor: 9830013, tax_minor: 1769402, total_minor: 11599415}}}
+            - {node_id: queue, output: {state: needs_approval}}
+  - sent: {expect: 2}
+  - approve: {expect: 1, to: nila@lotus-courtyard.example}
+  - next_hours: {hours: 1}
+  - sent: {expect: 3}
+  - call: {op: sandbox.outbox, input: {to: nila@lotus-courtyard.example, contains: "115,994.15"}, expect: {output: {count: 1}}}
+  - workflow:
+      id: record-receipt
+      input: {revision_id: "$fixture:second"}
+      expect: {output: {steps: [{node_id: confirm, output: {state: dispatched}}]}}
+  - reply: {from: nila@lotus-courtyard.example, reply_to_subject: "Quote LW-104-R2 | LW-104", text: "Thanks. I received LW-104-R2 and will review it with our site supervisor.", expect: reply}
+  - call: {op: objects.update, input: {id: "$fixture:second", fields: {acknowledgment_ref: LC-EML-104 buyer confirmed receipt of LW-104-R2}}, expect: {output: {state: dispatched}}}
+  - call: {op: objects.move, input: {id: "$fixture:second", event: acknowledge}, expect: {output: {state: acknowledged}}}
+  - call: {op: objects.get, input: {id: "$fixture:gate-job"}, expect: {output: {state: open}}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Larkspur Workshop, address: "14 Fictional Lane, Pune 411001"}}, expect: {output: {title: Larkspur Workshop}}}
+  - call: {op: objects.update, input: {id: "$fixture:shop", fields: {customer: "$record:organisation:Larkspur Workshop", pilot_acceptance: LW-PILOT-05 signed handover}}, expect: {output: {state: piloting}}}
+  - call: {op: objects.move, input: {id: "$fixture:shop", event: accept}, expect: {output: {state: completed}}}
+  - render: {message: pilot-scope, record: shop, expect: {contains: [LW-PILOT-05, "₹3,200"]}}
+  - render:
+      message: desk-invoice
+      with: {fields: {shop_name: Larkspur Workshop, owner_contact: Mina Kulkarni, pilot_scope: LW-PILOT-05, pilot_acceptance: LW-PILOT-05 signed handover}}
+      expect: {contains: [Estimating desk invoice for Larkspur Workshop, LW-PILOT-05 signed handover]}
+  - next_day: {days: 17}
+  - workflow:
+      id: draft-pilot-fee
+      input: {shop_id: "$fixture:shop", billing_month: "2026-12"}
+      expect: {output: {steps: [{node_id: bill, output: {installations: [{drafts: [{amount_minor: 320000, period: once}]}]}}]}}
+
+  - workflow:
+      id: draft-pilot-fee
+      input: {shop_id: "$fixture:shop", billing_month: "2026-12"}
+      expect: {output: {steps: [{node_id: bill, state: done}]}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 1}}}

@@ -1,0 +1,13 @@
+connectors:
+  - id: mail
+    title: Desk and shop email
+    optional: true
+    tools: []
+    why: First notes go from the desk. A buyer edition goes from the email explicitly attached to the quoting shop after the owner reads the quote and approves the send.
+    manual: Keep the reviewed text file in Files and arrange delivery with the shop in its approved channel. Retain proof separately. The confirmed Outreach receipt workflow covers connected email.
+  - id: web
+    title: Public shop pages
+    optional: true
+    tools: []
+    why: The scout can check sources for a few suitable trade shops and their published work addresses.
+    manual: Enter a consented introduction as a shop prospect and cite how the owner learned about the business. Keep buyer drawings and costs out of prospecting.

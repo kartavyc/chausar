@@ -1,0 +1,70 @@
+customer:
+  who: Owner-estimators at Indian fabrication, signage and installation shops handling repeatable made-to-order work.
+  size: Start with one owner, one trade and five recent enquiries that can be priced from source records.
+  where: Local industrial estates and introductions from trade associations, architects and builders.
+  buyer: The person who owns the rate card and can authorise prices, terms and the buyer-facing mailbox.
+  signals:
+    - Enquiries sit while the only estimator is on a job site.
+    - A buyer asks for a revised finish or quantity and the shop has to work out which price sheet it used.
+    - Estimates quote a material rate without a supplier date or mix work measured in metres and pieces.
+  not_for:
+    - Structural design, load ratings, engineering certification, safety sign-off or public tender submissions.
+    - Shops that cannot supply a rate card or supplier evidence and will not own the decision to set a rate.
+problem:
+  statement: A forwarded message and a drawing often lack a usable bill of quantities. The owner assembles one in a spreadsheet and is the only person who can check what it includes.
+  cost: Late quotes can miss buyer decisions and poorly specified items create rework after an acceptance. The local loss and time per quote have to be measured at onboarding.
+  alternatives:
+    - Keep preparing estimates in a spreadsheet and copying them to email, with the estimator also reconciling every revision.
+    - Use a quotation product such as Invoice Ninja for the document and follow-up process, with the shop still responsible for cost and scope.
+outcome:
+  statement: A buyer-ready quote or a specific hold reason for each reviewed revision, with cost evidence and independently identifiable dispatch and acknowledgment records.
+  measured_by: [held, prepared, dispatched, acknowledged, closed]
+offer:
+  name: Estimating desk for repeatable trade work
+  summary: Reconcile scope with owner-supplied quantities and rates, price it in integer paise, and prepare the exact edition for approval.
+  deliverables:
+    - {what: Itemised INR quote with scope, exclusions, validity date, payment terms and the effect of a changed edition., by: [price, approve]}
+    - {what: Missing-cost report that identifies the affected line and keeps incomplete prices out of the buyer mailbox., by: [price, resolve]}
+    - {what: A revision-specific dispatch receipt and a separately recorded buyer acknowledgment where available., by: [confirm, acknowledge]}
+  includes:
+    - {what: An agreed pilot and its separately billed desk fee., by: [pilot-fee]}
+  excludes:
+    - Engineering decisions, site measurements, choosing or verifying a GST classification, and tax invoicing for fabrication work.
+    - Buying material, promising capacity, accepting an order and committing to a work start date.
+  cycle: Review each authorised enquiry and again when its scope, price or validity changes. Preserve prior sent editions.
+  pilot: Agree a batch of up to five representative jobs. Compare owner review time, held items and receipt outcomes against recent quotes before proposing a longer engagement.
+pricing:
+  model: Fixed fee for an agreed pilot batch, billed after the shop accepts the desk handover.
+  components:
+    - {id: pilot, label: Estimating desk pilot batch, kind: fixed, price: pilot_fee, when: Draft after the shop confirms the agreed pilot handover.}
+  guidance:
+    - Estimate effort from drawing quality, unique priced lines and revision volume. Price extra work only against agreed scope.
+    - The desk fee is separate from goods, labour, deposits and tax in any buyer quote.
+economics:
+  assumptions:
+    - {id: enquiries, label: Quotes in a pilot, value: 5, unit: quotes, source: estimate, note: Replace with the signed pilot count.}
+    - {id: owner_minutes, label: Review minutes per enquiry, value: 12, unit: minutes, source: estimate, note: Time review from evidence check to approve or hold.}
+    - {id: desk_minutes, label: Desk preparation minutes per enquiry, value: 16, unit: minutes, source: estimate, note: "Log the time spent on intake and cost checks, including any quote rework."}
+    - {id: hourly_cost, label: Blended review cost, value: 550, unit: INR per hour, source: estimate, note: Use the actual cost per hour of the people who handle these jobs.}
+  formulas:
+    - {id: review_hours, label: Pilot preparation and review time, unit: hours, expr: "a.enquiries * (a.owner_minutes + a.desk_minutes) / 60"}
+    - {id: review_cost, label: Pilot review labour cost, unit: INR, expr: "f.review_hours * a.hourly_cost"}
+    - {id: contribution, label: Fee after review labour, unit: INR, expr: "params.pilot_fee - f.review_cost"}
+  sensitivity:
+    - Compare quotes based on current repeat rates with one-off jobs that need a supplier response. Track tool and document costs outside the labour estimate.
+check_before_relying:
+  - The research note found trade-press and vendor anecdotes about speed. It did not establish India-specific pricing, conversion uplift or demand for managed estimating.
+  - Have the shop's accountant confirm the treatment, rate and classification for both its buyer quote and the desk fee. The scope excludes tax advice.
+limits:
+  - id: estimating-only
+    kind: professional
+    rule: Quantities and specifications must come from the shop's written scope. Requests for design, verification or engineering sign-off go to the shop's specialist.
+    handling: Require the owner to record engineering clearance of scope before calculation and show the checked exclusions in the edition.
+    sources: [estimating, shop-speed]
+    enforced_by: [authorised_scope, quote_words]
+  - id: traceable-amounts
+    kind: ethics
+    rule: Use supported owner-entered unit rates and tax inputs, with a dated validity limit and a separate dispatch decision for each edition.
+    handling: Stop at a priced-line evidence gap. Bind the buyer text and attachment to the owner's Outreach approval.
+    sources: [estimating, invoice-ninja]
+    enforced_by: [edition_terms, quote_words]

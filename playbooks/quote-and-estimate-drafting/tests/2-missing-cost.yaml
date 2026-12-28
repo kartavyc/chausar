@@ -1,0 +1,58 @@
+id: missing-selling-rate
+title: The exact unpriced scope line is held, then cleared by a dated same-unit owner input
+kind: missing_information
+fixtures: [fixtures/exceptions.yaml]
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_alder]}, expect: {}}
+  - call: {op: sandbox.belongs, input: {id: con_alder, to: {type: qed_shop, id: "$fixture:shop"}}, expect: {}}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:missing"}
+      expect:
+        output:
+          steps:
+            - {node_id: cost, output: {result: {ready: false, reason: "Missing usable cost for line 1 (Galvanised flashing). Enter the positive owner-confirmed INR rate in paise, its source and its last valid date."}}}
+            - {node_id: mark_held, output: {state: held}}
+  - approve: {expect: 0, to: jaya@alder-court.example}
+  - call: {op: sandbox.outbox, input: {to: jaya@alder-court.example}, expect: {output: {count: 0}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:missing"
+        fields:
+          priced_lines: [{label: Galvanised flashing, unit: m, qty_milli: 3500, rate_unit: ft, rate_minor: 125001, rate_ref: AF-SUP-115, rate_through: "2027-03-05"}]
+      expect: {output: {state: held}}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:missing"}
+      expect: {output: {steps: [{node_id: cost, output: {result: {ready: false, reason: "Unit mismatch on line 1 (Galvanised flashing). Have the owner put the scope and rate in the same unit."}}}]}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:missing"
+        fields:
+          priced_lines: [{label: Galvanised flashing, unit: m, qty_milli: 3500, rate_unit: m, rate_minor: 125001, rate_ref: AF-SUP-115, rate_through: "2027-03-04"}]
+      expect: {output: {state: held}}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:missing"}
+      expect: {output: {steps: [{node_id: cost, output: {result: {ready: false, reason: "Rate evidence for line 1 (Galvanised flashing) expires before the quote. Refresh the rate or shorten the quote validity."}}}]}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:missing"
+        fields:
+          priced_lines: [{label: Galvanised flashing, unit: m, qty_milli: 3500, rate_unit: m, rate_minor: 125001, rate_ref: AF-SUP-115, rate_through: "2027-03-05"}]
+      expect: {output: {state: held}}
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:missing"}
+      choices: {review: prepare}
+      expect:
+        output:
+          steps:
+            - {node_id: cost, output: {result: {line_minor: [437504], subtotal_minor: 437504, tax_minor: 78751, total_minor: 516255}}}
+            - {node_id: queue, output: {state: needs_approval}}
+  - approve: {expect: 1, to: jaya@alder-court.example}
+  - next_hours: {hours: 1}
+  - sent: {expect: 1}

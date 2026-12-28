@@ -1,0 +1,66 @@
+note: Fictional trade shop supplying mild-steel gates and wall trim from confirmed drawings.
+records:
+  - ref: prospect
+    type: qed_shop
+    fields:
+      shop_name: Mica Grove Fabrication
+      email: workshop@mica-grove.example
+      source_page: https://mica-grove.example/services
+      fit_note: Your service page lists short-run brackets and shop-fabricated gates.
+  - ref: shop
+    type: qed_shop
+    state: piloting
+    fields:
+      shop_name: Larkspur Workshop
+      owner_contact: Mina Kulkarni
+      email: office@larkspur-workshop.example
+      rate_card_ready: true
+      repeat_work: true
+      design_only: false
+      pilot_scope: LW-PILOT-05
+  - ref: gate-job
+    type: qed_enquiry
+    state: open
+    fields:
+      job_ref: LW-104
+      shop: shop
+      buyer_name: Nila Pawar
+      buyer_email: nila@lotus-courtyard.example
+      enquiry_ref: LC-GATE drawing A3 revision 2
+      trade_scope_clear: true
+      active_edition: 1
+  - ref: first
+    type: qed_revision
+    fields:
+      edition_ref: LW-104-R1
+      enquiry: gate-job
+      shop: shop
+      edition_no: 1
+      scope: Fabricate ten mild-steel pedestrian gates to the supplied opening schedule. Include grey shop primer, hinges and a measured length of wall-side trim. The buyer will confirm all opening sizes on the signed shop drawing before manufacture.
+      exclusions: Site measurements, masonry, power, installation, delivery and final topcoat are outside this quote. The buyer arranges pickup and fitting.
+      terms: Thirty percent on written order confirmation and the balance before pickup. The shop will confirm the planned collection date after the drawing is signed and the deposit is received.
+      valid_through: "2027-01-30"
+      rate_book: LW-CARD-A
+      tax_ref: LW-TAX-FAB-01
+      gst_bps: 1800
+      priced_lines:
+        - {label: Mild-steel pedestrian gate with primer and hinges, unit: gate, qty_milli: 10000, rate_unit: gate, rate_minor: 975001, rate_ref: LW-CARD-A line 8, rate_through: "2027-01-30"}
+        - {label: Grey-primed wall trim, unit: m, qty_milli: 3125, rate_unit: m, rate_minor: 24001, rate_ref: LW-CARD-A line 20, rate_through: "2027-01-30"}
+  - ref: second
+    type: qed_revision
+    fields:
+      edition_ref: LW-104-R2
+      enquiry: gate-job
+      shop: shop
+      edition_no: 2
+      changed: The trim now has a black topcoat.
+      scope: Fabricate ten mild-steel pedestrian gates to the supplied opening schedule with grey shop primer and hinges. Supply the measured wall-side trim with an added black topcoat. The buyer will confirm all opening sizes on the signed shop drawing before manufacture.
+      exclusions: Site measurements, masonry, power, installation and delivery are outside this quote. Gate topcoat is excluded. The buyer arranges pickup and fitting.
+      terms: Thirty percent on written order confirmation and the balance before pickup. The shop will confirm the planned collection date after the drawing is signed and the deposit is received.
+      valid_through: "2027-01-30"
+      rate_book: LW-CARD-B
+      tax_ref: LW-TAX-FAB-01
+      gst_bps: 1800
+      priced_lines:
+        - {label: Mild-steel pedestrian gate with primer and hinges, unit: gate, qty_milli: 10000, rate_unit: gate, rate_minor: 975001, rate_ref: LW-CARD-B line 8, rate_through: "2027-01-30"}
+        - {label: Black-coated wall trim, unit: m, qty_milli: 3125, rate_unit: m, rate_minor: 25601, rate_ref: LW-CARD-B line 23, rate_through: "2027-01-30"}

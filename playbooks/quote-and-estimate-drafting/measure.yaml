@@ -1,0 +1,56 @@
+metrics:
+  - id: held
+    title: Editions held for inputs
+    definition: Editions in intake hold with a pricing or terms gap to resolve.
+    query: {type: qed_revision, where: [{field: state, op: eq, value: held}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: prepared
+    title: Prepared editions to reconcile
+    definition: Owner-reviewed editions without a recorded confirmed dispatch.
+    query: {type: qed_revision, where: [{field: state, op: eq, value: prepared}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: dispatched
+    title: Confirmed transport receipts
+    definition: Editions with the exact send confirmed, including editions since acknowledged.
+    query: {type: qed_revision, where: [{field: state, op: in, value: [dispatched, acknowledged]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: acknowledged
+    title: Buyer-confirmed editions
+    definition: Editions where a person recorded the buyer’s acknowledgment naming the edition.
+    query: {type: qed_revision, where: [{field: state, op: eq, value: acknowledged}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: closed
+    title: Enquiries with a recorded outcome
+    definition: Enquiries that the owner marked won or lost with dated evidence.
+    query: {type: qed_enquiry, where: [{field: state, op: in, value: [won, lost]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: quotes
+    title: Estimating desk
+    pages:
+      - id: buyer-editions
+        title: Edition and receipt review
+        widgets:
+          - {id: held, kind: stat, title: Held, metric: held, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: prepared, kind: stat, title: Prepared, metric: prepared, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: sent, kind: stat, title: Dispatch confirmed, metric: dispatched, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: acknowledged, kind: stat, title: Buyer acknowledged, metric: acknowledged, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - {id: open, kind: queue, title: Input and receipt review, query: {type: qed_revision, where: [{field: state, op: in, value: [held, prepared]}]}, layout: {x: 0, y: 2, w: 12, h: 5}}
+improvement:
+  - id: missing-rate-review
+    cadence: weekly
+    reads: [held, prepared]
+    question: Which missing source, unit conflict or unconfirmed dispatch took the longest to resolve?
+    who: owner
+    may_change: [Ask the shop for a clearer rate source or a consistent authorised channel and update the intake process.]
+  - id: outcome-review
+    cadence: monthly
+    reads: [dispatched, acknowledged, closed]
+    question: Which buyer acknowledgment became a separately recorded decision, and which changed editions took the most owner review time?
+    who: owner
+    may_change: [Revise pilot size and review fee from the measured effort after discussing the results with the shop.]

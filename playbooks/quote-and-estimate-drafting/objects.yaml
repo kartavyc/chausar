@@ -1,0 +1,102 @@
+types:
+  - name: qed_shop
+    title: Estimating client
+    plural: Estimating clients
+    icon: briefcase
+    description: A prospect or fabrication shop with an identified estimator and an agreed pilot handover.
+    title_field: shop_name
+    fields:
+      - {name: shop_name, title: Shop name, kind: text, required: true}
+      - {name: email, title: Published or permissioned work email, kind: email, sensitive: true}
+      - {name: source_page, title: Published business page, kind: url}
+      - {name: fit_note, title: Factual reason this shop might fit, kind: text}
+      - {name: owner_contact, title: Named price owner, kind: text, sensitive: true}
+      - {name: rate_card_ready, title: Shop has a dated rate card, kind: boolean}
+      - {name: repeat_work, title: Shop has repeatable work to price, kind: boolean}
+      - {name: design_only, title: Request is for engineering sign-off, kind: boolean}
+      - {name: pilot_scope, title: Agreed pilot scope reference, kind: text, sensitive: true}
+      - {name: pilot_acceptance, title: Shop acceptance reference, kind: text, sensitive: true}
+      - {name: customer, title: Bill the desk fee to, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: prospect, explain: A candidate for a shop-owner conversation.}
+        - {name: approached, explain: A first note was prepared for the owner.}
+        - {name: qualified, explain: The shop has repeat work and owns its costs.}
+        - {name: piloting, explain: The shop authorised an agreed set of enquiries.}
+        - {name: completed, explain: The shop has accepted the pilot handover., final: true}
+        - {name: declined, explain: The desk will do no further prospecting here., final: true}
+      transitions:
+        - {from: prospect, event: prepare, to: approached, by: [owner, system]}
+        - {from: prospect, event: decline, to: declined, by: [owner]}
+        - {from: approached, event: qualify, to: qualified, guard: "fields.rate_card_ready == true and fields.repeat_work == true and fields.design_only != true and not empty(fields.owner_contact)", by: [owner]}
+        - {from: approached, event: decline, to: declined, by: [owner]}
+        - {from: qualified, event: open_pilot, to: piloting, guard: "not empty(fields.pilot_scope)", by: [owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+        - {from: piloting, event: accept, to: completed, guard: "not empty(fields.pilot_acceptance) and not empty(fields.customer)", by: [owner]}
+        - {from: piloting, event: decline, to: declined, by: [owner]}
+  - name: qed_enquiry
+    title: Quote enquiry
+    plural: Quote enquiries
+    icon: inbox
+    description: One buyer request with permission to use the shop’s mailbox and a selected edition number.
+    title_field: job_ref
+    fields:
+      - {name: job_ref, title: Unique shop job reference, kind: text, required: true}
+      - {name: shop, title: Shop quoting the work, kind: relation, to: qed_shop, required: true}
+      - {name: buyer_name, title: Buyer contact, kind: text, required: true, sensitive: true}
+      - {name: buyer_email, title: Confirmed quote recipient, kind: email, required: true, sensitive: true}
+      - {name: enquiry_ref, title: Approved buyer request or drawing reference, kind: text, required: true, sensitive: true}
+      - {name: trade_scope_clear, title: Owner confirmed work needs no design sign-off from the desk, kind: boolean}
+      - {name: active_edition, title: Current edition number approved for review, kind: integer, required: true}
+      - {name: outcome_ref, title: Buyer decision or date and closure reason, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: open, explain: Authorised enquiry open for an edition.}
+        - {name: won, explain: Owner recorded separate written acceptance of the work., final: true}
+        - {name: lost, explain: Owner recorded a lost or closed enquiry., final: true}
+      transitions:
+        - {from: open, event: win, to: won, guard: "not empty(fields.outcome_ref)", by: [owner]}
+        - {from: open, event: close, to: lost, guard: "not empty(fields.outcome_ref)", by: [owner]}
+  - name: qed_revision
+    title: Quote revision
+    plural: Quote revisions
+    icon: file
+    description: One numbered buyer edition, its pricing sources, and separate proof of dispatch and acknowledgment.
+    title_field: edition_ref
+    fields:
+      - {name: edition_ref, title: "Edition reference, for example Q-104-R1", kind: text, required: true}
+      - {name: enquiry, title: Parent enquiry, kind: relation, to: qed_enquiry, required: true}
+      - {name: shop, title: Quote-issuing shop, kind: relation, to: qed_shop, required: true}
+      - {name: edition_no, title: Edition number, kind: integer, required: true}
+      - {name: changed, title: What this edition changes, kind: text}
+      - {name: scope, title: Included scope and assumptions, kind: long_text, sensitive: true}
+      - {name: exclusions, title: Explicit exclusions, kind: long_text, sensitive: true}
+      - {name: terms, title: Owner-set payment terms, kind: long_text, sensitive: true}
+      - {name: valid_through, title: Last valid date in India, kind: date}
+      - {name: rate_book, title: Rate card or cost sheet version, kind: text, sensitive: true}
+      - {name: tax_ref, title: Accountant-confirmed treatment source, kind: text, sensitive: true}
+      - {name: gst_bps, title: Confirmed single GST rate in basis points, kind: integer}
+      - {name: priced_lines, title: Scope quantities and dated rates in paise, kind: json, sensitive: true}
+      - {name: hold_reason, title: What must be resolved before release, kind: long_text, sensitive: true}
+      - {name: prepared_file, title: Reviewed quote attachment, kind: file, sensitive: true}
+      - {name: total, title: Edition total including GST, kind: money}
+      - {name: receipt_ref, title: Confirmed Outreach transport receipt, kind: text, sensitive: true}
+      - {name: dispatched_at, title: Confirmed send time, kind: datetime}
+      - {name: acknowledgment_ref, title: Buyer reply naming the edition, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: draft, explain: The scope and owner inputs have not yet cleared review.}
+        - {name: held, explain: An input gap or a declined review has blocked pricing or preparation.}
+        - {name: prepared, explain: 'A reviewed edition is available. Outreach may be waiting, skipped or unconfirmed.'}
+        - {name: dispatched, explain: Outreach reports a confirmed send with a transport receipt.}
+        - {name: acknowledged, explain: The owner verified a buyer reply that identifies this edition., final: true}
+        - {name: abandoned, explain: The exact edition will not be sent or retried., final: true}
+      transitions:
+        - {from: draft, event: hold, to: held, by: [owner, system]}
+        - {from: draft, event: prepare, to: prepared, guard: "not empty(fields.prepared_file)", by: [owner, system]}
+        - {from: held, event: prepare, to: prepared, guard: "not empty(fields.prepared_file)", by: [owner, system]}
+        - {from: prepared, event: confirm, to: dispatched, guard: "not empty(fields.receipt_ref) and not empty(fields.dispatched_at)", by: [owner, system]}
+        - {from: dispatched, event: acknowledge, to: acknowledged, guard: "not empty(fields.acknowledgment_ref)", by: [owner]}
+        - {from: draft, event: withdraw, to: abandoned, by: [owner]}
+        - {from: held, event: withdraw, to: abandoned, by: [owner]}
+        - {from: prepared, event: withdraw, to: abandoned, by: [owner]}

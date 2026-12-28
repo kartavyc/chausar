@@ -1,0 +1,12 @@
+id: repeated-edition
+title: Duplicate edition records cannot put an email in Outreach
+kind: duplicate
+fixtures: [fixtures/duplicates.yaml]
+steps:
+  - workflow:
+      id: review-quote
+      input: {revision_id: "$fixture:first"}
+      expect: {output: {steps: [{node_id: siblings, output: {total: 2}}, {node_id: duplicate, state: done}]}}
+  - approve: {expect: 0, to: rima@dovetail-hall.example}
+  - sent: {expect: 0}
+  - check: {id: edition_terms, record: first, expect: fail}
