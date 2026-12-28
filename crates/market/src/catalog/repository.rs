@@ -280,9 +280,10 @@ async fn snapshot(
     }
     let selected_tree = tree(&source, &root, true, read).await?;
     let (files, omitted) = candidates(&selected_tree)?;
-    let files = stream::iter(files.into_iter().map(|(path, e)| {
+    let mut downloads = Vec::with_capacity(files.len());
+    for (path, e) in files {
         let url = source.api(&format!("blobs/{}", e.sha));
-        async move {
+        downloads.push(async move {
             let blob: Blob = serde_json::from_slice(&read(url, MAX_FILE_BYTES * 2 + 1024).await?)
                 .map_err(|_| invalid_snapshot())?;
             if blob.sha != e.sha || blob.encoding != "base64" {
@@ -294,11 +295,9 @@ async fn snapshot(
                 return Err(invalid_snapshot());
             }
             Ok(RepositoryFile { path, base64 })
-        }
-    }))
-    .buffered(6)
-    .try_collect()
-    .await?;
+        });
+    }
+    let files = stream::iter(downloads).buffered(6).try_collect().await?;
     Ok(RepositoryPreview {
         repository: format!("https://github.com/{}", source.repo),
         revision: source.revision,
