@@ -41,6 +41,7 @@ import {
   useNow,
   useStore,
 } from "@/kit";
+import { SettingTarget } from "./target";
 
 const roles: Record<Role, { label: string; hint: string }> = {
   owner: {
@@ -59,37 +60,39 @@ export function Devices() {
   const [adding, setAdding] = useState<boolean | ExtraDevice>(false);
   return (
     <>
-      <Section
-        title={t("Paired with this Chausar")}
-        aside={
-          <div className="flex flex-wrap gap-2">
-            <AccessHistory />
-            <Button icon={Plus} onClick={() => setAdding(true)}>
-              {t("Add a device")}
-            </Button>
-          </div>
-        }
-      >
-        <Load
-          query={devices}
-          empty={
-            <p className="py-2 text-fg2">
-              {t("Only this computer so far. Add your phone to answer from anywhere.")}
-            </p>
+      <SettingTarget name="paired-devices" className="mb-10 last:mb-0">
+        <Section
+          title={t("Paired with this Chausar")}
+          aside={
+            <div className="flex flex-wrap gap-2">
+              <AccessHistory />
+              <Button icon={Plus} onClick={() => setAdding(true)}>
+                {t("Add a device")}
+              </Button>
+            </div>
           }
-          isEmpty={(l) => !l.some((d) => !d.revoked_at)}
         >
-          {(list) => (
-            <List>
-              {list
-                .filter((d) => !d.revoked_at)
-                .map((d) => (
-                  <DeviceRow key={d.id} d={d} />
-                ))}
-            </List>
-          )}
-        </Load>
-      </Section>
+          <Load
+            query={devices}
+            empty={
+              <p className="py-2 text-fg2">
+                {t("Only this computer so far. Add your phone to answer from anywhere.")}
+              </p>
+            }
+            isEmpty={(l) => !l.some((d) => !d.revoked_at)}
+          >
+            {(list) => (
+              <List>
+                {list
+                  .filter((d) => !d.revoked_at)
+                  .map((d) => (
+                    <DeviceRow key={d.id} d={d} />
+                  ))}
+              </List>
+            )}
+          </Load>
+        </Section>
+      </SettingTarget>
       <DeviceCustomRoles devices={devices.data ?? []} />
       <TwoPeople devices={devices.data ?? []} add={setAdding} />
       <Directories devices={devices.data ?? []} />

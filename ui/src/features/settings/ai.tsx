@@ -103,8 +103,14 @@ export function Ai() {
           {may && (mine.length > 0 || target === "default-ai") && (
             <Usual list={mine} requested={target === "default-ai"} />
           )}
-          {may && <ChatSummarySettings />}
-          <AutomaticReview providers={list} />
+          {may && (
+            <SettingTarget name="chat-summaries" className="empty:hidden">
+              <ChatSummarySettings />
+            </SettingTarget>
+          )}
+          <SettingTarget name="approval-review" className="mb-10 last:mb-0 empty:hidden">
+            <AutomaticReview providers={list} />
+          </SettingTarget>
           {group(t("Custom servers"), servers)}
           {group(pc.on, here)}
           {group(t("With a key, paid for as it is used"), keys, true)}

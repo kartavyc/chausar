@@ -40,6 +40,7 @@ import { AssignLegacyRole } from "./device-custom-role-legacy";
 import { useRoleAction } from "./device-custom-role-operations";
 import { RemoveRole } from "./device-custom-role-removal";
 import { RoleReviewIssue, ScopeReview } from "./device-custom-role-review";
+import { SettingTarget } from "./target";
 
 export function DeviceCustomRoles({ devices }: { devices: Device[] }) {
   const supported = useHasAll([
@@ -56,37 +57,39 @@ export function DeviceCustomRoles({ devices }: { devices: Device[] }) {
   const room = rooms.find((room) => room.id === (selected ?? here.id)) ?? rooms[0];
   if (!supported || !room) return null;
   return (
-    <Section title={t("Custom roles")}>
-      <div className="space-y-3">
-        <p className="text-sm text-fg2">
-          {t(
-            "Set agent access for linked members in one workspace. Each device keeps its own access limits.",
-          )}
-        </p>
-        <Field label={t("Role workspace")}>
-          <Select
-            value={room.id}
-            onChange={select}
-            disabled={rooms.length < 2}
-            options={rooms.map((room) => ({ value: room.id, label: workspaceName(room, workspaces) }))}
-          />
-        </Field>
-        <WorkspaceScope workspace={room}>
-          <WorkspaceRoles
-            key={room.id}
-            room={room}
-            devices={deviceList.data ?? devices}
-            devicesReady={deviceList.isSuccess && !deviceList.isFetching}
-            refreshDevices={() => void deviceList.refetch()}
-            supportsSets={ops?.has("devices.apply_custom_roles") ?? false}
-            supportsRemoval={
-              (ops?.has("devices.preview_remove_custom_role") && ops.has("devices.remove_custom_role")) ??
-              false
-            }
-          />
-        </WorkspaceScope>
-      </div>
-    </Section>
+    <SettingTarget name="custom-roles" className="mb-10 last:mb-0">
+      <Section title={t("Custom roles")}>
+        <div className="space-y-3">
+          <p className="text-sm text-fg2">
+            {t(
+              "Set agent access for linked members in one workspace. Each device keeps its own access limits.",
+            )}
+          </p>
+          <Field label={t("Role workspace")}>
+            <Select
+              value={room.id}
+              onChange={select}
+              disabled={rooms.length < 2}
+              options={rooms.map((room) => ({ value: room.id, label: workspaceName(room, workspaces) }))}
+            />
+          </Field>
+          <WorkspaceScope workspace={room}>
+            <WorkspaceRoles
+              key={room.id}
+              room={room}
+              devices={deviceList.data ?? devices}
+              devicesReady={deviceList.isSuccess && !deviceList.isFetching}
+              refreshDevices={() => void deviceList.refetch()}
+              supportsSets={ops?.has("devices.apply_custom_roles") ?? false}
+              supportsRemoval={
+                (ops?.has("devices.preview_remove_custom_role") && ops.has("devices.remove_custom_role")) ??
+                false
+              }
+            />
+          </WorkspaceScope>
+        </div>
+      </Section>
+    </SettingTarget>
   );
 }
 

@@ -7,6 +7,7 @@ import { terminalUrl } from "@/features/files/sessions";
 import { t } from "@/i18n";
 import { Button, Facts, Field, Load, Section, Select, bytes } from "@/kit";
 import { Link } from "@/shell/router";
+import { SettingTarget } from "./target";
 
 export function ServerStorage() {
   const [open, setOpen] = useState(false);
@@ -34,9 +35,11 @@ export function ServerStorage() {
           )}
         </Section>
       )}
-      <Section title={t("Storage on {server}", { server: server.name })}>
-        <Storage key={workspace.id} />
-      </Section>
+      <SettingTarget name="server-storage" className="mb-10 last:mb-0">
+        <Section title={t("Storage on {server}", { server: server.name })}>
+          <Storage key={workspace.id} />
+        </Section>
+      </SettingTarget>
     </>
   );
 }

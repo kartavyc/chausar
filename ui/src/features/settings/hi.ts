@@ -5,6 +5,8 @@ import { paletteHi } from "./palette-hi";
 import { clientKeysHi } from "./client-keys-hi";
 import { legacyErasureHi } from "./legacy-erasure-hi";
 export const hi = {
+  "Workspace name": "कार्यक्षेत्र का नाम",
+  "Server storage": "सर्वर स्टोरेज",
   "Your chat colour": "आपकी चैट का रंग",
   "People in this workspace will see this colour on your messages.":
     "इस कार्यक्षेत्र में लोगों को आपके संदेश इसी रंग में दिखेंगे।",

@@ -4,10 +4,13 @@ import type { OpName } from "@/engine";
 export type Destination = {
   id: string;
   title: string;
-  section: "this-device" | "workspace" | "privacy" | "ai" | "usage" | "servers" | "browser";
+  section:
+    "this-device" | "workspace" | "privacy" | "ai" | "usage" | "servers" | "browser" | "devices" | "data";
   words: string;
   owner?: boolean;
   needs?: readonly OpName[];
+  /** Only the desktop app has this control. */
+  desktop?: boolean;
 };
 
 export const destinations = [
@@ -195,6 +198,127 @@ export const destinations = [
     words: "AI usage costs spend tokens dates खर्च",
     owner: true,
     needs: ["usage.summary"],
+  },
+  {
+    id: "app-updates",
+    title: "App updates",
+    section: "this-device",
+    words: "update upgrade version install download अपडेट संस्करण",
+    desktop: true,
+  },
+  {
+    id: "workspace-name",
+    title: "Workspace name",
+    section: "workspace",
+    words: "general rename कार्यक्षेत्र नाम",
+    owner: true,
+    needs: ["workspaces.update"],
+  },
+  {
+    id: "business-details",
+    title: "Your business",
+    section: "workspace",
+    words: "general legal address invoice GSTIN state कारोबार पता",
+    owner: true,
+    needs: ["workspaces.update"],
+  },
+  {
+    id: "trusted-chat-sites",
+    title: "Trusted chat sites",
+    section: "privacy",
+    words: "links domains websites remove trust लिंक भरोसा",
+  },
+  {
+    id: "approval-review",
+    title: "Automatic approval review",
+    section: "ai",
+    words: "approval reviewer file writes safety मंज़ूरी",
+    owner: true,
+    needs: ["providers.list", "settings.get", "settings.set"],
+  },
+  {
+    id: "chat-summaries",
+    title: "Automatic summaries",
+    section: "ai",
+    words: "context compaction compact chat summary timing सार",
+    needs: [
+      "providers.list",
+      "providers.connect",
+      "conversations.context_policy",
+      "conversations.set_context_policy",
+    ],
+  },
+  {
+    id: "paired-devices",
+    title: "Paired with this Chausar",
+    section: "devices",
+    words: "members people invite access add pair phone computer role सदस्य लोग फ़ोन",
+    owner: true,
+    needs: ["devices.list"],
+  },
+  {
+    id: "access-history",
+    title: "Access history",
+    section: "devices",
+    words: "audit log changes joined removed ऑडिट बदलाव",
+    owner: true,
+    needs: ["devices.list", "devices.history"],
+  },
+  {
+    id: "custom-roles",
+    title: "Custom roles",
+    section: "devices",
+    words: "roles permissions agent access members भूमिका अनुमति",
+    owner: true,
+    needs: ["devices.list", "devices.custom_roles", "devices.save_custom_role", "devices.apply_custom_role"],
+  },
+  {
+    id: "team-setup",
+    title: "A team of two",
+    section: "devices",
+    words: "two people shared personal workspace members दो लोग टीम",
+    owner: true,
+    needs: [
+      "devices.list",
+      "devices.team_create",
+      "devices.teams",
+      "devices.pairings",
+      "conversations.team_chat",
+      "conversations.get",
+      "conversations.create",
+      "devices.pair_start",
+      "devices.pair_cancel",
+    ],
+  },
+  {
+    id: "company-directories",
+    title: "Company directories",
+    section: "devices",
+    words: "SCIM directory company sign in members डायरेक्टरी",
+    owner: true,
+    needs: ["devices.list", "devices.directories"],
+  },
+  {
+    id: "server-storage",
+    title: "Server storage",
+    section: "servers",
+    words: "disk space files terminals processes डिस्क जगह",
+    owner: true,
+    needs: ["servers.list", "system.resources"],
+  },
+  {
+    id: "export-workspace",
+    title: "Take one workspace with you",
+    section: "data",
+    words: "transfer export move download file निर्यात",
+    needs: ["system.backup", "transfer.export", "transfer.plan"],
+  },
+  {
+    id: "import-workspace",
+    title: "Bring in a workspace",
+    section: "data",
+    words: "transfer import move upload file आयात",
+    needs: ["system.backup", "transfer.export", "transfer.inspect", "transfer.import"],
   },
 ] as const satisfies readonly Destination[];
 export type SettingName = (typeof destinations)[number]["id"];

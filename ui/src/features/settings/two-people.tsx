@@ -10,6 +10,7 @@ import { Button, CopyButton, Dialog, Field, Input, Section, useNow } from "@/kit
 import { TeamSetup, validTeam, type Member, type Rooms } from "./team-setup";
 
 import { SavedTeams, UnusedCodes, SelectRooms, savedRooms } from "./team-recovery";
+import { SettingTarget } from "./target";
 
 export function TwoPeople({ devices, add }: { devices: Device[]; add: (d: ExtraDevice) => void }) {
   const [open, setOpen] = useState<"new" | "recover" | DeviceTeam | null>(null);
@@ -31,42 +32,44 @@ export function TwoPeople({ devices, add }: { devices: Device[]; add: (d: ExtraD
   return (
     <>
       <UnusedCodes pending={pending.data ?? []} workspaces={workspaces} />
-      <Section title={t("A team of two")}>
-        <p className="mb-3 text-fg2">
-          {t("Start with one shared workspace, two separate personal workspaces and a chat in each.")}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button icon={Users} onClick={() => setOpen("new")}>
-            {t("Set up two people")}
-          </Button>
-          <Button kind="ghost" onClick={() => setOpen("recover")}>
-            {t("Recover an earlier setup")}
-          </Button>
-        </div>
-        <SavedTeams
-          teams={saved.data ?? []}
-          devices={devices}
-          workspaces={workspaces}
-          pending={pending.data ?? []}
-          resume={setOpen}
-        />
-        <TeamAccess
-          teams={saved.data ?? []}
-          devices={devices}
-          workspaces={workspaces}
-          pending={pending.data ?? []}
-          add={add}
-        />
-        {open && (
-          <Setup
+      <SettingTarget name="team-setup" className="mb-10 last:mb-0">
+        <Section title={t("A team of two")}>
+          <p className="mb-3 text-fg2">
+            {t("Start with one shared workspace, two separate personal workspaces and a chat in each.")}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button icon={Users} onClick={() => setOpen("new")}>
+              {t("Set up two people")}
+            </Button>
+            <Button kind="ghost" onClick={() => setOpen("recover")}>
+              {t("Recover an earlier setup")}
+            </Button>
+          </div>
+          <SavedTeams
+            teams={saved.data ?? []}
             devices={devices}
             workspaces={workspaces}
-            previous={typeof open === "string" ? undefined : open}
-            recover={open === "recover"}
-            close={() => setOpen(null)}
+            pending={pending.data ?? []}
+            resume={setOpen}
           />
-        )}
-      </Section>
+          <TeamAccess
+            teams={saved.data ?? []}
+            devices={devices}
+            workspaces={workspaces}
+            pending={pending.data ?? []}
+            add={add}
+          />
+          {open && (
+            <Setup
+              devices={devices}
+              workspaces={workspaces}
+              previous={typeof open === "string" ? undefined : open}
+              recover={open === "recover"}
+              close={() => setOpen(null)}
+            />
+          )}
+        </Section>
+      </SettingTarget>
     </>
   );
 }

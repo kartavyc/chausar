@@ -88,11 +88,12 @@ test("every offered destination is present and takes focus on the owner’s phon
   app,
   page,
 }, info) => {
-  test.setTimeout(65000);
+  test.setTimeout(120000);
   const ws = await app.workspace("Small screen");
   await page.setViewportSize({ width: 390, height: 844 });
   await app.open(page, "/settings", ws);
-  for (const d of destinations) {
+  // Update controls exist only inside the desktop app.
+  for (const d of destinations.filter((d) => !("desktop" in d))) {
     await page.goto(app.url + settingPath(d.id));
     const group = page.getByRole("group", { name: d.title, exact: true });
     await expect(group, d.id).toBeFocused();

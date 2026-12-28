@@ -5,6 +5,7 @@ import { takeUpdateMenuRequest, useUpdateMenuRequest } from "@/shell/desktop-men
 import { Button, Section, confirm } from "@/kit";
 import { hasVolatileDraft } from "@/features/chat/drafts";
 import { audioActive } from "@/features/chat/voice";
+import { SettingTarget } from "./target";
 
 type Status = {
   current: string;
@@ -203,57 +204,62 @@ export function DesktopUpdates() {
   }
   const failed = problem != null && !isWork && !waiting;
   return (
-    <Section title={t("App updates")}>
-      <div
-        ref={section}
-        tabIndex={-1}
-        role="group"
-        aria-label={t("App updates")}
-        className="flex flex-wrap items-center justify-between gap-3 pt-2"
-      >
-        <div className="min-w-0 flex-1 basis-52 wrap-anywhere">
-          <p className="font-medium">{t("Chausar {version}", { version: status.current })}</p>
-          <p className={failed ? "text-sm text-fail" : "text-sm text-fg2"} role={failed ? "alert" : "status"}>
-            {notice(status)}
-          </p>
-        </div>
-        {status.enabled && !status.restart_later && phase !== "restart" && (
-          <div className="flex flex-wrap gap-2">
-            {waiting ? (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setProblem(undefined);
-                  setPhase("idle");
-                }}
-              >
-                {t("Stop waiting")}
-              </Button>
-            ) : (
-              <>
-                {ready && (
-                  <Button
-                    kind="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => request({ action: "discard", version, prepared })}
-                  >
-                    {t("Remove download")}
-                  </Button>
-                )}
-                {ready && isWork && (
-                  <Button size="sm" disabled={busy} onClick={() => setPhase("waiting")}>
-                    {t("Restart when work finishes")}
-                  </Button>
-                )}
-                <Button size="sm" busy={busy} onClick={update}>
-                  {ready ? t("Install update") : version ? t("Download update") : t("Check for updates")}
-                </Button>
-              </>
-            )}
+    <SettingTarget name="app-updates" className="mb-10 last:mb-0">
+      <Section title={t("App updates")}>
+        <div
+          ref={section}
+          tabIndex={-1}
+          role="group"
+          aria-label={t("App updates")}
+          className="flex flex-wrap items-center justify-between gap-3 pt-2"
+        >
+          <div className="min-w-0 flex-1 basis-52 wrap-anywhere">
+            <p className="font-medium">{t("Chausar {version}", { version: status.current })}</p>
+            <p
+              className={failed ? "text-sm text-fail" : "text-sm text-fg2"}
+              role={failed ? "alert" : "status"}
+            >
+              {notice(status)}
+            </p>
           </div>
-        )}
-      </div>
-    </Section>
+          {status.enabled && !status.restart_later && phase !== "restart" && (
+            <div className="flex flex-wrap gap-2">
+              {waiting ? (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setProblem(undefined);
+                    setPhase("idle");
+                  }}
+                >
+                  {t("Stop waiting")}
+                </Button>
+              ) : (
+                <>
+                  {ready && (
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => request({ action: "discard", version, prepared })}
+                    >
+                      {t("Remove download")}
+                    </Button>
+                  )}
+                  {ready && isWork && (
+                    <Button size="sm" disabled={busy} onClick={() => setPhase("waiting")}>
+                      {t("Restart when work finishes")}
+                    </Button>
+                  )}
+                  <Button size="sm" busy={busy} onClick={update}>
+                    {ready ? t("Install update") : version ? t("Download update") : t("Check for updates")}
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </Section>
+    </SettingTarget>
   );
 }

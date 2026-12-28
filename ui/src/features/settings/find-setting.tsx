@@ -3,6 +3,7 @@ import { ArrowRight } from "lucide-react";
 import { t } from "@/i18n";
 import { SearchField } from "@/kit";
 import { go } from "@/shell/router";
+import type { Place } from "./places";
 import { goToSetting } from "./target";
 import type { SettingName } from "./targets";
 
@@ -13,10 +14,12 @@ export function FindSetting({
   children,
   rows,
   parts,
+  places,
 }: {
   children: ReactNode;
   rows: readonly Item[];
-  parts: { id: string; title: string }[];
+  parts: { id: string; title: string; words?: string }[];
+  places: readonly Place[];
 }) {
   const [text, set] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -33,8 +36,13 @@ export function FindSetting({
       if (matches([label, row.title, row.words, row.id, t(part.title)].join(" ")))
         found.push({ label, section: t(part.title), open: () => goToSetting(row.id) });
     }
+    for (const place of places) {
+      const label = t(place.title);
+      if (matches([label, place.title, place.words, t(place.on)].join(" ")))
+        found.push({ label, section: t(place.on), open: () => go(place.to) });
+    }
     for (const part of parts) {
-      if (matches(part.title + " " + t(part.title)))
+      if (matches([part.title, t(part.title), part.words].join(" ")))
         found.push({ label: t(part.title), open: () => go("/settings/" + part.id) });
     }
     const priority = (v: Result) =>

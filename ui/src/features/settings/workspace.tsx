@@ -68,31 +68,35 @@ export function WorkspaceSettings() {
       <TeamNaming status={naming} />
       <Section>
         <div className="flex flex-col gap-5">
-          <Field label={t("Name")}>
-            <Input
-              readOnly={!named}
-              value={editingName?.name ?? ws.name}
-              maxLength={80}
-              onChange={(e) => editName({ name: e.target.value, original: editingName?.original ?? ws.name })}
-              onBlur={() => {
-                const next = editingName?.name.trim();
-                if (!named || !next || next === editingName?.original) {
-                  editName(undefined);
-                  return;
+          <SettingTarget name="workspace-name">
+            <Field label={t("Name")}>
+              <Input
+                readOnly={!named}
+                value={editingName?.name ?? ws.name}
+                maxLength={80}
+                onChange={(e) =>
+                  editName({ name: e.target.value, original: editingName?.original ?? ws.name })
                 }
-                const result = {
-                  onSuccess: () => toast(t("Saved")),
-                  onSettled: () => editName((current) => (current === editingName ? undefined : current)),
-                };
-                if (grant)
-                  rename.mutate(
-                    { grant_id: grant.id, name: next, expected_name: editingName?.original ?? ws.name },
-                    result,
-                  );
-                else update.mutate({ id: ws.id, name: next }, result);
-              }}
-            />
-          </Field>
+                onBlur={() => {
+                  const next = editingName?.name.trim();
+                  if (!named || !next || next === editingName?.original) {
+                    editName(undefined);
+                    return;
+                  }
+                  const result = {
+                    onSuccess: () => toast(t("Saved")),
+                    onSettled: () => editName((current) => (current === editingName ? undefined : current)),
+                  };
+                  if (grant)
+                    rename.mutate(
+                      { grant_id: grant.id, name: next, expected_name: editingName?.original ?? ws.name },
+                      result,
+                    );
+                  else update.mutate({ id: ws.id, name: next }, result);
+                }}
+              />
+            </Field>
+          </SettingTarget>
           <MemberChatColourSetting />
           {owner === false ? (
             <div>

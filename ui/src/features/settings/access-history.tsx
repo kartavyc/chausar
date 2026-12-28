@@ -4,6 +4,7 @@ import type { AccessChange, AccessScope } from "@/contracts";
 import { type EngineError, opQuery, useEngine, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Input, Load, Select, Time } from "@/kit";
+import { SettingTarget } from "./target";
 
 export function AccessHistory() {
   const available = useHas("devices.history");
@@ -11,7 +12,9 @@ export function AccessHistory() {
   if (!available) return null;
   return (
     <>
-      <Button onClick={() => show(true)}>{t("Access history")}</Button>
+      <SettingTarget name="access-history">
+        <Button onClick={() => show(true)}>{t("Access history")}</Button>
+      </SettingTarget>
       {open && <History close={() => show(false)} />}
     </>
   );

@@ -4,15 +4,23 @@ import { t } from "@/i18n";
 import { cx } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
 import { go, usePlace } from "@/shell/router";
+import { places } from "./places";
 import { type Destination, type SettingName, destinations, setting, settingPath } from "./targets";
 
 export function useSettingsAccess() {
   const can = useCan();
   const owner = useOwner();
   const ops = useOperations();
-  const allowed = (d: Destination) =>
-    (!d.owner || owner === true) && (!d.needs || d.needs.every((op) => ops.data?.has(op) && can(op)));
-  return { ready: owner !== undefined && !ops.isPending, rows: destinations.filter(allowed) };
+  const desktop = !!(window.__TAURI__ as { core?: { invoke?: unknown } } | undefined)?.core?.invoke;
+  const allowed = (d: Pick<Destination, "title" | "owner" | "needs" | "desktop">) =>
+    (!d.owner || owner === true) &&
+    (!d.desktop || desktop) &&
+    (!d.needs || d.needs.every((op) => ops.data?.has(op) && can(op)));
+  return {
+    ready: owner !== undefined && !ops.isPending,
+    rows: destinations.filter(allowed),
+    places: places.filter(allowed),
+  };
 }
 
 function focus(el: HTMLElement | null) {

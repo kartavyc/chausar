@@ -3,7 +3,8 @@ import { useState } from "react";
 import { MicrophoneCheck, useVoiceInput } from "@/features/chat/voice-input";
 import { canRecord } from "@/features/chat/voice";
 import { t } from "@/i18n";
-import { Button, isMac, Section } from "@/kit";
+import { Button, Section } from "@/kit";
+import { canPickScreen } from "@/shell/screen-picker";
 import { useCommands } from "@/shell/commands";
 import { go } from "@/shell/router";
 import { OpenPrivacy, ScreenAccess } from "./media-access";
@@ -40,21 +41,27 @@ export function DeviceMedia() {
             <p className="text-sm text-fg2">{t("Microphone access is unavailable here.")}</p>
           )}
         </div>
-        {isMac && window.__TAURI__ ? (
+        {window.__TAURI__ && (canPickScreen() || window.__CHAUSAR_SCREEN_PICKER__ === false) ? (
           <div className="space-y-2 border-t border-line pt-4">
             <div className="flex flex-wrap items-center gap-2 justify-between">
               <h3 className="flex items-center gap-2 font-medium">
                 <Scan size={16} aria-hidden />
                 {t("Ask about screen")}
               </h3>
-              <Button size="sm" onClick={() => go("/settings/shortcuts")}>
-                {t("Shortcuts")}
-              </Button>
+              {canPickScreen() && (
+                <Button size="sm" onClick={() => go("/settings/shortcuts")}>
+                  {t("Shortcuts")}
+                </Button>
+              )}
             </div>
             <p className="text-sm text-fg2">
-              {t(
-                "Select an area in Chat. Hide private details and review before sending. This does not give agents control.",
-              )}
+              {canPickScreen()
+                ? t(
+                    "Select an area in Chat. Hide private details and review before sending. This does not give agents control.",
+                  )
+                : t(
+                    "To ask about your screen, attach a screenshot to a message. Hide private details first.",
+                  )}
             </p>
             <ScreenAccess shortcut={screen?.shortcut} />
           </div>

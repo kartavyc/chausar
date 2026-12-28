@@ -17,6 +17,7 @@ import {
   toastError,
   useNow,
 } from "@/kit";
+import { SettingTarget } from "./target";
 
 type Directory = NonNullable<Output<"devices.directories">>[number];
 type Member = Directory["members"][number];
@@ -42,64 +43,68 @@ export function Directories({ devices }: { devices: Device[] }) {
       remove.mutate({ directory: d.id });
   };
   return (
-    <Section
-      title={t("Company directories")}
-      aside={<Button onClick={() => show("new")}>{t("Connect a directory")}</Button>}
-    >
-      <p className="mb-3 text-sm text-fg2">
-        {t(
-          "Use SCIM to manage a list of members. Verify each person before giving them a pairing code. Turning off a member signs out their directory devices.",
-        )}
-      </p>
-      {directories.data.map((d) => {
-        const room = rooms.find((w) => w.id === d.room);
-        return (
-          <details key={d.id} className="border-t border-line py-3">
-            <summary className="cursor-pointer wrap-anywhere font-medium">
-              {d.name} · {room ? workspaceName(room, rooms) : t("Workspace unavailable")}
-            </summary>
-            <div className="my-2 flex flex-wrap gap-2">
-              <Button onClick={() => show(d)}>{t("Replace token")}</Button>
-              <Button disabled={remove.isPending} onClick={() => void disconnect(d)}>
-                {t("Disconnect")}
-              </Button>
-            </div>
-            {d.members.length === 0 && (
-              <p className="text-fg2">{t("Waiting for the directory to send members.")}</p>
-            )}
-            <List>
-              {d.members.map((m) => (
-                <Row
-                  key={m.id}
-                  title={<bdi>{m.username}</bdi>}
-                  sub={[
-                    m.active ? t("Active") : t("Inactive"),
-                    m.external_id,
-                    ...devices.filter((device) => m.devices.includes(device.id)).map((device) => device.name),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  showActions
-                  actions={
-                    room &&
-                    m.active && (
-                      <Invite
-                        key={m.revision}
-                        directory={d}
-                        member={m}
-                        workspace={workspaceName(room, rooms)}
-                        devices={devices}
-                      />
-                    )
-                  }
-                />
-              ))}
-            </List>
-          </details>
-        );
-      })}
-      {setup && <Setup directory={setup} rooms={rooms} close={() => show(undefined)} />}
-    </Section>
+    <SettingTarget name="company-directories" className="mb-10 last:mb-0">
+      <Section
+        title={t("Company directories")}
+        aside={<Button onClick={() => show("new")}>{t("Connect a directory")}</Button>}
+      >
+        <p className="mb-3 text-sm text-fg2">
+          {t(
+            "Use SCIM to manage a list of members. Verify each person before giving them a pairing code. Turning off a member signs out their directory devices.",
+          )}
+        </p>
+        {directories.data.map((d) => {
+          const room = rooms.find((w) => w.id === d.room);
+          return (
+            <details key={d.id} className="border-t border-line py-3">
+              <summary className="cursor-pointer wrap-anywhere font-medium">
+                {d.name} · {room ? workspaceName(room, rooms) : t("Workspace unavailable")}
+              </summary>
+              <div className="my-2 flex flex-wrap gap-2">
+                <Button onClick={() => show(d)}>{t("Replace token")}</Button>
+                <Button disabled={remove.isPending} onClick={() => void disconnect(d)}>
+                  {t("Disconnect")}
+                </Button>
+              </div>
+              {d.members.length === 0 && (
+                <p className="text-fg2">{t("Waiting for the directory to send members.")}</p>
+              )}
+              <List>
+                {d.members.map((m) => (
+                  <Row
+                    key={m.id}
+                    title={<bdi>{m.username}</bdi>}
+                    sub={[
+                      m.active ? t("Active") : t("Inactive"),
+                      m.external_id,
+                      ...devices
+                        .filter((device) => m.devices.includes(device.id))
+                        .map((device) => device.name),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    showActions
+                    actions={
+                      room &&
+                      m.active && (
+                        <Invite
+                          key={m.revision}
+                          directory={d}
+                          member={m}
+                          workspace={workspaceName(room, rooms)}
+                          devices={devices}
+                        />
+                      )
+                    }
+                  />
+                ))}
+              </List>
+            </details>
+          );
+        })}
+        {setup && <Setup directory={setup} rooms={rooms} close={() => show(undefined)} />}
+      </Section>
+    </SettingTarget>
   );
 }
 

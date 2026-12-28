@@ -34,16 +34,31 @@ import { CalendarReminderSettings } from "@/features/calendar/reminders";
 type Part = {
   id: string;
   title: string;
+  /** What else people call a whole page, for search. */
+  words?: string;
   needs?: OpName;
   owner?: boolean;
   desktopHost?: boolean;
   Body: ComponentType;
 };
 const parts: Part[] = [
-  { id: "ai", title: "AI", needs: "providers.list", Body: Ai },
+  {
+    id: "ai",
+    title: "AI",
+    words: "providers model API key local server मॉडल",
+    needs: "providers.list",
+    Body: Ai,
+  },
   { id: "usage", title: "AI usage", needs: "usage.summary", owner: true, Body: Usage },
   { id: "billing", title: "Plans and credits", needs: "billing.connection", owner: true, Body: Billing },
-  { id: "routines", title: "Routines", needs: "routines.list", owner: true, Body: RoutineSettings },
+  {
+    id: "routines",
+    title: "Routines",
+    words: "schedule recurring automation दिनचर्या",
+    needs: "routines.list",
+    owner: true,
+    Body: RoutineSettings,
+  },
   {
     id: "calendar-reminders",
     title: "Private meeting reminders",
@@ -51,7 +66,7 @@ const parts: Part[] = [
     owner: true,
     Body: CalendarReminderSettings,
   },
-  { id: "workspace", title: "Workspace", Body: WorkspaceSettings },
+  { id: "workspace", title: "Workspace", words: "general सामान्य", Body: WorkspaceSettings },
   {
     id: "integration-inventory",
     title: "Integration inventory",
@@ -72,6 +87,7 @@ const parts: Part[] = [
   {
     id: "computer",
     title: "Computer control",
+    words: "remote desktop screen डेस्कटॉप",
     needs: "computer.status",
     owner: true,
     Body: ComputerSettings,
@@ -79,6 +95,7 @@ const parts: Part[] = [
   {
     id: "browser",
     title: "Browser profiles",
+    words: "cookies sign-ins logins कुकी साइन इन",
     needs: "browser.profiles",
     owner: true,
     Body: () => (
@@ -134,7 +151,7 @@ function CurrentSettings({ params }: ScreenProps) {
       ),
     [ops, owner, keepSetup, desktopHost],
   );
-  const { ready, rows } = useSettingsAccess();
+  const { ready, rows, places } = useSettingsAccess();
   const requested = usePlace().query.getAll("show");
   const destination = here.find((p) => p.id === params.section);
   if (requested.length && !ready)
@@ -160,7 +177,7 @@ function CurrentSettings({ params }: ScreenProps) {
     ) : (
       <Page title={t("Settings")}>
         {unavailable}
-        <FindSetting parts={here} rows={rows}>
+        <FindSetting parts={here} rows={rows} places={places}>
           <List>
             {here.map((p) => (
               <Row key={p.id} title={t(p.title)} to={`/settings/${p.id}`} />
@@ -174,7 +191,7 @@ function CurrentSettings({ params }: ScreenProps) {
       <div className="grid grid-cols-[12rem_minmax(0,1fr)] gap-9">
         <nav aria-label={t("Settings")} className="-ml-2.5">
           <div className="sticky top-0 max-h-[calc(100dvh-9rem)] overflow-y-auto px-1 py-1">
-            <FindSetting parts={here} rows={rows}>
+            <FindSetting parts={here} rows={rows} places={places}>
               <ul className="flex flex-col gap-px">
                 {here.map((p) => (
                   <li key={p.id}>

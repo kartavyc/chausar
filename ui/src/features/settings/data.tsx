@@ -11,6 +11,7 @@ import { Arrival, PutBack } from "./arrival";
 import { Backups } from "./backups";
 import { useDownload, useSendFile } from "./upload";
 import { useCan } from "@/shell/role";
+import { SettingTarget } from "./target";
 
 export function Data() {
   const ws = useWorkspace();
@@ -49,9 +50,17 @@ export function Data() {
           )}
         </Section>
       )}
-      {moves && <TakeAlong />}
+      {moves && (
+        <SettingTarget name="export-workspace" className="mb-10">
+          <TakeAlong />
+        </SettingTarget>
+      )}
       <Diagnostics />
-      {moves && <BringIn />}
+      {moves && (
+        <SettingTarget name="import-workspace" className="mb-10">
+          <BringIn />
+        </SettingTarget>
+      )}
       <Engine />
     </>
   );
