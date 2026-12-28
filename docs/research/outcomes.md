@@ -11,7 +11,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Settings → AI cache | Keep separate account and workspace choices across a restart. Refuse stale changes and paired writes. | provider-cache | 2 | |
 | Browser → Supervised access | Assign a single site origin to a profile and revoke it after reload. Deny paired members and owners access to the controls. | browser-supervised | 3 | |
 | Settings → Integration inventory | Inspect provider totals for a saved team in English and Hindi. Refuse a paired member both the report and the action behind it. | integration-inventory | 2 | |
-| Settings → Member roles | Apply a named role within a linked device’s existing grants and revoke the role in English and Hindi. | device-custom-roles | 2 | |
+| Settings → Member roles | Combine two roles within a linked device’s limits. Check the remaining access before removing one, then revoke the last role in English and Hindi. | device-custom-roles | 2 | |
 | Settings → This device | Revoke one login across tabs. Retry a failed sign-out, archive the last space and forget a login during an outage. Check the other person still has access. | account-access | 5 | |
 | Sidebar → Agent menu | Change read state, pin one row and open a side chat without disturbing the original draft. Check both menu layouts. | sidebar-agent-actions | 4 | |
 | Sidebar → Server shortcuts | Navigate to AI usage, plans and server settings by keyboard in both layouts. Verify that switching computers removes owner controls and going back restores the correct workspace. | sidebar-navigation | 3 | |
@@ -199,7 +199,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Context use | Check a measured limit, reuse and summary timing. Reading usage cannot send another prompt or invent a missing limit. | chat-usage | 2 | usage.png usage-mobile.png |
 | Chat → Stop a paid order | Check the estimate and outstanding charge warning. Require one delivery or failure notice in the original chat across two restarts. | chat-paid-media | 2 | pending.png delivery.png failure.png |
 | Careers → Employer submission | Send once. Recover interrupted submissions from the employer journal, including a lost local receipt. Check the number of requests and the report. | careers-application-bridge | 3 | |
-| Workflows → Recover edits | Lose the engine, edit from another window and restore an earlier version. Keep unsaved drafts private. Saving and restoring cannot publish or start a run. | workflow-autosave | 9 | |
+| Workflows → Recover edits | Lose the engine, edit from another window and restore an earlier version. Keep unsaved drafts private. Saving and restoring cannot publish or start a run. | workflow-autosave | 10 | |
 | Chat → Switch provider after quota | Review the new provider and corrected request after restart. Keep private notes behind. Check that the completed booking was written once. | chat-quota-recovery | 1 | |
 | Chat → Work record | Follow each assignment to its saved tool status, review and delivered file revision. Verify access, Hindi navigation and reopening after restart. | run-record | 1 | |
 | Search → Commands | Find agents, channels, files, routines, pages and actions. Drop old results immediately on an account change. | command-search | 2 | |
@@ -212,6 +212,13 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → Viewer permissions | Check the owner, member and viewer views. Close the usage dialog with Escape while preserving read-only access. | members | 4 | |
 | Dashboards → Share a chart report | Compare the protected page with its preview and verify all twelve chart types in a script-free offline export. | dashboard-client-charts | 1 | |
 | Dashboards → Private reader notes | Sync notes and checkmarks for one reader across devices. Test conflicts, isolation from another reader and access expiry. | dashboard-reader-state | 2 | |
+| Agents → Request changes | Open a draft for one agent, review a proposed profile change, and keep a newer edit if the request is stale. | agent-profile-request | 2 | |
+| Chat → Presentation and links | Change how steps and actions appear, choose where links open, and regain control when private tabs are unavailable. Use the keyboard in English and Hindi at two widths. | chat-preferences | 8 | |
+| Chat → Send key | Change the shortcut in another window. Reload settings and send two multiline drafts without sending a partial line. | chat-send-key | 1 | |
+| Chat → Order | Reorder discussions across windows and bring an older unread conversation to the front without losing pinned items. | chat-order | 2 | |
+| Inbox → Organize mail | Check the original mailbox and message before changing its read state or folder. Keep a lost response unconfirmed. | inbox-mail-organization | 2 | |
+| Workflows → Edit tool input | Navigate to the nested input with the wrong type and correct it in the editor. | workflow-typed-tool-input | 1 | |
+| Marketplace → Import skills | Review installed versions and proposed replacements. Keep agent access intact across selective pack imports, conflicts and recovery. | market-import-skill | 10 | |
 
 ## Repeat locally
 
