@@ -11,7 +11,7 @@ mod tests;
 use super::Codex;
 use chausar_kernel::{Clock, Code, Error, Ms, Result, new_id};
 use checks::{CheckStatus, Checks, Dispatch};
-use download::{DownloadAttempt, DownloadOutcome, DownloadRecovery};
+use download::{DownloadAttempt, DownloadRecovery};
 use package::CopyRecord;
 use release::CodexRelease;
 use schemars::JsonSchema;

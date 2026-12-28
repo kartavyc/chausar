@@ -1,4 +1,5 @@
 //! All artifacts are generated here. No vendor command, release server or real account.
+use super::download::DownloadOutcome;
 use super::*;
 use flate2::{Compression, write::GzEncoder};
 use serde_json::json;
