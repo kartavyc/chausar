@@ -58,6 +58,7 @@ const MakePost = lazy(() => import("@/features/content/from-reply"));
 
 export type MessageProps = {
   canChat: boolean;
+  reactionReader?: string;
   reconnect?: McpServer[];
   canAnswerFirstTask?: boolean;
   lesson?: LessonHint;
@@ -176,6 +177,11 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
         <Parts
           messageId={m.id}
           requestingChat={m.sender.kind === "agent" && !imported ? m.conversation_id : undefined}
+          reactionScope={
+            p.reactionReader && m.sender.kind === "agent" && m.run_id && !imported
+              ? JSON.stringify([p.reactionReader, m.workspace_id, m.conversation_id, m.id, m.run_id])
+              : undefined
+          }
           firstTaskAgent={
             p.canAnswerFirstTask && agent?.state === "active" && !agent.hidden ? agent.id : undefined
           }

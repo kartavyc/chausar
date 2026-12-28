@@ -2,6 +2,7 @@
 mod common;
 
 use chausar_agents::message::{self, NewMessage};
+use chausar_agents::run::{self, waits};
 use chausar_agents::types::{Part, Sender};
 use chausar_kernel::{Actor, Clock, Code, Ctx, Forget, Role, testkit};
 use chausar_providers::testkit::{Scripted, Step, answer};
@@ -142,6 +143,46 @@ async fn only_the_creator_can_discover_read_or_send_in_a_private_side_chat() {
         .unwrap();
     let msg = text(&sent, "message_id");
     d.turns(1).await;
+    // Private side runs are tool-free. Seed the persisted card and wait to exercise reader scope.
+    let question = chausar_kernel::new_id("qst");
+    let card =
+        d.k.db()
+            .write(|tx| {
+                let run_id = text(&sent, "run_id");
+                let run = run::get(tx, &run_id)?;
+                let sender = Sender::Agent { agent_id: run.agent_id.clone() };
+                let mut message = NewMessage::new(&ws, &side, &sender, vec![]);
+                message.run = Some((&run_id, run.turn));
+                let card = message::insert(tx, message)?;
+                message::append(
+                    tx,
+                    &card,
+                    Some(&question),
+                    &Part::Question {
+                        id: question.clone(),
+                        text: "Is the sample complete?".into(),
+                        options: vec![],
+                        multiple: false,
+                        answer: None,
+                        answered_by: None,
+                        gone: None,
+                    },
+                )?;
+                waits::on(tx, &run, waits::WaitKind::Owner, &format!("question:{question}"), "Sample", None)?;
+                Ok(card)
+            })
+            .unwrap();
+    let reply = json!({"id":question,"answer":"Yes"});
+    for other in [&d.owner(), &ravi] {
+        assert_eq!(other.call("messages.answer", reply.clone()).await.unwrap_err().code, Code::NotFound);
+    }
+    assert_eq!(
+        mina.call("messages.get", json!({"id":card})).await.unwrap()["parts"][0]["answer"],
+        Value::Null
+    );
+    mina.call("messages.answer", reply).await.unwrap();
+    assert_eq!(mina.call("messages.get", json!({"id":card})).await.unwrap()["parts"][0]["answer"], "Yes");
+
     let preview = d.ok("agents.remove_preview", json!({"id":agent})).await;
     let shown = preview["shown"].as_array().unwrap();
     for label in ["Private chats kept", "Private replies stopped"] {

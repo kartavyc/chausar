@@ -11,6 +11,7 @@ use crate::types::{Part, Sender, brief, needed};
 use crate::{agent, hand, mark, message, only, plan, redact};
 use chausar_kernel::approval::{ApprovalEvent, ApprovalMachine};
 use chausar_kernel::op::Registry;
+use chausar_kernel::people::agents::AgentLevel;
 use chausar_kernel::shown::Shown;
 use chausar_kernel::{Actor, Code, Ctx, DONE, Error, Facts, NewEvent, Op, Result, Tx, new_id};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -131,7 +132,9 @@ pub(super) fn open(db: &Connection, ws: &str, id: &str) -> Result<Question> {
     let (wait, run, message, index, part) = db
         .query_row(
             "SELECT w.id,w.run_id,m.id,p.idx,p.body FROM run_waits w
-         JOIN messages m ON m.run_id=w.run_id AND m.workspace_id=w.workspace_id
+         JOIN runs r ON r.id=w.run_id AND r.workspace_id=w.workspace_id
+         JOIN messages m ON m.run_id=r.id AND m.workspace_id=r.workspace_id
+             AND m.conversation_id=r.conversation_id AND m.sender='agent' AND m.agent_id=r.agent_id
          JOIN message_parts p ON p.message_id=m.id
          WHERE w.key=?1 AND w.workspace_id=?2 AND w.kind='owner' AND w.state='open' AND p.item=?3",
             params![format!("question:{id}"), ws, id],
@@ -237,14 +240,24 @@ pub(super) fn close_with(tx: &Tx, run: &str, key: &str, reason: &str) -> Result<
     Ok(())
 }
 
-/// Whether this is a question that was closed without an answer.
-fn closed(db: &Connection, ws: &str, id: &str) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM messages m JOIN message_parts p ON p.message_id=m.id
-         WHERE m.workspace_id=? AND p.item=? AND p.body->>'$.gone' IS NOT NULL)",
-        [ws, id],
-        |r| r.get(0),
-    )?)
+/// The message holding a question that was closed without an answer.
+fn closed_message(db: &Connection, ws: &str, id: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT m.id FROM messages m JOIN message_parts p ON p.message_id=m.id
+         WHERE m.workspace_id=? AND p.item=? AND p.body->>'$.gone' IS NOT NULL LIMIT 1",
+            [ws, id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+fn check_reader(c: &Ctx, tx: &Tx, ws: &str, id: &str, message: &str) -> Result<()> {
+    // The question id by itself does not tell the kernel which chat holds the card.
+    if !c.k.reader_can_see(tx, &c.actor, message)? {
+        return Err(Error::not_found("question", id));
+    }
+    c.k.check_agent_access(tx, &c.actor, ws, message, AgentLevel::Chat)
 }
 
 /// Resolve the pointer immediately before a turn, including one recovered after a crash.
@@ -306,13 +319,21 @@ fn answer(c: &Ctx, i: MessageAnswer, teammate: bool) -> Result<()> {
     let ws = c.workspace()?;
     let answer = needed(&i.answer, "Write an answer.")?;
     let who = Sender::of(&c.actor);
-    // Said to the person who answers late. Nothing is kept and no work starts.
-    if !teammate && i.id.starts_with("qst_") && c.read(|db| closed(db, ws, &i.id))? {
-        return Err(Error::new(Code::NotAllowedNow, "This question is closed.")
-            .recovery("Send your answer as a new message if it still matters."));
-    }
     let q = c.write(|tx| {
-        let mut q = if teammate { permitted(tx, c, &i.id)? } else { open(tx, ws, &i.id)? };
+        let mut q = if teammate {
+            permitted(tx, c, &i.id)?
+        } else {
+            if i.id.starts_with("qst_")
+                && let Some(message) = closed_message(tx, ws, &i.id)?
+            {
+                check_reader(c, tx, ws, &i.id, &message)?;
+                return Err(Error::new(Code::NotAllowedNow, "This question is closed.")
+                    .recovery("Send your answer as a new message if it still matters."));
+            }
+            let q = open(tx, ws, &i.id)?;
+            check_reader(c, tx, ws, &i.id, &q.message)?;
+            q
+        };
         let answer = if teammate {
             // The requester already shaped this task. Preserve its existing plan unless
             // the requester has since acquired new limits or another author.

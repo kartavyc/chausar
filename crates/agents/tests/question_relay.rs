@@ -177,6 +177,31 @@ async fn a_person_and_two_agent_calls_can_only_settle_one_wait_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ordinary_emoji_on_a_pending_question_only_update_the_message() {
+    let (d, _, child, q) = waiting().await;
+    let run = d.run(&child).await;
+    let page = d.ok("messages.list", json!({"conversation_id":run["conversation_id"]})).await;
+    let question_message = page["messages"]
+        .as_array()
+        .or(page.as_array())
+        .unwrap()
+        .iter()
+        .find(|m| m["parts"].as_array().unwrap().iter().any(|p| p["id"] == q["id"]))
+        .unwrap();
+    let target = id(question_message);
+    let added = d.ok("messages.react", json!({"id":target,"emoji":"👍"})).await;
+    assert_eq!(added["reactions"][0]["emoji"], "👍");
+    let removed = d.ok("messages.react", json!({"id":target,"emoji":"👍","remove":true})).await;
+    assert_eq!(removed["reactions"], json!([]));
+    assert_eq!(card(&d, &child).await, q);
+    assert_eq!(d.run(&child).await["state"], "waiting");
+
+    d.answer(&q, "Yes").await.unwrap();
+    assert_eq!(card(&d, &child).await["answer"], "Yes");
+    assert_eq!(d.ok("messages.get", json!({"id":target})).await["reactions"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_question_is_not_a_capability_and_a_human_answer_survives_restart() {
     let (d, p, child, q) = waiting().await;
     let other = id(&d.ok("workspaces.create", json!({"name":"Other","kind":"business"})).await);

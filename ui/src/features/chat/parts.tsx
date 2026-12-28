@@ -1,7 +1,7 @@
 import { historyLabel } from "./history-label";
 /** One message's content, part by part. Everything unusual is a component of ours, never markup. */
 import { ArrowUpRight, File as FileIcon, FileImage, FileSpreadsheet, FileText } from "lucide-react";
-import { Fragment, type FormEvent, useId, useState } from "react";
+import { Fragment, type FormEvent, useId, useRef, useState } from "react";
 import {
   type CardKind,
   type FilePart,
@@ -11,6 +11,7 @@ import {
   asError,
   useAction,
   useFiles,
+  useHas,
   useHasAll,
 } from "@/engine";
 import { t } from "@/i18n";
@@ -52,6 +53,7 @@ import { LocalFileRequest } from "./local-file-request";
 import { renderChatWebLink } from "./web-link";
 import { RoomDigest } from "./room-digest";
 import { FirstTaskQuestion } from "./first-task-question";
+import { QuestionReaction } from "./question-reaction";
 import { grokProgress, GrokMediaResult, isGrokMedia } from "./grok-tool";
 
 type Block =
@@ -119,6 +121,7 @@ export function Parts({
   authored,
   requestingChat,
   firstTaskAgent,
+  reactionScope,
   showSteps = false,
   activityMessage,
 }: {
@@ -128,6 +131,7 @@ export function Parts({
   authored?: Message;
   requestingChat?: string;
   firstTaskAgent?: string;
+  reactionScope?: string;
   showSteps?: boolean;
   activityMessage?: Message;
 }) {
@@ -211,6 +215,8 @@ export function Parts({
         message={messageId}
         agent={firstTaskAgent}
       />
+    ) : b.part.type === "question" ? (
+      <Question key={b.part.id} part={b.part} reactionScope={reactionScope} />
     ) : (
       <One
         key={i}
@@ -287,8 +293,6 @@ function One({
     case "card":
       // A card that names nothing is left out, not allowed to take the conversation down with it.
       return typeof p.id === "string" && p.id ? <Card kind={p.kind} id={p.id} /> : null;
-    case "question":
-      return <Question key={p.id} part={p} />;
     case "note":
       return (
         <p className="my-2 border-l-2 border-line-strong pl-3 text-fg2">
@@ -360,7 +364,7 @@ function Trouble({ error }: { error: Extract<Part, { type: "error" }>["error"] }
 }
 
 /** A question can also be answered by the agent that requested delegated work. */
-function Question({ part: q }: { part: QuestionPart }) {
+function Question({ part: q, reactionScope }: { part: QuestionPart; reactionScope?: string }) {
   const { actor } = useWho();
   const options = q.options ?? [];
   const answer = useAction("messages.answer");
@@ -376,15 +380,27 @@ function Question({ part: q }: { part: QuestionPart }) {
     : [];
   const owner = useOwner();
   const may = useMay("messages.answer") && (!plan || owner === true);
+  const hasAnswer = useHas("messages.answer");
   const [picked, setPicked] = useState<string[]>([]);
   const [own, setOwn] = useState("");
-  const send = (text: string) => answer.mutate({ id: q.id, answer: text });
+  const sending = useRef(false);
+  const done = q.answer ?? (answer.isSuccess ? answer.variables.answer : null);
+  const send = async (text: string) => {
+    if (!may || done !== null || q.gone || sending.current) return;
+    sending.current = true;
+    try {
+      await answer.mutateAsync({ id: q.id, answer: text });
+    } catch {
+      // The usual answer action reports the engine's error.
+    } finally {
+      sending.current = false;
+    }
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const all = [...picked, own.trim()].filter(Boolean);
-    if (all.length) send(all.join(", "));
+    if (all.length) void send(all.join(", "));
   };
-  const done = q.answer ?? (answer.isSuccess ? answer.variables.answer : null);
   return (
     <div
       role={plan ? "region" : undefined}
@@ -446,7 +462,7 @@ function Question({ part: q }: { part: QuestionPart }) {
                     onChange={(on) => setPicked((l) => (on ? [...l, o] : l.filter((x) => x !== o)))}
                   />
                 ) : (
-                  <Button key={o} disabled={answer.isPending} onClick={() => send(o)}>
+                  <Button key={o} disabled={answer.isPending} onClick={() => void send(o)}>
                     {plan ? t(o) : o}
                   </Button>
                 ),
@@ -470,6 +486,14 @@ function Question({ part: q }: { part: QuestionPart }) {
               {t("Answer")}
             </Button>
           </div>
+          {hasAnswer && reactionScope && q.id.startsWith("qst_") && (
+            <QuestionReaction
+              key={JSON.stringify([reactionScope, q.id, q.text, q.options, q.multiple])}
+              question={q.text}
+              busy={answer.isPending}
+              onAnswer={send}
+            />
+          )}
         </form>
       )}
     </div>

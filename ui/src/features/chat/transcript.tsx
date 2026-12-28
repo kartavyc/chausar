@@ -77,6 +77,13 @@ export function TranscriptView({
   const backdrop = useChatBackdrop(conversation);
   const messageSides = useMessageSideActions(conversation, canChat);
   const { byId, actor, mine, self } = useWho();
+  const reactionReader =
+    canChat &&
+    self &&
+    conversation.state === "open" &&
+    (!conversation.channel_state || conversation.channel_state === "open")
+      ? data.reader
+      : undefined;
   const shareable =
     (conversation.kind === "group" || conversation.kind === "direct") &&
     conversation.state !== "archived" &&
@@ -318,6 +325,7 @@ export function TranscriptView({
                       from={actor(m.sender)}
                       first={first}
                       canChat={canChat}
+                      reactionReader={reactionReader}
                       reconnect={reconnect?.get(m.id)}
                       canAnswerFirstTask={canAnswerFirstTask}
                       sideChats={messageSides.byMessage.get(m.id)}
