@@ -47,7 +47,7 @@ async fn standing_grants(owner: &Ctx) -> (Ctx, Ctx, Ctx) {
         ok(owner, "permissions.save", json!({"policy":{"title":title,"rule":"allow","scope":scope}})).await;
     }
     let workflow = |id: &str, reach| {
-        owner.with_actor(Actor::Workflow {
+        owner.clone().with_actor(Actor::Workflow {
             workflow_id: id.into(),
             run_id: format!("run_{id}"),
             step: Some("file_record".into()),

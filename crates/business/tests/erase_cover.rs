@@ -119,15 +119,18 @@ async fn a_waiting_change_to_the_erased_fields_is_withdrawn() {
     }
     let k = testkit::kernel(vec![Box::new(Business), Box::new(Careful)]).await;
     let (me, bot) = (owner(&k), agent(&k, "agt_1"));
-    let rec = ok(
+    let customer = ok(
         &me,
         "objects.create",
         json!({ "type": "customer", "fields": { "name": "Asha Rao", "email": "asha@example.test" } }),
     )
-    .await["id"]
-        .clone();
+    .await;
+    let rec = &customer["id"];
+    let fields = json!({"email": "asha.new@example.test"});
+    let direct = bot.call("objects.update", json!({"id":rec, "fields":fields})).await.unwrap_err();
+    assert_eq!(direct.code, Code::Denied);
     let e = bot
-        .call("objects.update", json!({ "id": rec, "fields": { "email": "asha.new@example.test" } }))
+        .call("objects.customer_edit", json!({"id":rec, "version":customer["version"], "fields":fields}))
         .await
         .unwrap_err();
     assert_eq!(e.code, Code::ApprovalRequired);
