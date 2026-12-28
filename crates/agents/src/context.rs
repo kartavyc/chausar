@@ -20,6 +20,8 @@ use chrono::{TimeZone, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
+mod channel;
+
 /// About how many tokens a text takes. Errs on the high side for Indian scripts.
 pub fn tokens(text: &str) -> usize {
     let ascii = text.bytes().filter(u8::is_ascii).count();
@@ -413,29 +415,26 @@ fn history_text(
     text
 }
 
-/// Everything new for this turn, and the past for a runtime that does not remember it.
-pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Told]) -> Result<Assembled> {
-    let w = base::workspace(c, &run.workspace_id)?;
-    let conv = conversation::get(c, &run.conversation_id)?;
-    let teammate_thread = conv.kind == ConversationKind::Work && conv.origin == "agents";
-    let model_client = crate::queue::openai::private_chat(c, &conv.id)?;
-    let independent = crate::queue::channel_routing::independent(c, run)?;
-    let last = match independent {
-        Some(request) => request,
-        None => conversation::last_seq(c, &conv.id)?,
-    };
-    let asked: Vec<Message> = inputs
-        .iter()
-        .filter(|i| i.kind == kind::MESSAGE)
-        .filter_map(|i| i.reference.as_deref())
-        .filter_map(|id| message::get(c, id).ok())
-        .collect();
-    let first_new = asked.iter().map(|m| m.seq).min().unwrap_or(last + 1);
-    // A remembered session starts after what it saw. Otherwise the past is everything before the
-    // first new message.
-    let floor = message::context_floor(c, &conv.id)?;
-    let cut = if s.id.is_some() { s.seen_upto.min(last) } else { first_new - 1 }.max(floor);
+const OMITTED: &str = "[From Chausar] Earlier messages are not shown. Find them with messages.search.";
+const SINCE: &str = "[From Chausar] Said in this conversation since you last looked:";
 
+fn summary_text(s: &str) -> String {
+    format!(
+        "[From Chausar] Earlier messages were folded into this summary. An AI wrote it; messages.search has the exact words.\n{}",
+        note("a summary of this conversation", s)
+    )
+}
+
+fn replay(
+    c: &Connection,
+    conv: &conversation::Conversation,
+    a: &Agent,
+    floor: i64,
+    cut: i64,
+    last: i64,
+    model_client: bool,
+) -> Result<Vec<Past>> {
+    let teammate_thread = conv.kind == ConversationKind::Work && conv.origin == "agents";
     let (summary, upto): (Option<String>, i64) =
         c.query_row("SELECT summary, summary_upto FROM conversations WHERE id=?", [&conv.id], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -477,8 +476,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let mut notice =
-            "[From Chausar] Earlier messages are not shown. Find them with messages.search.".to_string();
+        let mut notice = OMITTED.to_string();
         if let Some((id, seq)) = opening
             && seq < oldest
         {
@@ -504,21 +502,52 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         history.push(Past { from_agent: false, text: notice });
     }
     if let Some(s) = summary.filter(|s| !s.is_empty()) {
-        history.push(Past {
-            from_agent: false,
-            text: format!(
-                "[From Chausar] Earlier messages were folded into this summary. An AI wrote it; messages.search has the exact words.\n{}",
-                note("a summary of this conversation", &s)
-            ),
-        });
+        history.push(Past { from_agent: false, text: summary_text(&s) });
     }
     history.reverse();
+    Ok(history)
+}
+
+/// Everything new for this turn, and the past for a runtime that does not remember it.
+pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Told]) -> Result<Assembled> {
+    let w = base::workspace(c, &run.workspace_id)?;
+    let conv = conversation::get(c, &run.conversation_id)?;
+    if conv.workspace_id != run.workspace_id || a.workspace_id != run.workspace_id || a.id != run.agent_id {
+        return Err(chausar_kernel::people::nothing_here());
+    }
+    let teammate_thread = conv.kind == ConversationKind::Work && conv.origin == "agents";
+    let model_client = crate::queue::openai::private_chat(c, &conv.id)?;
+    let independent = crate::queue::channel_routing::independent(c, run)?;
+    let last = match independent {
+        Some(request) => request,
+        None => conversation::last_seq(c, &conv.id)?,
+    };
+    let floor = message::context_floor(c, &conv.id)?;
+    let mut packet = conversation::limits::channel(&conv)
+        .map(|_| channel::Packet::new(c, run, &conv, floor, last))
+        .transpose()?;
+    let mut asked = std::collections::HashMap::new();
+    for id in inputs.iter().filter(|i| i.kind == kind::MESSAGE).filter_map(|i| i.reference.as_deref()) {
+        let std::collections::hash_map::Entry::Vacant(slot) = asked.entry(id) else { continue };
+        if let Some(packet) = &mut packet {
+            slot.insert(packet.request(c, id)?);
+        } else if let Ok(m) = message::get(c, id) {
+            slot.insert(m);
+        }
+    }
+    let first_new = asked.values().map(|m| m.seq).min().unwrap_or(last + 1);
+    // A remembered session starts after what it saw. Otherwise the past is everything before the
+    // first new message.
+    let cut = if s.id.is_some() { s.seen_upto.min(last) } else { first_new - 1 }.max(floor);
 
     let mut text = format!("[From Chausar] It is {} ({}).", when(&w.timezone, c_now(c, run)?), w.timezone);
     if let Some(l) = left(c, run)? {
         text += &format!(" {l}");
     }
     let mut blocks = vec![text];
+    if let Some(packet) = &packet {
+        blocks.push(packet.snapshot.clone());
+    }
     if conv.origin.starts_with(conversation::message_sides::PREFIX)
         && let Some(source) = conversation::message_sides::source_context(c, &conv.workspace_id, &conv.id)?
     {
@@ -539,7 +568,10 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         if !task_recovery && let Some(g) = &run.goal {
             blocks.push(goal(c, run, g));
         }
-        if !task_recovery && let Some(t) = &run.task_id {
+        if packet.is_none()
+            && !task_recovery
+            && let Some(t) = &run.task_id
+        {
             blocks.extend(crate::task::for_agent(c, t)?);
         }
         if let Some(about) = &conv.about {
@@ -550,7 +582,15 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let query = inputs
         .iter()
         .filter(|i| i.kind != kind::RESUME)
-        .map(|i| i.text.as_str())
+        .map(|i| {
+            if packet.is_some()
+                && i.kind == kind::MESSAGE
+                && let Some(m) = i.reference.as_deref().and_then(|id| asked.get(id))
+            {
+                return plain(&m.parts);
+            }
+            i.text.clone()
+        })
         .collect::<Vec<_>>()
         .join(" ");
     let private_memory = crate::memory::allows_private(c, run)?;
@@ -570,37 +610,38 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         blocks.extend(crate::memory::told(c, &recalled));
     }
 
-    // What others said meanwhile.
-    let mut meanwhile = vec![];
-    let mut new_to_me = message::range(c, &conv.id, cut, last, 200)?;
-    new_to_me.retain(|m| {
-        (m.sender != Sender::Chausar || crate::heard::is_note(m))
-            && m.run_id.as_deref() != Some(&run.id)
-            && !asked.iter().any(|x| x.id == m.id)
-    });
-    for m in new_to_me {
-        let text = match &m.sender {
-            Sender::Owner | Sender::Person { .. } => for_model(c, &m, teammate_thread, model_client),
-            _ => plain(&m.parts),
-        };
-        if text.is_empty() {
-            continue;
-        }
-        // Its own words are here only when another model said them, before a switch.
-        meanwhile.push(match &m.sender {
-            Sender::Agent { agent_id } if *agent_id == a.id => format!("You said:\n{}", note("you", &text)),
-            Sender::Owner if !model_client => format!("The owner: {text}"),
-            Sender::Owner | Sender::Person { .. } => text,
-            who => said(c, who, &text),
+    if packet.is_none() {
+        // What others said meanwhile.
+        let mut meanwhile = vec![];
+        let mut new_to_me = message::range(c, &conv.id, cut, last, 200)?;
+        new_to_me.retain(|m| {
+            (m.sender != Sender::Chausar || crate::heard::is_note(m))
+                && m.run_id.as_deref() != Some(&run.id)
+                && !asked.contains_key(m.id.as_str())
         });
+        for m in new_to_me {
+            let text = match &m.sender {
+                Sender::Owner | Sender::Person { .. } => for_model(c, &m, teammate_thread, model_client),
+                _ => plain(&m.parts),
+            };
+            if text.is_empty() {
+                continue;
+            }
+            // Its own words are here only when another model said them, before a switch.
+            meanwhile.push(match &m.sender {
+                Sender::Agent { agent_id } if *agent_id == a.id => {
+                    format!("You said:\n{}", note("you", &text))
+                }
+                Sender::Owner if !model_client => format!("The owner: {text}"),
+                Sender::Owner | Sender::Person { .. } => text,
+                who => said(c, who, &text),
+            });
+        }
+        if !meanwhile.is_empty() {
+            blocks.push(format!("{SINCE}\n{}", meanwhile.join("\n\n")));
+        }
     }
-    if !meanwhile.is_empty() {
-        blocks.push(format!(
-            "[From Chausar] Said in this conversation since you last looked:\n{}",
-            meanwhile.join("\n\n")
-        ));
-    }
-
+    let before_inputs = blocks.len();
     let mut files = vec![];
     let mut teammate_files = vec![];
     for i in inputs {
@@ -613,25 +654,30 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
             }
             continue;
         }
-        let m = i
-            .reference
-            .as_deref()
-            .filter(|_| i.kind == kind::MESSAGE)
-            .and_then(|id| asked.iter().find(|m| m.id == id));
-        let Some(m) = m else {
-            if i.kind == kind::MESSAGE && i.reference.is_some() {
-                // Never present the raw fallback copy as a system instruction.
-                blocks.push(untrusted("earlier message", &i.text));
-            } else {
-                blocks.push(format!("[From Chausar] {}", i.text));
-            }
+        let Some(id) = i.reference.as_deref().filter(|_| i.kind == kind::MESSAGE) else {
+            blocks.push(format!("[From Chausar] {}", i.text));
             continue;
         };
-        if m.is_team_post() {
-            continue;
-        }
-        let m = m.clone().for_model(c)?;
-        if let Some(q) = m.reply_to.as_deref().and_then(|r| message::get(c, r).ok()) {
+        let m = if packet.is_some() {
+            // Already verified above. A retry may carry the same pointer twice.
+            let Some(m) = asked.remove(id) else { continue };
+            m
+        } else {
+            let Some(m) = asked.get(id) else {
+                blocks.push(untrusted("earlier message", &i.text));
+                continue;
+            };
+            if m.is_team_post() {
+                continue;
+            }
+            m.clone().for_model(c)?
+        };
+        let reply = match (&mut packet, m.reply_to.as_deref()) {
+            (Some(packet), Some(id)) => packet.source(c, id)?,
+            (None, Some(id)) => message::get(c, id).ok(),
+            (_, None) => None,
+        };
+        if let Some(q) = reply {
             let quote = brief(&plain(&q.parts), 600);
             blocks.push(format!(
                 "[From Chausar] The next message replies to this one from {}:\n{}",
@@ -666,6 +712,11 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
                 .into(),
         );
     }
+    let history = if let Some(packet) = packet {
+        packet.fill(c, s, cut, &mut blocks, before_inputs)?
+    } else {
+        replay(c, &conv, a, floor, cut, last, model_client)?
+    };
     let memories = recalled.into_iter().map(|m| m.id).collect();
     Ok(Assembled {
         history_mark: crate::forget::mark(c)?,
