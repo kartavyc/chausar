@@ -34,7 +34,9 @@ export function waitingFor(
 ) {
   const children = new Map<string, HelperJob>();
   for (const job of jobs) {
-    if (job.parent_run_id !== parent || !active(job)) continue;
+    // A task that ran out of budget, or failed and needs review, is still owed: the wait stays
+    // open until it finishes or is stopped, so keep saying who has it.
+    if (job.parent_run_id !== parent || job.state === "done" || job.state === "stopped") continue;
     children.set(`run:${job.id}`, job);
     if (job.task_id) children.set(`task:${job.task_id}`, job);
   }
