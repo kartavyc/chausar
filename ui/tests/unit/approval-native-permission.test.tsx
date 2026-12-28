@@ -229,7 +229,7 @@ it.each([
     expect(call).toHaveBeenCalledTimes(1);
 
     await delivery(evidence);
-    const stale = { ...request, native_permission_delivery: "waiting" };
+    const stale: Approval = { ...request, native_permission_delivery: "waiting" };
     const saved = { ...request, updated_at: 2, native_permission_delivery: evidence };
     first.resolve(stale);
     fresh.resolve(saved);
@@ -260,7 +260,7 @@ it("offers a retry in chat and details when updating a loaded approval fails", a
   }
   expect(call).toHaveBeenCalledTimes(2);
 
-  const sent = { ...request, native_permission_delivery: "sent" };
+  const sent: Approval = { ...request, native_permission_delivery: "sent" };
   call.mockResolvedValueOnce(sent);
   const retried = await open.refetch();
   for (const html of approvalViews(retried)) expect(html).toContain("Permission sent");
@@ -279,7 +279,7 @@ it("keeps the result of a switched workspace read when an old approval refresh f
   open.setOptions(options(otherWorkspace));
   await expect(open.getCurrentQuery().promise).rejects.toBe(failed);
   first.resolve(request);
-  const sent = { ...request, native_permission_delivery: "sent" };
+  const sent: Approval = { ...request, native_permission_delivery: "sent" };
   refresh.resolve(sent);
 
   await delivery("sent");

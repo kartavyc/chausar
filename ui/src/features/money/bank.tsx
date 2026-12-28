@@ -1,6 +1,6 @@
 /** The bank statement: bring a file in, see what matched what, and settle the rest by hand. */
 import { type ChangeEvent, useState } from "react";
-import type { ImportResult, Mapping } from "@/contracts";
+import type { BankLine as StatementLine, ImportResult, Mapping } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import {
@@ -22,7 +22,6 @@ import {
 import { useOwner } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
 import { BankMatch, statementSource } from "./bank-match";
-import type { StatementLine } from "./bank-contract";
 import { WORDS } from "./words";
 
 const day = (v: string) => date(Date.parse(`${v}T00:00:00`));

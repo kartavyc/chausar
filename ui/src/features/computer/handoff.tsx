@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
+  type Input,
+  type Output,
   asError,
   useAction,
   useCall,
@@ -16,42 +18,9 @@ import { Button, ErrorNote, Field, Section, Select, Status } from "@/kit";
 import { useOpenApps } from "./access";
 import { useComputerSessions } from "./session";
 
-export type Handoff = {
-  available: boolean;
-  can_request: boolean;
-  request: Request | null;
-};
-
-type Request = {
-  id: string;
-  workspace_id: string;
-  device_id: string;
-  device_name: string;
-  active: boolean;
-  remaining_ms: number;
-  pid: number | null;
-  window: string | null;
-  next: number | null;
-};
-
-type Reviewed = { review: string; window: string };
-type Id = { id: string };
-type Direction = "up" | "down";
-type HandoffOps = {
-  "computer.handoff_request": [Record<string, never>, { ok: boolean }];
-  "computer.handoff_review": [Id & { pid: number; window: number }, Reviewed];
-  "computer.handoff_allow": [Id & { review: string }, { ok: boolean }];
-  "computer.handoff_attend": [Id, { ok: boolean }];
-  "computer.handoff_end": [Id, { ok: boolean }];
-  "computer.handoff_scroll": [Id & { next: number; direction: Direction }, { ok: boolean }];
-};
-
-const useHandoffCall = () =>
-  useCall() as unknown as <N extends keyof HandoffOps>(
-    name: N,
-    input: HandoffOps[N][0],
-    signal?: AbortSignal,
-  ) => Promise<HandoffOps[N][1]>;
+export type Handoff = Output<"computer.sessions">["handoff"];
+type Reviewed = Output<"computer.handoff_review">;
+type Direction = Input<"computer.handoff_scroll">["direction"];
 
 export function WindowHandoff() {
   const sessions = useComputerSessions();
@@ -82,7 +51,7 @@ export function WindowHandoff() {
 function HandoffPanel({ host, online, handoff }: { host: boolean; online: boolean; handoff: Handoff }) {
   const { request, can_request: canRequest } = handoff;
   const { refetch } = useComputerSessions();
-  const call = useHandoffCall();
+  const call = useCall();
   const stop = useAction("computer.stop");
   const flight = useRef<AbortController | null>(null);
   const [attending, setAttending] = useState(false);
@@ -205,7 +174,7 @@ function HandoffPanel({ host, online, handoff }: { host: boolean; online: boolea
               {request.window && (
                 <>
                   {" "}
-                  · <bdi>{cleanText(request.window)}</bdi>
+                  · <bdi>{cleanText(request.window ?? "")}</bdi>
                 </>
               )}
             </span>
@@ -247,7 +216,7 @@ function HandoffPanel({ host, online, handoff }: { host: boolean; online: boolea
             host ? (
               <>
                 <p className="break-words font-medium">
-                  <bdi>{cleanText(request.window)}</bdi>
+                  <bdi>{cleanText(request.window ?? "")}</bdi>
                 </p>
                 <p>{t("The agent is paused. Choose Hand back when you want it to continue.")}</p>
               </>
@@ -265,7 +234,7 @@ function HandoffPanel({ host, online, handoff }: { host: boolean; online: boolea
             <ReviewWindow
               key={request.id}
               id={request.id}
-              pid={request.pid}
+              pid={request.pid ?? null}
               disabled={!online || attending}
               onAllow={begin}
             />
@@ -298,7 +267,7 @@ function ReviewWindow({
   disabled: boolean;
   onAllow: (review: Reviewed) => Promise<void>;
 }) {
-  const call = useHandoffCall();
+  const call = useCall();
   const apps = useOpenApps();
   const windows = useOp("computer.windows", {}, { topics: ["computer_apps"] });
   const [selected, select] = useState<string | null>(null);

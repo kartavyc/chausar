@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Ask Recall.ai to join one meeting and process its audio for live captions, with additional charges possible":
+    "Recall.ai को एक बैठक में शामिल होकर लाइव कैप्शन के लिए आवाज़ प्रोसेस करने को कहें। अतिरिक्त शुल्क लग सकता है।",
   "MCP connection": "MCP कनेक्शन",
   "MCP event": "MCP घटना",
   "MCP event arguments": "MCP घटना के लिए भेजी जाने वाली जानकारी",

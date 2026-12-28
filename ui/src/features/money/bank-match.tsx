@@ -3,7 +3,7 @@ import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Empty, ErrorNote, Field, Load, Select, date, money } from "@/kit";
 import { useMay } from "@/shell/role";
-import type { BankReview, ReceiptMatch, StatementLine } from "./bank-contract";
+import type { BankReview, ReceiptMatch, BankLine as StatementLine } from "@/contracts";
 import { CATEGORIES } from "./expense-dialog";
 
 const day = (v: string) => {

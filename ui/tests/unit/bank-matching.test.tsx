@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { BankMatchOptions, statementSource } from "@/features/money/bank-match";
-import type { BankReview, ReceiptMatch } from "@/features/money/bank-contract";
+import type { BankReview, ReceiptMatch } from "@/contracts";
 import { prefs } from "@/kit/prefs";
 
 const line = {
@@ -16,6 +16,7 @@ const line = {
 
 const receipt: ReceiptMatch = {
   payment: "rec_test_a",
+  receipt_version: 1,
   choice: "receipt_fixture",
   received_on: line.on_date,
   date_matches: true,
@@ -29,6 +30,7 @@ const receipt: ReceiptMatch = {
 const invoice = {
   line: line.id,
   invoice: "rec_invoice_fixture",
+  invoice_version: 1,
   buyer_title: "Juniper Calibration",
   number: "INV/0001",
   score: 60,
@@ -67,7 +69,7 @@ it("offers review for each possible receipt and withholds the new-payment action
 it("shows the distinct new-payment review and labels owner CSVs in Hindi", () => {
   prefs.set((previous) => ({ ...previous, language: "hi" }));
   expect(statementSource(line)).toBe("मालिक की दी हुई CSV फ़ाइल");
-  expect(statementSource({ ...line, source: undefined })).toBe("आयात की गई CSV फ़ाइल");
+  expect(statementSource({ ...line, source: "imported_csv" })).toBe("आयात की गई CSV फ़ाइल");
   const html = view([]);
   expect(html).toContain("नए भुगतान की समीक्षा करें");
   expect(html).toContain("रकम बकाया के बराबर है।");

@@ -14,13 +14,9 @@ import { Button, IconButton } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { go, usePlace } from "@/shell/router";
 import { viewLabel } from "./live";
-import type { Handoff } from "./handoff";
 
 /** Only session state is needed to draw the bar, never a picture or a window list. */
-export function useComputerSessions(): UseQueryResult<
-  Output<"computer.sessions"> & { handoff?: Handoff },
-  EngineError
-> {
+export function useComputerSessions(): UseQueryResult<Output<"computer.sessions">, EngineError> {
   const owner = useOwner();
   return useOp(
     "computer.sessions",

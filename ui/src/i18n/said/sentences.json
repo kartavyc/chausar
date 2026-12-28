@@ -469,6 +469,10 @@
       "crate": "outreach"
     },
     {
+      "text": "A contact profile already exists for this site.",
+      "crate": "browser"
+    },
+    {
       "text": "A control with no name.",
       "crate": "computer"
     },
@@ -705,8 +709,16 @@
       "crate": "business"
     },
     {
+      "text": "A person must review the receipt link.",
+      "crate": "business"
+    },
+    {
       "text": "A person's yes that a record belongs to its client is never a yes somewhere else. The record asks again there.",
       "crate": "server"
+    },
+    {
+      "text": "A phone conversation is already open. Wait for it to end.",
+      "crate": "connect"
     },
     {
       "text": "A pinned reply cannot trigger alerts.",
@@ -755,6 +767,10 @@
     {
       "text": "A record in Chausar shows it",
       "crate": "agents"
+    },
+    {
+      "text": "A recorded payment may already cover this statement line.",
+      "crate": "business"
     },
     {
       "text": "A reference picture is unavailable. Restore it before making another version.",
@@ -1090,6 +1106,10 @@
     },
     {
       "text": "Add a private note for an agent",
+      "crate": "agents"
+    },
+    {
+      "text": "Add a reaction without starting new work.",
       "crate": "agents"
     },
     {
@@ -1437,6 +1457,10 @@
       "crate": "kernel"
     },
     {
+      "text": "An agent’s temporary folder could not be cleaned up.",
+      "crate": "agents"
+    },
+    {
       "text": "An allowance must be more than nothing. Leave it out to remove it.",
       "crate": "connect"
     },
@@ -1773,6 +1797,10 @@
       "crate": "connect"
     },
     {
+      "text": "Ask Recall.ai to join one meeting and process its audio for live captions, with additional charges possible",
+      "crate": "connect"
+    },
+    {
       "text": "Ask a candidate which of two things to go by",
       "crate": "careers"
     },
@@ -1899,6 +1927,10 @@
     {
       "text": "Ask the owner to change your role.",
       "crate": "files"
+    },
+    {
+      "text": "Ask the owner to check and import the CSV.",
+      "crate": "business"
     },
     {
       "text": "Ask the owner to choose another browser profile for this agent.",
@@ -2074,6 +2106,10 @@
     },
     {
       "text": "At most 50,000 rows at a time.",
+      "crate": "business"
+    },
+    {
+      "text": "At most {value} can still be refunded to this invoice.",
       "crate": "business"
     },
     {
@@ -2389,11 +2425,19 @@
       "crate": "content"
     },
     {
+      "text": "Call reason",
+      "crate": "agents"
+    },
+    {
       "text": "Call web addresses",
       "crate": "market"
     },
     {
       "text": "Called",
+      "crate": "connect"
+    },
+    {
+      "text": "Caller replies are available for approved outgoing calls.",
       "crate": "connect"
     },
     {
@@ -2801,6 +2845,10 @@
       "crate": "content"
     },
     {
+      "text": "Chat kept",
+      "crate": "agents"
+    },
+    {
       "text": "Chat saves forms. Use Connections for passwords, keys and sign-in codes.",
       "crate": "agents"
     },
@@ -2875,6 +2923,10 @@
     {
       "text": "Chausar cannot watch the files folder for changes.",
       "crate": "files"
+    },
+    {
+      "text": "Chausar checks this list again before deleting the agent.",
+      "crate": "agents"
     },
     {
       "text": "Chausar could not capture a picture on the computer running it.",
@@ -2973,6 +3025,10 @@
       "crate": "content"
     },
     {
+      "text": "Chausar may ask providers to delete copies of removed chats and sessions it stops. Shared copies stay. Some providers archive or keep copies.",
+      "crate": "agents"
+    },
+    {
       "text": "Chausar may only use apps the owner has allowed.",
       "crate": "computer"
     },
@@ -2991,6 +3047,10 @@
     {
       "text": "Chausar records it. It does not move the money",
       "crate": "business"
+    },
+    {
+      "text": "Chausar retries cleanup of its own empty temporary folders. Folders with files are kept.",
+      "crate": "agents"
     },
     {
       "text": "Chausar runs the service. The old system is read-only.",
@@ -3179,6 +3239,10 @@
     {
       "text": "Check permission to use the website pictures and build again.",
       "crate": "content"
+    },
+    {
+      "text": "Check phone conversation availability",
+      "crate": "connect"
     },
     {
       "text": "Check plans, usage and credits",
@@ -3993,6 +4057,10 @@
       "crate": "content"
     },
     {
+      "text": "Choose a statement line to review.",
+      "crate": "business"
+    },
+    {
       "text": "Choose a tax treatment, or set the rate to 0.",
       "crate": "business"
     },
@@ -4147,6 +4215,10 @@
     {
       "text": "Choose an image file.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose an invoice for this split payment.",
+      "crate": "business"
     },
     {
       "text": "Choose an older or a newer backup.",
@@ -4613,6 +4685,10 @@
       "crate": "agents"
     },
     {
+      "text": "Clear the private caller reply",
+      "crate": "connect"
+    },
+    {
       "text": "Clear, bounce or reverse a payment",
       "crate": "business"
     },
@@ -4819,6 +4895,10 @@
     {
       "text": "Confirm the candidate's private service email in the Candidate file before preparing an invoice letter.",
       "crate": "market"
+    },
+    {
+      "text": "Confirm the exact HTTPS origin before filling a contact field.",
+      "crate": "browser"
     },
     {
       "text": "Confirm the member using this device",
@@ -5291,6 +5371,10 @@
     {
       "text": "Create the missing record type or fields in Records, then check again.",
       "crate": "market"
+    },
+    {
+      "text": "Create this file or replace its contents if it already exists.",
+      "crate": "computer"
     },
     {
       "text": "Creating its items one by one.",
@@ -5953,6 +6037,10 @@
       "crate": "browser"
     },
     {
+      "text": "Enter at least one contact field within the allowed lengths.",
+      "crate": "browser"
+    },
+    {
       "text": "Enter both the Turnstile secret and the Resend key.",
       "crate": "server"
     },
@@ -5974,6 +6062,10 @@
     },
     {
       "text": "Enter one different full number starting with + and a single line of up to 300 characters.",
+      "crate": "connect"
+    },
+    {
+      "text": "Enter one line of up to 300 characters for the response.",
       "crate": "connect"
     },
     {
@@ -6167,6 +6259,10 @@
     {
       "text": "Exclude an image from future AI replies",
       "crate": "agents"
+    },
+    {
+      "text": "Existing receipt",
+      "crate": "business"
     },
     {
       "text": "Expect a workspace from another engine",
@@ -6726,6 +6822,10 @@
     },
     {
       "text": "Get everyone’s permission and approve Recall.ai charges for this meeting.",
+      "crate": "connect"
+    },
+    {
+      "text": "Get everyone’s permission for Recall.ai to process meeting audio and approve any additional live transcription charges.",
       "crate": "connect"
     },
     {
@@ -7461,6 +7561,10 @@
       "crate": "agents"
     },
     {
+      "text": "Imported CSV",
+      "crate": "business"
+    },
+    {
       "text": "In full",
       "crate": "market"
     },
@@ -7487,6 +7591,10 @@
     {
       "text": "Incoming payment message",
       "crate": "business"
+    },
+    {
+      "text": "Inline image attachment",
+      "crate": "agents"
     },
     {
       "text": "Input",
@@ -8053,7 +8161,7 @@
       "crate": "agents"
     },
     {
-      "text": "Its folder of files, and conversations it shares with people or other agents.",
+      "text": "Its folder of files, linked folders, shared memories, tasks, receipts and activity records.",
       "crate": "agents"
     },
     {
@@ -8397,12 +8505,20 @@
       "crate": "connect"
     },
     {
+      "text": "Link a statement line to an existing receipt",
+      "crate": "business"
+    },
+    {
       "text": "Link that stops working",
       "crate": "content"
     },
     {
       "text": "Link the real folder instead.",
       "crate": "files"
+    },
+    {
+      "text": "Link the statement line to this receipt and keep the recorded amount and invoice balances.",
+      "crate": "business"
     },
     {
       "text": "Link two records",
@@ -8805,6 +8921,10 @@
       "crate": "content"
     },
     {
+      "text": "Live captions are not set up on this server.",
+      "crate": "connect"
+    },
+    {
       "text": "Live tables stay in the workspace. Add another widget to share a report.",
       "crate": "dashboards"
     },
@@ -9073,7 +9193,19 @@
       "crate": "agents"
     },
     {
+      "text": "MCP connection",
+      "crate": "connect"
+    },
+    {
+      "text": "MCP event",
+      "crate": "connect"
+    },
+    {
       "text": "MCP event access changed. Choose the event again before switching on.",
+      "crate": "connect"
+    },
+    {
+      "text": "MCP event arguments",
       "crate": "connect"
     },
     {
@@ -9307,6 +9439,10 @@
     {
       "text": "Match an employer's suggested times with a candidate's",
       "crate": "careers"
+    },
+    {
+      "text": "Matching details",
+      "crate": "business"
     },
     {
       "text": "Maximum lifetime",
@@ -10197,6 +10333,10 @@
       "crate": "market"
     },
     {
+      "text": "One reviewed response on a live phone call",
+      "crate": "connect"
+    },
+    {
       "text": "One yes covers at most {most} posts, so that every one can be read.",
       "crate": "social"
     },
@@ -10689,6 +10829,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the owner can import a statement.",
+      "crate": "business"
+    },
+    {
       "text": "Only the owner can link folders.",
       "crate": "files"
     },
@@ -10975,6 +11119,10 @@
     {
       "text": "Only the owner on this computer can manage team folders.",
       "crate": "agents"
+    },
+    {
+      "text": "Only the owner on this computer can review caller replies.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner on this computer can set up email sign-in.",
@@ -11337,6 +11485,10 @@
       "crate": "business"
     },
     {
+      "text": "Open the statement line again and review the latest details.",
+      "crate": "business"
+    },
+    {
       "text": "Open the task",
       "crate": "business"
     },
@@ -11439,6 +11591,10 @@
     {
       "text": "Outlook has too many folders to list safely.",
       "crate": "connect"
+    },
+    {
+      "text": "Owner-supplied CSV",
+      "crate": "business"
     },
     {
       "text": "Package",
@@ -11913,6 +12069,10 @@
       "crate": "connect"
     },
     {
+      "text": "Private remote computer",
+      "crate": "computer"
+    },
+    {
       "text": "Produce campaign pieces",
       "crate": "content"
     },
@@ -12158,6 +12318,10 @@
     },
     {
       "text": "React to a message",
+      "crate": "agents"
+    },
+    {
+      "text": "Reaction",
       "crate": "agents"
     },
     {
@@ -12449,6 +12613,10 @@
       "crate": "social"
     },
     {
+      "text": "Read up to {max_events} events from the last {lookback_days} days for this scheduled check.",
+      "crate": "connect"
+    },
+    {
       "text": "Read what a candidate said",
       "crate": "careers"
     },
@@ -12697,6 +12865,10 @@
       "crate": "connect"
     },
     {
+      "text": "Record the reply in the teammate conversation without starting new work.",
+      "crate": "agents"
+    },
+    {
       "text": "Record their own agreement to a service call at this number first.",
       "crate": "connect"
     },
@@ -12889,6 +13061,10 @@
       "crate": "server"
     },
     {
+      "text": "Remote file path",
+      "crate": "computer"
+    },
+    {
       "text": "Remove",
       "crate": "kernel"
     },
@@ -13049,6 +13225,10 @@
       "crate": "connect"
     },
     {
+      "text": "Removed",
+      "crate": "agents"
+    },
+    {
       "text": "Rename a device",
       "crate": "server"
     },
@@ -13127,6 +13307,10 @@
     {
       "text": "Reply to everyone in the meeting",
       "crate": "connect"
+    },
+    {
+      "text": "Reply to teammate message",
+      "crate": "agents"
     },
     {
       "text": "Report title",
@@ -13261,6 +13445,10 @@
       "crate": "business"
     },
     {
+      "text": "Review",
+      "crate": "agents"
+    },
+    {
       "text": "Review a browser lesson as a new skill",
       "crate": "agents"
     },
@@ -13307,6 +13495,10 @@
     {
       "text": "Review a shared workspace naming offer",
       "crate": "server"
+    },
+    {
+      "text": "Review a statement line",
+      "crate": "business"
     },
     {
       "text": "Review a timeline edit",
@@ -13417,6 +13609,10 @@
       "crate": "business"
     },
     {
+      "text": "Review one exact response to the caller",
+      "crate": "connect"
+    },
+    {
       "text": "Review one reply to the meeting",
       "crate": "connect"
     },
@@ -13461,6 +13657,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review the agent again before deleting it.",
+      "crate": "agents"
+    },
+    {
       "text": "Review the caption changes before saving this edit.",
       "crate": "content"
     },
@@ -13475,6 +13675,10 @@
     {
       "text": "Review the existing customer in Money before recording the fee.",
       "crate": "market"
+    },
+    {
+      "text": "Review the existing payments and link the receipt for this transfer, or set the line aside.",
+      "crate": "business"
     },
     {
       "text": "Review the latest times before moving the schedules.",
@@ -13517,6 +13721,10 @@
       "crate": "browser"
     },
     {
+      "text": "Review what deleting an agent does",
+      "crate": "agents"
+    },
+    {
       "text": "Review which AI would draft from this meeting",
       "crate": "connect"
     },
@@ -13542,6 +13750,10 @@
     },
     {
       "text": "Ring the owner in Chausar for a voice chat.",
+      "crate": "agents"
+    },
+    {
+      "text": "Ring the owner in Chausar for up to {number} seconds. The voice chat starts only if the owner answers.",
       "crate": "agents"
     },
     {
@@ -14289,6 +14501,10 @@
       "crate": "market"
     },
     {
+      "text": "Scheduled routine",
+      "crate": "connect"
+    },
+    {
       "text": "Score a prospect",
       "crate": "market"
     },
@@ -14489,6 +14705,10 @@
       "crate": "browser"
     },
     {
+      "text": "See the private caller reply",
+      "crate": "connect"
+    },
+    {
       "text": "See the rules for messages",
       "crate": "outreach"
     },
@@ -14562,6 +14782,10 @@
     },
     {
       "text": "Select a browser tab",
+      "crate": "browser"
+    },
+    {
+      "text": "Select an empty visible contact field on the confirmed site.",
       "crate": "browser"
     },
     {
@@ -14711,6 +14935,14 @@
     {
       "text": "Send the enquiry from the contact page.",
       "crate": "content"
+    },
+    {
+      "text": "Send the message to the teammate’s existing work.",
+      "crate": "agents"
+    },
+    {
+      "text": "Send the reply and let the teammate continue their waiting work.",
+      "crate": "agents"
     },
     {
       "text": "Send the spreadsheet itself, or save it as CSV.",
@@ -14921,6 +15153,10 @@
       "crate": "connect"
     },
     {
+      "text": "Set up the public HTTPS phone callback before asking for a reply.",
+      "crate": "connect"
+    },
+    {
       "text": "Set up two people",
       "crate": "server"
     },
@@ -14983,6 +15219,10 @@
     {
       "text": "Shared instructions or style changed. Reopen them to check the latest text.",
       "crate": "agents"
+    },
+    {
+      "text": "Shared remote computer",
+      "crate": "computer"
     },
     {
       "text": "Sheet \"{name}\" has something in column {number}, past the {cols} columns a table may have.",
@@ -15189,6 +15429,10 @@
       "crate": "files"
     },
     {
+      "text": "Size in bytes",
+      "crate": "computer"
+    },
+    {
       "text": "Skill",
       "crate": "market"
     },
@@ -15377,6 +15621,10 @@
       "crate": "content"
     },
     {
+      "text": "Speak the reviewed response on this call",
+      "crate": "connect"
+    },
+    {
       "text": "Speech",
       "crate": "content"
     },
@@ -15537,6 +15785,14 @@
       "crate": "connect"
     },
     {
+      "text": "Start work for the teammate and wait for a reply.",
+      "crate": "agents"
+    },
+    {
+      "text": "Start work for the teammate without waiting for a reply.",
+      "crate": "agents"
+    },
+    {
       "text": "Start {name}, then try again.",
       "crate": "providers"
     },
@@ -15591,6 +15847,14 @@
     {
       "text": "State history of one record",
       "crate": "kernel"
+    },
+    {
+      "text": "Statement date",
+      "crate": "business"
+    },
+    {
+      "text": "Statement source",
+      "crate": "business"
     },
     {
       "text": "States",
@@ -15701,6 +15965,10 @@
       "crate": "files"
     },
     {
+      "text": "Stop sharing live captions with Chausar",
+      "crate": "connect"
+    },
+    {
       "text": "Stop signing in to an AI provider",
       "crate": "providers"
     },
@@ -15767,6 +16035,10 @@
     {
       "text": "Store confirmed onboarding answers",
       "crate": "market"
+    },
+    {
+      "text": "Streaming captions are available only during the meeting.",
+      "crate": "connect"
     },
     {
       "text": "Stripe charges a fee per successful payment, which varies by country and card. No monthly fee.",
@@ -16041,6 +16313,10 @@
       "crate": "market"
     },
     {
+      "text": "Task left unassigned",
+      "crate": "agents"
+    },
+    {
       "text": "Tax",
       "crate": "business"
     },
@@ -16058,6 +16334,18 @@
     },
     {
       "text": "Teammate",
+      "crate": "agents"
+    },
+    {
+      "text": "Teammate delivery changed. Review the message again.",
+      "crate": "agents"
+    },
+    {
+      "text": "Teammate message",
+      "crate": "agents"
+    },
+    {
+      "text": "Teammate recipient",
       "crate": "agents"
     },
     {
@@ -16095,6 +16383,10 @@
     {
       "text": "Templates checked. Next: test the alert numbers.",
       "crate": "careers"
+    },
+    {
+      "text": "Temporary folders",
+      "crate": "agents"
     },
     {
       "text": "Terminal",
@@ -17621,6 +17913,10 @@
       "crate": "agents"
     },
     {
+      "text": "The agent removal review changed.",
+      "crate": "agents"
+    },
+    {
       "text": "The agent says",
       "crate": "browser"
     },
@@ -17647,6 +17943,14 @@
     {
       "text": "The agent’s picture changed. Open it again before saving.",
       "crate": "agents"
+    },
+    {
+      "text": "The agent’s profile and settings, including its instructions.",
+      "crate": "agents"
+    },
+    {
+      "text": "The amounts match. Verify the transfer before linking.",
+      "crate": "business"
     },
     {
       "text": "The answer came back in the wrong form.",
@@ -17775,6 +18079,10 @@
     {
       "text": "The brand kit has no {key} colour.",
       "crate": "content"
+    },
+    {
+      "text": "The browser connection is unavailable.",
+      "crate": "browser"
     },
     {
       "text": "The browser could not isolate this site’s data.",
@@ -17971,6 +18279,10 @@
     {
       "text": "The connection to {service} dropped.",
       "crate": "connect"
+    },
+    {
+      "text": "The contact field changed. Select it again.",
+      "crate": "browser"
     },
     {
       "text": "The control could not be read.",
@@ -19289,6 +19601,10 @@
       "crate": "connect"
     },
     {
+      "text": "The recorded reference differs from the statement reference.",
+      "crate": "business"
+    },
+    {
       "text": "The recurring billing terms changed. Ask for approval again.",
       "crate": "business"
     },
@@ -19550,6 +19866,10 @@
     },
     {
       "text": "The split must add up to exactly {value} (received plus tax deducted).",
+      "crate": "business"
+    },
+    {
+      "text": "The statement or payment details changed since review.",
       "crate": "business"
     },
     {
@@ -20589,6 +20909,10 @@
       "crate": "browser"
     },
     {
+      "text": "This browser profile has too many contact profiles.",
+      "crate": "browser"
+    },
+    {
       "text": "This browser profile has too many saved sign-ins.",
       "crate": "browser"
     },
@@ -20719,6 +21043,14 @@
     {
       "text": "This connection is not waiting for a sign-in.",
       "crate": "connect"
+    },
+    {
+      "text": "This contact field is empty.",
+      "crate": "browser"
+    },
+    {
+      "text": "This contact profile changed or is no longer available for the site.",
+      "crate": "browser"
     },
     {
       "text": "This conversation changed. Check the latest messages first.",
@@ -21245,6 +21577,10 @@
       "crate": "connect"
     },
     {
+      "text": "This payment already has a refund and cannot be reversed.",
+      "crate": "business"
+    },
+    {
       "text": "This payment change needs its own approval.",
       "crate": "business"
     },
@@ -21275,6 +21611,10 @@
     {
       "text": "This person's record was erased, so they cannot be taken on again.",
       "crate": "careers"
+    },
+    {
+      "text": "This phone conversation is no longer ready for a reply.",
+      "crate": "connect"
     },
     {
       "text": "This picture version cannot be copied. Check the file and its sharing restrictions.",
@@ -21371,6 +21711,10 @@
     {
       "text": "This question is closed. Send a new message if it still matters.",
       "crate": "agents"
+    },
+    {
+      "text": "This receipt cannot be linked to the statement line.",
+      "crate": "business"
     },
     {
       "text": "This record cannot be read, so nothing about it can be agreed to.",
@@ -21727,6 +22071,10 @@
     {
       "text": "This view of the tab is out of date or has already been used.",
       "crate": "browser"
+    },
+    {
+      "text": "This visit did not use streaming captions.",
+      "crate": "connect"
     },
     {
       "text": "This was approved on the candidate's page, so you have to send it yourself.",
@@ -22105,6 +22453,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Try the cleanup again from Home.",
+      "crate": "agents"
+    },
+    {
       "text": "Turn a skill on or off",
       "crate": "agents"
     },
@@ -22206,6 +22558,10 @@
     },
     {
       "text": "Typing stopped: Command or Control is held down.",
+      "crate": "computer"
+    },
+    {
+      "text": "UTF-8 text to write",
       "crate": "computer"
     },
     {
@@ -23549,6 +23905,10 @@
       "crate": "agents"
     },
     {
+      "text": "Work stopped",
+      "crate": "agents"
+    },
+    {
       "text": "Work the business's software did or planned that mentions you",
       "crate": "kernel"
     },
@@ -24877,10 +25237,6 @@
       "crate": "agents"
     },
     {
-      "text": "{runs} pieces of work it is doing now",
-      "crate": "agents"
-    },
-    {
       "text": "{said} seconds were given, but the recording is {own} seconds long. The price is for the recording.",
       "crate": "content"
     },
@@ -24919,10 +25275,6 @@
     {
       "text": "{tabs} open tabs are closed",
       "crate": "browser"
-    },
-    {
-      "text": "{tasks} tasks given to it are left without anyone",
-      "crate": "agents"
     },
     {
       "text": "{text} has no {f}, so there is nobody to bill. Fill it in.",
@@ -25940,7 +26292,7 @@
     },
     {
       "text": "{address} ({connector})",
-      "crate": "business",
+      "crate": "agents",
       "why": "too little fixed text"
     },
     {
@@ -25961,6 +26313,11 @@
     {
       "text": "{detail}.",
       "crate": "workflows",
+      "why": "too little fixed text"
+    },
+    {
+      "text": "{directory}/{path}",
+      "crate": "computer",
       "why": "too little fixed text"
     },
     {
@@ -25996,11 +26353,6 @@
     {
       "text": "{id} · {value} from {value2}",
       "crate": "business",
-      "why": "too little fixed text"
-    },
-    {
-      "text": "{id}/{path}",
-      "crate": "market",
       "why": "too little fixed text"
     },
     {
@@ -26074,7 +26426,7 @@
       "why": "too little fixed text"
     },
     {
-      "text": "{title} · {value} · {value2}",
+      "text": "{title} · {value} · {amount}",
       "crate": "business",
       "why": "too little fixed text"
     },

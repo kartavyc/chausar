@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The browser connection is unavailable.": "ब्राउज़र से कनेक्शन उपलब्ध नहीं है।",
   "Confirm the exact HTTPS origin before filling a contact field.":
     "संपर्क फ़ील्ड भरने से पहले सटीक HTTPS साइट पते की पुष्टि करें।",
   "The contact field changed. Select it again.": "संपर्क फ़ील्ड बदल गया है। उसे फिर से चुनें।",

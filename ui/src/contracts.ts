@@ -127,6 +127,16 @@ export type ActIn = {
   path?: string | null;
 };
 
+export type Action = {
+  key: string;
+  title: string;
+  kind: ItemKind;
+  id?: string | null;
+  operation: string;
+  status: ActionStatus;
+  error?: string | null;
+};
+
 /** A named thing people and agents can do to an object: it calls one operation. */
 export type ActionDef = {
   name: string;
@@ -137,6 +147,8 @@ export type ActionDef = {
   /** Only offered in these states. Empty means always. */
   states?: string[];
 };
+
+export type ActionStatus = "unconfirmed" | "recorded" | "failed" | "changed_since" | "not_started";
 
 export type ActivationState = "working" | "done" | "undoing" | "undone";
 
@@ -412,6 +424,11 @@ export type AgentMessage = {
   files?: AttachmentRevision[];
   /** Exact workspace image revisions, shown inline when supported. */
   images?: AttachmentRevision[];
+};
+
+export type AgentRemovalReview = {
+  revision: string;
+  shown: Shown[];
 };
 
 export type AgentState = "active" | "paused" | "archived";
@@ -793,12 +810,19 @@ export type Approval = {
   state: ApprovalState;
   answer_note?: string | null;
   result?: unknown;
+  /** Delivery of the one-time permission reply over ACP. Absent on older requests and other approvals. */
+  native_permission_delivery?: NativePermissionDelivery | null;
   expires_at: number;
   created_at: number;
   updated_at: number;
 };
 
 export type Approval2 = {
+  id: string;
+  review: string;
+};
+
+export type Approval3 = {
   id: string;
   /** `each` or `sequence`. */
   level: ApprovalLevel;
@@ -1176,6 +1200,18 @@ export type Attachment = {
   reference?: string | null;
 };
 
+export type AttachmentDownload = {
+  thread_id: string;
+  message_id: string;
+  section: string;
+  reference: string;
+};
+
+export type AttachmentMessage = {
+  thread_id: string;
+  message_id: string;
+};
+
 /** What the sender saw when choosing a file. Never resolve a file from the hash alone. */
 export type AttachmentRevision = {
   id: string;
@@ -1283,6 +1319,14 @@ export type BankLine = {
   reference?: string | null;
   state: string;
   payment_id?: string | null;
+  source: StatementSource;
+};
+
+export type BankReview = {
+  line: BankLine;
+  receipts: ReceiptMatch[];
+  invoices: Suggestion[];
+  proof: string;
 };
 
 export type Begin = {
@@ -1327,7 +1371,7 @@ export type Billed = {
   period?: string;
   /** Each invoice drafted: `rule`, `record` (who is billed), `period`, `invoice` (the draft's id), `lines` and `amount_minor`. A month already billed gives `already: true` instead of lines. */
   drafts?: unknown[];
-  /** Bills already issued on an earlier run, apart from the drafts: `invoice`, `number`, `issue_date` and `letter` (`none`, `waiting` or `sent`). */
+  /** Bills already issued on an earlier run, apart from the drafts: `invoice`, `number`, `issue_date` and `letter` (`none`, `waiting`, `sent` or `review`). */
   issued?: unknown[];
   /** What a run has left to do: the drafts, then the issued bills whose letter was never written. A workflow loops over this, issues what is still a draft and writes each letter once. */
   to_go_on?: unknown[];
@@ -2857,6 +2901,7 @@ export type ComputerReview = {
 
 export type ComputerSessions = {
   active: ComputerUse[];
+  handoff: HandoffStatus;
   view_role: ViewRole;
   view?: WindowView | null;
   view_starts: number;
@@ -2919,6 +2964,8 @@ export type ConfirmInput = {
   /** Money out: record it as an expense in this category. */
   category?: string | null;
   about?: string | null;
+  /** The current review returned by money.bank_review, for an explicitly reviewed credit. */
+  review?: string | null;
 };
 
 export type ConfirmRecord = {
@@ -3302,6 +3349,52 @@ export type Contact2 = {
   general: boolean;
 };
 
+export type ContactCreate = {
+  profile: string;
+  origin: string;
+  fields: {
+    "address-level1"?: string;
+    "address-level2"?: string;
+    "address-line1"?: string;
+    "address-line2"?: string;
+    "country-name"?: string;
+    email?: string;
+    name?: string;
+    "postal-code"?: string;
+    tel?: string;
+  };
+};
+
+export type ContactFill = {
+  profile: string;
+  id: string;
+  revision: string;
+  origin: string;
+  tab: string;
+  document: string;
+  field: ContactProfileField;
+};
+
+export type ContactProfileField = "name" | "email" | "tel" | "address-line1" | "address-line2" | "address-level2" | "address-level1" | "postal-code" | "country-name";
+
+export type ContactUpdate = {
+  profile: string;
+  id: string;
+  revision: string;
+  origin: string;
+  fields: {
+    "address-level1"?: string;
+    "address-level2"?: string;
+    "address-line1"?: string;
+    "address-line2"?: string;
+    "country-name"?: string;
+    email?: string;
+    name?: string;
+    "postal-code"?: string;
+    tel?: string;
+  };
+};
+
 export type ContentProject = {
   id: string;
   kind: ProjectKind;
@@ -3434,6 +3527,11 @@ export type ConversationHistoryQuery = {
   order?: ConversationOrder | null;
 };
 
+export type ConversationKey = {
+  line_id: string;
+  review_id: string;
+};
+
 export type ConversationKind = "direct" | "group" | "side" | "work";
 
 export type ConversationOrder = "recent" | "created" | "unread_group" | "unread_first";
@@ -3449,6 +3547,16 @@ export type ConversationRead = {
 };
 
 export type ConversationState = "open" | "paused" | "archived";
+
+export type ConversationStatus = {
+  state: "waiting_for_consent";
+} | {
+  state: "waiting_for_reply";
+} | {
+  state: "reply_ready";
+  text: string;
+  remaining_ms: number;
+};
 
 export type ConversationUpdate = {
   expected_agents?: string[] | null;
@@ -3583,6 +3691,13 @@ export type CustomerBrief = {
   open: CustomerSource[];
   recent: CustomerSource[];
   limited: boolean;
+};
+
+export type CustomerCreate = {
+  type: string;
+  fields: Record<string, unknown>;
+  /** Start in this stage of the record's lifecycle. Otherwise use its first stage. */
+  state?: string | null;
 };
 
 export type CustomerEdit = {
@@ -4061,6 +4176,8 @@ export type DirectTarget = {
 
 export type Direction = "in" | "out";
 
+export type Direction2 = "update" | "rollback";
+
 export type DirectoryEntry = {
   name: string;
   url: string;
@@ -4250,6 +4367,13 @@ export type Download = {
 export type DownloadIn = {
   site_id: string;
   handover_id: string;
+};
+
+export type DownloadedMailAttachment = {
+  section: string;
+  reference: string;
+  name: string;
+  base64: string;
 };
 
 export type Draft = {
@@ -4851,6 +4975,8 @@ export type Facts = {
   quoted?: boolean;
   /** Customer or other business object the call is about. */
   object_id?: string | null;
+  /** Other business records named by the exact input. The approval already binds that input. Use `content` to bind any record choices resolved from mutable data. */
+  object_ids?: string[];
   /** For a press on a page or in an app, where nobody can be named: the control and where it is, in words (`"Send" on web.whatsapp.com`), with its key in `object_id`. The owner may allow it from then on, for whoever it reaches, so it is only ever worked out from the page itself. Never set for paying: the amount cannot be seen. */
   place?: string | null;
   connector?: string | null;
@@ -5960,6 +6086,12 @@ export type HandoffResult = {
   shortened: boolean;
 };
 
+export type HandoffStatus = {
+  available: boolean;
+  can_request: boolean;
+  request?: Status7 | null;
+};
+
 export type HandoffTabIn = {
   tab: string;
   /** Require this exact current request in the originating chat. */
@@ -7049,7 +7181,7 @@ export type LimitsSave = {
 };
 
 export type Line = {
-  /** Customer or service id; empty when the records did not say. */
+  /** Customer or service id; empty when the report has no current record to link. */
   id: string;
   title: string;
   currency: string;
@@ -7164,6 +7296,14 @@ export type LinkInput = {
   to: string;
 };
 
+export type LinkInput2 = {
+  line: string;
+  /** The chosen receipt's selection returned by money.bank_review. */
+  receipt: string;
+  /** The proof returned by money.bank_review for this statement line. */
+  review: string;
+};
+
 export type LinkObject = {
   person_id: string;
   object_id: string;
@@ -7255,7 +7395,7 @@ export type Listing = {
   price?: Money | null;
   locality?: string;
   city?: string;
-  status?: Status7;
+  status?: Status8;
   /** Expected possession, `YYYY-MM`. */
   possession?: string | null;
   registration?: Registration2 | null;
@@ -7439,6 +7579,13 @@ export type Mail = {
   working_days?: number | null;
   subject?: string | null;
   text: string;
+};
+
+export type MailAttachment = {
+  section: string;
+  reference: string;
+  name: string;
+  available: boolean;
 };
 
 /** One provider folder eligible for new-mail checks. */
@@ -8552,6 +8699,8 @@ export type MeetingJoin = {
   review: string;
   everyone_agreed: boolean;
   confirm_cost: boolean;
+  everyone_agreed_live_captions?: boolean;
+  confirm_live_captions_cost?: boolean;
 };
 
 export type MeetingLanguage = "en" | "hi";
@@ -8587,17 +8736,21 @@ export type MeetingReplyResult = {
 export type MeetingRequest = {
   connection_id: string;
   link: string;
+  /** Ask Recall to process meeting audio for short-lived live captions. */
+  live_captions?: boolean;
 };
 
 export type MeetingReview = {
   platform: string;
   region: string;
   review: string;
+  live_captions_available: boolean;
 };
 
 export type MeetingStatus = {
   phase: MeetingPhase;
   captions: MeetingCaptions;
+  live_captions: boolean;
   leave_requested: boolean;
   can_leave: boolean;
   reply_review?: string | null;
@@ -8619,6 +8772,14 @@ export type MeetingSummaryRequest = {
 export type MeetingTranscript = {
   lines: MeetingLine[];
   incomplete: boolean;
+  /** Present only when the caller requested a guarded live view. */
+  live?: MeetingCaptions | null;
+};
+
+export type MeetingTranscriptRequest = {
+  id: string;
+  /** Only return live captions for this verified participant. */
+  live_review?: string | null;
 };
 
 /** What the provider counted. Missing figures were not reported, not zero. */
@@ -8635,6 +8796,7 @@ export type MeetingVisit = {
   requested_at: number;
   bot?: string | null;
   terminal?: MeetingPhase | null;
+  live_captions: boolean;
 };
 
 export type MemberImpact = {
@@ -9255,6 +9417,8 @@ export type NativeKey = {
   revision: number;
   key: string;
 };
+
+export type NativePermissionDelivery = "waiting" | "withheld" | "cancelled" | "uncertain" | "sent";
 
 export type NavigateIn = {
   tab: string;
@@ -10547,6 +10711,7 @@ export type PhoneHistory = {
   unresolved: boolean;
   /** A confirmed outgoing call lacks a provider reference. Never infer one from a number. */
   missing_reference: boolean;
+  recovery: RecoveryOffer[];
 };
 
 export type PhoneLanguage = "english" | "hindi";
@@ -10560,6 +10725,43 @@ export type PhoneLine = {
   connected_at: number;
 };
 
+export type PhoneMediaApproval = {
+  call: PhoneMediaCall;
+  consent: boolean;
+};
+
+export type PhoneMediaCall = {
+  transport: PhoneMediaTransport;
+  line_id: string;
+  call_id: string;
+};
+
+export type PhoneMediaReview = {
+  call: PhoneMediaCall;
+  from: string;
+  to: string;
+  duration_ms: number;
+  exchanges: number;
+};
+
+export type PhoneMediaReviewRequest = {
+  transport: PhoneMediaTransport;
+};
+
+export type PhoneMediaTransport = "loopback" | "twilio";
+
+export type PhoneMediaTurn = {
+  sequence: number;
+  caller: Phrase;
+  assistant: Phrase;
+  active: boolean;
+};
+
+export type PhoneMediaTurnRequest = {
+  call: PhoneMediaCall;
+  sequence: number;
+};
+
 export type PhoneMessage = {
   line_id: string;
   peer: string;
@@ -10567,6 +10769,7 @@ export type PhoneMessage = {
   message: string;
   /** Present only to speak on this live incoming call. Never dial a callback. */
   incoming_sid?: string | null;
+  listen?: boolean;
 };
 
 export type PhoneParties = {
@@ -10587,6 +10790,8 @@ export type PhoneReview = {
   consent_id: string;
   review_id: string;
   expires_at: number;
+  callback_origin?: string | null;
+  conversation_prompts?: Prompts | null;
 };
 
 export type PhoneSetup = {
@@ -10602,6 +10807,8 @@ export type Photo = {
   /** What it shows; the alt text is written from this and the listing, in every language. */
   room?: Room;
 };
+
+export type Phrase = "ask_about_repair" | "offer_repair_time" | "accept_repair_time" | "confirm_repair_time";
 
 export type Pick = {
   id: string;
@@ -12454,6 +12661,14 @@ export type PromptCache = {
   revision?: string | null;
 };
 
+export type Prompts = {
+  disclosure: string;
+  opt_in: string;
+  listen: string;
+};
+
+export type Proof = "unavailable" | "waiting" | "ambiguous" | "ready";
+
 export type Propose = {
   site_id: string;
   texts: TextIn2[];
@@ -12920,6 +13135,30 @@ export type Receipt = {
   updated_at: number;
 };
 
+export type ReceiptInvoice = {
+  id: string;
+  number?: string | null;
+  buyer_id?: string | null;
+  buyer_title?: string | null;
+  minor: number;
+};
+
+export type ReceiptMatch = {
+  payment: string;
+  choice: string;
+  received_on: string;
+  date_matches: boolean;
+  reference_matches: boolean;
+  reference_differs: boolean;
+  status: ReceiptMatchStatus;
+  invoices: ReceiptInvoice[];
+  buyer_id?: string | null;
+  buyer_title?: string | null;
+  receipt_version: number;
+};
+
+export type ReceiptMatchStatus = "can_link" | "already_linked" | "not_cleared";
+
 export type ReceiptSettle = {
   id: string;
   happened: boolean;
@@ -12946,6 +13185,8 @@ export type RecentPhoneCalls = {
   id: string;
   /** Prefer a direct observation while Twilio's call list catches up. */
   watch?: PhoneParties | null;
+  /** On explicit owner action, verify only the provider reference already bound to this receipt. */
+  recover_receipt?: string | null;
 };
 
 export type Recheck = {
@@ -13055,7 +13296,26 @@ export type Recover = {
   action: RecoveryAction;
 };
 
+export type RecoverInput = {
+  installation: string;
+  fingerprint: string;
+  discard?: boolean;
+};
+
+export type Recovered = {
+  outcome: string;
+  error?: string | null;
+};
+
 export type RecoveryAction = "repair" | "restore";
+
+export type RecoveryOffer = {
+  id: string;
+  created_at: number;
+  proof: Proof;
+};
+
+export type RecoveryStatus = "can_continue" | "needs_owner";
 
 /** A rectangle as fractions of the canvas: `{x: 0.1, y: 0.8, w: 0.8, h: 0.1}`. */
 export type Rect = {
@@ -13127,7 +13387,7 @@ export type RefundInput = {
   payment: string;
   amount_minor?: number | null;
   amount?: string | null;
-  /** The invoice it goes against; the payment's only invoice if left out. */
+  /** Required for a split payment. A single-invoice payment defaults to its invoice. */
   invoice?: string | null;
   credit_note?: string | null;
   refunded_on?: string | null;
@@ -13201,6 +13461,12 @@ export type ReminderCalendar = {
 export type RemovalPreview = {
   role: DeviceCustomRole;
   members: MemberImpact[];
+};
+
+export type RemoveAgent = {
+  id: string;
+  /** The exact review read on the desktop. Older callers can still delete by ID. */
+  reviewed?: string | null;
 };
 
 export type RemoveRecordings = {
@@ -13377,6 +13643,19 @@ export type ReplyReminder = {
   previous?: number | null;
   /** A future Unix timestamp in milliseconds. Omit to remove the reminder. */
   at?: number | null;
+};
+
+export type ReplyRequest = {
+  key: ConversationKey;
+  message: string;
+};
+
+export type ReplyReview = {
+  request: ReplyRequest;
+  id: string;
+  call_id: string;
+  recipient: string;
+  language: PhoneLanguage;
 };
 
 export type ReplySnippet = {
@@ -13643,6 +13922,18 @@ export type Review4 = {
   note?: string | null;
 };
 
+export type Review5 = {
+  fingerprint: string;
+  direction: Direction2;
+  from_version: string;
+  to_version: string;
+  status: RecoveryStatus;
+  can_discard: boolean;
+  actions: Action[];
+  parts: PartChange[];
+  error?: string | null;
+};
+
 export type ReviewAction = "submit" | "approve" | "request_changes" | "withdraw" | "archive" | "restore";
 
 export type ReviewAudit = {
@@ -13708,6 +13999,11 @@ export type ReviewTiming = {
 
 export type ReviewYear = {
   year?: number | null;
+};
+
+export type Reviewed = {
+  review: string;
+  window: string;
 };
 
 export type ReviewedTask = {
@@ -14537,6 +14833,12 @@ export type ScopeNote = {
   why: string;
 };
 
+export type Scroll = {
+  id: string;
+  next: number;
+  direction: WindowScroll;
+};
+
 export type ScrollIn = {
   tab: string;
   ref?: string | null;
@@ -14586,6 +14888,12 @@ export type SelectIn = {
   target?: Target | null;
   /** Option labels or values. */
   values: string[];
+};
+
+export type SelectWindow = {
+  id: string;
+  pid: number;
+  window: number;
 };
 
 export type Selected = {
@@ -15989,6 +16297,8 @@ export type StatementAdd = {
 
 export type StatementKind = "chat" | "form" | "cv" | "page" | "call" | "email" | "import";
 
+export type StatementSource = "owner_csv" | "imported_csv";
+
 /** A lifecycle as data. The first state is where new objects start. */
 export type StatesDef = {
   states: StateDef[];
@@ -16061,7 +16371,19 @@ export type Status6 = {
   allowed_apps?: Record<string, string> | null;
 };
 
-export type Status7 = "ready" | "under_construction" | "new_launch";
+export type Status7 = {
+  id: string;
+  workspace_id: string;
+  device_id: string;
+  device_name: string;
+  active: boolean;
+  remaining_ms: number;
+  pid?: number | null;
+  window?: string | null;
+  next?: number | null;
+};
+
+export type Status8 = "ready" | "under_construction" | "new_launch";
 
 export type Step = {
   id: string;
@@ -16216,6 +16538,9 @@ export type Suggestion = {
   invoice: string;
   number?: string | null;
   balance_minor: number;
+  buyer_id?: string | null;
+  buyer_title?: string | null;
+  invoice_version: number;
   /** 0 to 100. */
   score: number;
   reasons: string[];
@@ -17598,7 +17923,7 @@ export type UpdateReceipt = {
 };
 
 export type UpdateView = {
-  /** `updated`, `conflicts` (nothing changed), `would_update` for a dry run, or `failed` (rolled back to what was there). */
+  /** `updated`, `rolled_back`, `conflicts`, `would_update`, `failed` or `recovery_required`. */
   outcome: string;
   from_version: string;
   to_version: string;
@@ -18263,6 +18588,11 @@ export type WhatsAppChat = {
   last_at: number;
 };
 
+export type WhatsAppChats = {
+  chats: WhatsAppChat[];
+  complete: boolean;
+};
+
 export type WhatsAppFileRevision = {
   id: string;
   version: number;
@@ -18280,6 +18610,13 @@ export type WhatsAppImport = {
 export type WhatsAppImported = {
   added: number;
   duplicates: number;
+  complete: boolean;
+};
+
+export type WhatsAppPairRequest = {
+  id: string;
+  /** Set only after the owner chooses to clear this exact interrupted attempt. */
+  cleanup_attempt?: string | null;
 };
 
 export type WhatsAppPairing = {
@@ -18289,6 +18626,12 @@ export type WhatsAppPairing = {
 } | {
   state: "linked";
   number: string;
+} | {
+  state: "recovery";
+  attempt: string;
+  session: string;
+} | {
+  state: "cleaned";
 } | {
   state: "expired";
 };
@@ -18386,6 +18729,9 @@ export type WindowPicture = {
   preview: string;
   base64: string;
 };
+
+/** One bounded scroll within a reviewed window. Native support must never move the global pointer, send a key or redirect input to a different window. */
+export type WindowScroll = "up" | "down";
 
 export type WindowTask = {
   agent_id: string;
@@ -19474,9 +19820,15 @@ export const fixedApprovalTools: ReadonlySet<string> = new Set([
   "agents.propose_profile",
   "computer.sandbox_create",
   "messages.request_side_work",
+  "money.bank_confirm",
+  "money.bank_link",
+  "money.payment_record",
+  "money.payment_step",
   "money.recurring_run",
   "money.recurring_save",
   "money.recurring_step",
+  "money.refund_record",
+  "objects.customer_create",
   "objects.customer_edit",
   "playbooks.erase_departing_client",
   "playbooks.job_search_fee_bind",
@@ -19564,7 +19916,9 @@ export interface Ops {
   /** Review agent profile changes (admin) */
   "agents.propose_profile": { input: ProfileProposal; output: Done };
   /** Delete an agent (delete) */
-  "agents.remove": { input: ById; output: Done };
+  "agents.remove": { input: RemoveAgent; output: Done };
+  /** Review what deleting an agent does (read) */
+  "agents.remove_preview": { input: ById; output: AgentRemovalReview };
   /** Bring back an agent (admin) */
   "agents.restore": { input: ById; output: Agent };
   /** Resume an agent (admin) */
@@ -19765,6 +20119,20 @@ export interface Ops {
   "browser.replay": { input: ReplayIn; output: unknown };
   /** Run steps on one page (act) */
   "browser.run_steps": { input: BrowserSequence; output: BrowserReport };
+  /** Create a contact profile (write) */
+  "browser.saved_signins_contacts_create": { input: ContactCreate; output: SavedSigninEntry };
+  /** Delete a contact profile (delete) */
+  "browser.saved_signins_contacts_delete": { input: SavedSigninDelete; output: Done };
+  /** Fill one contact field (act) */
+  "browser.saved_signins_contacts_fill": { input: ContactFill; output: Done };
+  /** List contact profiles (read) */
+  "browser.saved_signins_contacts_list": { input: SavedSigninsProfile; output: SavedSigninList };
+  /** Lock contact profiles (write) */
+  "browser.saved_signins_contacts_lock": { input: SavedSigninsProfile; output: Done };
+  /** Unlock contact profiles (write) */
+  "browser.saved_signins_contacts_unlock": { input: SavedSigninsProfile; output: Done };
+  /** Replace a contact profile (write) */
+  "browser.saved_signins_contacts_update": { input: ContactUpdate; output: SavedSigninEntry };
   /** Create a saved sign-in (write) */
   "browser.saved_signins_create": { input: SavedSigninCreate; output: SavedSigninEntry };
   /** Delete a saved sign-in (delete) */
@@ -19910,7 +20278,7 @@ export interface Ops {
   /** Open a candidate (read) */
   "careers.candidate": { input: ById; output: Detail };
   /** Choose how a candidate approves emails (write) */
-  "careers.candidate_approvals": { input: Approval2; output: Candidate };
+  "careers.candidate_approvals": { input: Approval3; output: Candidate };
   /** End the service for a candidate (write) */
   "careers.candidate_close": { input: Reason2; output: Candidate };
   /** Correct how to reach a candidate (write) */
@@ -20197,6 +20565,18 @@ export interface Ops {
   "computer.hand_back": { input: ComputerReview; output: Done3 };
   /** Hand the computer to the owner (act) */
   "computer.hand_over": { input: ReasonIn; output: Done3 };
+  /** Allow attended window control (admin) */
+  "computer.handoff_allow": { input: Approval2; output: Done };
+  /** Confirm the window handoff is attended (write) */
+  "computer.handoff_attend": { input: ById; output: Done };
+  /** End the window control handoff (write) */
+  "computer.handoff_end": { input: ById; output: Done };
+  /** Request a window control handoff (write) */
+  "computer.handoff_request": { input: Empty; output: Done };
+  /** Review one window for control (write) */
+  "computer.handoff_review": { input: SelectWindow; output: Reviewed };
+  /** Scroll the approved window (act) */
+  "computer.handoff_scroll": { input: Scroll; output: Done };
   /** What was done on this computer (read) */
   "computer.history": { input: Empty3; output: HistoryItem[] };
   /** Press a key in an app (act) */
@@ -20340,11 +20720,11 @@ export interface Ops {
   /** Check a connection (fetch) */
   "connections.test": { input: ById; output: Connection };
   /** List recent direct WhatsApp chats (fetch) */
-  "connections.whatsapp_chats": { input: ById; output: WhatsAppChat[] };
+  "connections.whatsapp_chats": { input: ById; output: WhatsAppChats };
   /** Add a direct WhatsApp chat to Inbox (admin) */
   "connections.whatsapp_import": { input: WhatsAppImport; output: WhatsAppImported };
   /** Check WhatsApp device pairing (admin) */
-  "connections.whatsapp_pair": { input: ById; output: WhatsAppPairing };
+  "connections.whatsapp_pair": { input: WhatsAppPairRequest; output: WhatsAppPairing };
   /** Describe one connector (read) */
   "connectors.get": { input: ById; output: Manifest };
   /** Find a connector (read) */
@@ -20843,6 +21223,8 @@ export interface Ops {
   "inbox.close": { input: ThreadRef; output: Thread };
   /** Throw away a draft (write) */
   "inbox.discard": { input: ById; output: Done };
+  /** Download one mail attachment (fetch) */
+  "inbox.download_mail_attachment": { input: AttachmentDownload; output: DownloadedMailAttachment };
   /** Draft a message (write) */
   "inbox.draft": { input: SendInput; output: InboxMessage };
   /** Follow up later unless they reply (send) */
@@ -20859,6 +21241,8 @@ export interface Ops {
   "inbox.lift_forgotten": { input: LiftForgotten; output: Person };
   /** Link a person to a business record (write) */
   "inbox.link": { input: LinkObject; output: Person };
+  /** Find attachments in the original email (fetch) */
+  "inbox.mail_attachments": { input: AttachmentMessage; output: MailAttachment[] };
   /** Mark an inbox conversation read (write) */
   "inbox.mark_read": { input: ThreadRef; output: Thread };
   /** Join two people into one (write) */
@@ -21065,12 +21449,14 @@ export interface Ops {
   "meetings.review_ai": { input: MeetingAiRequest; output: MeetingAi };
   /** Review one reply to the meeting (fetch) */
   "meetings.review_reply": { input: MeetingDraft; output: string };
+  /** Stop sharing live captions with Chausar (write) */
+  "meetings.revoke_live_captions": { input: ById; output: Done };
   /** Check a meeting participant (fetch) */
   "meetings.status": { input: ById; output: MeetingStatus };
   /** Draft a private meeting summary (write) */
   "meetings.summarize": { input: MeetingSummaryRequest; output: MeetingSummary };
   /** Review meeting captions and speakers (fetch) */
-  "meetings.transcript": { input: ById; output: MeetingTranscript };
+  "meetings.transcript": { input: MeetingTranscriptRequest; output: MeetingTranscript };
   /** Add a private note for an agent (write) */
   "memory.add_private": { input: PrivateMemoryDraft; output: Memory };
   /** See an agent’s memory limit (read) */
@@ -21203,6 +21589,10 @@ export interface Ops {
   "money.bank_import": { input: ImportInput; output: ImportResult };
   /** Bank statement lines (read) */
   "money.bank_lines": { input: Lines; output: BankLine[] };
+  /** Link a statement line to an existing receipt (write) */
+  "money.bank_link": { input: LinkInput2; output: BankLine };
+  /** Review a statement line (read) */
+  "money.bank_review": { input: LineId; output: BankReview };
   /** Suggest matches for bank lines (read) */
   "money.bank_suggest": { input: LineId; output: Suggestion[] };
   /** Issue a credit note (publish) */
@@ -21281,6 +21671,8 @@ export interface Ops {
   "objects.archive": { input: ById; output: Object };
   /** Create a record (write) */
   "objects.create": { input: Create; output: Object };
+  /** Create a customer or lead (write) */
+  "objects.customer_create": { input: CustomerCreate; output: Object };
   /** Edit a customer or lead (write) */
   "objects.customer_edit": { input: CustomerEdit; output: Done };
   /** Erase fields from records for good (delete) */
@@ -21431,14 +21823,34 @@ export interface Ops {
   "permissions.save": { input: PolicySave; output: Policy };
   /** Connect a Twilio phone number (admin) */
   "phone.connect": { input: PhoneSetup; output: PhoneLine };
+  /** Check phone conversation availability (read) */
+  "phone.conversation_available": { input: Empty; output: boolean };
+  /** Clear the private caller reply (write) */
+  "phone.conversation_close": { input: ConversationKey; output: Done };
+  /** See the private caller reply (read) */
+  "phone.conversation_status": { input: ConversationKey; output: ConversationStatus | null };
   /** Disconnect a phone number (admin) */
   "phone.disconnect": { input: ById; output: Done };
   /** End this phone call (send) */
   "phone.end": { input: PhoneParties; output: PhoneCall };
   /** See the connected phone line (read) */
   "phone.line": { input: Empty; output: PhoneLine | null };
+  /** Check two-way phone test availability (read) */
+  "phone.media_available": { input: Empty; output: boolean };
+  /** Review one two-way phone test (write) */
+  "phone.media_review": { input: PhoneMediaReviewRequest; output: PhoneMediaReview };
+  /** Approve and start one two-way phone test (write) */
+  "phone.media_start": { input: PhoneMediaApproval; output: Done };
+  /** Stop this two-way phone test (write) */
+  "phone.media_stop": { input: PhoneMediaCall; output: Done };
+  /** Exchange one turn of test audio (write) */
+  "phone.media_turn": { input: PhoneMediaTurnRequest; output: PhoneMediaTurn };
   /** Check recent phone calls (fetch) */
   "phone.recent": { input: RecentPhoneCalls; output: PhoneHistory };
+  /** Speak the reviewed response on this call (send) */
+  "phone.reply": { input: ReplyReview; output: PhoneCall };
+  /** Review one exact response to the caller (write) */
+  "phone.reply_review": { input: ReplyRequest; output: ReplyReview };
   /** Review one spoken message and its estimated cost (write) */
   "phone.review": { input: PhoneMessage; output: PhoneReview };
   /** Approve one spoken phone message (spend) */
@@ -21479,6 +21891,10 @@ export interface Ops {
   "playbooks.bill": { input: BillInput; output: BillOutput };
   /** Compare billed months with payments since (write) */
   "playbooks.bill_review": { input: unknown; output: unknown };
+  /** Continue an interrupted playbook change (admin) */
+  "playbooks.change_continue": { input: RecoverInput; output: Recovered };
+  /** Review an interrupted playbook change (read) */
+  "playbooks.change_review": { input: ById4; output: Review5 | null };
   /** Check a playbook (read) */
   "playbooks.check": { input: CheckInput; output: CheckReport };
   /** Client record types (read) */
