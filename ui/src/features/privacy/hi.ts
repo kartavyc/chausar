@@ -23,12 +23,28 @@ export const hi = {
   "Server version, database and failed jobs only. No chats, files, logs or personal data. Review before downloading.":
     "इस सर्वर का केवल वर्ज़न, डेटाबेस और असफल काम। चैट, फ़ाइलें, लॉग या निजी डेटा शामिल नहीं हैं। डाउनलोड करने से पहले जाँचें।",
   Diagnostics: "जाँच रिपोर्ट",
-  "Check the engine version, database and failed jobs. The file contains only the results below. It excludes logs, usage counts and personal data.":
-    "इंजन का वर्ज़न, डेटाबेस और असफल काम जाँचें। फ़ाइल में सिर्फ़ नीचे दिए नतीजे होंगे। लॉग, उपयोग की गिनती और निजी डेटा शामिल नहीं हैं।",
+  "The support report contains only the engine version, database check and failed-job status.":
+    "सहायता रिपोर्ट में केवल इंजन का वर्ज़न, डेटाबेस की जाँच और असफल कामों की स्थिति होती है।",
   "Database check": "डेटाबेस की जाँच",
   "Any failed jobs?": "कोई काम असफल हुआ?",
   "Review diagnostics": "जाँच रिपोर्ट देखें",
   "Export diagnostics": "जाँच रिपोर्ट निर्यात करें",
+  "Could not check diagnostics. Try again.": "जाँच पूरी नहीं हो सकी। फिर कोशिश करें।",
+  "Review with an agent": "किसी एजेंट के साथ जाँच देखें",
+  "Choose an agent, then review and add the diagnostic results above to a chat draft. You choose whether to send it.":
+    "एजेंट चुनें, फिर ऊपर दिए जाँच के नतीजे देखकर उन्हें चैट के मसौदे में जोड़ें। भेजने का फ़ैसला आपका है।",
+  "No agents can receive a draft in this workspace.": "इस वर्कस्पेस में कोई एजेंट मसौदा नहीं ले सकता।",
+  "Could not load agents.": "एजेंटों की सूची नहीं खुल सकी।",
+  "Review chat draft": "चैट का मसौदा देखें",
+  "Could not open the draft. Check the selected agent and try again.":
+    "मसौदा नहीं खुल सका। चुने हुए एजेंट को जाँचें और फिर कोशिश करें।",
+  "Please help me understand these Chausar diagnostics.": "कृपया चौसर की इस जाँच के नतीजे समझने में मेरी मदद करें।",
+  "Daily AI usage": "हर दिन का AI उपयोग",
+  "Last 7 days in this workspace": "इस वर्कस्पेस के पिछले 7 दिन",
+  "Daily AI usage is unavailable.": "हर दिन का AI उपयोग उपलब्ध नहीं है।",
+  "No AI usage recorded in this period.": "इस अवधि में कोई AI उपयोग दर्ज नहीं हुआ।",
+  Day: "दिन",
+  "Reported tokens": "दर्ज टोकन",
   "Everything held about this person": "इस व्यक्ति के बारे में रखा सब कुछ",
   "Everything held about {name}": "{name} के बारे में रखा सब कुछ",
   "One file to give them when they ask: a page to read, with the same as data beside it.":

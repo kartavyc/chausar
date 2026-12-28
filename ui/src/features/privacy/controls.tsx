@@ -1,11 +1,12 @@
 import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useAction, useHas } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Facts, Section, Switch } from "@/kit";
+import { Button, Facts, Switch } from "@/kit";
 import { useOwner } from "@/shell/role";
-import { diagnostics, download, usageReport } from "./reports";
+import { download, usageReport } from "./reports";
 import { type Visits, storeName, visits } from "./visits";
+
+export { Diagnostics } from "./diagnostics";
 
 export function UsageChoice({ setup = false }: { setup?: boolean }) {
   const owner = useOwner();
@@ -94,42 +95,5 @@ function Choice({ setup }: { setup: boolean }) {
         </>
       )}
     </div>
-  );
-}
-
-export function Diagnostics() {
-  const owner = useOwner();
-  const has = useHas("system.health");
-  const check = useAction("system.health");
-  if (!owner || !has) return null;
-  const report = check.data && diagnostics(check.data);
-  return (
-    <Section title={t("Diagnostics")}>
-      <p className="mb-3 text-sm text-fg2">
-        {t(
-          "Check the engine version, database and failed jobs. The file contains only the results below. It excludes logs, usage counts and personal data.",
-        )}
-      </p>
-      {report && (
-        <Facts
-          className="mb-3"
-          rows={[
-            [t("Version"), report.version ?? t("Unavailable")],
-            [t("Database check"), report.database_ok ? t("Passed") : t("Needs attention")],
-            [t("Any failed jobs?"), report.failed_jobs ? t("Yes") : t("No")],
-          ]}
-        />
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button busy={check.isPending} onClick={() => check.mutate({})}>
-          {report ? t("Check again") : t("Review diagnostics")}
-        </Button>
-        {report && (
-          <Button icon={Download} onClick={() => download(report)}>
-            {t("Export diagnostics")}
-          </Button>
-        )}
-      </div>
-    </Section>
   );
 }

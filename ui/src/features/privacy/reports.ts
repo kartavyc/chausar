@@ -1,4 +1,5 @@
 import type { Health } from "@/contracts";
+import { t } from "@/i18n";
 import type { Visits } from "./visits";
 
 // The database result can include raw SQLite errors. Never pass those, job
@@ -12,6 +13,14 @@ export function diagnostics(health: Health) {
     database_ok: health.database === "ok",
     failed_jobs: Number.isSafeInteger(failed) && failed > 0,
   };
+}
+
+export function diagnosticRows(report: ReturnType<typeof diagnostics>): [string, string][] {
+  return [
+    [t("Version"), report.version ?? t("Unavailable")],
+    [t("Database check"), report.database_ok ? t("Passed") : t("Needs attention")],
+    [t("Any failed jobs?"), report.failed_jobs ? t("Yes") : t("No")],
+  ];
 }
 
 export function usageReport({ home, chat, files }: Visits) {
