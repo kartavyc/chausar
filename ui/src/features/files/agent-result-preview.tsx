@@ -24,6 +24,7 @@ type ResultRequest = Input<"files.agent_result">;
 type ResultFilePreview = Extract<Output<"files.agent_result">, { kind: "file" }>["preview"];
 
 const unavailable = () => <p role="alert">{t("This result is no longer available.")}</p>;
+const accessLost = (code: string) => ["not_found", "denied", "unauthorized", "auth_required"].includes(code);
 
 export function ArtifactPreview({
   item,
@@ -69,10 +70,10 @@ export function ArtifactPreview({
     >
       {query.isFetching || query.isPending ? (
         <Waiting />
-      ) : error && !["not_found", "denied", "unauthorized"].includes(error.code) ? (
+      ) : error && !accessLost(error.code) ? (
         <ErrorNote error={error} onRetry={() => void query.refetch()} />
       ) : preview && target.kind === "file" ? (
-        <SavedFilePreview key={preview.url} input={input} target={target} preview={preview} />
+        <SavedFilePreview key={preview.url} input={input} target={target} preview={preview} close={close} />
       ) : view ? (
         <ViewBody view={view} explore={{ expanded: true, title: name }} />
       ) : (
@@ -101,10 +102,12 @@ function SavedFilePreview({
   input,
   target,
   preview,
+  close,
 }: {
   input: ResultRequest;
   target: SavedFile;
   preview: ResultFilePreview;
+  close: () => void;
 }) {
   const files = useFiles();
   const call = useCall();
@@ -141,7 +144,11 @@ function SavedFilePreview({
     try {
       await files.saveLink(preview.url, input.name, request.signal);
     } catch (error) {
-      if (!request.signal.aborted) toastError(asError(error));
+      if (!request.signal.aborted) {
+        const issue = asError(error);
+        if (accessLost(issue.code)) close();
+        toastError(issue);
+      }
     } finally {
       transfer.current = null;
       if (!request.signal.aborted) setSaving(false);

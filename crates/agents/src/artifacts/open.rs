@@ -66,11 +66,33 @@ pub(super) fn register(s: &mut Setup) {
             }
             chausar_files::blocking(move || {
                 let ws = c.workspace()?;
-                let view = c.read(|db| {
+                let current_source = |db: &Connection| {
+                    check_result_reader(&c, db).map_err(|_| people::nothing_here())?;
+                    input.source(&c.k, db, &c.actor, ws)
+                };
+                let part = input.visual_part()?;
+                let body: String = c.read(|db| {
                     let snapshot = db.unchecked_transaction()?;
-                    check_result_reader(&c, &snapshot).map_err(|_| people::nothing_here())?;
-                    let source = input.source(&c.k, &snapshot, &c.actor, ws)?;
-                    input.project(&snapshot, &source)
+                    let source = current_source(&snapshot)?;
+                    snapshot
+                        .prepare_cached("SELECT body FROM message_parts WHERE message_id=? AND idx=?")?
+                        .query_row(params![source.message, part], |r| r.get(0))
+                        .optional()?
+                        .ok_or_else(people::nothing_here)
+                })?;
+                let view = input.project(part, &body)?;
+                c.read(|db| {
+                    let snapshot = db.unchecked_transaction()?;
+                    let source = current_source(&snapshot)?;
+                    if !snapshot
+                        .prepare_cached(
+                            "SELECT 1 FROM message_parts WHERE message_id=? AND idx=? AND body=?",
+                        )?
+                        .exists(params![source.message, part, body])?
+                    {
+                        return Err(people::nothing_here());
+                    }
+                    Ok(())
                 })?;
                 Ok(ResultPreview::Visual { view })
             })
@@ -139,25 +161,23 @@ impl OpenResult {
         Err(people::nothing_here())
     }
 
-    fn project(&self, db: &Connection, source: &Source) -> Result<ResultVisual> {
-        let part = match &self.target {
+    fn visual_part(&self) -> Result<u32> {
+        match &self.target {
             ArtifactTarget::Chart { part, .. } | ArtifactTarget::Table { part, .. }
                 if self.pdf_page.is_none() =>
             {
-                part
+                Ok(*part)
             }
-            _ => return Err(people::nothing_here()),
-        };
-        let body: String = db
-            .prepare_cached("SELECT body FROM message_parts WHERE message_id=? AND idx=?")?
-            .query_row(params![source.message, part], |r| r.get(0))
-            .optional()?
-            .ok_or_else(people::nothing_here)?;
-        let Ok(Part::View { spec }) = serde_json::from_str(&body) else {
+            _ => Err(people::nothing_here()),
+        }
+    }
+
+    fn project(&self, part: u32, body: &str) -> Result<ResultVisual> {
+        let Ok(Part::View { spec }) = serde_json::from_str(body) else {
             return Err(people::nothing_here());
         };
         let mut selected = None;
-        visuals(&spec, *part, "", &mut Vec::new(), &mut 0, &mut |candidate, view| {
+        visuals(&spec, part, "", &mut Vec::new(), &mut 0, &mut |candidate, view| {
             if self.matches(&candidate) {
                 selected = Some(view);
             }
