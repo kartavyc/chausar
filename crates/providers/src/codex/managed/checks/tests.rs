@@ -123,7 +123,7 @@ async fn opt_out_drops_a_dispatched_check_and_keeps_the_previous_receipt() {
     let (finish, response) = oneshot::channel::<()>();
     let mut running = Box::pin(Checks::check(root, &clock, true, |dispatch| {
         let started = &started;
-        dispatch.send(ready(Ok(())), |()| async move {
+        dispatch.send(ready(Ok(())), move |()| async move {
             started.set(true);
             response.await.unwrap();
             Err(Error::unavailable("fixture"))
