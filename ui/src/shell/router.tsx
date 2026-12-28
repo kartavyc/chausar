@@ -8,6 +8,7 @@ export type Place = { path: string; query: URLSearchParams; index: number; lengt
 
 const listeners = new Set<() => void>();
 let length = 0;
+let stepping = false;
 const indexNow = () => (window.history.state as { i?: number } | null)?.i ?? 0;
 let place: Place = read();
 
@@ -26,7 +27,11 @@ function changed() {
   place = read();
   for (const l of listeners) l();
 }
-if (typeof window !== "undefined") window.addEventListener("popstate", changed);
+if (typeof window !== "undefined")
+  window.addEventListener("popstate", () => {
+    stepping = false;
+    changed();
+  });
 
 export function go(to: string, opts: { replace?: boolean } = {}) {
   const now = window.location.pathname + window.location.search;
@@ -49,8 +54,19 @@ export function go(to: string, opts: { replace?: boolean } = {}) {
   }
   changed();
 }
-export const back = () => window.history.back();
-export const forward = () => window.history.forward();
+function step(direction: -1 | 1) {
+  if (window.__TAURI__) {
+    const index = indexNow();
+    // A traversal commits asynchronously. Keep other desktop history controls
+    // from queuing a second step against the same entry.
+    if (stepping || (direction < 0 ? index <= 0 : index >= length)) return;
+    stepping = true;
+  }
+  if (direction < 0) window.history.back();
+  else window.history.forward();
+}
+export const back = () => step(-1);
+export const forward = () => step(1);
 
 export function usePlace(): Place {
   return useSyncExternalStore(

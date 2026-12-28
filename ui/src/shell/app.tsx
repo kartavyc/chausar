@@ -40,6 +40,7 @@ import { Asleep } from "./asleep";
 import { CommandKey, useCommands } from "./commands";
 import { placeIn } from "./desktop";
 import { DesktopBadge } from "./desktop-badge";
+import { listenToDesktopHistory } from "./desktop-history";
 import { useDesktopMenu } from "./desktop-menu";
 import { useDesktopRecentAgents } from "./desktop-recent-agents";
 import { DeviceSignOut } from "./sign-out";
@@ -208,6 +209,7 @@ function Desk({ shared = false }: { shared?: boolean }) {
   const { sidebar, sidebarWidth } = useStore(prefs);
   const navOpen = useStore(ui, (v) => v.nav);
   const commands = useCommands();
+  useEffect(listenToDesktopHistory, []);
   useDesktopMenu(commands);
   useDesktopRecentAgents(shared);
   const areas = useAreas();
