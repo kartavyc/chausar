@@ -263,7 +263,7 @@ test("exploring a saved server leaves this computer's welcome in place", async (
   ]);
   await page.goto("http://tauri.localhost/");
   const there = page.getByRole("button", { name: "Open " + host });
-  const here = page.getByRole("button", { name: "This computer", exact: true });
+  const here = page.getByRole("main").getByRole("button", { name: "This computer", exact: true });
   const remote = page.getByRole("button", { name: "Continue on " + host });
   await there.click();
   await expect(remote).toBeVisible();
