@@ -51,7 +51,8 @@ function UpdateReview({
     },
   });
   const review = preview.data;
-  const ready = review?.outcome === "would_update" && review.refusals.length === 0;
+  const ready =
+    preview.isSuccess && !preview.isFetching && review?.outcome === "would_update" && !review.refusals.length;
   return (
     <Dialog
       open
@@ -65,7 +66,7 @@ function UpdateReview({
           </Button>
           <Button
             kind="primary"
-            disabled={!ready || preview.isFetching}
+            disabled={!ready}
             busy={apply.isPending}
             onClick={() => review && apply.mutate({ ...input, fingerprint: review.fingerprint })}
           >
@@ -74,36 +75,46 @@ function UpdateReview({
         </>
       }
     >
-      <Load query={preview} rows={4}>
-        {(result) => (
-          <div className="space-y-3">
-            {result.grant_changes.length > 0 && (
-              <ul className="list-disc space-y-1 pl-5">
-                {result.grant_changes.map((change) => (
-                  <li key={change}>{said(change)}</li>
-                ))}
-              </ul>
-            )}
-            {result.conflicts.length > 0 && (
-              <div role="alert">
-                <p>{t("Resolve these file conflicts before updating.")}</p>
-                <ul className="list-disc pl-5">
-                  {result.conflicts.map((conflict) => (
-                    <li key={`${conflict.file}:${conflict.line}`}>{conflict.file}</li>
+      {preview.error ? (
+        <ErrorNote error={preview.error} onRetry={() => void preview.refetch()} />
+      ) : (
+        <Load query={preview} rows={4}>
+          {(result) => (
+            <div className="space-y-3">
+              <p className="text-fg2">
+                {t("Installed version {from}. Available version {to}.", {
+                  from: result.from_version,
+                  to: result.to_version,
+                })}
+              </p>
+              {result.grant_changes.length > 0 && (
+                <ul className="list-disc space-y-1 pl-5">
+                  {result.grant_changes.map((change) => (
+                    <li key={change}>{said(change)}</li>
                   ))}
                 </ul>
-              </div>
-            )}
-            {result.refusals.map((refusal) => (
-              <p key={refusal} role="alert">
-                {said(refusal)}
-              </p>
-            ))}
-            {apply.data?.error && <p role="alert">{said(apply.data.error)}</p>}
-            {apply.error && <ErrorNote error={apply.error} onRetry={() => void preview.refetch()} />}
-          </div>
-        )}
-      </Load>
+              )}
+              {result.conflicts.length > 0 && (
+                <div role="alert">
+                  <p>{t("Resolve these file conflicts before updating.")}</p>
+                  <ul className="list-disc pl-5">
+                    {result.conflicts.map((conflict) => (
+                      <li key={`${conflict.file}:${conflict.line}`}>{conflict.file}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {result.refusals.map((refusal) => (
+                <p key={refusal} role="alert">
+                  {said(refusal)}
+                </p>
+              ))}
+              {apply.data?.error && <p role="alert">{said(apply.data.error)}</p>}
+              {apply.error && <ErrorNote error={apply.error} onRetry={() => void preview.refetch()} />}
+            </div>
+          )}
+        </Load>
+      )}
     </Dialog>
   );
 }

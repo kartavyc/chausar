@@ -498,6 +498,7 @@ export const hi = {
   "Update to {version}": "{version} पर अपडेट करें",
   "Review update to {version}": "{version} का अपडेट देखें",
   "Review playbook update": "प्लेबुक अपडेट की समीक्षा करें",
+  "Installed version {from}. Available version {to}.": "इंस्टॉल किया गया संस्करण {from} है। उपलब्ध संस्करण {to} है।",
   "Resolve these file conflicts before updating.": "अपडेट से पहले इन फ़ाइलों के बदलावों का टकराव सुलझाएँ।",
   "Updated to {version}": "{version} पर अपडेट हुआ",
   Updates: "अपडेट",
