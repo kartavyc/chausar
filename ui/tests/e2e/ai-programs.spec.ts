@@ -86,7 +86,12 @@ process.stdin.on("data", (d) => {
     }
     else if (zen && m.method === "session/new") ok({ sessionId: "s1", models: {
       currentModelId: model,
-      availableModels: ["opencode-go/fixture", "opencode/big-pickle", "opencode/beam-free"].map(modelId => ({ modelId, name: modelId }))
+      availableModels: [
+        "opencode-go/fixture",
+        "opencode/big-pickle",
+        "opencode/beam-free",
+        ...(fs.existsSync(path.join(log, "opencode.go")) ? ["opencode-go/added"] : []),
+      ].map(modelId => ({ modelId, name: modelId }))
     } });
     else if (zen && m.method === "session/set_model") { model = m.params.modelId; ok({}); }
     else if (m.method === "session/new" && !signed()) say({ id: m.id, error: { code: -32000, message: "Authentication required" } });
@@ -581,3 +586,138 @@ for (const language of ["en", "hi"] as const)
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+for (const language of ["en", "hi"] as const)
+  test(
+    "OpenCode Go key setup stays out of Chausar and rechecks models only after review, " + language,
+    async ({ page }, info) => {
+      const home = mkdtempSync(join(tmpdir(), "chausar-opencode-key-"));
+      const bin = join(home, "bin");
+      const starts = join(home, "opencode.starts");
+      const prompts = join(home, "opencode.prompts");
+      const goKey = join(home, "opencode.go");
+      const startCount = () =>
+        existsSync(starts) ? readFileSync(starts, "utf8").trim().split("\n").filter(Boolean).length : 0;
+      const english = language === "en";
+      const checkLabel = english ? "Check OpenCode models" : "OpenCode के मॉडल जाँचें";
+      const agreeLabel = english ? "Agree and connect" : "ठीक है, जोड़ें";
+      const cancelLabel = english ? "Cancel" : "रद्द करें";
+      const zenLabel = english ? "OpenCode Zen free models" : "OpenCode Zen के मुफ़्त मॉडल";
+      const otherLabel = english ? "Other OpenCode models" : "OpenCode के दूसरे मॉडल";
+      mkdirSync(bin);
+      writeFileSync(join(bin, "opencode"), standIn(home), { mode: 0o755 });
+      writeFileSync(join(home, "zen"), "yes");
+      const app = await startEngine(testPort(60 + info.workerIndex), {
+        ui,
+        env: { HOME: home, PATH: "/usr/bin:/bin", CODEX_HOME: join(home, "codex") },
+      });
+      try {
+        const { id: ws } = (await app.call("workspaces.create", { name: "Studio", kind: "business" })) as {
+          id: string;
+        };
+        await page.addInitScript(
+          ([host, w, l]) => {
+            localStorage.setItem("chausar.workspace", JSON.stringify({ [host]: w }));
+            localStorage.setItem("chausar.prefs", JSON.stringify({ language: l }));
+          },
+          [new URL(app.url).host, ws, language] as const,
+        );
+        await page.goto(app.url + "/#token=" + app.token);
+
+        const row = page.getByRole("listitem").filter({ hasText: "OpenCode" });
+        const review = page.getByRole("dialog", {
+          name: english ? "Before you connect OpenCode" : "OpenCode जोड़ने से पहले",
+        });
+        const models = page.getByRole("dialog", {
+          name: english ? "Choose a model from OpenCode" : "OpenCode से मॉडल चुनें",
+        });
+
+        expect(startCount()).toBe(0);
+        await page.getByRole("button", { name: checkLabel, exact: true }).click();
+        await expect(review).toContainText(
+          /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+        );
+        expect(startCount()).toBe(0);
+        await review.getByRole("button", { name: agreeLabel, exact: true }).click();
+
+        const zenGroup = models.getByRole("group", { name: zenLabel });
+        const otherGroup = models.getByRole("group", { name: otherLabel });
+        await expect(zenGroup.getByRole("radio")).toHaveCount(2);
+        await expect(otherGroup.getByRole("radio")).toHaveCount(1);
+        expect(startCount()).toBe(1);
+        expect(existsSync(prompts)).toBe(false);
+        await expect(models.locator("input:not([type='radio']), textarea")).toHaveCount(0);
+
+        // Go key guidance starts collapsed, keeps the key in OpenCode, and offers no input to paste it.
+        const goSection = models.locator("details");
+        await expect(goSection.getByRole("button", { name: checkLabel, exact: true })).toBeHidden();
+        await goSection.locator("summary").click();
+        await expect(goSection).toContainText(
+          english
+            ? "OpenCode keeps this key itself. Do not paste it into Chausar. It works in every workspace where you allow OpenCode."
+            : "यह कुंजी OpenCode अपने पास रखता है। इसे Chausar में पेस्ट न करें। यह हर उस वर्कस्पेस में काम करती है जहाँ आप OpenCode को अनुमति देते हैं।",
+        );
+        await expect(goSection.locator("pre")).toHaveText([
+          "opencode auth login",
+          "opencode auth logout opencode-go",
+        ]);
+        await expect(models.locator("input:not([type='radio']), textarea")).toHaveCount(0);
+
+        // Simulating `opencode auth login` outside Chausar still requires another access review before rechecking.
+        writeFileSync(goKey, "yes");
+        await goSection.getByRole("button", { name: checkLabel, exact: true }).click();
+        await expect(review).toContainText(
+          /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+        );
+        expect(startCount()).toBe(1);
+        await review.getByRole("button", { name: cancelLabel, exact: true }).click();
+        await expect(review).toBeHidden();
+        expect(startCount()).toBe(1);
+        expect(existsSync(prompts)).toBe(false);
+
+        await row.getByRole("button", { name: english ? /Choose a model/ : /मॉडल चुनें/ }).click();
+        await goSection.locator("summary").click();
+        await goSection.getByRole("button", { name: checkLabel, exact: true }).click();
+        await expect(review).toBeVisible();
+        await review.getByRole("button", { name: agreeLabel, exact: true }).click();
+
+        const addedModel = "opencode-go/added";
+        await expect(otherGroup.getByRole("radio", { name: addedModel })).toBeVisible();
+        await expect(zenGroup.getByRole("radio")).toHaveCount(2);
+        await expect(zenGroup).not.toContainText(addedModel);
+        expect(startCount()).toBe(2);
+        expect(existsSync(prompts)).toBe(false);
+
+        // Selecting the newly advertised Go model tests only that model and keeps business access off.
+        await otherGroup.getByRole("radio", { name: addedModel }).check();
+        await models
+          .getByRole("button", { name: english ? "Test and use by default" : "जाँचें और डिफ़ॉल्ट बनाएँ" })
+          .click();
+        const choice = () => app.call("providers.choices", {}, ws);
+        await expect.poll(choice).toMatchObject({ default: { provider_id: "opencode", model: addedModel } });
+        expect(readFileSync(prompts, "utf8").trim().split("\n")).toEqual([addedModel]);
+        const providers = (await app.call("providers.list", {}, ws)) as P[];
+        expect(providers.find((p) => p.id === "opencode")).toMatchObject({
+          state: "ready",
+          works_here: false,
+        });
+
+        // Simulating `opencode auth logout opencode-go` drops the Go model after another review without a new test prompt.
+        await page.goto(`${app.url}/settings/ai`);
+        await expect(row.getByRole("switch")).not.toBeChecked();
+        rmSync(goKey);
+        await row.getByRole("button", { name: english ? /Choose a model/ : /मॉडल चुनें/ }).click();
+        await goSection.locator("summary").click();
+        await goSection.getByRole("button", { name: checkLabel, exact: true }).click();
+        await expect(review).toBeVisible();
+        await review.getByRole("button", { name: agreeLabel, exact: true }).click();
+        await expect(otherGroup.getByRole("radio")).toHaveCount(1);
+        await expect(otherGroup).not.toContainText(addedModel);
+        await expect(zenGroup.getByRole("radio")).toHaveCount(2);
+        expect(readFileSync(prompts, "utf8").trim().split("\n")).toEqual([addedModel]);
+      } finally {
+        app.stop();
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );

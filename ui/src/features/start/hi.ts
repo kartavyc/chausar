@@ -95,6 +95,12 @@ export const hi = {
   "This test may use your OpenCode plan or key.": "इस जाँच में आपका OpenCode प्लान या कुंजी इस्तेमाल हो सकती है।",
   "To let OpenCode work for this business, allow it in AI settings.":
     "OpenCode को इस व्यवसाय के लिए काम करने देने के लिए AI की सेटिंग में अनुमति दें।",
+  "Add or remove an OpenCode Go key": "OpenCode Go कुंजी जोड़ें या हटाएँ",
+  "OpenCode keeps this key itself. Do not paste it into Chausar. It works in every workspace where you allow OpenCode.":
+    "यह कुंजी OpenCode अपने पास रखता है। इसे Chausar में पेस्ट न करें। यह हर उस वर्कस्पेस में काम करती है जहाँ आप OpenCode को अनुमति देते हैं।",
+  "To add a key, run this in a terminal on the computer where Chausar runs.":
+    "कुंजी जोड़ने के लिए, जिस कंप्यूटर पर Chausar चलता है उसके टर्मिनल में यह कमांड चलाएँ।",
+  "To remove it, run this instead.": "इसे हटाने के लिए, इसकी जगह यह कमांड चलाएँ।",
   "Save as usual model": "डिफ़ॉल्ट मॉडल के रूप में सहेजें",
   "Look around first": "पहले देख लें",
   "Choose an AI": "AI चुनें",

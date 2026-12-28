@@ -404,6 +404,10 @@ export function ProviderRow({
         <OpenCodeModels
           p={p}
           close={() => selectOpenCode(false)}
+          check={() => {
+            selectOpenCode(false);
+            void connect(p);
+          }}
           ready={(now) => {
             selectOpenCode(false);
             onReady?.(now);

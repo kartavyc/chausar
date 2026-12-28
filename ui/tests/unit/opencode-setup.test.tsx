@@ -1,0 +1,473 @@
+import { QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-query";
+import { act, type ComponentProps, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ModelInfo, Provider } from "@/contracts";
+import { EngineError } from "@/engine";
+import { ProviderRow } from "@/features/ai/provider-row";
+import { OpenCodeGoKey } from "@/features/start/opencode-key";
+import { isOpenCode, offersOpenCodeModels, offersZenFree } from "@/features/start/opencode";
+import { TipProvider } from "@/kit";
+import { prefs } from "@/kit/prefs";
+import { Document, type Element, dispatch } from "./fake-dom";
+
+const session = vi.hoisted(() => ({
+  call: vi.fn(),
+  list: [] as Provider[],
+  mayConnect: true,
+  missingOp: "",
+}));
+
+vi.mock("@/engine", async (original) => ({
+  ...(await original<typeof import("@/engine")>()),
+  useHas: (name: string) => name !== session.missingOp,
+  useStatus: () => ({ state: "online" }),
+  useOp: (name: string) => ({ data: name === "providers.list" ? session.list : {}, isPending: false }),
+  useCall: () => session.call,
+  useAction: (name: string, options?: { onSuccess?: (value: unknown) => void }) =>
+    useMutation({ mutationFn: (input: unknown) => session.call(name, input), onSuccess: options?.onSuccess }),
+  useWorkspace: () => ({ id: "fixture-workspace" }),
+  useCurrentServer: () => ({ url: "http://127.0.0.1:43119" }),
+}));
+
+vi.mock("@/shell/role", () => ({
+  useMay: () => session.mayConnect,
+  useRole: () => (session.mayConnect ? "owner" : "member"),
+}));
+
+vi.mock("@/kit", async (original) => ({
+  ...(await original<typeof import("@/kit")>()),
+  Dialog: ({
+    title,
+    about,
+    children,
+    actions,
+  }: {
+    title: string;
+    about?: ReactNode;
+    children?: ReactNode;
+    actions?: ReactNode;
+  }) => (
+    <section role="dialog" aria-label={title}>
+      <h2>{title}</h2>
+      {about && <p data-about="true">{about}</p>}
+      {children}
+      {actions}
+    </section>
+  ),
+  Avatar: () => null,
+  Menu: () => null,
+  Switch: ({
+    checked,
+    label,
+    onChange,
+  }: {
+    checked: boolean;
+    label: string;
+    onChange: (next: boolean) => void;
+  }) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+    >
+      {label}
+    </button>
+  ),
+}));
+
+const openCodeWarning =
+  "OpenCode has tools of its own, and Chausar cannot limit them on this computer. It can open, change and send anything you can, and it may not ask you first. It does no work for a business until you allow that.";
+const openCodeNote =
+  "OpenCode does the work in a background service of its own, with its own tools, memory and permissions. Chausar cannot limit or see all of what it does there, and it may not ask you first. It does no work for a business until you allow that.";
+
+const model = (id: string, name: string, is_default = false): ModelInfo => ({
+  id,
+  name,
+  efforts: [],
+  is_default,
+  capabilities: { tools: false, images: false, steer: false, reasoning: false },
+});
+
+const zenBigPickle = model("opencode/big-pickle", "Big Pickle");
+const zenBeamFree = model("opencode/beam-free", "Beam Free");
+const zenGlmFree = model("opencode/glm-5.3-flash-free", "GLM Flash Free");
+const paidFixture = model("opencode-go/fixture", "Go Fixture", true);
+const goAdded = model("opencode-go/added", "Go Added");
+const deceptiveFree = model("vendor/free-looking", "Free Plan Model");
+
+const installedOpenCode: Provider = {
+  id: "opencode",
+  name: "OpenCode",
+  kind: "program",
+  state: "off",
+  connected: false,
+  default: false,
+  custom: false,
+  before_connect: openCodeWarning,
+  note: openCodeNote,
+  works_here: false,
+  models: [],
+  limits: [],
+  hosts: [],
+};
+
+const connectedOpenCode: Provider = {
+  ...installedOpenCode,
+  connected: true,
+  state: "unhealthy",
+  fix: { kind: "check_again", label: "Check again" },
+  models: [paidFixture, zenBigPickle, zenBeamFree],
+};
+
+const prior = prefs.get();
+let container: Element;
+let root: ReturnType<typeof createRoot>;
+let client: QueryClient;
+const onReady = vi.fn();
+
+beforeEach(() => {
+  const doc = new Document();
+  doc.defaultView = {
+    document: doc,
+    HTMLIFrameElement: class {},
+    addEventListener() {},
+    removeEventListener() {},
+    setTimeout,
+    clearTimeout,
+  };
+  vi.stubGlobal("document", doc);
+  vi.stubGlobal("window", doc.defaultView);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.reject(new Error("Unexpected network request"))),
+  );
+  prefs.set({ ...prior, language: "en", lookedAround: [] });
+  container = doc.createElement("div");
+  doc.body.appendChild(container);
+  root = createRoot(container as unknown as HTMLElement);
+  client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  onReady.mockReset();
+  session.mayConnect = true;
+  session.missingOp = "";
+  session.list = [installedOpenCode];
+  session.call.mockReset().mockImplementation(async (name: string) => {
+    if (name === "providers.list") return session.list;
+    throw new Error(`Unexpected operation ${name}`);
+  });
+});
+
+afterEach(async () => {
+  await act(() => root.unmount());
+  client.clear();
+  prefs.set(prior);
+  vi.unstubAllGlobals();
+});
+
+const renderNode = (node: ReactNode) =>
+  act(() =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <TipProvider>{node}</TipProvider>
+      </QueryClientProvider>,
+    ),
+  );
+
+const renderRow = (provider: Provider = session.list[0]!) =>
+  renderNode(
+    <ul>
+      <ProviderRow p={provider} onReady={onReady} />
+    </ul>,
+  );
+
+const buttons = () => container.find((el) => el.tagName === "BUTTON");
+const button = (name: string) => buttons().find((el) => el.textContent === name);
+const click = async (name: string) => {
+  const target = button(name);
+  expect(target, `button "${name}"`).toBeDefined();
+  await act(() => void dispatch(container, target!, "click", { button: 0 }));
+};
+const inputs = () => container.find((el) => el.tagName === "INPUT" || el.tagName === "TEXTAREA");
+const propsOf = (el: Element) =>
+  Object.entries(el).find(([key]) => key.startsWith("__reactProps"))?.[1] as ComponentProps<"input">;
+const selectModel = (id: string) => {
+  const radio = inputs().find((el) => propsOf(el).type === "radio" && propsOf(el).value === id);
+  expect(radio, `radio "${id}"`).toBeDefined();
+  return act(() => propsOf(radio!).onChange!({} as never));
+};
+const fieldset = (legendPrefix: string) =>
+  container.find((el) => el.tagName === "FIELDSET" && el.textContent.startsWith(legendPrefix))[0];
+const dialogs = () => container.find((el) => el.getAttribute("role") === "dialog");
+const tick = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+
+it.each(["en", "hi"] as const)(
+  "renders OpenCodeGoKey as collapsed local CLI guidance with no key inputs in %s",
+  async (language) => {
+    const hindi = language === "hi";
+    prefs.set({ ...prior, language });
+    const onCheck = vi.fn();
+
+    await renderNode(<OpenCodeGoKey disabled={false} onCheck={onCheck} />);
+
+    const details = container.find((el) => el.tagName === "DETAILS")[0];
+    const summary = container.find((el) => el.tagName === "SUMMARY")[0];
+    const commands = container.find((el) => el.tagName === "PRE").map((el) => el.textContent);
+
+    expect(details).toBeDefined();
+    expect(details?.getAttribute("open")).toBeNull();
+    expect(summary?.textContent).toBe(
+      hindi ? "OpenCode Go कुंजी जोड़ें या हटाएँ" : "Add or remove an OpenCode Go key",
+    );
+    expect(container.textContent).toContain(
+      hindi
+        ? "यह कुंजी OpenCode अपने पास रखता है। इसे Chausar में पेस्ट न करें। यह हर उस वर्कस्पेस में काम करती है जहाँ आप OpenCode को अनुमति देते हैं।"
+        : "OpenCode keeps this key itself. Do not paste it into Chausar. It works in every workspace where you allow OpenCode.",
+    );
+    expect(container.textContent).toContain(
+      hindi
+        ? "कुंजी जोड़ने के लिए, जिस कंप्यूटर पर Chausar चलता है उसके टर्मिनल में यह कमांड चलाएँ।"
+        : "To add a key, run this in a terminal on the computer where Chausar runs.",
+    );
+    expect(container.textContent).toContain(
+      hindi ? "इसे हटाने के लिए, इसकी जगह यह कमांड चलाएँ।" : "To remove it, run this instead.",
+    );
+    expect(commands).toEqual(["opencode auth login", "opencode auth logout opencode-go"]);
+    // No field exists anywhere to paste a key into Chausar.
+    expect(inputs()).toHaveLength(0);
+
+    const checkLabel = hindi ? "OpenCode के मॉडल जाँचें" : "Check OpenCode models";
+    await click(checkLabel);
+    expect(onCheck).toHaveBeenCalledOnce();
+
+    await renderNode(<OpenCodeGoKey disabled={true} onCheck={onCheck} />);
+    expect(button(checkLabel)?.getAttribute("disabled")).not.toBeNull();
+  },
+);
+
+it("blocks OpenCode recheck when consent is cancelled or program access changed mid-review", async () => {
+  session.list = [connectedOpenCode];
+  await renderRow();
+
+  await click("Choose a modelOpenCode");
+  expect(dialogs().map((el) => el.getAttribute("aria-label"))).toEqual(["Choose a model from OpenCode"]);
+  // Every input inside OpenCodeModels is a model radio, never a text/password key field.
+  expect(inputs().every((el) => propsOf(el).type === "radio")).toBe(true);
+
+  await click("Check OpenCode models");
+  expect(dialogs().map((el) => el.getAttribute("aria-label"))).toEqual(["Before you connect OpenCode"]);
+  expect(container.textContent).toContain(openCodeWarning);
+  expect(container.textContent).toContain(openCodeNote);
+  expect(session.call).not.toHaveBeenCalled();
+
+  await click("Cancel");
+  expect(dialogs()).toHaveLength(0);
+  expect(session.call).not.toHaveBeenCalled();
+
+  // Reopen and simulate the program changing before the owner agrees.
+  await click("Choose a modelOpenCode");
+  await click("Check OpenCode models");
+  const changedWarning = "OpenCode changed its access requirements on this computer.";
+  session.call.mockImplementation(async (name: string) => {
+    if (name === "providers.list") return [{ ...connectedOpenCode, before_connect: changedWarning }];
+    throw new Error(`Unexpected operation ${name}`);
+  });
+
+  await click("Agree and connect");
+  await tick();
+  expect(session.call.mock.calls).toEqual([["providers.list", {}, expect.any(AbortSignal)]]);
+  expect(container.textContent).toContain("The program changed. Review its access again.");
+  expect(onReady).not.toHaveBeenCalled();
+
+  // Backend need:"agreement" conflict also surfaces the review-again error and never marks ready.
+  session.call.mockReset().mockImplementation(async (name: string) => {
+    if (name === "providers.list") return [connectedOpenCode];
+    if (name === "providers.connect") {
+      throw new EngineError({
+        code: "not_allowed_now",
+        message: "Review access again.",
+        data: { need: "agreement" },
+      });
+    }
+    throw new Error(`Unexpected operation ${name}`);
+  });
+  await click("Choose a modelOpenCode");
+  await click("Check OpenCode models");
+  await click("Agree and connect");
+  await tick();
+  expect(container.textContent).toContain("The program changed. Review its access again.");
+  expect(onReady).not.toHaveBeenCalled();
+});
+
+it("passes exact reviewed consent and no key when rechecking OpenCode models in Hindi", async () => {
+  prefs.set({ ...prior, language: "hi" });
+  session.list = [connectedOpenCode];
+  const refreshed: Provider = {
+    ...connectedOpenCode,
+    models: [zenBigPickle, zenGlmFree, goAdded, deceptiveFree],
+  };
+  session.call.mockImplementation(async (name: string) => {
+    if (name === "providers.list") return session.list;
+    if (name === "providers.connect") {
+      session.list = [refreshed];
+      return refreshed;
+    }
+    throw new Error(`Unexpected operation ${name}`);
+  });
+
+  await renderRow();
+  expect(container.textContent).toContain("OpenCode Zen के मुफ़्त मॉडल बिना API कुंजी के उपलब्ध हैं।");
+  await click("मॉडल चुनेंOpenCode");
+  expect(dialogs().map((el) => el.getAttribute("aria-label"))).toEqual(["OpenCode से मॉडल चुनें"]);
+  expect(container.textContent).toContain(
+    "OpenCode को इस व्यवसाय के लिए काम करने देने के लिए AI की सेटिंग में अनुमति दें।",
+  );
+
+  await click("OpenCode के मॉडल जाँचें");
+  expect(dialogs().map((el) => el.getAttribute("aria-label"))).toEqual(["OpenCode जोड़ने से पहले"]);
+  // Real engine English caution/warning is translated via said() in Hindi.
+  expect(container.textContent).toContain("इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता");
+  expect(session.call).not.toHaveBeenCalled();
+
+  await click("ठीक है, जोड़ें");
+  await tick();
+  await renderRow(refreshed);
+
+  const connectCalls = session.call.mock.calls.filter(([name]) => name === "providers.connect");
+  expect(connectCalls).toEqual([
+    ["providers.connect", { id: "opencode", agreed: true, reviewed_access: openCodeWarning }],
+  ]);
+  expect(connectCalls[0]?.[1]).not.toHaveProperty("key");
+
+  const zenGroup = fieldset("OpenCode Zen के मुफ़्त मॉडल");
+  const otherGroup = fieldset("OpenCode के दूसरे मॉडल");
+  expect(zenGroup?.textContent).toContain(zenBigPickle.name);
+  expect(zenGroup?.textContent).toContain(zenGlmFree.name);
+  expect(zenGroup?.textContent).not.toContain(goAdded.name);
+  expect(zenGroup?.textContent).not.toContain(deceptiveFree.name);
+  expect(otherGroup?.textContent).toContain(goAdded.name);
+  expect(otherGroup?.textContent).toContain(deceptiveFree.name);
+  const businessSwitch = container.find((el) => el.getAttribute("role") === "switch")[0];
+  expect(businessSwitch?.getAttribute("aria-label")).toBe("इसे इस कारोबार का काम करने दें");
+  expect(businessSwitch?.getAttribute("aria-checked")).toBe("false");
+  expect(onReady).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("deduplicates models, excludes blank/default IDs, locks controls during test, and aborts on unmount", async () => {
+  const withNoise: Provider = {
+    ...connectedOpenCode,
+    models: [
+      model("", "Blank"),
+      model("   ", "Whitespace"),
+      model("default", "Default placeholder"),
+      zenBeamFree,
+      { ...zenBeamFree, name: "Duplicate Beam Free" },
+      paidFixture,
+    ],
+  };
+  session.list = [withNoise];
+
+  const pendingTest = Promise.withResolvers<{ ok: boolean; provider: Provider }>();
+  let capturedSignal: AbortSignal | undefined;
+  session.call.mockImplementation(async (name: string, _input: unknown, signal?: AbortSignal) => {
+    if (name === "providers.test") {
+      capturedSignal = signal;
+      return pendingTest.promise;
+    }
+    throw new Error(`Unexpected operation ${name}`);
+  });
+
+  await renderRow(withNoise);
+  await click("Choose a modelOpenCode");
+
+  const radioValues = inputs()
+    .filter((el) => propsOf(el).type === "radio")
+    .map((el) => propsOf(el).value);
+  expect(radioValues).toEqual([zenBeamFree.id, paidFixture.id]);
+
+  await selectModel(zenBeamFree.id);
+  await click("Test and use by default");
+
+  expect(session.call).toHaveBeenCalledTimes(1);
+  expect(session.call).toHaveBeenCalledWith(
+    "providers.test",
+    { id: "opencode", model: zenBeamFree.id },
+    expect.any(AbortSignal),
+  );
+  // While testing, Cancel, Check OpenCode models, and radio fieldsets are disabled, and repeat clicks do nothing.
+  expect(button("Cancel")?.getAttribute("disabled")).not.toBeNull();
+  expect(button("Check OpenCode models")?.getAttribute("disabled")).not.toBeNull();
+  expect(fieldset("OpenCode Zen free models")?.getAttribute("disabled")).not.toBeNull();
+  await click("Test and use by default");
+  expect(session.call).toHaveBeenCalledTimes(1);
+
+  expect(capturedSignal?.aborted).toBe(false);
+  await act(() => root.unmount());
+  expect(capturedSignal?.aborted).toBe(true);
+  pendingTest.resolve({ ok: true, provider: { ...withNoise, state: "ready", answered_at: 1 } });
+  await tick();
+  expect(onReady).not.toHaveBeenCalled();
+
+  // Recreate root cleanly for afterEach unmount.
+  root = createRoot(container as unknown as HTMLElement);
+});
+
+it("keeps OpenCode setup controls off for custom programs, non-owners, and missing capabilities", async () => {
+  const customOpenCode: Provider = { ...connectedOpenCode, custom: true };
+  expect(isOpenCode(customOpenCode)).toBe(false);
+  expect(offersOpenCodeModels(customOpenCode)).toBe(false);
+  expect(offersZenFree(customOpenCode)).toBe(false);
+
+  const signedOutOpenCode: Provider = {
+    ...connectedOpenCode,
+    state: "needs_sign_in",
+    fix: { kind: "sign_in", label: "Sign in" },
+  };
+  expect(offersOpenCodeModels(signedOutOpenCode)).toBe(false);
+  expect(offersZenFree(signedOutOpenCode)).toBe(false);
+
+  // Connected but signed out: row exposes Sign in and Check OpenCode models, both gated behind access review.
+  session.list = [signedOutOpenCode];
+  await renderRow(signedOutOpenCode);
+  expect(button("Sign inOpenCode")).toBeDefined();
+  expect(button("Check OpenCode models")).toBeDefined();
+  await click("Check OpenCode models");
+  expect(dialogs().map((el) => el.getAttribute("aria-label"))).toEqual(["Before you connect OpenCode"]);
+  await click("Cancel");
+  expect(session.call).not.toHaveBeenCalled();
+
+  // Non-owner cannot open OpenCode setup or invoke any provider operations.
+  session.mayConnect = false;
+  session.list = [connectedOpenCode];
+  await renderRow(connectedOpenCode);
+  expect(button("Choose a modelOpenCode")).toBeUndefined();
+  expect(button("Check OpenCode models")).toBeUndefined();
+  expect(button("Test configured model")).toBeUndefined();
+  expect(dialogs()).toHaveLength(0);
+
+  // Missing providers.set_default disables OpenCode model-chooser controls.
+  session.mayConnect = true;
+  session.missingOp = "providers.set_default";
+  await renderRow(connectedOpenCode);
+  expect(button("Choose a modelOpenCode")).toBeUndefined();
+  expect(button("Check OpenCode models")).toBeUndefined();
+
+  // Connected with no advertised models in Hindi: explicit configured-model test only runs on click.
+  prefs.set({ ...prior, language: "hi" });
+  session.missingOp = "";
+  const emptyModels: Provider = { ...connectedOpenCode, models: [] };
+  session.list = [emptyModels];
+  session.call.mockResolvedValueOnce({ ok: false, message: "No answer", provider: emptyModels });
+  await renderRow(emptyModels);
+  expect(container.textContent).toContain("इस जाँच में आपका OpenCode प्लान या कुंजी इस्तेमाल हो सकती है।");
+  expect(session.call).not.toHaveBeenCalled();
+  await click("सेट किया गया मॉडल परखें");
+  expect(session.call).toHaveBeenCalledExactlyOnceWith("providers.test", {
+    id: "opencode",
+    model: "default",
+  });
+  expect(fetch).not.toHaveBeenCalled();
+});

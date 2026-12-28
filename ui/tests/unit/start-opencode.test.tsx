@@ -266,3 +266,40 @@ it("retries saving an answered model without sending another test", async () => 
   ]);
   expect(ready).toHaveBeenCalledOnce();
 });
+
+for (const language of ["en", "hi"] as const)
+  it(
+    "leaves a Go key with OpenCode and lists its models again only after another review, " + language,
+    async () => {
+      const hindi = language === "hi";
+      prefs.set({ ...prefs.get(), language });
+      const go = model("opencode-go/added", "Added with a key");
+      session.list = [connected];
+      session.call.mockImplementation(async (name: string) => {
+        if (name === "providers.list") return session.list;
+        if (name !== "providers.connect") throw new Error(`Unexpected operation ${name}`);
+        session.list = [{ ...connected, models: [firstFree, go] }];
+        return session.list[0];
+      });
+      await render();
+      await click((hindi ? "मॉडल चुनें" : "Choose a model") + "OpenCode");
+      const text = container.textContent;
+      expect(text).toContain("opencode auth login");
+      expect(text).toContain("opencode auth logout opencode-go");
+      expect(text).toContain(hindi ? "इसे Chausar में पेस्ट न करें।" : "Do not paste it into Chausar.");
+      // There is nowhere here to type a key.
+      expect(radios().every((el) => props(el).type === "radio")).toBe(true);
+
+      await click(hindi ? "OpenCode के मॉडल जाँचें" : "Check OpenCode models");
+      expect(container.textContent).toContain(warning);
+      expect(session.call).not.toHaveBeenCalled();
+      await click(hindi ? "ठीक है, जोड़ें" : "Agree and connect");
+      await tick();
+      await render();
+      expect(session.call.mock.calls.filter(([name]) => name !== "providers.list")).toEqual([
+        ["providers.connect", { id: "opencode", agreed: true, reviewed_access: warning }],
+      ]);
+      expect(group(hindi ? "OpenCode के दूसरे मॉडल" : "Other OpenCode models")?.textContent).toContain(go.name);
+      expect(ready).not.toHaveBeenCalled();
+    },
+  );

@@ -3,6 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { asError, EngineError, type Provider, useCall, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, store, useStore } from "@/kit";
+import { OpenCodeGoKey } from "./opencode-key";
 
 // ACP does not send pricing. OpenBot's pinned OpenCode conformance and recommendations confirm these Zen IDs.
 // They are labels for entries from the installed program's list, never fallback models.
@@ -38,10 +39,13 @@ export function useChoosingOpenCode() {
 export function OpenCodeModels({
   p,
   close,
+  check,
   ready,
 }: {
   p: Provider;
   close: () => void;
+  /** Ask for its models again, after the person reviewed its access. */
+  check: () => void;
   ready: (p: Provider) => void;
 }) {
   const scope = useScope();
@@ -155,6 +159,7 @@ export function OpenCodeModels({
             {t("To let OpenCode work for this business, allow it in AI settings.")}
           </p>
         )}
+        <OpenCodeGoKey disabled={choose.isPending} onCheck={check} />
         {choose.error && <ErrorNote error={asError(choose.error)} />}
       </div>
     </Dialog>
