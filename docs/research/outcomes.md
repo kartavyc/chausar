@@ -295,6 +295,22 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → Open a control | Navigate by keyboard and follow setting links. Verify the active workspace, focus and restricted roles. | settings-links | 4 | |
 | Settings → Search | Find a server panel by its keywords and check host-only and administrator options in both languages. | settings-server-search | 4 | |
 | Team and tasks → Notes | Compare shared and private edits across members, keep device drafts separate and wait for a save before closing. | team-notes | 3 | |
+| Work → Activity recap | Choose the dates and inspect activity visible to this reader across agents. | activity-recap | 2 | |
+| Agents → Instruction history | Review and restore an earlier instruction version, including a concurrent edit. | agent-instruction-history | 4 | |
+| Settings → Approval defaults | Override and rejoin the account policy from an individual workspace. | approval-defaults | 1 | |
+| Chat → Shared memories | Edit, revoke and review room facts after the audience changes in English and Hindi. | channel-memory | 3 | |
+| Chat → Import | Review saved transcripts, reject invalid material and open the local history. | chat-import | 7 | |
+| Chat → Reconnect a tool | Reconnect the affected account and check that a later outage has its own prompt. | chat-mcp-reconnect | 1 | |
+| Dashboard → Print | Recover after a print failure and paginate a long report in a local PDF. | dashboard-print | 2 | |
+| Dashboard → Ask the author | Check the destination and reviewed figures before sending a question to its original chat. | dashboard-question | 2 | |
+| Inbox → Telegram groups | Approve a member, decline a second and end access without sending a group reply. | inbox-telegram-groups | 1 | |
+| Settings → Transfer agents | Preview the archive in another local instance before importing selected agents and settings. | instance-transfer | 1 | |
+| Marketplace → Share agent | Review and install a template with selected skills and paused routines. | market-agent-sharing | 2 | |
+| Chat → Review outgoing message | Decline a send and approve an edited draft without changing threads or accounts. | mcp-message-review | 1 | |
+| Routines → Watch files | Review the files a routine watches and recover from an invalid selection. | routine-file-watch | 2 | |
+| Connections → Team tools | Limit a team to selected tools and restore the original offer. | team-tool-policy | 1 | |
+| Work → Tasks and side chats | Find tasks and side conversations together, then reopen the original item. | work-side-chats | 2 | |
+| Kit → Catalogue | Find and reset sample states, correct invalid text, dismiss a dialog and return focus by keyboard. | kit-catalogue | 1 | |
 
 ## Repeat locally
 

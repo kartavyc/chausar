@@ -468,8 +468,8 @@
       {
         "id": "OB-workspace-011",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-shared.spec.ts",
-        "note": "Group follow-ups stay in their conversation. I found no shared channel memory connected to external messaging accounts."
+        "file": "ui/tests/e2e/channel-memory.spec.ts",
+        "note": "Channels have owner-reviewed shared memories. Team changes pause sharing until review and the agent prompt respects the current audience. Linking a channel directly to external messaging remains open."
       },
       {
         "id": "OB-workspace-012",
@@ -1979,9 +1979,9 @@
       },
       {
         "id": "OB-developer-004",
-        "status": "partial",
-        "file": "ui/tests/unit/kit-catalogue.test.tsx",
-        "note": "A development-only catalogue uses real shared controls with synthetic data. Component tests cover labels, disabled states, progress and dialogs. The interactive catalogue still needs a desktop run."
+        "status": "tested",
+        "file": "ui/tests/e2e/kit-catalogue.spec.ts",
+        "note": "An isolated local Vite entry uses real Kit controls. Unit and interactive tests cover state filtering, keyboard recovery, accessible validation and return of focus when closing a dialog."
       },
       {
         "id": "OB-developer-005",
@@ -2902,9 +2902,9 @@
         "id": "RZ-074",
         "area": "Connections",
         "name": "Restrict a shared server to an organization’s selected tools",
-        "status": "partial",
-        "file": "ui/tests/e2e/tool-selection.spec.ts",
-        "note": "An owner can choose allowed tools for one shared server in a workspace. Adding a new tool does not select it automatically. A single organisation policy across workspaces is still open.",
+        "status": "tested",
+        "file": "ui/tests/e2e/team-tool-policy.spec.ts",
+        "note": "The team owner can narrow or reset a fixed offer across team workspaces. Engine checks enforce limits at discovery and dispatch, including stale versions and changes to the grant.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-tool-permissions.ts",
           "apps/web/src/pages/plugins/tool-permissions.tsx"
@@ -3432,9 +3432,9 @@
         "id": "RZ-119",
         "area": "Agent work",
         "name": "Limit retained notes independently of recall context",
-        "status": "partial",
-        "file": "crates/agents/src/memory/budget.rs",
-        "note": "The owner can cap a count of retained records per agent. A character limit per memory document and a separate ranked excerpt budget use different units.",
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-memory-budget.spec.ts",
+        "note": "The owner can cap individual notes independently from the ranked text recalled per reply. Six engine checks and two desktop widths cover the budgets and retaining earlier notes.",
         "upstream": [
           "packages/core/src/node/bot-memory-limit.ts",
           "docs/memory.md"
@@ -3565,9 +3565,9 @@
         "id": "RZ-130",
         "area": "Pages & media",
         "name": "Ask the creating bot a question from an open page",
-        "status": "partial",
-        "file": "ui/tests/e2e/dashboard-present.spec.ts",
-        "note": "A question can include the displayed figures without the underlying rows. Routing the answer back to the original private or group thread and page author remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-question.spec.ts",
+        "note": "A page question reaches the author in its original private chat or discussion. The current audience and optional reviewed figures are bound to the page version. A lost response is replayed with the original key.",
         "upstream": [
           "apps/api/src/content/page-ask.ts"
         ]
@@ -3815,7 +3815,7 @@
         "name": "Download a chat as Markdown",
         "status": "partial",
         "file": "ui/tests/e2e/chat-record.spec.ts",
-        "note": "English and Hindi downloads preserve team replies, named authors, pins, question choices and file names over multiple pages. Private reasoning and file identifiers stay out. Some specialized interactive cards have no Markdown equivalent yet.",
+        "note": "Markdown downloads cover author names, pins, questions, files and multiple pages. Unit tests check visible form choices and table cells while omitting defaults and malformed payloads. Other specialized cards need review.",
         "upstream": [
           "apps/api/src/threads/chat-export.ts"
         ]
@@ -3908,9 +3908,9 @@
         "id": "RZ-159",
         "area": "Messaging",
         "name": "Approve, decline or leave a Telegram group per member",
-        "status": "partial",
-        "file": "crates/connect/tests/telegram_inbox.rs",
-        "note": "The Telegram fixture covers delivery, replies and opt-outs. Separate invitations for each linked member and personal bot routing in one group are missing from this flow.",
+        "status": "tested",
+        "file": "ui/tests/e2e/inbox-telegram-groups.spec.ts",
+        "note": "A synthetic Telegram adapter exercises per-member decisions, multiple assigned agents, declined and departed members, and tool-free review of future addressed posts only. No live Telegram account was used.",
         "upstream": [
           "apps/api/src/routes/messaging.ts",
           "packages/adapters/src/providers/messaging/telegram/telegram-messaging.ts",
