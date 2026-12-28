@@ -48,6 +48,8 @@ function reach(done) {
   c.on("data", (d) => { got += d; if (got.includes("\\r\\n")) { c.destroy(); done(!got.startsWith("HTTP/1.1 403")); } });
   c.on("error", () => done(false));
 }
+const zen = name === "opencode" && fs.existsSync(path.join(log, "zen"));
+let model = "opencode-go/fixture";
 let buf = "", waiting = null;
 process.stdin.on("data", (d) => {
   buf += d;
@@ -82,9 +84,15 @@ process.stdin.on("data", (d) => {
       if (fs.existsSync(signIn)) status._meta = { "chausar.dev/subscriptionSignIn": JSON.parse(fs.readFileSync(signIn, "utf8")) };
       ok(status);
     }
+    else if (zen && m.method === "session/new") ok({ sessionId: "s1", models: {
+      currentModelId: model,
+      availableModels: ["opencode-go/fixture", "opencode/big-pickle", "opencode/beam-free"].map(modelId => ({ modelId, name: modelId }))
+    } });
+    else if (zen && m.method === "session/set_model") { model = m.params.modelId; ok({}); }
     else if (m.method === "session/new" && !signed()) say({ id: m.id, error: { code: -32000, message: "Authentication required" } });
     else if (m.method === "session/new") ok({ sessionId: "s1", modes: { currentModeId: "code", availableModes: [{ id: "code", name: "Code" }, { id: "plan", name: "Plan" }] } });
     else if (m.method === "session/prompt") reach((fine) => {
+      if (name === "opencode") fs.appendFileSync(path.join(log, "opencode.prompts"), model + "\\n");
       if (!fine) return say({ id: m.id, error: { code: -32603, message: "Could not reach api.example.test" } });
       say({ method: "session/update", params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ready" } } } });
       ok({ stopReason: "end_turn" });
@@ -264,13 +272,17 @@ for (const language of ["en", "hi"] as const)
 
           // OpenCode: signed out. Its own command, then Connect, which asks first.
           await use("OpenCode").click();
-          await expect(dialog).toContainText("This is a connection test");
+          await expect(dialog).toContainText(
+            /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+          );
           await dialog.getByRole("button").last().click();
           await expect
             .poll(async () => (await one("opencode")).state, { timeout: 30_000 })
             .toBe("needs_sign_in");
           await signIn("OpenCode").click();
-          await expect(dialog).toContainText("This is a connection test");
+          await expect(dialog).toContainText(
+            /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+          );
           await expect(dialog.locator("code, pre")).toHaveCount(0);
           await dialog
             .getByRole("button", { name: words ? "Agree and sign in" : "सहमति दें और साइन इन करें", exact: true })
@@ -279,12 +291,22 @@ for (const language of ["en", "hi"] as const)
           await shoot("4-sign-in-command");
           writeFileSync(join(log, "opencode.signed"), "yes"); // what running the command does
           await dialog.getByRole("button", { name: words ? "Connect" : "जोड़ें", exact: true }).click();
-          await expect(dialog).toContainText("This is a connection test");
+          await expect(dialog).toContainText(
+            /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+          );
           await dialog
             .getByRole("button", { name: words ? "Agree and connect" : "ठीक है, जोड़ें", exact: true })
             .click();
           await expect(dialog).toBeHidden({ timeout: 30_000 });
+          const testModel = row("OpenCode").getByRole("button", {
+            name: words ? "Test configured model" : "सेट किया गया मॉडल परखें",
+          });
+          await expect(testModel).toBeVisible();
+          expect((await one("opencode")).state).not.toBe("ready");
+          expect(existsSync(join(log, "opencode.prompts"))).toBe(false);
+          await testModel.click();
           await expect.poll(async () => (await one("opencode")).state, { timeout: 30_000 }).toBe("ready");
+          expect(readFileSync(join(log, "opencode.prompts"), "utf8").trim().split("\n")).toHaveLength(1);
 
           // Gemini CLI is shut in: nothing to agree to, its sign-in place is made by Chausar.
           await use("Gemini CLI").click();
@@ -497,3 +519,65 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
     rmSync(bare, { recursive: true, force: true });
   }
 });
+
+for (const language of ["en", "hi"] as const)
+  test("first start tests only the selected OpenCode Zen model, " + language, async ({ page }, info) => {
+    const home = mkdtempSync(join(tmpdir(), "chausar-zen-"));
+    const bin = join(home, "bin");
+    const prompts = join(home, "opencode.prompts");
+    const english = language === "en";
+    mkdirSync(bin);
+    writeFileSync(join(bin, "opencode"), standIn(home), { mode: 0o755 });
+    writeFileSync(join(home, "zen"), "yes");
+    const app = await startEngine(testPort(60 + info.workerIndex), {
+      ui,
+      env: { HOME: home, PATH: "/usr/bin:/bin", CODEX_HOME: join(home, "codex") },
+    });
+    try {
+      const { id: ws } = (await app.call("workspaces.create", { name: "Studio", kind: "business" })) as {
+        id: string;
+      };
+      await page.addInitScript(
+        ([host, w, l]) => {
+          localStorage.setItem("chausar.workspace", JSON.stringify({ [host]: w }));
+          localStorage.setItem("chausar.prefs", JSON.stringify({ language: l }));
+        },
+        [new URL(app.url).host, ws, language] as const,
+      );
+      await page.goto(app.url + "/#token=" + app.token);
+      await page
+        .getByRole("button", { name: english ? "Check OpenCode models" : "OpenCode के मॉडल जाँचें" })
+        .click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText(
+        /cannot limit them on this computer|इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता/,
+      );
+      expect(existsSync(join(home, "opencode.starts"))).toBe(false);
+      await dialog
+        .getByRole("button", { name: english ? "Agree and connect" : "ठीक है, जोड़ें", exact: true })
+        .click();
+      const group = page.getByRole("group", {
+        name: english ? "OpenCode Zen free models" : "OpenCode Zen के मुफ़्त मॉडल",
+      });
+      await expect(group.getByRole("radio")).toHaveCount(2);
+      await expect(group).not.toContainText("opencode-go/fixture");
+      const model = "opencode/beam-free";
+      await group.getByRole("radio", { name: model }).check();
+      expect(existsSync(prompts)).toBe(false);
+      await page
+        .getByRole("button", { name: english ? "Test and use by default" : "जाँचें और डिफ़ॉल्ट बनाएँ" })
+        .click();
+      const choice = () => app.call("providers.choices", {}, ws);
+      const expected = { default: { provider_id: "opencode", model } };
+      await expect.poll(choice).toMatchObject(expected);
+      await page.reload();
+      await expect(page.locator("main").first()).toBeVisible();
+      expect(await choice()).toMatchObject(expected);
+      const providers = (await app.call("providers.list", {}, ws)) as P[];
+      expect(providers.find((p) => p.id === "opencode")).toMatchObject({ state: "ready", works_here: false });
+      expect(readFileSync(prompts, "utf8").trim().split("\n")).toEqual([model]);
+    } finally {
+      app.stop();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
