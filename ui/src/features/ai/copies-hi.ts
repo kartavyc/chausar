@@ -42,6 +42,8 @@ export const copiesHi = {
     "Chausar GitHub से {size} एमबी डाउनलोड करके फ़ाइलों की पुष्टि करेगा। सहेजे जाने के बाद आप इस प्रति को इस्तेमाल करने के लिए चुन सकते हैं।",
   "Download copy": "प्रति डाउनलोड करें",
   "Downloading Codex": "Codex डाउनलोड हो रहा है",
+  "Preparing the Codex copy…": "Codex की प्रति तैयार हो रही है…",
+  "Checking the selected Codex copy…": "Codex की चुनी गई प्रति की जाँच हो रही है…",
   "Verifying Codex…": "Codex की जाँच हो रही है…",
   "{done} of {size} MB": "{size} में से {done} एमबी",
   "Cancel download": "डाउनलोड रद्द करें",
@@ -64,4 +66,5 @@ export const copiesHi = {
     "डाउनलोड के बाद आपके चुनने पर ही नया संस्करण चलेगा। जब Codex कोई काम न कर रहा हो तब संस्करण बदलें या सहेजे गए संस्करण पर लौटें।",
   "Close this window and choose Codex from the AI list to connect your account.":
     "अपना खाता जोड़ने के लिए यह विंडो बंद करें और AI की सूची से Codex चुनें।",
+  "Continue with Codex to connect your account.": "अपना खाता जोड़ने के लिए Codex के साथ आगे बढ़ें।",
 };

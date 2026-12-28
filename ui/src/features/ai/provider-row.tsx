@@ -54,6 +54,7 @@ export function ProviderRow({
   renew,
   focus,
   promptCache,
+  setupCodex,
   onReady,
 }: {
   p: Provider;
@@ -64,6 +65,7 @@ export function ProviderRow({
   renew?: boolean;
   focus?: boolean;
   promptCache?: boolean;
+  setupCodex?: boolean;
   onReady?: (p: Provider) => void;
 }) {
   const may = useMayConnectAI();
@@ -323,7 +325,7 @@ export function ProviderRow({
                 </Button>
               )
             )}
-            {may && !p.custom && p.id === "codex" && <CodexCopies p={p} />}
+            {may && !setupCodex && !p.custom && p.id === "codex" && <CodexCopies p={p} />}
             {may && !access.pending && (p.connected || p.custom) && (
               <Menu
                 label={t("More for {name}", { name: p.name })}
@@ -335,6 +337,11 @@ export function ProviderRow({
         }
       >
         {connectionError && <ErrorNote error={connectionError} />}
+        {may && setupCodex && (
+          <div className="pb-3 pl-11 narrow:pl-0">
+            <CodexCopies p={p} inline />
+          </div>
+        )}
         {openCode && p.state !== "not_installed" && !asking && (
           <p className="pb-2 pl-11 text-sm text-mute narrow:pl-0">
             {offersZenFree(p)

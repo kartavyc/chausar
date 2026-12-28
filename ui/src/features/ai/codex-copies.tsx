@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Check, Download, Laptop, RefreshCw, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type Provider, useAction, useCurrentServer, useHas, useOp } from "@/engine";
@@ -10,33 +10,52 @@ import { CodexDownloadRecovery } from "./codex-copies-recovery";
 const mb = (n: number) => (n / 1000000).toFixed(1);
 
 /** The destination is the host itself. A paired device may be an owner too. */
-export function CodexCopies({ p }: { p: Provider }) {
-  const [open, show] = useState(false);
+export function useCodexStatus(enabled = true, polling = false) {
   const url = new URL(useCurrentServer().url);
   const me = useOp("people.me", {}).data;
   const here =
-    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && me?.role === "owner" && !me.device_id;
-  const available = useHas("providers.codex_program") && here;
-  const q = useOp("providers.codex_status", {}, { enabled: available, every: open ? 1250 : undefined });
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
+    me?.role === "owner" &&
+    !me.device_id &&
+    me.host_owner !== false;
+  const hasProgram = useHas("providers.codex_program");
+  const available = enabled && hasProgram && here;
+  const query = useOp(
+    "providers.codex_status",
+    {},
+    { enabled: available, every: polling ? 1250 : undefined },
+  );
+  return { available, query };
+}
+
+export function CodexCopies({ p, inline = false }: { p: Provider; inline?: boolean }) {
+  const [open, show] = useState(false);
+  const { available, query: q } = useCodexStatus(true, open);
   const cache = useQueryClient();
   const refresh = () => {
     void cache.invalidateQueries({ queryKey: ["providers.codex_status"] });
-    void cache.invalidateQueries({ queryKey: ["providers.list"] });
+    return cache.invalidateQueries({ queryKey: ["providers.list"] });
   };
   const change = useAction("providers.codex_program", {
     quiet: true,
-    onSuccess: (_, input) => {
-      refresh();
-      if (input.action === "use" || input.action === "use_system")
+    onSuccess: async (_, input) => {
+      const refreshed = refresh();
+      if (input.action === "use" || input.action === "use_system") {
+        // The host checks the selected executable before returning. Read that
+        // result through the provider list before advancing the setup row.
+        if (inline) await refreshed;
         toast(t("Codex choice saved for all workspaces on this Mac."));
+      }
     },
   });
   const cancel = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
   const schedule = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
   const data = q.data;
-  // Closing the panel leaves the transfer running. Poll just its local
-  // byte count until it ends.
-  const fetching = !!data?.download || (change.isPending && change.variables?.action === "download");
+  const checks = data && releaseCheck(data);
+  const pending = change.isPending ? change.variables?.action : undefined;
+  const checking = pending === "check" || checks?.outcome === "checking";
+  // Closing the panel leaves work running. Keep reading live host status.
+  const fetching = !!data?.download || pending === "download" || (inline && checking);
   const refetch = q.refetch;
   useEffect(() => {
     if (!available || open || !fetching) return;
@@ -46,12 +65,11 @@ export function CodexCopies({ p }: { p: Provider }) {
   if (!available) return null;
   if (!data) return q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : null;
   const current = data.copies.find((c) => c.sha256 === data.selected);
-  const checks = releaseCheck(data);
   const checkAgain = checks?.outcome === "failed" || checks?.outcome === "interrupted";
-  const latest = checkAgain || checks?.outcome === "checking" ? null : data.available;
+  const latest = checkAgain || checking ? null : data.available;
   const installed = latest && data.copies.some((c) => c.sha256 === latest.sha256);
   const progress = data.download;
-  const recovery = progress ? undefined : data.download_recovery;
+  const recovery = progress || (inline && pending === "download") ? undefined : data.download_recovery;
   const retry =
     latest && recovery?.release.sha256 === latest.sha256 && recovery.release.version === latest.version;
   const cancelling =
@@ -68,23 +86,68 @@ export function CodexCopies({ p }: { p: Provider }) {
         ? t("System copy · {version}", { version: p.version })
         : t("System copy")
       : t("No system copy found");
+  const verifying = progress && progress.received === progress.total;
+  const stage = checking
+    ? t("Checking the official release…")
+    : pending === "download"
+      ? t("Preparing the Codex copy…")
+      : pending === "use" || pending === "use_system"
+        ? t("Checking the selected Codex copy…")
+        : null;
+  const activity =
+    progress && (!inline || !q.error) ? (
+      <div className="mt-3 space-y-2">
+        {(!inline || (!verifying && progress.total > 0)) && (
+          <Progress value={progress.received} of={progress.total} label={t("Downloading Codex")} />
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span role="status">
+            {verifying
+              ? t("Verifying Codex…")
+              : t("{done} of {size} MB", { done: mb(progress.received), size: mb(progress.total) })}
+          </span>
+          <Button
+            size="sm"
+            disabled={!!cancelling || !!q.error}
+            onClick={() => cancel.mutate({ action: "cancel", id: progress.id }, { onError: refresh })}
+          >
+            {cancelling ? t("Cancelling download…") : t("Cancel download")}
+          </Button>
+        </div>
+      </div>
+    ) : (
+      inline &&
+      stage && (
+        <p className="mt-2 text-fg2" role="status">
+          {stage}
+        </p>
+      )
+    );
+  const error = issue && <ErrorNote error={issue} onRetry={q.error ? () => void q.refetch() : undefined} />;
   return (
     <>
-      <Button size="sm" kind={p.state === "not_installed" ? "plain" : "ghost"} onClick={() => show(true)}>
-        {p.state === "not_installed" && !progress ? t("Get Codex") : t("Manage Codex")}
-        {progress && (
+      <Button
+        size="sm"
+        kind={p.state === "not_installed" ? "plain" : "ghost"}
+        aria-expanded={inline ? open : undefined}
+        onClick={() => show(inline ? !open : true)}
+      >
+        {p.state === "not_installed" && (inline || !progress) ? t("Get Codex") : t("Manage Codex")}
+        {!inline && progress && (
           <span aria-hidden className="tabular-nums">
             {Math.floor((100 * progress.received) / progress.total)}%
           </span>
         )}
       </Button>
+      {inline && !open && (
+        <div className="text-sm">
+          {activity}
+          {recovery && <CodexDownloadRecovery recovery={recovery} />}
+          {error}
+        </div>
+      )}
       {open && (
-        <Dialog
-          open
-          title={t("Codex on this Mac")}
-          onOpenChange={show}
-          actions={<Button onClick={() => show(false)}>{t("Close")}</Button>}
-        >
+        <CodexCopyPanel inline={inline} close={() => show(false)}>
           <div className="flex flex-col gap-4 text-sm">
             <div className="flex flex-wrap items-center gap-3">
               <Laptop size={23} className="text-mute" />
@@ -191,27 +254,7 @@ export function CodexCopies({ p }: { p: Provider }) {
                   )}
                 </div>
               )}
-              {progress && (
-                <div className="mt-3 space-y-2">
-                  <Progress value={progress.received} of={progress.total} label={t("Downloading Codex")} />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span role="status">
-                      {progress.received === progress.total
-                        ? t("Verifying Codex…")
-                        : t("{done} of {size} MB", { done: mb(progress.received), size: mb(progress.total) })}
-                    </span>
-                    <Button
-                      size="sm"
-                      disabled={!!cancelling || !!q.error}
-                      onClick={() =>
-                        cancel.mutate({ action: "cancel", id: progress.id }, { onError: refresh })
-                      }
-                    >
-                      {cancelling ? t("Cancelling download…") : t("Cancel download")}
-                    </Button>
-                  </div>
-                </div>
-              )}
+              {(!inline || progress || checks?.outcome !== "checking") && activity}
               {checks && (
                 <CodexReleaseChecks
                   check={checks}
@@ -224,9 +267,13 @@ export function CodexCopies({ p }: { p: Provider }) {
                 />
               )}
             </div>
-            {issue && <ErrorNote error={issue} onRetry={q.error ? () => void q.refetch() : undefined} />}
+            {error}
             {current && !p.connected && (
-              <p>{t("Close this window and choose Codex from the AI list to connect your account.")}</p>
+              <p>
+                {inline
+                  ? t("Continue with Codex to connect your account.")
+                  : t("Close this window and choose Codex from the AI list to connect your account.")}
+              </p>
             )}
             {data.copies.length > 0 && (
               <div className="space-y-2">
@@ -297,8 +344,31 @@ export function CodexCopies({ p }: { p: Provider }) {
               )}
             </p>
           </div>
-        </Dialog>
+        </CodexCopyPanel>
       )}
     </>
+  );
+}
+
+function CodexCopyPanel({
+  inline,
+  close,
+  children,
+}: {
+  inline: boolean;
+  close: () => void;
+  children: ReactNode;
+}) {
+  return inline ? (
+    <div className="mt-3 rounded-xl border border-line p-3">{children}</div>
+  ) : (
+    <Dialog
+      open
+      title={t("Codex on this Mac")}
+      onOpenChange={(next) => !next && close()}
+      actions={<Button onClick={close}>{t("Close")}</Button>}
+    >
+      {children}
+    </Dialog>
   );
 }

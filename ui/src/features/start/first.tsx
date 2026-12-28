@@ -121,7 +121,7 @@ export function First() {
           </p>
         </section>
         <LocalModelOffer onReady={() => start()} onReview={() => start("/settings/ai?show=default-ai")} />
-        <Choices key={JSON.stringify([url, ws])} checkOnOpen={false} onReady={() => start()} />
+        <Choices key={JSON.stringify([url, ws])} firstSetup checkOnOpen={false} onReady={() => start()} />
         <div className="mt-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-t border-line pt-5">
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => start()}>{t("Look around first")}</Button>
