@@ -125,7 +125,7 @@ async fn startup_output_never_echoes_a_stored_key() {
     let id = &server["id"];
     ctx.call("mcp.test", json!({"id":id})).await.unwrap();
     let output = ctx.call("mcp.output", json!({"id":id})).await.unwrap();
-    assert_eq!(output, json!(["running"]));
+    assert_eq!(output, json!(["The program wrote to its error output."]));
     k.shutdown().await;
 }
 

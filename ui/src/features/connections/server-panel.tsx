@@ -187,7 +187,7 @@ function Detail({
             </p>
           )}
         </div>
-        {s.last_error && !waiting && !s.asking && !test.isError && !handover.isSuccess && (
+        {(http || owner) && s.last_error && !waiting && !s.asking && !test.isError && !handover.isSuccess && (
           <p className="mt-2 wrap-anywhere text-fail">{said(s.last_error.split("\n")[0] ?? "")}</p>
         )}
         {test.error && !s.asking && <ErrorNote error={test.error} className="mt-2 wrap-anywhere" />}
@@ -239,7 +239,7 @@ function Detail({
               busy={test.isPending}
               onClick={() => test.mutate({ id: s.id }, { onError: refresh })}
             >
-              {t("Check")}
+              {!http && s.state === "failed" ? t("Retry check") : t("Check")}
             </Button>
             {browser && !device && !s.signed_in && (
               <Button
@@ -356,7 +356,7 @@ function Detail({
         )}
       </Section>
       {owner && hasOutput && !http && available && (
-        <Output id={s.id} failure={s.state === "failed" ? s.last_error : null} />
+        <Output key={JSON.stringify([s.state, s.updated_at])} id={s.id} />
       )}
     </div>
   );

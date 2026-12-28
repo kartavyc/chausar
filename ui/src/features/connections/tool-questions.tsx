@@ -7,6 +7,7 @@ import { asError, type EngineError, useCall, useHasAll, useOp, useStatus, useWor
 import { locale, t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Select } from "@/kit";
 import { useOwner } from "@/shell/role";
+import { ServerStartNotices } from "./server-start-notices";
 
 export function ToolQuestions() {
   const supported = useHasAll(["mcp.forms", "mcp.answer_form"]);
@@ -21,7 +22,12 @@ export function ToolQuestions() {
       s.state === "ready" &&
       s.tools.some((tool) => tool.classified && (tool.effect === "read" || tool.effect === "fetch")),
   );
-  return allowed && eligible ? <Waiting key={ws.id} /> : null;
+  return (
+    <>
+      <ServerStartNotices />
+      {allowed && eligible && <Waiting key={ws.id} />}
+    </>
+  );
 }
 
 function Waiting() {

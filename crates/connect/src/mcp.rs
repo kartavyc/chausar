@@ -8,6 +8,7 @@ mod account_status;
 pub(crate) mod accounts;
 pub(crate) mod catalog;
 pub(crate) mod choice;
+mod diagnostics;
 pub(crate) mod email;
 mod events;
 mod forms;
@@ -40,6 +41,7 @@ use std::time::Duration;
 
 use crate::hub::Hub;
 use crate::mcp_oauth::device::Login;
+use diagnostics::Failure as LocalFailure;
 
 chausar_kernel::machine! {
     /// An MCP server the owner added.
@@ -207,20 +209,28 @@ fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
         .partition(|t| compare || selection.as_ref().is_none_or(|chosen| chosen.has(&t.name, &t.definition)));
     let name: String = r.get("name")?;
     let origin: String = r.get("origin")?;
+    let transport = json_col(r, "transport")?;
+    let mut last_error: Option<String> = r.get("last_error")?;
+    if matches!(transport, Transport::Stdio { .. }) {
+        // Older engines persisted raw stderr and sometimes the configured command.
+        last_error = last_error.map(|message| {
+            if LocalFailure::known(&message) { message } else { LocalFailure::Previous.error().message }
+        });
+    }
     Ok(McpServer {
         account_of: accounts::parent(&name, &origin),
         id: r.get("id")?,
         workspace_id: r.get("workspace_id")?,
         name,
         title: r.get("title")?,
-        transport: json_col(r, "transport")?,
+        transport,
         state: enum_col(r, "state")?,
         tools,
         withheld,
         offered,
         not_offered,
         selection,
-        last_error: r.get("last_error")?,
+        last_error,
         enabled: r.get::<_, i64>("enabled")? != 0,
         restricted: false,
         signed_in: r.get::<_, Option<String>>("oauth")?.is_some(),
@@ -506,8 +516,7 @@ struct Running {
     listed: Option<u64>,
     /// When the sign-in token it started with runs out; it is started again with a fresh one.
     expires: Option<Ms>,
-    /// Last lines the program wrote to its error output, shown when it fails.
-    stderr: Arc<Mutex<VecDeque<String>>>,
+    output: diagnostics::Output,
 }
 
 /// Running clients, started on demand and restarted when they die.
@@ -516,6 +525,8 @@ pub struct Manager {
     running: tokio::sync::Mutex<HashMap<String, Running>>,
     /// Earliest time to try a failed server again, so a broken one is not respawned in a loop.
     retry_at: Mutex<HashMap<String, Ms>>,
+    /// Only the last failed attempts, kept in memory for the owner's explicit read.
+    failed_output: Mutex<VecDeque<(String, Vec<String>)>>,
     /// Browser and device sign-ins, one at a time per server.
     flows: Mutex<HashMap<String, Login>>,
 }
@@ -566,14 +577,18 @@ impl Manager {
                 ),
             ));
         }
-        let stderr: Arc<Mutex<VecDeque<String>>> = Arc::default();
-        let started = tokio::time::timeout(START_TIMEOUT, start(ctx, &active, stderr.clone(), program)).await;
+        self.clear_output(&s.id);
+        let mut output = diagnostics::Output::default();
+        let local = matches!(active.transport, Transport::Stdio { .. });
+        let started = tokio::time::timeout(START_TIMEOUT, start(ctx, &active, &mut output, program)).await;
         let result = match started {
             Ok(Ok(c)) => Ok(c),
             Ok(Err(e)) => Err(e),
+            Err(_) if local => Err(LocalFailure::Silent.error()),
             Err(_) => Err(Error::new(Code::Timeout, format!("{} did not start within 30 seconds.", s.title))),
         };
-        if let Err(e) = restrictions::Live::new(ctx, &active).check() {
+        let current = ctx.read(|db| get(db, &active.workspace_id, &active.id));
+        if let Err(e) = current.and_then(|server| server.ensure_enabled()) {
             if let Ok((c, _)) = &result {
                 c.cancellation_token().cancel();
             }
@@ -584,23 +599,18 @@ impl Manager {
                 let c = Arc::new(c);
                 running.insert(
                     s.id.clone(),
-                    Running { namespace: active.name, client: c.clone(), listed: None, expires, stderr },
+                    Running { namespace: active.name, client: c.clone(), listed: None, expires, output },
                 );
                 self.retry_at.lock().unwrap_or_else(|p| p.into_inner()).remove(&s.id);
                 Ok(c)
             }
             Err(e) if program.is_some() && e.code == Code::Conflict => Err(e),
-            Err(mut e) => {
-                let tail: Vec<String> =
-                    stderr.lock().unwrap_or_else(|p| p.into_inner()).iter().cloned().collect();
-                if !tail.is_empty() {
-                    e = e.data(json!({ "output": tail }));
+            Err(e) => {
+                // A request to review saved access is not a process failure.
+                if !local || LocalFailure::known(&e.message) {
+                    output.settle().await;
+                    self.failed(ctx, &active, &e, output.summary());
                 }
-                self.retry_at
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .insert(s.id.clone(), now + 30 * SECOND);
-                record_failure(ctx, &s.id, &e.message, &tail);
                 Err(e)
             }
         }
@@ -615,34 +625,99 @@ impl Manager {
         }
     }
     pub async fn stop(&self, id: &str) {
-        if let Some(r) = self.running.lock().await.remove(id) {
+        let mut running = self.running.lock().await;
+        if let Some(r) = running.remove(id) {
             r.client.cancellation_token().cancel();
         }
+        self.clear_output(id);
     }
-    pub async fn stderr(&self, id: &str) -> Vec<String> {
-        self.running
+    fn clear_output(&self, id: &str) {
+        self.failed_output.lock().unwrap_or_else(|p| p.into_inner()).retain(|(key, _)| key != id);
+    }
+    fn failed(&self, ctx: &Ctx, s: &McpServer, error: &Error, output: Vec<String>) {
+        let local = matches!(s.transport, Transport::Stdio { .. });
+        if record_failure(ctx, s, &error.message, local).is_err() {
+            return;
+        }
+        self.retry_at
             .lock()
-            .await
-            .get(id)
-            .map(|r| r.stderr.lock().unwrap_or_else(|p| p.into_inner()).iter().cloned().collect())
-            .unwrap_or_default()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(s.id.clone(), ctx.k.now() + 30 * SECOND);
+        if local && !output.is_empty() {
+            let mut recent = self.failed_output.lock().unwrap_or_else(|p| p.into_inner());
+            if recent.len() >= 32 {
+                recent.pop_front();
+            }
+            recent.push_back((s.id.clone(), output));
+        }
+    }
+    async fn output(&self, ctx: &Ctx, ws: &str, id: &str) -> Result<Vec<String>> {
+        let running = self.running.lock().await;
+        // Removal, switching off and offer revocation can commit while a
+        // process is still winding down. Read access follows the saved server.
+        let server = ctx.read(|db| get(db, ws, id))?;
+        server.ensure_enabled()?;
+        if server.asking.is_some() || !matches!(server.transport, Transport::Stdio { .. }) {
+            return Ok(Vec::new());
+        }
+        if let Some(r) = running.get(id) {
+            return Ok(r.output.summary());
+        }
+        Ok(self
+            .failed_output
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .find(|(key, _)| key == id)
+            .map(|(_, output)| output.clone())
+            .unwrap_or_default())
+    }
+    async fn discovery_failed(
+        &self,
+        ctx: &Ctx,
+        s: &McpServer,
+        client: &Arc<Client>,
+        version: u64,
+        error: &Error,
+    ) {
+        let mut running = self.running.lock().await;
+        // A delayed reply cannot fail or stop the replacement connection.
+        if !running.get(&s.id).is_some_and(|active| {
+            Arc::ptr_eq(&active.client, client) && client.service().watch.version() == version
+        }) {
+            return;
+        }
+        let Some(mut active) = running.remove(&s.id) else { return };
+        active.client.cancellation_token().cancel();
+        if matches!(s.transport, Transport::Stdio { .. }) {
+            active.output.settle().await;
+            self.failed(ctx, s, error, active.output.summary());
+        } else {
+            let _ = record_failure(ctx, s, &error.message, false);
+        }
     }
 }
 
-fn record_failure(ctx: &Ctx, id: &str, why: &str, tail: &[String]) {
-    let _ = ctx.write(|tx| {
-        get(tx, ctx.workspace()?, id)?.ensure_policy()?;
-        let detail = if tail.is_empty() { why.to_string() } else { format!("{why}\n{}", tail.join("\n")) };
-        tx.execute("UPDATE mcp_servers SET last_error=? WHERE id=?", params![detail, id])?;
-        tx.advance::<McpServerMachine>(id, McpServerEvent::Fail, Some(why))?;
+fn record_failure(ctx: &Ctx, s: &McpServer, why: &str, local: bool) -> Result<()> {
+    ctx.write(|tx| {
+        let server = get(tx, ctx.workspace()?, &s.id)?;
+        server.ensure_enabled()?;
+        if let Some(asking) = server.asking {
+            return Err(crate::mcp_place::not_handed_over(&server.title, &asking));
+        }
+        tx.execute("UPDATE mcp_servers SET last_error=? WHERE id=?", params![why, s.id])?;
+        tx.advance::<McpServerMachine>(&s.id, McpServerEvent::Fail, (!local).then_some(why))?;
+        if local {
+            tx.emit(NewEvent::new(&s.workspace_id, "mcp_servers", "startup_failed", &s.id, json!({})))?;
+        }
         Ok(())
-    });
+    })
 }
 
 async fn start(
     ctx: &Ctx,
     s: &McpServer,
-    stderr: Arc<Mutex<VecDeque<String>>>,
+    output: &mut diagnostics::Output,
     program: Option<&str>,
 ) -> Result<(Client, Option<Ms>)> {
     // Its secrets go only where the owner agreed they go; what runs is the file that was checked.
@@ -651,14 +726,13 @@ async fn start(
     live.check()?;
     crate::mcp_place::check(ctx, s, &place)?;
     match &s.transport {
-        Transport::Stdio { command, args, env, cwd } => {
+        Transport::Stdio { args, env, cwd, .. } => {
             let fingerprint = env.is_empty().then(|| crate::mcp_place::program_fingerprint(&place)).flatten();
             if program.is_some_and(|expected| fingerprint.as_deref() != Some(expected)) {
                 return Err(crate::mcp_place::program_changed());
             }
             let crate::mcp_place::Place::Program { path: Some(found), .. } = &place else {
-                return Err(Error::missing("program", format!("Could not start \"{command}\"."))
-                    .recovery("Check that the program is installed and the command is right."));
+                return Err(LocalFailure::Missing.error());
             };
             let mut cmd = tokio::process::Command::new(found);
             // Only the plain things from Chausar's own environment: a key Chausar was started with
@@ -675,46 +749,29 @@ async fn start(
                 cmd.current_dir(d);
             }
             let vault = ctx.k.vault();
-            let mut hidden = Vec::new();
             for k in env.keys() {
                 if let Some(v) = vault.get(&format!("mcp:{}:env:{k}", s.id))? {
                     cmd.env(k, v.expose());
-                    if !v.expose().is_empty() {
-                        hidden.push(v);
-                    }
                 }
             }
             live.check()?;
+            ctx.read(|db| get(db, &s.workspace_id, &s.id)?.ensure_enabled())?;
             let (proc, err) = rmcp::transport::TokioChildProcess::builder(cmd)
                 .max_line_length(result::WIRE_LIMIT)
                 .stderr(std::process::Stdio::piped())
                 .spawn()
-                .map_err(|e| {
-                    Error::missing("program", format!("Could not start \"{command}\"."))
-                        .recovery("Check that the program is installed and the command is right.")
-                        .detail(e)
-                })?;
+                .map_err(|_| LocalFailure::Spawn.error())?;
             if let Some(err) = err {
-                tokio::spawn(async move {
-                    use tokio::io::AsyncBufReadExt;
-                    let mut lines = tokio::io::BufReader::new(err).lines();
-                    while let Ok(Some(l)) = lines.next_line().await {
-                        // A server may print the environment it inherited, including keys.
-                        if hidden.iter().any(|v| l.contains(v.expose())) {
-                            continue;
-                        }
-                        let mut b = stderr.lock().unwrap_or_else(|p| p.into_inner());
-                        if b.len() >= 40 {
-                            b.pop_front();
-                        }
-                        b.push_back(l.chars().take(400).collect());
-                    }
-                });
+                output.read(err);
             }
             let mut session = forms::Session::new(ctx, s);
             session.program = fingerprint;
             session.serve(restrictions::Stdio::new(proc, live)).await.map(|c| (c, None)).map_err(|e| {
-                Error::unavailable(format!("{} started but did not speak MCP.", s.title)).detail(e)
+                if matches!(e, rmcp::service::ClientInitializeError::ConnectionClosed(_)) {
+                    LocalFailure::Exited.error()
+                } else {
+                    LocalFailure::Handshake.error()
+                }
             })
         }
         Transport::Http { url, headers, legacy_sse } => {
@@ -833,18 +890,31 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
     restrictions::Live::new(ctx, s).check()?;
     let _request = client.service().other();
     let version = client.service().watch.version();
-    let tools = match tokio::time::timeout(CALL_TIMEOUT, client.list_all_tools()).await {
+    let local = matches!(s.transport, Transport::Stdio { .. });
+    let deadline = if local { START_TIMEOUT } else { CALL_TIMEOUT };
+    let tools = match tokio::time::timeout(deadline, client.list_all_tools()).await {
         Ok(Ok(t)) => t,
         Ok(Err(e)) => {
-            let err = service_error(s, e);
-            record_failure(ctx, id, &err.message, &[]);
-            hub.mcp.stop(id).await;
+            let err = if local {
+                if matches!(e, rmcp::ServiceError::Timeout { .. }) {
+                    LocalFailure::ToolsSilent.error()
+                } else {
+                    LocalFailure::Tools.error()
+                }
+            } else {
+                service_error(s, e)
+            };
+            hub.mcp.discovery_failed(ctx, s, client, version, &err).await;
             return Err(err);
         }
         Err(_) => {
-            record_failure(ctx, id, "It did not list its tools in time.", &[]);
-            hub.mcp.stop(id).await;
-            return Err(Error::new(Code::Timeout, format!("{} did not list its tools in time.", s.title)));
+            let err = if local {
+                LocalFailure::ToolsSilent.error()
+            } else {
+                Error::new(Code::Timeout, format!("{} did not list its tools in time.", s.title))
+            };
+            hub.mcp.discovery_failed(ctx, s, client, version, &err).await;
+            return Err(err);
         }
     };
     // Names must still resolve to the same operation if a private tool and
@@ -895,13 +965,14 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
         })
         .collect();
     if incompatible_routing && tools.is_empty() {
-        let err = if matches!(s.transport, Transport::Http { legacy_sse: true, .. }) {
+        let err = if local {
+            LocalFailure::Routing.error()
+        } else if matches!(s.transport, Transport::Http { legacy_sse: true, .. }) {
             Error::invalid("Use Streamable HTTP for tools that require routing headers.")
         } else {
             Error::invalid("This tool declares invalid routing headers.")
         };
-        record_failure(ctx, id, &err.message, &[]);
-        hub.mcp.stop(id).await;
+        hub.mcp.discovery_failed(ctx, s, client, version, &err).await;
         return Err(err);
     }
     // A response from an older connection cannot replace what a newer one discovered.
@@ -1216,6 +1287,9 @@ pub fn register(s: &mut Setup) {
         if !matches!(c.actor, chausar_kernel::Actor::Owner) {
             for server in &mut servers {
                 server.not_offered.clear();
+                if matches!(server.transport, Transport::Stdio { .. }) {
+                    server.last_error = None;
+                }
                 if server.restricted {
                     server.tools.clear();
                     server.withheld.clear();
@@ -1432,10 +1506,14 @@ pub fn register(s: &mut Setup) {
             Ok::<Value, Error>(json!({ "untrusted": true, "result": serde_json::to_value(r)? }))
         },
     );
-    o.add(Op::read("mcp.output", "Recent output of an MCP server").ui_only(), |c: Ctx, i: ById| async move {
-        let ws = c.workspace()?.to_string();
-        c.read(|db| get(db, &ws, &i.id))?;
-        Ok::<Vec<String>, Error>(hub(&c)?.mcp.stderr(&i.id).await)
-    });
+    o.add(
+        Op::read("mcp.output", "Recent output of an MCP server").ui_only().owner_only(),
+        |c: Ctx, i: ById| async move {
+            if !matches!(c.actor, chausar_kernel::Actor::Owner) {
+                return Err(Error::new(Code::Denied, "Only the owner can read tool server output."));
+            }
+            hub(&c)?.mcp.output(&c, c.workspace()?, &i.id).await
+        },
+    );
     crate::mcp_import::register(o);
 }

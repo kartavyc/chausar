@@ -54,7 +54,7 @@ test("preview a local resource and a prompt without sharing either with a chat",
   await expect(library).toHaveCount(0);
 });
 
-test("a failed start exposes the cause but keeps private output hidden until requested", async ({
+test("a failed local start notifies the owner and exposes only a diagnostic summary", async ({
   page,
   app,
 }) => {
@@ -62,20 +62,33 @@ test("a failed start exposes the cause but keeps private output hidden until req
   const path = join(app.home, ws + ".py");
   await writeFile(
     path,
-    "import sys, time\nprint('private line',file=sys.stderr,flush=True)\ntime.sleep(0.1)\n",
+    "import sys\nsys.stdin.readline()\nprint('ModuleNotFoundError: private-module-name',file=sys.stderr,flush=True)\n",
   );
   const transport = { kind: "stdio", command: "/usr/bin/python3", args: [path], env: {} };
   const { id } = (await app.call("mcp.add", { name: "broken", transport }, ws)) as { id: string };
   await app.open(page, "/connections?panel=mcp:" + id, ws);
   const panel = page.getByRole("complementary", { name: "Details" });
   await panel.getByRole("button", { name: "Check", exact: true }).click();
-  await expect(panel.getByRole("alert")).toBeVisible();
+  await expect(panel.getByRole("alert")).toContainText("before answering");
+  await expect(page.getByText("broken could not start", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review tool server" })).toBeVisible();
   await expect(panel.getByRole("region", { name: "Server library" })).toHaveCount(0);
-  await expect(panel).not.toContainText("private line");
+  await expect(panel).not.toContainText("missing dependency");
   await panel.getByRole("button", { name: "Show server output" }).click();
-  await expect(panel.getByText("private line")).toBeVisible();
+  await expect(panel.getByRole("list", { name: "Server output summary" })).toContainText(
+    "missing dependency",
+  );
+  await expect(page.getByText(/private-module-name/)).toHaveCount(0);
   await panel.getByRole("button", { name: "Hide server output" }).click();
-  await expect(panel).not.toContainText("private line");
+  await expect(panel).not.toContainText("missing dependency");
+  await writeFile(
+    path,
+    "import runpy\nrunpy.run_path(" + JSON.stringify(fixture) + ", run_name='__main__')\n",
+  );
+  await panel.getByRole("button", { name: "Retry check", exact: true }).click();
+  await expect(panel.getByRole("region", { name: "Server library" })).toBeVisible();
+  await panel.getByRole("button", { name: "Show server output" }).click();
+  await expect(panel.getByText("No recent output.")).toBeVisible();
 });
 
 test("failed and malformed library responses can be retried", async ({ page, app }) => {

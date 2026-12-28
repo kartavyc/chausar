@@ -81,20 +81,15 @@ function useRequest() {
   return { request, start, reset };
 }
 
-// Read only on the owner's explicit request. Keep raw server output out of the shared query cache.
-export function Output({ id, failure }: { id: string; failure?: string | null }) {
+// Read only on the owner's explicit request, outside the shared query cache.
+export function Output({ id }: { id: string }) {
   const call = useCall();
   const { request, start, reset } = useRequest();
   const open = request.state === "done";
-  const show = () =>
-    void start(async (signal) => {
-      const lines = await call("mcp.output", { id }, signal);
-      // A process that failed to start no longer has a live output buffer.
-      return { result: lines.length === 0 && failure ? failure.split("\n").slice(1) : lines };
-    });
+  const show = () => void start(async (signal) => ({ result: await call("mcp.output", { id }, signal) }));
+  const lines = open && Array.isArray(request.value) ? request.value.flatMap(outputHint) : [];
   return (
     <div className="space-y-2">
-      <p className="text-sm text-fg2">{t("Server output may include private information.")}</p>
       <Button size="sm" busy={request.state === "pending"} onClick={open ? reset : show}>
         {open ? t("Hide server output") : t("Show server output")}
       </Button>
@@ -102,10 +97,12 @@ export function Output({ id, failure }: { id: string; failure?: string | null })
       {open &&
         (!Array.isArray(request.value) || !request.value.every((line) => typeof line === "string") ? (
           <Invalid />
-        ) : request.value.length ? (
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere text-sm">
-            {request.value.join("\n")}
-          </pre>
+        ) : lines.length ? (
+          <ul aria-label={t("Server output summary")} className="list-disc space-y-1 pl-5 text-sm">
+            {lines.map((line, index) => (
+              <li key={index}>{line}</li>
+            ))}
+          </ul>
         ) : (
           <p role="status" className="text-fg2">
             {t("No recent output.")}
@@ -113,6 +110,24 @@ export function Output({ id, failure }: { id: string; failure?: string | null })
         ))}
     </div>
   );
+}
+
+// Older engines can return raw process text from this operation.
+function outputHint(line: unknown): string[] {
+  switch (line) {
+    case "The program reported a missing dependency.":
+      return [t("The program reported a missing dependency.")];
+    case "The program reported a permission problem.":
+      return [t("The program reported a permission problem.")];
+    case "The program reported a missing file.":
+      return [t("The program reported a missing file.")];
+    case "The program reported that an address is already in use.":
+      return [t("The program reported that an address is already in use.")];
+    case "The program wrote to its error output.":
+      return [t("The program wrote to its error output.")];
+    default:
+      return [];
+  }
 }
 
 export function ServerLibrary({ id }: { id: string }) {

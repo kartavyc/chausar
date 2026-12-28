@@ -158,6 +158,23 @@ export const hi: Words = {
   "The local MCP program could not be checked.": "इस कंप्यूटर के MCP प्रोग्राम की जाँच नहीं हो सकी।",
   "MCP address": "MCP पता",
   "This tool declares invalid routing headers.": "इस टूल के रूटिंग हेडर मान्य नहीं हैं।",
+  "The tool server program could not be found.": "टूल सर्वर का प्रोग्राम नहीं मिला।",
+  "The tool server program could not be started.": "टूल सर्वर का प्रोग्राम शुरू नहीं हो सका।",
+  "The tool server closed its connection before answering.": "टूल सर्वर ने जवाब देने से पहले कनेक्शन बंद कर दिया।",
+  "The tool server did not complete the MCP startup exchange.": "टूल सर्वर ने MCP की शुरुआती बातचीत पूरी नहीं की।",
+  "The tool server did not answer the MCP startup request within 30 seconds.":
+    "टूल सर्वर ने MCP के शुरुआती अनुरोध का जवाब 30 सेकंड में नहीं दिया।",
+  "The tool server connected but could not list its tools.": "टूल सर्वर जुड़ा, लेकिन अपने टूल की सूची नहीं दे सका।",
+  "The tool server connected but did not list its tools in time.":
+    "टूल सर्वर जुड़ा, लेकिन समय पर अपने टूल की सूची नहीं दे सका।",
+  "The tool server failed its last check.": "टूल सर्वर पिछली जाँच में विफल रहा।",
+  "Check the installation, program permissions and working folder.":
+    "इंस्टॉलेशन, प्रोग्राम की अनुमतियाँ और उसका वर्किंग फ़ोल्डर जाँचें।",
+  "Check that the program is set up as an MCP server using standard input and output.":
+    "जाँचें कि प्रोग्राम मानक इनपुट और आउटपुट इस्तेमाल करने वाले MCP सर्वर के रूप में सेट है।",
+  "Check the tool server's setup and try again in Connections.":
+    "टूल सर्वर की सेटिंग जाँचें और कनेक्शन में फिर कोशिश करें।",
+  "Only the owner can read tool server output.": "टूल सर्वर के संदेश सिर्फ़ मालिक पढ़ सकते हैं।",
   "The tool's routing changed after it was agreed.": "मंज़ूरी मिलने के बाद टूल की रूटिंग बदल गई है।",
   "A tool argument has the wrong type for its routing header.": "रूटिंग हेडर के लिए टूल को गलत तरह का मान मिला है।",
   "The tool's routing headers are too large.": "इस टूल के रूटिंग हेडर बहुत बड़े हैं।",
@@ -627,7 +644,6 @@ export const hi: Words = {
     "इसमें पैसे लगते हैं: fal मॉडल के हिसाब से हर तस्वीर, वीडियो के हर सेकंड या हर बार चलाने के पैसे लेता है। Chausar हर एक का भाव बताता है और खर्च करने से पहले पूछता है।",
   "Could not open Slack's socket.": "Slack का सॉकेट नहीं खुल सका।",
   "Could not open a local port for the sign-in.": "साइन इन के लिए लोकल पोर्ट नहीं खुल सका।",
-  'Could not start "{command}".': '"{command}" शुरू नहीं हो सका।',
   "Describe one connector": "एक कनेक्टर के बारे में बताएँ",
   "Disconnect an account": "खाता अलग करें",
   "Does this record belong to that client": "क्या यह रिकॉर्ड उस ग्राहक का है",
@@ -936,7 +952,6 @@ export const hi: Words = {
   "{title} failed to start a moment ago.": "{title} अभी कुछ देर पहले शुरू नहीं हो सका।",
   "{title} had a problem.": "{title} में एक समस्या हुई।",
   "{title} is switched off.": "{title} बंद है।",
-  "{title} started but did not speak MCP.": "{title} शुरू तो हुआ पर MCP नहीं बोला।",
   "{value} is missing a credential.": "{value} में कोई क्रेडेंशियल नहीं है।",
   "{what} cannot be read, so nothing was sent.": "{what} पढ़ा नहीं जा सकता, इसलिए कुछ नहीं भेजा गया।",
   "Could not reach {host}.": "{host} तक नहीं पहुँचा जा सका।",
