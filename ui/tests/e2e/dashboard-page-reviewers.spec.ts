@@ -74,7 +74,8 @@ test("named devices read one page from the selected version and lose open views 
   const current = await draft(app, ws, "Reviewed current agenda", second);
   const path = "/dashboards/" + current.id;
   const target = { id: current.id, page: "review" };
-  const recipient = await browser.newPage();
+  const recipientContext = await browser.newContext();
+  const recipient = await recipientContext.newPage();
   const other = await browser.newPage();
   try {
     const reviewed = await pair(app, recipient, ws);
@@ -147,7 +148,7 @@ test("named devices read one page from the selected version and lose open views 
     expect(url.hash).toBe("");
     expect(Object.fromEntries(url.searchParams)).toEqual({ live: "1", workspace: ws, page: "review" });
     await page.keyboard.press("Escape");
-    const live = await recipient.context().newPage();
+    const live = await recipientContext.newPage();
     await live.goto(url.href);
     const show = live.getByRole("dialog", { name: "Dashboard presentation" });
     await expect(show).toContainText("Reviewed current agenda");
@@ -174,7 +175,7 @@ test("named devices read one page from the selected version and lose open views 
       published: false,
     });
   } finally {
-    await recipient.close();
+    await recipientContext.close();
     await other.close();
   }
 });
