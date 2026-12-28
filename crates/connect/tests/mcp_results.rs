@@ -77,8 +77,18 @@ async fn only_matching_structured_results_are_read_and_schema_changes_take_effec
     assert_eq!(new["structured"], json!({"data":["accepted"]}));
     assert_eq!(agent.call(tool, json!({})).await.unwrap_err().code, Code::Unavailable);
 
+    let seen = agent.call("mcp.result.observed", json!({})).await.unwrap();
+    let calls = seen["structured"]["calls"].as_array().unwrap();
+    assert_eq!(calls.iter().filter(|name| **name == "record").count(), 8);
+
     // A malformed answer after dispatch cannot make a side effect eligible for retry.
     owner.call("mcp.classify", json!({"id":id,"tool":tool,"effect":"send"})).await.unwrap();
+    // The owner has a separate process. Change its answer schema too.
+    owner.call("mcp.result.change", json!({})).await.unwrap();
+    testkit::eventually("the owner session to invalidate its list", || {
+        owner.read(|db| Ok(chausar_connect::mcp::get(db, owner.workspace()?, &id)?.tools.is_empty())).unwrap()
+    })
+    .await;
     let first = owner.call(tool, json!({"case":"bad"})).await.unwrap();
     assert_eq!(first["structured"], json!({"data":["OUTSIDE_BAD"]}));
     let old = json!({"untrusted":true,"server":"result","structured":{"data":["accepted"]},
@@ -100,9 +110,9 @@ async fn only_matching_structured_results_are_read_and_schema_changes_take_effec
     for _ in 0..2 {
         assert_eq!(owner.call(tool, json!({})).await.unwrap_err().code, Code::Uncertain);
     }
-    let seen = agent.call("mcp.result.observed", json!({})).await.unwrap();
+    let seen = owner.call("mcp.result.observed", json!({})).await.unwrap();
     let calls = seen["structured"]["calls"].as_array().unwrap();
-    assert_eq!(calls.iter().filter(|name| **name == "record").count(), 10);
+    assert_eq!(calls.iter().filter(|name| **name == "record").count(), 2);
     no_request(listener).await;
     k.shutdown().await;
 }

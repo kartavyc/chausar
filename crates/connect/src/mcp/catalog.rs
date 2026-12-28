@@ -59,6 +59,16 @@ pub(crate) async fn verify_named(ctx: &Ctx, hub: &Hub, name: &str) -> Result<()>
     })?;
     if let Some(s) = server.filter(|s| s.available() && s.tools.iter().any(|t| t.tool == name && s.chosen(t)))
     {
+        // Only the session that reported a visibility change can confirm
+        // its new list. A sibling must not restore a newly private tool.
+        let key = Key::new(&ctx.actor, &s);
+        if hub.mcp.running.lock().await.iter().any(|(other, r)| {
+            other.current(&s)
+                && other != &key
+                && r.listed.is_some_and(|v| v != r.client.service().watch.version())
+        }) {
+            return Ok(());
+        }
         let client = hub.mcp.client(ctx, &s).await?;
         discover(ctx, hub, &s, &client).await?;
     }
@@ -71,7 +81,7 @@ pub(super) struct Watch {
     db: Db,
     workspace: String,
     id: String,
-    namespace: String,
+    epoch: i64,
     version: AtomicU64,
 }
 
@@ -81,7 +91,7 @@ impl Watch {
             db: ctx.k.db().clone(),
             workspace: s.workspace_id.clone(),
             id: s.id.clone(),
-            namespace: s.name.clone(),
+            epoch: s.event_epoch,
             version: AtomicU64::new(0),
         }
     }
@@ -95,7 +105,7 @@ impl Watch {
             s.ensure_policy()?;
             s.tools.append(&mut s.withheld);
             s.tools.append(&mut s.not_offered);
-            if s.name == self.namespace && !s.tools.is_empty() {
+            if s.event_epoch == self.epoch && !s.tools.is_empty() {
                 tx.execute(
                     "UPDATE mcp_servers SET tools=? WHERE id=?",
                     params![serde_json::to_string(&s.tools)?, self.id],

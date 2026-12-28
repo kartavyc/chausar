@@ -195,7 +195,15 @@ pub(super) fn register(s: &mut Setup) {
         Op::new(Effect::Admin, "mcp.select_tools", "Choose which tools an MCP server offers")
             .describe("Offer only the listed tools of a server and its accounts. Every other tool is blocked, also ones the server adds later.")
             .ui_only(),
-        |c: Ctx, i: McpSelectTools| async move { select(&c, i) },
+        |c: Ctx, i: McpSelectTools| async move {
+            let h = hub(&c)?;
+            let mut pool = h.mcp.running.lock().await;
+            let server = select(&c, i)?;
+            // All named accounts inherit the same restriction. Retire any
+            // transport that may hold state from a previously allowed call.
+            pool.retain(|key, live| !key.in_family(&server) || !live.client.service().used());
+            Ok::<_, Error>(server)
+        },
     );
     s.ops.add(
         Op::new(Effect::Admin, "mcp.offer_all_tools", "Offer every tool an MCP server lists")

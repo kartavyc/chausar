@@ -21,10 +21,12 @@ pub(crate) mod offers;
 mod output_schema;
 mod plugin;
 mod progress;
+pub(crate) mod reconnect;
 pub(crate) mod restrictions;
 mod result;
 pub(crate) mod routing;
 pub(crate) mod selection;
+mod sessions;
 
 use chausar_kernel::db::{enum_col, json_col};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};
@@ -45,6 +47,7 @@ use std::time::Duration;
 use crate::hub::Hub;
 use crate::mcp_oauth::device::Login;
 use diagnostics::Failure as LocalFailure;
+use sessions::Key;
 
 chausar_kernel::machine! {
     /// An MCP server the owner added.
@@ -137,6 +140,9 @@ pub struct McpServer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<selection::McpSelection>,
     pub last_error: Option<String>,
+    /// Present only while an authorization failure awaits verified discovery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reconnect_epoch: Option<String>,
     /// Switched off: nothing starts it and agents do not see its tools.
     pub enabled: bool,
     /// The saved team has switched off this personal server. Its configuration stays saved.
@@ -144,6 +150,9 @@ pub struct McpServer {
     pub restricted: bool,
     /// Signed in (tokens are kept; never shown).
     pub signed_in: bool,
+    /// Existing installation revision, advanced on a new grant but not a token refresh.
+    #[serde(skip)]
+    event_epoch: i64,
     /// The owner registered an app with it by hand (its secret, if any, is never shown).
     pub own_client: bool,
     /// Where it came from: `owner`, or `import:<app>`.
@@ -220,7 +229,10 @@ fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
             if LocalFailure::known(&message) { message } else { LocalFailure::Previous.error().message }
         });
     }
+    let reconnect_epoch =
+        if matches!(transport, Transport::Http { .. }) { reconnect::unpack(&mut last_error) } else { None };
     Ok(McpServer {
+        reconnect_epoch,
         account_of: accounts::parent(&name, &origin),
         id: r.get("id")?,
         workspace_id: r.get("workspace_id")?,
@@ -236,6 +248,7 @@ fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
         last_error,
         enabled: r.get::<_, i64>("enabled")? != 0,
         restricted: false,
+        event_epoch: r.get("event_epoch")?,
         signed_in: r.get::<_, Option<String>>("oauth")?.is_some(),
         own_client: r.get::<_, Option<String>>("client_id")?.is_some(),
         origin,
@@ -513,7 +526,8 @@ fn handshake() -> rmcp::model::ClientConfig {
 }
 
 struct Running {
-    namespace: String,
+    revisions: sessions::Revisions,
+    opened_after: i64,
     client: Arc<Client>,
     /// A fresh process or connection must describe its tools before using any cached permission.
     listed: Option<u64>,
@@ -525,7 +539,8 @@ struct Running {
 /// Running clients, started on demand and restarted when they die.
 #[derive(Default)]
 pub struct Manager {
-    running: tokio::sync::Mutex<HashMap<String, Running>>,
+    running: Arc<tokio::sync::Mutex<HashMap<Key, Running>>>,
+    reaper: std::sync::OnceLock<()>,
     /// Earliest time to try a failed server again, so a broken one is not respawned in a loop.
     retry_at: Mutex<HashMap<String, Ms>>,
     /// Only the last failed attempts, kept in memory for the owner's explicit read.
@@ -550,7 +565,11 @@ impl Manager {
         // A caller may have waited for another connection while this one was removed or disabled.
         let active = ctx.read(|db| get(db, &s.workspace_id, &s.id))?;
         active.ensure_enabled()?;
-        if s.name != active.name
+        let key = Key::new(&ctx.actor, &active);
+        let mut revisions = sessions::revisions(ctx, &active)?;
+        running.retain(|k, r| k.server != active.id || (k.current(&active) && r.revisions == revisions));
+        if !key.current(s)
+            || s.name != active.name
             || (active.account_of.is_some() && !active.signed_in && !active.account_key())
         {
             return Err(active.require_sign_in());
@@ -558,17 +577,17 @@ impl Manager {
         if program.is_some() && !crate::mcp_place::binds_tool_approval(&active) {
             return Err(crate::mcp_place::program_changed());
         }
-        if let Some(r) = running.get(&s.id) {
+        if let Some(r) = running.get(&key) {
             let stale = r.expires.is_some_and(|t| t <= ctx.k.now() + 60 * SECOND);
-            if r.namespace == active.name
+            if !key.idle(r)
+                && !r.client.is_closed()
                 && !r.client.is_transport_closed()
                 && !stale
                 && program.is_none_or(|expected| r.client.service().program.as_deref() == Some(expected))
             {
                 return Ok(r.client.clone());
             }
-            r.client.cancellation_token().cancel();
-            running.remove(&s.id);
+            running.remove(&key);
         }
         let now = ctx.k.now();
         let wait = self.retry_at.lock().unwrap_or_else(|p| p.into_inner()).get(&s.id).copied();
@@ -583,26 +602,34 @@ impl Manager {
         self.clear_output(&s.id);
         let mut output = diagnostics::Output::default();
         let local = matches!(active.transport, Transport::Stdio { .. });
-        let started = tokio::time::timeout(START_TIMEOUT, start(ctx, &active, &mut output, program)).await;
+        let opened_after = ctx.k.db().last_seq()?;
+        let started =
+            tokio::time::timeout(START_TIMEOUT, start(ctx, &active, &mut output, program, &mut revisions))
+                .await;
         let result = match started {
             Ok(Ok(c)) => Ok(c),
             Ok(Err(e)) => Err(e),
             Err(_) if local => Err(LocalFailure::Silent.error()),
             Err(_) => Err(Error::new(Code::Timeout, format!("{} did not start within 30 seconds.", s.title))),
         };
-        let current = ctx.read(|db| get(db, &active.workspace_id, &active.id));
-        if let Err(e) = current.and_then(|server| server.ensure_enabled()) {
-            if let Ok((c, _)) = &result {
-                c.cancellation_token().cancel();
-            }
-            return Err(e);
+        let current = ctx.read(|db| get(db, &active.workspace_id, &active.id))?;
+        current.ensure_enabled()?;
+        if !key.current(&current) {
+            running.retain(|k, _| k.server != current.id);
+            return Err(result.err().unwrap_or_else(|| active.require_sign_in()));
         }
         match result {
             Ok((c, expires)) => {
+                // A login can finish during initialization. Never publish a
+                // connection opened for the previous account under the new one.
+                if revisions != sessions::revisions(ctx, &current)? {
+                    return Err(active.require_sign_in());
+                }
+                self.start_reaper(ctx);
                 let c = Arc::new(c);
                 running.insert(
-                    s.id.clone(),
-                    Running { namespace: active.name, client: c.clone(), listed: None, expires, output },
+                    key,
+                    Running { revisions, opened_after, client: c.clone(), listed: None, expires, output },
                 );
                 self.retry_at.lock().unwrap_or_else(|p| p.into_inner()).remove(&s.id);
                 Ok(c)
@@ -628,10 +655,7 @@ impl Manager {
         }
     }
     pub async fn stop(&self, id: &str) {
-        let mut running = self.running.lock().await;
-        if let Some(r) = running.remove(id) {
-            r.client.cancellation_token().cancel();
-        }
+        self.running.lock().await.retain(|key, _| key.server != id);
         self.clear_output(id);
     }
     fn clear_output(&self, id: &str) {
@@ -685,12 +709,13 @@ impl Manager {
     ) {
         let mut running = self.running.lock().await;
         // A delayed reply cannot fail or stop the replacement connection.
-        if !running.get(&s.id).is_some_and(|active| {
+        let key = Key::new(&ctx.actor, s);
+        if !running.get(&key).is_some_and(|active| {
             Arc::ptr_eq(&active.client, client) && client.service().watch.version() == version
         }) {
             return;
         }
-        let Some(mut active) = running.remove(&s.id) else { return };
+        let Some(mut active) = running.remove(&key) else { return };
         active.client.cancellation_token().cancel();
         if matches!(s.transport, Transport::Stdio { .. }) {
             active.output.settle().await;
@@ -705,10 +730,14 @@ fn record_failure(ctx: &Ctx, s: &McpServer, why: &str, local: bool) -> Result<()
     ctx.write(|tx| {
         let server = get(tx, ctx.workspace()?, &s.id)?;
         server.ensure_enabled()?;
+        if server.event_epoch != s.event_epoch {
+            return Err(server.require_sign_in());
+        }
         if let Some(asking) = server.asking {
             return Err(crate::mcp_place::not_handed_over(&server.title, &asking));
         }
-        tx.execute("UPDATE mcp_servers SET last_error=? WHERE id=?", params![why, s.id])?;
+        let saved = reconnect::diagnostic(why, server.reconnect_epoch.as_deref())?;
+        tx.execute("UPDATE mcp_servers SET last_error=? WHERE id=?", params![saved, s.id])?;
         tx.advance::<McpServerMachine>(&s.id, McpServerEvent::Fail, (!local).then_some(why))?;
         if local {
             tx.emit(NewEvent::new(&s.workspace_id, "mcp_servers", "startup_failed", &s.id, json!({})))?;
@@ -722,6 +751,7 @@ async fn start(
     s: &McpServer,
     output: &mut diagnostics::Output,
     program: Option<&str>,
+    revisions: &mut sessions::Revisions,
 ) -> Result<(Client, Option<Ms>)> {
     // Its secrets go only where the owner agreed they go; what runs is the file that was checked.
     let place = crate::mcp_place::here(ctx, s).await;
@@ -780,15 +810,33 @@ async fn start(
         Transport::Http { url, headers, legacy_sse } => {
             use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
             let (extra, oauth) = http_credentials(ctx, s, url, headers).await?;
+            if s.signed_in {
+                // A normal refresh can replace the token during this startup.
+                let Some((token, _)) = &oauth else { return Err(s.require_sign_in()) };
+                revisions.confirm_token(ctx, s, token)?;
+            }
             let expires = oauth.as_ref().and_then(|(_, exp)| *exp);
             if *legacy_sse {
-                let t = legacy_sse::connect(s, url, extra, oauth.map(|(t, _)| t), live).await?;
+                let t =
+                    legacy_sse::connect(s, url, extra, oauth.map(|(t, _)| t), live).await.map_err(|e| {
+                        if e.code == Code::AuthRequired && e.recovery.is_some() {
+                            reconnect::required(ctx, s)
+                        } else {
+                            e
+                        }
+                    })?;
                 let stop = t.stop_token();
                 return forms::Session::new(ctx, s)
                     .serve_with_ct(t, stop)
                     .await
                     .map(|c| (c, expires))
-                    .map_err(|e| legacy_sse::initialize_error(s, e));
+                    .map_err(|e| {
+                        if reconnect::startup(&e) {
+                            reconnect::required(ctx, s)
+                        } else {
+                            legacy_sse::initialize_error(s, e)
+                        }
+                    });
             }
             let mut cfg = StreamableHttpClientTransportConfig::with_uri(url.clone())
                 // A lost session is ambiguous after dispatch. Never automatically
@@ -810,17 +858,10 @@ async fn start(
             let t =
                 rmcp::transport::StreamableHttpClientTransport::with_client(http, cfg.custom_headers(extra));
             forms::Session::new(ctx, s).serve(t).await.map(|c| (c, expires)).map_err(|e| {
-                let text = e.to_string();
-                if text.contains("401")
-                    || text.to_lowercase().contains("unauthorized")
-                    || text.to_lowercase().contains("auth")
-                {
-                    Error::new(Code::AuthRequired, format!("{} needs you to sign in.", s.title))
-                        .recovery("Use sign in on this server in Connections.")
-                        .data(json!({ "mcp_server": s.id }))
-                        .detail(text)
+                if reconnect::startup(&e) {
+                    reconnect::required(ctx, s)
                 } else {
-                    Error::unavailable(format!("Could not reach {}.", s.title)).detail(text)
+                    Error::unavailable(format!("Could not reach {}.", s.title))
                 }
             })
         }
@@ -864,7 +905,10 @@ async fn http_credentials(
     Ok((extra, oauth))
 }
 
-fn service_error(server: &McpServer, e: rmcp::ServiceError) -> Error {
+fn service_error(ctx: &Ctx, server: &McpServer, e: rmcp::ServiceError) -> Error {
+    if reconnect::response(&e) {
+        return reconnect::required(ctx, server);
+    }
     let title = &server.title;
     let legacy = matches!(server.transport, Transport::Http { legacy_sse: true, .. });
     let detail = (!legacy).then(|| e.to_string());
@@ -884,6 +928,16 @@ pub async fn refresh(ctx: &Ctx, hub: &Hub, id: &str) -> Result<McpServer> {
     let s = ctx.read(|db| get(db, &ws, id))?;
     // A deliberate check should never be blocked by a failed background attempt.
     hub.mcp.retry_now(id);
+    // An explicit recheck invalidates outstanding questions even on a
+    // separate run's transport, just as it does on the checking client.
+    if matches!(ctx.actor, chausar_kernel::Actor::Owner) {
+        s.ensure_enabled()?;
+        for (key, live) in hub.mcp.running.lock().await.iter() {
+            if key.current(&s) {
+                live.client.service().close_question();
+            }
+        }
+    }
     let client = hub.mcp.client(ctx, &s).await?;
     discover(ctx, hub, &s, &client).await
 }
@@ -905,8 +959,10 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
                 } else {
                     LocalFailure::Tools.error()
                 }
+            } else if reconnect::response(&e) {
+                return Err(reconnect::on_client(ctx, hub, s, client, version).await);
             } else {
-                service_error(s, e)
+                service_error(ctx, s, e)
             };
             hub.mcp.discovery_failed(ctx, s, client, version, &err).await;
             return Err(err);
@@ -982,10 +1038,10 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
     // A response from an older connection cannot replace what a newer one discovered.
     let mut running = hub.mcp.running.lock().await;
     let active = running
-        .get_mut(id)
+        .get_mut(&Key::new(&ctx.actor, s))
         .filter(|r| Arc::ptr_eq(&r.client, client))
         .ok_or_else(|| Error::not_found("MCP server", id))?;
-    let result = ctx.write(|tx| {
+    let (result, replaced) = ctx.write(|tx| {
         if client.service().watch.version() != version {
             return Err(Error::not_found("MCP server", id));
         }
@@ -1001,7 +1057,8 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
             restrictions::require_personal(tx, ws)?;
         }
         current.ensure_enabled()?;
-        if s.signed_in != current.signed_in || s.name != current.name {
+        if s.event_epoch != current.event_epoch || s.signed_in != current.signed_in || s.name != current.name
+        {
             return Err(Error::new(Code::AuthRequired, format!("{} needs you to sign in.", s.title)));
         }
         // Rechecking the same definition keeps its scope. Disappearance,
@@ -1016,6 +1073,12 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
                 next.access_id = Some(id);
             }
         }
+        // A second run may have a different live catalogue. Its cached listing
+        // must not authorize a changed operation or validate the wrong answer.
+        let replaced = current.tools.len() != tools.len()
+            || current.tools.iter().any(|old| {
+                !tools.iter().any(|next| next.same_definition(old) && next.output_schema == old.output_schema)
+            });
         // An old permission cannot silently move to a different or reintroduced tool.
         let effects: BTreeMap<_, _> = current
             .tools
@@ -1028,21 +1091,27 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
             params![catalog::checked(&tools)?, serde_json::to_string(&effects)?, id],
         )?;
         tx.advance::<McpServerMachine>(id, McpServerEvent::Connect, None)?;
-        get(tx, ws, id)
+        Ok((get(tx, ws, id)?, replaced))
     })?;
     active.listed = Some(version);
     active.output.ready();
+    if replaced {
+        running.retain(|key, r| key.server != id || Arc::ptr_eq(&r.client, client));
+    }
     Ok(result)
 }
 
 async fn current_catalog(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> Result<McpServer> {
-    let listed = hub.mcp.running.lock().await.get(&s.id).is_some_and(|r| {
+    let listed = hub.mcp.running.lock().await.get(&Key::new(&ctx.actor, s)).is_some_and(|r| {
         r.listed == Some(client.service().watch.version()) && Arc::ptr_eq(&r.client, client)
     });
     if listed {
         ctx.read(|db| {
             let current = get(db, &s.workspace_id, &s.id)?;
-            current.ensure_policy()?;
+            current.ensure_enabled()?;
+            if s.event_epoch != current.event_epoch {
+                return Err(current.require_sign_in());
+            }
             Ok(current)
         })
     } else {
@@ -1182,6 +1251,7 @@ async fn call_bound(
         let schema = result::schema(current_tool)?;
         restrictions::Live::new(ctx, &current).check()?;
         let request = CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone());
+        let version = client.service().watch.version();
         let pending = dispatch::Pending::new(ctx, &current, current_tool);
         let reply =
             routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref(), &pending).await;
@@ -1196,6 +1266,10 @@ async fn call_bound(
             Err(rmcp::ServiceError::Timeout { .. }) => {
                 return Err(Error::new(Code::Timeout, format!("{} did not answer in time.", s.title)));
             }
+            Err(e) if reconnect::response(&e) => {
+                let error = reconnect::on_client(ctx, hub, &current, &client, version).await;
+                return Err(reconnect::after_dispatch(error, t.effect));
+            }
             // The peer's protocol error and decoder diagnostics can contain its raw payload.
             Err(_) => return Err(Error::unavailable(format!("{} had a problem.", s.title))),
         };
@@ -1203,21 +1277,17 @@ async fn call_bound(
     };
     if t.effect.leaves_chausar() {
         let key = crate::tools::action_key(name, &Value::Object(args.clone()));
+        let mut outage = reconnect::Receipt::default();
         let receipt = ctx
             .external(
                 name,
                 &key,
                 &format!("Use {} on {}", t.name, s.title),
                 Value::Object(args.clone()),
-                || async {
-                    match run().await {
-                        Ok(v) => Dispatch::Confirmed(v),
-                        Err(e) if crate::http::maybe_happened(&e) => Dispatch::Unknown(e.message),
-                        Err(e) => Dispatch::Rejected(e),
-                    }
-                },
+                || async { outage.dispatch(run().await) },
             )
-            .await?;
+            .await
+            .map_err(|e| outage.report(e))?;
         return result::receipt(ctx, &s.title, receipt.response.unwrap_or(Value::Null)).await;
     }
     run().await
@@ -1233,6 +1303,11 @@ pub fn register(s: &mut Setup) {
     account_status::register(s);
     events::register(s);
     accounts::register(s);
+    s.subscribe(
+        "connect.mcp_sessions",
+        &["runs", "workflow_runs", "holds", "mcp_servers"],
+        sessions::Cleanup,
+    );
     s.subscribe("connect.team_policy", &["mcp_servers"], restrictions::StopRestricted);
     crate::mcp_oauth::device::register(s);
     forms::register(s);
@@ -1376,11 +1451,15 @@ pub fn register(s: &mut Setup) {
             }
             let h = hub(&c)?;
             h.mcp.cancel_sign_in(&i.id);
-            h.mcp.stop(&i.id).await;
-            if s.signed_in {
-                crate::mcp_oauth::sign_out(&c, &i.id)?;
+            {
+                let mut pool = h.mcp.running.lock().await;
+                if s.signed_in {
+                    crate::mcp_oauth::sign_out(&c, &i.id)?;
+                }
+                pool.retain(|key, _| key.server != i.id);
+                h.mcp.clear_output(&i.id);
+                crate::mcp_oauth::set_client(&c, &i.id, &i.client_id, i.client_secret.as_deref())?;
             }
-            crate::mcp_oauth::set_client(&c, &i.id, &i.client_id, i.client_secret.as_deref())?;
             c.write(|tx| {
                 tx.emit(NewEvent::new(&ws, "mcp_servers", "updated", &i.id, json!({ "client": true })))?;
                 get(tx, &ws, &i.id)
@@ -1398,8 +1477,8 @@ pub fn register(s: &mut Setup) {
                 return Err(s.token_sign_in_error());
             }
             h.mcp.cancel_sign_in(&i.id);
-            h.mcp.stop(&i.id).await;
             crate::mcp_oauth::sign_out(&c, &i.id)?;
+            h.mcp.stop(&i.id).await;
             Ok::<Done, Error>(DONE)
         },
     );
@@ -1451,20 +1530,27 @@ pub fn register(s: &mut Setup) {
             .ui_only(),
         |c: Ctx, i: McpClassify| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| {
+            let h = hub(&c)?;
+            let mut pool = h.mcp.running.lock().await;
+            let (server, changed, classified) = c.write(|tx| {
                 let s = get(tx, &ws, &i.id)?;
                 s.ensure_policy()?;
                 // Either the server's own name or the full tool name.
-                let Some(name) = s.tools.iter().find(|t| t.name == i.tool || t.tool == i.tool).map(|t| t.name.clone()) else {
+                let Some(tool) = s.tools.iter().find(|t| t.name == i.tool || t.tool == i.tool) else {
                     return Err(Error::not_found("tool", &i.tool));
                 };
                 let raw: String = tx.query_row("SELECT effects FROM mcp_servers WHERE id=?", [&i.id], |r| r.get(0))?;
                 let mut map: BTreeMap<String, Effect> = serde_json::from_str(&raw)?;
-                map.insert(name, i.effect);
+                map.insert(tool.name.clone(), i.effect);
                 tx.execute("UPDATE mcp_servers SET effects=?, updated_at=? WHERE id=?", params![serde_json::to_string(&map)?, tx.now, i.id])?;
                 tx.emit(NewEvent::new(&ws, "mcp_servers", "updated", &i.id, json!({ "tool": i.tool })))?;
-                get(tx, &ws, &i.id)
-            })
+                Ok((get(tx, &ws, &i.id)?, tool.effect != i.effect, tool.classified))
+            })?;
+            if changed {
+                // On a first classification a connection used only for discovery is still clean.
+                pool.retain(|key, live| key.server != i.id || (!classified && !live.client.service().used()));
+            }
+            Ok::<_, Error>(server)
         },
     );
     o.add(
@@ -1475,7 +1561,7 @@ pub fn register(s: &mut Setup) {
             s.ensure_library()?;
             let client = hub(&c)?.mcp.client(&c, &s).await?;
             let _request = client.service().other();
-            let r = client.list_all_resources().await.map_err(|e| service_error(&s, e))?;
+            let r = client.list_all_resources().await.map_err(|e| service_error(&c, &s, e))?;
             // Names and descriptions are the server's words: outside text.
             Ok::<Value, Error>(json!({ "untrusted": true, "result": serde_json::to_value(r)? }))
         },
@@ -1491,7 +1577,7 @@ pub fn register(s: &mut Setup) {
             let r = client
                 .read_resource(ReadResourceRequestParams::new(i.uri))
                 .await
-                .map_err(|e| service_error(&s, e))?;
+                .map_err(|e| service_error(&c, &s, e))?;
             Ok::<Value, Error>(json!({ "untrusted": true, "result": serde_json::to_value(r)? }))
         },
     );
@@ -1503,7 +1589,7 @@ pub fn register(s: &mut Setup) {
             s.ensure_library()?;
             let client = hub(&c)?.mcp.client(&c, &s).await?;
             let _request = client.service().other();
-            let r = client.list_all_prompts().await.map_err(|e| service_error(&s, e))?;
+            let r = client.list_all_prompts().await.map_err(|e| service_error(&c, &s, e))?;
             // Names and descriptions are the server's words: outside text.
             Ok::<Value, Error>(json!({ "untrusted": true, "result": serde_json::to_value(r)? }))
         },
@@ -1518,7 +1604,7 @@ pub fn register(s: &mut Setup) {
             let _request = client.service().other();
             let mut p = GetPromptRequestParams::new(i.name);
             p.arguments = Some(i.arguments);
-            let r = client.get_prompt(p).await.map_err(|e| service_error(&s, e))?;
+            let r = client.get_prompt(p).await.map_err(|e| service_error(&c, &s, e))?;
             Ok::<Value, Error>(json!({ "untrusted": true, "result": serde_json::to_value(r)? }))
         },
     );

@@ -105,7 +105,7 @@ async fn request(c: &Ctx, input: &AppCheck, action: &str) -> Result<Value> {
             .running
             .lock()
             .await
-            .get(&input.id)
+            .get(&super::sessions::Key::new(&c.actor, &current))
             .is_some_and(|r| std::sync::Arc::ptr_eq(&client, &r.client))
     {
         return Err(unavailable());

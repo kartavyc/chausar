@@ -34,6 +34,7 @@ struct McpAnswerForm {
 struct Call {
     workspace: String,
     server_id: String,
+    epoch: i64,
     title: String,
     destination: String,
     tool: String,
@@ -53,6 +54,8 @@ struct Waiting {
 #[derive(Default)]
 struct Active {
     count: usize,
+    used: bool,
+    last_used: Option<tokio::time::Instant>,
     call: Option<Call>,
     waiting: Option<Waiting>,
     asked: bool,
@@ -92,12 +95,13 @@ impl Drop for Lease<'_> {
         let mut active = self.0.state();
         active.clear();
         active.count -= 1;
+        active.last_used = Some(tokio::time::Instant::now());
     }
 }
 impl Session {
     pub(super) fn new(ctx: &Ctx, s: &McpServer) -> Self {
         Self {
-            active: Mutex::default(),
+            active: Mutex::new(Active { last_used: Some(tokio::time::Instant::now()), ..Default::default() }),
             progress: progress::Calls::default(),
             legacy_sse: matches!(s.transport, Transport::Http { legacy_sse: true, .. }),
             watch: catalog::Watch::new(ctx, s),
@@ -106,6 +110,19 @@ impl Session {
     }
     fn state(&self) -> std::sync::MutexGuard<'_, Active> {
         self.active.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub(super) fn idle_for(&self) -> Duration {
+        let active = self.state();
+        if active.count == 0 {
+            return active.last_used.map(|at| at.elapsed()).unwrap_or_default();
+        }
+        Duration::ZERO
+    }
+    pub(super) fn used(&self) -> bool {
+        self.state().used
+    }
+    pub(super) fn close_question(&self) {
+        self.state().clear();
     }
     pub(super) fn other(&self) -> Lease<'_> {
         self.start(None)
@@ -121,6 +138,7 @@ impl Session {
         Lease(self)
     }
     pub(super) fn lookup(&self, c: &Ctx, s: &McpServer, t: &McpTool, clock: progress::Clock) -> Lease<'_> {
+        self.state().used = true;
         let Some(access) = t.access_id.clone() else {
             return self.other();
         };
@@ -142,6 +160,7 @@ impl Session {
         self.start(Some(Call {
             workspace: s.workspace_id.clone(),
             server_id: s.id.clone(),
+            epoch: s.event_epoch,
             title: s.title.clone(),
             destination,
             tool: t.tool.clone(),
@@ -253,7 +272,8 @@ fn hand_off(c: &Ctx, call: &Call, w: Waiting, result: ElicitResult) -> Result<()
     let autonomy = original.autonomy()?;
     original.write(|tx| {
         let s = get(tx, &call.workspace, &call.server_id)?;
-        if !s.available()
+        if s.event_epoch != call.epoch
+            || !s.available()
             || !s.tools.iter().any(|t| {
                 t.tool == call.tool
                     && t.classified
@@ -345,10 +365,7 @@ async fn answer(c: Ctx, input: McpAnswerForm) -> Result<Done> {
             return Dispatch::Rejected(gone());
         };
         let clients = h.mcp.running.lock().await;
-        if !clients
-            .get(&call.server_id)
-            .is_some_and(|live| Arc::ptr_eq(&live.client, &client) && open(live, ctx.k.now()))
-        {
+        if !clients.values().any(|live| Arc::ptr_eq(&live.client, &client) && open(live, ctx.k.now())) {
             return Dispatch::Rejected(gone());
         }
         match hand_off(ctx, &call, waiting, result) {

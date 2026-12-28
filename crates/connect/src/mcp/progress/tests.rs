@@ -129,7 +129,8 @@ async fn streamable_http_renews_one_call_and_cancels_only_the_expired_or_stopped
     owner.call("mcp.test", json!({"id":id})).await.unwrap();
     owner.call("mcp.classify", json!({"id":id,"tool":"lookup","effect":"fetch"})).await.unwrap();
     let hub = crate::mcp::hub(&owner).unwrap();
-    let client = hub.mcp.running.lock().await[id].client.clone();
+    let desk = owner.read(|db| crate::mcp::get(db, owner.workspace()?, id)).unwrap();
+    let client = hub.mcp.client(&owner, &desk).await.unwrap();
     let active = &client.service().progress;
     let start = |ctx: Ctx| tokio::spawn(async move { ctx.call("mcp.desk.lookup", json!({})).await });
     let long = start(owner.clone());

@@ -24,6 +24,7 @@ pub(super) struct Pending(Handoff);
 
 impl Pending {
     pub(super) fn new(ctx: &Ctx, server: &McpServer, tool: &McpTool) -> Self {
+        let epoch = server.event_epoch;
         let (workspace, server) = (server.workspace_id.clone(), server.id.clone());
         let (name, definition, effect, access) =
             (tool.tool.clone(), tool.definition.clone(), tool.effect, tool.access_id.clone());
@@ -33,7 +34,8 @@ impl Pending {
             let current = get(db, &workspace, &server)?;
             current.ensure_enabled()?;
             let Some(selected) = current.tools.iter().find(|t| {
-                current.available()
+                current.event_epoch == epoch
+                    && current.available()
                     && t.tool == name
                     && t.definition == definition
                     && t.effect == effect

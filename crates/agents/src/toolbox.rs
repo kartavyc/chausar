@@ -21,11 +21,13 @@ use std::sync::Arc;
 
 mod browser_input;
 mod calls;
+mod reconnect;
 mod review;
 mod scope;
-pub use calls::{call_key, calls, cut_off, lose_open, lose_turn, output, settle_asked};
+pub use calls::{call_key, calls, cut_off, lose_open, lose_turn, output};
 use calls::{in_words, load_call};
 pub(crate) use calls::{object_input, project_called, project_name};
+pub use reconnect::settle_asked;
 use scope::Scope;
 pub(crate) use scope::{REVOKED, native_tools, profile_allows, unrestricted};
 
@@ -440,7 +442,7 @@ impl Toolbox {
             Ok(Ready::Go(id))
         })
     }
-    fn finish(&self, id: &str, r: &Result<Value>) -> Result<()> {
+    fn finish(&self, id: &str, name: &str, r: &Result<Value>) -> Result<()> {
         self.ctx.write(|tx| {
             let state: Option<String> =
                 tx.query_row("SELECT state FROM run_calls WHERE id=?", [id], |r| r.get(0)).optional()?;
@@ -462,7 +464,10 @@ impl Toolbox {
                     }
                     (serde_json::to_string(e)?, CallEvent::Ask)
                 }
-                Err(e) => (serde_json::to_string(e)?, CallEvent::Fail),
+                Err(e) => {
+                    self.reconnect(tx, name, e)?;
+                    (serde_json::to_string(e)?, CallEvent::Fail)
+                }
             };
             let out = if out.len() > KEPT { json!(cut(&out, 0, KEPT / 4).0).to_string() } else { out };
             calls::save_output(tx, id, &out)?;
@@ -663,7 +668,14 @@ impl ToolHost for Toolbox {
         if self.ctx.k.ops().get(&name).is_some() {
             input = browser_input::repair(&name, input)?;
         }
-        let (spec, facts) = self.ctx.facts(&name, &input).await?;
+        // A named tool may need live discovery before it has a call record.
+        let (spec, facts) = match self.ctx.facts(&name, &input).await {
+            Err(e) if name.starts_with("mcp.") && e.code == Code::AuthRequired => {
+                self.ctx.write(|tx| self.reconnect(tx, &name, &e))?;
+                return Err(e);
+            }
+            result => result?,
+        };
         let effect = facts.effect.map_or(spec.effect, |e| e.max(spec.effect));
         if !self.callable(&spec) || self.read_only && effect != Effect::Read {
             let why = if self.read_only {
@@ -692,7 +704,7 @@ impl ToolHost for Toolbox {
             ctx = ctx.without_optional_fetches();
         }
         let r = ctx.call(&name, input).await;
-        self.finish(&id, &r)?;
+        self.finish(&id, &name, &r)?;
         self.say(&id, &spec, r)
     }
     async fn permit(&self, act: &OwnAct) -> Result<Permit> {

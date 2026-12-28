@@ -532,8 +532,7 @@ pub async fn token(ctx: &Ctx, s: &McpServer) -> Result<Option<(Secret, Option<Ms
             .data(json!({ "mcp_server": s.id }))
     };
     let Some(refresh) = vault.get(&vault_key(&s.id, "refresh"))? else {
-        sign_out(ctx, &s.id)?;
-        return Err(again());
+        return Err(mcp::reconnect::record(ctx, s, again(), true)?);
     };
     let Transport::Http { url, .. } = &s.transport else { return Err(again()) };
     let server = Url::parse(url).map_err(|_| again())?;
@@ -550,13 +549,13 @@ pub async fn token(ctx: &Ctx, s: &McpServer) -> Result<Option<(Secret, Option<Ms
     }
     let (status, v) = post_form(ctx, &live, &server, endpoint.clone(), &form).await?;
     if !(200..300).contains(&status) || v["access_token"].as_str().is_none() {
-        // Refused: it will not work again without the owner.
-        return Err(if status >= 500 || status == 429 || status == 408 {
-            Error::unavailable(format!("{} could not refresh the sign-in.", s.title))
-        } else {
-            sign_out(ctx, &s.id)?;
-            again()
-        });
+        // A broken response, rate limit or network problem must not erase a grant.
+        if status == 401
+            || (status == 400 && matches!(v["error"].as_str(), Some("invalid_grant" | "invalid_client")))
+        {
+            return Err(mcp::reconnect::record(ctx, s, again(), true)?);
+        }
+        return Err(Error::unavailable(format!("{} could not refresh the sign-in.", s.title)));
     }
     keep(ctx, &s.id, row, None, status, &v)?;
     let after = stored(ctx, &s.id)?.and_then(|r| r.expires_at);
@@ -576,20 +575,28 @@ fn reset_access(tx: &chausar_kernel::db::Tx, mut s: McpServer) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn forget_tokens(ctx: &Ctx, tx: &chausar_kernel::Tx, s: McpServer) -> Result<()> {
+    ctx.k.vault().remove_prefix(tx, &vault_key(&s.id, "token"))?;
+    ctx.k.vault().remove_prefix(tx, &vault_key(&s.id, "refresh"))?;
+    if s.signed_in {
+        tx.execute("UPDATE mcp_servers SET oauth=NULL WHERE id=?", [&s.id])?;
+        reset_access(tx, s)?;
+    }
+    Ok(())
+}
+
 /// Forget the sign-in: tokens and what the row remembers.
 pub fn sign_out(ctx: &Ctx, id: &str) -> Result<()> {
     ctx.write(|tx| {
         let s = mcp::get(tx, ctx.workspace()?, id)?;
         s.ensure_policy()?;
-        ctx.k.vault().remove_prefix(tx, &format!("mcp:{id}:token"))?;
-        ctx.k.vault().remove_prefix(tx, &format!("mcp:{id}:refresh"))?;
         if s.signed_in {
             let why = format!("{} needs you to sign in.", s.title);
-            reset_access(tx, s)?;
-            tx.execute("UPDATE mcp_servers SET oauth=NULL, last_error=? WHERE id=?", params![why, id])?;
+            let saved = mcp::reconnect::diagnostic(&why, s.reconnect_epoch.as_deref())?;
+            tx.execute("UPDATE mcp_servers SET last_error=? WHERE id=?", params![saved, id])?;
             tx.advance::<mcp::McpServerMachine>(id, mcp::McpServerEvent::Fail, Some(&why))?;
         }
-        Ok(())
+        forget_tokens(ctx, tx, s)
     })
 }
 
