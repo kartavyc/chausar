@@ -99,11 +99,20 @@ async fn as_meta(State(s): State<S>) -> Json<Value> {
     Json(v)
 }
 async fn register(State(s): State<S>, Json(v): Json<Value>) -> Json<Value> {
-    s.lock().unwrap().registered.push(v);
-    Json(json!({ "client_id": "client-1" }))
+    let mut st = s.lock().unwrap();
+    st.registered.push(v);
+    Json(json!({ "client_id": format!("client-{}", st.registered.len()) }))
 }
 async fn authorize(State(s): State<S>, Query(q): Query<HashMap<String, String>>) -> Redirect {
     let mut st = s.lock().unwrap();
+    if !st.by_hand {
+        // A client registered for another loopback listener cannot receive this login.
+        let registered = st.registered.iter().enumerate().any(|(i, registration)| {
+            q["client_id"] == format!("client-{}", i + 1)
+                && registration["redirect_uris"] == json!([q["redirect_uri"]])
+        });
+        assert!(registered, "authorization must use the registered callback address");
+    }
     st.client_ids.push(q["client_id"].clone());
     st.n += 1;
     let code = format!("code{}", st.n);
@@ -255,6 +264,11 @@ async fn a_server_that_wants_a_sign_in_asks_for_one_then_works() {
     let open = ctx.call("mcp.sign_in", json!({ "id": id })).await.unwrap();
     browse(open["open_url"].as_str().unwrap()).await;
     assert!(ready(&ctx, &id).await);
+    {
+        let server = st.lock().unwrap();
+        assert_eq!(server.registered.len(), 2);
+        assert_eq!(server.client_ids, ["client-1", "client-2"]);
+    }
     let after = ctx.call("mcp.list", json!({})).await.unwrap()[0]["tools"][0]["access_id"].clone();
     assert!(after.is_string());
     assert_ne!(before, after);
