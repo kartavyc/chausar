@@ -185,7 +185,9 @@ export function skillFolders(input: ArrayLike<SkillImportFile>): SkillFolder[] {
     const folder = file.webkitRelativePath.slice(0, -"/SKILL.md".length);
     if (!folder.startsWith(root + "/") || folder.length > 260 || folder.split("/").length > 8)
       throw packError();
-    if (!plainSkillPath(folder) || scriptFolder.test(folder)) throw packError();
+    // A reserved folder is rejected by readSkill before reading its files.
+    // Keep unrelated siblings available for individual review.
+    if (!plainSkillPath(folder)) throw packError();
     const name = folder.slice(root.length + 1);
     check(name);
     const key = pathKey(folder);

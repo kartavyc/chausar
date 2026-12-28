@@ -16,7 +16,7 @@ test("the owner adds a workspace on another known computer without switching fir
   const host = new URL(fresh.url).host;
   await desktopComputers(page, app, here, [{ id: host, name: host, url: fresh.url, token: fresh.token }]);
   await page.goto("http://tauri.localhost/");
-  await page.getByRole("button", { name: "Workspace: Design room" }).click();
+  await page.getByRole("button", { name: /^Workspace: (?:.+ · )?Design room$/ }).click();
   await page.getByRole("menuitem", { name: "New workspace on another computer" }).click();
   const dialog = page.getByRole("dialog", { name: "New workspace on another computer" });
   await expect(dialog.getByRole("combobox", { name: "Computer" })).toContainText(host);
@@ -48,7 +48,7 @@ test("a member of another computer cannot create there, in Hindi", async ({ app,
   await desktopComputers(page, app, here, [link]);
   await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
   await page.goto("http://tauri.localhost/");
-  await page.getByRole("button", { name: "कार्यक्षेत्र: Design room" }).click();
+  await page.getByRole("button", { name: /^कार्यक्षेत्र: (?:.+ · )?Design room$/ }).click();
   await page.getByRole("menuitem", { name: "दूसरे कंप्यूटर पर नया कार्यक्षेत्र" }).click();
   const dialog = page.getByRole("dialog", { name: "दूसरे कंप्यूटर पर नया कार्यक्षेत्र" });
   await expect(dialog.getByRole("alert")).toContainText("कार्यक्षेत्र नहीं बना सकता");
