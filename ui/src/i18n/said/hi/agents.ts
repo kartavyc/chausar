@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  '"Delete an agent" took too long.': "एजेंट हटाने में बहुत देर लग गई।",
   "Call reason": "कॉल का कारण",
   "Ring the owner in Chausar for up to {number} seconds. The voice chat starts only if the owner answers.":
     "Chausar में मालिक को {number} सेकंड तक कॉल करें। बोलकर बातचीत तभी शुरू होगी जब मालिक कॉल उठाएँगे।",

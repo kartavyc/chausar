@@ -14,6 +14,7 @@ export type AbandonOffer = {
   id: string;
   created_at: number;
   proof: Proof;
+  verification_failed: boolean;
   original_line_connected: boolean;
   review_after: number;
   can_review: boolean;
@@ -165,6 +166,9 @@ export type Action = {
   operation: string;
   status: ActionStatus;
   error?: string | null;
+  request?: string | null;
+  write?: WriteEvidence | null;
+  resolved_by?: string | null;
 };
 
 /** A named thing people and agents can do to an object: it calls one operation. */
@@ -6987,6 +6991,8 @@ export type Kind2 = "apartment" | "villa" | "row_house" | "plot" | "office" | "s
 
 export type Kind3 = "profile" | "papers";
 
+export type Kind4 = "verified_prefix" | "unwritten_step";
+
 /** One event people can choose, in their words. */
 export type KnownEvent = {
   topic: string;
@@ -13339,6 +13345,8 @@ export type RecoverInput = {
   installation: string;
   fingerprint: string;
   discard?: boolean;
+  /** Explicitly accept the resolution shown in the current recovery review. */
+  resolve?: boolean;
 };
 
 export type Recovered = {
@@ -13848,6 +13856,12 @@ export type ResizeIn = {
   rows: number;
 };
 
+export type Resolution = {
+  kind: Kind4;
+  part?: string | null;
+  operation?: string | null;
+};
+
 export type Resources = {
   version: string;
   os: string;
@@ -13968,6 +13982,7 @@ export type Review5 = {
   to_version: string;
   status: RecoveryStatus;
   can_discard: boolean;
+  resolution?: Resolution | null;
   actions: Action[];
   parts: PartChange[];
   error?: string | null;
@@ -19892,6 +19907,8 @@ export type Write = {
   /** The same key is never sent twice. Give the message you answer, or any name of your own. */
   key: string;
 };
+
+export type WriteEvidence = "committed" | "unwritten";
 
 export type WriteIn = {
   path: string;
