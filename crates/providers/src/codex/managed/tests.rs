@@ -135,12 +135,12 @@ async fn new_copy_is_checked_and_inactive_until_selected_with_reversible_version
     assert!(m.root.join(&two.sha256).exists());
 }
 
-#[test]
-fn cancellation_and_review_match_only_the_exact_download() {
+#[tokio::test]
+async fn cancellation_and_review_match_only_the_exact_download() {
     let tmp = tempfile::tempdir().unwrap();
     let m = Copies::new(tmp.path().join("library"));
     let (r, _) = bundle("0.181.0", release::TARGET, "0.181.0", "");
-    *m.latest.lock().unwrap() = Some(r.clone());
+    Checks::check(&m.root, &Clock::manual(0), false, || async { Ok(r.clone()) }).await.unwrap();
     assert_eq!(m.offer(&r.version, &r.sha256).unwrap(), r);
     assert!(m.offer("0.182.0", &r.sha256).is_err());
     assert!(m.offer(&r.version, "different").is_err());
@@ -150,4 +150,43 @@ fn cancellation_and_review_match_only_the_exact_download() {
     assert!(!job.stop.is_cancelled());
     m.cancel(&job.id).unwrap();
     assert!(job.stop.is_cancelled());
+}
+
+#[tokio::test]
+async fn automatic_check_needs_consent_and_a_selected_chausar_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let m = Copies::new(tmp.path().join("library"));
+    let other = Copies::new(tmp.path().join("other-profile"));
+    let clock = Clock::manual(0);
+    let no_fetch = || async { panic!("a check was not authorized or due") };
+    m.hourly_check(&clock, no_fetch).await.unwrap();
+    Checks::set_hourly(&m.root, clock.now(), true).unwrap();
+    clock.advance(chausar_kernel::HOUR);
+    // Using the system copy, or having no installed copy, never triggers a check.
+    m.hourly_check(&clock, no_fetch).await.unwrap();
+    let (one, _) = bundle("0.181.0", release::TARGET, "0.181.0", "");
+    let (two, _) = bundle("0.182.0", release::TARGET, "0.182.0", "");
+    for copies in [&m, &other] {
+        fs::create_dir_all(&copies.root).unwrap();
+        let mut lib = Library {
+            revision: String::new(),
+            selected: Some(one.sha256.clone()),
+            copies: vec![serde_json::from_value(json!({"release": one, "hashes": {}})).unwrap()],
+        };
+        copies.save(&mut lib).unwrap();
+    }
+    let revision = m.library().unwrap().revision;
+    let restarted = Copies::new(m.root.clone());
+    other.hourly_check(&clock, no_fetch).await.unwrap();
+    restarted.hourly_check(&clock, || async { Ok(two.clone()) }).await.unwrap();
+    m.hourly_check(&clock, no_fetch).await.unwrap();
+    assert_eq!(m.offer(&two.version, &two.sha256).unwrap(), two);
+    assert!(m.offer(&two.version, &one.sha256).is_err());
+    assert_eq!(m.library().unwrap().revision, revision);
+    assert_eq!(m.library().unwrap().selected, Some(one.sha256));
+    assert_eq!(m.library().unwrap().copies.len(), 1);
+    assert!(!m.root.join(&two.sha256).exists());
+    Checks::set_hourly(&m.root, clock.now(), false).unwrap();
+    clock.advance(2 * chausar_kernel::HOUR);
+    restarted.hourly_check(&clock, no_fetch).await.unwrap();
 }

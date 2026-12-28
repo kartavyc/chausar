@@ -89,6 +89,10 @@ fn redirected(location: &str) -> Result<Url> {
 }
 
 pub(super) async fn check() -> Result<CodexRelease> {
+    tokio::time::timeout(Duration::from_secs(30), fetch_metadata()).await.map_err(|_| network())?
+}
+
+async fn fetch_metadata() -> Result<CodexRelease> {
     let response = request(Url::parse(API).map_err(Error::internal)?, Duration::from_secs(20)).await?;
     if response.status() != 200 {
         return Err(network());

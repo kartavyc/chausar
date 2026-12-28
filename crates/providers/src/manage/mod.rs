@@ -414,8 +414,13 @@ impl Desk {
     async fn watch(self, k: Kernel) {
         let (mut first, stopping) = (true, k.stopping());
         loop {
-            if let Err(e) = self.round(&k, first).await {
+            // The release tick reads only public metadata when the local copy store says it is due.
+            let (health, releases) = tokio::join!(self.round(&k, first), codex_program::check_due(&self, &k));
+            if let Err(e) = health {
                 tracing::warn!(error = ?e, "could not check the providers");
+            }
+            if let Err(e) = releases {
+                tracing::debug!(error = ?e, "could not check the Codex release");
             }
             first = false;
             tokio::select! {

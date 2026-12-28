@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type Provider, useAction, useCurrentServer, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, Progress, confirm, toast } from "@/kit";
+import { CodexReleaseChecks, releaseCheck } from "./codex-copies-check";
 
 const mb = (n: number) => (n / 1000000).toFixed(1);
 
@@ -30,9 +31,10 @@ export function CodexCopies({ p }: { p: Provider }) {
     },
   });
   const cancel = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
+  const schedule = useAction("providers.codex_program", { quiet: true, onSuccess: refresh });
   const data = q.data;
   // Closing the panel leaves the transfer running. Poll just its local
-  // byte count until it ends. Only a Check button ever asks GitHub.
+  // byte count until it ends.
   const fetching = !!data?.download || (change.isPending && change.variables?.action === "download");
   const refetch = q.refetch;
   useEffect(() => {
@@ -46,8 +48,9 @@ export function CodexCopies({ p }: { p: Provider }) {
   const latest = data.available;
   const installed = latest && data.copies.some((c) => c.sha256 === latest.sha256);
   const progress = data.download;
-  const busy = !!progress || change.isPending;
-  const issue = q.error ?? change.error ?? cancel.error;
+  const checks = releaseCheck(data);
+  const busy = !!progress || change.isPending || checks?.outcome === "checking";
+  const issue = q.error ?? schedule.error ?? change.error ?? cancel.error;
   const currentLabel = current
     ? t("Chausar copy · {version}", { version: current.version })
     : data.system_found
@@ -149,7 +152,18 @@ export function CodexCopies({ p }: { p: Provider }) {
                         size="sm"
                         icon={Download}
                         disabled={busy}
-                        onClick={() => {
+                        onClick={async () => {
+                          if (
+                            !(await confirm({
+                              title: t("Download Codex {version}?", { version: latest.version }),
+                              about: t(
+                                "Chausar will download {size} MB from GitHub and verify the files. You can choose to use this copy after it is saved.",
+                                { size: mb(latest.bytes) },
+                              ),
+                              action: t("Download copy"),
+                            }))
+                          )
+                            return;
                           cancel.reset();
                           change.mutate({
                             action: "download",
@@ -182,6 +196,16 @@ export function CodexCopies({ p }: { p: Provider }) {
                     </Button>
                   </div>
                 </div>
+              )}
+              {checks && (
+                <CodexReleaseChecks
+                  check={checks}
+                  pending={schedule.isPending}
+                  setHourly={(hourly) => {
+                    const preference = { action: "check" as const, hourly };
+                    schedule.mutate(preference);
+                  }}
+                />
               )}
             </div>
             {issue && <ErrorNote error={issue} />}

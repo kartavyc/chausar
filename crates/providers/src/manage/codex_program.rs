@@ -5,7 +5,7 @@ use crate::codex::{
     ID,
     managed::{CodexAction, CodexProgram, denied},
 };
-use chausar_kernel::{Actor, Ctx, Effect, Empty, Op, Result, Setup};
+use chausar_kernel::{Actor, Ctx, Effect, Empty, Kernel, Op, Result, Setup};
 
 fn local(c: &Ctx) -> Result<()> {
     if c.is_paired() || !matches!(c.actor, Actor::Owner) {
@@ -23,7 +23,7 @@ pub(super) fn register(s: &mut Setup, desk: Desk) {
             async move {
                 local(&c)?;
                 let b = d.backend(ID)?;
-                b.codex().and_then(|x| x.copies.as_ref()).map(|m| m.status()).transpose()
+                b.codex().and_then(|x| x.copies.as_ref()).map(|m| m.status(c.k.now())).transpose()
             }
         },
     );
@@ -38,13 +38,22 @@ pub(super) fn register(s: &mut Setup, desk: Desk) {
     );
 }
 
+pub(super) async fn check_due(desk: &Desk, k: &Kernel) -> Result<()> {
+    if let Ok(b) = desk.backend(ID)
+        && let Some(manager) = b.codex().and_then(|x| x.copies.as_ref())
+    {
+        manager.check_due(k.clock(), &k.stopping()).await?;
+    }
+    Ok(())
+}
+
 async fn run(desk: Desk, c: Ctx, i: CodexAction) -> Result<CodexProgram> {
     local(&c)?;
     let b = desk.backend(ID)?;
     let codex = b.codex().ok_or_else(denied)?;
     let manager = codex.copies.as_ref().ok_or_else(denied)?;
     let switching = matches!(i, CodexAction::Use { .. } | CodexAction::UseSystem { .. });
-    let out = manager.apply(codex, i).await?;
+    let out = manager.apply(codex, c.k.clock(), i).await?;
     if switching {
         // Refresh the program label without signing in, querying an account,
         // picking a model or sending a paid test.

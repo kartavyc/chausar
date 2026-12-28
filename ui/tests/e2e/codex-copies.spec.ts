@@ -79,6 +79,11 @@ test("a Codex download needs a separate switch, and the previous choice remains 
   expect(called).toEqual([]);
   await dialog.getByRole("button", { name: "Check for updates" }).click();
   await button("Download 0.182.0").click();
+  expect(called).toEqual(["check"]);
+  await page
+    .getByRole("dialog", { name: "Download Codex 0.182.0?" })
+    .getByRole("button", { name: "Download copy" })
+    .click();
   await expect(button("Use 0.182.0")).toBeVisible();
   expect(called).toEqual(["check", "download"]);
   await page.screenshot({ path: info.outputPath("codex-copy.png") });

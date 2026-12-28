@@ -1,19 +1,22 @@
 //! Optional Chausar-only Codex packages. The selected copy is independent of
 //! sign-in, workspace settings and every other program on this Mac. A download
 //! never changes the selected program, even when this is the first copy.
+mod checks;
 mod package;
 mod release;
 #[cfg(test)]
 mod tests;
 
 use super::Codex;
-use chausar_kernel::{Code, Error, Result, new_id};
+use chausar_kernel::{Clock, Code, Error, Ms, Result, new_id};
+use checks::{CheckStatus, Checks};
 use package::CopyRecord;
 use release::CodexRelease;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
+    future::Future,
     io::Write,
     path::PathBuf,
     sync::{
@@ -41,12 +44,28 @@ pub(crate) fn denied() -> Error {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum CodexAction {
-    Check,
-    Download { version: String, sha256: String },
-    Cancel { id: String },
-    Use { revision: String, sha256: String },
-    UseSystem { revision: String },
-    Remove { revision: String, sha256: String },
+    /// Without `hourly`, look up the release now. With `hourly`, only save the preference.
+    Check {
+        hourly: Option<bool>,
+    },
+    Download {
+        version: String,
+        sha256: String,
+    },
+    Cancel {
+        id: String,
+    },
+    Use {
+        revision: String,
+        sha256: String,
+    },
+    UseSystem {
+        revision: String,
+    },
+    Remove {
+        revision: String,
+        sha256: String,
+    },
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -56,6 +75,7 @@ pub(crate) struct CodexProgram {
     copies: Vec<CodexRelease>,
     available: Option<CodexRelease>,
     download: Option<CodexDownload>,
+    release_check: CheckStatus,
     pub system_found: bool,
 }
 
@@ -109,7 +129,6 @@ impl Library {
 
 pub(crate) struct Copies {
     root: PathBuf,
-    latest: Mutex<Option<CodexRelease>>,
     job: Mutex<Option<Arc<Progress>>>,
     changing: tokio::sync::Mutex<()>,
 }
@@ -130,7 +149,7 @@ impl Drop for InFlight<'_> {
 
 impl Copies {
     pub fn new(root: PathBuf) -> Self {
-        Self { root, latest: Mutex::default(), job: Mutex::default(), changing: tokio::sync::Mutex::new(()) }
+        Self { root, job: Mutex::default(), changing: tokio::sync::Mutex::new(()) }
     }
 
     fn library(&self) -> Result<Library> {
@@ -164,15 +183,16 @@ impl Copies {
         Ok(())
     }
 
-    pub fn status(&self) -> Result<CodexProgram> {
+    pub fn status(&self, now: Ms) -> Result<CodexProgram> {
         let lib = self.library()?;
-        let available = self.latest.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let checks = Checks::load(&self.root)?;
         let download = self.job.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|j| j.status());
         Ok(CodexProgram {
             revision: lib.revision,
+            release_check: checks.status(now, lib.selected.is_some()),
             selected: lib.selected,
             copies: lib.copies.into_iter().map(|c| c.release).collect(),
-            available,
+            available: checks.offer().cloned(),
             download,
             system_found: super::system().is_some(),
         })
@@ -205,11 +225,10 @@ impl Copies {
     }
 
     fn offer(&self, version: &str, sha256: &str) -> Result<CodexRelease> {
-        self.latest
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        Checks::load(&self.root)?
+            .offer()
             .filter(|r| r.version == version && r.sha256 == sha256)
+            .cloned()
             .ok_or_else(stale)
     }
 
@@ -330,24 +349,46 @@ impl Copies {
         Ok(())
     }
 
-    pub async fn apply(&self, codex: &Codex, input: CodexAction) -> Result<CodexProgram> {
+    pub async fn check_due(&self, clock: &Clock, stopping: &CancellationToken) -> Result<()> {
+        tokio::select! {
+            biased;
+            _ = stopping.cancelled() => Ok(()),
+            result = self.hourly_check(clock, release::check) => result,
+        }
+    }
+
+    async fn hourly_check<F>(&self, clock: &Clock, fetch: impl FnOnce() -> F) -> Result<()>
+    where
+        F: Future<Output = Result<CodexRelease>>,
+    {
+        let Ok(_lock) = self.changing.try_lock() else { return Ok(()) };
+        if self.library()?.selected.is_none() {
+            return Ok(());
+        }
+        Checks::check(&self.root, clock, true, fetch).await
+    }
+
+    pub async fn apply(&self, codex: &Codex, clock: &Clock, input: CodexAction) -> Result<CodexProgram> {
         if let CodexAction::Cancel { id } = input {
             self.cancel(&id)?;
-            return self.status();
+            return self.status(clock.now());
+        }
+        if let CodexAction::Check { hourly: Some(hourly) } = input {
+            Checks::set_hourly(&self.root, clock.now(), hourly)?;
+            return self.status(clock.now());
         }
         let _lock = self.changing.try_lock().map_err(|_| busy())?;
         match input {
-            CodexAction::Check => {
-                *self.latest.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                let release = release::check().await?;
-                *self.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(release);
+            CodexAction::Check { hourly: None } => {
+                self.library()?;
+                Checks::check(&self.root, clock, false, release::check).await?;
             }
             CodexAction::Download { version, sha256 } => self.fetch(self.offer(&version, &sha256)?).await?,
             CodexAction::Use { revision, sha256 } => self.select(codex, &revision, Some(sha256)).await?,
             CodexAction::UseSystem { revision } => self.select(codex, &revision, None).await?,
             CodexAction::Remove { revision, sha256 } => self.remove(&revision, &sha256)?,
-            CodexAction::Cancel { .. } => unreachable!(),
+            CodexAction::Cancel { .. } | CodexAction::Check { hourly: Some(_) } => unreachable!(),
         }
-        self.status()
+        self.status(clock.now())
     }
 }
