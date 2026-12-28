@@ -1,11 +1,12 @@
 import { FileBatches } from "./batch";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Empty, List, Load, Page, Row, Section, StateLabel, Time } from "@/kit";
+import { Button, Empty, List, Load, Page, Row, Section, StateLabel, Status, Time } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
 import { useWho } from "@/features/agents/use-agents";
 import { ApprovalCard } from "./card";
+import { ownPermissionStanding } from "./own-permission";
 import { useWaiting } from "./waiting";
 import { heading } from "./who";
 
@@ -46,28 +47,37 @@ export default function Approvals() {
       {answered.length > 0 && (
         <Section title={t("Answered")} className="mt-10">
           <List>
-            {answered.map((a) => (
-              <Row
-                key={a.id}
-                title={heading(a)}
-                sub={who.actor(a.actor, { asking: true })}
-                meta={
-                  <>
-                    <StateLabel
-                      state={a.state}
-                      words={{
-                        declined: ["quiet", "You said no"],
-                        expired: ["quiet", "Not answered"],
-                        withdrawn: ["quiet", "Not needed"],
-                        approved: ["working", "Doing it"],
-                      }}
-                    />
-                    <Time at={a.updated_at} className="w-16 text-right" />
-                  </>
-                }
-                onOpen={() => openPanel("approval", a.id)}
-              />
-            ))}
+            {answered.map((a) => {
+              const decision = ownPermissionStanding(a);
+              return (
+                <Row
+                  key={a.id}
+                  title={heading(a)}
+                  sub={who.actor(a.actor, { asking: true })}
+                  meta={
+                    <>
+                      {decision ? (
+                        <Status tone={decision[0]} icon={decision[2]}>
+                          {t(decision[1])}
+                        </Status>
+                      ) : (
+                        <StateLabel
+                          state={a.state}
+                          words={{
+                            declined: ["quiet", "You said no"],
+                            expired: ["quiet", "Not answered"],
+                            withdrawn: ["quiet", "Not needed"],
+                            approved: ["working", "Doing it"],
+                          }}
+                        />
+                      )}
+                      <Time at={a.updated_at} className="w-16 text-right" />
+                    </>
+                  }
+                  onOpen={() => openPanel("approval", a.id)}
+                />
+              );
+            })}
           </List>
         </Section>
       )}

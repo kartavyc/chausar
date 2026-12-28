@@ -5,11 +5,12 @@ import { Load, Time } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { ApprovalById } from "./by-id";
+import { OWN } from "./own-request";
 
 export default function ApprovalPanel({ id }: PanelProps) {
   const q = useOp("approvals.get", { id });
   return (
-    <Panel title={t("Your answer is needed")}>
+    <Panel title={q.data?.tool === OWN ? t("Tool permission") : t("Your answer is needed")}>
       <ApprovalById id={id} all />
       <Load query={q}>
         {(a) => (

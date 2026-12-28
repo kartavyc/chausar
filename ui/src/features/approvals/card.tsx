@@ -41,6 +41,8 @@ import { useEdited } from "./edited";
 import { Place } from "./place";
 import { ChangedList } from "./shown";
 import { EmailReview, emailKind } from "./email";
+import { OwnPermissionOutcome, ownPermissionStanding } from "./own-permission";
+import { OWN } from "./own-request";
 import {
   aboutProfile,
   aboutSideWork,
@@ -68,6 +70,8 @@ const past: Partial<Record<Effect, string>> = {
 type Standing = StateWords[string];
 /** How it went, once answered. A yes is only "done" when the result is in. */
 function standing(a: Approval, receipt: Receipt | undefined): Standing {
+  const decision = ownPermissionStanding(a);
+  if (decision) return decision;
   if (a.state === "done" && aboutSideWork(a.tool)) return ["done", "Side work accepted"];
   if (aboutProfile(a.tool) && a.state === "done") return ["done", "Profile changes saved"];
   if (aboutProfile(a.tool) && a.state === "declined")
@@ -104,6 +108,7 @@ const toPerson: Partial<Record<Effect, string>> = {
 
 /** The verb on the button says what pressing it does. */
 export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string {
+  if (a.tool === OWN) return t("Allow once");
   if (aboutSideWork(a.tool)) return t("Start side work");
   if (aboutProfile(a.tool)) return t("Save changes");
   if (a.tool === "mail.move") return t("Move emails");
@@ -170,7 +175,13 @@ export function ApprovalCard({
   // Its failures are said on the card itself, where the answer was given.
   const answer = useAction("approvals.answer", { quiet: true, onSuccess: keepAnswered });
   // Once answered here, follow it to the end.
-  const live = useOp("approvals.get", { id: given.id }, { enabled: answer.isSuccess });
+  const native = given.tool === OWN;
+  // A provider can stop waiting before the expiry, so read the actual state after a refusal.
+  const live = useOp(
+    "approvals.get",
+    { id: given.id },
+    { enabled: answer.isSuccess || (native && answer.error?.code === "not_allowed_now") },
+  );
   const clock = useNow();
   // Refused because it changed since it was opened: the engine sent the new version with the refusal.
   const since = sinceSeen(answer.error);
@@ -181,7 +192,8 @@ export function ApprovalCard({
   // Past its time a request can no longer be answered (`approvals.answer`, 7 days): the clock says
   // so before anyone tries, and the engine if this computer's clock is behind.
   const late =
-    newest.state === "pending" && (newest.expires_at <= clock || answer.error?.code === "not_allowed_now");
+    newest.state === "pending" &&
+    (newest.expires_at <= clock || (!native && answer.error?.code === "not_allowed_now"));
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
   const sideWork = aboutSideWork(a.tool);
   const profile = aboutProfile(a.tool);
@@ -226,7 +238,7 @@ export function ApprovalCard({
         edited ? facts.bound : read.read,
       ),
       // It stays where it was, saying so, instead of vanishing from the list.
-      { onError: (e) => e.code === "not_allowed_now" && keepAnswered({ ...a, state: "expired" }) },
+      { onError: (e) => !native && e.code === "not_allowed_now" && keepAnswered({ ...a, state: "expired" }) },
     );
   const always = (as: Remember) => {
     // Money from now on always has a limit, so ask for it before remembering.
@@ -376,6 +388,7 @@ export function ApprovalCard({
         )}
         {a.state !== "pending" ? (
           <>
+            {native && <OwnPermissionOutcome approval={a} compact={!open} />}
             {a.answer_note && <p className={cx("text-fg2", open && "mt-3")}>{a.answer_note}</p>}
             {changed ? (
               <Again approval={a} what={changed} />
@@ -474,7 +487,7 @@ export function ApprovalCard({
               <Button onClick={() => setMode("edit")}>{t("Edit first")}</Button>
             )}
             <Button disabled={answer.isPending} onClick={() => reply(false)}>
-              {profile ? t("Reject") : t("No")}
+              {profile ? t("Reject") : native ? t("Decline permission") : t("No")}
             </Button>
 
             {!answer.isPending && (
@@ -516,7 +529,7 @@ function Trouble({ result }: { result: unknown }) {
   return (
     <>
       <p className="text-fg2">
-        {message} {typeof recovery === "string" && advice(recovery)}
+        {engine(message)} {typeof recovery === "string" && advice(recovery)}
       </p>
       {code === "auth_required" && typeof connector === "string" && (
         <Button className="mt-3" onClick={() => openPanel("connector", connector)}>

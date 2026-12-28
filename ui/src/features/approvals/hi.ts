@@ -26,6 +26,23 @@ export const hi = {
     "निजी झलक उपलब्ध नहीं है। टैब देखें या यह अनुरोध अस्वीकार करें।",
   "Check the edit before approving.": "मंज़ूरी देने से पहले बदलाव जाँचें।",
   "Your answer is needed": "आपका जवाब चाहिए",
+  "Tool permission": "टूल इस्तेमाल करने की अनुमति",
+  "Allow once": "एक बार अनुमति दें",
+  "Decline permission": "अनुमति देने से मना करें",
+  "Checking approval": "मंज़ूरी की जाँच हो रही है",
+  "Approval recorded": "मंज़ूरी दर्ज हुई",
+  "Permission withheld": "अनुमति रोक दी गई",
+  "Permission declined": "अनुमति देने से मना किया गया",
+  "Permission request expired": "अनुमति माँगने की समय-सीमा खत्म हुई",
+  "Permission request cancelled": "अनुमति का अनुरोध रद्द हुआ",
+  "Permission delivery cancelled": "अनुमति भेजना रद्द हुआ",
+  "Ask the agent for a new permission request if you still need this action.":
+    "अगर यह काम अब भी ज़रूरी है, तो एजेंट से फिर अनुमति माँगने को कहें।",
+  "Permission delivery is unconfirmed. Check the run for tool activity.":
+    "प्रोग्राम को अनुमति मिलने की पुष्टि बाकी है। टूल ने क्या किया, यह काम के विवरण में देखें।",
+  "The outcome of an action in this run is uncertain. Check what happened before trying again.":
+    "इस काम में एक कार्रवाई का नतीजा साफ़ नहीं है। दोबारा कोशिश करने से पहले जाँचें कि क्या हुआ।",
+  "Open the run": "काम का विवरण खोलें",
   "As written by whoever asks, not read by Chausar from your records":
     "जैसा पूछने वाले ने लिखा, Chausar ने आपके रिकॉर्ड से नहीं पढ़ा",
   "Read the new version first.": "पहले नया संस्करण पढ़ें।",
@@ -125,7 +142,7 @@ export const hi = {
   "Asked again": "फिर से पूछने को कहा",
   "Please ask me again, with how it is now: {what}": "अब जैसा है, वैसा दिखाकर मुझसे फिर पूछें: {what}",
   "Only the owner can answer this.": "इसका जवाब सिर्फ़ मालिक दे सकते हैं।",
-  "The command, as it will run": "कमांड, जैसी वह चलेगी",
+  "The command it asked to run": "जिस कमांड को चलाने की अनुमति माँगी गई",
   "What it asks to do": "यह क्या करना चाहता है",
   "In the folder": "फ़ोल्डर",
   "The file it would delete": "जो फ़ाइल यह मिटाएगा",

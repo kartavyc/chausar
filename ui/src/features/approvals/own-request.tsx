@@ -60,7 +60,7 @@ export function OwnRequest({ act, runId, all }: { act: OwnAct; runId?: string; a
     <div className="flex flex-col gap-3">
       {act.kind === "command" ? (
         <div>
-          <p className="mb-1 text-sm text-mute">{t("The command, as it will run")}</p>
+          <p className="mb-1 text-sm text-mute">{t("The command it asked to run")}</p>
           <pre className="rounded-md bg-inner px-3 py-2.5 font-mono text-sm whitespace-pre-wrap wrap-anywhere">
             {act.what}
           </pre>
