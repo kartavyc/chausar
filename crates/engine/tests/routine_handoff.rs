@@ -86,7 +86,7 @@ impl Desk {
         )
     }
 
-    fn count(&self) -> usize {
+    fn count(&self) -> i64 {
         self.c
             .read(|db| {
                 Ok(db.query_row(

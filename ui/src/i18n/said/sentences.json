@@ -837,6 +837,10 @@
       "crate": "market"
     },
     {
+      "text": "A review was already requested for this answer and teammate.",
+      "crate": "agents"
+    },
+    {
       "text": "A role they chose is no longer open.",
       "crate": "careers"
     },
@@ -3775,6 +3779,10 @@
     {
       "text": "Check the figures again before issuing.",
       "crate": "business"
+    },
+    {
+      "text": "Check the finished routine and choose an active teammate again.",
+      "crate": "agents"
     },
     {
       "text": "Check the folder names in the original mailbox before settling the receipt in Activity.",
@@ -12885,6 +12893,10 @@
       "crate": "server"
     },
     {
+      "text": "Pass a routine answer to a teammate",
+      "crate": "agents"
+    },
+    {
       "text": "Pass from with the connection_id of the one to use.",
       "crate": "outreach"
     },
@@ -14669,6 +14681,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Reported by",
+      "crate": "agents"
+    },
+    {
       "text": "Reports in",
       "crate": "workflows"
     },
@@ -15229,6 +15245,10 @@
       "crate": "server"
     },
     {
+      "text": "Review with",
+      "crate": "agents"
+    },
+    {
       "text": "Review your activity across agents",
       "crate": "agents"
     },
@@ -15289,8 +15309,16 @@
       "crate": "market"
     },
     {
+      "text": "Routine answer",
+      "crate": "agents"
+    },
+    {
       "text": "Routine buttons you approved work with a private chat on this engine.",
       "crate": "server"
+    },
+    {
+      "text": "Routine run",
+      "crate": "agents"
     },
     {
       "text": "Routines are not available here.",
@@ -21946,6 +21974,10 @@
     },
     {
       "text": "The teammate can keep working after this reply. Follow the result in the chat’s background tasks.",
+      "crate": "agents"
+    },
+    {
+      "text": "The teammate will suggest a next step without tools. Their reply returns to this chat.",
       "crate": "agents"
     },
     {

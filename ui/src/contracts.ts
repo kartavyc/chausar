@@ -15661,6 +15661,18 @@ export type RoutineHandoff = {
   note?: string | null;
 };
 
+export type RoutineHandoffRequest = {
+  /** The occurrence's run_id from routines.history, not the agent's run ID. */
+  run_id: string;
+  /** Exact ID of the teammate who should review the answer. */
+  agent_id: string;
+};
+
+export type RoutineHandoffStarted = {
+  run_id: string;
+  conversation_id: string;
+};
+
 export type RoutineHistoryQuery = {
   id: string;
   /** 90 unless set. */
@@ -21808,6 +21820,7 @@ export const fixedApprovalTools: ReadonlySet<string> = new Set([
   "objects.customer_edit",
   "playbooks.erase_departing_client",
   "playbooks.job_search_fee_bind",
+  "routines.handoff",
   "runs.own_tool",
 ]);
 export interface Ops {
@@ -24211,6 +24224,8 @@ export interface Ops {
   "routines.finish": { input: RoutineChange; output: Routine };
   /** Open a routine (read) */
   "routines.get": { input: ById; output: RoutineRow };
+  /** Pass a routine answer to a teammate (write) */
+  "routines.handoff": { input: RoutineHandoffRequest; output: RoutineHandoffStarted };
   /** Look back at a routine (read) */
   "routines.history": { input: RoutineHistoryQuery; output: RoutineLog[] };
   /** List routines (read) */
