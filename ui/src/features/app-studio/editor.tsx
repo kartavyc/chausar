@@ -312,9 +312,7 @@ export function BlueprintEditor({
             <ShieldCheck size={16} aria-hidden className="mt-0.5 shrink-0 text-accent-text" />
             <div>
               <p className="font-medium">{t("No secrets or unsafe markup found.")}</p>
-              <p className="text-fg2">
-                {t("This mini app stays local in your workspace and is not published to the web.")}
-              </p>
+              <p className="text-fg2">{t("Saving changes here never updates a shared snapshot.")}</p>
             </div>
           </div>
         ) : (

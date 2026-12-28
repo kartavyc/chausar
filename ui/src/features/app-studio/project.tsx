@@ -29,10 +29,11 @@ import {
 import { appChangeError, changeApp, projectCall } from "./operations";
 import { AppPreview } from "./preview";
 import { ProjectVersionsPanel } from "./project-versions";
+import { SharePanel } from "./share-panel";
 import { TestsPanel } from "./tests-panel";
 import { type HistoricalPreview, VersionsPanel } from "./versions";
 
-type PaneTab = "preview" | "edit" | "chat" | "versions" | "tests";
+type PaneTab = "preview" | "edit" | "chat" | "versions" | "tests" | "share";
 
 type LoadedProject = {
   meta: ProjectMeta;
@@ -281,6 +282,7 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
               { value: "chat", label: t("Chat") },
               { value: "versions", label: t("Versions") },
               { value: "tests", label: t("Tests") },
+              { value: "share", label: t("Share app") },
             ]}
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -419,6 +421,22 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
                   />
                 )}
               </>
+            )}
+
+            {activeTab === "share" && (
+              <SharePanel
+                app={loaded.appFile}
+                metadata={loaded.metaFile}
+                blueprint={loaded.blueprint}
+                blocked={
+                  loaded.meta.runtime !== "declarative"
+                    ? t("Only declarative mini apps can be shared as snapshots.")
+                    : historical || hasUnsavedChanges || saving || generating
+                      ? t("Return to the saved app and finish any edits before sharing.")
+                      : null
+                }
+                reload={reloadProject}
+              />
             )}
 
             {activeTab === "tests" && (

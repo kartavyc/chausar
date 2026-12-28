@@ -147,8 +147,41 @@ export const hi = {
   Maximum: "अधिकतम",
   "Local safety check": "स्थानीय सुरक्षा जाँच",
   "No secrets or unsafe markup found.": "कोई गोपनीय कुंजी या असुरक्षित मार्कअप नहीं मिला।",
-  "This mini app stays local in your workspace and is not published to the web.":
-    "यह मिनी ऐप आपके कार्यक्षेत्र में स्थानीय रहता है और वेब पर प्रकाशित नहीं होता।",
+  "Saving changes here never updates a shared snapshot.": "यहाँ बदलाव सहेजने से साझा कॉपी नहीं बदलती।",
+  "Only declarative mini apps can be shared as snapshots.":
+    "सिर्फ़ डिक्लेरेटिव मिनी ऐप की कॉपी साझा की जा सकती है।",
+  "This file is marked as a draft or withheld from sharing.": "यह फ़ाइल ड्राफ़्ट है या इसे साझा करने पर रोक है।",
+  "What the workspace dashboard will contain": "कार्यक्षेत्र के डैशबोर्ड में क्या दिखेगा",
+  "Share app": "ऐप साझा करें",
+  "Open this project as the owner on the host computer with dashboard sharing available.":
+    "जिस कंप्यूटर पर डैशबोर्ड साझा करने की सुविधा है, वहाँ मालिक के तौर पर यह प्रोजेक्ट खोलें।",
+  "Share a read-only snapshot": "सिर्फ़ देखने के लिए कॉपी साझा करें",
+  "Save the app’s starting values to a separate dashboard in this workspace. Readers see the workspace name and a fixed page, without controls, files or chat.":
+    "ऐप के शुरुआती मान इस कार्यक्षेत्र में अलग डैशबोर्ड पर सहेजें। पाठक कार्यक्षेत्र का नाम और एक स्थिर पेज देखेंगे। कंट्रोल, फ़ाइलें और चैट नहीं दिखेंगे।",
+  "Save and review version {n}": "संस्करण {n} सहेजें और जाँचें",
+  "Saving the dashboard won’t change what readers see until you confirm.":
+    "डैशबोर्ड सहेजने के बाद भी पाठकों को आपकी पुष्टि तक पुरानी कॉपी ही दिखेगी।",
+  "The snapshot dashboard changed or has more than one match. Manage its links in Dashboards.":
+    "कॉपी वाला डैशबोर्ड बदल गया है या एक से ज़्यादा डैशबोर्ड मिले हैं। लिंक सँभालने के लिए डैशबोर्ड खोलें।",
+  "Open dashboards": "डैशबोर्ड खोलें",
+  "No active snapshot link": "कॉपी का कोई सक्रिय लिंक नहीं है",
+  "A link is active. Its app version could not be verified.":
+    "एक लिंक सक्रिय है। ऐप के संस्करण की पुष्टि नहीं हो सकी।",
+  "The shared copy matches the saved app.": "साझा कॉपी सहेजे गए ऐप से मेल खाती है।",
+  "Readers still see version {n}. The saved app has changed.":
+    "पाठकों को अभी भी संस्करण {n} दिखता है। सहेजा गया ऐप बदल गया है।",
+  "Return to the saved app and finish any edits before sharing.":
+    "साझा करने से पहले सहेजे गए ऐप पर लौटें और बदलाव पूरे करें।",
+  "Check for secrets, links or markup. Use a finished app with at least one visible value and a short description.":
+    "गोपनीय जानकारी, लिंक या मार्कअप की जाँच करें। ऐसा तैयार ऐप चुनें जिसमें कम से कम एक मान दिखे और विवरण छोटा हो।",
+  "I reviewed this page for private information and want to share it.":
+    "मैंने निजी जानकारी के लिए इस पेज की जाँच कर ली है और इसे साझा करने की सहमति दी है।",
+  "The app or its link changed. Reload the project and review it again.":
+    "ऐप या उसका लिंक बदल गया है। प्रोजेक्ट फिर लोड करें और दोबारा जाँचें।",
+  "Stop sharing this app snapshot?": "ऐप की यह कॉपी साझा करना बंद करें?",
+  "All links to this dashboard will close. Readers may keep copies they already saved.":
+    "इस डैशबोर्ड के सभी लिंक बंद हो जाएँगे। पाठक पहले से सहेजी कॉपियाँ रख सकते हैं।",
+  "Sharing stopped": "साझा करना बंद कर दिया गया",
   "Safety warnings": "सुरक्षा चेतावनियाँ",
   Choice: "विकल्प",
   Checklist: "जाँच सूची",
