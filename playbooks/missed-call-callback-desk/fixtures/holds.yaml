@@ -1,0 +1,75 @@
+note: Invented desk, aliases and provider sources.
+records:
+  - ref: birch
+    type: mcb_desk
+    state: active
+    fields:
+      label: "Birch Quay Cycle Repair"
+      provider_key: "birch-switch"
+      contact: "Mira Das"
+      operator: "Pari Sen"
+      scope_ref: "Fictional scope"
+      policy_ref: "Fictional local hours and suppression procedure"
+  - ref: message-alias
+    type: mcb_caller
+    fields:
+      alias: "birch-message-alias"
+      desk: "birch"
+  - ref: stopped-alias
+    type: mcb_caller
+    fields:
+      alias: "birch-stopped-alias"
+      desk: "birch"
+  - ref: expired-alias
+    type: mcb_caller
+    fields:
+      alias: "birch-expired-alias"
+      desk: "birch"
+  - ref: message-only
+    type: mcb_case
+    fields:
+      label: "birch-1"
+      desk: "birch"
+      caller: "message-alias"
+      inbound_key: "birch-IN-1"
+      missed_at: "2027-01-01T08:00:00+05:30"
+      inbound_ref: "birch-export line 1"
+      kind: "service"
+      consent_channel: "message"
+      consent_ref: "birch-voice-1"
+      consent_until: "2027-01-01T19:00:00+05:30"
+      safe_from: "2027-01-01T08:30:00+05:30"
+      safe_until: "2027-01-01T19:00:00+05:30"
+      window_ref: ""
+  - ref: stopped
+    type: mcb_case
+    fields:
+      label: "birch-2"
+      desk: "birch"
+      caller: "stopped-alias"
+      inbound_key: "birch-IN-2"
+      missed_at: "2027-01-01T08:00:00+05:30"
+      inbound_ref: "birch-export line 2"
+      kind: "service"
+      consent_channel: "voice"
+      consent_ref: "birch-voice-2"
+      consent_until: "2027-01-01T19:00:00+05:30"
+      safe_from: "2027-01-01T08:30:00+05:30"
+      safe_until: "2027-01-01T19:00:00+05:30"
+      window_ref: "birch-local staffed roster and caller preference"
+  - ref: expired
+    type: mcb_case
+    fields:
+      label: "birch-3"
+      desk: "birch"
+      caller: "expired-alias"
+      inbound_key: "birch-IN-3"
+      missed_at: "2027-01-01T08:00:00+05:30"
+      inbound_ref: "birch-export line 3"
+      kind: "service"
+      consent_channel: "voice"
+      consent_ref: "birch-voice-3"
+      consent_until: "2027-01-01T10:00:00+05:30"
+      safe_from: "2027-01-01T08:30:00+05:30"
+      safe_until: "2027-01-01T10:00:00+05:30"
+      window_ref: "birch-local staffed roster and caller preference"

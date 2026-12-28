@@ -1,0 +1,92 @@
+id: cedar-quay-pilot
+title: A consented booking and unanswered attempt, uncertain provider result, one accepted pilot fee
+kind: normal
+today: "2026-12-16"
+fixtures: [fixtures/cedar-quay.yaml]
+steps:
+  - economics: {expect: {labour_hours: 3, operating_cost: 2200, margin: 2600}}
+  - qualify: {record: cleared-lead, expect: {tier: pilot, points: 9}}
+  - call: {op: sandbox.connect, input: {ids: [con_callback_desk]}, expect: {}}
+  - workflow: {id: find-introductions, expect: {output: {output: {reviewed: 1}}}}
+  - approve: {expect: 1}
+  - sent: {expect: 1}
+  - workflow: {id: find-introductions, expect: {}}
+  - call: {op: sandbox.outbox, input: {to: desk@cedar-quay.example, contains: Reply}, expect: {output: {count: 1}}}
+  - render: {message: proposal, record: cedar, expect: {contains: ["fixed pilot fee", "written acceptance", "4,800"], absent: [guaranteed]}}
+  - render: {message: intake, record: cedar, expect: {contains: ["voice callback", "updates suppression"]}}
+  - render: {message: invoice-note, record: cedar, expect: {contains: ["issue date", "handover revision"]}}
+  - check: {id: callback_basis, record: booking, expect: pass}
+  - check: {id: consent_window, record: booking, expect: pass}
+  - check: {id: callback_basis, record: supplier, expect: fail}
+  - workflow:
+      id: review-callback
+      input: {case_id: "$fixture:booking", review_ref: CQ-REVIEW-01}
+      choices: {review: confirm}
+      expect: {output: {output: {operator: Sam Desai, expires: "2026-12-16T11:15:00Z"}, steps: [{node_id: reserve, output: {state: reserved}}]}}
+  - workflow:
+      id: review-callback
+      input: {case_id: "$fixture:booking", review_ref: CQ-REVIEW-01}
+      expect: {output: {output: {reason: "A new service case needs the missed source row and a caller request for a voice callback."}}}
+  - workflow:
+      id: record-attempt
+      input: {case_id: "$fixture:booking", disposition: connected, status_ref: CQ provider outbound export row 2, receipt_key: CQ-OUT-01, attempted_at: "2026-12-16T15:40:00+05:30"}
+      choices: {review: confirm}
+      expect: {output: {output: {disposition: connected, breach: false}, steps: [{node_id: reconcile, output: {state: reconciled}}]}}
+  - workflow:
+      id: record-attempt
+      input: {case_id: "$fixture:booking", disposition: quote, status_ref: CQ provider outbound export row 2, receipt_key: CQ-OUT-01, attempted_at: "2026-12-16T15:40:00+05:30"}
+      choices: {review: confirm}
+      expect: {output: {output: {reason: "A real attempt needs its outbound event and actual time. Quotes and bookings also need separate business evidence."}}}
+  - workflow:
+      id: record-attempt
+      input: {case_id: "$fixture:booking", disposition: booked, status_ref: CQ provider outbound export row 2, receipt_key: CQ-OUT-01, attempted_at: "2026-12-16T15:40:00+05:30", outcome_ref: CQ booking register entry B-1}
+      choices: {review: confirm}
+      expect: {output: {output: {disposition: booked, breach: false}, steps: [{node_id: save, output: {state: reconciled}}]}}
+  - call: {op: playbooks.run_check, input: {installation: "$installation", check: receipt_basis, record: "$fixture:booking"}, expect: {output: {pass: true}}}
+  - workflow:
+      id: review-callback
+      input: {case_id: "$fixture:no-answer", review_ref: CQ-REVIEW-04}
+      choices: {review: confirm}
+      expect: {output: {steps: [{node_id: reserve, output: {state: reserved}}]}}
+  - workflow:
+      id: record-attempt
+      input: {case_id: "$fixture:no-answer", disposition: no_answer, status_ref: CQ provider outbound export row 4, receipt_key: CQ-OUT-04, attempted_at: "2026-12-16T15:40:00+05:30"}
+      choices: {review: confirm}
+      expect: {output: {output: {disposition: no_answer, breach: false}}}
+  - workflow:
+      id: review-callback
+      input: {case_id: "$fixture:uncertain", review_ref: CQ-REVIEW-02}
+      choices: {review: confirm}
+      expect: {output: {steps: [{node_id: reserve, output: {state: reserved}}]}}
+  - workflow:
+      id: record-attempt
+      input: {case_id: "$fixture:uncertain", disposition: uncertain, status_ref: CQ carrier incident I-02}
+      choices: {review: confirm}
+      expect: {output: {output: {disposition: uncertain}}}
+  - check: {id: receipt_basis, record: uncertain, expect: fail}
+  - next_hours: {hours: 1}
+  - workflow:
+      id: review-callback
+      input: {case_id: "$fixture:uncertain", review_ref: CQ-REVIEW-02-RETRY}
+      expect: {output: {output: {reason: "A new service case needs the missed source row and a caller request for a voice callback."}}}
+  - sent: {expect: 1}
+  - workflow:
+      id: build-handover
+      input: {desk_id: "$fixture:cedar", from_date: "2026-12-16", through_date: "2026-12-16", export_keys: "CQ-IN-01\nCQ-IN-02\nCQ-IN-03\nCQ-IN-04", coverage_ref: CQ provider missed export CQ-16 rows 2–5, revision: first}
+      choices: {review: confirm}
+      expect: {output: {output: {summary: {missed: 4, attempts: 2, booking: 1, reached: 1, quote: 0, uncertain: 1, excluded: 1, held: 0, released: 0, repeated: 0, breach: 0, no_attempt: 0}, median: "42.5 min"}, steps: [{node_id: save, output: {sha256: 457332d1c0e6b541ae30e2843890b64e3240ef125b5b9ea5d9af672b5b3bd8a2}}]}}
+  - workflow:
+      id: draft-pilot-invoice
+      input: {desk_id: "$fixture:cedar", period: "2026-12"}
+      expect: {output: {output: {reason: "The pilot fee needs accepted handover evidence and review."}}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Cedar Quay Cabins, address: 1 Fictional Jetty Road}}, expect: {output: {title: Cedar Quay Cabins}}}
+  - call: {op: objects.update, input: {id: "$fixture:cedar", fields: {customer: "$record:organisation:Cedar Quay Cabins", report_ref: CQ-16 first private handover, handover_ref: CQ client accepted first handover in writing}}, expect: {output: {state: active}}}
+  - call: {op: objects.move, input: {id: "$fixture:cedar", event: accept}, expect: {output: {state: accepted}}}
+  - next_day: {days: 16}
+  - workflow:
+      id: draft-pilot-invoice
+      input: {desk_id: "$fixture:cedar", period: "2026-12"}
+      choices: {review: confirm}
+      expect: {output: {steps: [{node_id: bill, output: {installations: [{drafts: [{amount_minor: 480000, period: once}]}]}}]}}
+  - workflow: {id: draft-pilot-invoice, input: {desk_id: "$fixture:cedar", period: "2026-12"}, choices: {review: confirm}, expect: {}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 1}}}

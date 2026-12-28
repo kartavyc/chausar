@@ -1,0 +1,15 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+invoices:
+  - id: pilot-invoice
+    title: Accepted callback desk pilot handover
+    every: once
+    for: {type: mcb_desk, bill_to: customer, if: "state == 'accepted' and not empty(fields.report_ref) and not empty(fields.handover_ref)"}
+    components: [scoped-pilot]
+    message: invoice-note
+terms: Draft the one agreed fee after written acceptance of the exact handover revision. Review and issue the draft in Money using the agreed payment term.
+late:
+  - Check whether the billing contact received the issued invoice and reconcile the bank entry before a private follow-up.
+disputes: Compare the accepted handover revision and written pilot scope to the invoice. The owner handles corrections or credits in Money.
+tax: Have the accountant confirm registration, treatment, service code and any applicable rate before issuing.

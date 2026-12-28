@@ -1,0 +1,285 @@
+{
+  "id": "record-caller-stop",
+  "title": "Record a caller stop",
+  "summary": "Preserve original opt-out or wrong-party evidence and suppress future desk releases for the caller.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "caller",
+        "kind": "tool",
+        "title": "Open the desk caller identity",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.caller_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "is_caller",
+        "kind": "condition",
+        "title": "Verify the caller record and requested evidence",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.caller.output.type }}",
+              "op": "eq",
+              "to": "mcb_caller"
+            },
+            {
+              "value": "{{ nodes.caller.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ trigger.stop_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Confirm the stop is applied in the provider",
+        "config": {
+          "question": "Apply the stop across the phone account and cancel any pending dial before recording the withdrawal. Verify the source, alias and exact time with the client operator.",
+          "details": "Caller alias {{ nodes.caller.output.title }}. Stop reference {{ trigger.stop_ref }}. Received at {{ trigger.stop_at }}.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record the provider-backed stop"
+            },
+            {
+              "id": "defer",
+              "label": "Hold all operator activity"
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "code",
+        "title": "Validate the stop and preserve any earlier suppression",
+        "config": {
+          "input": {
+            "caller": "{{ nodes.caller.output }}",
+            "stop_ref": "{{ trigger.stop_ref }}",
+            "stop_at": "{{ trigger.stop_at }}",
+            "now": "{{ now }}"
+          },
+          "code": "const {caller, stop_ref, stop_at, now} = input;\nconst timestamp = stop_at.trim();\nconst ref = stop_ref.trim();\nconst match = /^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2}:\\d{2})(Z|[+-]\\d{2}:\\d{2})$/.exec(timestamp);\nconst at = Date.parse(timestamp);\nconst wall = match && new Date(match[1] + 'T' + match[2] + 'Z');\nif (!ref || !wall || !Number.isFinite(wall.getTime()) || wall.toISOString().slice(0,19) !== match[1] + 'T' + match[2] ||\n    !(at <= Date.parse(now))) {\n  return {reason: 'Give the original stop evidence and a valid past or current time with offset.'};\n}\nconst prior = Date.parse(caller.fields.stop_at);\nif (caller.fields.stop_ref && Number.isFinite(prior) && prior <= at) {\n  return {reason: 'The existing caller stop already applies. Keep the provider block in place.'};\n}\nreturn {ref, timestamp};"
+        },
+        "position": {
+          "x": 0,
+          "y": 155
+        }
+      },
+      {
+        "id": "allowed",
+        "kind": "condition",
+        "title": "Is this a verified new or earlier stop?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.reason | default('', true) }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 155
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Record suppression at the original call-stop time",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.caller.output.id }}",
+            "version": "{{ nodes.caller.output.version }}",
+            "fields": {
+              "stop_ref": "{{ nodes.gate.output.result.ref }}",
+              "stop_at": "{{ nodes.gate.output.result.timestamp }}"
+            }
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 155
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Caller is suppressed across the desk",
+        "config": {
+          "result": {
+            "stop_at": "{{ nodes.save.output.fields.stop_at }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 155
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "Keep operator activity suspended until provider and desk agree",
+        "config": {
+          "result": {
+            "reason": "The stop review was deferred. Keep operator activity suspended."
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 310
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep the live provider block and check the evidence",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.gate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 310
+        }
+      },
+      {
+        "id": "wrong_record",
+        "kind": "end",
+        "title": "Select an unarchived desk caller and cite the source",
+        "config": {
+          "result": {
+            "reason": "Choose a current desk caller and cite the withdrawal or wrong-party evidence."
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 310
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Keep suppression active and compare the current caller history",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.save.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 310
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "caller"
+      },
+      {
+        "from": "caller",
+        "to": "is_caller"
+      },
+      {
+        "from": "is_caller",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "is_caller",
+        "to": "wrong_record",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "gate",
+        "port": "confirm"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "gate",
+        "to": "allowed"
+      },
+      {
+        "from": "allowed",
+        "to": "save",
+        "port": "yes"
+      },
+      {
+        "from": "allowed",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "done"
+      },
+      {
+        "from": "save",
+        "to": "stale",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "caller_id",
+        "label": "Desk caller record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "stop_ref",
+        "label": "Source of the withdrawal or wrong-party confirmation",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "stop_at",
+        "label": "Actual receipt time with UTC offset",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

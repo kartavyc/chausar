@@ -1,0 +1,121 @@
+types:
+  - name: mcb_intro
+    title: Permissioned introduction
+    plural: Permissioned introductions
+    icon: users
+    description: An invitation from a business owner or an introduction the recipient specifically agreed to receive.
+    title_field: firm
+    fields:
+      - {name: firm, title: Business name, kind: text, required: true}
+      - {name: email, title: Consenting business address, kind: email, required: true, sensitive: true}
+      - {name: permission_ref, title: Where the recipient agreed to one introduction, kind: text, sensitive: true}
+      - {name: permission_until, title: Introduction permission expires, kind: date}
+      - {name: withdrawn, title: Permission withdrawn, kind: boolean}
+  - name: mcb_lead
+    title: Callback desk lead
+    plural: Callback desk leads
+    icon: users
+    description: A relevant business with a verified reason to discuss a staffed callback pilot.
+    title_field: firm
+    fields:
+      - {name: firm, title: Business name, kind: text, required: true}
+      - {name: email, title: Authorised business address, kind: email, required: true, sensitive: true}
+      - {name: introduction, title: Original permission, kind: relation, to: mcb_intro}
+      - {name: export_ready, title: Can provide an attributable provider export, kind: boolean}
+      - {name: staff_ready, title: Has a nominated callback operator, kind: boolean}
+      - {name: consent_ready, title: Can evidence permission and apply suppression, kind: boolean}
+      - {name: unsafe_scope, title: Requests cold contact or emergency handling, kind: boolean}
+    states:
+      states:
+        - {name: found, explain: Permissioned business lead identified.}
+        - {name: discussed, explain: The owner has discussed source evidence and staff capacity.}
+        - {name: scoped, explain: The owner can offer a controlled pilot.}
+        - {name: accepted, explain: The client agreed the written scope., final: true}
+        - {name: declined, explain: The introduction has ended., final: true}
+      transitions:
+        - {from: found, event: discuss, to: discussed, by: [owner]}
+        - {from: discussed, event: scope, to: scoped, by: [owner], guard: "fields.export_ready == true and fields.staff_ready == true and fields.consent_ready == true and fields.unsafe_scope != true"}
+        - {from: scoped, event: accept, to: accepted, by: [owner]}
+        - {from: found, event: decline, to: declined, by: [owner]}
+        - {from: discussed, event: decline, to: declined, by: [owner]}
+        - {from: scoped, event: decline, to: declined, by: [owner]}
+  - name: mcb_desk
+    title: Staff callback desk
+    plural: Staff callback desks
+    icon: briefcase
+    description: One pilot, one business phone account and one accountable operator.
+    title_field: label
+    fields:
+      - {name: label, title: Pilot label, kind: text, required: true}
+      - {name: provider_key, title: Business phone account reference, kind: text, sensitive: true}
+      - {name: contact, title: Client handover contact, kind: text, sensitive: true}
+      - {name: operator, title: Named operator and sole release recipient, kind: text, sensitive: true}
+      - {name: scope_ref, title: Agreed pilot scope and approved enquiry categories, kind: text, sensitive: true}
+      - {name: policy_ref, title: "Verified hours, caller preference and suppression procedure", kind: text, sensitive: true}
+      - {name: customer, title: Organisation billed, kind: relation, to: organisation}
+      - {name: report_ref, title: Reviewed private handover file reference, kind: text, sensitive: true}
+      - {name: handover_ref, title: Written client acceptance of the handover, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: setup, explain: Waiting for provider scope and owner authorisation.}
+        - {name: active, explain: The owner can review caller-specific releases.}
+        - {name: accepted, explain: The client accepted the pilot handover., final: true}
+        - {name: cancelled, explain: The pilot stopped without an accepted handover., final: true}
+      transitions:
+        - {from: setup, event: activate, to: active, by: [owner], guard: "not empty(fields.scope_ref) and not empty(fields.operator) and not empty(fields.provider_key) and not empty(fields.contact) and not empty(fields.policy_ref)"}
+        - {from: active, event: accept, to: accepted, by: [owner], guard: "not empty(fields.report_ref) and not empty(fields.handover_ref) and not empty(fields.customer)"}
+        - {from: setup, event: cancel, to: cancelled, by: [owner]}
+        - {from: active, event: cancel, to: cancelled, by: [owner]}
+  - name: mcb_caller
+    title: Caller permission and suppression
+    plural: Caller permissions and suppressions
+    icon: shield
+    description: The canonical desk-level alias used to stop contact across the business's intake routes. Keep the provider's private identity mapping outside Chausar.
+    title_field: alias
+    fields:
+      - {name: alias, title: Opaque provider caller alias, kind: text, required: true, sensitive: true}
+      - {name: desk, title: Callback desk, kind: relation, to: mcb_desk, required: true}
+      - {name: stop_ref, title: Caller withdrawal or wrong-party evidence, kind: text, sensitive: true}
+      - {name: stop_at, title: When withdrawal was received with UTC offset, kind: text}
+  - name: mcb_case
+    title: Missed-call enquiry
+    plural: Missed-call enquiries
+    icon: phone
+    description: One missed provider event with a consent basis, one possible staff release and a separately verified disposition.
+    title_field: label
+    fields:
+      - {name: label, title: Redacted case label, kind: text, required: true}
+      - {name: desk, title: Callback desk, kind: relation, to: mcb_desk, required: true}
+      - {name: caller, title: Canonical caller alias record, kind: relation, to: mcb_caller, required: true}
+      - {name: inbound_key, title: Provider inbound event key, kind: text, required: true, sensitive: true}
+      - {name: missed_at, title: Missed event time with UTC offset, kind: text, required: true}
+      - {name: inbound_ref, title: Provider export and exact missed row, kind: text, sensitive: true}
+      - {name: kind, title: Triage category, kind: select, options: [service, supplier, emergency, wrong_party, unknown], required: true}
+      - {name: consent_channel, title: Channel specifically requested, kind: select, options: [voice, message, none], required: true}
+      - {name: consent_ref, title: Caller request matched to this enquiry, kind: text, sensitive: true}
+      - {name: consent_until, title: Caller permission expiry with UTC offset, kind: text}
+      - {name: safe_from, title: Start of approved callback window with UTC offset, kind: text}
+      - {name: safe_until, title: End of approved callback window with UTC offset, kind: text}
+      - {name: window_ref, title: Caller's safe time and staffed hours evidence, kind: text, sensitive: true}
+      - {name: exclusion, title: Owner disposition before release, kind: select, options: [duplicate, non_service, expired, withdrawn, uncovered]}
+      - {name: closure_ref, title: Evidence for exclusion and retained case if repeated, kind: text, sensitive: true}
+      - {name: release_ref, title: Owner review reference for the single staff release, kind: text, sensitive: true}
+      - {name: release_at, title: Actual release time, kind: text}
+      - {name: released_until, title: Release expiration at the approved cutoff, kind: text}
+      - {name: released_to, title: Sole operator approved at release, kind: text, sensitive: true}
+      - {name: disposition, title: Recorded provider or staff disposition, kind: select, options: [uncertain, no_attempt, no_answer, connected, quote, booked, wrong_party, opted_out]}
+      - {name: status_ref, title: Provider evidence source or unresolved incident reference, kind: text, sensitive: true}
+      - {name: receipt_key, title: Stable provider outbound call ID, kind: text, sensitive: true}
+      - {name: attempted_at, title: Provider attempt time with UTC offset, kind: text}
+      - {name: outcome_ref, title: Quote or booking source matched to the call, kind: text, sensitive: true}
+      - {name: breach, title: Attempt outside release or after a recorded stop, kind: boolean}
+    states:
+      states:
+        - {name: intake, explain: Awaiting evidence and owner review.}
+        - {name: reserved, explain: A single staff release exists. Check the provider before any call.}
+        - {name: reconciled, explain: The owner verified the final provider or no-attempt disposition., final: true}
+        - {name: excluded, explain: The owner closed an unworked or repeated intake row., final: true}
+      transitions:
+        - {from: intake, event: reserve, to: reserved, by: [system], guard: "not empty(fields.release_ref) and not empty(fields.release_at) and not empty(fields.released_until) and not empty(fields.released_to)"}
+        - {from: intake, event: exclude, to: excluded, by: [owner], guard: "empty(fields.release_ref) and not empty(fields.exclusion) and not empty(fields.closure_ref)"}
+        - {from: reserved, event: reconcile, to: reconciled, by: [system], guard: "not empty(fields.status_ref) and (fields.disposition == 'no_attempt' or (not empty(fields.receipt_key) and not empty(fields.attempted_at)))"}

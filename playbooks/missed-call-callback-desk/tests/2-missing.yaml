@@ -1,0 +1,26 @@
+id: withheld-evidence
+title: Missing voice permission, closed time windows and caller stops block release
+kind: missing_information
+fixtures: [fixtures/holds.yaml]
+steps:
+  - check: {id: callback_basis, record: message-only, expect: fail}
+  - check: {id: consent_window, record: message-only, expect: fail}
+  - workflow: {id: review-callback, input: {case_id: "$fixture:message-only", review_ref: BQ-REVIEW-01}, expect: {output: {output: {reason: "A new service case needs the missed source row and a caller request for a voice callback."}}}}
+  - workflow:
+      id: record-caller-stop
+      input: {caller_id: "$fixture:stopped-alias", stop_ref: BQ stop request source and provider block, stop_at: "2027-01-01T09:00:00+05:30"}
+      choices: {review: confirm}
+      expect: {output: {output: {stop_at: "2027-01-01T09:00:00+05:30"}}}
+  - workflow:
+      id: record-caller-stop
+      input: {caller_id: "$fixture:stopped-alias", stop_ref: BQ second stop request, stop_at: "2027-01-01T09:05:00+05:30"}
+      choices: {review: confirm}
+      expect: {output: {output: {reason: "The existing caller stop already applies. Keep the provider block in place."}}}
+  - workflow: {id: review-callback, input: {case_id: "$fixture:stopped", review_ref: BQ-REVIEW-02}, choices: {review: confirm}, expect: {output: {output: {reason: "The caller is suppressed across this desk. Keep the provider block in place."}}}}
+  - workflow: {id: review-callback, input: {case_id: "$fixture:expired", review_ref: BQ-REVIEW-03}, choices: {review: confirm}, expect: {output: {output: {reason: "The current time is outside the approved callback window or the call permission has expired."}}}}
+  - workflow:
+      id: build-handover
+      input: {desk_id: "$fixture:birch", from_date: "2027-01-01", through_date: "2027-01-01", export_keys: "birch-IN-1\nbirch-IN-2\nbirch-IN-4", coverage_ref: BQ export with an omitted register row, revision: first}
+      expect: {output: {output: {reason: "The desk and provider export have different missed event IDs. Compare the exact keys before reporting."}}}
+  - call: {op: objects.query, input: {type: mcb_case, where: [{field: desk, op: eq, value: "$fixture:birch"}, {field: release_ref, op: not_empty}]}, expect: {output: {total: 0}}}
+  - sent: {expect: 0}

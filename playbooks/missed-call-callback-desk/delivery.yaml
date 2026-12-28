@@ -1,0 +1,92 @@
+steps:
+  - id: invitations
+    title: Register an explicitly invited introduction
+    owner: owner
+    consumes: [dated invitation from a business recipient]
+    produces: [mcb_intro.firm, mcb_intro.email, mcb_intro.permission_ref, mcb_intro.permission_until, mcb_intro.withdrawn]
+    workflow: find-introductions#permission
+    how: Compare the exact recipient, permission source, written purpose and expiry. Enter the invitation in the desk's private register and explicitly record that it remains current. Update the original invitation if consent is withdrawn.
+    if_fails: Leave the invitation out of the outreach queue unless the recipient has agreed to one note. Before approval, read the source again and check expiration and any changes in the permitted recipient.
+  - id: register
+    title: Reconcile the staff register to the provider
+    owner: owner
+    consumes: [client scope, provider missed export and caller permission records]
+    produces: [mcb_desk.provider_key, mcb_desk.scope_ref, mcb_desk.policy_ref, mcb_desk.contact, mcb_desk.operator, mcb_caller.alias, mcb_caller.desk, mcb_case.label, mcb_case.desk, mcb_case.caller, mcb_case.inbound_key, mcb_case.inbound_ref, mcb_case.missed_at, mcb_case.kind, mcb_case.consent_channel, mcb_case.consent_ref, mcb_case.consent_until, mcb_case.safe_from, mcb_case.safe_until, mcb_case.window_ref, mcb_case.exclusion, mcb_case.closure_ref]
+    how: The owner and named operator agree one provider account, source time zone, date coverage and the export location. Use the provider's stable inbound ID, not a spreadsheet row number. Reuse one opaque caller alias per desk across every route and shift. Record the caller's explicit voice request tied to the enquiry and the intersection of their preferred time, local quiet hours and staffed hours. Store precise offset-stamped times and record excluded rows with the cited reason and retained row when repeated.
+    if_fails: Hold the row when identity, source coverage, consent or a reliable time is unclear. Resolve the exact discrepancy from the original source. A supplier, wrong party, emergency or unknown enquiry never enters the voice release queue.
+  - id: release
+    title: Approve one staff callback
+    owner: owner
+    consumes: [caller request, current desk policy and provider missed event]
+    produces: [mcb_case.release_ref, mcb_case.release_at, mcb_case.released_until, mcb_case.released_to, private staff script]
+    workflow: review-callback#review
+    approval: true
+    checks: [callback_basis, consent_window, script_quality]
+    how: Run Review a single staff callback during the approved window. Compare the exact caller, log, consent, desk and work hours. The release belongs to the named operator. Before a manual call, the operator checks the current case, today's caller-local time, suppression and attempt history in the provider and current scope with the owner. Clear the in-flight action only with actual evidence.
+    if_fails: Hold the case if the caller stopped, the time changed, the source account is ambiguous or a duplicate is found. Never reissue an uncertain release. If the window ends with no attempt, inspect the complete provider log and reconcile with a cited no-attempt record.
+  - id: stop
+    title: Apply withdrawal across the desk
+    owner: client
+    consumes: [caller withdrawal or wrong-party evidence]
+    produces: [mcb_caller.stop_ref, mcb_caller.stop_at, provider-level suppression]
+    workflow: record-caller-stop#review
+    approval: true
+    how: The named operator immediately blocks the identity across inbound routes in the provider, tells the duty owner and enters the original request or wrong-party evidence and timestamp on the canonical caller alias. Check and cancel any existing staff release before further provider work.
+    if_fails: Suspend the callback service while the provider block or caller mapping is unavailable. Retain the minimum consent-stop evidence under the agreed retention terms so a later export cannot reopen it.
+  - id: evidence
+    title: Tie a release to provider evidence
+    owner: owner
+    consumes: [provider call detail record or evidence of no attempt, enquiry outcome register]
+    produces: [mcb_case.disposition, mcb_case.status_ref, mcb_case.receipt_key, mcb_case.attempted_at, mcb_case.outcome_ref, mcb_case.breach]
+    workflow: record-attempt#review
+    approval: true
+    checks: [receipt_basis]
+    how: Confirm the provider event came from the same account, operator and caller and preserves actual timestamp and disposition. Use uncertain while there is doubt. Distinguish no answer and connected. For a quote or booking, cite the distinct verified business register entry. Escalate any call outside its released window or after a recorded stop.
+    if_fails: Keep the single release blocked. Compare the original provider history before reconciling. Preserve contradictory records for a supervised correction. A staff recollection, queue entry or screen showing a dial button cannot be used as a receipt.
+  - id: handover
+    title: Review the coverage statement and get written acceptance
+    owner: owner
+    consumes: [complete export with unique event count, case register and incident sources]
+    produces: [private report, mcb_desk.report_ref, mcb_desk.handover_ref, mcb_desk.customer]
+    workflow: build-handover#review
+    approval: true
+    how: Compare IDs and counts against the complete provider export using the provider's local date boundaries. Confirm no caller identifiers occur in case labels. Check every exception, share the saved revision by the agreed private route and record written acceptance for that revision.
+    if_fails: Reconcile missing events, receipt collisions and ambiguous duplicates. If the recipient or file revision is unclear, keep the report private until the owner can verify it.
+  - id: billing
+    title: Draft the agreed pilot fee once
+    owner: owner
+    consumes: [written acceptance of the exact report and identified billed organisation]
+    produces: [draft invoice]
+    workflow: draft-pilot-invoice#review
+    approval: true
+    how: Move the desk to Accepted after checking the handover file, written acceptance and billed organisation. Use the workflow for a closed month. Verify scope, tax, terms and customer in Money before issuing and attaching the real issued invoice to the cover note.
+    if_fails: Fix the scoped amount or terms with the customer before issue. Resolve disputes and credit notes through Money and retain the original handover acceptance.
+checks:
+  - {id: callback_basis, title: A voice callback rests on an evidenced inbound service request, applies_to: mcb_case, kind: rule, rule: "state == 'intake' and fields.kind == 'service' and fields.consent_channel == 'voice' and not empty(fields.inbound_ref) and not empty(fields.consent_ref)", severity: block, fail: Hold until there is an attributable missed source row and an explicit request for this voice callback.}
+  - {id: consent_window, title: Caller window and permission expiry have source evidence, applies_to: mcb_case, kind: rule, rule: "not empty(fields.safe_from) and not empty(fields.safe_until) and not empty(fields.consent_until) and not empty(fields.window_ref)", severity: block, fail: Capture the evidence for the caller's safe time and consent expiry.}
+  - {id: receipt_basis, title: A counted callback cites an outbound provider event, applies_to: mcb_case, kind: rule, rule: "state == 'reconciled' and not empty(fields.receipt_key) and not empty(fields.attempted_at) and not empty(fields.status_ref) and (not in(fields.disposition, ['quote','booked']) or not empty(fields.outcome_ref))", severity: block, fail: Check the original provider detail and outcome register before counting this attempt.}
+  - id: script_quality
+    title: Spoken script respects privacy and fits the inbound enquiry
+    applies_to: message
+    kind: judge
+    severity: block
+    rubric:
+      - Identify the business and ask if it is a convenient time before mentioning an enquiry.
+      - Stop when the caller declines or the operator reached the wrong person. Avoid promotions, sensitive content and voicemail details.
+    fail: Ask the owner to correct the wording and verify the business's permitted callback script.
+evidence:
+  - {id: inbound-source, what: Provider missed-event export row with stable ID and timestamp plus the caller's voice request and time window., proves: The owner can establish whether a single callback is permitted., kind: file, required_for: [register, release]}
+  - {id: outbound-source, what: Provider outbound call ID and actual dial time or a documented incident or checked no-attempt history., proves: "A release, a confirmed attempt and an uncertain result are distinguishable.", kind: receipt, required_for: [evidence, handover]}
+  - {id: acceptance-source, what: Reviewed private report and client acceptance of its exact revision., proves: The agreed pilot handover qualifies for one fee., kind: record, required_for: [handover, billing]}
+exceptions:
+  - {id: consent-gap, when: Missing caller source or safe hours., handled_by: owner, action: Hold in intake and request proof from the business. Treat an unanswered inbound event alone as no authority.}
+  - {id: withdrawal, when: Caller requests no more calls or the number belongs to someone else., handled_by: owner, action: Apply live provider suppression and record the stop on the desk caller alias before doing any further callback work.}
+  - {id: duplicate-event, when: Repeated provider ID or another current or recent release for the same caller., handled_by: owner, action: Compare inbound and outbound provider records and link the retained case in the duplicate closure reference. Never archive a release or a suppression to clear a gate.}
+  - {id: uncertain-provider, when: The provider history has an interruption or ambiguous result., handled_by: owner, action: Keep the release blocked and compare the provider event history. Record confirmed evidence against the original case when available.}
+  - {id: window-incident, when: Provider history shows a call outside the release or after a recorded stop., handled_by: owner, action: "Preserve the receipt, suspend affected operations and compare the actual timestamps. Record corrective action before reopening."}
+  - {id: export-gap, when: The provider export lacks a range or the handover does not reconcile., handled_by: owner, action: Obtain the complete source and review exactly which missed IDs are missing before sharing the report.}
+first_delivery:
+  - Agree the provider account, exact scope, privacy and suppression policy, operator and fixed fee in writing.
+  - Reconcile a historical redacted export and walk one permitted row and one held row through intake with the staff operator.
+  - Verify the release, stop and uncertain-provider steps using fictional cases before opening the desk to real work.
+  - Compare the first private handover to provider and business evidence and ask the client to accept the exact revision.

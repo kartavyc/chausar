@@ -1,0 +1,79 @@
+note: Cedar Quay and its provider records are fictional. Caller aliases cannot be dialled.
+records:
+  - ref: invite
+    type: mcb_intro
+    fields: {firm: Cedar Quay Cabins, email: desk@cedar-quay.example, permission_ref: CQ-INVITE-1 agreed introductory email, permission_until: "2026-12-16", withdrawn: false}
+  - ref: cleared-lead
+    type: mcb_lead
+    fields: {firm: Bell Spruce Repairs, email: office@bell-spruce.example, export_ready: true, staff_ready: true, consent_ready: true, unsafe_scope: false}
+  - ref: cedar
+    type: mcb_desk
+    state: active
+    fields: {label: Cedar Quay Cabins callback pilot, provider_key: CQ-SWITCH-1, contact: Uma Rao, operator: Sam Desai, scope_ref: CQ pilot scope, policy_ref: CQ staffed hours and stop procedure}
+  - ref: pine
+    type: mcb_caller
+    fields: {alias: CQ-CALLER-PINE, desk: cedar}
+  - ref: sand
+    type: mcb_caller
+    fields: {alias: CQ-CALLER-SAND, desk: cedar}
+  - ref: cloud
+    type: mcb_caller
+    fields: {alias: CQ-CALLER-CLOUD, desk: cedar}
+  - ref: dawn
+    type: mcb_caller
+    fields: {alias: CQ-CALLER-DAWN, desk: cedar}
+  - ref: booking
+    type: mcb_case
+    state: intake
+    fields:
+      label: CQ-01
+      desk: cedar
+      caller: pine
+      inbound_key: CQ-IN-01
+      inbound_ref: CQ missed export row 2
+      missed_at: "2026-12-16T15:00:00+05:30"
+      kind: service
+      consent_channel: voice
+      consent_ref: CQ-REQUEST-01 voice requested for this enquiry
+      consent_until: "2026-12-16T17:00:00+05:30"
+      safe_from: "2026-12-16T15:15:00+05:30"
+      safe_until: "2026-12-16T16:45:00+05:30"
+      window_ref: CQ-REQUEST-01 caller preferred window intersects shift roster
+  - ref: uncertain
+    type: mcb_case
+    state: intake
+    fields:
+      label: CQ-02
+      desk: cedar
+      caller: sand
+      inbound_key: CQ-IN-02
+      inbound_ref: CQ missed export row 3
+      missed_at: "2026-12-16T15:06:00+05:30"
+      kind: service
+      consent_channel: voice
+      consent_ref: CQ-REQUEST-02 voice requested for this enquiry
+      consent_until: "2026-12-16T17:00:00+05:30"
+      safe_from: "2026-12-16T15:15:00+05:30"
+      safe_until: "2026-12-16T16:45:00+05:30"
+      window_ref: CQ-REQUEST-02 caller preferred window intersects shift roster
+  - ref: supplier
+    type: mcb_case
+    state: excluded
+    fields: {label: CQ-03, desk: cedar, caller: cloud, inbound_key: CQ-IN-03, inbound_ref: CQ missed export row 4, missed_at: "2026-12-16T15:08:00+05:30", kind: supplier, consent_channel: none, exclusion: non_service, closure_ref: CQ operator matched supplier dispatch register}
+  - ref: no-answer
+    type: mcb_case
+    state: intake
+    fields:
+      label: CQ-04
+      desk: cedar
+      caller: dawn
+      inbound_key: CQ-IN-04
+      inbound_ref: CQ missed export row 5
+      missed_at: "2026-12-16T14:55:00+05:30"
+      kind: service
+      consent_channel: voice
+      consent_ref: CQ-REQUEST-04 voice requested for this enquiry
+      consent_until: "2026-12-16T17:00:00+05:30"
+      safe_from: "2026-12-16T15:15:00+05:30"
+      safe_until: "2026-12-16T16:45:00+05:30"
+      window_ref: CQ-REQUEST-04 caller preferred window intersects shift roster

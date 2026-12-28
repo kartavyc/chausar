@@ -1,0 +1,45 @@
+id: repeated-event-and-receipt
+title: Repeated inbound keys, uncertain provider history and reused receipts block repeat contact
+kind: duplicate
+fixtures: [fixtures/duplicates.yaml]
+steps:
+  - check: {id: receipt_basis, record: other, expect: pass}
+  - workflow:
+      id: review-callback
+      input: {case_id: "$fixture:kept", review_ref: PW-REVIEW-1}
+      choices: {review: confirm}
+      expect: {output: {output: {reason: "A repeated inbound event or another recent or open callback for this caller needs reconciliation."}}}
+  - call: {op: objects.move, input: {id: "$fixture:repeat", event: exclude}, expect: {output: {state: excluded}}}
+  - workflow:
+      id: review-callback
+      input: {case_id: "$fixture:kept", review_ref: PW-REVIEW-1}
+      choices: {review: confirm}
+      expect: {output: {steps: [{node_id: reserve, output: {state: reserved}}]}}
+  - workflow:
+      id: record-attempt
+      input: {case_id: "$fixture:kept", disposition: uncertain, status_ref: PW unresolved carrier incident}
+      choices: {review: confirm}
+      expect: {output: {output: {disposition: uncertain}}}
+  - workflow:
+      id: record-attempt
+      input: {case_id: "$fixture:kept", disposition: no_answer, status_ref: PW mismatched provider row, receipt_key: PW-OUT-OTHER, attempted_at: "2027-01-01T10:00:00+05:30"}
+      choices: {review: confirm}
+      expect: {output: {output: {reason: "This provider outbound receipt is already assigned to a different case."}}}
+  - call: {op: objects.get, input: {id: "$fixture:kept"}, expect: {output: {state: reserved, fields: {disposition: uncertain, release_ref: PW-REVIEW-1}}}}
+  - workflow:
+      id: record-caller-stop
+      input: {caller_id: "$fixture:case-alias", stop_ref: PW caller stopped through provider at 09:45, stop_at: "2027-01-01T09:45:00+05:30"}
+      choices: {review: confirm}
+      expect: {output: {output: {stop_at: "2027-01-01T09:45:00+05:30"}}}
+  - workflow:
+      id: record-attempt
+      input: {case_id: "$fixture:kept", disposition: no_answer, status_ref: PW carrier proved the attempt, receipt_key: PW-OUT-01, attempted_at: "2027-01-01T10:00:00+05:30"}
+      choices: {review: confirm}
+      expect: {output: {output: {disposition: no_answer, breach: true}}}
+  - workflow:
+      id: record-attempt
+      input: {case_id: "$fixture:kept", disposition: no_answer, status_ref: PW carrier proved the attempt, receipt_key: PW-OUT-01, attempted_at: "2027-01-01T10:00:00+05:30"}
+      choices: {review: confirm}
+      expect: {output: {output: {disposition: no_answer, breach: true}}}
+  - call: {op: objects.get, input: {id: "$fixture:kept"}, expect: {output: {state: reconciled, fields: {receipt_key: PW-OUT-01, breach: true, release_ref: PW-REVIEW-1}}}}
+  - sent: {expect: 0}

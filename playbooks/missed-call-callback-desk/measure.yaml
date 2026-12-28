@@ -1,0 +1,69 @@
+metrics:
+  - id: pending
+    title: Intake cases awaiting evidence or review
+    definition: Rows still in intake. The handover separately counts distinct provider events and excludes documented repeats.
+    query: {type: mcb_case, where: [{field: state, op: eq, value: intake}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: confirmed_attempts
+    title: Reconciled provider attempts
+    definition: Cases with a confirmed outbound provider receipt and a reconciled disposition.
+    query: {type: mcb_case, where: [{field: state, op: eq, value: reconciled}, {field: receipt_key, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: uncertain
+    title: Unresolved provider status
+    definition: Cases held on the original release because the provider outcome remains uncertain.
+    query: {type: mcb_case, where: [{field: disposition, op: eq, value: uncertain}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: connected
+    title: Intended caller reached
+    definition: Reconciled provider attempts with an evidenced connection to the intended caller, including documented withdrawals, quotes or bookings.
+    query: {type: mcb_case, where: [{field: state, op: eq, value: reconciled}, {field: receipt_key, op: not_empty}, {field: disposition, op: in, value: [connected, quote, booked, opted_out]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: booked
+    title: Verified bookings
+    definition: Reconciled connected calls linked to a verified booking register entry. The measure does not assert why the caller booked.
+    query: {type: mcb_case, where: [{field: state, op: eq, value: reconciled}, {field: disposition, op: eq, value: booked}, {field: outcome_ref, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: opt_outs
+    title: Caller stops and wrong-party blocks
+    definition: Desk caller identities with a recorded stop or wrong-party source reference.
+    query: {type: mcb_caller, where: [{field: stop_ref, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: incidents
+    title: Calls outside approval
+    definition: Provider-confirmed attempts with evidence they preceded the release, missed its expiry or followed a caller stop.
+    query: {type: mcb_case, where: [{field: breach, op: eq, value: true}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: callback-desk
+    title: Callback desk
+    pages:
+      - id: operations
+        title: Intake, release and evidence
+        widgets:
+          - {id: pending, kind: stat, title: Awaiting review, metric: pending, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: attempts, kind: stat, title: Provider-confirmed attempts, metric: confirmed_attempts, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: unknown, kind: stat, title: Uncertain provider outcomes, metric: uncertain, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: incidents, kind: stat, title: Outside approval, metric: incidents, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - {id: intake, kind: queue, title: Review intake, query: {type: mcb_case, where: [{field: state, op: eq, value: intake}], sort: [{field: missed_at, dir: asc}]}, layout: {x: 0, y: 2, w: 6, h: 5}}
+          - {id: releases, kind: queue, title: Staff releases to reconcile, query: {type: mcb_case, where: [{field: state, op: eq, value: reserved}], sort: [{field: released_until, dir: asc}]}, layout: {x: 6, y: 2, w: 6, h: 5}}
+improvement:
+  - id: timing-review
+    cadence: weekly
+    reads: [pending, uncertain, incidents]
+    question: Which cause explains hold time and where did the provider or staffed hours fail to line up?
+    who: owner
+    may_change: [Adjust shift coverage or source completeness after checking caller preferences.]
+  - id: outcome-review
+    cadence: monthly
+    reads: [confirmed_attempts, connected, booked, opt_outs]
+    question: How do connection, outcome and suppression counts compare with the measured baseline?
+    who: owner
+    may_change: [Revise future pilot scope and the operator brief using the evidence review.]

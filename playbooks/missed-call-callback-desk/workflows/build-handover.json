@@ -1,0 +1,315 @@
+{
+  "id": "build-handover",
+  "title": "Build the private callback handover",
+  "summary": "Reconcile export coverage, dispositions and conversion proof and save an owner-reviewed report.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "desk",
+        "kind": "tool",
+        "title": "Read the authorised desk",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.desk_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "cases",
+        "kind": "tool",
+        "title": "Read all mcb_case rows for the authorised desk",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcb_case",
+            "where": [
+              {
+                "field": "desk",
+                "op": "eq",
+                "value": "{{ nodes.desk.output.id }}"
+              }
+            ],
+            "limit": 1000,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "code",
+        "title": "Reconcile missed-event coverage and count only verified outcomes",
+        "config": {
+          "code": "const text = value => String(value ?? '').trim();\nconst normal = value => text(value).toLowerCase();\nconst instant = value => {\n  const stamp = text(value);\n  const parts = /^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2}:\\d{2})(Z|[+-]\\d{2}:\\d{2})$/.exec(stamp);\n  if (!parts) return NaN;\n  const wall = new Date(parts[1] + 'T' + parts[2] + 'Z');\n  if (!Number.isFinite(wall.getTime()) || wall.toISOString().slice(0, 19) !== parts[1] + 'T' + parts[2]) return NaN;\n  return Date.parse(stamp);\n};\nconst complete = result => result.total === result.rows.length;\nconst hold = reason => ({reason});\n\nconst {desk, cases, from, through, coverage, revision, exportKeys, today} = input;\nif (desk.type !== 'mcb_desk' || desk.archived || !['active', 'accepted'].includes(desk.state) ||\n    !text(desk.fields.scope_ref) || !complete(cases) || !text(coverage) || from > through || through > today ||\n    !/^[a-zA-Z0-9-]{1,32}$/.test(revision)) {\n  return hold('Verify the desk, report dates, full provider coverage, missed-ID list and a short revision label.');\n}\nconst rows = cases.rows.filter(row => {\n  if (!Number.isFinite(instant(row.fields.missed_at))) return true;\n  const day = row.fields.missed_at.slice(0, 10);\n  return from <= day && day <= through;\n});\nif (rows.some(row => !Number.isFinite(instant(row.fields.missed_at)) || !text(row.fields.inbound_ref))) {\n  return hold('Some desk rows lack a reliable missed timestamp or provider source. Reconcile them before reporting.');\n}\nconst groups = new Map();\nfor (const row of rows) {\n  const key = normal(row.fields.inbound_key);\n  if (!key) return hold('A missed event has no provider ID.');\n  if (!groups.has(key)) groups.set(key, []);\n  groups.get(key).push(row);\n}\nconst keys = new Set(String(exportKeys ?? '').split(/\\r?\\n/).map(normal).filter(Boolean));\nif (keys.size === 0 || groups.size !== keys.size || [...keys].some(key => !groups.has(key))) {\n  return hold('The desk and provider export have different missed event IDs. Compare the exact keys before reporting.');\n}\nconst countRepeated = (field, value) => cases.rows.filter(row => normal(row.fields[field]) === normal(value)).length;\nconst counts = {missed: groups.size, attempts: 0, reached: 0, quote: 0, booking: 0, excluded: 0, held: 0,\n  released: 0, uncertain: 0, no_attempt: 0, repeated: rows.length - groups.size, breach: 0};\nconst times = [];\nconst details = [];\nfor (const appearances of groups.values()) {\n  const keep = appearances.filter(row => !(row.state === 'excluded' && row.fields.exclusion === 'duplicate'));\n  if (keep.length !== 1) return hold('A repeated event has no single retained row. Fix duplicate decisions before reporting.');\n  const row = keep[0];\n  if (row.archived) return hold('A retained missed event is archived. Reconcile its history before reporting.');\n  const f = row.fields;\n  let label;\n  if (row.state === 'excluded') {\n    counts.excluded++;\n    const why = {non_service: 'outside the service scope', expired: 'permission or window expired',\n      withdrawn: 'caller withdrew permission', uncovered: 'source evidence unresolved'}[f.exclusion];\n    if (!why || !text(f.closure_ref)) return hold('An excluded event needs a supported reason and its source.');\n    label = 'Excluded: ' + why;\n  } else if (f.disposition === 'uncertain') {\n    counts.uncertain++;\n    label = 'Provider result uncertain';\n  } else if (row.state !== 'reconciled') {\n    if (f.release_ref) {\n      counts.released++;\n      label = 'Released, awaiting reconciliation';\n    } else {\n      counts.held++;\n      label = 'Awaiting evidence or owner review';\n    }\n  } else if (f.disposition === 'no_attempt' && text(f.status_ref)) {\n    counts.no_attempt++;\n    label = 'Provider log checked: no attempt';\n  } else {\n    if (!text(f.status_ref) || !text(f.receipt_key) || countRepeated('receipt_key', f.receipt_key) !== 1 ||\n        !(instant(f.attempted_at) >= instant(f.missed_at))) {\n      return hold('A reconciled case has incomplete or repeated provider proof.');\n    }\n    if (['quote','booked'].includes(f.disposition) && (!text(f.outcome_ref) || countRepeated('outcome_ref', f.outcome_ref) !== 1)) {\n      return hold('A quote or booking has missing or duplicated business evidence.');\n    }\n    counts.attempts++;\n    if (f.breach) counts.breach++;\n    if (['connected','quote','booked','opted_out'].includes(f.disposition)) counts.reached++;\n    if (f.disposition === 'quote') counts.quote++;\n    if (f.disposition === 'booked') counts.booking++;\n    times.push((instant(f.attempted_at) - instant(f.missed_at)) / 60000);\n    label = {no_answer: 'No answer', connected: 'Connected', quote: 'Quote evidenced', booked: 'Booking evidenced',\n      opted_out: 'Opt-out', wrong_party: 'Wrong party'}[f.disposition];\n    if (!label) return hold('A reconciled case has an unsupported callback outcome.');\n    if (f.breach) label += ' (window or suppression incident)';\n  }\n  details.push({label: row.title, date: f.missed_at.slice(0, 10), status: label, receipts: Boolean(f.receipt_key)});\n}\ntimes.sort((a,b) => a-b);\nconst midpoint = Math.floor(times.length / 2);\nconst median = times.length === 0 ? 'Unavailable' :\n  String(Math.round((times.length % 2 ? times[midpoint] : (times[midpoint - 1] + times[midpoint]) / 2) * 10) / 10) + ' min';\nconst safe = value => text(value).replace(/[\\r\\n|<>\\x00-\\x1f]/g, ' ').replaceAll('[', '(').replaceAll(']', ')');\nreturn {summary: counts, median, lines: details.sort((a,b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label))\n  .map(item => '| ' + [item.label,item.date,item.status,item.receipts ? 'Verified' : '—'].map(safe).join(' | ') + ' |').join('\\n'),\n  coverage: safe(coverage), path: 'callback-handover-' + desk.id + '-' + through + '-' + revision + '.md'};",
+          "input": {
+            "desk": "{{ nodes.desk.output }}",
+            "cases": "{{ nodes.cases.output }}",
+            "from": "{{ trigger.from_date }}",
+            "through": "{{ trigger.through_date }}",
+            "coverage": "{{ trigger.coverage_ref }}",
+            "revision": "{{ trigger.revision }}",
+            "today": "{{ now[:10] }}",
+            "exportKeys": "{{ trigger.export_keys }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "allowed",
+        "kind": "condition",
+        "title": "Are all controls satisfied?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.reason | default('', true) }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 155
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the full private handover",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "handover",
+            "record": "{{ nodes.desk.output.id }}",
+            "with": {
+              "summary": "{{ nodes.gate.output.result.summary }}",
+              "median": "{{ nodes.gate.output.result.median }}",
+              "rows": "{{ nodes.gate.output.result.lines }}",
+              "coverage": "{{ nodes.gate.output.result.coverage }}",
+              "from_date": "{{ trigger.from_date }}",
+              "through_date": "{{ trigger.through_date }}",
+              "snapshot": "{{ now }}"
+            }
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 155
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the exact handover",
+        "config": {
+          "question": "Compare the distinct missed IDs to the agreed export. Read this exact version and ensure its labels reveal no caller details. Check that the client contact is approved to receive it.",
+          "details": "{{ nodes.render.output.body }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Save the private report"
+            },
+            {
+              "id": "defer",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 155
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the reviewed revision without replacing another report",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.gate.output.result.path }}",
+            "text": "{{ nodes.render.output.body }}",
+            "expect_version": 0,
+            "note": "Owner-reviewed callback handover. Share through the agreed private route."
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 155
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Private handover saved for the owner",
+        "config": {
+          "result": {
+            "summary": "{{ nodes.gate.output.result.summary }}",
+            "median": "{{ nodes.gate.output.result.median }}",
+            "path": "{{ nodes.save.output.path }}",
+            "body": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 310
+        }
+      },
+      {
+        "id": "exists",
+        "kind": "end",
+        "title": "Check the saved revision before retrying",
+        "config": {
+          "result": {
+            "reason": "Read the file library. If this revision exists, compare it or choose a new revision. Check file service errors before sharing."
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 310
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Return the evidence gap or hold reason",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.gate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 310
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "The owner kept the request on hold",
+        "config": {
+          "result": {
+            "reason": "The owner kept the request on hold."
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 310
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "allowed",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "allowed",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "save",
+        "port": "confirm"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "start",
+        "to": "desk"
+      },
+      {
+        "from": "desk",
+        "to": "cases"
+      },
+      {
+        "from": "cases",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "allowed"
+      },
+      {
+        "from": "render",
+        "to": "review"
+      },
+      {
+        "from": "save",
+        "to": "done"
+      },
+      {
+        "from": "save",
+        "to": "exists",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "desk_id",
+        "label": "Desk record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "from_date",
+        "label": "First local provider export date",
+        "kind": "date",
+        "required": true
+      },
+      {
+        "id": "through_date",
+        "label": "Last local provider export date",
+        "kind": "date",
+        "required": true
+      },
+      {
+        "id": "export_keys",
+        "label": "Stable missed event IDs from the exact provider export, one per line",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "coverage_ref",
+        "label": "Provider export reference and coverage check",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "revision",
+        "label": "Short new label for this report revision",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

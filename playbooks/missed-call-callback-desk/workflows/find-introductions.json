@@ -1,0 +1,435 @@
+{
+  "id": "find-introductions",
+  "title": "Review permissioned callback desk introductions",
+  "summary": "Find current invitation records, create attributable leads and queue one truthful business introduction for separate approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Read current introduction candidates",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcb_intro",
+            "limit": 100,
+            "where": [
+              {
+                "field": "permission_ref",
+                "op": "not_empty"
+              },
+              {
+                "field": "permission_until",
+                "op": "gte",
+                "value": "{{ now[:10] }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Check each consented business introduction",
+        "config": {
+          "items": "{{ nodes.queue.output.rows }}",
+          "on_item_error": "continue"
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "permission",
+        "kind": "condition",
+        "title": "Verify the invitation still permits a message",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.withdrawn }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ item.fields.permission_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "lead",
+        "kind": "tool",
+        "title": "Find leads already recorded for the business address",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcb_lead",
+            "limit": 2,
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.fields.email }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 155
+        }
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "Create at most one lead for this address",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.lead.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 155
+        }
+      },
+      {
+        "id": "known",
+        "kind": "condition",
+        "title": "Resume one attributable open lead when needed",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.lead.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.lead.output.rows[0].fields.introduction | default('', true) }}",
+              "op": "eq",
+              "to": "{{ item.id }}"
+            },
+            {
+              "value": "{{ nodes.lead.output.rows[0].state | default('', true) }}",
+              "op": "eq",
+              "to": "found"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 155
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the verified business route",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "mcb_lead",
+            "fields": {
+              "firm": "{{ item.fields.firm }}",
+              "email": "{{ item.fields.email }}",
+              "introduction": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 155
+        }
+      },
+      {
+        "id": "created_id",
+        "kind": "tool",
+        "title": "Read the lead's introduction wording",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "invited-introduction",
+            "record": "{{ nodes.create.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 310
+        }
+      },
+      {
+        "id": "send_created_id",
+        "kind": "tool",
+        "title": "Queue one introduction for Outreach approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "mcb_intro",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "sales",
+            "steps": [
+              {
+                "subject": "{{ nodes.created_id.output.subject }}",
+                "text": "{{ nodes.created_id.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_ref",
+                    "is": "{{ item.fields.permission_ref }}",
+                    "words": "The original invitation is still recorded."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_until",
+                    "is": "{{ item.fields.permission_until }}",
+                    "words": "The invitation expiration date is unchanged."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "withdrawn",
+                    "is": false,
+                    "words": "The recipient has not withdrawn their invitation."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "words": "The invitation still names the approved recipient.",
+                    "is": "{{ item.fields.email }}"
+                  }
+                ]
+              }
+            ],
+            "approval": "each",
+            "recipient": {
+              "address": "{{ item.fields.email }}",
+              "channel": "email"
+            }
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 310
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "existing_id",
+        "kind": "tool",
+        "title": "Read the lead's introduction wording",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "invited-introduction",
+            "record": "{{ nodes.lead.output.rows[0].id }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 310
+        }
+      },
+      {
+        "id": "send_existing_id",
+        "kind": "tool",
+        "title": "Queue one introduction for Outreach approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "mcb_intro",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "sales",
+            "steps": [
+              {
+                "subject": "{{ nodes.existing_id.output.subject }}",
+                "text": "{{ nodes.existing_id.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_ref",
+                    "is": "{{ item.fields.permission_ref }}",
+                    "words": "The original invitation is still recorded."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_until",
+                    "is": "{{ item.fields.permission_until }}",
+                    "words": "The invitation expiration date is unchanged."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "withdrawn",
+                    "is": false,
+                    "words": "The recipient has not withdrawn their invitation."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "words": "The invitation still names the approved recipient.",
+                    "is": "{{ item.fields.email }}"
+                  }
+                ]
+              }
+            ],
+            "approval": "each",
+            "recipient": {
+              "address": "{{ item.fields.email }}",
+              "channel": "email"
+            }
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 310
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "skip",
+        "kind": "end",
+        "title": "Continue to the next permissioned introduction",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 465
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Read Outreach and the introduction queue before contacting anyone",
+        "config": {
+          "result": {
+            "reviewed": "{{ nodes.queue.output.total }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 465
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "permission",
+        "to": "lead",
+        "port": "yes"
+      },
+      {
+        "from": "permission",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "new",
+        "to": "create",
+        "port": "yes"
+      },
+      {
+        "from": "new",
+        "to": "known",
+        "port": "no"
+      },
+      {
+        "from": "known",
+        "to": "existing_id",
+        "port": "yes"
+      },
+      {
+        "from": "known",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "created_id",
+        "to": "send_created_id"
+      },
+      {
+        "from": "send_created_id",
+        "to": "skip"
+      },
+      {
+        "from": "send_created_id",
+        "to": "skip",
+        "port": "error"
+      },
+      {
+        "from": "existing_id",
+        "to": "send_existing_id"
+      },
+      {
+        "from": "send_existing_id",
+        "to": "skip"
+      },
+      {
+        "from": "send_existing_id",
+        "to": "skip",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "permission",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "lead",
+        "to": "new"
+      },
+      {
+        "from": "create",
+        "to": "created_id"
+      }
+    ],
+    "inputs": []
+  }
+}

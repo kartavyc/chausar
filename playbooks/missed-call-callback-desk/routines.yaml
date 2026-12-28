@@ -1,0 +1,6 @@
+routines:
+  - id: permissioned-referral-review
+    title: Look for invited business introductions
+    schedule: {weekly: tuesday, at: "09:00"}
+    do: {workflow: find-introductions}
+    why: Surface permissioned routes that the owner can review from the business mailbox queue. Callback release stays on demand with a live time and consent check.

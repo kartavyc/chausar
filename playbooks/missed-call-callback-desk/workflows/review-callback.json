@@ -1,0 +1,524 @@
+{
+  "id": "review-callback",
+  "title": "Review a single staff callback",
+  "summary": "Check the caller's permission, safe window and the desk's complete register before releasing a case exactly once.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "opened",
+        "kind": "tool",
+        "title": "Open the exact case",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.case_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "is_case",
+        "kind": "condition",
+        "title": "Check this is an open missed-call enquiry",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.opened.output.type }}",
+              "op": "eq",
+              "to": "mcb_case"
+            },
+            {
+              "value": "{{ nodes.opened.output.archived }}",
+              "op": "eq",
+              "to": false
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "wrong_record",
+        "kind": "end",
+        "title": "Select a current missed-call enquiry",
+        "config": {
+          "result": {
+            "reason": "Select a current missed-call enquiry."
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "desk_before",
+        "kind": "tool",
+        "title": "Read the named staff operator and scope",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.opened.output.fields.desk }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 155
+        }
+      },
+      {
+        "id": "basis",
+        "kind": "tool",
+        "title": "Check that this intake records a caller request and a supported enquiry",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "callback_basis",
+            "record": "{{ nodes.opened.output.id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 155
+        }
+      },
+      {
+        "id": "basis_ok",
+        "kind": "condition",
+        "title": "Does the case have a supported callback basis?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.basis.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 155
+        }
+      },
+      {
+        "id": "basis_hold",
+        "kind": "end",
+        "title": "Hold a case with no current callback basis",
+        "config": {
+          "result": {
+            "reason": "A new service case needs the missed source row and a caller request for a voice callback."
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 155
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the source records and named operator",
+        "config": {
+          "question": "Compare the original missed event and caller request. Confirm the live caller identity, caller local time and approved staffed hours. Check the provider suppression, active call log and owner review reference.",
+          "details": "Case {{ nodes.opened.output.title }} for {{ nodes.desk_before.output.title }}. Release only to {{ nodes.desk_before.output.fields.operator }}. Window {{ nodes.opened.output.fields.safe_from }} to {{ nodes.opened.output.fields.safe_until }}. Review reference {{ trigger.review_ref }}.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Approve one operator callback"
+            },
+            {
+              "id": "defer",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 310
+        }
+      },
+      {
+        "id": "current",
+        "kind": "tool",
+        "title": "Reload this case after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.opened.output.id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 310
+        }
+      },
+      {
+        "id": "desk",
+        "kind": "tool",
+        "title": "Reload the approved desk after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.opened.output.fields.desk }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 310
+        }
+      },
+      {
+        "id": "cases",
+        "kind": "tool",
+        "title": "Read all mcb_case rows for the authorised desk",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcb_case",
+            "where": [
+              {
+                "field": "desk",
+                "op": "eq",
+                "value": "{{ nodes.desk.output.id }}"
+              }
+            ],
+            "limit": 1000,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 310
+        }
+      },
+      {
+        "id": "callers",
+        "kind": "tool",
+        "title": "Read all mcb_caller rows for the authorised desk",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcb_caller",
+            "where": [
+              {
+                "field": "desk",
+                "op": "eq",
+                "value": "{{ nodes.desk.output.id }}"
+              }
+            ],
+            "limit": 1000,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 465
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "code",
+        "title": "Validate the current window, suppression and duplicate history",
+        "config": {
+          "code": "const text = value => String(value ?? '').trim();\nconst normal = value => text(value).toLowerCase();\nconst instant = value => {\n  const stamp = text(value);\n  const parts = /^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2}:\\d{2})(Z|[+-]\\d{2}:\\d{2})$/.exec(stamp);\n  if (!parts) return NaN;\n  const wall = new Date(parts[1] + 'T' + parts[2] + 'Z');\n  if (!Number.isFinite(wall.getTime()) || wall.toISOString().slice(0, 19) !== parts[1] + 'T' + parts[2]) return NaN;\n  return Date.parse(stamp);\n};\nconst complete = result => result.total === result.rows.length;\nconst hold = reason => ({reason});\n\nconst {opened, deskBefore, row, desk, desks, cases, callers, reviewRef, now} = input;\nconst f = row.fields;\nconst current = Date.parse(now);\nif (desk.type !== 'mcb_desk' || desk.archived || desk.state !== 'active' ||\n    ![desk.fields.operator, desk.fields.policy_ref, desk.fields.scope_ref, desk.fields.provider_key].every(text)) {\n  return hold('Activate the authorised desk with a named operator and checked provider scope.');\n}\nif (!complete(desks) || desks.rows.some(other => other.id !== desk.id &&\n    normal(other.fields.provider_key) === normal(desk.fields.provider_key))) {\n  return hold('This provider account has no unique desk history. Reconcile its desks before releasing calls.');\n}\nif (row.version !== opened.version || desk.version !== deskBefore.version) {\n  return hold('The case or desk changed during review. Read the updated evidence and ask again.');\n}\nif (!text(reviewRef) || row.state !== 'intake' || f.release_ref || f.disposition || f.exclusion) {\n  return hold('This case is already released, excluded or resolved, or the owner review reference is missing.');\n}\nif (!complete(cases) || !complete(callers) || !cases.rows.some(other => other.id === row.id)) {\n  return hold('The full active desk history was not read. Keep the case on hold.');\n}\nconst caller = callers.rows.find(other => other.id === f.caller);\nif (!caller || caller.archived || !text(caller.fields.alias)) return hold('Resolve the canonical caller alias within this desk.');\nconst matching = callers.rows.filter(other => normal(other.fields.alias) === normal(caller.fields.alias));\nif (matching.some(other => other.fields.stop_ref || other.fields.stop_at)) {\n  return hold('The caller is suppressed across this desk. Keep the provider block in place.');\n}\nif (matching.length !== 1) return hold('Resolve duplicate caller aliases before releasing a callback.');\nconst missed = instant(f.missed_at);\nconst start = instant(f.safe_from);\nconst through = Math.min(instant(f.safe_until), instant(f.consent_until));\nif (!text(f.window_ref) || !Number.isFinite(missed) || !Number.isFinite(through) ||\n    !(missed <= current && missed <= start && start < through &&\n      instant(f.safe_until) - start <= 12 * 3600000 && through - missed <= 7 * 86400000)) {\n  return hold('Verify the missed timestamp, caller consent expiry and the bounded safe window using offset-stamped evidence.');\n}\nif (!(start <= current && current < through)) {\n  return hold('The current time is outside the approved callback window or the call permission has expired.');\n}\nconst duplicate = cases.rows.some(other => {\n  if (other.id === row.id) return false;\n  const related = other.fields;\n  if (other.state === 'excluded' && related.exclusion === 'duplicate' && !related.release_ref) return false;\n  if (normal(related.inbound_key) === normal(f.inbound_key)) return true;\n  if (related.caller !== caller.id) return false;\n  const otherMissed = instant(related.missed_at);\n  return (other.state === 'intake' && related.kind === 'service') || other.state === 'reserved' ||\n    (related.release_ref && (!Number.isFinite(otherMissed) || Math.abs(missed - otherMissed) < 86400000));\n});\nif (duplicate) return hold('A repeated inbound event or another recent or open callback for this caller needs reconciliation.');\nreturn {released_at: now, expires: new Date(through).toISOString().replace('.000Z', 'Z'), operator: desk.fields.operator};",
+          "input": {
+            "opened": "{{ nodes.opened.output }}",
+            "deskBefore": "{{ nodes.desk_before.output }}",
+            "row": "{{ nodes.current.output }}",
+            "desk": "{{ nodes.desk.output }}",
+            "cases": "{{ nodes.cases.output }}",
+            "callers": "{{ nodes.callers.output }}",
+            "reviewRef": "{{ trigger.review_ref }}",
+            "now": "{{ now }}",
+            "desks": "{{ nodes.desks.output }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 465
+        }
+      },
+      {
+        "id": "allowed",
+        "kind": "condition",
+        "title": "Are all controls satisfied?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.reason | default('', true) }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 465
+        }
+      },
+      {
+        "id": "claim",
+        "kind": "tool",
+        "title": "Record one owner-reviewed staff release",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.current.output.id }}",
+            "version": "{{ nodes.current.output.version }}",
+            "fields": {
+              "release_ref": "{{ trigger.review_ref }}",
+              "release_at": "{{ nodes.gate.output.result.released_at }}",
+              "released_until": "{{ nodes.gate.output.result.expires }}",
+              "released_to": "{{ nodes.gate.output.result.operator }}"
+            }
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 465
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Record changed; compare current history before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.claim.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 620
+        }
+      },
+      {
+        "id": "reserve",
+        "kind": "tool",
+        "title": "Place the released case on the operator's queue",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.current.output.id }}",
+            "event": "reserve"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 620
+        }
+      },
+      {
+        "id": "script",
+        "kind": "tool",
+        "title": "Render the caller-safe script for staff",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "staff-script",
+            "record": "{{ nodes.current.output.id }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 620
+        }
+      },
+      {
+        "id": "released",
+        "kind": "end",
+        "title": "A single staff release is recorded. Check the provider again before placing a call.",
+        "config": {
+          "result": {
+            "operator": "{{ nodes.gate.output.result.operator }}",
+            "expires": "{{ nodes.gate.output.result.expires }}",
+            "script": "{{ nodes.script.output.body }}"
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 620
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Return the evidence gap or hold reason",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.gate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 775
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "The owner kept the request on hold",
+        "config": {
+          "result": {
+            "reason": "The owner kept the request on hold."
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 775
+        }
+      },
+      {
+        "id": "desks",
+        "kind": "tool",
+        "title": "Check the provider account uses one canonical desk",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcb_desk",
+            "limit": 1000,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 930
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "is_case",
+        "to": "desk_before",
+        "port": "yes"
+      },
+      {
+        "from": "is_case",
+        "to": "wrong_record",
+        "port": "no"
+      },
+      {
+        "from": "basis_ok",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "basis_ok",
+        "to": "basis_hold",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "current",
+        "port": "confirm"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "allowed",
+        "to": "claim",
+        "port": "yes"
+      },
+      {
+        "from": "allowed",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "claim",
+        "to": "reserve"
+      },
+      {
+        "from": "claim",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "opened"
+      },
+      {
+        "from": "opened",
+        "to": "is_case"
+      },
+      {
+        "from": "desk_before",
+        "to": "basis"
+      },
+      {
+        "from": "basis",
+        "to": "basis_ok"
+      },
+      {
+        "from": "current",
+        "to": "desk"
+      },
+      {
+        "from": "desk",
+        "to": "desks"
+      },
+      {
+        "from": "cases",
+        "to": "callers"
+      },
+      {
+        "from": "callers",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "allowed"
+      },
+      {
+        "from": "reserve",
+        "to": "script"
+      },
+      {
+        "from": "script",
+        "to": "released"
+      },
+      {
+        "from": "desks",
+        "to": "cases"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "case_id",
+        "label": "Missed-call case record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "review_ref",
+        "label": "Owner review reference after comparing provider and caller sources",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  },
+  "main": true
+}

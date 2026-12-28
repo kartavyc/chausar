@@ -1,0 +1,68 @@
+customer:
+  who: Independent homestays, repair workshops and appointment-based local businesses that receive real service enquiries over the phone.
+  size: One nominated return-call operator and a manageable pilot export from one business phone account.
+  where: Indian local-service markets with an established inbound service number.
+  buyer: The owner or duty manager who can authorise access and staff callbacks.
+  signals:
+    - The owner can show a recurring gap between missed provider events and outbound receipts.
+    - Staff can name quotes or bookings lost while a shared line was unattended.
+    - The business can already capture a caller's explicit request for a return call.
+  not_for:
+    - Cold outreach lists, emergency desks, clinical triage, payment-card handling or a business without a named operator and a provider suppression control.
+problem:
+  statement: Shared lines ring during service work and the missed call list gives staff little context about which calls may safely be returned.
+  cost: Time spent reconciling several call lists and legitimate enquiries left without a response. Measure both during the owner's baseline week.
+  alternatives:
+    - A staff phone log is inexpensive to start and hard to reconcile across shifts.
+    - Provider missed-call capture covers the source events. The client still needs a staffed return-call desk, permission evidence and receipt review.
+outcome:
+  statement: Each missed event in the agreed export can be traced to a held or resolved case. Each reported callback and any quote or booking has its own evidence.
+  measured_by: [pending, confirmed_attempts, uncertain, connected, booked, opt_outs]
+offer:
+  name: One-line callback desk pilot
+  summary: Organise a bounded export, clear safe return calls with the owner, and reconcile the provider and business records into a private handover.
+  deliverables:
+    - {what: A source-indexed missed-call register with one reviewed staff release at most per enquiry., by: [register, review-callback]}
+    - {what: A private pilot handover showing contact holds, verified attempts, connected outcomes and unresolved receipts., by: [record-attempt, build-handover]}
+  includes:
+    - {what: An owner-reviewed callback script and a way to record caller withdrawal by desk., by: [release, stop]}
+  excludes:
+    - Dialling, automated messages, recordings, renewal charges and bought-list contact.
+    - Quoting prices or confirming availability on behalf of the owner, making appointments, taking payments or providing regulated advice.
+  cycle: Compare the baseline export to a bounded pilot and review the exceptions before signing off the handover.
+  pilot: Agree one provider account, one named operator and the reporting window. Start with a caller-free source exercise before activating the client desk.
+pricing:
+  model: Fixed fee for the accepted pilot handover.
+  components:
+    - {id: scoped-pilot, label: Accepted callback desk pilot, kind: fixed, price: pilot_fee}
+  guidance:
+    - Agree the window and provider costs in writing. Use timed work and actual provider costs when setting the fee.
+economics:
+  assumptions:
+    - {id: source_rows, label: Missed source rows, value: 45, unit: count, source: estimate, note: Count the missed provider rows for the agreed line in the baseline week.}
+    - {id: minutes_per_row, label: Review minutes per row, value: 4, unit: minutes, source: estimate, note: "Time owner review, consent comparisons and receipt work over the first ten rows."}
+    - {id: staff_hour, label: Loaded hourly cost, value: 500, unit: INR, source: estimate, note: Replace with the pilot's loaded hourly cost from the owner.}
+    - {id: provider_cost, label: Provider costs, value: 700, unit: INR, source: estimate, note: Replace with the actual incremental provider rental and usage billed for the pilot.}
+  formulas:
+    - {id: labour_hours, label: Pilot review hours, expr: "a.source_rows * a.minutes_per_row / 60", unit: hours}
+    - {id: operating_cost, label: Estimated cost, expr: "f.labour_hours * a.staff_hour + a.provider_cost", unit: INR}
+    - {id: margin, label: Estimated contribution before tax, expr: "params.pilot_fee - f.operating_cost", unit: INR}
+  sensitivity:
+    - Review cost rises with missing export rows and unclear consent. Track the holds and rework before quoting a second pilot.
+limits:
+  - id: voice-permission
+    kind: privacy
+    rule: Require caller evidence for this specific voice callback and suppress the caller across the desk whenever consent is withdrawn.
+    handling: Keep contact information in the client's provider. The release checks the linked caller, consent and time window. The operator checks the live provider suppression immediately before acting.
+    sources: [privacy-note, trai]
+    enforced_by: [callback_basis, consent_window]
+  - id: recorded-outcomes
+    kind: ethics
+    rule: A missed event by itself does not authorise a callback. Record no result without attributable evidence.
+    handling: Require a caller request from the source and separately verify the provider event and any quote or booking in the business register.
+    sources: [quo, trai]
+    enforced_by: [callback_basis, receipt_basis]
+check_before_relying:
+  - The research lists TRAI regulation changes without reading the operative text. Have the client verify applicable consent, communication preferences, provider registration, and calling rules before use.
+  - Confirm current official privacy obligations, retention and deletion, provider terms and client access with the business's adviser before collecting personal data. The pilot does not store audio or diallable numbers.
+  - A vendor callback study is not a local forecast. Measure the baseline, eligible callback share and actual outcomes for the scoped account.

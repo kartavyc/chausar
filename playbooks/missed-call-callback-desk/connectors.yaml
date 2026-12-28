@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Callback desk business inbox
+    tools: []
+    optional: true
+    why: Prepare permissioned introductory notes for separate approval from the desk's own business mailbox.
+    manual: Record the invitation and use the approved introduction only where the business itself asks for it. Do not use this mailbox to contact a missed caller.

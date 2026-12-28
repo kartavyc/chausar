@@ -1,0 +1,53 @@
+format: 1
+id: missed-call-callback-desk
+version: 1.0.0
+title: Missed-call callback desk
+summary: Reconcile missed inbound calls, release one consented callback to a named operator, and measure what the phone and enquiry registers actually show.
+category: operations
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards, files]
+parameters:
+  - {id: desk_name, question: What desk name signs the introduction and client documents?, kind: text, sample: Alder Callback Desk}
+  - {id: desk_mailbox, question: Which desk mailbox handles permissioned business introductions?, kind: connection, sample: con_callback_desk, shareable: false}
+  - {id: pilot_fee, question: What fixed fee did the client agree for the bounded pilot and handover?, kind: money, sample: "4800"}
+  - {id: due_days, question: What payment term in days did the client agree?, kind: integer, default: 14}
+  - {id: tax_treatment, question: What tax treatment did your accountant confirm?, kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: What rate applies when GST is charged?, kind: percent, required: false, sample: "18"}
+permissions:
+  - id: no-agent-send
+    title: Reserve sending for a person's review
+    why: A business introduction requires approval and callback agents receive no tools that contact callers.
+    rule: deny
+    tools: [inbox.send]
+    agents: [introduction-reviewer, callback-evidence-reader]
+sources:
+  - id: quo
+    title: Small business callback statistics
+    publisher: Quo
+    url: https://www.quo.com/blog/small-business-callback-statistics/
+    review_by: "2027-06-30"
+    supports: Vendor analysis of missed calls across its customers motivates measuring return rates locally. Its sample is US-heavy and cannot establish an Indian benchmark.
+  - id: edesy
+    title: Missed-call service pricing in India
+    publisher: Edesy
+    url: https://edesy.in/blog/missed-call-service-pricing-india
+    review_by: "2027-06-30"
+    supports: Indian missed-call capture can be priced with number rental and event charges. Ask the provider for a current quote.
+  - id: trai
+    title: TRAI commercial communications regulation listing
+    publisher: TRAI
+    url: https://www.trai.gov.in/sites/default/files/2026-11/Regulation_TCCCPR_04112026.pdf
+    review_by: "2027-06-30"
+    supports: Official listing flagged in research for owner review. The source text was not read, so the playbook makes no determination about applicability.
+  - id: privacy-note
+    title: Analysis of India's DPDP Act and Rules
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    review_by: "2027-06-30"
+    supports: Identifies privacy notice and consent as deployment questions. Verify the current official provisions and the selected provider's terms before using caller records.
+changes: ["1.0.0: Consent-gated staff callback pilot with provider evidence and fixed-fee handover."]

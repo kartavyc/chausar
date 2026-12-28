@@ -1,0 +1,94 @@
+channels:
+  - id: invited-referrals
+    title: Opted-in referrals from local service partners
+    why: A telecom reseller or trade contact often sees missed-call routing or a staffing gap first.
+    steps:
+      - Ask a known partner to share the callback desk scope with an owner who has asked about missed inbound enquiries.
+      - Enter one invitation only when the owner agreed to a single note to their named business inbox. Cite the words, channel and expiry.
+    limits:
+      - An invitation allows one factual introduction to the agreed address, reviewed in Outreach. Respect a decline or withdrawal across subsequent introductions.
+    messages: [invited-introduction]
+  - id: direct-request
+    title: Business owners who ask for a call-log review
+    why: An owner facing service bottlenecks can privately share their baseline without making staff answer trial calls.
+    steps:
+      - Offer a fictional handover in a trade meeting or in response to a request at the business.
+      - Ask the owner to describe the missed-event volume and confirm who could return calls.
+    limits:
+      - Ask for private sample records only after agreement. Avoid test calls, purchased lists, public caller logs and unsolicited personal messages.
+    messages: [proposal]
+research:
+  - id: export-route
+    step: Confirm the business can export missed events with stable keys and exact times.
+    source: A redacted provider example or export fields shown by the owner.
+    fills: [mcb_lead.export_ready]
+    rule: Test attribution across inbound routes before promising a queue.
+  - id: named-staff
+    step: Ask who is responsible for the queue and can check the live provider history.
+    source: The client's written staffing plan.
+    fills: [mcb_lead.staff_ready]
+    rule: Require one named first operator and a clear owner escalation route.
+  - id: caller-permission
+    step: Review whether the provider or business can produce explicit callback requests and enforce a stop.
+    source: The owner's stated procedure and a redacted example.
+    fills: [mcb_lead.consent_ready, mcb_lead.unsafe_scope]
+    rule: Decline list blasting, emergencies, payment handling and cases without real consent evidence.
+qualification:
+  type: mcb_lead
+  rules:
+    - {id: export, when: "fields.export_ready == true", points: 3, reason: Provider source rows can be matched by event.}
+    - {id: operator, when: "fields.staff_ready == true", points: 3, reason: The client named the person who owns the callback queue.}
+    - {id: permission, when: "fields.consent_ready == true", points: 3, reason: The business can match caller permission and apply scope-wide suppression.}
+  disqualify:
+    - {id: unsafe, when: "fields.unsafe_scope == true", reason: The requested service requires cold contact or sensitive emergency handling.}
+  tiers:
+    - {id: pilot, min: 9, action: Confirm one line and one export period with a written pilot scope.}
+    - {id: clarify, min: 3, action: Ask for the missing source or named staff operator.}
+    - {id: hold, min: 0, action: Keep the enquiry closed to delivery until there is sufficient evidence.}
+process:
+  - id: introduction
+    state: mcb_lead.found
+    goal: Open a requested discussion about missed calls.
+    actions: [Compare the original recipient invitation and approve only an appropriate note.]
+    owner: owner
+    messages: [invited-introduction]
+    exit: A private scoping discussion starts or the owner closes the enquiry.
+  - id: scoping
+    state: mcb_lead.discussed
+    goal: Check source quality and staff capacity.
+    actions: [Use the redacted call-log example and confirm consent and provider suppression.]
+    owner: owner
+    wait_days: 7
+    if_silent: decline
+    exit: Qualify the business or document why the desk is unsuitable.
+  - id: agreement
+    state: mcb_lead.scoped
+    goal: Agree the desk, dates, operator and price.
+    actions: [Ask for written acceptance of the bounded pilot and private sharing route.]
+    owner: owner
+    messages: [proposal, intake]
+    exit: Activate the approved desk when setup is complete.
+onboarding:
+  type: mcb_desk
+  message: intake
+  form:
+    - {field: label, label: What should we call this pilot?, sample: Cedar Quay Cabins callback pilot, missing: Name the pilot.}
+    - {field: contact, label: Who may receive the handover?, sample: Uma Rao, missing: Name the approved client contact., sensitive: true}
+    - {field: provider_key, label: Which exact provider account and line are included?, sample: CQ-SWITCH-1, missing: Supply the authorised provider account label., sensitive: true}
+    - {field: operator, label: Which one staff operator may act on approved callbacks?, sample: Sam Desai, missing: Give the authorised staff operator., sensitive: true}
+    - {field: policy_ref, label: Where are the rule for time windows and the provider stop process agreed?, sample: CQ handbook section 3, missing: Cite the agreed callback and stop procedure., sensitive: true}
+    - {field: scope_ref, label: Where did the client agree the scope and private sharing path?, sample: CQ signed pilot scope, missing: Cite the agreed scope., sensitive: true}
+  required:
+    - {id: provider-export, what: Provider missed and outbound call detail access for the exact account., why: The owner must establish unique missed keys and validate each outbound result., how: The authorised staff operator uses the provider and shares only source references in the desk., until: Hold intake while the scoped export and history are incomplete.}
+    - {id: consent-and-staff, what: "Scope-specific caller request, quiet hours and a live stop process.", why: A callback must be both requested and safe for the caller., how: "Confirm the intake wording, named operator and provider block with the client.", until: Withhold every callback until authorised.}
+retention:
+  - id: reopen-for-reconciliation
+    type: mcb_desk
+    when: "state == 'active'"
+    every: month
+    action: Review source coverage, held cases and provider uncertainty. Compare delay with the baseline and decide whether to continue the same scope.
+upsell:
+  - id: second-route
+    type: mcb_desk
+    when: "state == 'accepted'"
+    action: Separately scope a consented web enquiry or appointment coordination lane after staffing and suppression were shown to work.

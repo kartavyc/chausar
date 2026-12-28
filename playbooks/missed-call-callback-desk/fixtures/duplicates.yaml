@@ -1,0 +1,81 @@
+note: Invented desk, aliases and provider sources.
+records:
+  - ref: pebble
+    type: mcb_desk
+    state: active
+    fields:
+      label: "Pebble Works Repair"
+      provider_key: "pebble-switch"
+      contact: "Mira Das"
+      operator: "Pari Sen"
+      scope_ref: "Fictional scope"
+      policy_ref: "Fictional local hours and suppression procedure"
+  - ref: case-alias
+    type: mcb_caller
+    fields:
+      alias: "pebble-case-alias"
+      desk: "pebble"
+  - ref: other-alias
+    type: mcb_caller
+    fields:
+      alias: "pebble-other-alias"
+      desk: "pebble"
+  - ref: kept
+    type: mcb_case
+    fields:
+      label: "pebble-1"
+      desk: "pebble"
+      caller: "case-alias"
+      inbound_key: "pebble-IN-1"
+      missed_at: "2027-01-01T08:00:00+05:30"
+      inbound_ref: "pebble-export line 1"
+      kind: "service"
+      consent_channel: "voice"
+      consent_ref: "pebble-voice-1"
+      consent_until: "2027-01-01T19:00:00+05:30"
+      safe_from: "2027-01-01T08:30:00+05:30"
+      safe_until: "2027-01-01T19:00:00+05:30"
+      window_ref: "pebble-local staffed roster and caller preference"
+  - ref: repeat
+    type: mcb_case
+    fields:
+      label: "pebble-2"
+      desk: "pebble"
+      caller: "case-alias"
+      inbound_key: "PEBBLE-in-1"
+      missed_at: "2027-01-01T08:00:00+05:30"
+      inbound_ref: "pebble-export line 2"
+      kind: "service"
+      consent_channel: "voice"
+      consent_ref: "pebble-voice-2"
+      consent_until: "2027-01-01T19:00:00+05:30"
+      safe_from: "2027-01-01T08:30:00+05:30"
+      safe_until: "2027-01-01T19:00:00+05:30"
+      window_ref: "pebble-local staffed roster and caller preference"
+      exclusion: "duplicate"
+      closure_ref: "PW export duplicate verified against pebble-1"
+  - ref: other
+    type: mcb_case
+    state: reconciled
+    fields:
+      label: "pebble-3"
+      desk: "pebble"
+      caller: "other-alias"
+      inbound_key: "pebble-IN-3"
+      missed_at: "2027-01-01T08:00:00+05:30"
+      inbound_ref: "pebble-export line 3"
+      kind: "service"
+      consent_channel: "voice"
+      consent_ref: "pebble-voice-3"
+      consent_until: "2027-01-01T19:00:00+05:30"
+      safe_from: "2027-01-01T08:30:00+05:30"
+      safe_until: "2027-01-01T19:00:00+05:30"
+      window_ref: "pebble-local staffed roster and caller preference"
+      release_ref: "PW prior owner approval"
+      release_at: "2027-01-01T09:40:00+05:30"
+      released_until: "2027-01-01T19:00:00+05:30"
+      released_to: "Pari Sen"
+      disposition: "no_answer"
+      status_ref: "PW call detail row 3"
+      receipt_key: "PW-OUT-OTHER"
+      attempted_at: "2027-01-01T10:00:00+05:30"

@@ -1,0 +1,546 @@
+{
+  "id": "record-attempt",
+  "title": "Reconcile a callback receipt",
+  "summary": "Compare provider evidence, keep uncertain actions held and record distinct quotes or bookings.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "opened",
+        "kind": "tool",
+        "title": "Open the released case",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.case_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "is_case",
+        "kind": "condition",
+        "title": "Verify this is a released case",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.opened.output.type }}",
+              "op": "eq",
+              "to": "mcb_case"
+            },
+            {
+              "value": "{{ nodes.opened.output.fields.release_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "wrong_record",
+        "kind": "end",
+        "title": "There is no recorded desk release to reconcile",
+        "config": {
+          "result": {
+            "reason": "There is no recorded desk release to reconcile."
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review evidence before recording",
+        "config": {
+          "question": "Check the provider account, caller and outbound event against the case. For no attempt, check the complete outbound log and deactivate the release. For quotes and bookings, match the business register. Record any caller stop on the provider and the caller record before saving.",
+          "details": "Case {{ nodes.opened.output.title }}. Disposition {{ trigger.disposition }}. Evidence {{ trigger.status_ref }}. Provider ID {{ trigger.receipt_key | default('', true) }}. Time {{ trigger.attempted_at | default('', true) }}. Outcome source {{ trigger.outcome_ref | default('', true) }}.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record reviewed disposition"
+            },
+            {
+              "id": "defer",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 155
+        }
+      },
+      {
+        "id": "current",
+        "kind": "tool",
+        "title": "Read current callback case and version",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.opened.output.id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 155
+        }
+      },
+      {
+        "id": "caller",
+        "kind": "tool",
+        "title": "Read current caller suppression",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.current.output.fields.caller }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 155
+        }
+      },
+      {
+        "id": "cases",
+        "kind": "tool",
+        "title": "Read all mcb_case rows for the authorised desk",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcb_case",
+            "where": [
+              {
+                "field": "desk",
+                "op": "eq",
+                "value": "{{ nodes.current.output.fields.desk }}"
+              }
+            ],
+            "limit": 1000,
+            "include_archived": true
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 155
+        }
+      },
+      {
+        "id": "gate",
+        "kind": "code",
+        "title": "Tie the result to one outbound receipt and the approved release",
+        "config": {
+          "code": "const text = value => String(value ?? '').trim();\nconst normal = value => text(value).toLowerCase();\nconst instant = value => {\n  const stamp = text(value);\n  const parts = /^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2}:\\d{2})(Z|[+-]\\d{2}:\\d{2})$/.exec(stamp);\n  if (!parts) return NaN;\n  const wall = new Date(parts[1] + 'T' + parts[2] + 'Z');\n  if (!Number.isFinite(wall.getTime()) || wall.toISOString().slice(0, 19) !== parts[1] + 'T' + parts[2]) return NaN;\n  return Date.parse(stamp);\n};\nconst complete = result => result.total === result.rows.length;\nconst hold = reason => ({reason});\n\nconst {opened, row, caller, cases, now, incoming: e} = input;\nconst f = row.fields;\nif (row.archived || row.version !== opened.version || caller.type !== 'mcb_caller' || caller.archived ||\n    caller.fields.desk !== f.desk || !complete(cases) || !cases.rows.some(other => other.id === row.id)) {\n  return hold('The case changed or the full desk evidence could not be checked. Review the source again.');\n}\nif (!['intake', 'reserved', 'reconciled'].includes(row.state) || !f.release_at || !f.released_until || !f.released_to) {\n  return hold('A saved owner release is required before reconciling a callback.');\n}\nconst disposition = text(e.disposition);\nconst receipt = text(e.receipt_key);\nconst attempted = text(e.attempted_at);\nconst outcome = text(e.outcome_ref);\nconst ref = text(e.status_ref);\nconst supported = ['no_answer', 'connected', 'quote', 'booked', 'wrong_party', 'opted_out'];\nconst time = instant(attempted);\nconst actual = supported.includes(disposition);\nconst verifiedOutcome = ['quote', 'booked'].includes(disposition);\nif (!ref || (!actual && !['uncertain', 'no_attempt'].includes(disposition))) {\n  return hold('Choose a supported disposition and cite its evidence.');\n}\nif (actual && (!receipt || !(time >= instant(f.missed_at) && time <= Date.parse(now)) ||\n    (verifiedOutcome ? !outcome || normal(outcome) === normal(ref) : Boolean(outcome)))) {\n  return hold('A real attempt needs its outbound event and actual time. Quotes and bookings also need separate business evidence.');\n}\nif (!actual && (receipt || attempted || outcome)) {\n  return hold('Use a provider incident or no-attempt reference for this disposition. Keep unconfirmed IDs out of the receipt fields.');\n}\nif (['wrong_party','opted_out'].includes(disposition) && (!text(caller.fields.stop_ref) ||\n    !(instant(caller.fields.stop_at) >= time && instant(caller.fields.stop_at) <= Date.parse(now)))) {\n  return hold('Record the wrong-party or stop evidence against the caller before closing the case.');\n}\nif (receipt && cases.rows.some(other => other.id !== row.id && normal(other.fields.receipt_key) === normal(receipt))) {\n  return hold('This provider outbound receipt is already assigned to a different case.');\n}\nif (outcome && cases.rows.some(other => other.id !== row.id && normal(other.fields.outcome_ref) === normal(outcome))) {\n  return hold('This quote or booking is already assigned to a different case.');\n}\nconst sameReceipt = f.status_ref === ref && normal(f.receipt_key) === normal(receipt) &&\n  text(f.attempted_at) === attempted;\nconst matches = sameReceipt && f.disposition === disposition && text(f.outcome_ref) === outcome;\nconst laterBusinessOutcome = row.state === 'reconciled' && sameReceipt &&\n  ((f.disposition === 'connected' && verifiedOutcome) ||\n    (f.disposition === 'quote' && disposition === 'booked' && normal(f.outcome_ref) !== normal(outcome)));\nif ((row.state === 'reconciled' || (f.disposition && f.disposition !== 'uncertain')) && !matches && !laterBusinessOutcome) {\n  return hold('The case already has a different reviewed disposition. Compare the original provider record before correction.');\n}\nconst stopped = instant(caller.fields.stop_at);\nconst hadEarlierStop = disposition === 'opted_out' || disposition === 'wrong_party'\n  ? time > stopped : time >= stopped;\nconst breach = Boolean(actual && (time < instant(f.release_at) || time >= instant(f.released_until) ||\n  ((caller.fields.stop_ref || caller.fields.stop_at) && (!Number.isFinite(stopped) || hadEarlierStop))));\nreturn {disposition, receipt, attempted, outcome, ref, breach, matches: matches && (f.breach === breach), needs_reserve: row.state === 'intake',\n  finished: row.state === 'reconciled', final: disposition !== 'uncertain'};",
+          "input": {
+            "opened": "{{ nodes.opened.output }}",
+            "row": "{{ nodes.current.output }}",
+            "cases": "{{ nodes.cases.output }}",
+            "caller": "{{ nodes.caller.output }}",
+            "now": "{{ now }}",
+            "incoming": {
+              "disposition": "{{ trigger.disposition }}",
+              "status_ref": "{{ trigger.status_ref }}",
+              "receipt_key": "{{ trigger.receipt_key | default('', true) }}",
+              "attempted_at": "{{ trigger.attempted_at | default('', true) }}",
+              "outcome_ref": "{{ trigger.outcome_ref | default('', true) }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 310
+        }
+      },
+      {
+        "id": "allowed",
+        "kind": "condition",
+        "title": "Are all controls satisfied?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.reason | default('', true) }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 310
+        }
+      },
+      {
+        "id": "same",
+        "kind": "condition",
+        "title": "Has this evidence already been saved?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.matches }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 310
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Write reviewed evidence using the live record version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.current.output.id }}",
+            "version": "{{ nodes.current.output.version }}",
+            "fields": {
+              "disposition": "{{ nodes.gate.output.result.disposition }}",
+              "status_ref": "{{ nodes.gate.output.result.ref }}",
+              "receipt_key": "{{ nodes.gate.output.result.receipt }}",
+              "attempted_at": "{{ nodes.gate.output.result.attempted }}",
+              "outcome_ref": "{{ nodes.gate.output.result.outcome }}",
+              "breach": "{{ nodes.gate.output.result.breach }}"
+            }
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 310
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Record changed; compare current history before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.save.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 465
+        }
+      },
+      {
+        "id": "needs_reserve",
+        "kind": "condition",
+        "title": "Does the saved release need its stage repaired?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.needs_reserve }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 310,
+          "y": 465
+        }
+      },
+      {
+        "id": "reserve",
+        "kind": "tool",
+        "title": "Restore the stage of the previously saved single release",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.current.output.id }}",
+            "event": "reserve"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 465
+        }
+      },
+      {
+        "id": "finished",
+        "kind": "condition",
+        "title": "Was the verified disposition already finalised?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.finished }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 465
+        }
+      },
+      {
+        "id": "final",
+        "kind": "condition",
+        "title": "Is there enough evidence to reconcile the release?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.gate.output.result.final }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 620
+        }
+      },
+      {
+        "id": "reconcile",
+        "kind": "tool",
+        "title": "Reconcile the original release",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.current.output.id }}",
+            "event": "reconcile"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 620
+        }
+      },
+      {
+        "id": "recorded",
+        "kind": "end",
+        "title": "Use the signed-off disposition in the next report",
+        "config": {
+          "result": {
+            "disposition": "{{ nodes.gate.output.result.disposition }}",
+            "breach": "{{ nodes.gate.output.result.breach }}"
+          }
+        },
+        "position": {
+          "x": 620,
+          "y": 620
+        }
+      },
+      {
+        "id": "uncertain",
+        "kind": "end",
+        "title": "Keep the original release blocked pending provider evidence",
+        "config": {
+          "result": {
+            "disposition": "uncertain",
+            "reason": "The provider outcome remains uncertain. Do not place another call."
+          }
+        },
+        "position": {
+          "x": 930,
+          "y": 620
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Return the evidence gap or hold reason",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.gate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 775
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "The owner kept the request on hold",
+        "config": {
+          "result": {
+            "reason": "The owner kept the request on hold."
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 775
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "is_case",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "is_case",
+        "to": "wrong_record",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "current",
+        "port": "confirm"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "allowed",
+        "to": "same",
+        "port": "yes"
+      },
+      {
+        "from": "allowed",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "same",
+        "to": "needs_reserve",
+        "port": "yes"
+      },
+      {
+        "from": "same",
+        "to": "save",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "needs_reserve"
+      },
+      {
+        "from": "save",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "needs_reserve",
+        "to": "reserve",
+        "port": "yes"
+      },
+      {
+        "from": "needs_reserve",
+        "to": "finished",
+        "port": "no"
+      },
+      {
+        "from": "finished",
+        "to": "recorded",
+        "port": "yes"
+      },
+      {
+        "from": "finished",
+        "to": "final",
+        "port": "no"
+      },
+      {
+        "from": "final",
+        "to": "reconcile",
+        "port": "yes"
+      },
+      {
+        "from": "final",
+        "to": "uncertain",
+        "port": "no"
+      },
+      {
+        "from": "start",
+        "to": "opened"
+      },
+      {
+        "from": "opened",
+        "to": "is_case"
+      },
+      {
+        "from": "current",
+        "to": "caller"
+      },
+      {
+        "from": "caller",
+        "to": "cases"
+      },
+      {
+        "from": "cases",
+        "to": "gate"
+      },
+      {
+        "from": "gate",
+        "to": "allowed"
+      },
+      {
+        "from": "reserve",
+        "to": "finished"
+      },
+      {
+        "from": "reconcile",
+        "to": "recorded"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "case_id",
+        "label": "Released case record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "disposition",
+        "label": "uncertain, no_attempt, no_answer, connected, quote, booked, wrong_party, or opted_out",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "status_ref",
+        "label": "Verified provider source or unresolved incident",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "receipt_key",
+        "label": "Provider outbound event ID",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "attempted_at",
+        "label": "Actual dial timestamp including offset",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "outcome_ref",
+        "label": "Business register evidence for the quote or booking",
+        "kind": "text",
+        "required": false
+      }
+    ]
+  }
+}

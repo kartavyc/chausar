@@ -1,0 +1,189 @@
+{
+  "id": "draft-pilot-invoice",
+  "title": "Draft the accepted pilot fee",
+  "summary": "Draft the agreed fixed fee once after handover acceptance. Issue separately in Money.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "desk",
+        "kind": "tool",
+        "title": "Read the accepted pilot and customer",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.desk_id }}"
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 0
+        }
+      },
+      {
+        "id": "accepted",
+        "kind": "condition",
+        "title": "Check that the pilot handover was accepted",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.desk.output.type }}",
+              "op": "eq",
+              "to": "mcb_desk"
+            },
+            {
+              "value": "{{ nodes.desk.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.desk.output.state }}",
+              "op": "eq",
+              "to": "accepted"
+            },
+            {
+              "value": "{{ nodes.desk.output.fields.customer }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.desk.output.fields.handover_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.desk.output.fields.report_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 620,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the billed customer and written acceptance",
+        "config": {
+          "question": "Compare the fee, billed organisation and accepted report with the scope. This creates a draft in Money.",
+          "details": "Pilot {{ nodes.desk.output.title }}. Report {{ nodes.desk.output.fields.report_ref }}. Acceptance {{ nodes.desk.output.fields.handover_ref }}.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Draft the pilot fee"
+            },
+            {
+              "id": "defer",
+              "label": "Keep on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 930,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Create or find the one-time fee draft",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.desk.output.id }}",
+            "period": "{{ trigger.period }}",
+            "rule": "pilot-invoice"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 155
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "The pilot fee remains undrafted",
+        "config": {
+          "result": {
+            "reason": "The pilot fee needs accepted handover evidence and review."
+          }
+        },
+        "position": {
+          "x": 310,
+          "y": 155
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the draft in Money before issuing",
+        "config": {},
+        "position": {
+          "x": 620,
+          "y": 155
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "accepted",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "accepted",
+        "to": "deferred",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "bill",
+        "port": "confirm"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "start",
+        "to": "desk"
+      },
+      {
+        "from": "desk",
+        "to": "accepted"
+      },
+      {
+        "from": "bill",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "desk_id",
+        "label": "Accepted desk record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "period",
+        "label": "Closed month in YYYY-MM format",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}
