@@ -861,6 +861,10 @@
       "crate": "cli"
     },
     {
+      "text": "A separate AI needs an agent step outside a chat and only scheduled starts.",
+      "crate": "workflows"
+    },
+    {
       "text": "A sequence has at most {max_steps} messages.",
       "crate": "outreach"
     },
@@ -3365,10 +3369,6 @@
       "crate": "business"
     },
     {
-      "text": "Check a Telegram destination",
-      "crate": "workflows"
-    },
-    {
       "text": "Check a backup",
       "crate": "cli"
     },
@@ -3411,6 +3411,10 @@
     {
       "text": "Check a render",
       "crate": "content"
+    },
+    {
+      "text": "Check a reply destination",
+      "crate": "workflows"
     },
     {
       "text": "Check a view",
@@ -3821,7 +3825,7 @@
       "crate": "content"
     },
     {
-      "text": "Check the linked Telegram account and choose an open direct conversation again.",
+      "text": "Check the linked messaging account and choose an open direct conversation again.",
       "crate": "workflows"
     },
     {
@@ -4247,6 +4251,10 @@
     {
       "text": "Choose a connected Recall.ai account in this workspace.",
       "crate": "connect"
+    },
+    {
+      "text": "Choose a connected account and a listed model, or follow the agent’s AI settings.",
+      "crate": "workflows"
     },
     {
       "text": "Choose a connected member device with access to this workspace.",
@@ -5723,6 +5731,10 @@
     {
       "text": "Copy an exact picture version to Content",
       "crate": "content"
+    },
+    {
+      "text": "Copy it from History and check it before sending.",
+      "crate": "workflows"
     },
     {
       "text": "Copy it from the browser.",
@@ -11733,6 +11745,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can change the AI for a workflow step.",
+      "crate": "workflows"
+    },
+    {
       "text": "Only the owner can change what this work may use.",
       "crate": "agents"
     },
@@ -14497,6 +14513,10 @@
       "crate": "files"
     },
     {
+      "text": "Remove the AI choice or check the workflow starts and chat settings.",
+      "crate": "workflows"
+    },
+    {
       "text": "Remove the discussions before deleting this team chat.",
       "crate": "agents"
     },
@@ -15067,6 +15087,10 @@
     {
       "text": "Review text and destination for memory sharing",
       "crate": "agents"
+    },
+    {
+      "text": "Review the AI settings and publish the workflow before running it.",
+      "crate": "workflows"
     },
     {
       "text": "Review the agent again before deleting it.",
@@ -17123,6 +17147,10 @@
     {
       "text": "Slack refused: {other}.",
       "crate": "connect"
+    },
+    {
+      "text": "Slack would show part of this reply differently from what you reviewed.",
+      "crate": "workflows"
     },
     {
       "text": "Snapshot history",
@@ -19447,6 +19475,10 @@
     {
       "text": "The AI account, model or thinking level for this check-in is unavailable.",
       "crate": "agents"
+    },
+    {
+      "text": "The AI account, model or thinking level for this step is unavailable.",
+      "crate": "workflows"
     },
     {
       "text": "The AI could not answer the side question. Try again later.",

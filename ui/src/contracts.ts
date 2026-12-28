@@ -15682,6 +15682,9 @@ export type RoutineProvenance = {
   late_by_minutes?: number | null;
 };
 
+/** A linked app other than Telegram, named in the saved destination so that agreeing to one app never stands for another. */
+export type RoutineReplyApp = "slack" | "whatsapp";
+
 export type RoutineReplyDelivery = {
   state: string;
   message_id: string;
@@ -15828,7 +15831,10 @@ export type RoutineSwitchOn = {
   read?: boolean;
 };
 
+/** The saved destination. The name and the absent `app` are kept from when Telegram was the only one, so routines saved then read and hash exactly as they did. */
 export type RoutineTelegram = {
+  /** Left out for Telegram. */
+  app?: RoutineReplyApp | null;
   thread_id: string;
   /** Inbox's fingerprint of the workspace, conversation, recipient and sending account. */
   route: string;
@@ -21004,6 +21010,8 @@ export type WorkflowPublish = {
   hash?: string | null;
   /** Sent by the workflow's own screen once the owner read every step there (`reads`): then even what a playbook wrote becomes theirs. Counts only with the `hash` of what was read, for the owner themselves, under no other yes. */
   read?: boolean;
+  /** The account review returned by workflows.get for a version with step AI choices. */
+  step_ai_review?: string | null;
 };
 
 /** Something a workflow needs to know from a person. */
@@ -21506,6 +21514,8 @@ export type WorkflowView = {
   updated_at: number;
   /** The version that was asked for, or the newest. */
   shown_version: number;
+  /** Return this with the version hash after reviewing the selected agent accounts. */
+  step_ai_review?: string | null;
   /** Its content as a fingerprint. Send it back when publishing. */
   hash: string;
   definition: WorkflowDefinition;
@@ -24119,8 +24129,8 @@ export interface Ops {
   "routines.put_on_page": { input: RoutineOnPage; output: Done };
   /** Remove a routine (write) */
   "routines.remove": { input: RoutineChange; output: Routine };
-  /** Check a Telegram destination (read) */
-  "routines.reply_target": { input: ById; output: RoutineReplyTarget };
+  /** Check a reply destination (read) */
+  "routines.reply_target": { input: ById; output: [RoutineReplyTarget, number] };
   /** Switch a routine on (admin) */
   "routines.resume": { input: RoutineSwitchOn; output: Routine };
   /** Review a final routine reply (read) */
