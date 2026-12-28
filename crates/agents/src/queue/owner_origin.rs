@@ -1,5 +1,7 @@
 //! The owner role is shared by the host and paired owners. Keep that distinction
 //! with the instruction, separately from the sender shown in the transcript.
+//! Direct chats need the same proof as groups for delayed agent email. Never
+//! infer an origin for an older message from its displayed sender.
 
 use chausar_kernel::{Actor, Ctx, Result, Role, Tx};
 use rusqlite::{OptionalExtension, params};
@@ -25,7 +27,7 @@ pub(super) fn save_message(tx: &Tx, id: &str, devices: Option<&[String]>) -> Res
     if let Some(devices) = devices {
         tx.execute(
             "INSERT INTO channel_owner_origins(message_id,devices) SELECT m.id, ?2 FROM messages m
-             JOIN conversations c ON c.id=m.conversation_id AND c.kind='group' WHERE m.id=?1",
+             JOIN conversations c ON c.id=m.conversation_id AND c.kind IN ('group','direct') WHERE m.id=?1",
             params![id, serde_json::to_string(devices)?],
         )?;
     }
@@ -36,7 +38,7 @@ pub(super) fn save_queue(tx: &Tx, id: &str, devices: Option<&[String]>) -> Resul
     if let Some(devices) = devices {
         tx.execute(
             "INSERT INTO channel_owner_origins(queue_id,devices) SELECT q.id, ?2 FROM queued_messages q
-             JOIN conversations c ON c.id=q.conversation_id AND c.kind='group' WHERE q.id=?1",
+             JOIN conversations c ON c.id=q.conversation_id AND c.kind IN ('group','direct') WHERE q.id=?1",
             params![id, serde_json::to_string(devices)?],
         )?;
     }
@@ -85,7 +87,7 @@ pub(crate) fn save_instruction(tx: &Tx, c: &Ctx, run: &str, input: Option<i64>) 
     tx.execute(
         "INSERT INTO channel_instruction_origins(run_id,input_id,role,device_id)
          SELECT r.id,?2,?3,?4 FROM runs r JOIN conversations c ON c.id=r.conversation_id
-         WHERE r.id=?1 AND r.kind='chat' AND c.kind='group'",
+         WHERE r.id=?1 AND r.kind='chat' AND c.kind IN ('group','direct')",
         params![run, input, role, device],
     )?;
     Ok(())
