@@ -6,7 +6,7 @@ use chausar_providers::testkit::{Scripted, answer};
 use common::Desk;
 
 #[tokio::test]
-async fn every_provider_starts_in_the_agent_folder() {
+async fn the_managed_agent_folder_uses_the_saved_profile_path() {
     let d = Desk::new(Scripted::replying(|_| vec![answer("Okay")])).await;
     let id = d.agent("Classroom").await;
     let mut agent = d.k.db().read(|db| get(db, &id)).unwrap();

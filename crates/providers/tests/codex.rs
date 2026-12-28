@@ -83,6 +83,7 @@ fn fixture() {
                         assert!(work || !path.contains("closed-home") || how == "deny", "{path} is {how}");
                     }
                     if role == "extras" {
+                        assert_eq!(p["cwd"], std::env::var("FIXTURE_WORK").unwrap());
                         let open = rules["filesystem"].as_object().unwrap().keys().filter(|k| k.ends_with("/mine")).count();
                         assert_eq!(open, 1, "a folder of the owner's own stays open");
                     }
@@ -384,8 +385,11 @@ async fn an_extra_folder_never_opens_a_closed_home() {
     let mine = outside.path().join("mine");
     std::fs::create_dir_all(&mine).unwrap();
     chausar_providers::jail::close(&home);
-    let c = Codex::new(Some(program("extras")));
     let work = home.join("files/w/Agents/Mira"); // the work folder itself stays open
+    std::fs::create_dir_all(&work).unwrap();
+    let mut launch = program("extras");
+    launch.env.push(("FIXTURE_WORK".into(), work.canonicalize().unwrap().to_str().unwrap().into()));
+    let c = Codex::new(Some(launch));
     let (mut req, _steer) = request("Go", &work, Tools::none());
     req.extra_dirs = vec![codex.clone(), outside.path().to_path_buf(), mine];
     let (tx, seen) = collect();

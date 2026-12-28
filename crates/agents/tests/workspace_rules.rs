@@ -9,7 +9,7 @@ use common::{Desk, id};
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
 };
 
@@ -43,29 +43,44 @@ fn approve(agent: &str, before: &Value, instructions: &str) -> Value {
 async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     let d = desk().await;
     let agent = id(&d.lead().await);
-    let directory = folder(&d, &agent);
+    let initial = d.ok("agents.get", json!({"id":agent})).await;
+    let directory = d
+        .home
+        .root()
+        .canonicalize()
+        .unwrap()
+        .join("files")
+        .join(initial["workspace_id"].as_str().unwrap())
+        .join(initial["dir"].as_str().unwrap());
     let path = directory.join("AGENTS.md");
     let outside = chausar_kernel::testkit::temp_home();
     let project = outside.dir("project").unwrap().canonicalize().unwrap();
+    let external_text = "Use the separate exhibition schedule.";
+    let external_file = project.join("AGENTS.md");
+    write(&external_file, external_text);
     d.ok("agents.update", json!({"id":agent,"extra_dirs":[project],"tools":["fixture.find"]})).await;
     let base = d.ok(READ, json!({"id":agent})).await;
     assert_eq!(base["name"], "AGENTS.md");
     assert_eq!(base["exists"], false);
     assert!(!path.exists());
 
-    let initial = d.ok("agents.get", json!({"id":agent})).await;
     let initial = initial["instructions"].as_str().unwrap();
     let text = "Use the checked classroom schedule.";
     let saved = d.ok(SAVE, edit(&agent, &base, text)).await;
     assert_eq!(saved["text"], text);
     assert_eq!(fs::read_to_string(&path).unwrap(), text);
-    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    let metadata = fs::metadata(&path).unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+    assert_eq!(metadata.uid(), fs::metadata(&directory).unwrap().uid());
+    assert_eq!(metadata.nlink(), 1);
 
+    let d = d.restart().await;
     let chat = d.chat().await;
     let first = d.say(&chat, "What is next?").await;
     d.until(first["run_id"].as_str().unwrap(), "done").await;
     let turn = d.brain.last().unwrap();
     assert!(!turn.system.contains(text));
+    assert!(!turn.system.contains(external_text));
     assert_eq!(turn.cwd, directory);
     assert_eq!(turn.extra_dirs, [project.clone()]);
     assert_eq!(d.ok("agents.get", json!({"id":agent})).await["instructions"], initial);
@@ -78,6 +93,7 @@ async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     d.until(second["run_id"].as_str().unwrap(), "done").await;
     let turn = d.brain.last().unwrap();
     assert!(turn.system.contains(text));
+    assert!(!turn.system.contains(external_text));
     assert!(turn.session.is_none());
     assert_eq!(turn.cwd, directory);
     assert_eq!(turn.extra_dirs, [project.clone()]);
@@ -90,6 +106,8 @@ async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     assert!(!system.contains("Use the unchecked schedule."));
 
     let other = outside.dir("another-project").unwrap();
+    assert_eq!(fs::read_to_string(&external_file).unwrap(), external_text);
+    fs::remove_file(external_file).unwrap();
     fs::remove_dir(&project).unwrap();
     symlink(other, &project).unwrap();
     let changed = d.ok(READ, json!({"id":agent})).await;
@@ -98,8 +116,38 @@ async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     d.until(fourth["run_id"].as_str().unwrap(), "done").await;
     let turn = d.brain.last().unwrap();
     assert!(turn.system.contains(text));
+    assert_eq!(turn.cwd, directory);
     assert!(turn.extra_dirs.is_empty());
     fs::remove_dir_all(outside.root()).unwrap();
+}
+
+#[tokio::test]
+async fn the_editor_and_provider_turn_refuse_a_group_writable_workspace_component() {
+    let d = desk().await;
+    let agent = d.agent("Studio").await;
+    let chat = id(&d.ok("conversations.create", json!({"agent_ids":[agent]})).await);
+    let before = d.ok(READ, json!({"id":agent})).await;
+    let dir = folder(&d, &agent);
+    let parent = dir.parent().unwrap();
+    let permissions = fs::metadata(parent).unwrap().permissions();
+    fs::set_permissions(parent, fs::Permissions::from_mode(0o770)).unwrap();
+
+    assert_eq!(d.call(READ, json!({"id":agent})).await.unwrap_err().code, Code::Denied);
+    assert_eq!(
+        d.call(SAVE, edit(&agent, &before, "Use the checked roster.")).await.unwrap_err().code,
+        Code::Denied
+    );
+    let msg = d.say(&chat, "Check the roster.").await;
+    let failed = d.until(msg["run_id"].as_str().unwrap(), "failed").await;
+    assert_eq!(failed["error"]["code"], "denied");
+    assert!(d.brain.seen().is_empty());
+    assert!(!dir.join("AGENTS.md").exists());
+
+    fs::set_permissions(parent, permissions).unwrap();
+    assert_eq!(d.ok(READ, json!({"id":agent})).await, before);
+    let msg = d.say(&chat, "Try the roster again.").await;
+    d.until(msg["run_id"].as_str().unwrap(), "done").await;
+    assert_eq!(d.brain.last().unwrap().cwd, dir);
 }
 
 #[tokio::test]

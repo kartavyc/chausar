@@ -1,4 +1,5 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { Agent } from "../../src/contracts";
@@ -247,4 +248,42 @@ test("managed rules stay in their workspace even when an agent folder has the sa
   await openButton(page).click();
   await expect(file).toHaveValue(sharedText);
   expect(await readFile(own.path, "utf8")).toBe(privateText);
+});
+
+test("adding an external folder keeps the instruction editor in the agent’s working folder", async ({
+  page,
+  fresh: app,
+}) => {
+  const workspace = await app.workspace("Workshop");
+  const original = "Check the workshop roster.";
+  const { agent, path, readProfile } = await managedFile(app, workspace, "CLAUDE.md", original);
+  const external = await mkdtemp(join(tmpdir(), "chausar-extra-"));
+  try {
+    const externalRules = join(external, "AGENTS.md");
+    await writeFile(externalRules, "Check the exhibition roster.", { mode: 0o600, flag: "wx" });
+    await app.open(page, `/agents/${agent.id}?tab=details`, workspace);
+    const folder = page.getByRole("textbox", { name: "Add a folder on this computer" });
+    await expect(folder).toHaveAccessibleDescription(`The agent’s working folder in Files is ${agent.dir}.`);
+    await folder.fill(external);
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("button", { name: "Allow it", exact: true }).click();
+    await expect.poll(async () => (await readProfile()).extra_dirs).toEqual([await realpath(external)]);
+    await expect(folder).toHaveAccessibleDescription(`The agent’s working folder in Files is ${agent.dir}.`);
+
+    await page.goto(`${app.url}/agents/${agent.id}`);
+    await openButton(page).click();
+    const dialog = page.getByRole("dialog");
+    const file = dialog.getByRole("textbox", { name: "File text" });
+    await expect(dialog).toContainText(`${agent.dir}/CLAUDE.md`);
+    await expect(file).toHaveValue(original);
+    const draft = "Check the signed workshop roster.";
+    await file.fill(draft);
+    await dialog.getByRole("button", { name: "Save file", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Review and apply", exact: true })).toBeEnabled();
+    expect(await readFile(path, "utf8")).toBe(draft);
+    expect(await readFile(externalRules, "utf8")).toBe("Check the exhibition roster.");
+    expect((await readProfile()).instructions).toBe(profileText);
+  } finally {
+    await rm(external, { recursive: true, force: true });
+  }
 });

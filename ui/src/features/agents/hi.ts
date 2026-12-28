@@ -411,7 +411,7 @@ export const hi = {
   "Folders it may use": "जो फ़ोल्डर यह इस्तेमाल कर सकता है",
   "Take away {folder}": "{folder} हटाएँ",
   "Add a folder on this computer": "इस कंप्यूटर का फ़ोल्डर जोड़ें",
-  "Its own folder in Files is always allowed.": "फ़ाइलों में इसका अपना फ़ोल्डर हमेशा मिला रहता है।",
+  "The agent’s working folder in Files is {folder}.": "फ़ाइलों में एजेंट का काम करने का फ़ोल्डर {folder} है।",
   "If its AI is not available": "अगर इसका AI उपलब्ध न हो",
   "It turns to these, in this order.": "यह इन्हें इसी क्रम में आज़माता है।",
   "Without a choice here it waits.": "यहाँ चुने बिना यह इंतज़ार करता है।",

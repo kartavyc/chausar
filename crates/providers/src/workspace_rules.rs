@@ -21,6 +21,12 @@ pub struct RulesFile {
     pub revision: String,
 }
 
+/// Resolve the provider's working directory using the same checks as the file editor.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn managed_directory(root: &Path, parts: [&str; 4]) -> Result<std::path::PathBuf> {
+    unix::managed_directory(root, parts)
+}
+
 pub fn read(root: &Path, parts: [&str; 4]) -> Result<RulesFile> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {

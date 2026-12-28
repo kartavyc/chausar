@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::File,
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 const PRIVATE: Mode = Mode::RUSR.union(Mode::WUSR);
@@ -81,6 +81,18 @@ fn directory(root: &Path, parts: [&str; 4], create: bool) -> Result<File> {
         }
     }
     Ok(folder)
+}
+
+pub(super) fn managed_directory(root: &Path, parts: [&str; 4]) -> Result<PathBuf> {
+    let dir = directory(root, parts, true)?;
+    // Use a physical path for provider sandboxes, including when the host's temporary
+    // directory is reached through an alias. The workspace's own components cannot be aliases.
+    let mut path = root.canonicalize()?;
+    if !same_file(&stat(&dir)?, &stat(&directory(&path, parts, false)?)?) {
+        return Err(conflict());
+    }
+    path.extend(parts);
+    Ok(path)
 }
 
 fn entry(dir: &File, name: &str) -> Result<Option<Stat>> {

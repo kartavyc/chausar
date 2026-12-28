@@ -168,7 +168,7 @@ function Folders({ a, save, error }: { a: Agent; save: Save; error?: string }) {
         <Field
           label={t("Add a folder on this computer")}
           className="flex-1"
-          hint={t("Its own folder in Files is always allowed.")}
+          hint={a.dir ? t("The agent’s working folder in Files is {folder}.", { folder: a.dir }) : undefined}
           error={error && path ? error : undefined}
         >
           <Input

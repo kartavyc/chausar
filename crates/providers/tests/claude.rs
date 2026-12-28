@@ -750,6 +750,10 @@ async fn an_extra_folder_never_opens_a_closed_home() {
     p.claude("works").turn(req, tx).await.unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
     let log = p.log(0);
+    assert_eq!(log["cwd"], json!(p.work().canonicalize().unwrap()));
+    let args = log["args"].as_array().unwrap();
+    let extra = json!(mine.canonicalize().unwrap());
+    assert!(args.windows(2).any(|entry| entry[0] == "--add-dir" && entry[1] == extra));
     let settings: Value = serde_json::from_str(log["settings"].as_str().unwrap()).unwrap();
     let fs = &settings["sandbox"]["filesystem"];
     let given = log["args"].to_string() + &fs["allowRead"].to_string() + &fs["allowWrite"].to_string();

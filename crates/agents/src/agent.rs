@@ -277,24 +277,29 @@ fn agent_dir_parts(a: &Agent) -> Result<[&str; 4]> {
 }
 
 pub fn agent_dir(home: &chausar_kernel::Home, a: &Agent) -> Result<PathBuf> {
-    // Providers use this path as their working directory. Refuse redirection at
-    // every level, including a folder replaced since the agent was created.
     let parts = agent_dir_parts(a)?;
-    let root = home.root().canonicalize()?;
-    let mut p = root.clone();
-    for part in parts {
-        p.push(part);
-        match std::fs::create_dir(&p) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.into()),
-        }
-        let meta = std::fs::symlink_metadata(&p)?;
-        if !meta.is_dir() || meta.is_symlink() || !p.canonicalize()?.starts_with(&root) {
-            return Err(bad_agent_dir());
-        }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        chausar_providers::workspace_rules::managed_directory(home.root(), parts)
     }
-    Ok(p)
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let root = home.root().canonicalize()?;
+        let mut p = root.clone();
+        for part in parts {
+            p.push(part);
+            match std::fs::create_dir(&p) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e.into()),
+            }
+            let meta = std::fs::symlink_metadata(&p)?;
+            if !meta.is_dir() || meta.is_symlink() || !p.canonicalize()?.starts_with(&root) {
+                return Err(bad_agent_dir());
+            }
+        }
+        Ok(p)
+    }
 }
 fn folder_name(tx: &Tx, ws: &str, name: &str) -> Result<String> {
     let clean: String =
