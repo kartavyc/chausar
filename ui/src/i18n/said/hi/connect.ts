@@ -1084,6 +1084,11 @@ export const hi: Words = {
   Goes: "जाएगा",
   "It could": "यह कर सकता था",
   Server: "सर्वर",
+  "MCP action": "MCP की कार्रवाई",
+  "Chat channel": "चैट चैनल",
+  "Message fields": "संदेश के फ़ील्ड",
+  "The message tool or its account changed. Review a new request.":
+    "संदेश भेजने का टूल या उसका खाता बदल गया है। नया अनुरोध जाँचें।",
   "Its saved sign-in and secrets": "इसका सहेजा हुआ साइन-इन और सीक्रेट",
   "Its stored sign-in, and its access at the service where that can be taken back":
     "इसका सहेजा हुआ साइन-इन, और सेवा पर इसकी पहुँच, जहाँ वह वापस ली जा सकती है",

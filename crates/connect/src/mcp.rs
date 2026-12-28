@@ -1125,6 +1125,9 @@ async fn call_bound(
     let parameters = routing::parameters(s, &t.input_schema, Some(&args))?;
     let agreed = ctx.agreed()?;
     let mcp_approval = agreed.as_ref().filter(|a| a.connector.as_deref() == Some("mcp"));
+    if let Some(agreed) = mcp_approval {
+        ctx.read(|db| email::check(db, s, t, agreed))?;
+    }
     let program = if let Some(agreed) = mcp_approval
         && crate::mcp_place::binds_tool_approval(s)
     {
@@ -1177,7 +1180,8 @@ async fn call_bound(
         let _request = client.service().lookup(ctx, s, t);
         let request = CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone());
         let pending = dispatch::Pending::new(ctx, &current, current_tool);
-        let call = routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref(), &pending);
+        let call =
+            routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref(), &pending);
         let reply = tokio::time::timeout(CALL_TIMEOUT, call).await;
         if let Some(e) = pending.rejection() {
             return Err(e);

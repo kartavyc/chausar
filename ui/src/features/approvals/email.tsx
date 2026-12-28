@@ -1,4 +1,4 @@
-import { Mail } from "lucide-react";
+import { Mail, MessageSquare } from "lucide-react";
 import type { Approval, Shown } from "@/contracts";
 import { t } from "@/i18n";
 import { StateIcon } from "@/kit";
@@ -8,7 +8,14 @@ import { ShownItem, ShownList } from "./shown";
 // or a "To" written by an agent never makes a trusted sender.
 export function emailKind(a: Approval) {
   const lines = (a.facts.shown ?? []).filter((s) => !s.written);
-  if (a.effect !== "send" || !lines.some((s) => s.label === "To")) return;
+  if (a.effect !== "send") return;
+  if (
+    a.tool.startsWith("mcp.") &&
+    a.facts.connector === "mcp" &&
+    ["Server", "MCP action", "Chat channel", "Message"].every((label) => lines.some((s) => s.label === label))
+  )
+    return "chat";
+  if (!lines.some((s) => s.label === "To")) return;
   if (
     (a.tool === "gmail.send" || a.tool === "inbox.send") &&
     a.facts.connector === "gmail" &&
@@ -24,7 +31,7 @@ export function emailKind(a: Approval) {
     return "connected";
 }
 
-const fields = ["Server", "From", "To", "Cc", "Bcc", "Subject"];
+const fields = ["Server", "MCP action", "From", "To", "Chat channel", "Cc", "Bcc", "Subject"];
 const header = (line: Shown) => !line.written && fields.includes(line.label);
 
 /** Keep all exact checked lines, including the rest of the call and file details.
@@ -33,26 +40,34 @@ export function EmailReview({ approval, all }: { approval: Approval; all?: boole
   const kind = emailKind(approval);
   const lines = approval.facts.shown ?? [];
   if (!kind) return <ShownList shown={lines} all={all} />;
-  const title = kind === "direct" ? t("Gmail draft") : t("Email requested through a connected tool");
+  const Icon = kind === "chat" ? MessageSquare : Mail;
+  const title =
+    kind === "chat"
+      ? t("Chat message requested through a connected tool")
+      : kind === "direct"
+        ? t("Gmail draft")
+        : t("Email requested through a connected tool");
   const headers = lines.filter(header).sort((a, b) => fields.indexOf(a.label) - fields.indexOf(b.label));
   const rest = lines.filter((s) => !header(s));
   return (
     <section aria-label={title} className="min-w-0 overflow-hidden rounded-lg border border-line">
       <div className="flex items-center gap-2 bg-inner px-3 py-2 text-sm font-medium">
-        <Mail size={16} className="shrink-0 text-sales" aria-hidden />
+        <Icon size={16} className="shrink-0 text-sales" aria-hidden />
         {title}
       </div>
-      {kind === "connected" && (
+      {kind !== "direct" && (
         <p className="flex items-start gap-2 px-3 pt-2 text-sm text-wait-strong">
           <StateIcon tone="needs" />
-          {t("Chausar can’t verify the sending address. Check the account in the service before sending.")}
+          {kind === "chat"
+            ? t("Check the account and channel in the service before sending.")
+            : t("Chausar can’t verify the sending address. Check the account in the service before sending.")}
         </p>
       )}
       <dl className="flex min-w-0 flex-col gap-2 px-3 py-3">
         {headers.map((line, i) => (
           <ShownItem key={i} item={line} all header />
         ))}
-        {!headers.some((s) => s.label === "Subject" && s.text.trim()) && (
+        {kind !== "chat" && !headers.some((s) => s.label === "Subject" && s.text.trim()) && (
           <div className="text-sm text-mute">
             <dt className="sr-only">{t("Subject")}</dt>
             <dd>{t("No subject")}</dd>

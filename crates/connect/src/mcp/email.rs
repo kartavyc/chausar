@@ -1,26 +1,94 @@
-//! Recognise one plain email request. The shape identifies the proposed fields,
-//! never the service or the sending identity. It must not grant recipient rules,
-//! change the arguments or discard a second action. Anything else keeps the full
-//! generic review including every nested input.
-use chausar_kernel::shown::{Shown, input_in_words};
-use serde_json::Value;
+//! Only the review changes. A proposed destination is never a verified
+//! recipient, a sending identity or a reason to grant standing permission.
+mod fields;
+#[cfg(test)]
+mod tests_schema;
+
+use super::{McpServer, McpTool};
+use chausar_kernel::shown::{Shown, input_in_words, mark};
+use chausar_kernel::{Ctx, Effect, Error, Facts, Result, address::Address, rusqlite::Connection};
+use serde_json::{Value, json};
 
 const SEND: &str = "GMAIL_SEND_EMAIL";
 const BATCH: &str = "COMPOSIO_MULTI_EXECUTE_TOOL";
 
 fn addresses(v: &Value) -> Option<String> {
-    match v {
-        Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
-        Value::Array(a) if !a.is_empty() => {
-            let list =
-                a.iter().map(|v| v.as_str().filter(|s| !s.trim().is_empty())).collect::<Option<Vec<_>>>()?;
-            Some(list.join(", "))
+    let values = v.as_array().map_or_else(|| std::slice::from_ref(v), Vec::as_slice);
+    if values.is_empty() {
+        return None;
+    }
+    let mut list = Vec::new();
+    for value in values {
+        let s = value.as_str()?;
+        if s.contains([',', ';', '<', '>', ':', '?'])
+            || s.contains(char::is_whitespace)
+            || mark(s).is_some()
+            || Address::parse(s, Some("email")).is_err()
+        {
+            return None;
         }
-        _ => None,
+        list.push(s);
+    }
+    Some(list.join(", "))
+}
+
+// The kernel binds each shown digest, including on an edited preview. Keep the
+// existing routing and local program fingerprints in Facts.content intact.
+fn binding(db: &Connection, s: &McpServer, t: &McpTool) -> Result<String> {
+    let revision: i64 =
+        db.query_row("SELECT event_epoch FROM mcp_servers WHERE id=?", [&s.id], |r| r.get(0))?;
+    Ok(crate::content_hash(&json!([
+        s.workspace_id,
+        s.id,
+        s.name,
+        s.title,
+        s.account_of,
+        s.transport,
+        revision,
+        t.tool,
+        t.definition,
+        t.access_id,
+        t.effect
+    ])))
+}
+
+pub(crate) fn review(ctx: &Ctx, server: &McpServer, tool: &McpTool, input: &Value, facts: &mut Facts) {
+    if !server.available()
+        || tool.effect != Effect::Send
+        || tool.hint.is_some()
+        || tool.access_id.as_deref().is_none_or(str::is_empty)
+    {
+        return;
+    }
+    let lines = if tool.name == BATCH || (tool.name == SEND && tool.input_schema.get("properties").is_none())
+    {
+        legacy(&server.title, &tool.name, input)
+    } else {
+        fields::review(server, tool, input)
+    };
+    let Some(mut lines) = lines else { return };
+    match ctx.read(|db| binding(db, server, tool)) {
+        Ok(digest) => {
+            lines.insert(1, Shown { digest: Some(digest), ..Shown::new("MCP action", &tool.name) });
+            facts.shown = lines;
+        }
+        Err(e) => facts.unread = Some(e),
     }
 }
 
-pub(crate) fn review(server: &str, name: &str, input: &Value) -> Option<Vec<Shown>> {
+// Close the window between the approval job's last look and transport handoff.
+pub(super) fn check(db: &Connection, s: &McpServer, t: &McpTool, agreed: &Facts) -> Result<()> {
+    if let Some(row) = agreed.shown.iter().find(|r| !r.written && r.label == "MCP action")
+        && (row.text != t.name || row.digest != Some(binding(db, s, t)?))
+    {
+        return Err(Error::conflict("The message tool or its account changed. Review a new request."));
+    }
+    Ok(())
+}
+
+// Existing single Gmail requests with no declared fields and the one-action
+// Composio envelope are reviewable, but cannot supply an editable schema.
+fn legacy(server: &str, name: &str, input: &Value) -> Option<Vec<Shown>> {
     let mut extra = Vec::new();
     let args = match name {
         SEND => input,
@@ -105,8 +173,8 @@ mod tests {
     fn single_tool_and_batch_keep_recipients_separate_and_cannot_claim_a_sender() {
         let a = json!({"recipient_email":"target@example.test","cc":["team@example.test"],"bcc":"private@example.test","subject":"A note","body":"Just text","user_id":"me","is_html":false,"thread_id":"old"});
         let b = json!({"tools":[{"tool_slug":SEND,"arguments":a}],"current_step":"Send one email"});
-        let plain = review("Studio", SEND, &a).unwrap();
-        let batch = review("Studio", BATCH, &b).unwrap();
+        let plain = legacy("Studio", SEND, &a).unwrap();
+        let batch = legacy("Studio", BATCH, &b).unwrap();
         for rows in [&plain, &batch] {
             let read = |key: &str| rows.iter().find(|s| s.label == key).map(|s| s.text.as_str());
             assert_eq!(read("Server"), Some("Studio"));
@@ -125,13 +193,13 @@ mod tests {
     fn mixed_batches_ambiguous_addresses_and_unsupported_fields_keep_full_review() {
         let a = json!({"to":"first@example.test","body":"Hello"});
         let one = json!({"tool_slug":SEND,"arguments":a});
-        assert!(review("Studio", SEND, &a).is_some());
+        assert!(legacy("Studio", SEND, &a).is_some());
         for bad in [
             json!({"tools":[one,one]}),
             json!({"tools":[one],"extra":"something"}),
             json!({"tools":[{"tool_slug":"OTHER","arguments":a}]}),
         ] {
-            assert!(review("Studio", BATCH, &bad).is_none());
+            assert!(legacy("Studio", BATCH, &bad).is_none());
         }
         for (k, v) in [
             ("recipient_email", json!("other@example.test")),
@@ -143,8 +211,8 @@ mod tests {
         ] {
             let mut bad = a.clone();
             bad[k] = v;
-            assert!(review("Studio", SEND, &bad).is_none());
+            assert!(legacy("Studio", SEND, &bad).is_none());
         }
-        assert!(review("Gmail", "other_gmail_send_email", &a).is_none());
+        assert!(legacy("Gmail", "other_gmail_send_email", &a).is_none());
     }
 }

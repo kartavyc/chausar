@@ -41,6 +41,7 @@ import { useEdited } from "./edited";
 import { Place } from "./place";
 import { ChangedList } from "./shown";
 import { EmailReview, emailKind } from "./email";
+import { connectedSend, EditMessage, messageFields, sameMessageReview } from "./message-fields";
 import { OwnPermissionOutcome, ownPermissionStanding } from "./own-permission";
 import { hasRemainingProfileChanges, RemainingProfileChanges } from "./profile-review";
 import { OWN } from "./own-request";
@@ -215,21 +216,31 @@ export function ApprovalCard({
   // A yes for a service with no account connected could only fail: connecting comes first.
   const missing = useNotConnected(a);
   const [note, setNote] = useState("");
-  const [input, setInput] = useState(() => asRecord(a.input));
+  const [draft, setInput] = useState(() => asRecord(a.input));
+  const [editingBound, setEditingBound] = useState<string>();
   const [remember, setRemember] = useState<Remember>("no");
   const [limit, setEach] = useState<Money | null>();
   const [day, setDay] = useState<Money | null>(null);
   const [month, setMonth] = useState<Money | null>(null);
   // What will be sent is what is on the card, whichever step the answer is at.
   const was = asRecord(a.input);
+  const connected = connectedSend(a);
+  const canPreview = useHas("approvals.preview");
+  const message = canAnswer && canPreview && a.workspace_id === workspace ? messageFields(a, was) : undefined;
+  const input = connected && (!editingBound || !message || a.state !== "pending") ? was : draft;
   const edited = isEdited(was, input);
   const { facts, looking, fresh, error: previewError, retry } = useEdited(a, input, edited);
   const email = emailKind(a);
-  const read = useRead(email && fresh ? facts.bound : a.facts.bound);
+  const mismatch =
+    editingBound &&
+    (editingBound !== a.facts.bound ||
+      !message ||
+      (edited && fresh && !sameMessageReview(a, was, input, facts)));
+  const read = useRead(email && fresh && !mismatch ? facts.bound : a.facts.bound);
   const unread = !readYet(read) && t("Read the new version first.");
   const now = edited ? { ...a, facts, input } : a;
   const each = limit === undefined ? (facts.amount ?? null) : limit;
-  const back = () => setMode(edited ? "edit" : "ask");
+  const back = () => setMode(edited || editingBound ? "edit" : "ask");
   const reply = (approve: boolean, as: Remember = "no") =>
     answer.mutate(
       answerOf(
@@ -257,6 +268,7 @@ export function ApprovalCard({
 
   const checking = a.effect === "spend" ? t("Working out the new price") : t("Checking your changes");
   const blocked =
+    (mismatch && t("Check the message fields and account. Undo your changes if the request has changed.")) ||
     (profile && answer.error?.code === "conflict" && t("Ask the agent for a new proposal.")) ||
     unread ||
     (edited &&
@@ -271,7 +283,7 @@ export function ApprovalCard({
   const team = useTeam(a);
   // Said beside the choice, because it is what the permission will cover, after any edit.
   const person = fresh ? covers(facts, input) : covers(a.facts, was, input);
-  const may = edited && !fresh ? { tool: false } : alwaysFor(a, facts, person);
+  const may = connected || (edited && !fresh) ? { tool: false } : alwaysFor(a, facts, person);
   const filesThisHour = isOrdinaryFileWrite(a) && !blocked && !edited && !answer.isPending;
   const menu: MenuItem[] = [
     { label: t("Decline with a reason"), onSelect: () => setMode("no") },
@@ -280,10 +292,14 @@ export function ApprovalCard({
           label: t("Undo my changes"),
           onSelect: () => {
             setInput(was);
+            setEditingBound(undefined);
             setMode("ask");
           },
         }
-      : !email && !fixed && canEdit(was) && { label: t("Edit first"), onSelect: () => setMode("edit") },
+      : !connected &&
+        !email &&
+        !fixed &&
+        canEdit(was) && { label: t("Edit first"), onSelect: () => setMode("edit") },
     (may.same || may.tool) && "separator",
     filesThisHour && {
       label: t("Allow for one hour"),
@@ -378,11 +394,24 @@ export function ApprovalCard({
         )}
         {!open ? null : mode === "edit" ? (
           <div className="flex flex-col gap-3">
-            <EditWords input={input} onChange={setInput} />
-            {email && (fresh || !edited) ? (
+            {connected ? (
+              a.state === "pending" &&
+              message &&
+              editingBound === a.facts.bound && (
+                <EditMessage
+                  fields={message.fields}
+                  input={input}
+                  onChange={setInput}
+                  disabled={answer.isPending}
+                />
+              )
+            ) : (
+              <EditWords input={input} onChange={setInput} />
+            )}
+            {email && (fresh || !edited) && !mismatch ? (
               <EmailReview approval={now} />
             ) : (
-              <Rest approval={now} rest={unchanged(input)} />
+              <Rest approval={now} rest={connected ? Object.entries(input) : unchanged(input)} />
             )}
           </div>
         ) : (
@@ -493,8 +522,19 @@ export function ApprovalCard({
             >
               {yesLabel(now)}
             </Button>
-            {email && !fixed && mode !== "edit" && canEdit(was) && (
-              <Button onClick={() => setMode("edit")}>{t("Edit first")}</Button>
+            {email && !fixed && mode !== "edit" && (connected ? message : canEdit(was)) && (
+              <Button
+                disabled={answer.isPending}
+                onClick={() => {
+                  if (connected && a.facts.bound) {
+                    setEditingBound(a.facts.bound);
+                    setInput(was);
+                  }
+                  setMode("edit");
+                }}
+              >
+                {t("Edit first")}
+              </Button>
             )}
             <Button disabled={answer.isPending} onClick={() => reply(false)}>
               {profile ? t("Reject") : native ? t("Decline permission") : t("No")}

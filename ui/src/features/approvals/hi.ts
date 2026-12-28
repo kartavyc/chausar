@@ -29,6 +29,11 @@ export const hi = {
   "Order approved": "ऑर्डर मंज़ूर हुआ",
   Cc: "प्रतिलिपि (Cc)",
   Bcc: "गुप्त प्रतिलिपि (Bcc)",
+  "Chat message requested through a connected tool": "जुड़े हुए टूल से चैट में संदेश भेजने का अनुरोध",
+  "Check the account and channel in the service before sending.": "भेजने से पहले सेवा में खाता और चैनल जाँचें।",
+  "Check the message fields and account. Undo your changes if the request has changed.":
+    "संदेश की जानकारी और खाता जाँचें। अगर अनुरोध बदल गया है तो अपने बदलाव वापस लें।",
+  "{field} {number}": "{field} {number}",
   "Gmail draft": "Gmail का मसौदा",
   "Email requested through a connected tool": "जुड़े हुए टूल से ईमेल भेजने का अनुरोध",
   "Chausar can’t verify the sending address. Check the account in the service before sending.":

@@ -613,11 +613,7 @@ impl ToolSource for Tools {
             let server = ctx.workspace().ok().and_then(|ws| {
                 ctx.read(|db| crate::mcp::list(db, ws)).ok()?.into_iter().find_map(|server| {
                     let tool = server.tools.iter().find(|tool| tool.tool == name)?;
-                    if tool.effect == Effect::Send
-                        && let Some(lines) = crate::mcp::email::review(&server.title, &tool.name, input)
-                    {
-                        f.shown = lines;
-                    }
+                    crate::mcp::email::review(ctx, &server, tool, input, &mut f);
                     if server.account_of.is_some() {
                         // A person needs the account label on the request as well as the receipt.
                         // The decision still binds to this tool's distinct access ID.

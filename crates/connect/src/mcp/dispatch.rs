@@ -32,16 +32,15 @@ impl Pending {
         let ctx = ctx.clone().with_write_check(move |db| {
             let current = get(db, &workspace, &server)?;
             current.ensure_enabled()?;
-            if !current.available()
-                || !current.tools.iter().any(|t| {
-                    t.tool == name
-                        && t.definition == definition
-                        && t.effect == effect
-                        && t.access_id == facts.object_id
-                })
-            {
+            let Some(selected) = current.tools.iter().find(|t| {
+                current.available()
+                    && t.tool == name
+                    && t.definition == definition
+                    && t.effect == effect
+                    && t.access_id == facts.object_id
+            }) else {
                 return Err(Error::not_found("tool", &name));
-            }
+            };
             if !matches!(author.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
                 return Ok(());
             }
@@ -51,6 +50,7 @@ impl Pending {
                 if req.state != ApprovalState::Approved || req.tool != name {
                     return Err(denied());
                 }
+                super::email::check(db, &current, selected, &req.facts)?;
                 for agent in req.agents {
                     if !authors.contains(&agent) {
                         authors.push(agent);
