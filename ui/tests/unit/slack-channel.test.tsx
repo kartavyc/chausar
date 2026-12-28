@@ -9,7 +9,12 @@ vi.mock("@/engine", () => ({
   useAction: () => ({ mutate, isPending: false }),
 }));
 vi.mock("@/features/agents/use-agents", () => ({
-  useAgents: () => ({ team: [{ id: "agent", name: "Workshop", state: "active" }] }),
+  useAgents: () => ({
+    team: [
+      { id: "agent", name: "Workshop", state: "active" },
+      { id: "other", name: "Studio", state: "active" },
+    ],
+  }),
 }));
 
 const original = prefs.get();
@@ -38,7 +43,7 @@ const show = (settings: ThreadView["slack_channel"], group = true, service = "sl
     />,
   );
 
-it("shows only the effective mode in an eligible Slack channel, without saving or exposing guidance", () => {
+it("shows the effective mode in an eligible Slack channel, without saving or exposing guidance", () => {
   expect(show(undefined)).toBe("");
   expect(show(channel, false)).toBe("");
   expect(show(channel, true, "telegram")).toBe("");
@@ -75,6 +80,34 @@ it("labels the bot choices, guidance and review boundary in both languages", () 
     expect(html).toContain("&lt;/textarea&gt;&lt;script&gt;");
     expect(html).not.toContain("<script>");
     expect(html).not.toContain('role="alert"');
+  }
+  expect(mutate).not.toHaveBeenCalled();
+});
+
+it("distinguishes a pin from a follower even when the bots match", () => {
+  const pin = { ...channel, policy: { ...channel.policy, agent_id: "agent" } };
+  expect(show(channel)).toContain("Account default (Workshop)");
+  expect(show(pin)).toContain("Channel bot (Workshop)");
+  expect(show({ ...channel, default_agent_id: "other" })).toContain("Account default (Studio)");
+  expect(show({ ...pin, default_agent_id: "other" })).toContain("Channel bot (Workshop)");
+  expect(show({ ...channel, configured: false })).not.toContain("Account default (Workshop)");
+  expect(mutate).not.toHaveBeenCalled();
+});
+
+it("allows a paused follower to keep its saved guidance and listening preference", () => {
+  const paused = { ...channel, default_agent_id: null };
+  for (const [language, hint] of [
+    ["en", "Listening pauses until you choose a bot."],
+    ["hi", "बॉट चुनने तक संदेश सुनना बंद रहेगा।"],
+  ] as const) {
+    prefs.set({ ...original, language });
+    const html = renderToStaticMarkup(
+      <SlackChannelForm threadId="t1" channel={paused} revision="rev" close={() => {}} />,
+    );
+    expect(html).toContain(hint);
+    expect(html).toContain("&lt;/textarea&gt;&lt;script&gt;");
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain('disabled=""');
   }
   expect(mutate).not.toHaveBeenCalled();
 });

@@ -50,8 +50,17 @@ struct SlackChannelSave {
     thread_id: String,
     reply_revision: String,
     revision: String,
-    default_agent_id: Option<String>,
+    // A channel-only edit must not clear an account setting. An explicit null clears it.
+    #[serde(default, deserialize_with = "default_change")]
+    #[schemars(with = "Option<String>")]
+    default_agent_id: Option<Option<String>>,
     policy: SlackChannelPolicy,
+}
+
+fn default_change<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -202,13 +211,14 @@ fn save(ctx: &Ctx, mut i: SlackChannelSave) -> Result<Done> {
         if chausar_kernel::hold::is_held(tx, ws)? || revision(&c, &saved, id) != i.revision {
             return Err(assist::changed());
         }
-        for agent in [&i.default_agent_id, &i.policy.agent_id].into_iter().flatten() {
+        let previous_default = saved.default_agent_id;
+        saved.default_agent_id = i.default_agent_id.unwrap_or_else(|| previous_default.clone());
+        let changed_default = previous_default != saved.default_agent_id;
+        for agent in [&saved.default_agent_id, &i.policy.agent_id].into_iter().flatten() {
             if !active_agent(tx, ws, agent)? {
                 return Err(Error::invalid("Choose an active agent in this workspace."));
             }
         }
-        let changed_default = saved.default_agent_id != i.default_agent_id;
-        saved.default_agent_id = i.default_agent_id;
         // A change of bot never transfers the previous bot's permission. The
         // assignment trigger revokes it. Changing listening also requires a new yes.
         let old = saved.channels.get(id);
@@ -238,11 +248,15 @@ fn save(ctx: &Ctx, mut i: SlackChannelSave) -> Result<Done> {
             if !inherits && !bot_changed {
                 continue;
             }
+            // Picking a channel bot explicitly covers that channel. An account
+            // change alone must leave separately assigned threads alone.
+            let explicit = name == id && bot_changed;
             tx.execute(
                 "UPDATE inbox_threads SET assigned_agent=?4, updated_at=?5
                  WHERE workspace_id=?1 AND connection_id=?2 AND channel='slack' AND group_chat
-                  AND (external_thread=?3 OR instr(external_thread,?3||':')=1) AND assigned_agent IS NOT ?4",
-                params![ws,c.id,name,agent,tx.now],
+                  AND (external_thread=?3 OR instr(external_thread,?3||':')=1) AND assigned_agent IS NOT ?4
+                  AND (?6 OR assigned_agent IS ?7)",
+                params![ws,c.id,name,agent,tx.now,explicit,previous_default],
             )?;
         }
         tx.execute("INSERT INTO settings(key,value,updated_at) VALUES(?,?,?)

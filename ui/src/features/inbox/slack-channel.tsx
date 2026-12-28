@@ -16,6 +16,18 @@ function modeLabel(mode: Listen) {
   return mode === "all" ? t("Every message") : t("Mentions only");
 }
 
+function botLabel(name: string, inherited: boolean) {
+  return inherited ? t("Account default ({name})", { name }) : t("Channel bot ({name})", { name });
+}
+
+function SavedBot({ channel }: { channel: Channel }) {
+  const { team } = useAgents();
+  const id = channel.policy.agent_id ?? channel.default_agent_id;
+  const bot = team.find((agent) => agent.id === id && agent.state === "active");
+  if (!id) return <span>{t("No default bot")}</span>;
+  return bot && <span>{botLabel(agentName(bot), !channel.policy.agent_id)}</span>;
+}
+
 export function SlackChannelSettings({ view }: { view: ThreadView }) {
   const [open, setOpen] = useState(false);
   const channel = view.slack_channel;
@@ -32,7 +44,10 @@ export function SlackChannelSettings({ view }: { view: ThreadView }) {
       <Button size="sm" onClick={() => setOpen(true)}>
         {t("Slack channel settings")}
       </Button>
-      <span className="text-xs text-mute">{modeLabel(listening)}</span>
+      <div className="flex flex-wrap gap-x-2 wrap-anywhere text-xs text-mute">
+        {channel.configured && <SavedBot channel={channel} />}
+        <span>{modeLabel(listening)}</span>
+      </div>
       {channel.configured && bot && bot !== view.thread.assigned_agent && listening !== "off" && (
         <p className="text-xs text-mute">
           {t("Assign this thread to the channel bot before turning on drafts.")}
@@ -70,24 +85,27 @@ export function SlackChannelForm({
 }) {
   const { team } = useAgents();
   // Never apply edits to a new revision just because a live update arrived.
-  const [initial] = useState({ channelRevision: channel.revision, revision });
+  const [initial] = useState({ threadId, channelRevision: channel.revision, revision });
   const [defaultId, setDefault] = useState(channel.default_agent_id ?? NONE);
   const [agent, setAgent] = useState(channel.policy.agent_id ?? INHERIT);
   const [listen, setListen] = useState<Listen>(channel.policy.listen);
   const [guidance, setGuidance] = useState(channel.policy.guidance);
   const save = useAction("inbox.slack_channel_save", { quiet: true, onSuccess: close });
   const bots = team.filter((a) => a.state === "active").map((a) => ({ value: a.id, label: agentName(a) }));
-  const stale = channel.revision !== initial.channelRevision || revision !== initial.revision;
+  const stale =
+    threadId !== initial.threadId ||
+    channel.revision !== initial.channelRevision ||
+    revision !== initial.revision;
   const disabled = save.isPending || stale;
   const missing =
     (defaultId !== NONE && !bots.some((b) => b.value === defaultId)) ||
     (agent !== INHERIT && !bots.some((b) => b.value === agent));
-  const noBot = agent === INHERIT && defaultId === NONE && listen !== "off";
+  const selected = bots.find((b) => b.value === (agent === INHERIT ? defaultId : agent));
   const blocked = channel.default_listen === "off";
   const why = stale
     ? t("The conversation changed. Reopen channel settings to review it.")
-    : noBot || missing
-      ? t("Choose an active bot or turn off listening.")
+    : missing
+      ? t("Choose an active bot or remove the unavailable bot.")
       : undefined;
   return (
     <form
@@ -117,7 +135,19 @@ export function SlackChannelForm({
           onChange={setDefault}
         />
       </Field>
-      <Field label={t("Bot for this channel")}>
+      <Field
+        label={t("Bot for this channel")}
+        hint={
+          <span role="status">
+            {selected
+              ? botLabel(selected.label, agent === INHERIT)
+              : !missing &&
+                t(
+                  "Listening pauses until you choose a bot. The channel keeps its guidance and listening setting.",
+                )}
+          </span>
+        }
+      >
         <Select
           disabled={disabled}
           options={[{ value: INHERIT, label: t("Follow the account default") }, ...bots]}
@@ -160,7 +190,7 @@ export function SlackChannelForm({
       </Field>
       <p className="text-sm text-mute">
         {t(
-          "The bot handles all threads in this channel. After a bot or listening change, turn on drafts separately for each thread. Nothing is sent automatically.",
+          "Guidance stays in this channel when the bot changes. Turn on drafts separately for each thread after a bot or listening change. Nothing is sent automatically.",
         )}
       </p>
       {save.error && <ErrorNote error={save.error} />}
