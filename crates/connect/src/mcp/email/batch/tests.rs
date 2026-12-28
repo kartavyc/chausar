@@ -198,5 +198,49 @@ async fn one_bound_decision_obeys_late_denials_even_with_a_wrapper_allowance() {
     }
     let declined = owner.call("approvals.answer", json!({"id":request,"approve":false})).await.unwrap();
     assert_eq!(declined["state"], "declined");
+
+    // The owner leaves out one action. The rest is another call: looked at, bound and agreed afresh.
+    let mut full = input.clone();
+    full["current_step"] = json!("Choose");
+    let ask = agent.call(&tool.tool, full.clone()).await.unwrap_err();
+    let request = ask.data.unwrap()["approval_id"].clone();
+    let pending = owner.call("approvals.get", json!({"id":request})).await.unwrap();
+    owner
+        .call(
+            "permissions.save",
+            json!({"policy":{"title":"No chat","rule":"deny","scope":{"tools":[SLACK],"recipients":["C123"]}}}),
+        )
+        .await
+        .unwrap();
+    let mut fewer = full.clone();
+    fewer["tools"].as_array_mut().unwrap().remove(4);
+    let still_denied = owner.call("approvals.preview", json!({"id":request,"input":fewer})).await;
+    assert_eq!(still_denied.unwrap_err().code, Code::Denied);
+    fewer["tools"].as_array_mut().unwrap().remove(1);
+    let trimmed = owner.call("approvals.preview", json!({"id":request,"input":fewer})).await.unwrap();
+    let names: Vec<_> = trimmed["shown"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["label"] == "Batch action")
+        .map(|r| r["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, [SEND, OUTLOOK, POST]);
+    assert!(!trimmed.to_string().contains("C123"));
+    assert_eq!(trimmed["object_id"], pending["facts"]["object_id"]);
+    assert_eq!(trimmed["effect"], "admin");
+    // A yes to the whole batch is not a yes to part of it, and there is no empty batch to agree to.
+    let stale = json!({"id":request,"input":fewer,"approve":true,"seen":pending["facts"]["bound"]});
+    assert_eq!(owner.call("approvals.answer", stale).await.unwrap_err().code, Code::Conflict);
+    let mut none = fewer.clone();
+    none["tools"] = json!([]);
+    let empty = owner.call("approvals.preview", json!({"id":request,"input":none})).await;
+    assert_eq!(empty.unwrap_err().code, Code::InvalidInput);
+    let kept = owner.call("approvals.get", json!({"id":request})).await.unwrap();
+    assert_eq!((&kept["state"], &kept["input"]), (&json!("pending"), &full));
+    let yes = json!({"id":request,"input":fewer,"approve":true,"seen":trimmed["bound"]});
+    let approved = owner.call("approvals.answer", yes).await.unwrap();
+    assert_eq!((&approved["state"], &approved["input"]), (&json!("approved"), &fewer));
+    assert_eq!(approved["facts"]["bound"], trimmed["bound"]);
     k.shutdown().await;
 }

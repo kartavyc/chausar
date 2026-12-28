@@ -4,7 +4,7 @@ import { fixedApprovalTools } from "@/contracts";
  * and is answered where it stands: yes, no with a reason, or yes from now on within limits.
  */
 import { ChevronDown, CircleQuestionMark, CircleSlash } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Approval, Effect, Money, Receipt, Remember, ShownChange } from "@/contracts";
 import { useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
@@ -42,6 +42,7 @@ import { Place } from "./place";
 import { ChangedList } from "./shown";
 import { EmailReview, emailKind } from "./email";
 import { mcpBatch } from "./mcp-batch";
+import { BatchChoices, batchChoices, removedNote, sameBatchReview, withoutActions } from "./mcp-batch-edit";
 import { ExecutorReview, executorPaths } from "./executor";
 import { connectedSend, EditMessage, messageFields, sameMessageReview } from "./message-fields";
 import { useMailConfirmation } from "./member-mail";
@@ -266,6 +267,8 @@ export function ApprovalCard({
   const [note, setNote] = useState("");
   const [draft, setInput] = useState(() => asRecord(a.input));
   const [editingBound, setEditingBound] = useState<string>();
+  const [removed, setRemoved] = useState<readonly number[]>([]);
+  const trimmed = useMemo(() => withoutActions(asRecord(a.input), removed), [a.input, removed]);
   const [remember, setRemember] = useState<Remember>("no");
   const [limit, setEach] = useState<Money | null>();
   const [day, setDay] = useState<Money | null>(null);
@@ -277,18 +280,24 @@ export function ApprovalCard({
   const connected = connectedSend(a) || Boolean(batch || executor);
   const canPreview = useHas("approvals.preview");
   const message = canAnswer && canPreview && a.workspace_id === workspace ? messageFields(a, was) : undefined;
+  const choices = canAnswer && canPreview && a.workspace_id === workspace ? batchChoices(a) : undefined;
   // A refreshed permission proposal is the call on the card, even when its policy has a new object identity.
   const input =
-    savingPermission || (connected && (!editingBound || !message || a.state !== "pending")) ? was : draft;
+    choices && editingBound && a.state === "pending"
+      ? trimmed
+      : savingPermission || (connected && (!editingBound || !message || a.state !== "pending"))
+        ? was
+        : draft;
   const edited = isEdited(was, input);
   const { facts, looking, fresh, error: previewError, retry } = useEdited(a, input, edited);
   const email = emailKind(a);
   const mismatch =
     editingBound &&
     (editingBound !== a.facts.bound ||
-      !message ||
-      (edited && fresh && !sameMessageReview(a, was, input, facts)));
-  const read = useRead(email && fresh && !mismatch ? facts.bound : a.facts.bound);
+      (choices
+        ? edited && fresh && !sameBatchReview(a, removed, facts)
+        : !message || (edited && fresh && !sameMessageReview(a, was, input, facts))));
+  const read = useRead((email || batch) && fresh && !mismatch ? facts.bound : a.facts.bound);
   const unread = !readYet(read) && t("Read the new version first.");
   const now = edited ? { ...a, facts, input } : a;
   const each = limit === undefined ? (facts.amount ?? null) : limit;
@@ -301,7 +310,12 @@ export function ApprovalCard({
         input,
         {
           approve,
-          note: mode === "no" && !approve ? note : undefined,
+          note:
+            mode === "no" && !approve
+              ? note
+              : approve && choices && edited
+                ? removedNote(removed, choices.actions.length)
+                : undefined,
           remember: as,
           limits: { max_each: each, max_per_day: day, max_per_month: month },
         },
@@ -320,6 +334,7 @@ export function ApprovalCard({
 
   const checking = a.effect === "spend" ? t("Working out the new price") : t("Checking your changes");
   const blocked =
+    (mismatch && batch && t("The request changed. Undo your changes and review it again.")) ||
     (mismatch && t("Check the message fields and account. Undo your changes if the request has changed.")) ||
     (profile && answer.error?.code === "conflict" && t("Ask the agent for a new proposal.")) ||
     unread ||
@@ -344,6 +359,7 @@ export function ApprovalCard({
           label: t("Undo my changes"),
           onSelect: () => {
             setInput(was);
+            setRemoved([]);
             setEditingBound(undefined);
             setMode("ask");
           },
@@ -445,7 +461,30 @@ export function ApprovalCard({
               : t("The price is not known before it is made.")}
           </p>
         )}
-        {!open ? null : mode === "edit" ? (
+        {!open ? null : mode === "edit" && batch ? (
+          <div className="flex flex-col gap-3">
+            {choices && a.state === "pending" && editingBound === a.facts.bound && (
+              <BatchChoices
+                batch={choices}
+                removed={removed}
+                onChange={setRemoved}
+                disabled={answer.isPending}
+              />
+            )}
+            {/* Never the old set under new choices: only what the engine has looked at again. */}
+            {mismatch && a.state === "pending" ? (
+              <p role="status">{t("The request changed. Undo your changes and review it again.")}</p>
+            ) : !edited || fresh ? (
+              <Payload approval={now} all={all} />
+            ) : (
+              looking && (
+                <p role="status" className="text-sm text-mute">
+                  {checking}
+                </p>
+              )
+            )}
+          </div>
+        ) : mode === "edit" ? (
           <div className="flex flex-col gap-3">
             {connected ? (
               a.state === "pending" &&
@@ -590,18 +629,19 @@ export function ApprovalCard({
             >
               {yesLabel(now)}
             </Button>
-            {email && !fixed && mode !== "edit" && (connected ? message : canEdit(was)) && (
+            {!fixed && mode !== "edit" && (choices || (email && (connected ? message : canEdit(was)))) && (
               <Button
                 disabled={answer.isPending}
                 onClick={() => {
                   if (connected && a.facts.bound) {
                     setEditingBound(a.facts.bound);
                     setInput(was);
+                    setRemoved([]);
                   }
                   setMode("edit");
                 }}
               >
-                {t("Edit first")}
+                {choices ? t("Choose actions") : t("Edit first")}
               </Button>
             )}
             <Button disabled={answer.isPending} onClick={() => reply(false)}>

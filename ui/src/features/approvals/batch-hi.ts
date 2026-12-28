@@ -19,6 +19,16 @@ export const batchHi = {
   "One decision covers all {n} actions. Check the accounts and destinations in each service.":
     "एक ही फ़ैसला सभी {n} कार्रवाइयों पर लागू होगा। हर सेवा में खाता और गंतव्य जाँचें।",
   "{number} of {total} · {action}": "{total} में से {number} · {action}",
+  "Choose actions": "कार्रवाइयाँ चुनें",
+  "Actions to include": "शामिल की जाने वाली कार्रवाइयाँ",
+  "Clear any action you do not want. Keep at least one, or press “No” to decline them all.":
+    "जो कार्रवाई नहीं चाहिए, उसका निशान हटाएँ। कम से कम एक रखें, या सभी को मना करने के लिए “नहीं” दबाएँ।",
+  "Removed {n} of {total}. Your approval covers only what is shown below.":
+    "{total} में से {n} हटाई गईं। आपकी मंज़ूरी सिर्फ़ नीचे दिखाई गई कार्रवाइयों के लिए है।",
+  "The request changed. Undo your changes and review it again.":
+    "अनुरोध बदल गया है। अपने बदलाव हटाएँ और इसे फिर से जाँचें।",
+  "I removed these actions from the batch of {total}: {numbers}. They were not approved.":
+    "मैंने {total} कार्रवाइयों में से ये हटा दीं: {numbers}। इन्हें मंज़ूरी नहीं मिली।",
   "Approve all {n} once": "सभी {n} को एक बार मंज़ूर करें",
   "{file} changed. The original request is now separate.": "{file} बदल गई है। मूल अनुरोध अब अलग है।",
   "Review separately": "अलग से जाँचें",

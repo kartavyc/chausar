@@ -40,7 +40,7 @@ export function mcpBatch(request: Request) {
   return { common, actions };
 }
 
-function description(name: string) {
+export function actionName(name: string) {
   switch (name) {
     case "GMAIL_SEND_EMAIL":
       return t("Send email through Gmail");
@@ -80,7 +80,7 @@ export function McpBatchReview({
               {t("{number} of {total} · {action}", {
                 number: i + 1,
                 total: actions.length,
-                action: description(name),
+                action: actionName(name),
               })}
             </h4>
             <ShownList shown={lines} all={all} />
