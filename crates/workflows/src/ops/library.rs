@@ -720,7 +720,7 @@ pub fn register(s: &mut Setup) {
                 return Err(Error::invalid("This is not a workflow file that this Chausar can read.")
                     .recovery("Export it again from an up to date Chausar."));
             }
-            crate::portable::clear_folders(&mut f.definition);
+            crate::portable::reset_accounts(&mut f.definition);
             // Whoever wrote the file is not the owner until the owner has looked and published it.
             let mut from = vec![Hand::new("import", Part::Wrote, Autonomy::Prepare)];
             for who in &f.written_by {

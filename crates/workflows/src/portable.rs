@@ -1,4 +1,5 @@
-//! Remove workspace bindings from the definition being shared, without changing the saved version.
+//! Remove workspace bindings from a definition that is shared or brought in, without changing any
+//! saved version.
 use crate::def::{Definition, InboxAccountFilter};
 use crate::{expr, fixed};
 use chausar_kernel::{Error, Result};
@@ -20,14 +21,22 @@ pub(crate) fn clear_folders(def: &mut Definition) {
     }
 }
 
+/// What an exported file may carry: no choice of this workspace's accounts.
 pub(crate) fn clear_accounts(def: &mut Definition) {
-    clear_folders(def);
-    let settings = &mut def.settings.values;
     // An installed playbook injects all the owner's answers, even into steps that never use them.
     // Its installer will supply its own values for the same expressions in the next workspace.
-    if settings.remove("playbook").is_some() {
-        settings.remove("params");
+    if def.settings.values.remove("playbook").is_some() {
+        def.settings.values.remove("params");
     }
+    reset_accounts(def);
+}
+
+/// Make every chosen account, mailbox, folder, calendar, phone line and browser profile be chosen
+/// again. Import does this too, because an older or hand-written file can arrive with them filled in.
+/// Ordinary words, such as recipients, subjects and instructions, are left as written.
+pub(crate) fn reset_accounts(def: &mut Definition) {
+    clear_folders(def);
+    let settings = &mut def.settings.values;
     let mut references = vec![];
     for node in &mut def.nodes {
         if node.config.get("on").and_then(Value::as_str) == Some("message")
@@ -41,6 +50,13 @@ pub(crate) fn clear_accounts(def: &mut Definition) {
             });
         }
         clear_fields(&mut node.config, &mut references);
+        if let Some((keys, input)) = tool_input(&mut node.config) {
+            for key in keys {
+                if let Some(value) = input.get_mut(*key).filter(|v| !v.is_null()) {
+                    clear_value(value, &mut references);
+                }
+            }
+        }
     }
     clear_fields(settings, &mut references);
     // A reference to a fixed setting can travel. The actual choice behind it cannot.
@@ -57,7 +73,41 @@ pub(crate) fn clear_accounts(def: &mut Definition) {
 }
 
 fn selection(key: &str) -> bool {
-    matches!(key, "connection_id" | "account_id" | "connection" | "mailbox_id" | "mailbox")
+    matches!(
+        key,
+        "connection_id"
+            | "account_id"
+            | "connection"
+            | "mailbox_id"
+            | "mailbox"
+            | "calendar_id"
+            | "calendar_ids"
+    )
+}
+
+/// Names too ordinary to reset everywhere, with the input of the tool where they pick something of
+/// this workspace. Looks through `tools.call` to the tool it really runs.
+fn tool_input(config: &mut Map<String, Value>) -> Option<(&'static [&'static str], &mut Map<String, Value>)> {
+    let mut tool = config.get("tool")?.as_str()?.to_string();
+    let mut input = config.get_mut("input")?;
+    while tool == "tools.call" {
+        tool = input.get("name")?.as_str()?.to_string();
+        input = input.get_mut("input")?;
+    }
+    let keys: &'static [&'static str] = match tool.split_once('.')?.0 {
+        "browser" => &["profile", "profile_id"],
+        "phone" => &["line_id"],
+        _ => return None,
+    };
+    Some((keys, input.as_object_mut()?))
+}
+
+/// Empty a fixed choice. A reference to a setting stays, and the setting behind it is emptied.
+fn clear_value(value: &mut Value, references: &mut Vec<String>) {
+    match value.as_str().and_then(expr::plain_path).as_deref().and_then(|p| p.strip_prefix("settings.")) {
+        Some(path) => references.push(path.to_string()),
+        None => *value = Value::String(String::new()),
+    }
 }
 
 // Event filters name the field separately from the account they match.
@@ -75,14 +125,13 @@ fn clear_fields(fields: &mut Map<String, Value>, references: &mut Vec<String>) {
     }
     let filter = account_filter(fields);
     for (key, value) in fields {
-        if (selection(key) || (filter && key == "value")) && !value.is_object() && !value.is_null() {
-            if let Some(path) = value.as_str().and_then(expr::plain_path)
-                && let Some(rest) = path.strip_prefix("settings.")
-            {
-                references.push(rest.to_string());
-            } else {
-                *value = Value::String(String::new());
-            }
+        if key == "calendar_ids"
+            && let Value::Array(list) = value
+        {
+            // An empty list means every calendar. A chosen list must not turn into that.
+            list.iter_mut().for_each(|v| clear_value(v, references));
+        } else if (selection(key) || (filter && key == "value")) && !value.is_object() && !value.is_null() {
+            clear_value(value, references);
         } else {
             nested(value, references);
         }
@@ -123,21 +172,48 @@ pub(crate) fn bind_mailbox(mailbox: &mut InboxAccountFilter, values: &Map<String
 }
 
 /// Empty account choices are distinct from omitted, optional fields (which may select automatically).
-pub(crate) fn check_accounts(fields: &Map<String, Value>) -> Result<()> {
-    if missing_account(fields) {
+/// Given the version's fixed values, a choice that points at an emptied or absent one is empty too,
+/// so a tool cannot quietly fall back to whichever account is first.
+pub(crate) fn check_accounts(fields: &Map<String, Value>, values: Option<&Map<String, Value>>) -> Result<()> {
+    let mut scoped = fields.clone();
+    let picked = tool_input(&mut scoped)
+        .is_some_and(|(keys, input)| keys.iter().any(|k| input.get(*k).is_some_and(|v| unchosen(v, values))));
+    if picked || missing_account(fields, values) {
         return Err(needs_account());
     }
     Ok(())
 }
 
-fn missing_account(fields: &Map<String, Value>) -> bool {
-    fn missing(value: &Value) -> bool {
+fn unchosen(value: &Value, values: Option<&Map<String, Value>>) -> bool {
+    if value == "" {
+        return true;
+    }
+    let Some(values) = values else { return false };
+    let Some(path) = value.as_str().and_then(expr::plain_path) else { return false };
+    let Some(path) = path.strip_prefix("settings.") else { return false };
+    let mut parts = path.split('.');
+    parts
+        .next()
+        .and_then(|key| values.get(key))
+        .and_then(|root| parts.try_fold(root, |v, k| v.get(k)))
+        .is_none_or(Value::is_null)
+}
+
+fn missing_account(fields: &Map<String, Value>, values: Option<&Map<String, Value>>) -> bool {
+    fn missing(value: &Value, values: Option<&Map<String, Value>>) -> bool {
         match value {
-            Value::Object(fields) => missing_account(fields),
-            Value::Array(list) => list.iter().any(missing),
+            Value::Object(fields) => missing_account(fields, values),
+            Value::Array(list) => list.iter().any(|v| missing(v, values)),
             _ => false,
         }
     }
     let filter = account_filter(fields);
-    fields.iter().any(|(k, v)| ((selection(k) || (filter && k == "value")) && v == "") || missing(v))
+    fields.iter().any(|(k, v)| {
+        // A connection filled from an emptied setting is already refused by `fixed::chosen_later`.
+        let behind = values.filter(|_| !fixed::CONNECTION_KEYS.contains(&k.as_str()));
+        let chosen = selection(k) || (filter && k == "value");
+        let listed =
+            k == "calendar_ids" && v.as_array().is_some_and(|l| l.iter().any(|x| unchosen(x, behind)));
+        (chosen && unchosen(v, behind)) || listed || missing(v, values)
+    })
 }

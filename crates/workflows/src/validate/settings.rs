@@ -15,7 +15,9 @@ pub(super) fn settings(c: &mut Check, i: usize) {
     use ProblemCode::*;
     let n = c.plan.node(i).clone();
     unused(c, i, &n);
-    if let Err(e) = crate::portable::check_accounts(&n.config) {
+    // A message start's mailbox is bound to its fixed values separately, below.
+    let values = (n.kind != Kind::Trigger).then_some(&c.plan.def.settings.values);
+    if let Err(e) = crate::portable::check_accounts(&n.config, values) {
         c.error(
             MissingInput,
             i,
