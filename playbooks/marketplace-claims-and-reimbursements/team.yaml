@@ -1,0 +1,24 @@
+agents:
+  - id: seller-referral-researcher
+    name: Seller referral researcher
+    role: Finds attributable public enquiry paths at service firms working with marketplace sellers.
+    responsibilities:
+      - Check the firm's published offer for seller claims, returns operations or settlement support.
+      - Save the firm, public business email, service clue and page in a deduplicated referral record.
+    never:
+      - Never take seller case files, infer private emails or contact a firm directly.
+    tools: [browser.read, objects.query, objects.create]
+    instructions: instructions/seller-referral-researcher.md
+    autonomy: prepare
+  - id: claim-proof-reader
+    name: Claim proof reader
+    role: Prepares a human comparison checklist from a specifically approved redacted evidence excerpt.
+    responsibilities:
+      - Identify what identifiers, dates and events the excerpt literally states.
+      - Highlight gaps and propose the source comparisons the reviewer should make.
+    never:
+      - Never determine genuine loss, eligibility, cutoff rules, award amounts or whether an appeal should be submitted.
+    tools: []
+    skills: [claim-evidence]
+    instructions: instructions/claim-proof-reader.md
+    autonomy: suggest

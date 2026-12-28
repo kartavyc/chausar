@@ -1,0 +1,14 @@
+id: changed-cutoff
+title: A changed filing cutoff prevents release of the old reminder
+kind: edge
+fixtures: [fixtures/changed-cutoff.yaml]
+steps:
+  - workflow: {id: review-claim, input: {case_id: "$fixture:changed", review_ref: SG-REVIEW-1}, choices: {review: confirm}, expect: {}}
+  - workflow:
+      id: watch-claim-deadlines
+      expect: {output: {steps: [{node_id: mark, output: {fields: {alert_key: "filing:2027-01-02T18:00:00+05:30"}}}]}}
+  - call: {op: objects.move, input: {id: "$fixture:changed", event: hold}, expect: {output: {state: intake}}}
+  - call: {op: objects.update, input: {id: "$fixture:changed", fields: {filing_cutoff: "2027-01-08T17:00:00+05:30", policy_ref: SG-P2 corrected portal capture}}, expect: {output: {fields: {filing_cutoff: "2027-01-08T17:00:00+05:30"}}}}
+  - approve: {to: ops@shutter-grove.example, expect: 1}
+  - call: {op: sandbox.outbox, input: {to: ops@shutter-grove.example}, expect: {output: {count: 0}}}
+  - sent: {expect: 0}

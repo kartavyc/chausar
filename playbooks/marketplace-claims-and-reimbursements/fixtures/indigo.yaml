@@ -1,0 +1,75 @@
+note: Fictional marketplace and merchant. Document labels describe test evidence, with no real portal or file access.
+records:
+  - ref: partner
+    type: mcr_referral
+    fields:
+      firm: Woven Gate Operations
+      email: enquiries@woven-gate.example
+      source_url: https://woven-gate.example/seller-operations
+      reason: returns handling and stock checks for independent marketplace sellers
+      operator: true
+      exports: true
+      proof: true
+  - ref: indigo
+    type: mcr_account
+    state: active
+    fields:
+      label: Indigo Parcel Works seller desk
+      marketplace: Marketplace North
+      seller_ref: N-SELLER-31
+      contact: Anika Sen
+      email: operations@indigo-parcel.example
+      portal_operator: Anika Sen
+      scope_ref: IPW-SCOPE-01
+      handover_ref: IPW-ACCEPT-01
+  - ref: return-case
+    type: mcr_case
+    fields:
+      label: Return RT-731 damaged buckle
+      account: indigo
+      incident_key: RT-731|LINE-A
+      kind: damaged_return
+      incident_on: "2026-12-14"
+      filing_cutoff: "2026-12-18T18:00:00+05:30"
+      policy_ref: North account capture IPW-P14 dated 15 Dec, damaged-return evidence section
+      history_ref: Prior claims and auto reimbursements export IPW-H15, row 9 checked
+      identity_ref: Returns export IPW-R14 row 7 and label capture L731
+      incident_ref: Opening clip C731 00:14 to 00:22, cracked buckle and seal visible
+      value_ref: Valuation export V731 row 4, one affected line
+      facts: The return label and the item line in the export match. The opening clip shows a cracked buckle when the parcel is opened.
+      genuine: true
+      requested: 1200
+      ceiling: 1250
+  - ref: lost-case
+    type: mcr_case
+    fields:
+      label: Inventory adjustment AJ-230 missing unit
+      account: indigo
+      incident_key: AJ-230|UNIT-1
+      kind: lost_inventory
+      incident_on: "2026-12-14"
+      filing_cutoff: "2026-12-21T17:00:00+05:30"
+      policy_ref: Account rule capture IPW-F08 for missing stock, reviewed 15 Dec
+      history_ref: Reimbursement and claims export IPW-H15, adjustment AJ-230
+      identity_ref: Fulfilment shipment manifest S-51, item line 2
+      incident_ref: Inventory adjustment report AJ-230, row 17, missing unit
+      value_ref: Inventory valuation I-14 row 8
+      facts: The inventory adjustment reports one missing unit against the shipment line.
+      genuine: true
+      requested: 400
+      ceiling: 400
+  - ref: credit
+    type: mcr_credit
+    fields: {label: First credit, account: indigo, line_key: TX-501, portal_id: NORTH-101, source_ref: ST-18.csv row 3, mapping_ref: Portal claim in ST-18 column H, posted_on: "2026-12-18", amount: 500}
+  - ref: reexport
+    type: mcr_credit
+    fields: {label: First credit again, account: indigo, line_key: tx-501, portal_id: NORTH-101, source_ref: ST-19.csv row 8, mapping_ref: Portal claim in ST-19 column H, posted_on: "2026-12-18", amount: 500}
+  - ref: reversal
+    type: mcr_credit
+    fields: {label: Partial reversal, account: indigo, line_key: TX-502, portal_id: NORTH-101, source_ref: ST-19.csv row 9, mapping_ref: Reversal refers to NORTH-101 in column H, posted_on: "2026-12-19", amount: -50}
+  - ref: unassigned
+    type: mcr_credit
+    fields: {label: Unassigned adjustment, account: indigo, line_key: TX-503, source_ref: ST-19.csv row 12, posted_on: "2026-12-19", amount: 100}
+  - ref: later
+    type: mcr_credit
+    fields: {label: Later credit, account: indigo, line_key: TX-504, portal_id: NORTH-101, source_ref: ST-20.csv row 3, mapping_ref: Portal claim in ST-20 column H, posted_on: "2026-12-20", amount: 450}

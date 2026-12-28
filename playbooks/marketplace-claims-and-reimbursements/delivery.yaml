@@ -1,0 +1,110 @@
+steps:
+  - id: inventory
+    title: Register incident lines and compare prior cases
+    owner: owner
+    consumes: [written seller scope, incident exports, prior portal claims and automatic reimbursements]
+    produces: [mcr_account.seller_ref, mcr_account.marketplace, mcr_account.scope_ref, mcr_account.portal_operator, mcr_account.contact, mcr_account.email, mcr_case.label, mcr_case.account, mcr_case.incident_key, mcr_case.kind, mcr_case.incident_on, mcr_case.filing_cutoff, mcr_case.policy_ref, mcr_case.history_ref, mcr_case.identity_ref, mcr_case.incident_ref, mcr_case.value_ref, mcr_case.facts, mcr_case.genuine, mcr_case.requested, mcr_case.ceiling, mcr_case.closure_ref]
+    how: Open one account row for the exact marketplace and seller identifier. Compare returns, adjustment rows, open claims and automatic reimbursements in the authorised folder. Enter one intake row per incident and item line. For a physical return match the waybill, outbound and return identifiers and time-coded proof. For fulfilment losses match the shipment, inventory event and subsequent adjustments. Enter the exact portal cutoff and its account policy capture, with the applicable numeric offset. Record factual notes from redacted evidence and compare the requested and supported amounts.
+    if_fails: Ask the named seller operator for the specific report, rule capture, proof or earlier receipt. Keep the incident in intake. Put a duplicate aside with a cited closure reason only after confirming it never had a filing.
+  - id: approve-pack
+    title: Clear the private filing pack
+    owner: owner
+    consumes: [case record, redacted proof, account policy, prior portal history]
+    produces: [mcr_case.review_ref, owner-reviewed filing draft]
+    workflow: review-claim#review
+    checks: [pack_complete, proof_review]
+    approval: true
+    how: Run Review the filing pack for the intake row and read the actual files in the seller's approved folder. Compare identifiers across files and the stated cutoff. Check the review reference and clear the draft only if every account requirement is met. The optional proof excerpt workflow can suggest comparisons after the owner confirms permission.
+    if_fails: Keep the intake row unfiled. Check missing packaging views, unmatched inventory movements or conflicting portal policy with the seller before running the review again.
+  - id: deadline-watch
+    title: Surface approaching cutoffs
+    owner: owner
+    consumes: [reviewed filing or appeal cutoff, active seller scope]
+    produces: [mcr_case.alert_key, reviewed seller deadline note, open cutoff queue]
+    workflow: watch-claim-deadlines#send
+    checks: [alert_words]
+    approval: true
+    how: Read the daily deadline scan and the case queue. The scan queues a dated reminder when a reviewed filing or appeal is due in the next 72 hours. Recheck the current portal deadline and known stage as you approve each note.
+    if_fails: Review the seller mailbox and the open Outreach sequence. For an expired or changed deadline, use the case queue and check current options with the authorised portal operator.
+  - id: portal-record
+    title: Preserve submission and decision evidence
+    owner: owner
+    consumes: [actual portal submission receipt, decision capture and stated amount]
+    produces: [mcr_case.portal_id, mcr_case.filed_at, mcr_case.filing_ref, mcr_case.first_decision_ref, mcr_case.initial_award, mcr_case.expected, mcr_case.expected_by, mcr_case.decision_ref, mcr_case.decision_reason, mcr_case.decision_at, mcr_case.appeal_cutoff, mcr_case.appeal_policy_ref]
+    workflow: record-portal-event#approve
+    approval: true
+    how: The seller submits or reads the claim in the official portal. Enter the actual account receipt, its identifier and exact time using the file action. Enter a ruling with the decision action. Enter the cumulative amount in paise and the agreed settlement review date for positive awards. Capture the appeal option and cutoff only where the account shows both.
+    if_fails: Check duplicate portal IDs, whether a submission was timely and whether a later decision includes an earlier credit. Preserve the source and have the seller address any filing outside the recorded window.
+  - id: appeal-review
+    title: Review a partial award or rejection and capture an appeal
+    owner: owner
+    consumes: [ruling, current appeal cutoff and newly attributable evidence]
+    produces: [private appeal wording, mcr_case.appeal_ref, mcr_case.appealed_at, mcr_case.appeal_proof_ref]
+    workflow: record-portal-event#draft
+    checks: [appeal_evidence]
+    how: Use prepare_appeal with a new proof reference that explains exactly what it clarifies. Compare the referenced proof against the portal reason. The seller submits at most one tracked appeal if they choose. Record the appeal with its actual portal receipt, then record the revised cumulative ruling separately.
+    if_fails: Keep the first ruling visible. If there is no new proof, the appeal window passed or a previous appeal was recorded, have the seller decide whether to close pursuit and cite that decision.
+  - id: reconcile
+    title: Match actual credits and reversals to the award
+    owner: owner
+    consumes: [complete posting export through a named date, seller cases, explicit claim cross-references]
+    produces: [mcr_credit.label, mcr_credit.account, mcr_credit.line_key, mcr_credit.portal_id, mcr_credit.source_ref, mcr_credit.mapping_ref, mcr_credit.posted_on, mcr_credit.amount, mcr_account.customer, mcr_account.handover_ref, private settlement statement]
+    workflow: build-settlement-statement#save
+    checks: [statement_source]
+    approval: true
+    how: Enter one settlement event per export line, using the marketplace's stable line key, posting date and signed amount. Cite the export and exact row. Use the literal portal claim ID and cite its source, or leave the claim unassigned when there is no reliable match. Run the statement through the complete posting date and check the award, actual net credits, unmatched lines and each hold before saving. Share the statement through the agreed private route and record written acceptance.
+    if_fails: Review the event in portal and settlement sources. Correct only against documented evidence and save a new revision. Ask finance to resolve unassigned payouts, short credits, reversals or conflicting lines. A portal award is not evidence of receipt.
+checks:
+  - id: pack_complete
+    title: Filing case has the required account, source and supported value
+    applies_to: mcr_case
+    kind: rule
+    rule: "state == 'intake' and fields.genuine == true and not empty(fields.incident_on) and not empty(fields.filing_cutoff) and not empty(fields.policy_ref) and not empty(fields.history_ref) and not empty(fields.identity_ref) and not empty(fields.incident_ref) and not empty(fields.value_ref) and not empty(fields.facts) and fields.requested > 0 and fields.requested <= fields.ceiling"
+    severity: block
+    fail: Compare the current account rule and attach the missing evidence references or revise the supported figure.
+  - id: proof_review
+    title: Proof supports the reported incident and required files
+    applies_to: mcr_case
+    kind: judge
+    severity: block
+    fail: Compare the original files with the incident, item line and present account requirements.
+    rubric:
+      - The case, SKU or inventory unit, parcel identifiers and dates match the original files and portal evidence requirements.
+      - Original evidence shows the described issue and the amount follows the authorised invoice or portal valuation with no repeated units.
+      - The owner verified the current policy, including unusual deadline conventions, and searched existing or automatic reimbursements.
+  - id: appeal_evidence
+    title: Partial award or rejection has a separately sourced appeal option
+    applies_to: mcr_case
+    kind: rule
+    rule: "in(state, ['partial', 'rejected']) and not empty(fields.portal_id) and not empty(fields.decision_ref) and not empty(fields.decision_reason) and not empty(fields.appeal_cutoff) and not empty(fields.appeal_policy_ref) and empty(fields.appeal_ref)"
+    severity: block
+    fail: Check the decision, source of the appeal option and existing appeal receipt before preparing an appeal.
+  - id: statement_source
+    title: A credit line can be attributed to a case and an export row
+    applies_to: mcr_credit
+    kind: rule
+    rule: "not empty(fields.line_key) and not empty(fields.posted_on) and not empty(fields.portal_id) and not empty(fields.source_ref) and not empty(fields.mapping_ref) and fields.amount != 0"
+    severity: block
+    fail: Leave the line for reconciliation until the signed amount and exact claim link are sourced.
+  - id: alert_words
+    title: Reminder names the case and cites its recorded cutoff
+    applies_to: message
+    kind: rule
+    rule: "contains(text, fields.label) and contains(text, 'recorded cutoff') and contains(text, 'seller portal') and not any_of(lower(text), ['guaranteed', 'we filed', 'credit is confirmed', 'you will recover'])"
+    severity: block
+    fail: Check the named case, cutoff, and portal verification wording.
+evidence:
+  - {id: incident-index, what: "Incident and item key, actual file references, valuation, account policy and prior-case comparison.", proves: The proposed claim refers to a distinct supported loss., kind: record, required_for: [inventory, approve-pack]}
+  - {id: portal-receipts, what: "Claim receipt, portal identifier, exact timestamps, ruling and any appeal receipt.", proves: The seller's submission and the marketplace's current ruling., kind: record, required_for: [portal-record, appeal-review]}
+  - {id: statement-lines, what: "Posting date, stable line identifier, signed amount, source row and claim mapping.", proves: Which recoveries actually posted and which rows still need review., kind: file, required_for: [reconcile]}
+exceptions:
+  - {id: missing-proof, when: "Required source, valuation or portal rule evidence is missing.", handled_by: owner, action: Ask for the exact missing source and keep the record in intake. If the window has passed record the loss of opportunity separately., raise_after_hours: 8, detect: {type: mcr_case, state: intake}}
+  - {id: repeated-incident, when: Another case uses the same incident and item line or portal claim ID., handled_by: owner, action: Compare original export keys and portal receipts and retain both references. Close only an unfiled redundant intake row and leave any previously filed case visible.}
+  - {id: unsupported-appeal, when: A rejection or partial award lacks new proof or an open appeal option., handled_by: owner, action: Keep the portal decision and ask the seller whether to end pursuit. Never reuse unrelated proof.}
+  - {id: posting-variance, when: The expected credit differs from reliably matched settlement lines., handled_by: owner, action: Check the export coverage and any reversal and route the exact line to seller finance. Keep the open difference in the next statement.}
+  - {id: changed-deadline, when: New portal evidence changes the applicable cutoff., handled_by: owner, action: For an unfiled case return the row to intake and record the corrected capture and cutoff before clearing again. For a decided case confirm the change in the portal and retain both policy references in the case history. Review any earlier pending note in Outreach.}
+first_delivery:
+  - Confirm the seller account identity, written scope, approved reminder recipient, exact export coverage and authorised portal operator.
+  - Match one physical return or fulfilment adjustment from incident through evidence, current policy, prior claims and eligible valuation.
+  - Review the first prepared pack before the seller files and record only the actual portal receipt and ruling.
+  - Reproduce the first settlement comparison in the original export, including an unmatched or reversed entry. Confirm the client's acceptance and record the time spent.

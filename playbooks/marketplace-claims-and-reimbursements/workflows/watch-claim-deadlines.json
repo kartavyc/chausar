@@ -1,0 +1,405 @@
+{
+  "id": "watch-claim-deadlines",
+  "title": "Watch verified claim and appeal deadlines",
+  "summary": "Prepare one reminder for each approaching cutoff and named seller operator, for the desk owner to review. The dashboard keeps expired deadlines visible.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "rows",
+        "kind": "tool",
+        "title": "Read cases that can still need a filing or appeal",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcr_case",
+            "where": [
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "ready",
+                  "partial",
+                  "rejected"
+                ]
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        }
+      },
+      {
+        "id": "bounded",
+        "kind": "condition",
+        "title": "Can the scan read every eligible case?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.rows.output.total }}",
+              "op": "lte",
+              "to": 1000
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 300
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Check the recorded cutoff for each case",
+        "config": {
+          "items": "{{ nodes.rows.output.rows }}",
+          "on_item_error": "continue"
+        },
+        "position": {
+          "x": 0,
+          "y": 450
+        }
+      },
+      {
+        "id": "account",
+        "kind": "tool",
+        "title": "Read the approved recipient and scope",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ item.fields.account }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "window",
+        "kind": "code",
+        "title": "Find an unused cutoff in the next 72 hours",
+        "config": {
+          "code": "function instant(value) {\n  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$/.test(value)) return NaN;\n  const local = Date.parse(value.slice(0, 19) + 'Z');\n  if (!Number.isFinite(local) || new Date(local).toISOString().slice(0, 19) !== value.slice(0, 19)) return NaN;\n  return Date.parse(value);\n}\n\nconst {row, account} = input;\nconst f = row.fields;\nconst filing = row.state === 'ready';\nconst cutoff = filing ? f.filing_cutoff : f.appeal_cutoff;\nconst key = (filing ? 'filing:' : 'appeal:') + cutoff;\nconst remaining = instant(cutoff) - Date.parse(input.now);\nconst due = account.type === 'mcr_account' && !account.archived && account.state === 'active'\n  && Boolean(account.fields.email && account.fields.scope_ref && account.fields.portal_operator)\n  && (filing ? Boolean(f.review_ref) && !f.portal_id : Boolean(f.appeal_policy_ref && !f.appeal_ref))\n  && key !== f.alert_key && remaining > 0 && remaining <= 72 * 3600000;\nreturn {due, cutoff, key, kind: filing ? 'filing' : 'appeal', field: filing ? 'filing_cutoff' : 'appeal_cutoff'};\n",
+          "input": {
+            "row": "{{ item }}",
+            "account": "{{ nodes.account.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "due",
+        "kind": "condition",
+        "title": "Does this case need a new reminder?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.window.output.result.due }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 290,
+          "y": 150
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Write the dated heads-up",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "cutoff-note",
+            "record": "{{ item.id }}",
+            "with": {
+              "cutoff": "{{ nodes.window.output.result.cutoff }}",
+              "action": "{{ nodes.window.output.result.kind }}"
+            }
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 300
+        }
+      },
+      {
+        "id": "words",
+        "kind": "tool",
+        "title": "Check that the words do not claim a filing or award",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "alert_words",
+            "record": "{{ item.id }}",
+            "text": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 450
+        }
+      },
+      {
+        "id": "safe",
+        "kind": "condition",
+        "title": "Is the reminder sourced and factual?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.words.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 290,
+          "y": 600
+        }
+      },
+      {
+        "id": "send",
+        "kind": "tool",
+        "title": "Ask for approval of this exact reminder",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.account.output.fields.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "mcr_case",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "service",
+            "basis": {
+              "type": "mcr_account",
+              "id": "{{ nodes.account.output.id }}"
+            },
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "state",
+                    "is": "{{ item.state }}",
+                    "words": "The case is still at the same filing or decision stage."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "account",
+                    "is": "{{ nodes.account.output.id }}",
+                    "words": "The case is still for this seller account."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "{{ nodes.window.output.result.field }}",
+                    "is": "{{ nodes.window.output.result.cutoff }}",
+                    "words": "The portal cutoff is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.account.output.id }}",
+                    "field": "state",
+                    "is": "active",
+                    "words": "The seller engagement is active."
+                  },
+                  {
+                    "id": "{{ nodes.account.output.id }}",
+                    "field": "email",
+                    "is": "{{ nodes.account.output.fields.email }}",
+                    "words": "The approved recipient is unchanged."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "mark",
+        "kind": "tool",
+        "title": "Mark this exact cutoff as already queued",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ item.id }}",
+            "version": "{{ item.version }}",
+            "fields": {
+              "alert_key": "{{ nodes.window.output.result.key }}"
+            }
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "skip",
+        "kind": "end",
+        "title": "Nothing new to queue for this case",
+        "config": {},
+        "position": {
+          "x": 580,
+          "y": 300
+        }
+      },
+      {
+        "id": "wait",
+        "kind": "end",
+        "title": "Review the Outreach queue or mailbox. Recheck the case before retrying.",
+        "config": {},
+        "position": {
+          "x": 580,
+          "y": 450
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The deadline scan is complete",
+        "config": {},
+        "position": {
+          "x": 580,
+          "y": 600
+        }
+      },
+      {
+        "id": "capacity",
+        "kind": "end",
+        "title": "Scan stopped because the case queue exceeds 1,000 rows. Use the deadline dashboard and narrow the workspace scope.",
+        "config": {},
+        "position": {
+          "x": 870,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "bounded",
+        "to": "each",
+        "port": "yes"
+      },
+      {
+        "from": "bounded",
+        "to": "capacity",
+        "port": "no"
+      },
+      {
+        "from": "due",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "due",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "safe",
+        "to": "send",
+        "port": "yes"
+      },
+      {
+        "from": "safe",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "start",
+        "to": "rows"
+      },
+      {
+        "from": "rows",
+        "to": "bounded"
+      },
+      {
+        "from": "each",
+        "to": "account",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "account",
+        "to": "window"
+      },
+      {
+        "from": "window",
+        "to": "due"
+      },
+      {
+        "from": "render",
+        "to": "words"
+      },
+      {
+        "from": "words",
+        "to": "safe"
+      },
+      {
+        "from": "send",
+        "to": "mark"
+      },
+      {
+        "from": "mark",
+        "to": "skip"
+      },
+      {
+        "from": "window",
+        "to": "wait",
+        "port": "error"
+      },
+      {
+        "from": "send",
+        "to": "wait",
+        "port": "error"
+      },
+      {
+        "from": "mark",
+        "to": "wait",
+        "port": "error"
+      }
+    ]
+  },
+  "main": true
+}

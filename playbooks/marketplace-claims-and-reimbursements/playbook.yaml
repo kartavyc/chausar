@@ -1,0 +1,68 @@
+format: 1
+id: marketplace-claims-and-reimbursements
+version: 1.0.0
+title: Marketplace claims and reimbursements
+summary: Prepare sourced seller claims and appeals before their recorded cutoffs, then trace each marketplace decision to credits and reversals in the settlement export.
+category: e-commerce
+tags: [seller-operations, returns, claims, reimbursements, settlements]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: receipt
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, browser, workflows, outreach, dashboards, files]
+parameters:
+  - {id: desk_name, question: "What name signs your client notes?", kind: text, sample: Relay Claims Desk, shareable: false}
+  - {id: city, question: "Which seller-service market should the referral scan start in?", kind: text, sample: Surat}
+  - {id: desk_mailbox, question: "Which desk mailbox writes to authorised seller contacts and public business enquiry routes?", kind: connection, sample: con_claim_desk, shareable: false}
+  - {id: review_fee, question: "What fixed fee did you agree for the scoped review and handover?", kind: money, sample: "6000"}
+  - {id: due_days, question: "What payment term in days did you agree?", kind: integer, default: 14}
+  - {id: tax_treatment, question: "Which GST treatment has your accountant confirmed?", kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: "What GST rate applies if your accountant confirms it?", kind: percent, required: false, sample: "18"}
+permissions:
+  - id: public-partner-search
+    title: Research public services and enter relevant referral routes
+    why: Search for seller operations firms that publish an appropriate business mailbox.
+    rule: allow
+    tools: [browser.read, objects.query, objects.create]
+    agents: [seller-referral-researcher]
+    count_per_day: 12
+  - id: no-agent-send
+    title: Keep seller messages and portal actions with people
+    why: Email requires a specific Outreach approval and only the seller works in the marketplace portal.
+    rule: deny
+    tools: [inbox.send]
+    agents: [seller-referral-researcher, claim-proof-reader]
+  - id: invoice-approval
+    title: Ask before issuing the service invoice
+    why: The owner checks the accepted scope, customer and statutory details.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - id: flipkart-faq
+    title: Seller Protection Fund FAQ copy
+    publisher: Flipkart, mirrored by Pixelbin
+    url: https://cdn.pixelbin.io/v2/noisy-leaf-04a452/original/Marketplace-Content-University/MCU-Images/SPF/Flipkart-SPF-FAQs.pdf
+    review_by: "2027-03-31"
+    supports: The supplied research distinguishes claim deadlines by incident type and a separate review window. Confirm applicability and the cutoff inside the seller account.
+  - id: wareiq
+    title: Seller Protection Fund evidence overview
+    publisher: WareIQ
+    url: https://wareiq.com/resources/blogs/flipkarts-seller-protection-fund-spf-policy/
+    review_by: "2027-03-31"
+    supports: Research describes common proof defects involving waybills, packaging, damage visibility and the opening video. The current account can require different evidence.
+  - id: eshopbox
+    title: Claim filing service policy
+    publisher: Eshopbox
+    url: https://help.eshopbox.com/en/articles/11374141-eshopbox-claim-filing-service-policy
+    review_by: "2027-03-31"
+    supports: A managed claims service is an alternative. Its published service policy illustrates why incomplete, unresolved and credited cases need distinct treatment.
+  - id: amazon-policy
+    title: Amazon reimbursement policy reference
+    publisher: Amazon Seller Central
+    url: https://sellercentral.amazon.com/gp/help/external/G200213130
+    review_by: "2027-03-31"
+    supports: The research consulted a summary of the US policy and could not establish current India filing windows.
+changes: ["1.0.0. Add the seller claims, appeals and settlement review desk."]

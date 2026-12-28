@@ -1,0 +1,136 @@
+types:
+  - name: mcr_referral
+    title: Seller service referral
+    plural: Seller service referrals
+    icon: users
+    description: A relevant firm with a verified public work enquiry route or a consented seller introduction.
+    title_field: firm
+    fields:
+      - {name: firm, title: Firm, kind: text, required: true}
+      - {name: email, title: Published business enquiries email, kind: email, sensitive: true}
+      - {name: source_url, title: Public page showing the enquiry route, kind: url}
+      - {name: reason, title: Published seller operations service, kind: text}
+      - {name: operator, title: Seller named a portal operator, kind: boolean}
+      - {name: exports, title: Seller has incident and settlement exports, kind: boolean}
+      - {name: proof, title: Seller can show incident proof, kind: boolean}
+      - {name: improper, title: Request would misuse the claim process, kind: boolean}
+    states:
+      states:
+        - {name: found, explain: The desk has found a potential route.}
+        - {name: approached, explain: A first note has been put up for review.}
+        - {name: qualified, explain: An authorised seller with proof is ready for scoping.}
+        - {name: accepted, explain: The seller accepted the scope., final: true}
+        - {name: declined, explain: The introduction is closed., final: true}
+      transitions:
+        - {from: found, event: prepare, to: approached, by: [owner, system]}
+        - {from: found, event: decline, to: declined, by: [owner]}
+        - {from: approached, event: qualify, to: qualified, guard: "fields.operator == true and fields.exports == true and fields.proof == true and fields.improper != true", by: [owner]}
+        - {from: approached, event: decline, to: declined, by: [owner]}
+        - {from: qualified, event: accept, to: accepted, by: [owner]}
+        - {from: qualified, event: decline, to: declined, by: [owner]}
+  - name: mcr_account
+    title: Seller claim account
+    plural: Seller claim accounts
+    icon: briefcase
+    description: One authorised marketplace seller account with a private evidence boundary and a nominated portal operator.
+    title_field: label
+    fields:
+      - {name: label, title: Seller account label, kind: text, required: true}
+      - {name: marketplace, title: Marketplace, kind: text, required: true}
+      - {name: seller_ref, title: Seller account identifier from portal, kind: text, required: true, sensitive: true}
+      - {name: contact, title: Named contact, kind: text, sensitive: true}
+      - {name: email, title: Authorised deadline reminder mailbox, kind: email, sensitive: true}
+      - {name: portal_operator, title: Authorised portal operator, kind: text, sensitive: true}
+      - {name: scope_ref, title: Written scope and file sharing authority, kind: text, sensitive: true}
+      - {name: customer, title: Organisation billed, kind: relation, to: organisation}
+      - {name: handover_ref, title: Written acceptance of handover, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: onboarding, explain: Waiting for the written scope and operator.}
+        - {name: active, explain: The approved account can be reviewed.}
+        - {name: closed, explain: The review engagement has ended., final: true}
+      transitions:
+        - {from: onboarding, event: activate, to: active, guard: "not empty(fields.contact) and not empty(fields.email) and not empty(fields.scope_ref) and not empty(fields.portal_operator)", by: [owner]}
+        - {from: onboarding, event: close, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+  - name: mcr_case
+    title: Reimbursement case
+    plural: Reimbursement cases
+    icon: file
+    description: One genuine loss incident for one affected order or inventory line in one authorised account.
+    title_field: label
+    fields:
+      - {name: label, title: Internal case label for seller contact, kind: text, required: true}
+      - {name: account, title: Seller claim account, kind: relation, to: mcr_account, required: true}
+      - {name: incident_key, title: Stable incident and item-line key, kind: text, required: true, sensitive: true, help: Use the return or adjustment identifier plus the affected item line. Preserve original identifiers and use the same key across sources and claim reasons.}
+      - {name: kind, title: Incident type, kind: select, options: [wrong_return, damaged_return, lost_inventory, missing_return, undelivered_shipment], required: true}
+      - {name: incident_on, title: Portal rule anchor date, kind: date}
+      - {name: filing_cutoff, title: Verified filing cutoff with UTC offset, kind: text, help: "Use YYYY-MM-DDTHH:MM:SS+05:30 or the portal's applicable numeric offset. Preserve the capture in the policy reference."}
+      - {name: policy_ref, title: Dated account policy and required evidence reference, kind: text, sensitive: true}
+      - {name: history_ref, title: Existing or automatic reimbursement search reference, kind: text, sensitive: true}
+      - {name: identity_ref, title: Order or inventory line and shipment proof, kind: text, sensitive: true}
+      - {name: incident_ref, title: Loss proof and relevant timestamp or report row, kind: text, sensitive: true}
+      - {name: value_ref, title: Invoice or portal valuation proof, kind: text, sensitive: true}
+      - {name: facts, title: Factual redacted incident description, kind: long_text, sensitive: true}
+      - {name: genuine, title: Human confirmed genuine incident, kind: boolean}
+      - {name: requested, title: Requested INR amount, kind: money}
+      - {name: ceiling, title: Maximum supported INR amount, kind: money}
+      - {name: review_ref, title: Owner approval and proof comparison reference, kind: text, sensitive: true}
+      - {name: portal_id, title: Portal claim identifier, kind: text, sensitive: true}
+      - {name: filed_at, title: Portal submission time with offset, kind: text}
+      - {name: filing_ref, title: Portal submission receipt reference, kind: text, sensitive: true}
+      - {name: decision_ref, title: Latest portal decision reference, kind: text, sensitive: true}
+      - {name: decision_reason, title: Latest portal reason or ruling, kind: text, sensitive: true}
+      - {name: decision_at, title: Latest portal decision time with offset, kind: text}
+      - {name: first_decision_ref, title: First portal decision source, kind: text, sensitive: true}
+      - {name: initial_award, title: Original award from the first decision, kind: money}
+      - {name: expected, title: Latest cumulative portal award, kind: money}
+      - {name: expected_by, title: Date to check for the credit, kind: text}
+      - {name: appeal_cutoff, title: Approved appeal cutoff with offset, kind: text}
+      - {name: appeal_policy_ref, title: Account evidence for the appeal option and cutoff, kind: text, sensitive: true}
+      - {name: appeal_proof_ref, title: New proof submitted with appeal, kind: text, sensitive: true}
+      - {name: appeal_ref, title: Portal appeal receipt reference, kind: text, sensitive: true}
+      - {name: appealed_at, title: Portal appeal submission time with offset, kind: text}
+      - {name: closure_ref, title: Owner decision to stop pursuing the balance, kind: text, sensitive: true}
+      - {name: alert_key, title: Last deadline note queued for review, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: "Held for triage, source proof or review."}
+        - {name: ready, explain: A reviewer cleared the pack for the seller to compare and submit.}
+        - {name: filed, explain: The seller provided a portal claim receipt.}
+        - {name: partial, explain: The latest decision awarded less than the request.}
+        - {name: rejected, explain: The latest decision awarded zero.}
+        - {name: awarded, explain: The full claim was awarded. Settlement still needs checking., final: true}
+        - {name: appealed, explain: The seller supplied an appeal receipt and new proof.}
+        - {name: closed, explain: The owner ended pursuit. Posted credits remain in reconciliation., final: true}
+      transitions:
+        - {from: intake, event: ready, to: ready, guard: "fields.genuine == true and not empty(fields.review_ref) and not empty(fields.filing_cutoff)", by: [system]}
+        - {from: ready, event: hold, to: intake, by: [owner]}
+        - {from: ready, event: file, to: filed, guard: "not empty(fields.portal_id) and not empty(fields.filing_ref) and not empty(fields.filed_at)", by: [system]}
+        - {from: intake, event: close, to: closed, guard: "not empty(fields.closure_ref)", by: [owner]}
+        - {from: ready, event: close, to: closed, guard: "not empty(fields.closure_ref)", by: [owner]}
+        - {from: filed, event: partial, to: partial, guard: "not empty(fields.decision_ref) and fields.expected > 0 and fields.expected < fields.requested", by: [system]}
+        - {from: filed, event: rejected, to: rejected, guard: "not empty(fields.decision_ref) and fields.expected == 0", by: [system]}
+        - {from: filed, event: awarded, to: awarded, guard: "not empty(fields.decision_ref) and fields.expected == fields.requested", by: [system]}
+        - {from: partial, event: appeal, to: appealed, guard: "not empty(fields.appeal_ref) and not empty(fields.appeal_proof_ref)", by: [system]}
+        - {from: rejected, event: appeal, to: appealed, guard: "not empty(fields.appeal_ref) and not empty(fields.appeal_proof_ref)", by: [system]}
+        - {from: appealed, event: partial, to: partial, guard: "not empty(fields.decision_ref) and fields.expected > 0 and fields.expected < fields.requested", by: [system]}
+        - {from: appealed, event: rejected, to: rejected, guard: "not empty(fields.decision_ref) and fields.expected == 0", by: [system]}
+        - {from: appealed, event: awarded, to: awarded, guard: "not empty(fields.decision_ref) and fields.expected == fields.requested", by: [system]}
+        - {from: partial, event: close, to: closed, guard: "not empty(fields.closure_ref)", by: [owner]}
+        - {from: rejected, event: close, to: closed, guard: "not empty(fields.closure_ref)", by: [owner]}
+  - name: mcr_credit
+    title: Settlement reimbursement line
+    plural: Settlement reimbursement lines
+    icon: receipt
+    description: A literal claim credit or reversal from an account settlement export, including unresolved and repeated source rows.
+    title_field: label
+    fields:
+      - {name: label, title: Statement line label, kind: text, required: true}
+      - {name: account, title: Seller claim account, kind: relation, to: mcr_account, required: true}
+      - {name: line_key, title: Stable marketplace settlement line identifier, kind: text, required: true, sensitive: true}
+      - {name: portal_id, title: Claim identifier printed on settlement or approved mapping, kind: text, sensitive: true}
+      - {name: source_ref, title: "Export name, batch and row", kind: text, required: true, sensitive: true}
+      - {name: mapping_ref, title: Source of exact claim identifier match, kind: text, sensitive: true}
+      - {name: posted_on, title: Statement posting date, kind: date, required: true}
+      - {name: amount, title: Signed INR amount, kind: money, required: true, help: Record credit positive and reversal negative without editing the original credit.}

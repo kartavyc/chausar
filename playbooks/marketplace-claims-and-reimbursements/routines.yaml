@@ -1,0 +1,11 @@
+routines:
+  - id: deadline-review
+    title: Check verified filing and appeal cutoffs
+    schedule: {cron: "0 9 * * *"}
+    do: {workflow: watch-claim-deadlines}
+    why: Review the daily queue before operators start filing. For cutoffs nearer than the next scan use the dashboard immediately.
+  - id: partner-review
+    title: Find seller operations referral firms
+    schedule: {weekly: tuesday, at: "09:30"}
+    do: {workflow: find-seller-referrals}
+    why: Weekly research gives the owner time to check each enquiry route before deciding whether to introduce the desk.

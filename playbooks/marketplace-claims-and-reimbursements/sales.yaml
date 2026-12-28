@@ -1,0 +1,98 @@
+channels:
+  - id: returns-partners
+    title: Marketplace operations and returns partners
+    why: Their customers bring proof and reconciliation gaps to them after busy return weeks.
+    steps:
+      - Find firms that publish a relevant seller support service and an enquiry route.
+      - Review one contextual introduction and ask for permission before accepting a named introduction.
+    limits:
+      - Only use a published business enquiries mailbox and honour refusals. Send one initial introduction.
+      - Keep seller evidence out of the initial discussion.
+    needs: [mail]
+    messages: [referral-intro]
+  - id: seller-referrals
+    title: Warm seller and accountant introductions
+    why: A seller accountant or operations lead can identify an immediate settlement or returns backlog.
+    steps:
+      - Ask a known contact to offer an introduction with the seller's permission.
+      - Share a fictional statement and scope the seller's first export batch privately.
+    limits:
+      - Respect community rules and take account exports only through the seller's agreed private route.
+    messages: [proposal]
+research:
+  - id: business-route
+    step: Verify the firm's published seller service and enquiries address.
+    source: The firm's own public service and contact pages.
+    fills: [mcr_referral.firm, mcr_referral.email, mcr_referral.source_url, mcr_referral.reason]
+    rule: Use a published business contact with an attributable reason for reaching out.
+    tools: [browser.read]
+  - id: operator-access
+    step: Confirm the seller can nominate the person who operates their official portal and supply source exports.
+    source: The seller's written scoping answer.
+    fills: [mcr_referral.operator, mcr_referral.exports]
+    rule: Verify authorisation and available exports before accepting the scope.
+  - id: genuine-proof
+    step: Verify evidence availability and the seller's stated objective.
+    source: A private conversation and a redacted sample evidence index.
+    fills: [mcr_referral.proof, mcr_referral.improper]
+    rule: Decline altered, invented or inflated claims before taking custody of records.
+qualification:
+  type: mcr_referral
+  rules:
+    - {id: operator, when: "fields.operator == true", points: 3, reason: The portal actions have a named seller operator.}
+    - {id: exports, when: "fields.exports == true", points: 3, reason: The desk has a source from which to reconcile a case.}
+    - {id: proof, when: "fields.proof == true", points: 3, reason: The seller can substantiate genuine incidents.}
+  disqualify:
+    - {id: improper, when: "fields.improper == true", reason: The service requires truthful evidence and authorised access.}
+  tiers:
+    - {id: ready, min: 9, action: Agree one seller account and a bounded batch.}
+    - {id: clarify, min: 3, action: Ask for the remaining evidence and confirm the operator.}
+    - {id: wait, min: 0, action: Leave the lead dormant until the seller can provide the needed inputs.}
+process:
+  - id: identify
+    state: mcr_referral.found
+    goal: Find a relevant published enquiry route.
+    actions: [Verify the firm's seller services and the named contact route.]
+    owner: seller-referral-researcher
+    messages: [referral-intro]
+    exit: The first introduction is prepared or the owner closes the lead.
+  - id: scope
+    state: mcr_referral.approached
+    goal: Confirm proof and the specific seller's access rights.
+    actions: [Confirm permissions, evidence quality and the seller's nominated portal operator.]
+    owner: owner
+    wait_days: 10
+    if_silent: decline
+    exit: Qualify the lead for a batch review or record why it was declined.
+  - id: confirm
+    state: mcr_referral.qualified
+    goal: Agree fee, account identity and incident range in writing.
+    actions: [Share the fixed-fee proposal and request written approval of the exact scope.]
+    owner: owner
+    messages: [proposal, intake]
+    exit: Create an authorised account record after acceptance.
+onboarding:
+  type: mcr_account
+  message: intake
+  form:
+    - {field: label, label: "Which business and seller account should this review cover?", sample: Indigo Parcel Works seller desk, missing: Give the account label.}
+    - {field: marketplace, label: "Which marketplace issued the reports?", sample: Marketplace North, missing: Give the marketplace name.}
+    - {field: seller_ref, label: "Which exact seller identifier appears on the authorised account?", sample: N-SELLER-31, missing: Enter the seller identifier from the portal., sensitive: true}
+    - {field: contact, label: "Who receives the statement and deadline reminders?", sample: Anika Sen, missing: Name the authorised contact., sensitive: true}
+    - {field: email, label: "Which email may receive these notes?", sample: operations@indigo-parcel.example, valid: "contains(value, '@')", missing: Give the authorised mailbox., sensitive: true}
+    - {field: portal_operator, label: "Who files and checks the seller portal?", sample: Anika Sen, missing: Name the portal operator., sensitive: true}
+    - {field: scope_ref, label: "Where did the seller agree the scope and evidence sharing?", sample: IPW-SCOPE-01, missing: Cite the written scope., sensitive: true}
+  required:
+    - {id: source-reports, what: "Prior claim history, incident and reimbursement exports and settlement rows.", why: Duplicate checks and settlements depend on full source coverage., how: The seller uploads exports and gives the report date and account identity through the approved route., until: Hold the review until the relevant exports and account rules are available.}
+    - {id: evidence-folder, what: "Proof by incident line, current portal requirements and deadline capture.", why: A case must have both truthful evidence and an attributable deadline., how: Record exact file and page or timestamp references in the case register., until: Keep the case in intake pending the specific gaps.}
+retention:
+  - id: next-return-wave
+    type: mcr_account
+    when: "state == 'active' and not empty(fields.handover_ref)"
+    every: month
+    action: Review the credits outside tolerance and the new returns batch with the seller. Renew only for the agreed account and coverage.
+upsell:
+  - id: proof-capture-coaching
+    type: mcr_account
+    when: "state == 'closed' and not empty(fields.handover_ref)"
+    action: Offer a separate packing and unboxing evidence checklist if missing proof prevented actionable claims.

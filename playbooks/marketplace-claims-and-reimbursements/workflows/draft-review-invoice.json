@@ -1,0 +1,184 @@
+{
+  "id": "draft-review-invoice",
+  "title": "Draft the accepted review fee",
+  "summary": "Draft one fixed fee from the written acceptance. The owner checks and issues the invoice in Money.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "account",
+        "kind": "tool",
+        "title": "Read the handover receipt and billed organisation",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.account_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Has the scoped handover been accepted?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.account.output.type }}",
+              "op": "eq",
+              "to": "mcr_account"
+            },
+            {
+              "value": "{{ nodes.account.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.account.output.state }}",
+              "op": "in",
+              "to": [
+                "active",
+                "closed"
+              ]
+            },
+            {
+              "value": "{{ nodes.account.output.fields.handover_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.account.output.fields.customer }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 300
+        }
+      },
+      {
+        "id": "choose",
+        "kind": "human",
+        "title": "Approve the fee draft",
+        "config": {
+          "question": "Draft the agreed fee for {{ nodes.account.output.title }} against the recorded handover? Check the written acceptance and billed organisation.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Draft for review"
+            },
+            {
+              "id": "defer",
+              "label": "Leave undrafted"
+            }
+          ],
+          "details": "{{ nodes.account.output.fields.handover_ref }}"
+        },
+        "position": {
+          "x": 0,
+          "y": 450
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft in Money",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ trigger.account_id }}",
+            "period": "{{ trigger.period }}",
+            "rule": "service-invoice"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the draft in Money before issuing",
+        "config": {},
+        "position": {
+          "x": 290,
+          "y": 0
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "No invoice drafted",
+        "config": {},
+        "position": {
+          "x": 290,
+          "y": 150
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "eligible",
+        "to": "choose",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "deferred",
+        "port": "no"
+      },
+      {
+        "from": "start",
+        "to": "account"
+      },
+      {
+        "from": "account",
+        "to": "eligible"
+      },
+      {
+        "from": "choose",
+        "to": "bill",
+        "port": "confirm"
+      },
+      {
+        "from": "choose",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "bill",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "account_id",
+        "label": "Seller claim account record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "period",
+        "label": "Month YYYY-MM for the draft run",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

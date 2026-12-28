@@ -1,0 +1,23 @@
+id: missing-proof
+title: No filing draft for incomplete, expired or falsely labelled cases
+kind: missing_information
+fixtures: [fixtures/exceptions.yaml]
+steps:
+  - check: {id: pack_complete, record: missing-proof, expect: fail}
+  - workflow:
+      id: review-claim
+      input: {case_id: "$fixture:missing-proof", review_ref: POP-NO-CLIP}
+      expect: {output: {output: {reason: "The required proof, verified cutoff, history search or supported amount is missing."}}}
+  - workflow:
+      id: review-claim
+      input: {case_id: "$fixture:expired", review_ref: POP-OLD-CASE}
+      expect: {output: {output: {reason: "The filing cutoff is expired, invalid or earlier than the incident anchor. Check the portal copy before preparing anything."}}}
+  - check: {id: pack_complete, record: improper, expect: fail}
+  - workflow:
+      id: review-claim
+      input: {case_id: "$fixture:improper", review_ref: POP-INTACT-RETURN}
+      expect: {output: {output: {reason: "The required proof, verified cutoff, history search or supported amount is missing."}}}
+  - call: {op: objects.get, input: {id: "$fixture:missing-proof"}, expect: {output: {state: intake}}}
+  - call: {op: objects.get, input: {id: "$fixture:expired"}, expect: {output: {state: intake}}}
+  - call: {op: objects.get, input: {id: "$fixture:improper"}, expect: {output: {state: intake}}}
+  - sent: {expect: 0}

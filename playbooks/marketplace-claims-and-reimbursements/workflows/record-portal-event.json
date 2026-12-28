@@ -1,0 +1,873 @@
+{
+  "id": "record-portal-event",
+  "title": "Record a claim or appeal portal event",
+  "summary": "Record an actual seller-supplied receipt or ruling with the exact time and source. Preserve first award and allow one evidence-backed appeal.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "case",
+        "kind": "tool",
+        "title": "Read the claim case",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.case_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        }
+      },
+      {
+        "id": "account",
+        "kind": "tool",
+        "title": "Read the authorised seller account",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.fields.account }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 300
+        }
+      },
+      {
+        "id": "siblings",
+        "kind": "tool",
+        "title": "Read all cases for this account",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcr_case",
+            "where": [
+              {
+                "field": "account",
+                "op": "eq",
+                "value": "{{ nodes.account.output.id }}"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 450
+        }
+      },
+      {
+        "id": "accounts",
+        "kind": "tool",
+        "title": "Compare seller identity across account records",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcr_account",
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "validate",
+        "kind": "code",
+        "title": "Validate the portal event against the case, proof and deadlines",
+        "config": {
+          "code": "class ReviewRequired extends Error {}\ntry {\nfunction instant(value) {\n  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$/.test(value)) return NaN;\n  const local = Date.parse(value.slice(0, 19) + 'Z');\n  if (!Number.isFinite(local) || new Date(local).toISOString().slice(0, 19) !== value.slice(0, 19)) return NaN;\n  return Date.parse(value);\n}\n\nconst normal = (value) => String(value ?? '').trim().toUpperCase();\nfunction uniqueIncident(row, siblings) {\n  const key = normal(row.fields.incident_key);\n  if (!key || siblings.total !== siblings.rows.length || siblings.rows.some(other => other.id !== row.id &&\n      normal(other.fields.incident_key) === key &&\n      (other.state !== 'closed' || other.fields.portal_id || other.fields.filing_ref))) {\n    throw new ReviewRequired('This incident has another current record or an earlier filing. Compare the portal history and keep one case before proceeding.');\n  }\n}\n\nconst {row, account, siblings, incoming: e} = input;\n\nif (row.type !== 'mcr_case' || row.archived || account.type !== 'mcr_account' || account.archived\n    || account.state !== 'active' || !account.fields.scope_ref || !account.fields.portal_operator) {\n  throw new ReviewRequired('Open an active seller account with written scope and a named portal operator.');\n}\n\nif (input.accounts.total !== input.accounts.rows.length || input.accounts.rows.some(other =>\n    other.id !== account.id && normal(other.fields.marketplace) === normal(account.fields.marketplace)\n    && normal(other.fields.seller_ref) === normal(account.fields.seller_ref))) {\n  throw new ReviewRequired('This marketplace seller is in more than one account record. Reconcile the accounts before proceeding.');\n}\n\nuniqueIncident(row, siblings);\nconst f = row.fields;\nconst now = Date.parse(input.now);\nconst at = instant(e.event_at);\nconst text = (s) => String(s ?? '').trim();\nconst referenced = () => text(e.event_ref) && Number.isFinite(at) && at <= now;\nconst appealOpen = ['partial', 'rejected'].includes(row.state) && !f.appealed_at\n  && f.appeal_policy_ref && instant(f.appeal_cutoff) > instant(f.decision_at);\nfunction freshProof() {\n  const proof = normal(e.new_proof);\n  return proof && ![f.identity_ref, f.incident_ref, f.value_ref, f.decision_ref].some(ref => normal(ref) === proof);\n}\nconst claimId = normal(e.portal_id);\nif (e.action === 'file') {\n  if (row.state !== 'ready' || !referenced() || !claimId || !f.review_ref || f.genuine !== true\n      || !(at <= instant(f.filing_cutoff)) || e.event_at.slice(0, 10) < f.incident_on) {\n    throw new ReviewRequired('Check the cleared case, real submission receipt and filing time against the verified cutoff.');\n  }\n  if ((f.portal_id && normal(f.portal_id) !== claimId) || (f.filing_ref && f.filing_ref !== e.event_ref)\n      || (f.filed_at && f.filed_at !== e.event_at) || siblings.rows.some(other =>\n          other.id !== row.id && normal(other.fields.portal_id) === claimId)) {\n    throw new ReviewRequired('This seller account already holds the claim identifier or a different filing receipt.');\n  }\n  return {event: 'file', cutoff: '', preview: 'Claim ' + claimId + ' filed at ' + e.event_at + ' under ' + e.event_ref};\n}\nif (e.action === 'decision') {\n  const award = Number(e.award_minor);\n  const earliest = instant(row.state === 'appealed' ? f.appealed_at : f.filed_at);\n  const first = row.state === 'filed';\n  if (!(first || row.state === 'appealed') || !f.portal_id || !referenced() || !(at >= earliest)\n      || !text(e.reason) || text(e.award_minor) === '' || !Number.isSafeInteger(award)\n      || award < 0 || f.requested.currency !== 'INR' || award > f.requested.minor\n      || (award > 0 && (!e.expected_by || e.expected_by < e.event_at.slice(0, 10)))) {\n    throw new ReviewRequired('Give the portal ruling, factual reason, cumulative INR award up to the claim amount, and a credit review date for any positive award.');\n  }\n  if (f.decision_ref && (first || instant(f.decision_at) >= earliest) &&\n      (f.decision_ref !== e.event_ref || f.decision_at !== e.event_at || f.expected?.minor !== award\n        || f.decision_reason !== e.reason || (f.expected_by ?? '') !== e.expected_by\n        || (f.appeal_cutoff ?? '') !== e.appeal_cutoff || (f.appeal_policy_ref ?? '') !== e.appeal_policy_ref)) {\n    throw new ReviewRequired('A different decision is already recorded for this stage. Reconcile its evidence before retrying.');\n  }\n  if (Boolean(e.appeal_cutoff) !== Boolean(e.appeal_policy_ref)\n      || (e.appeal_cutoff && (!first || award === f.requested.minor || !(instant(e.appeal_cutoff) > at)))) {\n    throw new ReviewRequired('Enter a cited appeal cutoff only for a first partial award or rejection with an appeal option.');\n  }\n  return {\n    event: award === 0 ? 'rejected' : award < f.requested.minor ? 'partial' : 'awarded',\n    cutoff: '',\n    award: {minor: award, currency: 'INR'},\n    initial: first ? {minor: award, currency: 'INR'} : f.initial_award,\n    first_ref: first ? e.event_ref : f.first_decision_ref,\n    preview: 'Portal ruling ' + e.event_ref + ' awards INR ' + (award / 100).toFixed(2) + ' in total. Reason: ' + e.reason\n  };\n}\nif (e.action === 'prepare_appeal' || e.action === 'appeal') {\n  const preparing = e.action === 'prepare_appeal';\n  const retry = !preparing && ['partial', 'rejected'].includes(row.state) && f.appeal_ref === e.event_ref\n    && f.appealed_at === e.event_at && f.appeal_proof_ref === e.new_proof;\n  if (!(appealOpen || retry) || !freshProof() || (preparing && !(instant(f.appeal_cutoff) > now))\n      || (!preparing && (!referenced() || !(at > instant(f.decision_at) && at <= instant(f.appeal_cutoff))\n        || (f.appeal_ref && !retry)))) {\n    throw new ReviewRequired('The case needs an unused appeal option, timely portal evidence and new proof specific to the decision. Keep the existing ruling while you check.');\n  }\n  return {event: e.action, cutoff: preparing ? f.appeal_cutoff : '',\n    preview: 'Portal appeal ' + e.event_ref + ' filed at ' + e.event_at + ' with new proof ' + e.new_proof};\n}\nthrow new ReviewRequired('Choose file, decision, prepare_appeal or appeal.');\n} catch (error) {\n  if (!(error instanceof ReviewRequired)) throw error;\n  return {reason: error.message};\n}\n",
+          "input": {
+            "row": "{{ nodes.case.output }}",
+            "account": "{{ nodes.account.output }}",
+            "siblings": "{{ nodes.siblings.output }}",
+            "accounts": "{{ nodes.accounts.output }}",
+            "now": "{{ now }}",
+            "incoming": {
+              "action": "{{ trigger.action }}",
+              "event_at": "{{ trigger.event_at | default('', true) }}",
+              "event_ref": "{{ trigger.event_ref | default('', true) }}",
+              "portal_id": "{{ trigger.portal_id | default('', true) }}",
+              "reason": "{{ trigger.reason | default('', true) }}",
+              "award_minor": "{{ trigger.award_minor | default('') }}",
+              "expected_by": "{{ trigger.expected_by | default('', true) }}",
+              "appeal_cutoff": "{{ trigger.appeal_cutoff | default('', true) }}",
+              "appeal_policy_ref": "{{ trigger.appeal_policy_ref | default('', true) }}",
+              "new_proof": "{{ trigger.new_proof | default('', true) }}"
+            }
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "is_draft",
+        "kind": "condition",
+        "title": "Is the owner preparing appeal wording?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ trigger.action }}",
+              "op": "eq",
+              "to": "prepare_appeal"
+            }
+          ]
+        },
+        "position": {
+          "x": 290,
+          "y": 150
+        }
+      },
+      {
+        "id": "appeal_check",
+        "kind": "tool",
+        "title": "Check the reviewed appeal sources",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "appeal_evidence",
+            "record": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 300
+        }
+      },
+      {
+        "id": "appeal_current",
+        "kind": "condition",
+        "title": "Are the decision and appeal sources complete?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.appeal_check.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 290,
+          "y": 450
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Prepare a private appeal draft",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "appeal-pack",
+            "record": "{{ nodes.case.output.id }}",
+            "with": {
+              "new_proof": "{{ trigger.new_proof }}"
+            }
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 600
+        }
+      },
+      {
+        "id": "draft_done",
+        "kind": "end",
+        "title": "Show the appeal draft without recording a filing",
+        "config": {
+          "result": {
+            "body": "{{ nodes.draft.output.body }}"
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 0
+        }
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Compare the portal source",
+        "config": {
+          "question": "Record this event only after checking the exact seller account, receipt or ruling against the portal.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record verified event"
+            },
+            {
+              "id": "defer",
+              "label": "Leave unchanged"
+            }
+          ],
+          "details": "{{ nodes.validate.output.result.preview }}"
+        },
+        "position": {
+          "x": 580,
+          "y": 150
+        }
+      },
+      {
+        "id": "route",
+        "kind": "switch",
+        "title": "Choose which evidence fields to preserve",
+        "config": {
+          "value": "{{ trigger.action }}",
+          "cases": [
+            {
+              "id": "file",
+              "label": "Filing receipt",
+              "op": "eq",
+              "to": "file"
+            },
+            {
+              "id": "decision",
+              "label": "Portal decision",
+              "op": "eq",
+              "to": "decision"
+            },
+            {
+              "id": "appeal",
+              "label": "Appeal receipt",
+              "op": "eq",
+              "to": "appeal"
+            }
+          ]
+        },
+        "position": {
+          "x": 580,
+          "y": 300
+        }
+      },
+      {
+        "id": "file",
+        "kind": "tool",
+        "title": "Store the verified file evidence",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "portal_id": "{{ trigger.portal_id | trim | upper }}",
+              "filing_ref": "{{ trigger.event_ref }}",
+              "filed_at": "{{ trigger.event_at }}"
+            }
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 450
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "decision",
+        "kind": "tool",
+        "title": "Store the verified decision evidence",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "decision_ref": "{{ trigger.event_ref }}",
+              "decision_reason": "{{ trigger.reason }}",
+              "decision_at": "{{ trigger.event_at }}",
+              "expected": "{{ nodes.validate.output.result.award }}",
+              "initial_award": "{{ nodes.validate.output.result.initial }}",
+              "first_decision_ref": "{{ nodes.validate.output.result.first_ref }}",
+              "expected_by": "{{ trigger.expected_by | default('', true) }}",
+              "appeal_cutoff": "{{ trigger.appeal_cutoff | default('', true) }}",
+              "appeal_policy_ref": "{{ trigger.appeal_policy_ref | default('', true) }}"
+            }
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "appeal",
+        "kind": "tool",
+        "title": "Store the verified appeal evidence",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "appeal_ref": "{{ trigger.event_ref }}",
+              "appealed_at": "{{ trigger.event_at }}",
+              "appeal_proof_ref": "{{ trigger.new_proof }}"
+            }
+          }
+        },
+        "position": {
+          "x": 870,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "decision_stage",
+        "kind": "switch",
+        "title": "Choose the award stage from the validated cumulative amount",
+        "config": {
+          "value": "{{ nodes.validate.output.result.event }}",
+          "cases": [
+            {
+              "id": "partial",
+              "label": "Partial award",
+              "op": "eq",
+              "to": "partial"
+            },
+            {
+              "id": "rejected",
+              "label": "Rejected",
+              "op": "eq",
+              "to": "rejected"
+            },
+            {
+              "id": "awarded",
+              "label": "Full award",
+              "op": "eq",
+              "to": "awarded"
+            }
+          ]
+        },
+        "position": {
+          "x": 870,
+          "y": 150
+        }
+      },
+      {
+        "id": "move_file",
+        "kind": "tool",
+        "title": "Advance the case to file",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.id }}",
+            "event": "file"
+          }
+        },
+        "position": {
+          "x": 870,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "move_appeal",
+        "kind": "tool",
+        "title": "Advance the case to appeal",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.id }}",
+            "event": "appeal"
+          }
+        },
+        "position": {
+          "x": 870,
+          "y": 450
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "move_partial",
+        "kind": "tool",
+        "title": "Advance the case to partial",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.id }}",
+            "event": "partial"
+          }
+        },
+        "position": {
+          "x": 870,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "move_rejected",
+        "kind": "tool",
+        "title": "Advance the case to rejected",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.id }}",
+            "event": "rejected"
+          }
+        },
+        "position": {
+          "x": 1160,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "move_awarded",
+        "kind": "tool",
+        "title": "Advance the case to awarded",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.id }}",
+            "event": "awarded"
+          }
+        },
+        "position": {
+          "x": 1160,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The portal event is recorded",
+        "config": {},
+        "position": {
+          "x": 1160,
+          "y": 300
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "No portal event recorded",
+        "config": {},
+        "position": {
+          "x": 1160,
+          "y": 450
+        }
+      },
+      {
+        "id": "conflict",
+        "kind": "end",
+        "title": "The record or stage changed. Compare the stored evidence and retry with the same portal receipt.",
+        "config": {},
+        "position": {
+          "x": 1160,
+          "y": 600
+        }
+      },
+      {
+        "id": "validate_accepted",
+        "kind": "condition",
+        "title": "Is the evidence ready for this action?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.validate.output.result.reason | default('', true) }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1450,
+          "y": 0
+        }
+      },
+      {
+        "id": "validate_held",
+        "kind": "end",
+        "title": "Review the evidence before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.validate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 1450,
+          "y": 150
+        }
+      },
+      {
+        "id": "validate_error",
+        "kind": "end",
+        "title": "Review the record before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.validate.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 1450,
+          "y": 300
+        }
+      },
+      {
+        "id": "latest_case",
+        "kind": "tool",
+        "title": "Read the case after the owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1450,
+          "y": 450
+        }
+      },
+      {
+        "id": "latest_account",
+        "kind": "tool",
+        "title": "Read the account after the owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.account.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1450,
+          "y": 600
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "code",
+        "title": "Confirm the reviewed facts are current",
+        "config": {
+          "code": "if (input.before.version !== input.after.version || input.scope.version !== input.current_scope.version) {\n  throw new Error('The case or seller scope changed during review. Reopen the current records and review again.');\n}\nif (input.cutoff && Date.parse(input.cutoff) <= Date.parse(input.now)) {\n  throw new Error('The reviewed cutoff passed while waiting. Check the portal before proceeding.');\n}\nreturn true;\n",
+          "input": {
+            "before": "{{ nodes.case.output }}",
+            "after": "{{ nodes.latest_case.output }}",
+            "scope": "{{ nodes.account.output }}",
+            "current_scope": "{{ nodes.latest_account.output }}",
+            "cutoff": "{{ nodes.validate.output.result.cutoff }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 1740,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Review the record before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.unchanged.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 1740,
+          "y": 150
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "case"
+      },
+      {
+        "from": "case",
+        "to": "account"
+      },
+      {
+        "from": "account",
+        "to": "siblings"
+      },
+      {
+        "from": "siblings",
+        "to": "accounts"
+      },
+      {
+        "from": "is_draft",
+        "to": "appeal_check",
+        "port": "yes"
+      },
+      {
+        "from": "is_draft",
+        "to": "approve",
+        "port": "no"
+      },
+      {
+        "from": "appeal_current",
+        "to": "draft",
+        "port": "yes"
+      },
+      {
+        "from": "appeal_current",
+        "to": "deferred",
+        "port": "no"
+      },
+      {
+        "from": "route",
+        "to": "file",
+        "port": "file"
+      },
+      {
+        "from": "file",
+        "to": "move_file"
+      },
+      {
+        "from": "file",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "route",
+        "to": "decision",
+        "port": "decision"
+      },
+      {
+        "from": "decision",
+        "to": "decision_stage"
+      },
+      {
+        "from": "decision",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "route",
+        "to": "appeal",
+        "port": "appeal"
+      },
+      {
+        "from": "appeal",
+        "to": "move_appeal"
+      },
+      {
+        "from": "appeal",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "route",
+        "to": "deferred",
+        "port": "other"
+      },
+      {
+        "from": "move_file",
+        "to": "done"
+      },
+      {
+        "from": "move_file",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "move_appeal",
+        "to": "done"
+      },
+      {
+        "from": "move_appeal",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "move_partial",
+        "to": "done"
+      },
+      {
+        "from": "move_partial",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "decision_stage",
+        "to": "move_partial",
+        "port": "partial"
+      },
+      {
+        "from": "move_rejected",
+        "to": "done"
+      },
+      {
+        "from": "move_rejected",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "decision_stage",
+        "to": "move_rejected",
+        "port": "rejected"
+      },
+      {
+        "from": "move_awarded",
+        "to": "done"
+      },
+      {
+        "from": "move_awarded",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "decision_stage",
+        "to": "move_awarded",
+        "port": "awarded"
+      },
+      {
+        "from": "decision_stage",
+        "to": "conflict",
+        "port": "other"
+      },
+      {
+        "from": "accounts",
+        "to": "validate"
+      },
+      {
+        "from": "validate_accepted",
+        "to": "is_draft",
+        "port": "yes"
+      },
+      {
+        "from": "validate_accepted",
+        "to": "validate_held",
+        "port": "no"
+      },
+      {
+        "from": "validate",
+        "to": "validate_accepted"
+      },
+      {
+        "from": "validate",
+        "to": "validate_error",
+        "port": "error"
+      },
+      {
+        "from": "appeal_check",
+        "to": "appeal_current"
+      },
+      {
+        "from": "draft",
+        "to": "draft_done"
+      },
+      {
+        "from": "approve",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "approve",
+        "to": "latest_case",
+        "port": "confirm"
+      },
+      {
+        "from": "latest_case",
+        "to": "latest_account"
+      },
+      {
+        "from": "latest_account",
+        "to": "unchanged"
+      },
+      {
+        "from": "unchanged",
+        "to": "route"
+      },
+      {
+        "from": "unchanged",
+        "to": "stale",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "case_id",
+        "label": "Reimbursement case record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "action",
+        "label": "file, decision, prepare_appeal or appeal",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "event_at",
+        "label": "Actual portal timestamp with numeric offset",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "event_ref",
+        "label": "Portal receipt or decision source",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "portal_id",
+        "label": "Portal claim identifier on the receipt",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "reason",
+        "label": "Portal reason or ruling",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "award_minor",
+        "label": "Cumulative award including any appeal, in paise",
+        "kind": "integer",
+        "required": false
+      },
+      {
+        "id": "expected_by",
+        "label": "Agreed date to check for the posted credit",
+        "kind": "date",
+        "required": false
+      },
+      {
+        "id": "appeal_cutoff",
+        "label": "Exact portal appeal cutoff with numeric offset",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "appeal_policy_ref",
+        "label": "Dated proof of applicable appeal option and cutoff",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "new_proof",
+        "label": "New evidence reference and what it clarifies",
+        "kind": "text",
+        "required": false
+      }
+    ]
+  }
+}

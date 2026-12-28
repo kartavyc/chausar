@@ -1,0 +1,78 @@
+customer:
+  who: Indian marketplace merchants whose return or fulfilment reports show missing stock, damaged parcels, or the wrong item coming back.
+  size: Begin with one seller account and one week of incidents. Include only claim lines the owner and seller can review before their portal cutoffs.
+  where: Seller operations partners, warehouse service firms and introductions from marketplace finance advisers.
+  buyer: The seller owner or operations lead who controls proof collection and has a named authorised portal operator.
+  signals:
+    - The returns station has opening videos but no register of deadlines, case IDs and outcomes.
+    - A settlement contains a deduction or credit that staff cannot tie to the affected order line.
+    - A return wave has produced repeated exports, incomplete evidence and cases that may already be in the portal.
+  not_for:
+    - Requests to relabel an intact return, reuse unrelated images, inflate the amount, or bypass a suspended account.
+    - Sellers unable to share redacted evidence, confirm current case rules or provide authorised portal access through their own operator.
+problem:
+  statement: The warehouse records the parcel, the portal records the claim and finance sees the credit. Without a common record, genuine incidents can miss cutoffs, be claimed twice or appear paid when the credit is still absent.
+  cost: Staff repeat searches across exports and open cases, while unsupported or late rows consume review time and unresolved credits stay outside the seller's cash picture.
+  alternatives:
+    - A manual seller operations spreadsheet with a folder per incident and a separate settlement match.
+    - A managed claim filing partner such as Eshopbox, subject to its coverage, evidence rules and terms.
+outcome:
+  statement: A seller can trace each actionable claim to its proof and cutoff, each filed case to the portal receipt, and each portal award to the net credits actually posted against it.
+  measured_by: [ready, filed, disputed_decisions, open_filing, awarded_value, statement_lines]
+offer:
+  name: Marketplace claim recovery review
+  summary: Review a scoped account, prepare evidence and an appeal where support exists, and explain the difference between the latest award and posted reimbursement.
+  deliverables:
+    - {what: A case register with cited filing cutoffs and private filing packs for supported incidents., by: [inventory, approve-pack, deadline-watch]}
+    - {what: A record of filing receipts, decisions and newly supported appeals., by: [portal-record, appeal-review]}
+    - {what: A private claim-by-claim settlement statement showing short, excess and unresolved amounts., by: [reconcile]}
+  includes:
+    - {what: A review of the issued service invoice against the accepted scope., by: [service-invoice]}
+  excludes:
+    - Portal submission, status polling or appeals performed by Chausar, and reimbursements or bank postings made on the seller's behalf.
+    - Proving physical events from text excerpts, determining liability or representing the seller in legal disputes.
+    - Whole-store margin accounting, non-INR awards, and allocation of pooled settlement lines without an authorised split.
+  cycle: Check new exports and open cutoffs weekly and after a portal decision. Reconcile on each available settlement export.
+  pilot: Use one return batch with known evidence, a prior claim export and a settlement statement. Agree the line count, review period and fixed fee before starting.
+pricing:
+  model: Fixed fee for one defined review and accepted handover. Portal awards and credits do not determine the service charge.
+  components:
+    - {id: review, label: Marketplace claims review and handover, kind: fixed, price: review_fee, when: Draft once after written acceptance of the scoped handover.}
+  guidance:
+    - Set the price from the expected proof-review hours, historical portal reconciliation and number of expected exports.
+    - Quote a new scope for later batches or a packaging and return-evidence review.
+economics:
+  assumptions:
+    - {id: case_count, label: Incident lines per pilot, value: 20, unit: case lines, source: estimate, note: Count distinct incidents in the authorised pilot export.}
+    - {id: minutes_per_case, label: Manual proof review, value: 8, unit: minutes per case, source: estimate, note: Time proof comparison and the portal cross-check for the first twenty incidents.}
+    - {id: ledger_minutes, label: Settlement and handover time, value: 80, unit: minutes per pilot, source: estimate, note: Time source matching and review after the first two statement exports.}
+    - {id: hourly_value, label: Owner time, value: 750, unit: INR per hour, source: estimate, note: Replace with the owner's actual alternative earnings.}
+  formulas:
+    - {id: hours, label: Estimated hands-on hours, unit: hours, expr: "(a.case_count * a.minutes_per_case + a.ledger_minutes) / 60"}
+    - {id: cost, label: Estimated hands-on cost, unit: INR, expr: "f.hours * a.hourly_value"}
+    - {id: margin, label: Fee less estimated labour, unit: INR, expr: "params.review_fee - f.cost"}
+  sensitivity:
+    - Proof quality and the effort to assign unlabelled adjustments dominate the quote. Estimate them separately and review actual time after each pilot.
+    - Measure awards and credited value by account and incident category before considering outcome-linked pricing.
+check_before_relying:
+  - Confirm every filing or appeal cutoff, time zone, evidence requirement and portal eligibility in the authorised seller account. Regional forum posts and mirrored FAQs are research pointers.
+  - Test whether seller operations firms in your market can introduce qualified sellers. The research did not establish a local rate or acceptance percentage.
+limits:
+  - id: portal-window
+    kind: platform
+    rule: Use the exact seller-account cutoff and versioned portal requirement for each incident.
+    handling: Hold unverified cutoffs and proof. Only the seller's operator confirms and submits in the portal.
+    sources: [flipkart-faq, amazon-policy]
+    enforced_by: [pack_complete, alert_words]
+  - id: proof-integrity
+    kind: ethics
+    rule: A claim must refer to a genuine incident, the affected item and a supported amount. An appeal needs new attributable proof.
+    handling: Compare originals in the approved folder and record the relevant references. Exclude fabricated, inflated or unrelated claims.
+    sources: [wareiq, eshopbox]
+    enforced_by: [pack_complete, appeal_evidence, proof_review]
+  - id: settlement-trail
+    kind: professional
+    rule: Identify the source of each posted credit and reversal before treating a portal award as recovered value.
+    handling: Hold ambiguous source lines and surface the variance against the documented award.
+    sources: [eshopbox]
+    enforced_by: [statement_source]

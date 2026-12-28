@@ -1,0 +1,21 @@
+note: Fictional repeated incident, existing marketplace claim ID and conflicting settlement lines.
+records:
+  - ref: fennel
+    type: mcr_account
+    state: active
+    fields: {label: Fennel Workshop seller desk, marketplace: Northern Market, seller_ref: FEN-44, contact: Tanu Iyer, email: ops@fennel-workshop.example, portal_operator: Tanu Iyer, scope_ref: FW-SCOPE}
+  - ref: first
+    type: mcr_case
+    fields: {label: Fennel parcel claim, account: fennel, incident_key: "R-101|SKU-A", kind: damaged_return, incident_on: "2026-12-18", filing_cutoff: "2027-01-10T18:00:00+05:30", policy_ref: FW-P1, history_ref: FW-H1, identity_ref: FW-I1, incident_ref: FW-CLIP1, value_ref: FW-V1, facts: The parcel was returned with a broken side panel., genuine: true, requested: 350, ceiling: 350}
+  - ref: repeated
+    type: mcr_case
+    fields: {label: Same Fennel parcel from re-export, account: fennel, incident_key: "r-101|sku-a", kind: wrong_return, closure_ref: FW-DUPLICATE-1}
+  - ref: other
+    type: mcr_case
+    fields: {label: Another Fennel parcel claim, account: fennel, incident_key: "R-102|SKU-B", kind: lost_inventory, incident_on: "2026-12-18", filing_cutoff: "2027-01-10T18:00:00+05:30", policy_ref: FW-P2, history_ref: FW-H2, identity_ref: FW-I2, incident_ref: FW-REPORT2, value_ref: FW-V2, facts: The adjustment reports one missing unit., genuine: true, requested: 100, ceiling: 100}
+  - ref: conflicting1
+    type: mcr_credit
+    fields: {label: Initial export credit, account: fennel, line_key: FW-T1, portal_id: FW-CLAIM-1, source_ref: FW-19 row 4, mapping_ref: Claim column, posted_on: "2026-12-19", amount: 300}
+  - ref: conflicting2
+    type: mcr_credit
+    fields: {label: Conflicting amount for same line, account: fennel, line_key: FW-T1, portal_id: FW-CLAIM-1, source_ref: FW-20 row 9, mapping_ref: Claim column, posted_on: "2026-12-20", amount: 320}

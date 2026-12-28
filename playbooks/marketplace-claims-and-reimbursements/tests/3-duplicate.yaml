@@ -1,0 +1,29 @@
+id: repeated-incident-and-credit
+title: Duplicate incident and portal ID are held, and a changed amount on the same settlement line is quarantined
+kind: duplicate
+fixtures: [fixtures/repeated.yaml]
+steps:
+  - workflow:
+      id: review-claim
+      input: {case_id: "$fixture:first", review_ref: FW-REVIEW}
+      expect: {output: {output: {reason: "This incident has another current record or an earlier filing. Compare the portal history and keep one case before proceeding."}}}
+  - call: {op: objects.get, input: {id: "$fixture:first"}, expect: {output: {state: intake}}}
+  - call: {op: objects.move, input: {id: "$fixture:repeated", event: close}, expect: {output: {state: closed}}}
+  - workflow: {id: review-claim, input: {case_id: "$fixture:first", review_ref: FW-REVIEW}, choices: {review: confirm}, expect: {}}
+  - workflow:
+      id: record-portal-event
+      input: {case_id: "$fixture:first", action: file, portal_id: FW-CLAIM-1, event_ref: FW-FILING-1, event_at: "2026-12-19T08:00:00+05:30"}
+      choices: {approve: confirm}
+      expect: {}
+  - workflow: {id: review-claim, input: {case_id: "$fixture:other", review_ref: FW-REVIEW-2}, choices: {review: confirm}, expect: {}}
+  - workflow:
+      id: record-portal-event
+      input: {case_id: "$fixture:other", action: file, portal_id: fw-claim-1, event_ref: FW-FILING-2, event_at: "2026-12-19T08:30:00+05:30"}
+      expect: {output: {output: {reason: "This seller account already holds the claim identifier or a different filing receipt."}}}
+  - call: {op: objects.get, input: {id: "$fixture:other"}, expect: {output: {state: ready}}}
+  - workflow:
+      id: build-settlement-statement
+      input: {account_id: "$fixture:fennel", through: "2026-12-19", coverage_ref: FW-19 checked against bank register and correction export FW-20, revision: sample}
+      choices: {review: confirm}
+      expect: {output: {output: {result: {cases: 3, conflicts: 1, matched: 0, actual_minor: 0, outcomes: {Source or identity review: 1, No award recorded: 2}}}}}
+  - sent: {expect: 0}

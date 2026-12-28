@@ -1,0 +1,15 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+invoices:
+  - id: service-invoice
+    title: Accepted marketplace claims review
+    every: once
+    for: {type: mcr_account, bill_to: customer, if: "in(state, ['active', 'closed']) and not empty(fields.handover_ref)"}
+    components: [review]
+    message: invoice-note
+terms: Draft the agreed fixed review fee after written handover acceptance. The owner compares the amount and customer with the scope before issuing in Money.
+late:
+  - Verify receipt of the issued invoice with the seller contact and use the agreed billing route for follow-up.
+disputes: Check the agreed line count, review window and acceptance against the issued invoice and correct it in Money when needed.
+tax: Have the desk's accountant confirm the applicable GST treatment, service code and invoice details before issue.

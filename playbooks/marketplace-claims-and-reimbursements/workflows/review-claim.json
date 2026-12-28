@@ -1,0 +1,502 @@
+{
+  "id": "review-claim",
+  "title": "Review the filing pack",
+  "summary": "Check the current case, duplicate incident, seller account, proof and exact cutoff before preparing a pack for the seller.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "case",
+        "kind": "tool",
+        "title": "Read the claim case",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.case_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        }
+      },
+      {
+        "id": "account",
+        "kind": "tool",
+        "title": "Read the authorised seller account",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.fields.account }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 300
+        }
+      },
+      {
+        "id": "siblings",
+        "kind": "tool",
+        "title": "Read all cases for this account",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcr_case",
+            "where": [
+              {
+                "field": "account",
+                "op": "eq",
+                "value": "{{ nodes.account.output.id }}"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 450
+        }
+      },
+      {
+        "id": "accounts",
+        "kind": "tool",
+        "title": "Compare seller identity across account records",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcr_account",
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "proof",
+        "kind": "tool",
+        "title": "Check required case evidence",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "pack_complete",
+            "record": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 0
+        }
+      },
+      {
+        "id": "complete",
+        "kind": "condition",
+        "title": "Does the case have the required source evidence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.proof.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 290,
+          "y": 150
+        }
+      },
+      {
+        "id": "validate",
+        "kind": "code",
+        "title": "Check the incident identity, amount and filing cutoff",
+        "config": {
+          "code": "class ReviewRequired extends Error {}\ntry {\nfunction instant(value) {\n  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}$/.test(value)) return NaN;\n  const local = Date.parse(value.slice(0, 19) + 'Z');\n  if (!Number.isFinite(local) || new Date(local).toISOString().slice(0, 19) !== value.slice(0, 19)) return NaN;\n  return Date.parse(value);\n}\n\nconst normal = (value) => String(value ?? '').trim().toUpperCase();\nfunction uniqueIncident(row, siblings) {\n  const key = normal(row.fields.incident_key);\n  if (!key || siblings.total !== siblings.rows.length || siblings.rows.some(other => other.id !== row.id &&\n      normal(other.fields.incident_key) === key &&\n      (other.state !== 'closed' || other.fields.portal_id || other.fields.filing_ref))) {\n    throw new ReviewRequired('This incident has another current record or an earlier filing. Compare the portal history and keep one case before proceeding.');\n  }\n}\n\nconst {row, account, siblings} = input;\n\nif (row.type !== 'mcr_case' || row.archived || account.type !== 'mcr_account' || account.archived\n    || account.state !== 'active' || !account.fields.scope_ref || !account.fields.portal_operator) {\n  throw new ReviewRequired('Open an active seller account with written scope and a named portal operator.');\n}\n\nif (input.accounts.total !== input.accounts.rows.length || input.accounts.rows.some(other =>\n    other.id !== account.id && normal(other.fields.marketplace) === normal(account.fields.marketplace)\n    && normal(other.fields.seller_ref) === normal(account.fields.seller_ref))) {\n  throw new ReviewRequired('This marketplace seller is in more than one account record. Reconcile the accounts before proceeding.');\n}\n\nif (row.state !== 'intake' || row.fields.portal_id || !String(input.review ?? '').trim()) {\n  throw new ReviewRequired('Use an intake case without a portal claim. Cite the owner review and the earlier-claim search.');\n}\nuniqueIncident(row, siblings);\nconst f = row.fields;\nconst cutoff = instant(f.filing_cutoff);\nif (!(cutoff > Date.parse(input.now)) || f.filing_cutoff.slice(0, 10) < f.incident_on) {\n  throw new ReviewRequired('The filing cutoff is expired, invalid or earlier than the incident anchor. Check the portal copy before preparing anything.');\n}\nif (f.requested.currency !== 'INR' || f.ceiling.currency !== 'INR'\n    || f.requested.minor <= 0 || f.requested.minor > f.ceiling.minor) {\n  throw new ReviewRequired('Use a positive INR request up to the amount supported by the cited valuation.');\n}\nconst incidentKinds = {\n  damaged_return: 'Damaged return', wrong_return: 'Wrong item returned',\n  lost_inventory: 'Lost fulfilment inventory', missing_return: 'Missing return',\n  undelivered_shipment: 'Undelivered shipment'\n};\nreturn {cutoff: f.filing_cutoff, incident_kind: incidentKinds[f.kind]};\n} catch (error) {\n  if (!(error instanceof ReviewRequired)) throw error;\n  return {reason: error.message};\n}\n",
+          "input": {
+            "row": "{{ nodes.case.output }}",
+            "account": "{{ nodes.account.output }}",
+            "siblings": "{{ nodes.siblings.output }}",
+            "accounts": "{{ nodes.accounts.output }}",
+            "now": "{{ now }}",
+            "review": "{{ trigger.review_ref }}"
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "pack",
+        "kind": "tool",
+        "title": "Render the private filing draft",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "filing-pack",
+            "record": "{{ nodes.case.output.id }}",
+            "with": {
+              "incident_kind": "{{ nodes.validate.output.result.incident_kind }}"
+            }
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 450
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Verify the actual proof",
+        "config": {
+          "question": "Compare the order or inventory line, incident evidence, valuation, policy capture and prior portal history before clearing this pack. Confirm the seller has authority to file.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Clear this case"
+            },
+            {
+              "id": "defer",
+              "label": "Keep in intake"
+            }
+          ],
+          "details": "{{ nodes.pack.output.body }}"
+        },
+        "position": {
+          "x": 290,
+          "y": 600
+        }
+      },
+      {
+        "id": "store",
+        "kind": "tool",
+        "title": "Record the owner’s proof review",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.case.output.id }}",
+            "version": "{{ nodes.case.output.version }}",
+            "fields": {
+              "review_ref": "{{ trigger.review_ref }}"
+            }
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "ready",
+        "kind": "tool",
+        "title": "Clear the filing pack",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.id }}",
+            "event": "ready"
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Private filing draft cleared for seller review",
+        "config": {
+          "result": {
+            "body": "{{ nodes.pack.output.body }}"
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 300
+        }
+      },
+      {
+        "id": "missing",
+        "kind": "end",
+        "title": "Keep the case in intake",
+        "config": {
+          "result": {
+            "reason": "The required proof, verified cutoff, history search or supported amount is missing."
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 450
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "Leave the case in intake while evidence is checked",
+        "config": {},
+        "position": {
+          "x": 580,
+          "y": 600
+        }
+      },
+      {
+        "id": "conflict",
+        "kind": "end",
+        "title": "The case changed or the stage could not be advanced. Review the current case before retrying.",
+        "config": {},
+        "position": {
+          "x": 870,
+          "y": 0
+        }
+      },
+      {
+        "id": "validate_accepted",
+        "kind": "condition",
+        "title": "Is the evidence ready for this action?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.validate.output.result.reason | default('', true) }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 870,
+          "y": 150
+        }
+      },
+      {
+        "id": "validate_held",
+        "kind": "end",
+        "title": "Review the evidence before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.validate.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 870,
+          "y": 300
+        }
+      },
+      {
+        "id": "validate_error",
+        "kind": "end",
+        "title": "Review the record before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.validate.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 870,
+          "y": 450
+        }
+      },
+      {
+        "id": "latest_case",
+        "kind": "tool",
+        "title": "Read the case after the owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 870,
+          "y": 600
+        }
+      },
+      {
+        "id": "latest_account",
+        "kind": "tool",
+        "title": "Read the account after the owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.account.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1160,
+          "y": 0
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "code",
+        "title": "Confirm the reviewed facts are current",
+        "config": {
+          "code": "if (input.before.version !== input.after.version || input.scope.version !== input.current_scope.version) {\n  throw new Error('The case or seller scope changed during review. Reopen the current records and review again.');\n}\nif (input.cutoff && Date.parse(input.cutoff) <= Date.parse(input.now)) {\n  throw new Error('The reviewed cutoff passed while waiting. Check the portal before proceeding.');\n}\nreturn true;\n",
+          "input": {
+            "before": "{{ nodes.case.output }}",
+            "after": "{{ nodes.latest_case.output }}",
+            "scope": "{{ nodes.account.output }}",
+            "current_scope": "{{ nodes.latest_account.output }}",
+            "cutoff": "{{ nodes.validate.output.result.cutoff }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 1160,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Review the record before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.unchanged.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 1160,
+          "y": 300
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "case"
+      },
+      {
+        "from": "case",
+        "to": "account"
+      },
+      {
+        "from": "account",
+        "to": "siblings"
+      },
+      {
+        "from": "siblings",
+        "to": "accounts"
+      },
+      {
+        "from": "complete",
+        "to": "validate",
+        "port": "yes"
+      },
+      {
+        "from": "complete",
+        "to": "missing",
+        "port": "no"
+      },
+      {
+        "from": "accounts",
+        "to": "proof"
+      },
+      {
+        "from": "proof",
+        "to": "complete"
+      },
+      {
+        "from": "validate_accepted",
+        "to": "pack",
+        "port": "yes"
+      },
+      {
+        "from": "validate_accepted",
+        "to": "validate_held",
+        "port": "no"
+      },
+      {
+        "from": "validate",
+        "to": "validate_accepted"
+      },
+      {
+        "from": "validate",
+        "to": "validate_error",
+        "port": "error"
+      },
+      {
+        "from": "pack",
+        "to": "review"
+      },
+      {
+        "from": "review",
+        "to": "latest_case",
+        "port": "confirm"
+      },
+      {
+        "from": "latest_case",
+        "to": "latest_account"
+      },
+      {
+        "from": "latest_account",
+        "to": "unchanged"
+      },
+      {
+        "from": "unchanged",
+        "to": "store"
+      },
+      {
+        "from": "unchanged",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "store",
+        "to": "ready"
+      },
+      {
+        "from": "ready",
+        "to": "done"
+      },
+      {
+        "from": "store",
+        "to": "conflict",
+        "port": "error"
+      },
+      {
+        "from": "ready",
+        "to": "conflict",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "case_id",
+        "label": "Reimbursement case record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "review_ref",
+        "label": "Written review reference after comparing proof and case history",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

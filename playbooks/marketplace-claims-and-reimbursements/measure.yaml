@@ -1,0 +1,64 @@
+metrics:
+  - id: ready
+    title: Filing packs cleared
+    definition: Cases where a reviewer cleared the evidence pack for the seller to compare in the portal.
+    query: {type: mcr_case, where: [{field: state, op: eq, value: ready}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: filed
+    title: Portal receipts recorded
+    definition: Cases with a recorded portal filing receipt, independent of later amendment or outcome.
+    query: {type: mcr_case, where: [{field: filing_ref, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: disputed_decisions
+    title: Partial awards and rejections
+    definition: Cases where the latest ruling gives less than the requested amount and no appeal is currently open.
+    query: {type: mcr_case, where: [{field: state, op: in, value: [partial, rejected]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: open_filing
+    title: Unfiled cases with a recorded cutoff
+    definition: Open intake or ready cases with a recorded cutoff for the owner to compare with the portal clock.
+    query: {type: mcr_case, where: [{field: state, op: in, value: [intake, ready]}, {field: filing_cutoff, op: not_empty}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+  - id: awarded_value
+    title: Latest recorded portal awards
+    definition: The summed cumulative INR awards from recorded decisions. See the per-account settlement statement for posted credits and exclusions.
+    query: {type: mcr_case, where: [{field: state, op: in, value: [partial, rejected, awarded, appealed, closed]}], measures: [{fn: sum, field: expected, as: total}]}
+    unit: INR
+    good: up
+  - id: statement_lines
+    title: Settlement source rows
+    definition: Imported or entered source rows including repeats and rows that require matching.
+    query: {type: mcr_credit, measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+dashboards:
+  - id: claim-desk
+    title: Marketplace claims desk
+    pages:
+      - id: operating-queue
+        title: Cases and credits
+        widgets:
+          - {id: cleared, kind: stat, title: Cleared filing packs, metric: ready, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: filed, kind: stat, title: Filing receipts, metric: filed, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: decisions, kind: stat, title: Partial awards and rejections, metric: disputed_decisions, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: awards, kind: stat, title: Portal award value, metric: awarded_value, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - {id: filing, kind: queue, title: Filing evidence and cutoff queue, query: {type: mcr_case, where: [{field: state, op: in, value: [intake, ready]}], sort: [{field: filing_cutoff, dir: asc}]}, layout: {x: 0, y: 2, w: 6, h: 5}}
+          - {id: appeals, kind: queue, title: Decision and appeal review queue, query: {type: mcr_case, where: [{field: state, op: in, value: [filed, partial, rejected, appealed]}], sort: [{field: appeal_cutoff, dir: asc}]}, layout: {x: 6, y: 2, w: 6, h: 5}}
+          - {id: ledger, kind: table, title: Settlement lines for reconciliation, query: {type: mcr_credit, sort: [{field: posted_on, dir: desc}]}, layout: {x: 0, y: 7, w: 12, h: 5}}
+improvement:
+  - id: rejection-review
+    cadence: weekly
+    reads: [ready, filed, disputed_decisions]
+    question: Which documented proof gaps recur by return type, and which rejected lines supplied new proof in time?
+    who: owner
+    may_change: [Amend the evidence intake checklist after comparing current portal requirements.]
+  - id: payout-review
+    cadence: monthly
+    reads: [awarded_value, statement_lines]
+    question: Which marketplaces repeatedly generate reversals or unattributed credits? How much owner time went into manual matching?
+    who: owner
+    may_change: [Revise the next review scope and labour estimate from the saved statements and actual time.]

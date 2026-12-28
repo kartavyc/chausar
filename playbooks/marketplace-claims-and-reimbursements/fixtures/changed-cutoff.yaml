@@ -1,0 +1,9 @@
+note: Fictional seller and a cutoff that is corrected before reminder review.
+records:
+  - ref: shutter
+    type: mcr_account
+    state: active
+    fields: {label: Shutter Grove seller desk, marketplace: Marketplace North, seller_ref: SG-44, contact: Isha Shah, email: ops@shutter-grove.example, portal_operator: Isha Shah, scope_ref: SG-SCOPE}
+  - ref: changed
+    type: mcr_case
+    fields: {label: Shutter Grove case for returned hinge, account: shutter, incident_key: "SG-R91|HINGE-1", kind: damaged_return, incident_on: "2026-12-30", filing_cutoff: "2027-01-02T18:00:00+05:30", policy_ref: SG-P1, history_ref: SG-H1, identity_ref: SG-I1, incident_ref: SG-CLIP1, value_ref: SG-V1, facts: The redacted opening sequence shows the hinge was bent., genuine: true, requested: 250, ceiling: 275}

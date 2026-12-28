@@ -1,0 +1,15 @@
+note: Fictional missing and duplicate claim evidence. The source references are labels for test assertions.
+records:
+  - ref: poplar
+    type: mcr_account
+    state: active
+    fields: {label: Poplar Fixture Supply, marketplace: Marketplace North, seller_ref: NORTH-POPLAR, contact: Deven Shah, email: ops@poplar-fixture.example, portal_operator: Deven Shah, scope_ref: POP-SCOPE}
+  - ref: missing-proof
+    type: mcr_case
+    fields: {label: Missing opening clip, account: poplar, incident_key: "POP-R8|LINE1", kind: wrong_return, incident_on: "2026-12-18", filing_cutoff: "2027-01-10T18:00:00+05:30", policy_ref: POP-P1, history_ref: POP-H1, identity_ref: POP-I1, value_ref: POP-V1, facts: A mismatch was reported but no original opening evidence was supplied., genuine: true, requested: 350, ceiling: 350}
+  - ref: expired
+    type: mcr_case
+    fields: {label: Expired intake case, account: poplar, incident_key: "POP-R9|LINE1", kind: damaged_return, incident_on: "2026-12-15", filing_cutoff: "2026-12-16T09:00:00+05:30", policy_ref: POP-P2, history_ref: POP-H2, identity_ref: POP-I2, incident_ref: POP-CLIP2, value_ref: POP-V2, facts: The opening report refers to the damaged closure., genuine: true, requested: 200, ceiling: 250}
+  - ref: improper
+    type: mcr_case
+    fields: {label: Intact return, account: poplar, incident_key: "POP-R10|LINE1", kind: damaged_return, incident_on: "2026-12-18", filing_cutoff: "2027-01-10T18:00:00+05:30", policy_ref: POP-P3, history_ref: POP-H3, identity_ref: POP-I3, incident_ref: POP-CLIP3, value_ref: POP-V3, facts: The opening report records the returned item as intact., genuine: false, requested: 200, ceiling: 250}

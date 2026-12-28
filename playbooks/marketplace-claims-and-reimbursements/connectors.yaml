@@ -1,0 +1,13 @@
+connectors:
+  - id: mail
+    title: Claims desk mailbox
+    tools: []
+    optional: true
+    why: Queue dated internal seller reminders and factual introductions with separate owner approval.
+    manual: Check the deadline dashboard and discuss open cases with the nominated operator through the agreed private route while the mailbox is disconnected.
+  - id: web
+    title: Public seller-service firm pages
+    tools: []
+    optional: true
+    why: Locate a published business enquiry address on a relevant provider's own site.
+    manual: Enter a permissioned introduction and cite the business enquiry page when available.

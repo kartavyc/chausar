@@ -1,0 +1,349 @@
+{
+  "id": "build-settlement-statement",
+  "title": "Build a claim settlement statement",
+  "summary": "Match account-specific claim IDs to uniquely identified settlement credits and reversals. Show short, excess, unmatched and conflicting evidence before saving a private statement.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "account",
+        "kind": "tool",
+        "title": "Read sharing scope",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.account_id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        }
+      },
+      {
+        "id": "cases",
+        "kind": "tool",
+        "title": "Read all account cases",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcr_case",
+            "where": [
+              {
+                "field": "account",
+                "op": "eq",
+                "value": "{{ nodes.account.output.id }}"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 300
+        }
+      },
+      {
+        "id": "lines",
+        "kind": "tool",
+        "title": "Read the account credit and reversal lines",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcr_credit",
+            "where": [
+              {
+                "field": "account",
+                "op": "eq",
+                "value": "{{ nodes.account.output.id }}"
+              }
+            ],
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 450
+        }
+      },
+      {
+        "id": "accounts",
+        "kind": "tool",
+        "title": "Look for another copy of this seller account",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mcr_account",
+            "limit": 1000
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "reconcile",
+        "kind": "code",
+        "title": "Calculate actual versus expected in INR minor units",
+        "config": {
+          "code": "class ReviewRequired extends Error {}\ntry {\nconst normal = (value) => String(value ?? '').trim().toUpperCase();\n\nconst {account, cases, lines, accounts, today, through, revision} = input;\nconst covered = String(input.coverage_ref ?? '').trim();\nif (account.type !== 'mcr_account' || account.archived || !['active', 'closed'].includes(account.state)\n    || !account.fields.scope_ref || !covered || !/^\\d{4}-\\d{2}-\\d{2}$/.test(through)\n    || through > today || !/^[a-zA-Z0-9_-]{1,32}$/.test(revision)) {\n  throw new ReviewRequired('Choose an authorised account and a nonfuture posting coverage date, cite the export coverage and use a short revision without spaces.');\n}\n\nif (input.accounts.total !== input.accounts.rows.length || input.accounts.rows.some(other =>\n    other.id !== account.id && normal(other.fields.marketplace) === normal(account.fields.marketplace)\n    && normal(other.fields.seller_ref) === normal(account.fields.seller_ref))) {\n  throw new ReviewRequired('This marketplace seller is in more than one account record. Reconcile the accounts before proceeding.');\n}\n\nif (cases.rows.length !== cases.total || lines.rows.length !== lines.total) {\n  throw new ReviewRequired('More than 1,000 case or settlement rows belong to this account. The desk cannot safely reconcile a partial list.');\n}\n\nconst byClaim = new Map();\nconst byIncident = new Map();\nconst review = new Set();\nfor (const row of cases.rows) {\n  const claim = normal(row.fields.portal_id);\n  const incident = normal(row.fields.incident_key);\n  if (row.state !== 'closed' || claim || row.fields.filing_ref) {\n    if (!byIncident.has(incident)) byIncident.set(incident, []);\n    byIncident.get(incident).push(row);\n  }\n  if (claim) {\n    if (!byClaim.has(claim)) byClaim.set(claim, []);\n    byClaim.get(claim).push(row);\n  }\n}\nfor (const group of [...byClaim.values(), ...byIncident.values()]) {\n  if (group.length > 1) group.forEach(row => review.add(row.id));\n}\n\nconst ambiguous = new Set(review);\nconst groups = new Map();\n// Read all supplied appearances of a key before applying the reporting cutoff.\n// Otherwise a changed posting date could hide a conflicting export row.\nfor (const row of lines.rows) {\n  const f = row.fields;\n  const key = normal(f.line_key);\n  if (!groups.has(key)) groups.set(key, []);\n  groups.get(key).push(f);\n}\n\nlet unmatched = 0;\nlet conflicts = 0;\nlet repeated = 0;\nlet excludedLater = 0;\nlet matched = 0;\nlet unmatchedMinor = 0;\nconst posted = new Map();\nconst sources = [];\nfunction flag(relevant) {\n  for (const f of relevant) {\n    for (const row of byClaim.get(normal(f.portal_id)) ?? []) review.add(row.id);\n  }\n}\nfunction add(actual, change) {\n  const total = actual + change;\n  if (!Number.isSafeInteger(total)) throw new ReviewRequired('The line totals exceed the safe calculation range. Reconcile this export with finance.');\n  return total;\n}\nconst money = (minor) => {\n  const whole = Math.trunc(Math.abs(minor) / 100);\n  const fraction = String(Math.abs(minor) % 100).padStart(2, '0');\n  return (minor < 0 ? '-INR ' : 'INR ') + whole + '.' + fraction;\n};\nconst cell = (text) => String(text ?? '—').replace(/[\\r\\n|<>]/g, ' ').replace(/[\\x00-\\x1f]/g, ' ').replace(/\\x60/g, \"'\");\nfor (const [key, appearances] of Array.from(groups).sort(([a],[b]) => a.localeCompare(b))) {\n  const f = appearances[0];\n  if (appearances.every(line => line.posted_on > through)) {\n    excludedLater += appearances.length;\n    continue;\n  }\n  const conflictsWithFirst = line => normal(line.portal_id) !== normal(f.portal_id)\n    || line.posted_on !== f.posted_on || line.amount?.minor !== f.amount?.minor || line.amount?.currency !== f.amount?.currency;\n  const refs = [...new Set(appearances.map(line => cell(line.source_ref)))].sort().join(', ');\n  const linked = byClaim.get(normal(f.portal_id)) ?? [];\n  if (!key || appearances.some(conflictsWithFirst) || f.amount?.currency !== 'INR' || !Number.isSafeInteger(f.amount?.minor) || f.amount.minor === 0) {\n    conflicts++;\n    flag(appearances);\n    sources.push([key || 'Missing line ID', 'Needs review', 'Withheld', 'Conflicting or invalid source', refs]);\n    continue;\n  }\n  repeated += appearances.length - 1;\n  const row = linked[0];\n  if (linked.length !== 1 || ambiguous.has(row.id) || !appearances.some(line => String(line.mapping_ref ?? '').trim())\n      || !row.fields.filed_at || !row.fields.filing_ref || f.posted_on < row.fields.filed_at.slice(0, 10)) {\n    unmatched++;\n    unmatchedMinor = add(unmatchedMinor, f.amount.minor);\n    flag(appearances);\n    sources.push([key, normal(f.portal_id) || 'No claim ID', money(f.amount.minor), 'Unassigned', refs]);\n    continue;\n  }\n  posted.set(row.id, add(posted.get(row.id) ?? 0, f.amount.minor));\n  matched++;\n  const mapping = [...new Set(appearances.map(line => line.mapping_ref).filter(Boolean).map(cell))].sort().join(', ');\n  sources.push([key, normal(f.portal_id), money(f.amount.minor), f.posted_on, refs + ' / ' + mapping]);\n}\n\nlet expectedMinor = 0;\nlet creditsMinor = 0;\nlet comparableActualMinor = 0;\nconst details = [];\nconst receipts = [];\nconst outcomes = {};\nfunction deadline(row) {\n  const f = row.fields;\n  const cutoff = ['partial', 'rejected'].includes(row.state) && !f.appeal_ref ? f.appeal_cutoff\n    : ['intake', 'ready'].includes(row.state) ? f.filing_cutoff : null;\n  if (!cutoff) return '—';\n  const ms = Date.parse(cutoff);\n  if (!Number.isFinite(ms)) return 'Verify cutoff';\n  return cutoff + (ms <= Date.parse(input.now) ? ' (passed)' : '');\n}\nfor (const row of [...cases.rows].sort((a,b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id))) {\n  const f = row.fields;\n  const decidedStage = ['partial', 'rejected', 'awarded', 'appealed', 'closed'].includes(row.state);\n  const decided = decidedStage && Boolean(f.decision_ref) && f.expected?.currency === 'INR';\n  const expected = decided ? f.expected.minor : null;\n  const actual = posted.get(row.id) ?? 0;\n  const needsReview = review.has(row.id);\n  const delta = expected === null || needsReview ? null : add(actual, -expected);\n  const outcome = needsReview ? 'Source or identity review' : expected === null\n    ? (actual === 0 ? 'No award recorded' : 'Posting before decision')\n    : delta === 0 ? (expected === 0 ? 'No award and no net credit' : 'Matched')\n    : delta > 0 ? 'Excess credit'\n    : f.expected_by && through < f.expected_by ? 'Credit review date pending' : 'Short credit';\n  outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;\n  if (!needsReview && expected !== null) {\n    expectedMinor = add(expectedMinor, expected);\n    comparableActualMinor = add(comparableActualMinor, actual);\n  }\n  if (!needsReview) creditsMinor = add(creditsMinor, actual);\n  details.push([row.title, f.portal_id, f.requested ? money(f.requested.minor) : '—',\n    f.initial_award && decided ? money(f.initial_award.minor) : '—',\n    expected === null ? '—' : money(expected), money(actual), delta === null ? '—' : money(delta), outcome]);\n  receipts.push([row.title, row.state, f.filing_ref, f.first_decision_ref, f.decision_ref, f.appeal_ref,\n    deadline(row), f.expected_by || '—', f.closure_ref]);\n}\nconst print = rows => rows.map(row => '| ' + row.map(cell).join(' | ') + ' |').join('\\n');\nconst text = [\n  '# Marketplace claim settlement statement', '',\n  'Seller account: ' + cell(account.title) + ' (' + cell(account.fields.marketplace) + ')',\n  'Settlement postings through: ' + through,\n  'Portal decisions current at preparation: ' + today,\n  'Export coverage checked against: ' + cell(covered),\n  '', '## Award-to-credit comparison', '',\n  'On cases with a decision and no source hold, the latest cumulative portal awards total ' + money(expectedMinor)\n    + ' and the net credits posted through the stated date total ' + money(comparableActualMinor) + '. Actual less expected: '\n    + money(add(comparableActualMinor, -expectedMinor)) + '.',\n  'Cases without a decision and source holds are excluded from that comparison. The table keeps them visible.',\n  '', '## Case register', '',\n  print([['Case','Claim ID','Requested','First award','Latest award','Linked net postings','Actual less expected','Settlement status'],Array(8).fill('---'),...details]),\n  '', '## Portal evidence and deadlines', '',\n  print([['Case','Stage','Filing receipt','First decision','Latest decision','Appeal receipt','Next cutoff','Credit review date','Closure reference'],Array(9).fill('---'),...receipts]),\n  '', '## Settlement evidence', '',\n  'Unique linked lines: ' + matched + '. Repeated appearances counted once: ' + repeated + '.',\n  'Unassigned lines: ' + unmatched + ' (' + money(unmatchedMinor) + ' net). Conflicting or invalid line IDs withheld: ' + conflicts + '.',\n  'Source rows posted after the coverage date: ' + excludedLater + '.',\n  print([['Line ID','Claim ID','Amount','Posting date or status','Export row and match source'],Array(5).fill('---'),...sources]),\n  '', 'Check unassigned lines against the seller portal and confirm the exact match before recording a correction. Check any excess, short or reversed posting with seller finance. Raw exports and receipt copies belong in the authorised evidence folder.', ''\n].join('\\n');\nreturn {text, path: 'claim-statements/' + account.id + '-' + through + '-' + revision + '.md',\n  cases: cases.total, matched, repeated, unmatched, unmatched_minor: unmatchedMinor, conflicts, later: excludedLater,\n  expected_minor: expectedMinor, actual_minor: creditsMinor, comparable_actual_minor: comparableActualMinor,\n  comparable_delta_minor: add(comparableActualMinor, -expectedMinor), outcomes};\n} catch (error) {\n  if (!(error instanceof ReviewRequired)) throw error;\n  return {reason: error.message};\n}\n",
+          "input": {
+            "account": "{{ nodes.account.output }}",
+            "cases": "{{ nodes.cases.output }}",
+            "lines": "{{ nodes.lines.output }}",
+            "accounts": "{{ nodes.accounts.output }}",
+            "today": "{{ now[:10] }}",
+            "now": "{{ now }}",
+            "through": "{{ trigger.through }}",
+            "revision": "{{ trigger.revision }}",
+            "coverage_ref": "{{ trigger.coverage_ref }}"
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the private statement",
+        "config": {
+          "question": "Check that the statement covers the agreed account and source period. Verify unassigned and held rows and inspect the actual-versus-expected total before saving.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Save the private statement"
+            },
+            {
+              "id": "defer",
+              "label": "Return to source review"
+            }
+          ],
+          "details": "{{ nodes.reconcile.output.result.text }}"
+        },
+        "position": {
+          "x": 290,
+          "y": 150
+        }
+      },
+      {
+        "id": "folder",
+        "kind": "tool",
+        "title": "Open the private statement folder",
+        "config": {
+          "tool": "files.mkdir",
+          "input": {
+            "path": "claim-statements"
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 300
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Write the private versioned statement",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.reconcile.output.result.path }}",
+            "text": "{{ nodes.reconcile.output.result.text }}",
+            "expect_version": 0,
+            "note": "Owner-reviewed marketplace settlement statement. Confirm the account and recipient before sharing."
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 450
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Private statement saved",
+        "config": {
+          "result": {
+            "result": "{{ nodes.reconcile.output.result }}",
+            "path": "{{ nodes.save.output.path }}"
+          }
+        },
+        "position": {
+          "x": 290,
+          "y": 600
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "Keep the statement in source review",
+        "config": {},
+        "position": {
+          "x": 580,
+          "y": 0
+        }
+      },
+      {
+        "id": "existing",
+        "kind": "end",
+        "title": "This revision could not be written. Open the existing file or choose a different revision.",
+        "config": {},
+        "position": {
+          "x": 580,
+          "y": 150
+        }
+      },
+      {
+        "id": "reconcile_accepted",
+        "kind": "condition",
+        "title": "Is the evidence ready for this action?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.reconcile.output.result.reason | default('', true) }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 580,
+          "y": 300
+        }
+      },
+      {
+        "id": "reconcile_held",
+        "kind": "end",
+        "title": "Review the evidence before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.reconcile.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 450
+        }
+      },
+      {
+        "id": "reconcile_error",
+        "kind": "end",
+        "title": "Review the record before continuing",
+        "config": {
+          "result": {
+            "reason": "{{ nodes.reconcile.output.error.message }}"
+          }
+        },
+        "position": {
+          "x": 580,
+          "y": 600
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "account"
+      },
+      {
+        "from": "account",
+        "to": "cases"
+      },
+      {
+        "from": "cases",
+        "to": "lines"
+      },
+      {
+        "from": "lines",
+        "to": "accounts"
+      },
+      {
+        "from": "accounts",
+        "to": "reconcile"
+      },
+      {
+        "from": "reconcile_accepted",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "reconcile_accepted",
+        "to": "reconcile_held",
+        "port": "no"
+      },
+      {
+        "from": "reconcile",
+        "to": "reconcile_accepted"
+      },
+      {
+        "from": "reconcile",
+        "to": "reconcile_error",
+        "port": "error"
+      },
+      {
+        "from": "review",
+        "to": "folder",
+        "port": "confirm"
+      },
+      {
+        "from": "review",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "folder",
+        "to": "save"
+      },
+      {
+        "from": "save",
+        "to": "done"
+      },
+      {
+        "from": "save",
+        "to": "existing",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "account_id",
+        "label": "Seller claim account record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "through",
+        "label": "Complete export coverage through this posting date",
+        "kind": "date",
+        "required": true
+      },
+      {
+        "id": "coverage_ref",
+        "label": "Report exports, coverage and owner completeness check",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "revision",
+        "label": "Short unique revision label",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}
