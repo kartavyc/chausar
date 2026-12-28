@@ -149,9 +149,9 @@
       },
       {
         "id": "OB-agents-025",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/ai-usage.spec.ts",
-        "note": "Inspect recorded costs and missing prices by agent, workspace and model. A workflow-specific entry remains unverified."
+        "note": "One local workflow ran a model step and an agent step on the same agent. After restart their turns remained separate in the agent breakdown, day filter and CSV. Engine tests verify cost and token totals on retry and preserve the original account. Earlier records keep their original attribution."
       },
       {
         "id": "OB-agents-026",
