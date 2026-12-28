@@ -669,7 +669,7 @@ fn set(c: &Ctx, id: &str, e: ConversationEvent) -> Result<Conversation> {
                 crate::run::next(tx, id)?;
             }
             ConversationEvent::Resume => crate::run::next(tx, id)?,
-            ConversationEvent::Pause => {}
+            ConversationEvent::Pause => crate::compact::deferred::stop(tx, id)?,
         }
         get_projected(tx, id, reader(c, tx)?.as_ref(), message::human_reader(&c.actor))
     })

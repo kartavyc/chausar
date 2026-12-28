@@ -65,10 +65,19 @@ pub(crate) async fn text_only(c: &Ctx, mut t: Think) -> Result<Thought> {
     run(c, t, None, 2, None, Mode::Ordinary).await
 }
 /// A text turn on the already selected client, including session-based programs.
-pub(crate) async fn text_on(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
+pub(crate) async fn text_on(c: &Ctx, t: Think, client: Resolved) -> Result<Thought> {
+    text_on_guarded(c, t, client, None).await
+}
+
+pub(crate) async fn text_on_guarded(
+    c: &Ctx,
+    mut t: Think,
+    client: Resolved,
+    guard: Option<PromptGuard>,
+) -> Result<Thought> {
     t.tools = None;
     t.schema = None;
-    run(c, t, None, 1, Some(client), Mode::Ordinary).await
+    run(c, t, guard, 1, Some(client), Mode::Ordinary).await
 }
 /// One harness turn for a structured answer, without inherited terminal or tools.
 pub(crate) async fn review(c: &Ctx, mut t: Think) -> Result<Thought> {

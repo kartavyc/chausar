@@ -120,9 +120,7 @@ export function ChatUsage({
                     )}
                     <ContextReading row={row} />
                     {row.compact_next && (
-                      <p className="text-fg2">
-                        {t("Waiting for the next fresh request on this connection.")}
-                      </p>
+                      <p className="text-fg2">{t("Waiting for chat history to be shortened.")}</p>
                     )}
                     {!row.compact_next &&
                       row.percent != null &&

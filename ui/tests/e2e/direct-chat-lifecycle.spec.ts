@@ -97,7 +97,7 @@ for (const method of ["Compact now", "/compact"]) {
     app.ai.asked = [];
     if (method === "/compact") {
       await editor(page).fill(" /compact ");
-      await expect(page.getByText(/Shorten chat history now or before the next reply/)).toBeVisible();
+      await expect(page.getByText(/Shorten chat history when this chat is idle/)).toBeVisible();
       await editor(page).press("Enter");
       await expect(
         page.getByText("History shortened. Your messages stay here.", { exact: true }),
@@ -159,53 +159,77 @@ test("a bare /compact in an empty chat never reaches the provider, ordinary text
   await expect.poll(() => JSON.stringify(app.ai.asked)).toContain(text);
 });
 
-test("/compact keeps an active turn and a waiting prompt separate", async ({ app, page }) => {
-  const { ws, chat, messages, finish } = await setup(app, page);
-  await finish("The first design. " + "Sample packaging details. ".repeat(780));
-  await finish("Keep this version. " + "Latest packaging details. ".repeat(780));
-  const working = "Review sample box stock";
-  const waiting = "Then check sample dimensions";
-  const summary = "Use the original packing slip.";
-  const release = Promise.withResolvers<void>();
-  let opened = false;
-  app.ai.asked = [];
-  app.ai.turns = [
-    {
-      when: working,
-      steps: [
-        async () => {
-          opened = true;
-          await release.promise;
-          return { text: "Sample review complete." };
+for (const followup of [false, true]) {
+  test(
+    followup
+      ? "/compact keeps a waiting prompt separate"
+      : "/compact runs when the chat goes idle without a follow-up",
+    async ({ app, page }) => {
+      const { ws, chat, messages, finish } = await setup(app, page);
+      await finish("The first design. " + "Sample packaging details. ".repeat(780));
+      await finish("Keep this version. " + "Latest packaging details. ".repeat(780));
+      const before = await messages();
+      const working = "Review sample box stock";
+      const waiting = "Then check sample dimensions";
+      const summary = "Use the original packing slip.";
+      const release = Promise.withResolvers<void>();
+      let opened = false;
+      app.ai.asked = [];
+      app.ai.turns = [
+        {
+          when: working,
+          steps: [
+            async () => {
+              opened = true;
+              await release.promise;
+              return { text: "Sample review complete." };
+            },
+          ],
         },
-      ],
+        { when: "Write the new summary of all of it.", steps: [() => ({ text: summary })] },
+        { when: waiting, steps: [() => ({ text: "Dimensions verified." })] },
+      ];
+      const chatInput = { conversation_id: chat.id };
+      const context = () =>
+        app.call("conversations.context", { id: chat.id }, ws) as Promise<ConversationContext>;
+      try {
+        await app.call("messages.send", { ...chatInput, text: working }, ws);
+        await expect.poll(() => opened).toBe(true);
+        if (followup) await app.call("messages.send", { ...chatInput, text: waiting, mode: "queue" }, ws);
+        await editor(page).fill("/compact");
+        await editor(page).press("Enter");
+        await expect(
+          page.getByText("Request queued. Your messages stay here.", { exact: true }),
+        ).toBeVisible();
+        expect((await context()).agents[0]?.compact_next).toBe(true);
+        expect(app.ai.asked).toHaveLength(1);
+        expect(await app.call("conversations.get", { id: chat.id }, ws)).toMatchObject({
+          queued: followup ? 1 : 0,
+        });
+      } finally {
+        release.resolve();
+      }
+      await expect(
+        page.getByText("History shortened. Your messages stay here.", { exact: true }),
+      ).toBeVisible();
+      await expect.poll(async () => (await context()).summary).toBe(summary);
+      expect((await context()).agents[0]?.compact_next).toBe(false);
+      const compactRequest = JSON.stringify(app.ai.asked[1]);
+      expect(compactRequest).toContain("The first design.");
+      expect(compactRequest).not.toContain(working);
+      expect(compactRequest).not.toContain(waiting);
+      if (followup) {
+        await expect(page.getByText("Dimensions verified.", { exact: true })).toBeVisible();
+        expect(JSON.stringify(app.ai.asked[2])).toContain(waiting);
+        expect(JSON.stringify(app.ai.asked[2])).toContain(summary);
+      }
+      expect(app.ai.asked).toHaveLength(followup ? 3 : 2);
+      expect(JSON.stringify(app.ai.asked)).not.toContain("/compact");
+      expect(JSON.stringify(await messages())).not.toContain("/compact");
+      expect(await messages()).toHaveLength(before.length + (followup ? 4 : 2));
     },
-    { when: "Write the new summary of all of it.", steps: [() => ({ text: summary })] },
-    { when: waiting, steps: [() => ({ text: "Dimensions verified." })] },
-  ];
-  const chatInput = { conversation_id: chat.id };
-  const context = () =>
-    app.call("conversations.context", { id: chat.id }, ws) as Promise<ConversationContext>;
-  try {
-    await app.call("messages.send", { ...chatInput, text: working }, ws);
-    await expect.poll(() => opened).toBe(true);
-    await app.call("messages.send", { ...chatInput, text: waiting, mode: "queue" }, ws);
-    await editor(page).fill("/compact");
-    await editor(page).press("Enter");
-    await expect(page.getByText("Request queued. Your messages stay here.", { exact: true })).toBeVisible();
-    expect((await context()).agents[0]?.compact_next).toBe(true);
-    expect(app.ai.asked).toHaveLength(1);
-    expect(await app.call("conversations.get", { id: chat.id }, ws)).toMatchObject({ queued: 1 });
-  } finally {
-    release.resolve();
-  }
-  await expect(page.getByText("Dimensions verified.", { exact: true })).toBeVisible();
-  await expect.poll(async () => (await context()).summary).toBe(summary);
-  expect((await context()).agents[0]?.compact_next).toBe(false);
-  expect(JSON.stringify(app.ai.asked.at(-1))).toContain(waiting);
-  expect(JSON.stringify(app.ai.asked)).not.toContain("/compact");
-  expect(JSON.stringify(await messages())).not.toContain("/compact");
-});
+  );
+}
 
 test("desktop agent history deletes a chat while its provider is still working", async ({ app, page }) => {
   const { ws, agent, chat, finish } = await setup(app, page);

@@ -239,7 +239,7 @@ fn begin(tx: &Tx, run: &Run) -> Result<Option<Run>> {
             "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=? AND state IN ('working','checking'))",
             [&run.conversation_id],
             |r| r.get(0),
-        )?
+        )? || crate::compact::deferred::takes_floor(tx, &run.conversation_id)?
     };
     if busy {
         conversation::limits::schedule_for_run(tx, &run)?;

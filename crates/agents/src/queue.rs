@@ -479,6 +479,7 @@ fn deliver(
 /// Preserve pending instructions at Stop, including an edit in another window. A
 /// late save or dismissal of that editor must not re-enable the original message.
 pub(crate) fn after_stop(tx: &Tx, ws: &str, conversation: &str) -> Result<()> {
+    crate::compact::deferred::stop(tx, conversation)?;
     let mut changed_any = false;
     for m in list(tx, conversation)? {
         if m.state != QueueState::AfterStop {
@@ -782,7 +783,8 @@ pub(crate) async fn send_checked(
         } else {
             false
         };
-        if joins_waiting || (!busy && !full && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop)) {
+        if joins_waiting || (!busy && !full && !crate::compact::deferred::takes_floor(tx, &conv.id)?
+            && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop)) {
             let run_id = deliver(tx, &conv, &m, None)?;
             if let Some(part) = first_answer {
                 let message = m.reply_to.as_deref().ok_or_else(first_task::closed)?;

@@ -240,6 +240,9 @@ pub fn next(tx: &Tx, conversation: &str) -> Result<()> {
     if c.state != ConversationState::Open {
         return Ok(());
     }
+    if crate::compact::deferred::takes_floor(tx, conversation)? {
+        return crate::compact::deferred::wake(tx, conversation);
+    }
     for _ in 0..50 {
         let busy: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM runs WHERE conversation_id=? AND state IN ('working','checking'))",
@@ -437,6 +440,7 @@ fn action_review() -> Error {
 }
 
 pub fn stop_conversation(tx: &Tx, conversation: &str, reason: &str) -> Result<()> {
+    crate::compact::deferred::stop(tx, conversation)?;
     let runs = many(tx, &format!("conversation_id=?1 AND state IN {OPEN}"), [conversation])?;
     stop_all(tx, runs, reason, false).map(drop)
 }

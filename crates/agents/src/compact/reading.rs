@@ -39,6 +39,7 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
     let hub = c.k.ext::<ProviderHub>();
     c.read(|db| {
         let conv = conversation::in_workspace(db, ws, id)?;
+        let deferred = super::deferred::pending(db, id)?.is_some();
         let history = pending(db, id)?;
         let guess = history.tokens() as u64;
         let mut q = db.prepare_cached(
@@ -57,7 +58,7 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
             let provider = client.as_ref().map(|r| r.provider_id.as_str()).or(choice.provider_id.as_deref());
             let route = client.as_ref().map(reading_route);
             let revision = agent::workspace_rules::applied_revision(db, a)?;
-            let mut row = ContextUse { agent_id: a.clone(), provider_id: provider.map(str::to_owned), used_tokens: guess, ..ContextUse::default() };
+            let mut row = ContextUse { agent_id: a.clone(), provider_id: provider.map(str::to_owned), used_tokens: guess, compact_next: deferred, ..ContextUse::default() };
             let mut found = false;
             let mut rows = q.query(params![id, a])?;
             while let Some(saved) = rows.next()? {
@@ -66,7 +67,7 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
                     continue;
                 }
                 found = true;
-                row.compact_next = saved.get(2)?;
+                row.compact_next |= saved.get::<_, bool>(2)?;
                 let u: Value = chausar_kernel::json_col(saved, "usage")?;
                 // Old rows lack a route. Keep their last report until a new turn
                 // or explicit choice replaces it. New rows require the same client.
@@ -93,7 +94,7 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
         let can_compact = agents.iter().zip(bound).any(|(a, (found, native))| {
             found && !a.compact_next && ((a.session && native) || foldable)
         });
-        let can_compact_now = direct && foldable && !conversation::context_busy(db, &conv)?;
+        let can_compact_now = direct && foldable && !deferred && !conversation::context_busy(db, &conv)?;
         let floor = message::context_floor(db, id)?;
         let (summary, n) = db.query_row(
             "SELECT CASE WHEN summary_upto>=?2 THEN summary END, (SELECT count(*) FROM messages m WHERE m.conversation_id=c.id AND m.seq>?2 AND m.seq<=c.summary_upto) FROM conversations c WHERE id=?1",

@@ -20,6 +20,7 @@ import {
   type Message,
   asError,
   useCall,
+  useEvents,
   useHas,
   useOp,
   useWorkspace,
@@ -193,6 +194,21 @@ export function Composer({
     access("chat") &&
     can("conversations.context") &&
     (mayCompactNow || mayQueue);
+  useEvents((event) => {
+    if (
+      !compactAvailable ||
+      event.topic !== "conversations" ||
+      event.kind !== "context_compaction_finished" ||
+      event.entity_id !== conversationId
+    )
+      return;
+    const result = event.data as { done?: boolean; failed?: boolean; no_history?: boolean } | null;
+    if (result?.done) toast(t("History shortened. Your messages stay here."));
+    else if (result?.failed)
+      toast(
+        result.no_history ? t("There is no more history to shorten.") : t("Could not shorten this chat."),
+      );
+  });
   const aside = useSideQuestion(privateSide ? undefined : conversation, team);
   if (temporary && temporary.key !== draftKey) setTemporary(undefined);
   const workspace = useWorkspace();
@@ -538,8 +554,9 @@ export function Composer({
         if (context.can_compact_now && mayCompactNow) {
           await call("conversations.compact_now", input);
           toast(t("History shortened. Your messages stay here."));
-        } else if (context.can_compact && mayQueue) {
-          const result = await call("conversations.compact", input);
+        } else if (mayQueue) {
+          const command = { ...input, when_idle: true };
+          const result = await call("conversations.compact", command);
           toast(
             result.queued
               ? t("Request queued. Your messages stay here.")
@@ -548,7 +565,7 @@ export function Composer({
         } else {
           toast(
             context.agents.some((a) => a.compact_next)
-              ? t("Waiting for the next fresh request on this connection.")
+              ? t("Waiting for chat history to be shortened.")
               : t("There is no more history to shorten."),
           );
         }

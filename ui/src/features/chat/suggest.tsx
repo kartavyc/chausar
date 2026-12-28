@@ -187,7 +187,7 @@ export function useSuggest(
       key: "compact-history",
       insert: "/compact",
       title: "/compact",
-      sub: t("Shorten chat history now or before the next reply. This can use AI credits."),
+      sub: t("Shorten chat history when this chat is idle. This can use AI credits."),
     });
   }
   // Reserve space for shortcuts without taking Enter away from an existing person or skill.

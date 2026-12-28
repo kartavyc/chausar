@@ -268,7 +268,7 @@ export const hi = {
   "{n} read": "{n} पढ़े",
   "{n} of those reused from cache": "उनमें से {n} कैश से दोबारा लिए",
   "{n} written": "{n} लिखे",
-  "Waiting for the next fresh request on this connection.": "इस कनेक्शन पर अगली नई माँग का इंतज़ार है।",
+  "Waiting for chat history to be shortened.": "चैट का संदर्भ संक्षिप्त होने का इंतज़ार है।",
   "Account limits for {name}": "{name} के खाते की सीमाएँ",
   "AI summary of earlier messages": "एआई ने पुराने संदेशों का यह सार बनाया",
   "Request a shorter history before each connection replies again. This can use AI credits. Work in progress continues.":
@@ -277,11 +277,12 @@ export const hi = {
     "किसी एक एआई के साथ खुली चैट में /compact का इस्तेमाल करें जहाँ आपको इतिहास छोटा करने की अनुमति है।",
   "Use /compact on its own. Remove replies, quotes, attachments, mentions and tools first.":
     "सिर्फ़ /compact लिखें। पहले जवाब, उद्धरण, अटैचमेंट, उल्लेख और टूल हटाएँ।",
-  "Shorten chat history now or before the next reply. This can use AI credits.":
-    "चैट का इतिहास अभी या अगले जवाब से पहले छोटा करें। इसमें एआई क्रेडिट लग सकते हैं।",
+  "Shorten chat history when this chat is idle. This can use AI credits.":
+    "जब चैट में कोई जवाब नहीं बन रहा हो, तब उसका इतिहास छोटा करें। इसमें एआई क्रेडिट लग सकते हैं।",
   "Shorten history before the next reply": "अगले जवाब से पहले इतिहास छोटा करें",
   "Request queued. Your messages stay here.": "अनुरोध कतार में है। आपके संदेश यहीं रहेंगे।",
   "There is no more history to shorten.": "छोटा करने के लिए कोई और पुरानी बातचीत नहीं है।",
+  "Could not shorten this chat.": "इस चैट का इतिहास छोटा नहीं हो सका।",
   "External data from {tool}": "{tool} से मिले बाहरी आँकड़े",
   "Saved results from this tool call. Check them before using them.":
     "इस टूल से मिले सहेजे गए नतीजे। इस्तेमाल करने से पहले इन्हें जाँच लें।",

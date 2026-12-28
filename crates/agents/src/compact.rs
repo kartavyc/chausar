@@ -18,6 +18,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 pub(crate) mod background;
+pub(crate) mod deferred;
 mod experiments;
 mod history;
 mod policy;
@@ -376,7 +377,7 @@ fn idle_direct_chat(c: &Ctx, tx: &Tx, id: &str) -> Result<conversation::Conversa
     if chat.state != conversation::ConversationState::Open || !conversation::direct_context(tx, &chat)? {
         return Err(Error::invalid("Choose a one-to-one conversation to shorten."));
     }
-    if conversation::context_busy(tx, &chat)? {
+    if conversation::context_busy(tx, &chat)? || deferred::pending(tx, id)?.is_some() {
         return Err(Error::conflict("Wait for replies and queued messages before shortening this chat."));
     }
     Ok(chat)
@@ -433,10 +434,19 @@ pub struct Compacted {
     pub queued: bool,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct Compact {
+    id: String,
+    /// Run a standalone command as soon as the current reply finishes.
+    #[serde(default)]
+    when_idle: bool,
+}
+
 pub(crate) fn register(s: &mut Setup) {
     policy::register(s);
     experiments::register(s);
     background::register(s);
+    deferred::register(s);
     s.ops.add(
         Op::read("conversations.context", "How full a conversation is").describe(
             "How much of each agent's memory this conversation uses, and the summary of earlier parts.",
@@ -455,9 +465,12 @@ pub(crate) fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::write("conversations.compact", "Make room in a long conversation").describe("Fold earlier messages into a summary, so agents keep the thread without rereading everything. Nothing is deleted.").ui_only().for_team(),
-        |c: Ctx, i: ById| async move {
+        |c: Ctx, i: Compact| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
+                if i.when_idle {
+                    return deferred::request(&c, tx, &ws, &i.id);
+                }
                 conversation::in_workspace(tx, &ws, &i.id)?;
                 crate::access::check_chat(tx, &ws, &crate::access::caller(tx), &i.id)?;
                 // Done by whoever works next, so it never races a turn in progress.
