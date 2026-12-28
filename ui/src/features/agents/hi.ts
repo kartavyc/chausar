@@ -482,4 +482,18 @@ export const hi = {
   "This stops {n} pieces of work by {who}": "यह {who} के {n} काम रोकता है",
   "Keep at the top": "सबसे ऊपर रखें",
   "Keep out of the list": "सूची से बाहर रखें",
+  "Members who use the workspace default follow this choice.": "डिफ़ॉल्ट रखने वाले सदस्यों पर यह विकल्प लागू होता है।",
+  "Agent settings are unavailable here.": "एजेंट की सेटिंग यहाँ उपलब्ध नहीं है।",
+  "Your notices from this agent": "इस एजेंट से आपकी सूचनाएँ",
+  "This preference applies to your notices in this workspace. Device notice settings still apply.":
+    "यह पसंद इस कार्यक्षेत्र में आपकी सूचनाओं पर लागू होती है। डिवाइस की सूचना सेटिंग भी लागू रहती है।",
+  "Workspace default · {choice}": "कार्यक्षेत्र का डिफ़ॉल्ट · {choice}",
+  "Your current level · {choice}": "आपका मौजूदा स्तर · {choice}",
+  "Your notice preference": "सूचनाओं के लिए आपकी पसंद",
+  "Use workspace default": "कार्यक्षेत्र का डिफ़ॉल्ट अपनाएँ",
+  "Follow the default set on this agent’s profile.": "इस एजेंट की प्रोफ़ाइल में तय डिफ़ॉल्ट का पालन करें।",
+  "Your notice preference or the workspace default changed. Reload the saved preference before editing again.":
+    "आपकी पसंद या कार्यक्षेत्र का डिफ़ॉल्ट बदल गया है। दोबारा बदलाव करने से पहले सहेजी गई पसंद लोड करें।",
+  "Reload saved preference": "सहेजी गई पसंद फिर से लोड करें",
+  "Save my notice preference": "सूचनाओं के लिए मेरी पसंद सहेजें",
 };

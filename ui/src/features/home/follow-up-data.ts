@@ -1,6 +1,7 @@
 import type { Me, Workspace } from "@/contracts";
 import type { Engine, Input, OpName, Output } from "@/engine";
 import { workspaceName } from "@/engine/workspace-name";
+import { agentNoticesMuted } from "@/features/agents/member-notice-access";
 import { agentName, cleanText } from "@/features/agents/names";
 import { chatAlertState } from "@/features/chat/chat-alert-state";
 import { mailChannel } from "@/features/inbox/check-sent";
@@ -164,7 +165,7 @@ async function readSpace(
         topic: topic ?? "unread",
         title,
         at: c.last_at,
-        muted: c.agent_ids.some((id) => active.get(id)?.notify === "nothing"),
+        muted: c.agent_ids.some((id) => agentNoticesMuted(active.get(id))),
         historyOnly: !topic,
         ref: await opaque(ref),
         source: await opaque(["chat", c.id, c.created_at]),

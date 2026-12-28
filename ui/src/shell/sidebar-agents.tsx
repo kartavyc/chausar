@@ -32,6 +32,7 @@ import {
   useStatus,
   useWorkspace,
 } from "@/engine";
+import { agentNoticesMuted } from "@/features/agents/member-notice-access";
 import { useAgents } from "@/features/agents/use-agents";
 import { getChatAgentFilter, subscribeChatAgentFilter } from "@/features/chat/chat-filter";
 import { useDirectDrafts } from "@/features/chat/direct-drafts";
@@ -131,7 +132,7 @@ function CollapsedAgentsMenu({
         label: row.label,
         hint:
           [
-            row.kind === "agents" && row.agent.notify === "nothing" && t("Agent notifications muted"),
+            row.kind === "agents" && agentNoticesMuted(row.agent) && t("Agent notifications muted"),
             row.unread > 0 && t("{n} unread", { n: row.unread }),
           ]
             .filter(Boolean)

@@ -2,7 +2,7 @@ import { AgentFiles } from "@/features/files/agent-files";
 import { agentRoot, useAgentOwner } from "@/features/files/agent-scope";
 import { ProfileField } from "./profile-field";
 import { ProfileRequest } from "./profile-request";
-import { MoreHorizontal } from "lucide-react";
+import { MoreHorizontal, Settings2 } from "lucide-react";
 import { useRef } from "react";
 import { useAgentActions } from "./actions";
 import { type Agent, type AgentUpdate, useAction, useHas, useWorkspace, useOp } from "@/engine";
@@ -29,12 +29,14 @@ import {
   toast,
 } from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
+import { openPanel } from "@/shell/panel";
 import { go, useQueryValue } from "@/shell/router";
 import { works } from "@/features/ai/ask";
 import { ModelPick } from "@/features/ai/model-pick";
 import { useProviders } from "@/features/ai/use-providers";
 import { useOwner } from "@/shell/role";
 import { CheckIns } from "./check-ins";
+import { memberNoticeAgent, useMemberNoticeAccess } from "./member-notice-access";
 import { Details } from "./details";
 import { SharedGuidance } from "./guidance";
 import { Knows } from "./memory";
@@ -50,6 +52,7 @@ export default function AgentScreen({ params }: ScreenProps) {
   const q = useOp("agents.get", { id }, { topics: ["runs"] });
   const [tab, setTab] = useQueryValue("tab");
   const owner = useOwner();
+  const personalNotices = useMemberNoticeAccess()(id);
   const now = (tab === "preferences" && owner !== true ? "about" : (tab ?? "about")) as Tab;
   const up = { to: "/agents", label: t("Agents") };
   const a = q.error ? undefined : q.data;
@@ -74,6 +77,11 @@ export default function AgentScreen({ params }: ScreenProps) {
       actions={
         <>
           {a.state !== "active" && <StateLabel state={a.state} />}
+          {personalNotices && memberNoticeAgent(a) && (
+            <Button icon={Settings2} onClick={() => openPanel("agent-settings", a.id)}>
+              {t("Agent settings")}
+            </Button>
+          )}
           {!a.hidden && controls.allowChat(a.id) && a.state !== "archived" && (
             <Button kind="primary" onClick={() => go(`/chat/new?with=${a.id}`)}>
               {t("Message")}

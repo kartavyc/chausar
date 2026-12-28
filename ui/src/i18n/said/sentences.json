@@ -14237,6 +14237,10 @@
       "crate": "agents"
     },
     {
+      "text": "Save your agent notification preference",
+      "crate": "agents"
+    },
+    {
       "text": "Save your channel alert settings",
       "crate": "agents"
     },
@@ -14955,6 +14959,10 @@
     {
       "text": "See who looks after people after a copy was put back",
       "crate": "careers"
+    },
+    {
+      "text": "See your agent notification preference",
+      "crate": "agents"
     },
     {
       "text": "See your alert pause for this chat",

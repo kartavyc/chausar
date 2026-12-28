@@ -39,7 +39,7 @@ export function AgentNotifications({ agent }: { agent: Agent }) {
   );
 }
 
-export async function reloadNotificationLevel(refetch: UseQueryResult<Agent, EngineError>["refetch"]) {
+export async function reloadNotificationLevel<T>(refetch: UseQueryResult<T, EngineError>["refetch"]) {
   // Start a read after the click. An in-flight read may predate the conflict.
   let result = await refetch({ cancelRefetch: true });
   // A live event can start another read as this one settles. Follow it without
@@ -103,6 +103,7 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
             "This choice is saved on this agent’s profile in the workspace. Device notice settings still apply.",
           )}
         </p>
+        <p className="text-sm text-fg2">{t("Members who use the workspace default follow this choice.")}</p>
         <div className="-mx-2">
           <Choices<Notify>
             key={saved}

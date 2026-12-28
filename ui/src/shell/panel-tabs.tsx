@@ -55,7 +55,7 @@ const kinds = new Map<string, TabKind>([
   ["chat-threads", { icon: MessagesSquare, read: "conversations.list" }],
   ["browser-tab", { icon: Globe, read: "browser.tab" }],
   ["agent-terminal", { icon: SquareTerminal, read: "terminals.get" }],
-  ["agent-settings", { icon: Settings2, read: "agents.get", owner: true }],
+  ["agent-settings", { icon: Settings2, read: "agents.get" }],
   [
     "channel-settings",
     {

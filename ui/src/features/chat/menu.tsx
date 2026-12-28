@@ -41,6 +41,7 @@ import {
   toastError,
 } from "@/kit";
 import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent-scope";
+import { memberNoticeAgent, useMemberNoticeAccess } from "@/features/agents/member-notice-access";
 import { useNarrow } from "@/shell/layout";
 import { openPanel } from "@/shell/panel";
 import { useWho } from "@/features/agents/use-agents";
@@ -93,6 +94,7 @@ export function ConversationMenu({
   const current = usePath("/chat/:id")?.id;
   const hasTerminal = useAgentTerminal();
   const owner = useOwner();
+  const memberNoticeAccess = useMemberNoticeAccess();
   const call = useCall();
   const { id } = c;
   const { clear: clearBackdrop } = useBackdropPreference(c);
@@ -180,9 +182,8 @@ export function ConversationMenu({
         onSelect: () => openAgent(agent.id, id),
       },
     results,
-    owner &&
-      can("agents.get") &&
-      !!agent && {
+    !!agent &&
+      ((owner && can("agents.get")) || (memberNoticeAgent(agent) && memberNoticeAccess(agent.id))) && {
         label: t("Agent settings"),
         icon: Settings2,
         onSelect: () => openPanel("agent-settings", agent.id),

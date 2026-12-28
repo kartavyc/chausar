@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useId, useRef, useState, type RefObject } from "react";
 import type { Agent } from "@/contracts";
+import { agentNoticesMuted } from "@/features/agents/member-notice-access";
 import { Face } from "@/features/agents/use-agents";
 import { t, tn } from "@/i18n";
 import { ContextMenu, Dot, Menu, Spinner, Tip, cx, type MenuItem } from "@/kit";
@@ -294,7 +295,7 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
   const pinStatus = useId();
   const muteStatus = useId();
   const pinned = org.tree.pin(entry.id);
-  const muted = agent?.notify === "nothing";
+  const muted = agentNoticesMuted(agent);
   const badge = pinned && <Pin size={12} className="shrink-0 text-mute" aria-hidden />;
   return (
     <ContextMenu items={menu}>
@@ -441,7 +442,7 @@ export function RailAgentRow({
   const { agent, label, unread } = entry;
   const items = menuFor(entry, row.ref);
   const muteStatus = useId();
-  const muted = agent.notify === "nothing";
+  const muted = agentNoticesMuted(agent);
   const working = !asleep && agent.state === "active" && agent.activity === "working";
   const waiting = !asleep && agent.state === "active" && agent.activity === "waiting";
   return (

@@ -14,6 +14,7 @@ import { ResultsPicker } from "./results-picker";
 import { SideChats } from "./side-chats";
 import { threadChannel } from "./thread-list";
 import { channelSettingsTarget, useChannelSettingsAccess } from "./channel-settings-entry";
+import { memberNoticeAgent, useMemberNoticeAccess } from "@/features/agents/member-notice-access";
 
 export default function WorkspacePanes({ id }: PanelProps) {
   const current = usePath("/chat/:id")?.id === id;
@@ -22,6 +23,7 @@ export default function WorkspacePanes({ id }: PanelProps) {
   const query = useOp("conversations.get", { id }, { enabled: allowed, topics: ["conversations", "agents"] });
   const { byId } = useAgents();
   const owner = useOwner();
+  const memberNoticeAccess = useMemberNoticeAccess();
   const editChannel = useChannelSettingsAccess();
   const terminal = useAgentTerminal();
   const ws = useWorkspace().id;
@@ -53,11 +55,13 @@ export default function WorkspacePanes({ id }: PanelProps) {
                   </Button>
                 )}
                 {owner && <BrowserBeside chat={id} text />}
-                {owner && agent && can("agents.get") && (
-                  <Button icon={Settings2} onClick={() => openPanel("agent-settings", agent.id)}>
-                    {t("Agent settings")}
-                  </Button>
-                )}
+                {agent &&
+                  ((owner && can("agents.get")) ||
+                    (memberNoticeAgent(agent) && memberNoticeAccess(agent.id))) && (
+                    <Button icon={Settings2} onClick={() => openPanel("agent-settings", agent.id)}>
+                      {t("Agent settings")}
+                    </Button>
+                  )}
                 {channel && (
                   <Button icon={Settings2} onClick={() => openPanel("channel-settings", channel)}>
                     {t("Team chat settings")}

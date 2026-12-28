@@ -350,6 +350,8 @@ export type Agent = {
   fallback_ai?: Choice | null;
   /** Owner review from agents.get. Changes to chat activity do not invalidate it. */
   copy_revision?: string | null;
+  /** Personal override for the current member, only on agents.list. */
+  reader_notify?: Notify | null;
   /** Only an opaque revision. Pixels are never part of a profile or model tool. */
   portrait?: string | null;
   folder?: string | null;
@@ -476,6 +478,21 @@ export type AgentMessage = {
   files?: AttachmentRevision[];
   /** Exact workspace image revisions, shown inline when supported. */
   images?: AttachmentRevision[];
+};
+
+export type AgentNotificationChange = {
+  id: string;
+  mode: AgentNotificationMode;
+  revision: string;
+};
+
+export type AgentNotificationMode = "inherit" | "everything" | "needs_you" | "nothing";
+
+export type AgentNotificationPreference = {
+  mode: AgentNotificationMode;
+  default_notify: Notify;
+  effective_notify: Notify;
+  revision: string;
 };
 
 export type AgentRemovalReview = {
@@ -20272,6 +20289,8 @@ export interface Ops {
   "agents.list": { input: AgentsList; output: Agent[] };
   /** Message a teammate (write) */
   "agents.message": { input: AgentMessage; output: TeammateReceipt };
+  /** See your agent notification preference (read) */
+  "agents.notification_preference": { input: ById; output: AgentNotificationPreference };
   /** Pause an agent (write) */
   "agents.pause": { input: ById; output: Agent };
   /** See an agent’s picture (read) */
@@ -20294,6 +20313,8 @@ export interface Ops {
   "agents.set_defaults": { input: SetAgentDefaults; output: NewAgentDefaults };
   /** Change shared agent instructions and style (admin) */
   "agents.set_guidance": { input: SetAgentGuidance; output: WorkspaceGuidance };
+  /** Save your agent notification preference (write) */
+  "agents.set_notification_preference": { input: AgentNotificationChange; output: AgentNotificationPreference };
   /** Change an agent’s picture (admin) */
   "agents.set_portrait": { input: SetPortrait; output: string | null };
   /** Suggest specialists from reviewed examples (write) */
