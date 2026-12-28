@@ -338,8 +338,9 @@ async fn a_short_day_ends_at_midnight_not_after_twenty_four_hours() {
     );
     let c = owner(&k);
     let mut daily = limit(1, "day");
-    daily["timezone"] = json!("America/New_York");
+    daily["timezone"] = json!("america/new_york");
     save(&c, daily).await;
+    assert_eq!(status(&c).await["limit"]["timezone"], "America/New_York");
     attempt(&c, "spring", 1, done()).await.unwrap();
     k.clock().advance(23 * HOUR - 1);
     assert_eq!(status(&c).await["remaining"]["minor"], 0);

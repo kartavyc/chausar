@@ -290,7 +290,7 @@ function LimitReview({
           <p role="alert">{t("Could not verify the spending limit for this workspace.")}</p>
         )}
         {query.error && <ErrorNote error={query.error} onRetry={() => void query.refetch()} />}
-        {save.error && !stale && <ErrorNote error={save.error} />}
+        {save.error && !stale && !query.error && <ErrorNote error={save.error} />}
       </div>
     </Dialog>
   );

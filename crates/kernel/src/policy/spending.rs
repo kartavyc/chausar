@@ -135,7 +135,8 @@ impl Saved {
             let amount = |minor| Money::new(minor, &limit.amount.currency);
             status.spent = Some(amount(spent)?);
             status.reserved = Some(amount(reserved)?);
-            status.remaining = Some(amount((limit.amount.minor - spent - reserved).max(0))?);
+            status.remaining =
+                Some(amount(limit.amount.minor.saturating_sub(spent).saturating_sub(reserved).max(0))?);
         }
         status.limit = self.limit;
         Ok(status)
@@ -232,17 +233,24 @@ pub(crate) fn register(s: &mut Setup) {
         Op::new(Effect::Admin, "permissions.set_spending_limit", "Change the account spending limit")
             .ui_only()
             .owner_only(),
-        |c: Ctx, i: SetSpendingLimit| async move {
+        |c: Ctx, mut i: SetSpendingLimit| async move {
             let ws = owner(&c)?;
             c.write(|tx| {
                 let mut saved = current(tx, ws)?;
                 if i.workspace_id != ws || i.revision != saved.revision(ws) {
                     return Err(Error::conflict("The spending limit changed. Reload it before saving."));
                 }
-                if saved.limit != i.limit {
-                    if let Some(limit) = &i.limit {
-                        limit.zone()?;
+                if let Some(limit) = &mut i.limit {
+                    // Intl accepts case variants of IANA identifiers. Persist the
+                    // spelling used by the engine so retries see the same zone.
+                    if let Some(zone) =
+                        chrono_tz::TZ_VARIANTS.iter().find(|z| z.name().eq_ignore_ascii_case(&limit.timezone))
+                    {
+                        limit.timezone = zone.name().to_owned();
                     }
+                    limit.zone()?;
+                }
+                if saved.limit != i.limit {
                     let never = |limit: &Option<SpendingLimit>| {
                         limit.as_ref().is_some_and(|l| l.period == SpendingPeriod::None)
                     };
