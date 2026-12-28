@@ -209,8 +209,29 @@ function liveReads() {
     });
     await vi.advanceTimersByTimeAsync(40);
   };
-  return { call, watch, options, delivery };
+  return { call, watch, options, delivery, client };
 }
+
+it("keeps the dashboard's new detail read alive when the approval event batch flushes", async () => {
+  const { call, options, delivery, client } = liveReads();
+  const response = Promise.withResolvers<Approval>();
+  call.mockReturnValueOnce(response.promise);
+  // Dashboard reviews advance their own revision immediately on this event.
+  const flush = delivery("withheld");
+  const read = options();
+  const review = new QueryObserver<Approval, EngineError>(client, {
+    ...read,
+    queryKey: [...read.queryKey, "dashboard", 1],
+    meta: { topics: [] },
+  });
+  onTestFinished(review.subscribe(() => {}));
+  await flush;
+  const updated: Approval = { ...request, native_permission_delivery: "withheld" };
+  response.resolve(updated);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(review.getCurrentResult().data).toEqual(updated);
+  expect(call).toHaveBeenCalledTimes(1);
+});
 
 it.each([
   ["sent", "Permission sent"],

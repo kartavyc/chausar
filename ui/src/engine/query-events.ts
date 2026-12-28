@@ -22,27 +22,28 @@ export function listenForQueryEvents(client: QueryClient, engine: Pick<Engine, "
       "id" in input &&
       changed.has(JSON.stringify([workspace, input.id]));
 
+    const listens = (q: Query, topic: string) => {
+      const depends = q.meta?.topics as string[] | "all" | undefined;
+      return depends !== undefined && affects(depends, { topic });
+    };
+
     if (changed.size) {
       // Invalidation reuses an in-flight first read. Cancel it before refetching so a
       // snapshot taken before this event cannot clear the invalidation when it arrives.
       await client.cancelQueries({
         queryKey: ["approvals.get"],
-        predicate: (q) => q.state.data === undefined && changedApproval(q),
+        // A view with its own event listener may already have started a fresh, revision-keyed read.
+        predicate: (q) => q.state.data === undefined && listens(q, "approvals") && changedApproval(q),
       });
     }
 
     void client.invalidateQueries({
-      predicate: (q) => {
-        const depends = q.meta?.topics as string[] | "all" | undefined;
-        return (
-          depends !== undefined &&
-          topics.some(
-            (topic) =>
-              affects(depends, { topic }) &&
-              (topic !== "approvals" || q.queryKey[0] !== "approvals.get" || changedApproval(q)),
-          )
-        );
-      },
+      predicate: (q) =>
+        topics.some(
+          (topic) =>
+            listens(q, topic) &&
+            (topic !== "approvals" || q.queryKey[0] !== "approvals.get" || changedApproval(q)),
+        ),
     });
   };
 
