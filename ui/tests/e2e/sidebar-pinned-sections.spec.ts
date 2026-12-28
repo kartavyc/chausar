@@ -105,7 +105,7 @@ for (const [language, words] of [
     await expect(proofRow(words.chat)).toHaveAccessibleDescription(words.pinned);
     await expect(group(words.pinned)).toHaveCount(0);
     await button(words.chat).dragTo(button(words.dispatch));
-    await expect(dispatch.getByRole("button", { name: words.chat })).toHaveAccessibleDescription(
+    await expect(dispatch.getByRole("button", { name: words.chat, exact: true })).toHaveAccessibleDescription(
       words.pinned,
     );
     await choose(words.chat, words.move, words.proofs);
@@ -120,7 +120,9 @@ for (const [language, words] of [
     await expect(dispatch.getByRole("listitem")).toHaveCount(0);
 
     await choose(words.chat, words.move, words.unassigned);
-    await expect(group(words.unassigned).getByRole("button", { name: words.chat })).toBeVisible();
+    await expect(
+      group(words.unassigned).getByRole("button", { name: words.chat, exact: true }),
+    ).toBeVisible();
     await expect(button(words.chat)).not.toHaveAccessibleDescription(words.pinned);
     await button(words.chat).press("Enter");
     await expect(page).toHaveURL(`${app.url}/chat/${chat.id}`);
