@@ -29,6 +29,7 @@ import { BrowserLanguage } from "./browser-language";
 import { TeamAudit } from "./team-audit";
 import { TeamIntegrationPolicy } from "./team-integration-policy";
 import { IntegrationInventory } from "./integration-inventory";
+import { GoogleApps } from "./google-apps";
 import { ClientKeys } from "./client-keys";
 import { CalendarReminderSettings } from "@/features/calendar/reminders";
 
@@ -84,6 +85,14 @@ const parts: Part[] = [
     Body: CalendarReminderSettings,
   },
   { id: "workspace", title: "Workspace", words: "general सामान्य", Body: WorkspaceSettings },
+  {
+    id: "google-apps",
+    title: "Google apps",
+    words: "gmail calendar sheets permissions accounts grants disconnect गूगल कैलेंडर अनुमति खाता",
+    needs: "connections.list",
+    owner: true,
+    Body: GoogleApps,
+  },
   {
     id: "integration-inventory",
     title: "Integration inventory",

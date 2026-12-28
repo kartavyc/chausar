@@ -32,7 +32,8 @@ import { BrowserConnect } from "./browser-connect";
 import { forConnector, accountPages, directKeyPages } from "./browser-route";
 import { useOwner } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
-import { GoogleSetup, isGoogle } from "./google-setup";
+import { GoogleSetup } from "./google-setup";
+import { googleGrant, grantLabel, grantNote, isGoogle } from "./google-access";
 import { Belongs } from "./belongs";
 import { SecureKey, SettingsKey } from "./secure-key";
 import { effectWords } from "./words";
@@ -286,104 +287,122 @@ function Account({
   return (
     <>
       <Load query={conn} rows={1}>
-        {(x) => (
-          <Row
-            title={
-              x.connector === "recall"
-                ? x.label
-                : (x.account?.email ?? x.account?.handle ?? x.account?.name ?? x.label)
-            }
-            sub={
-              <>
-                {(x.problem && said(x.problem)) ||
-                  (x.connector === "linq" && x.state === "ready" ? (
-                    t(
-                      "Setup checks the fields locally. Each reply checks the chat and both numbers with Linq before sending.",
-                    )
-                  ) : x.connector === "sendblue" && x.state === "ready" ? (
-                    t(
-                      "Setup checks the saved fields only. Sendblue checks the API credentials on the first send.",
-                    )
-                  ) : x.last_ok_at ? (
-                    <>
-                      {t("Last worked")} <Time at={x.last_ok_at} />
-                    </>
-                  ) : null)}
-                {priced && x.state === "ready" && <Used id={id} />}
-              </>
-            }
-            meta={
-              x.state === "signing_in" ? (
-                <Status tone="needs">{t("Setup incomplete")}</Status>
-              ) : x.connector === "linq" && x.state === "ready" ? (
-                <Status tone="done">{t("Linq line saved")}</Status>
-              ) : (
-                <StateLabel state={x.state} />
-              )
-            }
-          >
-            {x.state === "ready" &&
-              x.connector !== "lark" &&
-              x.connector !== "linq" &&
-              x.connector !== "sendblue" && <Belongs x={x} />}
-            {x.connector === "linq" && x.state === "ready" && <LinqLine connection={x} />}
-            {x.connector === "lark" && x.state === "ready" && <LarkCallback id={x.id} />}
-            {x.connector === "sendblue" && x.state === "ready" && <SendblueCallback id={x.id} />}
-            {x.connector === "whatsapp_device" && x.state === "ready" && !x.orphaned && (
-              <WhatsAppChats key={JSON.stringify([x.workspace_id, id, x.account?.id])} id={id} />
-            )}
-            <div className="-mt-1 flex flex-wrap gap-1.5 pb-2">
-              {x.connector !== "linq" &&
-                x.connector !== "sendblue" &&
-                (x.state === "ready" || (x.state === "needs_attention" && x.account)) && (
-                  <Button size="sm" busy={test.isPending} onClick={() => test.mutate({ id })}>
-                    {t("Check")}
+        {(x) => {
+          // Google lets people untick a permission and still finish signing in. Nothing recorded
+          // is left as it was; a list without the permission is not ready to use.
+          const granted =
+            isGoogle(x.connector) && x.scopes.length > 0 ? googleGrant(x.connector, x.scopes) : null;
+          const short =
+            isGoogle(x.connector) &&
+            granted &&
+            granted !== "full" &&
+            (x.state === "ready" || x.state === "needs_attention")
+              ? { note: grantNote(x.connector, granted), label: grantLabel(granted) }
+              : null;
+          return (
+            <Row
+              title={
+                x.connector === "recall"
+                  ? x.label
+                  : (x.account?.email ?? x.account?.handle ?? x.account?.name ?? x.label)
+              }
+              sub={
+                <>
+                  {(x.problem && said(x.problem)) ||
+                    (x.connector === "linq" && x.state === "ready" ? (
+                      t(
+                        "Setup checks the fields locally. Each reply checks the chat and both numbers with Linq before sending.",
+                      )
+                    ) : x.connector === "sendblue" && x.state === "ready" ? (
+                      t(
+                        "Setup checks the saved fields only. Sendblue checks the API credentials on the first send.",
+                      )
+                    ) : x.last_ok_at && !short ? (
+                      <>
+                        {t("Last worked")} <Time at={x.last_ok_at} />
+                      </>
+                    ) : null)}
+                  {priced && x.state === "ready" && <Used id={id} />}
+                  {short && <span className="block whitespace-normal text-pretty">{short.note}</span>}
+                </>
+              }
+              meta={
+                x.state === "signing_in" ? (
+                  <Status tone="needs">{t("Setup incomplete")}</Status>
+                ) : x.connector === "linq" && x.state === "ready" ? (
+                  <Status tone="done">{t("Linq line saved")}</Status>
+                ) : short && x.state === "ready" ? (
+                  <Status tone="needs">{short.label}</Status>
+                ) : (
+                  <StateLabel state={x.state} />
+                )
+              }
+            >
+              {x.state === "ready" &&
+                x.connector !== "lark" &&
+                x.connector !== "linq" &&
+                x.connector !== "sendblue" && <Belongs x={x} />}
+              {x.connector === "linq" && x.state === "ready" && <LinqLine connection={x} />}
+              {x.connector === "lark" && x.state === "ready" && <LarkCallback id={x.id} />}
+              {x.connector === "sendblue" && x.state === "ready" && <SendblueCallback id={x.id} />}
+              {x.connector === "whatsapp_device" && x.state === "ready" && !x.orphaned && (
+                <WhatsAppChats key={JSON.stringify([x.workspace_id, id, x.account?.id])} id={id} />
+              )}
+              <div className="-mt-1 flex flex-wrap gap-1.5 pb-2">
+                {x.connector !== "linq" &&
+                  x.connector !== "sendblue" &&
+                  (x.state === "ready" || (x.state === "needs_attention" && x.account)) && (
+                    <Button size="sm" busy={test.isPending} onClick={() => test.mutate({ id })}>
+                      {t("Check")}
+                    </Button>
+                  )}
+                {(((x.connector === "linq" || x.connector === "sendblue") && x.state === "ready") ||
+                  x.state === "signing_in" ||
+                  Boolean(short) ||
+                  (x.connector !== "whatsapp_device" &&
+                    ["needs_attention", "expired"].includes(x.state))) && (
+                  <Button
+                    kind={x.state === "signing_in" ? "plain" : "primary"}
+                    size="sm"
+                    disabled={remove.isPending}
+                    busy={repair.isPending}
+                    onClick={() =>
+                      repair.mutate(
+                        { id },
+                        {
+                          onSuccess: (next) => {
+                            resume(next);
+                            if (next.step === "open_url")
+                              window.open(next.url, "_blank", "noopener,noreferrer");
+                          },
+                        },
+                      )
+                    }
+                  >
+                    {x.state === "signing_in" ? t("Continue setup") : t("Sign in again")}
                   </Button>
                 )}
-              {(((x.connector === "linq" || x.connector === "sendblue") && x.state === "ready") ||
-                x.state === "signing_in" ||
-                (x.connector !== "whatsapp_device" && ["needs_attention", "expired"].includes(x.state))) && (
+                {priced && x.state === "ready" && (
+                  <Button size="sm" onClick={() => setSetting(true)}>
+                    {t("Allowance")}
+                  </Button>
+                )}
                 <Button
-                  kind={x.state === "signing_in" ? "plain" : "primary"}
                   size="sm"
-                  disabled={remove.isPending}
-                  busy={repair.isPending}
-                  onClick={() =>
-                    repair.mutate(
-                      { id },
-                      {
-                        onSuccess: (next) => {
-                          resume(next);
-                          if (next.step === "open_url")
-                            window.open(next.url, "_blank", "noopener,noreferrer");
-                        },
-                      },
-                    )
-                  }
+                  disabled={repair.isPending}
+                  busy={remove.isPending}
+                  onClick={() => remove.mutate({ id })}
                 >
-                  {x.state === "signing_in" ? t("Continue setup") : t("Sign in again")}
+                  {x.state === "signing_in" && !x.account
+                    ? t("Cancel setup")
+                    : x.connector === "whatsapp_device"
+                      ? t("Unlink")
+                      : t("Disconnect")}
                 </Button>
-              )}
-              {priced && x.state === "ready" && (
-                <Button size="sm" onClick={() => setSetting(true)}>
-                  {t("Allowance")}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                disabled={repair.isPending}
-                busy={remove.isPending}
-                onClick={() => remove.mutate({ id })}
-              >
-                {x.state === "signing_in" && !x.account
-                  ? t("Cancel setup")
-                  : x.connector === "whatsapp_device"
-                    ? t("Unlink")
-                    : t("Disconnect")}
-              </Button>
-            </div>
-          </Row>
-        )}
+              </div>
+            </Row>
+          );
+        }}
       </Load>
       {setting && (
         <Dialog open onOpenChange={(o) => !o && setSetting(false)} title={t("Monthly allowance")}>

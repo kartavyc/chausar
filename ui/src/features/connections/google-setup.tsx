@@ -4,7 +4,6 @@ import type { ConnectorCard } from "@/contracts";
 import { t } from "@/i18n";
 import { Button, Field, Input } from "@/kit";
 
-export const isGoogle = (id: string) => ["gmail", "gcal", "sheets"].includes(id);
 type Client = { client_id: string; client_secret: string };
 type Props = { c: ConnectorCard; submit: (values: Client) => void; busy: boolean };
 

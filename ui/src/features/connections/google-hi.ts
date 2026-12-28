@@ -71,4 +71,18 @@ export const googleHi = {
   "Enter details manually": "विवरण ख़ुद भरें",
   "Google client ID": "Google क्लाइंट आईडी",
   "Google client secret": "Google क्लाइंट सीक्रेट",
+  "Permission granted": "अनुमति मिली है",
+  "Partly allowed": "अधूरी अनुमति",
+  "Permission not granted": "अनुमति नहीं मिली",
+  "Permission not confirmed": "अनुमति की पुष्टि नहीं हुई",
+  "Chausar has no record of what Google allowed. Sign in again to confirm it.":
+    "Chausar के पास इसका रिकॉर्ड नहीं है कि Google ने क्या अनुमति दी। पुष्टि के लिए फिर साइन इन करें।",
+  "Google did not allow reading and sending Gmail. Sign in again and keep that permission ticked.":
+    "Google ने Gmail पढ़ने और भेजने की अनुमति नहीं दी। फिर साइन इन करें और वह अनुमति चुनी रहने दें।",
+  "Google did not allow spreadsheet access. Sign in again and keep that permission ticked.":
+    "Google ने स्प्रेडशीट की पहुँच नहीं दी। फिर साइन इन करें और वह अनुमति चुनी रहने दें।",
+  "Google allowed only part of Calendar access. Sign in again and keep both permissions ticked.":
+    "Google ने Calendar की सिर्फ़ कुछ पहुँच दी। फिर साइन इन करें और दोनों अनुमतियाँ चुनी रहने दें।",
+  "Google did not allow Calendar access. Sign in again and keep both permissions ticked.":
+    "Google ने Calendar की पहुँच नहीं दी। फिर साइन इन करें और दोनों अनुमतियाँ चुनी रहने दें।",
 };
