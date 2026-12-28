@@ -162,7 +162,7 @@ for (const language of ["en", "hi"] as const) {
     await openMatch();
     await expectOpenPayment(original.id);
     await expect(panel.getByText(w.cleared, { exact: true })).toBeVisible();
-    await expect(panel.getByText(reference, { exact: true })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: reference, exact: true })).toBeVisible();
     await expect(panel.getByText("₹100", { exact: true })).toBeVisible();
     const reversalHistoryBefore = await states(original.id);
 
@@ -230,7 +230,7 @@ for (const language of ["en", "hi"] as const) {
     await historyEntry.click();
     await expectOpenPayment(original.id);
     await expect(panel.getByText(w.reversed, { exact: true })).toBeVisible();
-    await expect(panel.getByText(reference, { exact: true })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: reference, exact: true })).toBeVisible();
     await expect(button(panel, w.mistake)).toHaveCount(0);
     await button(panel, w.closePanel).click();
     await openMatch();
@@ -257,7 +257,11 @@ for (const language of ["en", "hi"] as const) {
       total: 2,
       rows: expect.arrayContaining([
         expect.objectContaining({ id: original.id, state: "reversed" }),
-        expect.objectContaining({ id: replacement, state: "cleared", fields: { bank_line: line.id } }),
+        expect.objectContaining({
+          id: replacement,
+          state: "cleared",
+          fields: expect.objectContaining({ bank_line: line.id }),
+        }),
       ]),
     });
     expect(await get(primary.id)).toMatchObject({ state: "paid", fields: { balance: rupees(0) } });
