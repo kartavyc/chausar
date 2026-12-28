@@ -41,8 +41,8 @@ export function doing(
 }
 /** When it comes round, in the reader's language where these words know the schedule; else as the engine says it. */
 export function whenOf(r: Pick<RoutineRow, "schedule" | "when">): string {
-  const said = scheduleWords(r.schedule);
-  return said === t("On a schedule") || said === t("No time set") ? r.when : said;
+  const words = scheduleWords(r.schedule, r.when);
+  return words === t("No time set") ? r.when : words;
 }
 /** What only the person can put right. Waiting for anything else is just part of the work. */
 export const waits = (r: RoutineRow) => inTheWay(r.waits.find(needsYou));

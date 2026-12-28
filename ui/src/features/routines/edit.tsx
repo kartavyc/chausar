@@ -11,7 +11,7 @@ import type {
   WorkflowSchedule,
 } from "@/contracts";
 import { asError, type EngineError, useAction, useHas, useOp, useWorkspace } from "@/engine";
-import { ScheduleEditor, tomorrowMorning } from "@/features/workflows/schedule";
+import { ScheduleEditor, scheduleProblem, tomorrowMorning } from "@/features/workflows/schedule";
 import { ToolInput, ToolPick } from "@/features/workflows/tool-setup";
 import { useNames } from "@/features/workflows/names";
 import { t } from "@/i18n";
@@ -65,7 +65,7 @@ export function EditRoutine({
       start ??
       (followUp ? { at: tomorrowMorning(ws.timezone) } : { cron: "0 9 * * *" }),
   );
-  // Both previews should follow the saved interval. Keep the lookup id out of the saved schedule.
+  // Both previews use the same schedule and its saved timing. Keep the lookup id out of the saved schedule.
   const [deadline, setDeadline] = useState<string | null>(() =>
     r?.ends_at != null ? localDeadline(r.ends_at) : null,
   );
@@ -73,6 +73,9 @@ export function EditRoutine({
   const timed = schedule.at == null && deadline !== null;
   const ends_at = timed ? deadlineValue(deadline, r?.ends_at) : undefined;
   const preview: RoutinePreview = { ...schedule, routine_id: r?.id, ends_at };
+  const problem = scheduleProblem(schedule);
+  const schedulePreview = useOp("routines.schedule_preview", preview, { enabled: !problem });
+  const multipleTimes = (schedule.crons?.length ?? 0) > 1;
   const [act, setAct] = useState<RoutineAction>(r?.do ?? followUp ?? assignment?.task ?? { prompt: "" });
   const [check, setCheck] = useState<RoutineCheck | null>(r?.check ?? null);
   const event = eventWatch(check);
@@ -121,7 +124,15 @@ export function EditRoutine({
                   : check && !event && !script && !check.op && !typeOf(check)
                     ? t("Choose what to look at first.")
                     : undefined;
-  const missing = missingScript ?? missingRoutine;
+  const missing =
+    missingScript ??
+    missingRoutine ??
+    problem ??
+    (schedulePreview.error?.code === "invalid_input"
+      ? t("Check the schedule.")
+      : multipleTimes && schedulePreview.isFetching && !schedulePreview.data
+        ? t("Checking the schedule…")
+        : undefined);
   const named =
     title.trim() ||
     ("prompt" in act
@@ -262,9 +273,17 @@ export function EditRoutine({
           <p className="text-fg2">{names.tool(act.op) ?? act.op}</p>
         )}
         <div className="space-y-2">
-          <ScheduleEditor value={preview} onChange={setSchedule} />
+          <ScheduleEditor value={preview} onChange={setSchedule} allowMultiple preview={schedulePreview} />
           <p className="text-sm text-fg2">
             {t("Scheduled in {zone}", { zone: schedule.timezone ?? ws.timezone })}
+            {multipleTimes && (
+              <>
+                {" "}
+                {schedule.timezone
+                  ? t("All schedules use the time zone saved for this routine.")
+                  : t("All schedules use the workspace time zone.")}
+              </>
+            )}
           </p>
         </div>
         {canLimit &&

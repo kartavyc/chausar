@@ -1,21 +1,24 @@
 /** When something recurs, without cron. Used by workflow starts and by routines. */
-import { useState } from "react";
-import type { WorkflowSchedule } from "@/contracts";
+import { useRef, useState } from "react";
+import { Plus, X } from "lucide-react";
+import type { RoutinePreview, WorkflowSchedule } from "@/contracts";
 import { useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Field, Input, Select, cx, full } from "@/kit";
+import { Button, ErrorNote, Field, IconButton, Input, Select, cx, full } from "@/kit";
 import { Span } from "./rows";
 import { dayName, scheduleWords } from "./words";
 
 type Mode = "day" | "weekdays" | "week" | "month" | "every" | "once" | "cron";
 type Parts = { mode: Mode; time: string; days: number[]; day: string };
+type Preview = ReturnType<typeof useOp<"routines.schedule_preview">>;
+const maxSchedules = 8;
 
 export function partsOf(s: WorkflowSchedule): Parts {
   const none = { time: "09:00", days: [1], day: "1" };
   if (s.every) return { ...none, mode: "every" };
   if (s.at !== undefined && s.at !== null) return { ...none, mode: "once" };
   if (!s.cron) return { ...none, mode: "day" };
-  const m = /^(\d{1,2}) (\d{1,2}) (\*|\d{1,2}) \* (\*|[\d,-]+)$/.exec(s.cron.trim());
+  const m = /^(\d{1,2})\s+(\d{1,2})\s+(\*|\d{1,2})\s+\*\s+(\*|[\d,-]+)$/.exec(s.cron.trim());
   if (!m) return { ...none, mode: "cron" };
   const time = `${(m[2] as string).padStart(2, "0")}:${(m[1] as string).padStart(2, "0")}`;
   const [dom, dow] = [m[3] as string, m[4] as string];
@@ -58,9 +61,97 @@ export function tomorrowMorning(timeZone: string, now = new Date()) {
 export function ScheduleEditor({
   value,
   onChange,
+  allowMultiple = false,
+  preview,
+}: {
+  value: RoutinePreview;
+  onChange: (s: WorkflowSchedule) => void;
+  allowMultiple?: boolean;
+  preview?: Preview;
+}) {
+  const crons = value.crons ?? (value.cron != null ? [value.cron] : []);
+  const multiple = crons.length > 1;
+  const [ids, setIds] = useState(() => Array.from({ length: Math.max(1, crons.length) }, (_, i) => i));
+  const nextId = useRef(ids.length);
+  const timezone = value.timezone;
+  const setCrons = (entries: string[]) =>
+    onChange(entries.length === 1 ? { cron: entries[0], timezone } : { crons: entries, timezone });
+  const problem = scheduleProblem(value);
+  return (
+    <div className="flex flex-col gap-3">
+      {ids.map((id, i) => (
+        <ScheduleFields
+          key={id}
+          value={value.crons ? { cron: crons[i], timezone } : value}
+          onChange={(next) => (multiple ? setCrons(crons.with(i, next.cron ?? "")) : onChange(next))}
+          number={multiple ? i + 1 : undefined}
+          remove={
+            multiple
+              ? () => {
+                  setIds(ids.filter((key) => key !== id));
+                  setCrons(crons.filter((_, index) => index !== i));
+                }
+              : undefined
+          }
+        />
+      ))}
+      {(allowMultiple || multiple) && value.at == null && value.every == null && crons.length > 0 && (
+        <div>
+          <Button
+            size="sm"
+            icon={Plus}
+            why={crons.length >= maxSchedules && t("Use up to {n} schedules.", { n: maxSchedules })}
+            onClick={() => {
+              setIds([...ids, nextId.current++]);
+              setCrons([...crons, "0 17 * * *"]);
+            }}
+          >
+            {t("Add schedule")}
+          </Button>
+          {multiple && (
+            <p className="mt-2 text-sm text-mute">
+              {t("If two schedules fall at the same time, the routine runs once.")}
+            </p>
+          )}
+        </div>
+      )}
+      {problem ? (
+        <p role="alert" className="text-sm text-fail">
+          {problem}
+        </p>
+      ) : preview ? (
+        <ScheduleReadback value={value} preview={preview} />
+      ) : (
+        <SchedulePreviewQuery value={value} />
+      )}
+    </div>
+  );
+}
+
+const validMonthDay = (day: string) => Number(day) >= 1 && Number(day) <= 31;
+
+export function scheduleProblem(s: WorkflowSchedule): string | undefined {
+  const entries = s.crons ?? (s.cron != null ? [s.cron] : []);
+  if (entries.some((cron) => !cron.trim())) return t("Enter a schedule.");
+  if (
+    entries.some((cron) => {
+      const parts = partsOf({ cron });
+      return parts.mode === "month" && !validMonthDay(parts.day);
+    })
+  )
+    return t("Choose a day from 1 to 31.");
+}
+
+function ScheduleFields({
+  value,
+  onChange,
+  number,
+  remove,
 }: {
   value: WorkflowSchedule;
   onChange: (s: WorkflowSchedule) => void;
+  number?: number;
+  remove?: () => void;
 }) {
   const ws = useWorkspace();
   const [parts, setParts] = useState(() => partsOf(value));
@@ -75,11 +166,18 @@ export function ScheduleEditor({
         ...zone,
       });
     } else if (change.mode === "cron") onChange({ cron: value.cron ?? scheduleOf(parts).cron, ...zone });
-    else onChange({ ...scheduleOf(next), ...zone });
+    else onChange({ ...scheduleOf({ ...next, day: next.day || "0" }), ...zone });
   };
-  const preview = useOp("routines.schedule_preview", value, { keep: true });
   return (
-    <div className="flex flex-col gap-3">
+    <fieldset
+      className={cx(
+        "flex min-w-0 flex-col gap-3",
+        number !== undefined && "rounded-md border border-line p-3",
+      )}
+    >
+      {number !== undefined && (
+        <legend className="px-1 text-sm font-medium">{t("Schedule {n}", { n: number })}</legend>
+      )}
       <div className="flex flex-wrap items-end gap-2">
         <Field label={t("When")} className="w-44">
           <Select
@@ -90,8 +188,12 @@ export function ScheduleEditor({
               { value: "weekdays", label: t("On weekdays") },
               { value: "week", label: t("On some days") },
               { value: "month", label: t("Every month") },
-              { value: "every", label: t("Every so often") },
-              { value: "once", label: t("Once") },
+              ...(!number
+                ? ([
+                    { value: "every", label: t("Every so often") },
+                    { value: "once", label: t("Once") },
+                  ] as const)
+                : []),
               { value: "cron", label: t("Something else") },
             ]}
           />
@@ -100,6 +202,7 @@ export function ScheduleEditor({
           <Field label={t("On day")} className="w-20">
             <Input
               inputMode="numeric"
+              aria-invalid={!validMonthDay(parts.day) || undefined}
               value={parts.day}
               onChange={(e) => put({ day: e.target.value.replace(/\D/g, "").slice(0, 2) })}
             />
@@ -131,13 +234,21 @@ export function ScheduleEditor({
           </Field>
         )}
         {parts.mode === "cron" && (
-          <Field label={t("Cron")} className="w-44">
+          <Field label={t("Cron expression")} className="w-44">
             <Input
               className="font-mono"
               value={value.cron ?? ""}
               onChange={(e) => onChange({ cron: e.target.value, ...zone })}
             />
           </Field>
+        )}
+        {remove && number && (
+          <IconButton
+            icon={X}
+            label={t("Remove schedule {n}", { n: number })}
+            className="ms-auto"
+            onClick={remove}
+          />
         )}
       </div>
       {parts.mode === "week" && (
@@ -166,25 +277,58 @@ export function ScheduleEditor({
           })}
         </div>
       )}
-      {preview.error ? (
-        <p className="text-sm text-fail">{preview.error.message}</p>
-      ) : (
-        preview.data && (
-          <p className="text-sm text-mute">
-            {preview.data.next.length
-              ? t("{words}. Next: {next}", {
-                  // In the reader's own language where these words know the schedule; else as the engine says it.
-                  words:
-                    scheduleWords(value) === t("On a schedule") ? preview.data.words : scheduleWords(value),
-                  next: full(preview.data.next[0] as number, { timeZone: preview.data.timezone }),
-                })
-              : "ends_at" in value && value.ends_at != null
-                ? t("No checks before the deadline.")
-                : t("That time has passed.")}
-            {preview.data.timezone !== ws.timezone && ` (${preview.data.timezone})`}
-          </p>
-        )
-      )}
-    </div>
+    </fieldset>
+  );
+}
+
+function SchedulePreviewQuery({ value }: { value: RoutinePreview }) {
+  const preview = useOp("routines.schedule_preview", value);
+  return <ScheduleReadback value={value} preview={preview} />;
+}
+
+function ScheduleReadback({ value, preview }: { value: RoutinePreview; preview: Preview }) {
+  const ws = useWorkspace();
+  if (preview.error)
+    return (
+      <ErrorNote
+        error={preview.error}
+        onRetry={preview.error.code === "invalid_input" ? undefined : () => void preview.refetch()}
+      />
+    );
+  const result = preview.data;
+  if (!result)
+    return (
+      preview.isFetching && (
+        <p role="status" className="text-sm text-mute">
+          {t("Checking the schedule…")}
+        </p>
+      )
+    );
+  const [first] = result.next;
+  const when = (at: number) => full(at, { timeZone: result.timezone });
+  const zone = result.timezone !== ws.timezone && ` (${result.timezone})`;
+  if (first !== undefined && (value.crons?.length ?? 0) > 1)
+    return (
+      <div className="text-sm text-mute" aria-live="polite">
+        <p>
+          {t("Next scheduled times")}
+          {zone}
+        </p>
+        <ul aria-label={t("Next scheduled times")} className="list-disc space-y-0.5 ps-5">
+          {result.next.map((at) => (
+            <li key={at}>{when(at)}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  return (
+    <p aria-live="polite" className="text-sm text-mute">
+      {first !== undefined
+        ? t("{words}. Next: {next}", { words: scheduleWords(value, result.words), next: when(first) })
+        : value.ends_at != null
+          ? t("No checks before the deadline.")
+          : t("That time has passed.")}
+      {zone}
+    </p>
   );
 }

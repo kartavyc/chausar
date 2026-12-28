@@ -261,12 +261,20 @@ export function spanWords(text: unknown): string {
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const dayName = (n: number) => t(days[n % 7] as string);
 /** The common schedules in words. Anything else shows as the engine says it, once saved. */
-export function scheduleWords(s: WorkflowSchedule | undefined): string {
+export function scheduleWords(s: WorkflowSchedule | undefined, readback?: string): string {
   if (!s) return t("No time set");
   if (s.every) return t("Every {time}", { time: spanWords(s.every).replace(/^1 /, "") });
   if (s.at) return t("Once, on {date}", { date: s.at.replace("T", " ") });
-  const m = /^(\d+) (\d+) (\S+) \* (\S+)$/.exec(s.cron?.trim() ?? "");
-  if (!m) return s.cron ? t("On a schedule") : t("No time set");
+  if (s.crons?.length) {
+    const engineWords = readback?.split(" · ");
+    return s.crons.map((cron, i) => cronWords(cron) ?? engineWords?.[i] ?? t("On a schedule")).join(" · ");
+  }
+  return s.cron ? (cronWords(s.cron) ?? readback ?? t("On a schedule")) : t("No time set");
+}
+
+function cronWords(cron: string): string | undefined {
+  const m = /^(\d+)\s+(\d+)\s+(\S+)\s+\*\s+(\S+)$/.exec(cron.trim());
+  if (!m) return;
   const time = `${(m[2] as string).padStart(2, "0")}:${(m[1] as string).padStart(2, "0")}`;
   const [dom, dow] = [m[3] as string, m[4] as string];
   if (dom === "*" && dow === "*") return t("Every day at {time}", { time });
@@ -280,7 +288,6 @@ export function scheduleWords(s: WorkflowSchedule | undefined): string {
       time,
     });
   if (/^\d+$/.test(dom) && dow === "*") return t("On day {day} of every month at {time}", { day: dom, time });
-  return t("On a schedule");
 }
 
 type Names = {

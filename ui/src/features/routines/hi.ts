@@ -145,6 +145,9 @@ export const hi = {
     "बदलाव अगली बार से लागू होंगे। अभी चल रहा काम जारी रहेगा।",
   Week: "सप्ताह",
   "Scheduled in {zone}": "समय {zone} के अनुसार",
+  "All schedules use the time zone saved for this routine.":
+    "सभी समय इस नियमित काम के सहेजे गए समय क्षेत्र के अनुसार हैं।",
+  "All schedules use the workspace time zone.": "सभी समय कार्यक्षेत्र के समय क्षेत्र के अनुसार हैं।",
   "1 event": "1 काम",
   "{n} events": "{n} काम",
   "Previous week": "पिछला सप्ताह",
