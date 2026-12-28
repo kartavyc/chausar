@@ -1,4 +1,6 @@
-//! Fence open turns when an agent loses autonomy, then wait for the programs to stop.
+//! Fence open turns when an agent loses native tools, then wait for the programs to stop.
+
+mod approvals;
 
 use super::{Run, RunState, drive, live::Live, many, native, write};
 use crate::agent::Agent;
@@ -9,13 +11,18 @@ use rusqlite::params;
 use serde_json::json;
 use std::collections::BTreeSet;
 
+pub(crate) fn recover(k: &Kernel) -> Result<()> {
+    // The approval runner has not started yet. A revoked call with no recorded outcome is not retried.
+    approvals::recover(k)
+}
+
 pub(crate) async fn save(
     c: &Ctx,
     agent: &str,
-    autonomy: Option<Autonomy>,
+    changes_permissions: bool,
     edit: impl FnOnce(&Tx) -> Result<(Agent, Agent)>,
 ) -> Result<Agent> {
-    if autonomy.is_none() {
+    if !changes_permissions {
         return c.write(|tx| edit(tx).map(|(_, after)| after));
     }
     let revocation = Revocation { k: c.k.clone(), bar: Bar::reserve(&c.k, agent)? };
@@ -41,14 +48,19 @@ struct Revocation {
 impl Revocation {
     fn apply(&self, tx: &Tx, before: &Agent, after: &Agent) -> Result<BTreeSet<String>> {
         let leases = self.bar.leases(&after.workspace_id);
+        let native_restricted = crate::toolbox::unrestricted(&before.profile.tools)
+            && !crate::toolbox::unrestricted(&after.profile.tools);
+        if before.profile.tools != after.profile.tools {
+            approvals::revoke(tx, before, after, native_restricted)?;
+        }
         let mut stopped = if after.profile.plan_first && !before.profile.plan_first {
             // A combined settings edit also has to drain the plan-first leases.
-            leases.for_agent
+            leases.for_agent.clone()
         } else {
             BTreeSet::new()
         };
         let lowering = after.profile.autonomy < before.profile.autonomy;
-        if !lowering && leases.stopping.is_empty() {
+        if !lowering && !native_restricted && leases.stopping.is_empty() {
             return Ok(stopped);
         }
         let live = self.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
@@ -66,19 +78,20 @@ impl Revocation {
                       WHERE r.workspace_id=?1
                 ) SELECT run FROM ancestry WHERE agent=?2
                     OR EXISTS (SELECT 1 FROM json_each(ancestry.hands) h WHERE h.type='text' AND h.value=?2)
-            )", params![after.workspace_id, after.id, serde_json::to_string(&leases.stopping)?, lowering,
+            )", params![after.workspace_id, after.id, serde_json::to_string(&leases.stopping)?, lowering || native_restricted,
                 serde_json::to_string(&leases.runs)?])?;
         for run in runs {
             if leases.stopping.contains(&run.id) {
                 stopped.insert(run.id.clone());
             }
-            if !lowering {
+            let tool_edit = native_restricted && run.agent_id == after.id;
+            if !lowering && !tool_edit {
                 continue;
             }
             if run.state == RunState::Working && !run.turn_open && leases.runs.contains(&run.id) {
                 // Admission has begun, but there is no open turn to dispatch. Fence it in this
                 // transaction, then release the writer before waiting for the lease to go away.
-                cut(tx, &run, after, None, false)?;
+                cut(tx, &run, after, None, false, lowering)?;
                 stopped.insert(run.id);
                 continue;
             }
@@ -88,6 +101,10 @@ impl Revocation {
             let opened = if run.turn_open { native::opened_provider(tx, &run)? } else { None };
             let may_have_acted = native::may_have_acted(tx, &run)?;
             let dispatched = may_have_acted || run.turn_open && native::dispatched(tx, &run)?;
+            if !lowering && !dispatched && !leases.runs.contains(&run.id) {
+                // A hosted model or read-only reviewer keeps its turn. Its Toolbox uses the new list.
+                continue;
+            }
             if !dispatched
                 && !leases.runs.contains(&run.id)
                 && (opened.is_some() || !run.turn_open || run.tools.is_some())
@@ -116,7 +133,7 @@ impl Revocation {
                 .exists(params![run.id, run.turn])?;
             // Without dispatch tracking, an older native turn could have acted without a tool event.
             let uncertain = may_have_acted || opened.is_none() || calls || super::reopen::routine(&run);
-            cut(tx, &run, after, provider.as_deref(), uncertain)?;
+            cut(tx, &run, after, provider.as_deref(), uncertain, lowering)?;
             stopped.insert(run.id);
         }
         Ok(stopped)
@@ -146,15 +163,32 @@ fn can_execute(tx: &Tx, hub: &ProviderHub, choice: &Choice, run: &Run, before: A
     })
 }
 
-fn cut(tx: &Tx, run: &Run, changed: &Agent, provider: Option<&str>, uncertain: bool) -> Result<()> {
+fn cut(
+    tx: &Tx,
+    run: &Run,
+    changed: &Agent,
+    provider: Option<&str>,
+    uncertain: bool,
+    autonomy: bool,
+) -> Result<()> {
     let error = if uncertain {
         crate::queue::after_stop(tx, &run.workspace_id, &run.conversation_id)?;
-        Error::new(Code::Uncertain, "A tool may have acted before the agent’s autonomy was lowered.")
+        let message = if autonomy {
+            "A tool may have acted before the agent’s autonomy was lowered."
+        } else {
+            "This work was stopped."
+        };
+        Error::new(Code::Uncertain, message)
             .recovery(
             "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
         )
     } else {
-        Error::new(Code::Cancelled, "This turn stopped because the agent’s autonomy was lowered.")
+        let message = if autonomy {
+            "This turn stopped because the agent’s autonomy was lowered."
+        } else {
+            "This work was stopped."
+        };
+        Error::new(Code::Cancelled, message)
             .recovery("Continue the run when you are ready.")
     }.data(json!({"review_run": run.id}));
     crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), provider)?;

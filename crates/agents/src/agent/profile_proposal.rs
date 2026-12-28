@@ -287,7 +287,7 @@ pub(super) fn register(s: &mut Setup) {
         |c: Ctx, i: ProfileProposal| async move {
             let id = c.approval().ok_or_else(|| Error::new(Code::Denied, "Save profile changes from the owner review."))?;
             let ws = c.workspace()?;
-            crate::run::revocation::save(&c, &i.id, i.changes.autonomy, |tx| {
+            crate::run::revocation::save(&c, &i.id, i.changes.autonomy.is_some(), |tx| {
                 let a = approval::get(tx, id)?;
                 if a.tool != OP || a.state != ApprovalState::Approved || a.actor != c.actor || a.workspace_id != ws {
                     return Err(stale());

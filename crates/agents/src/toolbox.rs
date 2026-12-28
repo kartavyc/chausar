@@ -4,8 +4,6 @@
 use crate::agent::Agent;
 use crate::conversation::folder_access;
 use crate::mark::untrusted;
-use crate::only::{fits, within};
-use crate::plan;
 use crate::redact;
 use crate::run::outside::{self, Ending};
 use crate::run::waits::{self, WaitKind};
@@ -16,15 +14,18 @@ use chausar_kernel::approval;
 use chausar_kernel::base::rank_tools;
 use chausar_kernel::{Code, Ctx, Effect, Error, Result, ToolSpec, enum_str, new_id};
 use chausar_providers::runtime::{OwnAct, Permit, ToolHost};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 mod calls;
+mod scope;
 pub use calls::{call_key, calls, cut_off, lose_open, lose_turn, output, settle_asked};
 use calls::{in_words, load_call};
 pub(crate) use calls::{object_input, project_called, project_name};
+use scope::Scope;
+pub(crate) use scope::{REVOKED, native_tools, profile_allows, unrestricted};
 
 chausar_kernel::machine! {
     /// One tool call by an agent.
@@ -91,16 +92,16 @@ pub(crate) fn reviewable(t: &ToolSpec) -> bool {
 }
 
 pub(crate) fn check_review(ctx: &Ctx, run_id: &str, worker_turn: u32) -> Result<()> {
-    if ctx.cancel.is_cancelled()
-        || !ctx.read(|db| {
-            Ok(db
-                .prepare_cached("SELECT 1 FROM runs WHERE id=? AND turn=? AND state='checking'")?
-                .exists(params![run_id, worker_turn])?)
-        })?
-    {
+    if ctx.cancel.is_cancelled() || !ctx.read(|db| review_holds(db, run_id, worker_turn))? {
         return Err(Error::new(Code::Cancelled, "This work was stopped."));
     }
     Ok(())
+}
+
+fn review_holds(db: &Connection, run_id: &str, worker_turn: u32) -> Result<bool> {
+    Ok(db
+        .prepare_cached("SELECT 1 FROM runs WHERE id=? AND turn=? AND state='checking'")?
+        .exists(params![run_id, worker_turn])?)
 }
 
 /// Listed up front when the agent may use them; everything else is found with tools.search.
@@ -169,11 +170,9 @@ pub fn shown(tool: &str, v: &Value) -> String {
 
 pub struct Toolbox {
     ctx: Ctx,
-    agent: Agent,
+    scope: Arc<Scope>,
     run_id: String,
     turn: u32,
-    /// The run may use only these, whatever the agent has.
-    only: Option<Vec<String>>,
     /// A user-selected MCP tool narrows discovery, including static MCP catalog operations.
     requested: Option<String>,
     mcp_blocked: bool,
@@ -216,10 +215,9 @@ impl Toolbox {
             })?;
         Ok(Toolbox {
             ctx,
-            agent,
+            scope: Arc::new(Scope::new(run, agent.profile.tools, writer.is_none())),
             run_id,
             turn: run.turn,
-            only,
             requested,
             mcp_blocked,
             private_chat,
@@ -229,12 +227,15 @@ impl Toolbox {
         })
     }
     fn check_reviewer(&self) -> Result<()> {
+        if self.ctx.cancel.is_cancelled() {
+            return Err(Error::new(Code::Cancelled, "This work was stopped."));
+        }
         if self.read_only {
             check_review(&self.ctx, &self.run_id, self.turn)?;
         }
         Ok(())
     }
-    fn within(&self, name: &str) -> bool {
+    fn available_here(&self, name: &str) -> bool {
         if crate::conversation::folder_access::is_tool(name)
             && (self.read_only || !crate::conversation::folder_access::available(&self.ctx))
         {
@@ -251,14 +252,6 @@ impl Toolbox {
         {
             return false;
         }
-        // These tools dispatch other browser operations through the kernel. The kernel
-        // checks each step's policy but does not hold this turn's two tool lists.
-        if matches!(name, "browser.run_steps" | "browser.replay") {
-            let profile = &self.agent.profile.tools;
-            return !self.read_only
-                && (profile.is_empty() || profile.iter().any(|p| fits(p, "browser.*")))
-                && within(self.only.as_deref(), "browser.*");
-        }
         if name.starts_with("mcp.")
             && (self.mcp_blocked || self.requested.as_deref().is_some_and(|t| t != name))
         {
@@ -270,33 +263,47 @@ impl Toolbox {
         {
             return false;
         }
-        // Work that owes the owner a plan can always show it.
-        let plan = || {
-            let only = self.only.as_ref().is_some_and(|o| !o.is_empty());
-            name == "runs.plan"
-                && only
-                && self.ctx.read(|c| plan::closed(c, &self.agent.id, &self.run_id)).unwrap_or(false)
-        };
-        within(self.only.as_deref(), name) || plan()
+        true
     }
-    fn allowed(&self, t: &ToolSpec) -> bool {
-        if !self.within(&t.name) {
-            return false;
+    fn callable(&self, t: &ToolSpec) -> bool {
+        t.agent && (!self.read_only || reviewable(t))
+    }
+    fn check_tool(&self, name: &str) -> Result<()> {
+        if self.available_here(name) {
+            self.ctx.read(|db| self.scope.check(db, name))
+        } else {
+            Err(Error::new(Code::Denied, "This piece of work may not use that tool.")
+                .recovery("Finish with what you have been given, and say what is missing."))
         }
-        if self.read_only {
-            return reviewable(t);
+    }
+    pub(crate) async fn review_read(&self, name: &str, input: Value) -> Result<Value> {
+        self.check_reviewer()?;
+        self.check_tool(name)?;
+        let (spec, facts) = self.ctx.facts(name, &input).await?;
+        if self.ctx.k.ops().get(name).is_none() || !reviewable(&spec) || facts.effect != Some(Effect::Read) {
+            return Err(Error::invalid(format!("\"{name}\" cannot be used as a check.")));
         }
-        t.agent
-            && (CORE.contains(&t.name.as_str())
-                || self.agent.profile.tools.is_empty()
-                || self.agent.profile.tools.iter().any(|p| fits(p, &t.name)))
+        self.check_tool(name)?;
+        let result = self.scope.guarded(&self.ctx, name).without_optional_fetches().call(name, input).await;
+        self.check_reviewer()?;
+        self.check_tool(name)?;
+        result
     }
     async fn all(&self) -> Result<Vec<ToolSpec>> {
         let mut all = self.ctx.k.tools(&self.ctx).await?;
+        // Contextual discovery can read the database itself. Check the saved ceiling after it
+        // and after the asynchronous tool sources return.
+        all.retain(|t| self.callable(t) && self.available_here(&t.name));
+        self.ctx.read(|db| {
+            let saved = self.scope.current(db)?;
+            all.retain(|t| {
+                self.scope.allows_profile(&saved, &t.name)
+                    && self.scope.allows_run(db, &t.name).unwrap_or(false)
+            });
+            Ok(())
+        })?;
         // `runs.own_tool` is asked by the run itself, never by a model.
-        all.retain(|t| {
-            self.allowed(t) && !matches!(t.name.as_str(), "tools.search" | "tools.call" | crate::permit::OP)
-        });
+        all.retain(|t| !matches!(t.name.as_str(), "tools.search" | "tools.call" | crate::permit::OP));
         self.check_reviewer()?;
         Ok(all)
     }
@@ -341,14 +348,7 @@ impl Toolbox {
             if own { (Effect::Write, spec.name == "runs.plan") } else { (effect, spec.idempotent) };
         let digest = hex::encode(Sha256::digest(format!("{}\n{input}", spec.name)));
         self.ctx.write(|tx| {
-            let live: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM runs WHERE id=? AND turn=? AND (state='checking' OR state='working' AND turn_open=1))",
-                params![self.run_id, self.turn],
-                |r| r.get(0),
-            )?;
-            if !live {
-                return Ok(Ready::Refused(Error::new(Code::Cancelled, "This work was stopped.")));
-            }
+            self.scope.check(tx, &spec.name)?;
             let mut old = tx
                 .query_row(
                     "SELECT * FROM run_calls WHERE run_id=? AND digest=? AND replay=1 ORDER BY created_at DESC LIMIT 1",
@@ -426,11 +426,19 @@ impl Toolbox {
             if state.as_deref() != Some("started") {
                 return Ok(());
             }
+            let mut asked = None;
             let (out, event) = match r {
                 Ok(v) => (v.to_string(), CallEvent::Finish),
                 Err(e) if e.code == Code::ApprovalRequired => {
                     let a = e.data.as_ref().and_then(|d| d["approval_id"].as_str()).unwrap_or_default();
                     tx.execute("UPDATE run_calls SET approval_id=? WHERE id=?", [a, id])?;
+                    let request = approval::get(tx, a)?;
+                    if !matches!(
+                        request.state,
+                        approval::ApprovalState::Pending | approval::ApprovalState::Approved
+                    ) {
+                        asked = Some(request);
+                    }
                     (serde_json::to_string(e)?, CallEvent::Ask)
                 }
                 Err(e) => (serde_json::to_string(e)?, CallEvent::Fail),
@@ -438,6 +446,9 @@ impl Toolbox {
             let out = if out.len() > KEPT { json!(cut(&out, 0, KEPT / 4).0).to_string() } else { out };
             calls::save_output(tx, id, &out)?;
             tx.advance::<CallMachine>(id, event, None)?;
+            if let Some(request) = asked {
+                settle_asked(tx, &request)?;
+            }
             Ok(())
         })
     }
@@ -449,6 +460,7 @@ impl Toolbox {
     }
     /// What the model reads back.
     fn say(&self, id: &str, spec: &ToolSpec, r: Result<Value>) -> Result<Value> {
+        self.ctx.read(|db| self.scope.check_profile(db, &spec.name))?;
         let outside = from_outside(&spec.name);
         match r {
             Ok(v) => {
@@ -471,7 +483,7 @@ impl Toolbox {
                     if id.is_empty() {
                         return Ok(json!(format!("{body}\n\n[Showing {SHOWN} of {total} characters.]")));
                     }
-                    if !self.within("runs.output") {
+                    if self.check_tool("runs.output").is_err() {
                         return Ok(json!(format!(
                             "{body}\n\n[Showing {SHOWN} of {total} characters. Ask for less at a time to see the rest.]"
                         )));
@@ -493,7 +505,14 @@ impl Toolbox {
                     let sequence = matches!(spec.name.as_str(), "browser.run_steps" | "browser.replay");
                     let completed = e.data.as_ref().and_then(|d| d["completed"].as_u64());
                     let what = e.message.trim_start_matches("Waiting for the owner: ").to_string();
-                    self.ctx.write(|tx| waits::on_approval(tx, &approval::get(tx, &a)?))?;
+                    self.ctx.write(|tx| {
+                        self.scope.check_profile(tx, &spec.name)?;
+                        let request = approval::get(tx, &a)?;
+                        if request.state == approval::ApprovalState::Withdrawn {
+                            return Err(Error::new(Code::Denied, REVOKED));
+                        }
+                        waits::on_approval(tx, &request)
+                    })?;
                     self.show(CardKind::Approval, &a)?;
                     let next = if spec.name == crate::side_work::OP {
                         "The owner can decide in this chat. Continue your reply without waiting or repeating the request. If approved, the side result will appear here when ready."
@@ -558,20 +577,19 @@ impl Toolbox {
 impl ToolHost for Toolbox {
     async fn tools(&self) -> Result<Vec<ToolSpec>> {
         self.check_reviewer()?;
-        if self.only.as_ref().is_some_and(Vec::is_empty) {
+        if self.scope.only.as_ref().is_some_and(Vec::is_empty) {
             return Ok(vec![]);
         }
         let mut all = self.all().await?;
-        if self.only.is_some() && all.len() <= LISTED {
+        if self.scope.only.is_some() && all.len() <= LISTED {
             return Ok(all); // so few that there is nothing to search for
         }
-        let named: Vec<&String> = self.agent.profile.tools.iter().filter(|p| !p.ends_with('*')).collect();
         all.retain(|t| {
             let n = t.name.as_str();
             (CORE.contains(&n) && !QUIET.contains(&n))
                 || self.requested.as_deref() == Some(n)
                 || HANDY.contains(&n)
-                || named.iter().any(|p| p.as_str() == n)
+                || self.scope.initially_named(n)
         });
         all.sort_by_key(|t| CORE.iter().position(|c| *c == t.name).unwrap_or(usize::MAX));
         all.truncate(LISTED);
@@ -600,9 +618,7 @@ impl ToolHost for Toolbox {
         if folder_access::is_tool(&name) {
             return self.project(&name, input).await;
         }
-        // A model may know a tool from its training, or from earlier in the conversation.
-        let searches = name == "tools.search" && self.only.as_ref().is_none_or(|o| !o.is_empty());
-        if !searches && (!self.within(&name) || name == crate::permit::OP) {
+        if name == crate::permit::OP || self.scope.only.as_ref().is_some_and(Vec::is_empty) {
             return Err(Error::new(Code::Denied, "This piece of work may not use that tool.")
                 .recovery("Finish with what you have been given, and say what is missing."));
         }
@@ -621,11 +637,11 @@ impl ToolHost for Toolbox {
             });
             return Ok(all.collect());
         }
+        // Do not run even a tool's preflight after its permission has been removed.
+        self.check_tool(&name)?;
         let (spec, facts) = self.ctx.facts(&name, &input).await?;
-        if let Some((w, what)) = self.writer.as_ref().zip(in_words(&spec.title, facts.summary.as_deref())) {
-            w.called(&call_key(&name, &input), what)?;
-        }
-        if !self.allowed(&spec) {
+        let effect = facts.effect.map_or(spec.effect, |e| e.max(spec.effect));
+        if !self.callable(&spec) || self.read_only && effect != Effect::Read {
             let why = if self.read_only {
                 "A reviewer only looks."
             } else {
@@ -634,11 +650,15 @@ impl ToolHost for Toolbox {
             return Err(Error::new(Code::Denied, format!("You cannot use \"{}\". {why}", spec.title))
                 .recovery("Do it another way with the tools you have, or tell the owner what you need."));
         }
-        let effect = facts.effect.map_or(spec.effect, |e| e.max(spec.effect));
+        self.check_tool(&name)?;
+        if let Some((w, what)) = self.writer.as_ref().zip(in_words(&spec.title, facts.summary.as_deref())) {
+            w.called(&call_key(&name, &input), what)?;
+        }
+        let ctx = self.scope.guarded(&self.ctx, &name);
         if self.read_only {
             // The reviewer's looking around is not part of the work it reviews.
             self.check_reviewer()?;
-            let r = self.ctx.clone().without_optional_fetches().call(&name, input).await;
+            let r = ctx.without_optional_fetches().call(&name, input).await;
             self.check_reviewer()?;
             return self.say("", &spec, r);
         }
@@ -647,8 +667,8 @@ impl ToolHost for Toolbox {
             Ready::Known(id, v) => return self.say(&id, &spec, Ok(v)),
             Ready::Refused(e) => return Err(e),
         };
-        let mut ctx = self.ctx.clone().with_tool_call(&id);
-        if !ctx.k.ops().get("providers.recheck").is_some_and(|op| self.allowed(&op.spec)) {
+        let mut ctx = ctx.with_tool_call(&id);
+        if self.check_tool("providers.recheck").is_err() {
             ctx = ctx.without_optional_fetches();
         }
         let r = ctx.call(&name, input).await;
@@ -656,11 +676,12 @@ impl ToolHost for Toolbox {
         self.say(&id, &spec, r)
     }
     async fn permit(&self, act: &OwnAct) -> Result<Permit> {
-        // A run kept to named tools, and a reviewer, use no tools of a program's own.
-        if self.read_only || self.only.is_some() {
+        if self.ctx.read(|db| self.scope.check_native(db)).is_err() {
             return Ok(Permit::No);
         }
-        crate::permit::ask(&self.ctx, &self.run_id, act, |id| self.show(CardKind::Approval, id)).await
+        let scope = self.scope.clone();
+        let ctx = self.ctx.clone().with_write_check(move |db| scope.check_native(db));
+        crate::permit::ask(&ctx, &self.run_id, act, |id| self.show(CardKind::Approval, id)).await
     }
 }
 

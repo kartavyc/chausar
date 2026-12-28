@@ -112,6 +112,7 @@ fn prompt(k: &Kernel, a: &Agent, writable: bool) -> (Run, DispatchGuard) {
         run: run.clone(),
         provider,
         cancel: ctx.cancel.clone(),
+        native_ceiling: crate::toolbox::unrestricted(&opened.agent.profile.tools),
     });
     let (mut req, _) = request("Fixture instructions", k.home().root(), tools);
     req.own_tools = writable;
@@ -125,6 +126,19 @@ async fn a_revoked_provider_cannot_receive_a_queued_prompt() {
     owner.call("providers.disconnect", json!({ "id": NATIVE })).await.unwrap();
     let error = send(&mut || panic!("a revoked provider received the prompt")).unwrap_err();
     assert_eq!(error.code, Code::Cancelled);
+    assert!(!k.db().write(|tx| native::may_have_acted(tx, &run)).unwrap());
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_tool_edit_refuses_a_writable_prompt_already_waiting_on_the_pipe() {
+    let (k, owner, a) = fixture().await;
+    let (run, send) = prompt(&k, &a, true);
+    owner.call("agents.update", json!({ "id": a.id, "tools": ["files.read"] })).await.unwrap();
+    assert_eq!(
+        send(&mut || panic!("a writable prompt reached a restricted program")).unwrap_err().code,
+        Code::Cancelled
+    );
     assert!(!k.db().write(|tx| native::may_have_acted(tx, &run)).unwrap());
     k.shutdown().await;
 }

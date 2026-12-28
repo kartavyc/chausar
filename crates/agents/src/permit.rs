@@ -105,20 +105,21 @@ fn file_now(p: &std::path::Path) -> Shown {
 async fn shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let i: OwnTool = chausar_kernel::op::parse(v)?;
     let ws = c.workspace()?.to_string();
-    let (run, agent, place) = c.read(|db| {
+    let (run, available, agent, place) = c.read(|db| {
         let run = run::get(db, &i.run_id)?;
+        let available = run.turn_open && crate::toolbox::native_tools(db, &run)?;
         let agent: Option<String> =
             db.query_row("SELECT name FROM agents WHERE id=?", [&run.agent_id], |r| r.get(0)).ok();
         let place: Option<String> = db
             .query_row("SELECT title FROM conversations WHERE id=?", [&run.conversation_id], |r| r.get(0))
             .ok();
-        Ok((run, agent, place))
+        Ok((run, available, agent, place))
     })?;
     // Asked only by the run's own agent while it works, as the call itself requires.
     let mine = run.workspace_id == ws
         && c.actor.run_id() == Some(run.id.as_str())
         && c.actor.agent_id() == Some(run.agent_id.as_str());
-    if !mine || run.state != RunState::Working {
+    if !mine || !available || run.state != RunState::Working {
         return Err(Error::new(Code::NotAllowedNow, "That work is not waiting for this any more."));
     }
     let a = &i.act;
@@ -182,11 +183,15 @@ pub(crate) fn register(s: &mut Setup) {
             .shows_or(shown),
         |c: Ctx, i: OwnTool| async move {
             // Only the run's own agent asks, and only while it works.
-            let run = c.read(|db| run::get(db, &i.run_id))?;
+            let (run, available) = c.read(|db| {
+                let run = run::get(db, &i.run_id)?;
+                let available = run.turn_open && crate::toolbox::native_tools(db, &run)?;
+                Ok((run, available))
+            })?;
             let mine = matches!(c.actor, chausar_kernel::Actor::Agent { .. })
                 && c.actor.run_id() == Some(run.id.as_str())
                 && c.actor.agent_id() == Some(run.agent_id.as_str());
-            if !mine || run.state != RunState::Working {
+            if !mine || !available || run.state != RunState::Working {
                 return Err(Error::new(Code::NotAllowedNow, "That work is not waiting for this any more."));
             }
             Ok(json!({ "allowed": true, "what": i.act.what }))
@@ -217,7 +222,18 @@ pub(crate) async fn ask(
     let mut open = Open { ctx, id, answered: false, reply };
     card(&open.id)?;
     loop {
-        let request = ctx.read(|db| approval::get(db, &open.id))?;
+        let (request, available) = ctx.read(|db| {
+            let run = run::get(db, run_id)?;
+            let available =
+                run.state == RunState::Working && run.turn_open && crate::toolbox::native_tools(db, &run)?;
+            Ok((approval::get(db, &open.id)?, available))
+        })?;
+        if !available || ctx.cancel.is_cancelled() {
+            if let Some(reply) = open.reply.take() {
+                reply.finish(Delivery::Cancelled);
+            }
+            return Ok(Permit::No);
+        }
         match request.state {
             // The owner's answer queues the kernel check. Only its successful result can release
             // the program, which will act on the original input it is still holding.

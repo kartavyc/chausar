@@ -207,6 +207,7 @@ impl Module for Agents {
         }
         incoming_call::recover(k)?;
         queue::openai::recover(k)?;
+        run::revocation::recover(k)?;
         run::drive::recover(k)
     }
 }

@@ -5,6 +5,7 @@
 //! limit instead of holding a job slot, so a workflow waiting for an agent can never starve it.
 //! At start, `drive::recover` picks up everything that was in progress.
 
+pub(crate) mod call_history;
 mod check_in;
 mod codex;
 pub(crate) mod delays;
@@ -390,67 +391,16 @@ pub(crate) fn register(s: &mut Setup) {
             })
         },
     );
-    o.add(
-        Op::read("runs.list", "List what agents are doing")
-            .describe("What agents are doing or did, newest first."),
-        |c: Ctx, i: RunsList| async move {
-            let ws = c.workspace()?.to_string();
-            c.read(|db| {
-                let at = match i.before_id.as_deref() {
-                    None => None,
-                    Some(id) => Some(
-                        db.query_row(
-                            "SELECT created_at FROM runs WHERE workspace_id=? AND id=?",
-                            params![ws, id],
-                            |r| r.get::<_, Ms>(0),
-                        )
-                        .optional()?
-                        .ok_or_else(|| Error::not_found("run", id))?,
-                    ),
-                };
-                let mut q = db.prepare_cached(&format!(
-                    "SELECT * FROM runs WHERE workspace_id=?1 AND (?2 IS NULL OR conversation_id=?2)
-                 AND (?3 IS NULL OR agent_id=?3) AND (?4 IS NULL OR task_id=?4)
-                 AND (?5 IS NULL OR parent_run_id=?5) AND (?6 IS NULL OR state=?6)
-                 AND (?7=0 OR state IN {OPEN}) AND (?8 IS NULL OR (created_at,id)<(?8,?9))
-                 ORDER BY created_at DESC,id DESC"
-                ))?;
-                let mut rows = q.query(params![
-                    ws,
-                    i.conversation_id,
-                    i.agent_id,
-                    i.task_id,
-                    i.parent_run_id,
-                    i.state.map(RunState::as_str),
-                    i.open,
-                    at,
-                    i.before_id
-                ])?;
-                let limit = i.limit.unwrap_or(100).clamp(1, 500) as usize;
-                let mut runs = Vec::new();
-                while let Some(row) = rows.next()? {
-                    let chat: String = row.get("conversation_id")?;
-                    if c.k.reader_can_see(db, &c.actor, &chat)? {
-                        let mut run = load(row)?;
-                        told(db, &mut run)?;
-                        runs.push(run);
-                        if runs.len() == limit {
-                            break;
-                        }
-                    }
-                }
-                Ok(runs)
-            })
-        },
-    );
+    history::register(o);
     o.add(
         Op::read("runs.calls", "What a run did")
             .describe("Every tool a run used, oldest first, with inputs and results."),
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
-                in_workspace(db, &ws, &i.id)?;
-                crate::toolbox::calls(db, &i.id)
+                let snapshot = db.unchecked_transaction()?;
+                let run = in_workspace(&snapshot, &ws, &i.id)?;
+                call_history::for_reader(&snapshot, &run, &c.actor)
             })
         },
     );

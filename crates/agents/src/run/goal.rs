@@ -14,7 +14,7 @@ use crate::mark::{note, untrusted};
 use crate::message::{self, Message};
 use crate::toolbox::{self, CallState, Toolbox};
 use crate::types::*;
-use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Kernel, Result};
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result};
 use rusqlite::params;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -103,15 +103,11 @@ struct Pins {
     reads: Vec<(usize, [u8; 32])>,
 }
 
-async fn read(c: &Ctx, op: &str, input: &Value) -> Result<Value> {
+async fn read(tools: &Toolbox, op: &str, input: &Value) -> Result<Value> {
     let input = if input.is_null() { json!({}) } else { input.clone() };
     // Recheck saved goals too. A read label alone does not guarantee that
     // this input only reads, and a dispatcher can name a different operation.
-    let (spec, facts) = c.facts(op, &input).await?;
-    if c.k.ops().get(op).is_none() || !toolbox::reviewable(&spec) || facts.effect != Some(Effect::Read) {
-        return Err(Error::invalid(format!("\"{op}\" cannot be used as a check.")));
-    }
-    c.call(op, input).await
+    tools.review_read(op, input).await
 }
 
 fn revision(v: &Value) -> Result<[u8; 32]> {
@@ -135,6 +131,7 @@ fn invalidate(report: &mut Report, index: usize) {
 /// What code can decide. `None` leaves it to the reviewer.
 async fn by_code(
     c: &Ctx,
+    tools: &Toolbox,
     run: &Run,
     x: &Criterion,
     index: usize,
@@ -168,7 +165,7 @@ async fn by_code(
                 None => found(false, format!("{path} is missing or empty.")),
             }
         }
-        Check::Op { op, input, path, equals, at_least } => match read(c, op, input).await {
+        Check::Op { op, input, path, equals, at_least } => match read(tools, op, input).await {
             Err(e) => found(false, format!("{op} said: {}", e.message)),
             Ok(v) => {
                 pins.reads.push((index, revision(&v)?));
@@ -247,11 +244,11 @@ For each criterion give one short sentence of evidence, or what is missing.";
 
 async fn by_reviewer(
     c: &Ctx,
+    tools: Arc<Toolbox>,
     run: &Run,
     list: &[&Criterion],
     goal: &Goal,
 ) -> Result<(Vec<Finding>, Provenance)> {
-    let a = c.read(|db| agent::get(db, &run.agent_id))?;
     let wanted: String = list.iter().enumerate().map(|(n, c)| format!("{}. {}\n", n + 1, c.text)).collect();
     let what = format!("The work should achieve: {}\n\nCriteria:\n{wanted}", goal.outcome);
     // An agent may set a goal, for itself or a teammate. What it wrote there instructs nobody.
@@ -275,7 +272,7 @@ async fn by_reviewer(
             system: REVIEWER.into(),
             prompt,
             schema: Some(schema),
-            tools: Some(Arc::new(Toolbox::new(c.clone(), a, run, None)?)),
+            tools: Some(tools),
         },
         run.turn,
     )
@@ -308,6 +305,8 @@ async fn by_reviewer(
 }
 
 async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins)> {
+    let agent = c.read(|db| agent::get(db, &run.agent_id))?;
+    let tools = Arc::new(Toolbox::new(c.clone(), agent, run, None)?);
     let goal = run.goal.clone().unwrap_or_default();
     let list = if goal.criteria.is_empty() {
         vec![Criterion { text: goal.outcome.clone(), check: None }]
@@ -317,7 +316,7 @@ async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins)> {
     let mut findings: Vec<Option<Finding>> = vec![];
     let mut pins = Pins::default();
     for (index, x) in list.iter().enumerate() {
-        findings.push(by_code(c, run, x, index, &mut pins).await?);
+        findings.push(by_code(c, &tools, run, x, index, &mut pins).await?);
     }
     let open: Vec<&Criterion> =
         list.iter().zip(&findings).filter(|(_, f)| f.is_none()).map(|(c, _)| c).collect();
@@ -326,7 +325,7 @@ async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins)> {
     if !open.is_empty() && findings.iter().flatten().all(|f| f.met) {
         let mut wait = 5;
         let judged = loop {
-            match by_reviewer(c, run, &open, &goal).await {
+            match by_reviewer(c, tools.clone(), run, &open, &goal).await {
                 Err(e) if e.code.is_transient() && wait <= 320 && !c.cancel.is_cancelled() => {
                     tokio::select! { _ = tokio::time::sleep(Duration::from_secs(wait)) => {}, _ = c.cancel.cancelled() => {} }
                     wait *= 4;
@@ -367,7 +366,7 @@ async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins)> {
         // different file version. Compare the full result, never its excerpt.
         for &(index, expected) in &pins.reads {
             if let Some(Check::Op { op, input, .. }) = &list[index].check {
-                let now = read(c, op, input).await.and_then(|v| revision(&v));
+                let now = read(&tools, op, input).await.and_then(|v| revision(&v));
                 if now.ok() != Some(expected) {
                     invalidate(&mut report, index);
                 }
@@ -416,6 +415,18 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
                 return flow::end(tx, &run.id, RunEvent::Block, Some(&why));
             }
         };
+        if !pins.reads.is_empty() {
+            let agent = agent::get(tx, &run.agent_id)?;
+            if let Some(goal) = &run.goal {
+                for &(index, _) in &pins.reads {
+                    if let Some(Check::Op { op, .. }) = &goal.criteria[index].check
+                        && !toolbox::profile_allows(&agent.profile.tools, op)
+                    {
+                        invalidate(&mut report, index);
+                    }
+                }
+            }
+        }
         if !pins.files.is_empty() {
             let dir = agent::get(tx, &run.agent_id)?.profile.dir;
             for (index, path, file) in pins.files {

@@ -71,6 +71,7 @@ impl TurnTools {
         let ctx = self.ctx.clone();
         let hub = ctx.k.ext::<ProviderHub>().ok_or_else(stopped)?;
         let (run, provider, cancel) = (self.run.clone(), self.provider.clone(), self.cancel.clone());
+        let native_ceiling = self.native_ceiling;
         Ok(move |tx: &Tx| {
             if cancel.is_cancelled()
                 || ctx.k.stopping().is_cancelled()
@@ -82,7 +83,9 @@ impl TurnTools {
                 return Err(stopped());
             }
             if writable
-                && (crate::plan::closed(tx, &run.agent_id, &run.id)?
+                && (!native_ceiling
+                    || !crate::toolbox::native_tools(tx, &run)?
+                    || crate::plan::closed(tx, &run.agent_id, &run.id)?
                     || crate::agent::autonomy(tx, &run.agent_id, &run.id)? < run.autonomy)
             {
                 return Err(stopped());

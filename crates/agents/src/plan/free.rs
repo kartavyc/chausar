@@ -108,7 +108,8 @@ impl Free {
 
     fn closed(&self) -> Result<bool> {
         self.k.db().read(|c| {
-            if closed(c, &self.agent, &self.run)? {
+            let run = crate::run::get(c, &self.run)?;
+            if !crate::toolbox::native_tools(c, &run)? || closed(c, &self.agent, &self.run)? {
                 return Ok(true);
             }
             // A program that already started at Suggest can ask for each action. Revoke its

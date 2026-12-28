@@ -369,7 +369,7 @@ pub(crate) fn register(s: &mut Setup) {
             let changing_dirs = i.extra_dirs.is_some();
             let agreed = c.agreed()?;
             let id = i.id.clone();
-            crate::run::revocation::save(&c, &id, i.autonomy, |tx| {
+            crate::run::revocation::save(&c, &id, i.autonomy.is_some() || i.tools.is_some(), |tx| {
                 let previous = in_workspace(tx, &ws, &i.id)?;
                 if let Some(seen) = i.expected_notify.filter(|_| i.notify.is_some()) {
                     if previous.state == AgentState::Archived || previous.profile.notify != seen {

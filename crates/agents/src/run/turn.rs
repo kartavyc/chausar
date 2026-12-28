@@ -106,6 +106,7 @@ struct TurnTools {
     run: Run,
     provider: Resolved,
     cancel: CancellationToken,
+    native_ceiling: bool,
 }
 
 #[async_trait::async_trait]
@@ -304,6 +305,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             run: run.clone(),
             provider: r.clone(),
             cancel: turn_cancel.clone(),
+            native_ceiling: !answer_only && crate::toolbox::unrestricted(&a.profile.tools),
         })
     });
     let tools: Arc<dyn ToolHost> = guarded_tools.as_ref().map_or(tools, |host| host.clone());
@@ -407,22 +409,26 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 req.input.push(Input::Text { text });
             }
         }
-        let Some(suggest) = k.db().read(|db| {
+        let Some((suggest, native)) = k.db().read(|db| {
             if turn_cancel.is_cancelled()
                 || free.as_ref().is_some_and(Free::is_stopped)
                 || !super::holds(db, &t.run.id, t.run.turn)?
             {
                 return Ok(None);
             }
-            Ok(Some(agent::autonomy(db, &t.agent.id, &t.run.id)? == chausar_kernel::Autonomy::Suggest))
+            Ok(Some((
+                agent::autonomy(db, &t.agent.id, &t.run.id)? == chausar_kernel::Autonomy::Suggest,
+                crate::toolbox::unrestricted(&t.agent.profile.tools)
+                    && crate::toolbox::native_tools(db, &t.run)?,
+            )))
         })?
         else {
             break 'work Err(Error::new(Code::Cancelled, "This work was stopped."));
         };
         // Codex and Claude Code can change files without asking. Apply the current ceiling
         // just before dispatch, including when a backup provider is used.
-        req.network = !answer_only && !scoped && t.agent.profile.network && !suggest;
-        req.own_tools = free.is_some() && !(suggest && read_only_at_suggest);
+        req.network = !answer_only && !scoped && native && t.agent.profile.network && !suggest;
+        req.own_tools = free.is_some() && native && !(suggest && read_only_at_suggest);
         let gone = super::removed::watch(k, &hub, &ws, &account, news);
         tokio::pin!(gone);
         let work = runtime.turn_tracked(req, events, &mut receipts);

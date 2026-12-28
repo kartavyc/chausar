@@ -4,9 +4,9 @@ use super::{CallEvent, CallMachine, CallState, SHOWN, Toolbox, as_text, cut, sho
 use crate::conversation::folder_access::{self, DISCOVER, LIST, READ, is_tool};
 use crate::mark::untrusted;
 use crate::redact;
-use crate::run::{RunCall, outside};
+use crate::run::{RunCall, call_history, outside};
 use chausar_kernel::approval::{Approval, ApprovalState};
-use chausar_kernel::{Code, Error, Result, Tx, enum_col, json_col, new_id};
+use chausar_kernel::{Code, Error, Result, Tx, new_id};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
@@ -38,47 +38,34 @@ pub(super) fn in_words(title: &str, summary: Option<&str>) -> Option<String> {
 }
 
 pub(super) fn load_call(r: &Row) -> rusqlite::Result<RunCall> {
-    let name: String = r.get("name")?;
-    let private = is_tool(&name);
-    Ok(RunCall {
-        id: r.get("id")?,
-        run_id: r.get("run_id")?,
-        turn: r.get("turn")?,
-        name,
-        title: r.get("title")?,
-        effect: enum_col(r, "effect")?,
-        state: enum_col(r, "state")?,
-        input: if private { json!({}) } else { json_col(r, "input")? },
-        output: if private {
-            None
-        } else {
-            r.get::<_, Option<String>>("output")?.and_then(|s| serde_json::from_str(&s).ok())
-        },
-        approval_id: if private { None } else { r.get("approval_id")? },
-        created_at: r.get("created_at")?,
-        updated_at: r.get("updated_at")?,
-    })
+    // Replay must still see the call's state so a completed write is never repeated.
+    call_history::load(r, call_history::Payload::Diagnostics)
 }
 pub fn calls(c: &Connection, run: &str) -> Result<Vec<RunCall>> {
-    let mut q = c.prepare_cached("SELECT * FROM run_calls WHERE run_id=? ORDER BY created_at, id")?;
-    Ok(q.query_map([run], load_call)?.collect::<rusqlite::Result<_>>()?)
+    call_history::list(c, run, call_history::Payload::Diagnostics)
 }
 /// The rest of a result that was too long to show, from any of this agent's work in the same
 /// conversation: its session may still mention an earlier one.
 pub fn output(c: &Connection, run: &str, id: &str, offset: usize, limit: usize) -> Result<Value> {
-    let call = c
+    let snapshot = c.unchecked_transaction()?;
+    let (name, source, output): (String, String, Option<String>) = snapshot
         .query_row(
-            "SELECT c.* FROM run_calls c JOIN runs r ON r.id=c.run_id JOIN runs now ON now.id=?2 WHERE c.id=?1 AND r.conversation_id=now.conversation_id AND r.agent_id=now.agent_id",
+            "SELECT c.name,c.run_id,c.output FROM run_calls c JOIN runs r ON r.id=c.run_id JOIN runs now ON now.id=?2
+             WHERE c.id=?1 AND c.workspace_id=r.workspace_id AND r.workspace_id=now.workspace_id
+               AND r.conversation_id=now.conversation_id AND r.agent_id=now.agent_id",
             [id, run],
-            load_call,
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?
-        .filter(|call| !is_tool(&call.name))
         .ok_or_else(|| Error::not_found("tool result", id))?;
-    let (text, total) = cut(&as_text(&call.output.unwrap_or(Value::Null)), offset, limit.clamp(1, SHOWN));
+    if !call_history::may_page(&snapshot, &source, run, &name)? {
+        return Err(Error::not_found("tool result", id));
+    }
+    let output = output.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
+    let (text, total) = cut(&as_text(&output), offset, limit.clamp(1, SHOWN));
     let next = offset + text.chars().count();
     Ok(
-        json!({ "text": untrusted(&call.name, &text), "offset": offset, "total": total, "next_offset": (next < total).then_some(next) }),
+        json!({ "text": untrusted(&name, &text), "offset": offset, "total": total, "next_offset": (next < total).then_some(next) }),
     )
 }
 // Run history and runs.output are shared surfaces. Private results belong to the requesting turn.
@@ -135,11 +122,12 @@ impl Toolbox {
             Ok(())
         })?;
 
-        let ctx = self.ctx.clone().with_tool_call(&id);
+        let ctx = self.scope.guarded(&self.ctx, name).with_tool_call(&id);
         let attempt = async {
-            if !self.allowed(&op.spec) {
+            if !self.callable(&op.spec) {
                 return Err(denied());
             }
+            self.check_tool(name)?;
             let check = folder_access::delivery_check(&ctx, name)?;
             let value = ctx.call(name, input).await?;
             Ok((check, value))
@@ -161,6 +149,7 @@ impl Toolbox {
         })?;
         let value = json!(shown(name, &value));
         check()?;
+        self.check_tool(name)?;
         Ok(value)
     }
 }
