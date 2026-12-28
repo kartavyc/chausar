@@ -134,7 +134,7 @@ async fn one_bound_decision_obeys_late_denials_even_with_a_wrapper_allowance() {
         let params = CallToolRequestParams::new(BATCH).with_arguments(input.as_object().unwrap().clone());
         let mut wire = CallToolRequest::new(params);
         pending.attach(&mut wire);
-        wire.extensions.get::<dispatch::Handoff>().unwrap().check()
+        wire.extensions.get::<dispatch::Handoff>().unwrap().check(rmcp::model::RequestId::Number(1))
     };
     assert_eq!(check(&agent, &input).unwrap_err().code, Code::Denied);
     assert_eq!(check(&owner, &json!({"tools":[mail(),{}]})).unwrap_err().code, Code::InvalidInput);

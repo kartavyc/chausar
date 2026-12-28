@@ -129,7 +129,13 @@ async fn offer_and_team_together_bound_existing_accounts_pending_sends_and_later
     missing.as_object_mut().unwrap().remove("tools");
     assert!(shared.call(SET, missing).await.is_err());
     assert_eq!(
-        request.extensions.get::<dispatch::Handoff>().unwrap().check().unwrap_err().code,
+        request
+            .extensions
+            .get::<dispatch::Handoff>()
+            .unwrap()
+            .check(rmcp::model::RequestId::Number(1))
+            .unwrap_err()
+            .code,
         Code::Denied
     );
     assert_eq!(pending.rejection().unwrap().code, Code::Denied);
