@@ -2779,6 +2779,7 @@ export type ChatSource = {
 
 export type ChatSuggestion = {
   enabled: boolean;
+  local_only: boolean;
   text?: string | null;
 };
 
@@ -16911,6 +16912,8 @@ export type SetSpendingLimit = {
 export type SetSuggestions = {
   conversation_id: string;
   enabled: boolean;
+  /** Use the last reply locally. Never start another provider request. */
+  local_only?: boolean;
 };
 
 export type SetTeamIntegrationPolicy = {
