@@ -51,11 +51,13 @@ fn only_the_import_scope_can_come_from_the_renderer() {
 fn cancelling_sends_only_an_admitted_prepare() {
     let call = Call::parse(&import_call()).unwrap();
     let prepared = Cell::new(false);
+    let focused = Cell::new(true);
     let result = perform(
         &call,
-        || true,
+        || focused.get(),
         || {
             assert!(prepared.get());
+            focused.set(false);
             Ok(None)
         },
         |body| {
@@ -216,3 +218,5 @@ fn commit_responses_only_expose_the_exact_counts_or_a_fixed_error() {
     assert_eq!(ticket(&diagnostic), Err(invalid()));
     assert_eq!(counts(diagnostic), Err(invalid()));
 }
+
+mod engine;

@@ -479,10 +479,15 @@ name = "chausar-desktop"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "hex",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "mac-notification-sys",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "ring",
  "serde",
  "serde_json",
  "tauri",
@@ -495,6 +500,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tokio",
+ "tokio-rustls",
  "ureq",
 ]
 

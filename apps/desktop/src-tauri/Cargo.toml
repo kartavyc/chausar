@@ -27,6 +27,13 @@ tauri-plugin-deep-link = "2.6"
 tauri-plugin-dialog = "2.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Single-connection HTTPS for the private vault, with an engine-specific TLS public key.
+tokio = { version = "1", features = ["rt", "net", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+hex = "0.4"
 ureq = { version = "3", default-features = false, features = ["json"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
@@ -41,6 +48,9 @@ mac-notification-sys = "0.6"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSGeometry", "NSData"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAlert", "NSApplication", "NSButton", "NSColor", "NSControl", "NSFont", "NSGraphics", "NSCell", "NSImage", "NSImageView", "NSPanel", "NSResponder", "NSScreen", "NSWorkspace", "NSSecureTextField", "NSTextField", "NSView", "NSWindow", "NSWindowRestoration"] }
+
+[dev-dependencies]
+ring = "0.17"
 
 [profile.release]
 lto = "thin"

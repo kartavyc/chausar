@@ -1,4 +1,4 @@
-use super::{Conn, Listener, MAX_REPLY, agent, proof, read_small, reply, request, unavailable};
+use super::{Conn, Listener, proof, read_small, transport::Endpoint, unavailable};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -196,7 +196,7 @@ pub(super) enum Method {
 struct Target {
     home: PathBuf,
     listener: Listener,
-    endpoint: String,
+    endpoint: Endpoint,
     owner: String,
     direct: String,
 }
@@ -204,7 +204,10 @@ struct Target {
 impl Target {
     fn new(home: &Path, conn: &Conn) -> Option<Self> {
         let listener = Listener::read(home)?;
-        let endpoint = listener.endpoint(conn)?;
+        if !listener.matches(conn) {
+            return None;
+        }
+        let endpoint = Endpoint::read(home, &listener)?;
         let direct = read_small(home, "saved-signins.token", 64)?;
         let direct = proof(&direct)?.to_owned();
         Some(Self { home: home.into(), listener, endpoint, owner: conn.token.clone(), direct })
@@ -212,6 +215,7 @@ impl Target {
 
     fn same_listener(&self) -> bool {
         Listener::read(&self.home).as_ref() == Some(&self.listener)
+            && Endpoint::read(&self.home, &self.listener).as_ref() == Some(&self.endpoint)
     }
 
     fn send(
@@ -221,21 +225,9 @@ impl Target {
         body: &[u8],
         admit: impl FnOnce() -> bool,
     ) -> Option<(u16, Value)> {
-        let agent = agent();
-        let request = request(&agent, method, &self.endpoint, &self.owner, &self.direct, session);
-        if !self.same_listener() || !admit() {
-            return None;
-        }
-        let mut response = request.send(body).ok()?;
-        let status = response.status();
-        if status.is_redirection() {
-            return None;
-        }
-        let body = response.body_mut().with_config().limit(MAX_REPLY).read_json().ok()?;
-        if !self.same_listener() {
-            return None;
-        }
-        reply(status.as_u16(), body).map(|value| (status.as_u16(), value))
+        let request = self.endpoint.request(method, &self.owner, &self.direct, session, body)?;
+        let response = self.endpoint.send(request, || self.same_listener() && admit())?;
+        self.same_listener().then_some(response)
     }
 }
 

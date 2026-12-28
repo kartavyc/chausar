@@ -98,11 +98,11 @@ fn perform(
     if !current() {
         return Err(denied());
     }
-    let selection = pick()?;
+    // Dismissing the dialog can precede the parent window's focus event.
+    let Some(path) = pick()? else { return Ok(json!({ "ok": { "cancelled": true } })) };
     if !current() {
         return Err(denied());
     }
-    let Some(path) = selection else { return Ok(json!({ "ok": { "cancelled": true } })) };
     let csv = file::read(&path).ok_or_else(invalid_file)?;
     let body = commit_request(workspace, profile, ticket, &csv)?;
     if !current() {

@@ -117,7 +117,7 @@ fn only_a_trusted_main_window_can_lock_in_the_background() {
 }
 
 #[test]
-fn the_request_targets_the_same_loopback_listener_and_uses_only_native_headers() {
+fn the_private_endpoint_requires_a_matching_local_engine_identity() {
     let mut listener = Listener {
         pid: 123,
         addr: "127.0.0.1:4680".parse().unwrap(),
@@ -131,44 +131,23 @@ fn the_request_targets_the_same_loopback_listener_and_uses_only_native_headers()
         version: "fixture".into(),
         pid: 123,
     };
-    let endpoint = listener.endpoint(&conn).unwrap();
-    assert_eq!(endpoint, "http://127.0.0.1:4680/saved-signins");
-    let agent = agent();
-    assert!(agent.config().proxy().is_none());
-    assert_eq!(agent.config().max_redirects(), 0);
-    let direct = "0a".repeat(32);
-    let session = "0b".repeat(32);
-    let request = request(
-        &agent,
-        super::session::Method::Call,
-        &endpoint,
-        &conn.token,
-        proof(direct.as_bytes()).unwrap(),
-        Some(&session),
-    );
-    let headers = request.headers_ref().unwrap();
-    assert_eq!(headers.len(), 4);
-    assert_eq!(headers["authorization"], "Bearer owner-fixture");
-    assert_eq!(headers[PROOF].to_str().unwrap(), direct);
-    assert_eq!(headers[SESSION].to_str().unwrap(), session);
-    assert_eq!(headers["content-type"], "application/json");
-
+    assert!(listener.matches(&conn));
     conn.pid = 2;
-    assert!(listener.endpoint(&conn).is_none());
+    assert!(!listener.matches(&conn));
     conn.pid = listener.pid;
     for addr in ["0.0.0.0:4680", "192.0.2.1:4680", "127.0.0.1:0"] {
         listener.addr = addr.parse().unwrap();
         listener.url = format!("http://{}", listener.addr);
         conn.url.clone_from(&listener.url);
-        assert!(listener.endpoint(&conn).is_none());
+        assert!(!listener.matches(&conn));
     }
     listener.addr = "[::1]:4680".parse().unwrap();
     listener.url = "http://[::1]:4680".into();
     conn.url.clone_from(&listener.url);
-    assert_eq!(listener.endpoint(&conn).as_deref(), Some("http://[::1]:4680/saved-signins"));
+    assert!(listener.matches(&conn));
     listener.url.push_str("?relay=1");
     conn.url.clone_from(&listener.url);
-    assert!(listener.endpoint(&conn).is_none());
+    assert!(!listener.matches(&conn));
 }
 
 #[test]
@@ -222,4 +201,21 @@ fn malformed_proofs_and_unexpected_replies_fail_closed() {
     assert!(reply(200, failure).is_none());
     assert!(reply(403, success).is_none());
     assert!(reply(200, json!({ "ok": {}, "extra": "fixture" })).is_none());
+}
+
+#[test]
+fn only_an_empty_picker_cancellation_can_return_before_focus() {
+    let cancelled = json!({"ok":{"cancelled":true}});
+    assert!(Operation::Import.cancelled_import(Some(&cancelled)));
+    assert!(!Operation::List.cancelled_import(Some(&cancelled)));
+    assert!(!Operation::Import.cancelled_import(None));
+    for other in [
+        json!({"ok":{"cancelled":true,"extra":"fixture"}}),
+        json!({"ok":{"cancelled":true},"extra":"fixture"}),
+        json!({"ok":{"cancelled":false}}),
+        json!({"ok":{"imported":1}}),
+        json!({"error":{"code":"unavailable"}}),
+    ] {
+        assert!(!Operation::Import.cancelled_import(Some(&other)));
+    }
 }

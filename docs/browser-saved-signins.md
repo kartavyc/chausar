@@ -18,7 +18,7 @@ Chausar keeps the HTTPS site and port from a login URL and drops its path, query
 
 ## Desktop operations
 
-The registered sign-in operations require the authenticated desktop connection on the host. They run through a dedicated ingress. Paired devices, relayed requests, agents, workflows and approval replay cannot use them.
+The registered sign-in operations require the authenticated desktop connection on the host. The engine opens a separate loopback port and creates a fresh Ed25519 key on every launch. Before sending the owner token, attachment proof or request body, the native shell checks the current engine record and authenticates the connection using TLS 1.3 and the raw public key from the owner-only endpoint file. If the key or engine identity changes, the shell drops the request and retires the connection. It never retries an import automatically. Paired devices, relayed requests, agents, workflows and approval replay cannot use them.
 
 The lease protects the app across disconnects and restarts. The local owner token and desktop proof rely on the host user's file permissions. Processes running as that same operating system user may be able to read those files and open their own attachment.
 

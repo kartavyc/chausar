@@ -2,6 +2,7 @@
 
 mod import;
 mod session;
+mod transport;
 
 use crate::engine::{Conn, Engine};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,6 @@ use std::io::Read;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 use tauri::{
     AppHandle, Emitter, Manager, Webview, Wry,
     ipc::{Invoke, InvokeBody},
@@ -60,6 +60,12 @@ enum Operation {
 impl Operation {
     fn allowed(self, trusted: bool, interactive: impl FnOnce() -> bool) -> bool {
         trusted && (matches!(self, Self::Lock | Self::ContactsLock) || interactive())
+    }
+
+    // A dismissed OS dialog can return before focus. Only this fixed,
+    // non-sensitive reply may be delivered during that transition.
+    fn cancelled_import(self, reply: Option<&Value>) -> bool {
+        matches!(self, Self::Import) && reply == Some(&json!({ "ok": { "cancelled": true } }))
     }
 
     fn fields(self) -> Option<&'static [&'static str]> {
@@ -235,7 +241,8 @@ pub(crate) fn dispatch(Invoke { message, resolver, .. }: Invoke<Wry>) {
         let main_resolver = resolver.clone();
         if view
             .run_on_main_thread(move || {
-                if !allowed(&main_view, op) {
+                let cancelled = op.cancelled_import(result.as_ref());
+                if !(if cancelled { trusted(&main_view) } else { allowed(&main_view, op) }) {
                     main_resolver.resolve(denied());
                     return;
                 }
@@ -271,16 +278,15 @@ impl Listener {
         serde_json::from_slice(&read_small(home, "engine.json", 16 * 1024)?).ok()
     }
 
-    fn endpoint(&self, conn: &Conn) -> Option<String> {
+    fn matches(&self, conn: &Conn) -> bool {
         let origin = format!("http://{}", self.addr);
-        (self.addr.ip().is_loopback()
+        self.addr.ip().is_loopback()
             && self.addr.port() != 0
             && self.pid != 0
             && self.pid == conn.pid
             && self.url == conn.url
             && self.version == conn.version
-            && origin == self.url.strip_suffix('/').unwrap_or(&self.url))
-        .then(|| format!("{origin}/saved-signins"))
+            && origin == self.url.strip_suffix('/').unwrap_or(&self.url)
     }
 }
 
@@ -298,35 +304,6 @@ fn proof(bytes: &[u8]) -> Option<&str> {
     let token = std::str::from_utf8(bytes).ok()?;
     (bytes.len() == 64 && bytes.iter().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b)))
         .then_some(token)
-}
-
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .proxy(None)
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(5)))
-        .build()
-        .new_agent()
-}
-
-fn request(
-    agent: &ureq::Agent,
-    method: session::Method,
-    endpoint: &str,
-    owner: &str,
-    direct: &str,
-    session: Option<&str>,
-) -> ureq::RequestBuilder<ureq::typestate::WithBody> {
-    let request = match method {
-        session::Method::Attach => agent.put(endpoint),
-        session::Method::Detach => agent.delete(endpoint).force_send_body(),
-        session::Method::Call => agent.post(endpoint),
-    }
-    .header("authorization", format!("Bearer {owner}"))
-    .header(PROOF, direct)
-    .header("content-type", "application/json");
-    if let Some(session) = session { request.header(SESSION, session) } else { request }
 }
 
 fn reply(status: u16, body: Value) -> Option<Value> {
