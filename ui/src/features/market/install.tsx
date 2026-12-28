@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { SkillWindow } from "@/features/agents/skills";
 import { Assignment } from "./assignment";
+import { portraitFile, TemplatePortrait, useTemplatePortrait } from "./template-portrait";
 import { TemplateAppSetup } from "./template-app-setup";
 import { Launch } from "./launch";
 import { prompt } from "./examples";
@@ -44,12 +45,24 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
     [call, owner, asleep],
   );
   const [reviewed] = useState(d.content);
+  const portrait = useTemplatePortrait(
+    d.kind,
+    (d.about as { files?: unknown } | undefined)?.files,
+    d.kind === "agent" && d.files.some(({ path }) => path === portraitFile),
+  );
   const powers = d.total ?? d.powers;
   const [values, setValues] = useState<Record<string, string>>({});
   const [made, setMade] = useState<Installed | null>(null);
   const install = useAction("market.install", { quiet: true });
   const add = async () => {
-    if (pending.current || d.installed || reviewed !== d.content || !can("market.install")) return;
+    if (
+      pending.current ||
+      d.installed ||
+      portrait === null ||
+      reviewed !== d.content ||
+      !can("market.install")
+    )
+      return;
     const active = new AbortController();
     pending.current = active;
     try {
@@ -117,6 +130,7 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
             <Button
               kind="primary"
               busy={install.isPending}
+              disabled={portrait === null}
               why={
                 reviewed !== d.content
                   ? t("This package changed. Close it and review the new version.")
@@ -181,6 +195,7 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
         </div>
       ) : (
         <div className="flex flex-col gap-4">
+          <TemplatePortrait src={portrait} />
           {d.values.map((v) => (
             <Field
               key={v.name}

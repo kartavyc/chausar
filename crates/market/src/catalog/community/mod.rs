@@ -49,6 +49,9 @@ pub struct MarketDraft {
     /// Only paused recurring prompts for that agent.
     #[serde(default)]
     pub routine_ids: Vec<String>,
+    /// Include only this revision of the selected agent's local picture. Omit to share no picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portrait_revision: Option<String>,
     pub version: String,
     pub changes: String,
 }
@@ -220,12 +223,24 @@ fn event(tx: &Tx, ws: &str, id: &str) -> Result<()> {
 
 async fn submit(c: &Ctx, i: MarketSubmit) -> Result<MarketSubmission> {
     let ws = owner(c, false)?;
-    let edition = edition::draft(c, i.draft).await?;
+    let edition = edition::draft(c, &i.draft).await?;
     if edition.fingerprint != i.fingerprint {
         return Err(changed());
     }
     let key = MarketRevision { id: new_id("sub"), fingerprint: i.fingerprint };
     c.write(|tx| {
+        // The privacy scan can take time. Recheck consent against the live source under the lock.
+        if let Some(revision) = &i.draft.portrait_revision
+            && !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents a JOIN agent_portraits p ON p.agent_id=a.id
+                 WHERE a.workspace_id=? AND a.id=? AND a.state='active' AND NOT a.hidden AND NOT a.lead
+                   AND p.revision=?)",
+                params![ws, i.draft.item, revision],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err(changed());
+        }
         let mut stmt = tx.prepare(
             "SELECT version,state,fingerprint FROM market_submissions WHERE workspace_id=? AND source=?",
         )?;
@@ -430,7 +445,7 @@ pub fn register(s: &mut Setup) {
     );
     o.add(
         Op::read("market.share_preview", "Preview what will be shared").ui_only().owner_only(),
-        |c: Ctx, i: MarketDraft| async move { edition::draft(&c, i).await },
+        |c: Ctx, i: MarketDraft| async move { edition::draft(&c, &i).await },
     );
     o.add(
         Op::new(Effect::Admin, "market.submit", "Submit a version for review").ui_only(),

@@ -21,6 +21,7 @@ import {
 } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
 import { AgentTemplateParts, useAgentTemplateParts, type TemplateSelection } from "./agent-template-parts";
+import { TemplatePortrait, useTemplatePortrait } from "./template-portrait";
 import { PreviewLinks } from "./public-preview";
 import { Rows } from "./rows";
 import { useOwnItems } from "./sources";
@@ -286,6 +287,9 @@ export function SubmissionDialog({ close, agent }: { close: () => void; agent?: 
   const options = useAgentTemplateParts(selectedAgent);
   const items = kind === "agent" ? agentChoices : choices;
   const preview = useAction("market.share_preview");
+  const revision = selectedAgent?.portrait;
+  const includePicture = !!revision && selection.portrait_revision === revision;
+  const portrait = useTemplatePortrait(preview.data?.kind, preview.data?.files, includePicture);
   const submit = useAction("market.submit", {
     onSuccess: close,
   });
@@ -304,6 +308,7 @@ export function SubmissionDialog({ close, agent }: { close: () => void; agent?: 
       item,
       version: version.trim(),
       changes: changes.trim(),
+      ...(includePicture ? { portrait_revision: revision } : {}),
       ...(selectedAgent && skill_ids?.length ? { skill_ids } : {}),
       ...(selectedAgent && routine_ids?.length ? { routine_ids } : {}),
     });
@@ -323,6 +328,7 @@ export function SubmissionDialog({ close, agent }: { close: () => void; agent?: 
             <Button
               kind="primary"
               busy={pending}
+              disabled={portrait === null}
               onClick={() =>
                 preview.data &&
                 preview.variables &&
@@ -340,7 +346,7 @@ export function SubmissionDialog({ close, agent }: { close: () => void; agent?: 
       }
     >
       {preview.data ? (
-        <Files edition={preview.data} />
+        <Files edition={preview.data} portrait={portrait} />
       ) : (
         <fieldset className="grid gap-4" disabled={pending}>
           <p className="text-sm text-fg2">
@@ -396,7 +402,7 @@ export function SubmissionDialog({ close, agent }: { close: () => void; agent?: 
   );
 }
 
-function Files({ edition }: { edition: MarketEdition }) {
+function Files({ edition, portrait }: { edition: MarketEdition; portrait: string | null | undefined }) {
   const files = Object.entries(edition.files);
   const [selected, select] = useState(files[0]?.[0]);
   return (
@@ -407,6 +413,7 @@ function Files({ edition }: { edition: MarketEdition }) {
         </h3>
         <p className="text-sm text-fg2">{edition.changes}</p>
       </div>
+      <TemplatePortrait src={portrait} />
       {!!edition.powers.length && (
         <div>
           <h4 className="text-sm font-medium">{t("Permissions")}</h4>
@@ -449,6 +456,7 @@ function ReviewDialog({
   const { submission, workspace_name } = item;
   const revision = { id: submission.id, fingerprint: submission.fingerprint };
   const files = useOp("market.review_files", revision, { topics: ["market"] });
+  const portrait = useTemplatePortrait(files.data?.kind, files.data?.files);
   const [code, setCode] = useState<MarketDecision | null>(null);
   const [checked, check] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -467,7 +475,10 @@ function ReviewDialog({
           <Button
             kind="primary"
             busy={decide.isPending}
-            disabled={!code || (code === "approve" ? !checked : acceptsFeedback && !feedback.trim())}
+            disabled={
+              !code ||
+              (code === "approve" ? !checked || portrait === null : acceptsFeedback && !feedback.trim())
+            }
             onClick={() => {
               if (!code) return;
               const decision = {
@@ -496,7 +507,7 @@ function ReviewDialog({
                 {t("File fingerprint")} <code>{data.fingerprint}</code>
               </p>
             </div>
-            <Files edition={data} />
+            <Files edition={data} portrait={portrait} />
             <fieldset disabled={decide.isPending} className="mt-4 grid gap-3 border-t border-line pt-4">
               <Field label={t("Decision")}>
                 <Select<MarketDecision>

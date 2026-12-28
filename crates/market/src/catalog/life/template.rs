@@ -125,7 +125,7 @@ pub(super) async fn assign(
     kept: &[Kept],
 ) -> Result<()> {
     if let Some(template) = agent_template::read(p)? {
-        return template.add_routines(c, p, made).await;
+        return template.finish_install(c, p, made).await;
     }
     let agent = &made[0].id;
     let mut ids = vec![];

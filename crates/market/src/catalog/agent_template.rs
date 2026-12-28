@@ -1,6 +1,6 @@
-//! A shared agent carries only selected text and restrictions. Neither local IDs nor
+//! A shared agent carries only selected text, pixels and restrictions. Neither local IDs nor
 //! recipients, triggers, scripts, account choices or runtime state have a place in this file.
-use super::{package::Package, store::Made};
+use super::{community::MarketDraft, package::Package, store::Made};
 use chausar_kernel::{Autonomy, Ctx, Error, Result};
 use chausar_workflows::{def::CatchUp, expr, schedule::Schedule};
 use regex::Regex;
@@ -10,8 +10,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 pub(super) const FILE: &str = "template.json";
+pub(super) const PORTRAIT: &str = "portrait.rgba";
+
 pub(super) const STAYS: &str = "The agent is archived. Its conversations and files stay. Skills and routines installed with this template are removed.";
 const MAX_ITEMS: usize = 32;
+
+pub(super) fn portable_icon(icon: &str) -> bool {
+    !icon.contains([':', '/', '\\'])
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,6 +32,9 @@ pub(super) struct Template {
     budget: BTreeMap<String, Option<u64>>,
     skills: Vec<Skill>,
     routines: Vec<Routine>,
+    // No marker in older canonical templates. A marked template must include the file.
+    #[serde(default, skip_serializing_if = "is_false")]
+    portrait: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,14 +68,12 @@ fn distinct(ids: &[String]) -> bool {
     ids.len() <= MAX_ITEMS && ids.iter().collect::<BTreeSet<_>>().len() == ids.len()
 }
 
-pub(super) async fn collect(
-    c: &Ctx,
-    agent: &Value,
-    skills: &[String],
-    routines: &[String],
-) -> Result<String> {
+pub(super) async fn collect(c: &Ctx, agent: &Value, draft: &MarketDraft) -> Result<String> {
+    let skills = &draft.skill_ids;
+    let routines = &draft.routine_ids;
     let ws = c.workspace()?;
-    if agent["workspace_id"] != ws
+    if agent["id"] != draft.item.as_str()
+        || agent["workspace_id"] != ws
         || agent["state"] != "active"
         || agent["hidden"] != false
         || agent["lead"] != false
@@ -79,6 +90,7 @@ pub(super) async fn collect(
         budget: serde_json::from_value(agent["budget"].clone())?,
         skills: vec![],
         routines: vec![],
+        portrait: draft.portrait_revision.is_some(),
     };
     for id in skills {
         if id == "@none" || !assigned.iter().any(|s| s == id.as_str()) {
@@ -146,8 +158,9 @@ static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub(super) fn read(p: &Package) -> Result<Option<Template>> {
+    let pixels = p.files.get(PORTRAIT);
     let Some(file) = p.files.get(FILE) else {
-        return Ok(None);
+        return if pixels.is_some() { Err(invalid()) } else { Ok(None) };
     };
     if !p.manifest.needs.packages.is_empty() {
         return Err(invalid());
@@ -159,6 +172,17 @@ pub(super) fn read(p: &Package) -> Result<Option<Template>> {
         return Err(invalid());
     }
     template.check()?;
+    // The agent operation also validates these on save. Refuse malformed packages
+    // before installation creates anything, including for imported file packages.
+    if template.portrait != pixels.is_some()
+        || pixels.is_some_and(|rgba| {
+            rgba.len() != 96 * 96 * 8
+                || !rgba.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                || rgba.as_bytes().as_chunks::<8>().0.iter().all(|px| &px[6..] == b"00")
+        })
+    {
+        return Err(Error::invalid("This template needs a valid agent picture."));
+    }
     for (path, raw) in &p.files {
         if path != super::package::SIGNATURE
             && (PRIVATE.is_match(raw) || !crate::lint::secrets(raw).is_empty())
@@ -254,7 +278,11 @@ impl Template {
         Ok(made)
     }
 
-    pub(super) async fn add_routines(&self, c: &Ctx, p: &Package, made: &mut Vec<Made>) -> Result<()> {
+    pub(super) async fn finish_install(&self, c: &Ctx, p: &Package, made: &mut Vec<Made>) -> Result<()> {
+        // The new agent is already tracked for rollback. Never replace an existing picture.
+        if let Some(rgba) = p.files.get(PORTRAIT) {
+            c.call("agents.set_portrait", json!({"id":made[0].id, "previous":"", "rgba":rgba})).await?;
+        }
         for r in &self.routines {
             let saved = c
                 .call(

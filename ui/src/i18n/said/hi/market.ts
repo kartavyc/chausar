@@ -32,6 +32,9 @@ export const hi: Words = {
   "Choose an agent to share skills or routines with it.": "कौशल या दिनचर्याएँ साथ में शेयर करने के लिए एजेंट चुनें।",
   "Review the new template before removing the old one and installing it again.":
     "पुराना टेम्पलेट हटाकर दोबारा इंस्टॉल करने से पहले नया टेम्पलेट जाँचें।",
+  "Choose an agent to share its picture.": "तस्वीर शेयर करने के लिए एजेंट चुनें।",
+  "This template needs a valid agent picture.": "इस टेम्पलेट के लिए एजेंट की सही तस्वीर चाहिए।",
+  "This template’s picture changed.": "इस टेम्पलेट की तस्वीर बदल गई है।",
   "This template’s skills, routines or limits changed.": "इस टेम्पलेट के कौशल, दिनचर्याएँ या सीमाएँ बदल गई हैं।",
   "This agent is no longer available.": "यह एजेंट अब उपलब्ध नहीं है।",
   "Review the installed agent in Marketplace.": "मार्केटप्लेस में इंस्टॉल किया हुआ एजेंट जाँचें।",

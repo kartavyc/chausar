@@ -3,7 +3,7 @@
 //! file back in; and the owner's sources.
 
 use super::package::{self, Change, Manifest, Needs, PackageKind, Publisher};
-use super::{sign, sources, store};
+use super::{community::MarketDraft, sign, sources, store};
 use chausar_kernel::{Ctx, Error, NewEvent, Result, Secret, new_id};
 use rusqlite::params;
 use schemars::JsonSchema;
@@ -52,20 +52,13 @@ pub async fn export(c: &Ctx, i: MarketExport) -> Result<MarketExported> {
     build(c, i, None).await
 }
 
-pub(super) async fn for_review(
-    c: &Ctx,
-    i: MarketExport,
-    skills: &[String],
-    routines: &[String],
-) -> Result<MarketExported> {
-    build(c, i, Some((skills, routines))).await
+pub(super) async fn for_review(c: &Ctx, draft: &MarketDraft) -> Result<MarketExported> {
+    let export =
+        MarketExport { kind: Some(draft.kind), item: Some(draft.item.clone()), ..Default::default() };
+    build(c, export, Some(draft)).await
 }
 
-async fn build(
-    c: &Ctx,
-    i: MarketExport,
-    selection: Option<(&[String], &[String])>,
-) -> Result<MarketExported> {
+async fn build(c: &Ctx, i: MarketExport, selection: Option<&MarketDraft>) -> Result<MarketExported> {
     let ws = c.workspace()?.to_string();
     if let Some(id) = &i.installation {
         if c.read(|db| crate::store::get(db, &ws, id)).is_ok_and(|x| x.kind == "playbook") {
@@ -97,13 +90,23 @@ async fn build(
         PackageKind::Agent => {
             let a = c.call("agents.get", json!({"id": item})).await?;
             let mut file = json!({"name": a["name"], "role": a["role"], "description": a["description"], "personality": a["personality"], "icon": a["avatar"]["icon"], "color": a["avatar"]["color"], "tools": a["tools"]});
-            if let Some((skills, routines)) = selection {
+            if let Some(draft) = selection {
+                // A legacy icon can refer to a private file. Only portable icon names travel.
+                if let Some(icon) = file["icon"].as_str()
+                    && !super::agent_template::portable_icon(icon)
+                {
+                    file["icon"] = Value::Null;
+                }
                 // Older readers reject this field instead of silently giving access to all skills.
                 file["template"] = json!(true);
                 files.insert(
                     super::agent_template::FILE.into(),
-                    super::agent_template::collect(c, &a, skills, routines).await?,
+                    super::agent_template::collect(c, &a, draft).await?,
                 );
+                if let Some(revision) = &draft.portrait_revision {
+                    let rgba = c.call("agents.portrait", json!({"id":item, "revision":revision})).await?;
+                    files.insert(super::agent_template::PORTRAIT.into(), text(&rgba));
+                }
             } else {
                 // Standalone exports lack the template's restrictions and review.
                 if a["wait_for_ai"] == true {

@@ -186,6 +186,10 @@ pub async fn change(
     // rebind a prompt, or broaden the tools available to a previously reviewed routine.
     let template = old.manifest.kind == PackageKind::Agent
         && (old.files.contains_key(agent_template::FILE) || new.files.contains_key(agent_template::FILE));
+    if template && old.files.get(agent_template::PORTRAIT) != new.files.get(agent_template::PORTRAIT) {
+        return Err(Error::conflict("This template’s picture changed.")
+            .recovery("Review the new template before removing the old one and installing it again."));
+    }
     if template
         && (old.files.get(agent_template::FILE) != new.files.get(agent_template::FILE)
             || content::agent(old)?.0.tools != content::agent(new)?.0.tools)

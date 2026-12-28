@@ -336,6 +336,9 @@ export const hi = {
   "I checked the files, permissions and rights to share this version.":
     "मैंने फ़ाइलें, अनुमतियाँ और यह संस्करण साझा करने के अधिकार जाँच लिए हैं।",
   "New submission": "समीक्षा के लिए भेजें",
+  "Include this agent’s picture": "इस एजेंट की तस्वीर शामिल करें",
+  "This picture is included with the agent.": "एजेंट के साथ यह तस्वीर भी शामिल है।",
+  "Could not show the agent picture. Review the files again.": "एजेंट की तस्वीर नहीं दिखा सके। फ़ाइलें दोबारा जाँचें।",
   "Skills to include": "शामिल करने के लिए हुनर",
   "Recipients receive drafts to review and accept.": "पाने वालों को मसौदे मिलेंगे, जिन्हें वे जाँचकर स्वीकार कर सकते हैं।",
   "Routines to include": "शामिल करने के लिए नियमित काम",

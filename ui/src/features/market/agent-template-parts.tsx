@@ -1,9 +1,10 @@
 import type { Agent } from "@/contracts";
 import { useOp } from "@/engine";
+import { Face } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
 import { Checkbox, Load } from "@/kit";
 
-export type TemplateSelection = { skill_ids?: string[]; routine_ids?: string[] };
+export type TemplateSelection = { portrait_revision?: string; skill_ids?: string[]; routine_ids?: string[] };
 
 export function useAgentTemplateParts(agent?: Agent) {
   const skills = useOp(
@@ -50,7 +51,7 @@ export function useAgentTemplateParts(agent?: Agent) {
         ),
     },
   );
-  return { skills, routines };
+  return { agent, skills, routines };
 }
 
 export function AgentTemplateParts({
@@ -62,8 +63,22 @@ export function AgentTemplateParts({
   selection: TemplateSelection;
   onChange: (next: TemplateSelection) => void;
 }) {
+  const { agent } = options;
+  const revision = agent?.portrait;
   return (
     <>
+      {agent && revision && (
+        <div className="flex items-center gap-3">
+          <Face agent={agent} size={48} />
+          <Checkbox
+            label={t("Include this agent’s picture")}
+            checked={selection.portrait_revision === revision}
+            onChange={(checked) =>
+              onChange({ ...selection, portrait_revision: checked ? revision : undefined })
+            }
+          />
+        </div>
+      )}
       <Load query={options.skills} rows={1}>
         {(skills) => (
           <Parts

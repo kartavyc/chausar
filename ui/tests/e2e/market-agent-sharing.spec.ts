@@ -54,6 +54,8 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
     { name: "Brief editor", instructions, skills: [skill.id, withFiles.id] },
     ws,
   )) as Agent;
+  const rgba = "c04488ff".repeat(96 * 96);
+  const original = await app.call("agents.set_portrait", { id: agent.id, previous: "", rgba }, ws);
   const chat = (await app.call(
     "conversations.create",
     { title: "Private draft", agent_ids: [agent.id] },
@@ -81,6 +83,7 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
   const draft = { kind: "agent", item: agent.id, version: "1.0.0", changes: "First edition" };
   const preview = (await app.call("market.share_preview", draft, ws)) as MarketEdition;
   expect(preview.files["instructions.md"]).toBe(instructions);
+  expect(preview.files["portrait.rgba"]).toBeUndefined();
   expect(JSON.parse(preview.files["template.json"]!)).toMatchObject({ skills: [], routines: [] });
   expect(JSON.stringify(preview.files)).not.toContain("Private fictional chat marker.");
   expect(JSON.stringify(preview.files)).not.toContain("Private draft");
@@ -97,6 +100,8 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
     await page.getByRole("option", { name: "Agent", exact: true }).click();
     await dialog.getByRole("combobox", { name: "Which" }).click();
     await page.getByRole("option", { name: "Brief editor", exact: true }).click();
+    const picture = dialog.getByRole("checkbox", { name: "Include this agent’s picture" });
+    await expect(picture).not.toBeChecked();
     const skillChoice = dialog.getByRole("checkbox", { name: skill.name, exact: true });
     const routineChoice = dialog.getByRole("checkbox", { name: routineTitle, exact: true });
     await expect(skillChoice).toBeVisible();
@@ -107,6 +112,7 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
       await expect(dialog.getByRole("checkbox", { name, exact: true })).toHaveCount(0);
     }
     if (includeParts) {
+      await picture.check();
       await skillChoice.check();
       await routineChoice.check();
     }
@@ -115,6 +121,10 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
       .fill(includeParts ? "Adds the brief checklist and schedule" : "First edition");
     await dialog.getByRole("button", { name: "Preview files" }).click();
     const files = page.getByRole("dialog", { name: "Check what will be shared" });
+    const portrait = files.getByRole("img", { name: "Agent picture" });
+    await expect(portrait).toHaveCount(includeParts ? 1 : 0);
+    const reviewed = includeParts ? await portrait.getAttribute("src") : null;
+    if (includeParts) expect(reviewed).toMatch(/^data:image\/png;base64,/);
     await expect(await file(files, "instructions.md")).toHaveText(instructions);
     const template = await file(files, "template.json");
     await expect(template).toContainText(includeParts ? skillBody : '"skills": []');
@@ -125,12 +135,17 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
     }
     await files.getByRole("button", { name: "Submit for review" }).click();
     await expect(files).toHaveCount(0);
+    if (includeParts)
+      await app.call("agents.set_portrait", { id: agent.id, previous: original, rgba: null }, ws);
     await reviewer.reload();
     await queue
       .getByRole("article")
       .filter({ hasText: "Draft studio" })
       .getByRole("button", { name: "Review version" })
       .click();
+    const frozen = review.getByRole("img", { name: "Agent picture" });
+    if (reviewed) await expect(frozen).toHaveAttribute("src", reviewed);
+    else await expect(frozen).toHaveCount(0);
     await expect(await file(review, "template.json")).toHaveText(scanned);
     await review.getByRole("combobox", { name: "Decision" }).click();
   }
@@ -150,16 +165,16 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
   const ref = { kind: published.kind, id: published.package_id, source: published.source };
   const detail = (await app.call("market.get", ref, host)) as MarketDetail;
   const { files } = detail.about as Pick<MarketEdition, "files">;
+  expect(files["portrait.rgba"]).toBe(rgba);
   expect(JSON.parse(files["template.json"]!)).toMatchObject({
     skills: [{ name: skill.name, body: skillBody }],
     routines: [{ title: routineTitle, schedule, prompt: routinePrompt, paused: true }],
   });
   await reviewer.getByRole("button", { name: "Brief editor", exact: true }).click();
   await reviewer.getByRole("button", { name: "Install", exact: true }).click();
-  await reviewer
-    .getByRole("dialog", { name: "Install Brief editor?" })
-    .getByRole("button", { name: "Install", exact: true })
-    .click();
+  const install = reviewer.getByRole("dialog", { name: "Install Brief editor?" });
+  await expect(install.getByRole("img", { name: "Agent picture" })).toBeVisible();
+  await install.getByRole("button", { name: "Install", exact: true }).click();
   await expect(reviewer.getByRole("dialog", { name: "Brief editor is installed" })).toBeVisible();
   const installed = ((await app.call("market.get", ref, host)) as MarketDetail).installed!;
   const { items } = (await app.call(
@@ -172,7 +187,10 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
   expect(agentCopy!.id).not.toBe(agent.id);
   expect(skillCopy!.id).not.toBe(skill.id);
   expect(routineCopy!.id).not.toBe(routine.id);
-  expect(await app.call("agents.get", { id: agentCopy!.id }, host)).toMatchObject({
+  const copy = (await app.call("agents.get", { id: agentCopy!.id }, host)) as Agent;
+  expect(copy.portrait).not.toBe(original);
+  expect(await app.call("agents.portrait", { id: copy.id, revision: copy.portrait }, host)).toBe(rgba);
+  expect(copy).toMatchObject({
     instructions,
     skills: [skillCopy!.id],
   });

@@ -2,7 +2,7 @@
 //! package bytes. A submit always rebuilds the preview, including current privacy checks.
 use super::{MarketDraft, MarketRevision, changed, owner, pending, source};
 use crate::catalog::{
-    content, custom,
+    agent_template, content, custom,
     package::{self, Change, Package, PackageKind},
     powers, preview, share, sign,
     sources::Entry,
@@ -39,7 +39,16 @@ fn privacy() -> Error {
 
 pub(super) async fn inspect(c: &Ctx, p: Package, stream: String) -> Result<MarketEdition> {
     let text = package::to_file(&p.files);
-    if custom::findings(&text, &BTreeMap::new(), &[], &custom::held(c).await)
+    // Hex pixels routinely look like phone numbers. Only remove an exact, validated
+    // raster from the text scan. Review, signature and fingerprint cover the whole file.
+    let mut scan = None;
+    if p.manifest.kind == PackageKind::Agent && p.files.contains_key(agent_template::PORTRAIT) {
+        agent_template::read(&p)?;
+        let mut files = p.files.clone();
+        files.remove(agent_template::PORTRAIT);
+        scan = Some(package::to_file(&files));
+    }
+    if custom::findings(scan.as_deref().unwrap_or(&text), &BTreeMap::new(), &[], &custom::held(c).await)
         .iter()
         .any(|f| f.blocks || f.kind == "contact")
     {
@@ -78,7 +87,7 @@ fn describe(p: &Package, source: String, powers: Vec<powers::Power>, fingerprint
     }
 }
 
-pub async fn draft(c: &Ctx, i: MarketDraft) -> Result<MarketEdition> {
+pub async fn draft(c: &Ctx, i: &MarketDraft) -> Result<MarketEdition> {
     let ws = owner(c, false)?;
     if i.version.len() > 32
         || semver::Version::parse(&i.version).is_err()
@@ -92,6 +101,9 @@ pub async fn draft(c: &Ctx, i: MarketDraft) -> Result<MarketEdition> {
     if i.kind != PackageKind::Agent && (!i.skill_ids.is_empty() || !i.routine_ids.is_empty()) {
         return Err(Error::invalid("Choose an agent to share skills or routines with it."));
     }
+    if i.kind != PackageKind::Agent && i.portrait_revision.is_some() {
+        return Err(Error::invalid("Choose an agent to share its picture."));
+    }
     let mut p = match i.kind {
         PackageKind::Playbook => {
             let (w, look) = custom::look(c, &i.item, &[]).await?;
@@ -101,13 +113,7 @@ pub async fn draft(c: &Ctx, i: MarketDraft) -> Result<MarketEdition> {
             package::parse(w.files)?
         }
         PackageKind::Agent | PackageKind::Skill | PackageKind::Workflow | PackageKind::Dashboard => {
-            let exported = share::for_review(
-                c,
-                share::MarketExport { kind: Some(i.kind), item: Some(i.item), ..Default::default() },
-                &i.skill_ids,
-                &i.routine_ids,
-            )
-            .await?;
+            let exported = share::for_review(c, i).await?;
             package::from_file(&exported.text)?
         }
         _ => return Err(Error::invalid("Choose a skill, agent, workflow, dashboard or playbook.")),
@@ -121,7 +127,7 @@ pub async fn draft(c: &Ctx, i: MarketDraft) -> Result<MarketEdition> {
     if i.kind == PackageKind::Playbook {
         let file = p.files.get_mut("playbook.yaml").ok_or_else(changed)?;
         let mut manifest: serde_json::Value = serde_norway::from_str(file).map_err(Error::internal)?;
-        manifest["version"] = serde_json::Value::String(i.version);
+        manifest["version"] = serde_json::Value::String(i.version.clone());
         *file = serde_norway::to_string(&manifest).map_err(Error::internal)?;
     }
     p.files.insert(package::MANIFEST.into(), serde_norway::to_string(m).map_err(Error::internal)?);

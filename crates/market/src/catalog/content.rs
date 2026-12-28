@@ -100,7 +100,10 @@ fn json<T: serde::de::DeserializeOwned>(file: &str, text: &str) -> Result<T> {
 }
 
 pub fn agent(p: &Package) -> Result<(AgentFile, String)> {
-    let a: AgentFile = yaml("agent.yaml", need(p, "agent.yaml")?)?;
+    let mut a: AgentFile = yaml("agent.yaml", need(p, "agent.yaml")?)?;
+    if a.template && a.icon.as_deref().is_some_and(|icon| !super::agent_template::portable_icon(icon)) {
+        a.icon = None;
+    }
     if a.template != p.files.contains_key(super::agent_template::FILE) {
         return Err(Error::invalid(
             "Check the agent, its assigned text skills and its paused routines before sharing.",
