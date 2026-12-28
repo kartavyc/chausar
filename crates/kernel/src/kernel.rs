@@ -1322,7 +1322,7 @@ impl Ctx {
                     let mut facts = facts.clone();
                     crate::shown::bind(&self.k, &key, tx, ws, &spec.name, input, &mut facts)?;
                     let facts = &facts;
-                    let a = approval::ask(tx, Ask { ws, tool: &spec.name, title: &spec.title, effect, input, facts, decision: &d, actor: &self.actor, agents: &hands })?;
+                    let a = approval::ask(tx, Ask { fixed: spec.fixed_approval, ws, tool: &spec.name, title: &spec.title, effect, input, facts, decision: &d, actor: &self.actor, agents: &hands })?;
                     Ok(Err(Error::new(Code::ApprovalRequired, format!("Waiting for the owner: {}", a.summary))
                         .recovery("The owner has been asked. If they agree it runs exactly as requested and you will be told. Do not repeat it; continue with anything that does not depend on it.")
                         .data(serde_json::json!({ "approval_id": a.id }))))
@@ -1505,7 +1505,7 @@ impl Ctx {
                     let mut facts = facts.clone();
                     crate::shown::bind(&self.k, key, tx, ws, &spec.name, input, &mut facts)?;
                     let facts = &facts;
-                    let a = approval::ask(tx, Ask { ws, tool: &spec.name, title: &spec.title, effect, input, facts, decision: d, actor: &self.actor, agents: q.authors })?;
+                    let a = approval::ask(tx, Ask { fixed: spec.fixed_approval, ws, tool: &spec.name, title: &spec.title, effect, input, facts, decision: d, actor: &self.actor, agents: q.authors })?;
                     Err(Error::new(Code::ApprovalRequired, format!("Waiting for the owner: {}", a.summary))
                         .recovery("The owner has been asked. If they agree it runs exactly as requested and you will be told. Do not repeat it; continue with anything that does not depend on it.")
                         .data(serde_json::json!({ "approval_id": a.id })))

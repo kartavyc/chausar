@@ -115,6 +115,7 @@ pub fn list(
 }
 
 pub(crate) struct Ask<'a> {
+    pub fixed: bool,
     pub ws: &'a str,
     pub tool: &'a str,
     pub title: &'a str,
@@ -133,7 +134,14 @@ pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
         .query_row("SELECT id FROM approvals WHERE digest=? AND state='pending'", [&digest], |r| r.get(0))
         .optional()?;
     if let Some(id) = old {
-        return get(tx, &id);
+        let previous = get(tx, &id)?;
+        if !a.fixed || previous.facts.bound == a.facts.bound {
+            return Ok(previous);
+        }
+        // A fixed request cannot be edited. Keep it available for rejection until a
+        // replacement is actually requested, then retire it in the same transaction.
+        tx.advance::<ApprovalMachine>(&id, ApprovalEvent::Withdraw, None)?;
+        tx.wake_jobs(&format!("approval:{id}"))?;
     }
     let id = new_id("apr");
     let summary = a.facts.summary.clone().unwrap_or_else(|| a.title.to_string());
