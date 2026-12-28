@@ -30,7 +30,12 @@ async fn a_price_sentence_must_match_the_structured_fee() {
 #[tokio::test]
 async fn an_older_conflicting_candidate_price_is_held_for_review() {
     let w = common::world().await;
-    let candidate = w.ok("careers.candidate_create", json!({"name": "Leena Example", "is_test": true})).await;
+    let candidate = w
+        .ok(
+            "careers.candidate_create",
+            json!({"name": "Leena Example", "phone": "+447700900093", "is_test": true}),
+        )
+        .await;
     let id = candidate["id"].as_str().unwrap();
     let price = json!({"minor": 300000, "currency": "INR"});
     let general = "Our help costs 3,000 rupees once.";
