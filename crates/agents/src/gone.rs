@@ -270,7 +270,7 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
         "Chausar retries cleanup of its own empty temporary folders. Folders with files are kept.",
     ));
     let mut seal = Shown::new("Review", "Chausar checks this list again before deleting the agent.");
-    let revision = hex::encode(Sha256::digest(serde_json::to_vec(&(a, kept_ids, runs, tasks, &out))?));
+    let revision = hex::encode(Sha256::digest(serde_json::to_vec(&(a, kept_ids, &runs, tasks, &out))?));
     seal.digest = Some(revision.clone());
     out.push(seal);
     Ok(AgentRemoval { chats, runs: runs.into_iter().map(|(id, _)| id).collect(), shown: out, revision })
