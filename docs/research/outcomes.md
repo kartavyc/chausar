@@ -381,8 +381,11 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Review multiple exports | Review one export at a time. Skip unreadable files, cancel, reload and reject duplicates in English and Hindi. | history-import-queue | 3 | |
 | Privacy → Daily machine usage | Inspect seven days of checks after restart. Deny a viewer and exclude the data from the support export. | resource-days | 1 | |
 | Workflows → Agent edits | Review changed steps and recover a draft after someone else saves first. | workflow-agent-edits | 2 | |
-| Settings → Signed update review | Recheck the selected version and wait for work to finish. Test restart with a simulated desktop bridge. | desktop-updates | 3 | |
+| Settings → Signed update review | Recheck the selected version and wait for work to finish. Test restart with a simulated desktop bridge. | desktop-updates | 4 | |
 | AI → Refresh usage | Ask a local Codex program for changed limits without making a model request. | codex-limits-refresh | 1 | |
+| Desktop → Activity strip | Show, resize and hide the strip with a simulated native bridge. Check stale review actions and deny browser and paired sessions. | activity-strip | 5 | |
+| Agents → Fresh context | Check the server default, an individual choice and inheritance across reloads in English and Hindi. | agent-started-chats | 2 | |
+| Servers → Separate logins | Pair two members on one local server, keep drafts apart and remove a revoked login without losing the other. | server-logins | 1 | |
 
 ## Repeat locally
 
