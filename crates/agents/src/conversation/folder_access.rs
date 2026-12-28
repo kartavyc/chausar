@@ -105,27 +105,30 @@ fn unavailable() -> Error {
 
 pub(super) fn register(s: &mut Setup) {
     s.ops.add(
-        read_op(DISCOVER, "Find project folders for this chat", |c| available_for(c, Some(DISCOVER)))
-            .describe("Get the project folder IDs available to the current team chat."),
+        project_read(Op::read(DISCOVER, "Find project folders for this chat"), |c| {
+            available_for(c, Some(DISCOVER))
+        })
+        .describe("Get the project folder IDs available to the current team chat."),
         |c: Ctx, _: DiscoverProjectFolders| async move { discover(c).await },
     );
     s.ops.add(
-        read_op(LIST, "List a project folder for this chat", |c| available_for(c, Some(LIST))).describe(
-            "Use a folder ID from conversations.project_folders and an optional relative directory path.",
-        ),
+        project_read(Op::read(LIST, "List a project folder for this chat"), |c| available_for(c, Some(LIST)))
+            .describe(
+                "Use a folder ID from conversations.project_folders and an optional relative directory path.",
+            ),
         |c: Ctx, i: ListProjectFolder| async move { list(c, i).await },
     );
     s.ops.add(
-        read_op(READ, "Read a project file for this chat", |c| available_for(c, Some(READ))).describe(
+        project_read(Op::read(READ, "Read a project file for this chat"), |c| available_for(c, Some(READ))).describe(
             "Use a folder ID from conversations.project_folders and a relative path to a small UTF-8 file.",
         ),
         |c: Ctx, i: ReadProjectFile| async move { read(c, i).await },
     );
 }
 
-fn read_op(name: &str, title: &str, discover: fn(&Ctx) -> bool) -> Op {
+fn project_read(op: Op, discover: fn(&Ctx) -> bool) -> Op {
     // Ask rules still refuse the operation. The path and folder ID never become a saved approval.
-    Op::read(name, title).discover_when(discover).shows_or(|_, _| async { Err(unavailable()) })
+    op.discover_when(discover).shows_or(|_, _| async { Err(unavailable()) })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

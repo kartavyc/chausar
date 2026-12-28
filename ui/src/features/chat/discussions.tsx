@@ -2,6 +2,7 @@ import { FolderOpen, MessagesSquare, Pin, Settings2 } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import type { ChannelSettings, Conversation } from "@/contracts";
 import { useAction, useHasAll, useOp } from "@/engine";
+import { ChannelFolderControl } from "@/features/channel-folders/control";
 import { centre, localPicture, pictureUrl, saveCrop } from "@/features/agents/portrait-pixels";
 import {
   ChannelAlertDefault,
@@ -89,6 +90,7 @@ function Channel({ chat }: { chat: Conversation }) {
       <div className="ml-auto flex shrink-0 items-center">
         <RoomDigestButton chat={chat} />
         {available && <ChannelAlerts id={id} />}
+        {main?.state === "open" && chat.state === "open" && <ChannelFolderControl id={id} />}
         {folder && can("files.list") && (
           <IconButton
             icon={FolderOpen}

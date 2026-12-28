@@ -6073,6 +6073,10 @@
       "crate": "careers"
     },
     {
+      "text": "Find project folders for this chat",
+      "crate": "agents"
+    },
+    {
       "text": "Find replies you can teach from",
       "crate": "agents"
     },
@@ -8079,6 +8083,10 @@
     {
       "text": "List a file's versions",
       "crate": "files"
+    },
+    {
+      "text": "List a project folder for this chat",
+      "crate": "agents"
     },
     {
       "text": "List a project's renders",
@@ -11750,6 +11758,10 @@
     },
     {
       "text": "Read a product comparison",
+      "crate": "agents"
+    },
+    {
+      "text": "Read a project file for this chat",
       "crate": "agents"
     },
     {
