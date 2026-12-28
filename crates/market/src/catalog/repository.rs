@@ -266,7 +266,10 @@ async fn snapshot(
         return Err(invalid_snapshot());
     }
     let mut root = commit.tree.sha;
-    for segment in source.folder.split('/').filter(|s| !s.is_empty()) {
+    for segment in source.folder.split('/') {
+        if segment.is_empty() {
+            continue;
+        }
         let directory = tree(&source, &root, false, read).await?;
         root = directory
             .tree
