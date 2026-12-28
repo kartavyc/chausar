@@ -4,8 +4,9 @@ use super::*;
 use crate::chrome::{self, Launch};
 
 impl ProfileSession<'_> {
-    /// Start a profile's browser and reopen its tabs while admission is held.
-    pub(crate) async fn start(&self, k: &Kernel, ws: &str) -> Result<()> {
+    /// Start the browser without navigating any sibling. Close Chrome's initial blank
+    /// targets only once the requested page has a renderer.
+    async fn start(&self, k: &Kernel, ws: &str) -> Result<Vec<String>> {
         let profile = self.id;
         let (headless, proxy): (bool, Option<String>) = k
             .db()
@@ -20,7 +21,7 @@ impl ProfileSession<'_> {
             .ok_or_else(|| Error::not_found("browser profile", profile))?;
         if self.hub.is_running(profile) {
             self.hub.touch(profile, k);
-            return Ok(());
+            return Ok(Vec::new());
         }
         self.stop().await?;
         #[cfg(test)]
@@ -102,28 +103,23 @@ impl ProfileSession<'_> {
             stopping,
             seen,
         ));
-        let open: Vec<(String, String, Option<String>)> = k.db().read(|c| {
-            let mut q = c.prepare(
-                "SELECT id, url, opener FROM browser_tabs WHERE profile_id=? AND workspace_id=? AND state!='closed' ORDER BY created_at",
-            )?;
-            Ok(q.query_map(params![profile, ws], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .collect::<rusqlite::Result<_>>()?)
-        })?;
-        for (id, url, opener) in open {
-            if let Err(e) = self.hub.restore(k, ws, profile, &id, &url, opener).await {
-                tracing::warn!(tab = %id, error = ?e, "could not restore a tab");
-            }
-        }
-        for t in blank {
-            let _ = cdp.call(None, "Target.closeTarget", json!({"targetId": t})).await;
-        }
-        Ok(())
+        Ok(blank)
     }
 
-    /// Create a page for tab `id` and navigate it.
-    pub(crate) async fn attach_new(&self, k: &Kernel, ws: &str, id: &str, url: &str) -> Result<Arc<LiveTab>> {
-        self.hub.touch(self.id, k);
-        self.hub.restore(k, ws, self.id, id, url, None).await
+    pub(crate) async fn open_tab(
+        &self,
+        k: &Kernel,
+        ws: &str,
+        id: &str,
+        url: &str,
+        opener: Option<String>,
+    ) -> Result<Arc<LiveTab>> {
+        let blank = self.start(k, ws).await?;
+        let tab = self.hub.restore(k, ws, self.id, id, url, opener).await?;
+        for target in blank {
+            let _ = tab.cdp.call(None, "Target.closeTarget", json!({"targetId":target})).await;
+        }
+        Ok(tab)
     }
 
     pub(crate) async fn checkout_blank(
@@ -135,7 +131,7 @@ impl ProfileSession<'_> {
         if !self.hub.is_running(self.id) {
             return Ok(None);
         }
-        self.attach_new(k, ws, tab, "about:blank").await.map(Some)
+        self.open_tab(k, ws, tab, "about:blank", None).await.map(Some)
     }
 
     pub(crate) async fn stop(&self) -> Result<()> {

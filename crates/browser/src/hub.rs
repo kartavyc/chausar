@@ -1,6 +1,6 @@
 //! The running side: one Chrome per profile, started on first use and stopped when idle, with each
 //! tab attached as a flat protocol session. Tabs and their addresses are in the database, so a
-//! crash or restart only costs a relaunch: the next use reopens every open tab of the profile.
+//! crash or restart only costs a relaunch: each page loads only when it is used again.
 
 use crate::cdp::{Cdp, CdpEvent};
 use crate::chrome::Chrome;
@@ -260,7 +260,7 @@ impl Hub {
         ProfileSession { hub: self, id, _lock: self.profile_lock(id).lock_owned().await }
     }
 
-    /// Reserve a fresh ID before announcing its row, never when restoring an existing tab.
+    /// Hold callers until a new or restored page finishes attaching.
     pub(crate) fn attaching<'a>(&'a self, id: &'a str) -> Attachment<'a> {
         lock(&self.attaching).insert(id.to_string(), tokio::sync::watch::Sender::new(()));
         Attachment { hub: self, id }
@@ -322,7 +322,7 @@ impl Hub {
             .collect()
     }
 
-    /// The live tab, starting its browser (and restoring its siblings) if needed.
+    /// Restore only the requested tab, starting its profile if needed.
     pub(crate) async fn ensure(&self, c: &Ctx, tab_id: &str) -> Result<Arc<LiveTab>> {
         self.wait_for_attachment(tab_id).await;
         let k = &c.k;
@@ -339,8 +339,12 @@ impl Hub {
                 .recovery("Open the page again with browser.open."));
         }
         crate::profiles::may_drive(c, &row)?;
-        session.start(k, ws).await?;
-        self.live(tab_id).ok_or_else(|| Error::unavailable("The tab could not be restored."))
+        // Another caller could have restored this tab while we waited for admission.
+        if let Some(t) = self.live(tab_id) {
+            return Ok(t);
+        }
+        let _attaching = self.attaching(tab_id);
+        session.open_tab(k, ws, tab_id, &row.url, row.opener).await
     }
 
     /// The tab, the tabs it was opened from and every window opened from any of them: one family.

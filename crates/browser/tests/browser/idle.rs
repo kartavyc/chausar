@@ -136,3 +136,29 @@ async fn idle_guards_do_not_override_explicit_close_or_stop() {
     owner.call("browser.stop", json!({})).await.unwrap();
     assert!(hub.running_profiles().is_empty());
 }
+
+#[tokio::test]
+async fn reopening_one_page_after_stop_never_loads_its_siblings() {
+    let Some(k) = kernel().await else { return };
+    let (base, _, _) = fixture::serve().await;
+    fixture::known(&k, &base);
+    let owner = testkit::owner(&k);
+    let hub = Hub::of(&k).unwrap();
+    let first = open(&owner, &format!("{base}/article")).await;
+    let second = open(&owner, &format!("{base}/form")).await;
+    let profile = hub.live(&first).unwrap().profile_id.clone();
+    assert_eq!(hub.live(&second).unwrap().profile_id, profile);
+    hub.stop_profile(&profile).await;
+    assert!(!hub.is_live(&first) && !hub.is_live(&second));
+    let third = open(&owner, &format!("{base}/")).await;
+    assert!(hub.is_live(&third));
+    assert!(!hub.is_live(&first) && !hub.is_live(&second));
+    let doc = snap(&owner, &first).await;
+    assert!(doc["snapshot"]["text"].as_str().unwrap().contains("Week one"));
+    assert!(!hub.is_live(&second));
+    hub.stop_profile(&profile).await;
+    let doc = snap(&owner, &first).await;
+    assert!(doc["snapshot"]["text"].as_str().unwrap().contains("Week one"));
+    assert!(!hub.is_live(&second) && !hub.is_live(&third));
+    stop(&k).await;
+}

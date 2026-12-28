@@ -2325,12 +2325,7 @@ pub fn register(s: &mut Setup) {
                 tx.emit(NewEvent::new(&ws, "browser_tabs", "created", &id, json!({"url": url})))?;
                 Ok(())
             })?;
-            let t = if h.is_running(&profile) {
-                session.attach_new(&c.k, &ws, &id, &url).await?
-            } else {
-                session.start(&c.k, &ws).await?;
-                h.live(&id).ok_or_else(|| Error::unavailable("The tab could not be opened."))?
-            };
+            let t = session.open_tab(&c.k, &ws, &id, &url, None).await?;
             // Pin the original driver before releasing callers waiting for attachment.
             let view = DispatchView::new(&t, TabState::Agent);
             drop(attaching);
@@ -3087,8 +3082,7 @@ pub fn register(s: &mut Setup) {
         let url = format!("file://{}", html_path.display());
         let res = async {
             let session = h.profile_session(&profile).await;
-            session.start(&c.k, &ws).await?;
-            let t = session.attach_new(&c.k, &ws, &id, &url).await?;
+            let t = session.open_tab(&c.k, &ws, &id, &url, None).await?;
             drop(session);
             page::settle(&t, Duration::from_secs(15)).await;
             let _ = page::eval(&t, "document.fonts ? document.fonts.ready.then(() => true) : true").await;
