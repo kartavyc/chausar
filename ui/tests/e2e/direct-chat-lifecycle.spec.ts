@@ -192,7 +192,7 @@ test("/compact keeps an active turn and a waiting prompt separate", async ({ app
   expect((await context()).agents[0]?.compact_next).toBe(false);
   expect(JSON.stringify(app.ai.asked.at(-1))).toContain(waiting);
   expect(JSON.stringify(app.ai.asked)).not.toContain("/compact");
-  expect((await messages()).map((m) => m.text)).not.toContain("/compact");
+  expect(JSON.stringify(await messages())).not.toContain("/compact");
 });
 
 test("desktop agent history deletes a chat while its provider is still working", async ({ app, page }) => {
