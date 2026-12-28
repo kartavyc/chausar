@@ -213,8 +213,6 @@ export const hi: Words = {
   "The page is not showing a dialog.": "पेज कोई डायलॉग नहीं दिखा रहा।",
   'The page is showing a {kind} dialog: "{value}"': 'पेज {kind} डायलॉग दिखा रहा है: "{value}"',
   "The setting is granted, denied or prompt.": "सेटिंग granted, denied या prompt होती है।",
-  "The tab could not be opened.": "टैब खोला नहीं जा सका।",
-  "The tab could not be restored.": "टैब वापस लाया नहीं जा सका।",
   "The tab has been handed to the owner. Wait for them to hand it back, then take a new snapshot.":
     "टैब मालिक को सौंप दिया गया है। उनके वापस सौंपने का इंतज़ार करें, फिर नया स्नैपशॉट लें।",
   "There is no element {r} on the page now.": "अब पेज पर कोई तत्व {r} नहीं है।",
