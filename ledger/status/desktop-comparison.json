@@ -35,9 +35,9 @@
       },
       {
         "id": "OB-agents-006",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-copy.spec.ts",
-        "note": "Copy settings and skills and choose recurring owner prompts to copy as paused check-ins. Prompts are reviewed again if the source changes. History and account grants stay behind. Named browser access must be granted to the copy."
+        "note": "Copy settings, skills and selected recurring checks paused. An owner can grant access to the same named browser after explicit review. Revocation or a changed source cancels the copy. Other grants, hidden status and history stay behind."
       },
       {
         "id": "OB-agents-007",
@@ -221,9 +221,9 @@
       },
       {
         "id": "OB-messaging-002",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-queue-conflict.spec.ts",
-        "note": "Edits survive reload, check wording and state on save, and preserve unsaved text when another window changes or removes the queued message. Another editor can still remove a held message, with recovery in the first window."
+        "note": "Hold, edit, move and remove queued messages. Other windows retain their drafts and cannot remove a held message. A paired member’s edit blocks deletion until released, with a Hindi warning for the owner."
       },
       {
         "id": "OB-messaging-003",
@@ -318,8 +318,8 @@
       {
         "id": "OB-messaging-018",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-business.spec.ts",
-        "note": "Open poster proofs in Content and adjust a business estimate in chat. Rich previews support specific formats. They cannot run arbitrary HTML or installed app scripts."
+        "file": "ui/tests/e2e/chat-rich-reply-titles.spec.ts",
+        "note": "Standalone pages, posters and charts supply a title to the card, chat excerpt and opted-in notification preview. Desktop tests use local replies. Native delivery and complete format parity remain unverified."
       },
       {
         "id": "OB-messaging-019",
@@ -444,8 +444,8 @@
       {
         "id": "OB-workspace-007",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-team-post.spec.ts",
-        "note": "Local channel checks cover lead, roster, picture, folder access, reader alerts and Team-only posts. Stale attachment versions, reader changes and invitation-only removal have separate regressions. Delivery to actual paired devices is unverified."
+        "file": "ui/tests/e2e/channel-create.spec.ts",
+        "note": "A team chat can start with a purpose, picture and lead. Local checks cover changing leads, restoring a chat, folder access and individual alerts. Selecting human members directly and delivery on separate devices remain open."
       },
       {
         "id": "OB-workspace-008",
@@ -612,8 +612,8 @@
       {
         "id": "OB-providers-010",
         "status": "partial",
-        "file": "crates/providers/tests/manage.rs",
-        "note": "Owners can register a local program and constrain its connections. There is no public registry installer."
+        "file": "crates/providers/src/manage/registry/tests.rs",
+        "note": "Review a catalog entry before installing a checksum-pinned native archive without enabling the provider. Tests use local fixtures. Package runner formats and actual remote downloads remain open."
       },
       {
         "id": "OB-providers-011",
@@ -961,7 +961,7 @@
         "id": "OB-marketplace-006",
         "status": "partial",
         "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Nested templates, text, references and a validated PNG restore from a pack, including byte comparison for the image. Other binary formats and executable scripts remain open."
+        "note": "Review individual skills and revisions including text, nested templates, validated PNGs and still WebP images. Tests check resource bytes and isolation between entries. Executable scripts and other binary formats remain open."
       },
       {
         "id": "OB-marketplace-007",
@@ -1415,9 +1415,9 @@
       },
       {
         "id": "OB-automation-002",
-        "status": "partial",
-        "file": "crates/workflows/tests/routines.rs",
-        "note": "Quiet checks skip the model and repeated failures slow down. An agent reporting a failure without failing its turn is unconfirmed."
+        "status": "tested",
+        "file": "crates/engine/tests/routine_outcomes.rs",
+        "note": "An agent can report no update or reply with the exact silence marker. A reported failure leaves the turn complete, records a safe note and alerts once until recovery. Ordinary asks cannot use the reporting tool."
       },
       {
         "id": "OB-automation-003",
@@ -1663,7 +1663,7 @@
         "id": "OB-settings-002",
         "status": "partial",
         "file": "ui/tests/e2e/appearance.spec.ts",
-        "note": "Device font and reduced motion preferences survive reload in English and Hindi. The system setting still applies. The Chausar mark keeps its brand colour. Native effects need platform checks."
+        "note": "Font, reduced motion and logo colour survive reload on this device in English and Hindi. Reset restores the brand colour. Native window effects need platform checks."
       },
       {
         "id": "OB-settings-003",
@@ -1722,8 +1722,8 @@
       {
         "id": "OB-settings-012",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-defaults.spec.ts",
-        "note": "Set defaults for new agents or apply changes to selected agents. Some server-level preferences have no equivalent."
+        "file": "ui/tests/e2e/commit-attribution.spec.ts",
+        "note": "Git credit defaults off for the server. An agent can inherit or override it, and the next run starts a new session when needed. Local tests cover English, Hindi, restart and stale edits. Other server preferences remain incomplete."
       },
       {
         "id": "OB-settings-013",
@@ -2088,9 +2088,9 @@
         "id": "RZ-002",
         "area": "Conversation",
         "name": "Group of agents and a first responder",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-team.spec.ts",
-        "note": "Create a group, change its lead and reopen it. An untagged message normally selects the lead. Verify actual recipient routing and group replies across changes.",
+        "status": "tested",
+        "file": "ui/tests/e2e/channel-first-responder.spec.ts",
+        "note": "Local requests reach the current lead, explicitly addressed member or original author as appropriate. Tests switch leads, reload, remove the former lead and check the run recipient and actual sender using the deterministic provider.",
         "upstream": [
           "packages/adapters/src/bots/group-handoff.ts"
         ]
@@ -2122,8 +2122,8 @@
         "area": "Conversation",
         "name": "Private threads under one shared bot",
         "status": "partial",
-        "file": "ui/tests/e2e/two-people.spec.ts",
-        "note": "Use an agent in a shared group and in separate personal workspaces. Members can also post without asking the AI. Anyone with shared access can read a group post. A private thread inside a shared group is not available.",
+        "file": "ui/tests/e2e/member-memory.spec.ts",
+        "note": "Members with access to one shared bot can open separate private chats with it. Engine checks exercise separate readers, selective access, and stopping a turn. Private branches within a shared room remain open.",
         "upstream": [
           "packages/adapters/src/threads/linked-chat-thread.ts"
         ]
@@ -2133,8 +2133,8 @@
         "area": "Conversation",
         "name": "Questions while an agent is busy",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-controls.spec.ts",
-        "note": "Side questions can run beside ongoing work. Asking the same bot to keep every pending form independently open needs review.",
+        "file": "ui/tests/e2e/chat-pending-questions.spec.ts",
+        "note": "English and Hindi controls keep answers and focus separate for two open forms during a run. The desktop tests inject pending forms through a local socket fixture. Generating both forms in one real run remains open.",
         "upstream": [
           "packages/adapters/src/tasks/running-helpers.ts"
         ]
@@ -2188,8 +2188,8 @@
         "area": "Agent work",
         "name": "Learn a skill with owner review",
         "status": "partial",
-        "file": "ui/tests/e2e/skills.spec.ts",
-        "note": "An agent can propose a change and the owner can edit or decline it. A dedicated teaching session is a different workflow.",
+        "file": "ui/tests/e2e/skill-teaching.spec.ts",
+        "note": "Owners can resume a lesson, cancel its proposal or approve a reviewed change. Local engine checks cover restart and assignment using a scripted agent. Recording computer actions as a lesson remains open.",
         "upstream": [
           "packages/adapters/src/bots/teaching-session.ts"
         ]
@@ -2407,9 +2407,9 @@
         "id": "RZ-031",
         "area": "Connections",
         "name": "External credentials for managed accounts",
-        "status": "unverified",
-        "file": "crates/kernel/src/vault.rs",
-        "note": "Chausar has a secrets store. The external credential provider and proxy combinations remain unverified.",
+        "status": "partial",
+        "file": "crates/connect/tests/studio_keys.rs",
+        "note": "Approved OpenAI and Gemini setup can reuse a selected vault credential. Local checks reject rotation and revocation during validation. External credential stores and proxy combinations remain unverified.",
         "upstream": [
           "packages/adapters/src/credential-providers"
         ]
@@ -2539,9 +2539,9 @@
         "id": "RZ-043",
         "area": "Administration",
         "name": "Account defaults and space availability",
-        "status": "partial",
-        "file": "ui/tests/e2e/account-access.spec.ts",
-        "note": "Pairing, role checks and sign-out are available. Deployment-wide provisioning, account limits and workspace defaults need further checks.",
+        "status": "tested",
+        "file": "ui/tests/e2e/server-provisioning.spec.ts",
+        "note": "A server owner reviews workspace defaults and resource limits, handles a full server, resets the defaults and recovers from a stale edit. English and Hindi desktop tests and local admission checks use synthetic workspaces.",
         "upstream": [
           "packages/adapters/src/server/cloud-accounts.ts"
         ]
@@ -2667,8 +2667,8 @@
         "area": "Desktop",
         "name": "Recover a window after repeated renderer crashes",
         "status": "partial",
-        "file": "ui/tests/e2e/broken.spec.ts",
-        "note": "Startup and rendering exceptions have a recovery screen. That needs a running webview. A native reload budget and prompt after process death are missing from this evidence.",
+        "file": "apps/desktop/src-tauri/src/recovery.rs",
+        "note": "The Mac webview termination handler backs off and asks for a fresh decision after repeated failures. Actual process death, prompt recovery and equivalent behavior on other systems require native verification.",
         "upstream": [
           "apps/desktop/src/main/windows/renderer-recovery.ts"
         ]
@@ -3091,7 +3091,7 @@
         "name": "Keep skill resources with their owning plugin",
         "status": "partial",
         "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Import can select and repair a skill from a local pack with its references. Resolving resource ownership through a remote plugin update is unverified.",
+        "note": "Local pack tests preserve separate PNG and WebP references for each selected skill and its revisions, including review and replacement. Remote plugin updates remain unverified.",
         "upstream": [
           "packages/adapters/src/integrations/plugin-skill-resources.ts",
           "apps/api/src/integrations/plugin-installs.ts"
@@ -3421,9 +3421,9 @@
         "id": "RZ-118",
         "area": "Agent work",
         "name": "Separate a member’s private memories from shared space notes",
-        "status": "partial",
-        "file": "crates/agents/tests/memory_privacy.rs",
-        "note": "Private notes are scoped to the agent and owner and withheld from limited turns. A member-specific memory index inside a shared bot’s private conversation remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/member-memory.spec.ts",
+        "note": "A paired member reopens a private chat with a shared agent and can save and forget private notes. Other readers cannot read the notes or stop that turn. Tests cover selective grants and Hindi controls.",
         "upstream": [
           "packages/adapters/src/memory/memory-context.ts"
         ]
@@ -3658,9 +3658,9 @@
         "id": "RZ-138",
         "area": "Agent work",
         "name": "Start a bot from a template with skills and a paused routine",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/market-template.spec.ts",
-        "note": "One desktop install and four engine checks cover optional paused routines, keeping a modified agent and avoiding duplicate schedules. A combined prompt for missing apps remains open.",
+        "note": "Install a local package with a skill and a paused schedule. Review missing accounts together, skip sign-in, reopen the edited agent and keep one schedule. English and Hindi checks use synthetic account state.",
         "upstream": [
           "apps/api/src/bots/bot-templates.ts",
           "docs/bots-and-chats.md"
@@ -3683,8 +3683,8 @@
         "area": "Agent work",
         "name": "Export a bot setup and preview it for import elsewhere",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-transfer.spec.ts",
-        "note": "Import previews instructions locally and adds a restricted agent. A round trip of Rakazo archives with groups, app requirements and name conflicts remains unverified.",
+        "file": "ui/tests/e2e/agent-bot-import.spec.ts",
+        "note": "Preview Rakazo JSON and ZIP profiles, Grok groups and required apps. Apply selected details to restricted drafts. Export to Rakazo and full group and conflict round trips remain open.",
         "upstream": [
           "apps/api/src/bots/bot-export.ts",
           "apps/api/src/bots/agent-import.ts",
@@ -3886,7 +3886,7 @@
         "name": "Group automated sender updates into a room digest",
         "status": "partial",
         "file": "ui/tests/e2e/room-digest.spec.ts",
-        "note": "English and Hindi local checks exercise grouping one workflow sender, private sender controls, de-duplication, unread counts, restart and returning to immediate delivery. Independent ignore and action modes still need coverage.",
+        "note": "Change each automated sender between immediate delivery, grouping, ignoring or flagging. Verify unread state and original messages after reopening. Flagged items need human review and do not start an agent.",
         "upstream": [
           "packages/core/src/bots/room-settings.ts",
           "apps/web/src/pages/settings/ExternalConversationSettings.tsx"
@@ -3960,8 +3960,8 @@
         "area": "Messaging",
         "name": "Hold outbound messages after too many unanswered sends",
         "status": "partial",
-        "file": "crates/outreach/src/limits.rs",
-        "note": "Outreach counts daily, recipient and domain sends and has a circuit breaker. A consecutive direct-message limit that resets on the next inbound reply is a different control.",
+        "file": "crates/connect/tests/sendblue.rs",
+        "note": "Sendblue holds the next message after 140 unanswered sends until a verified inbound reply. Local checks cover concurrent reservations, retry and uncertain delivery. Live carrier handling remains unverified.",
         "upstream": [
           "packages/adapters/src/messaging/messaging-outbound-queue.ts"
         ]
@@ -4259,9 +4259,9 @@
         "id": "RZ-188",
         "area": "Administration",
         "name": "Pause a space and report the fate of inbound work",
-        "status": "partial",
-        "file": "crates/kernel/src/hold.rs",
-        "note": "Transfer holds prevent automatic work and retain events for wake. The operator pause in Rakazo stops runs and drops new chat, email and webhook deliveries while paused.",
+        "status": "tested",
+        "file": "ui/tests/e2e/workspace-pause.spec.ts",
+        "note": "An owner pauses one workspace, cancels active work and resumes without replaying missed schedules. Local checks cover new mail and queue refusal, missed subscriber events, invalid approvals and protected restore holds.",
         "upstream": [
           "apps/api/src/cli/admin/space-pause.ts",
           "packages/db/src/spaces/space-pause.ts"

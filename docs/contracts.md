@@ -4,6 +4,9 @@ These are the operations other modules build on. Owners implement them exactly; 
 
 ## Calls, rules and approvals (kernel)
 
+- Only the host owner can read or change the `server.provisioning` key with `settings.get` and `settings.set`. Optional `max_email_accounts` and `max_workspaces` apply at admission. The currency, time zone and language in `workspace_defaults` apply to new workspaces.
+- `workspaces.pause_status {}` returns the current revision for `workspaces.set_paused {revision, paused}`. Pausing stops active work and prevents new admissions. Resuming skips missed schedules and cannot release a restore hold.
+
 - `chausar diagnostics` reports bounded local counts of failed runs, queued work and last known MCP state without probing services. A stopped, checkpointed database can be opened as immutable only while holding the engine lock with no pending journal or WAL data. Unavailable sections remain distinct from a zero count.
 - `permissions.approval_defaults {}` reports the account mode, effective workspace mode, override state and revision. The owner passes `{workspace_id,revision,action,mode?}` to `permissions.set_approval_defaults`. Actions are `set_default`, `customize`, `set_workspace` and `rejoin`. Modes are `standard`, `ask_external` and `ask_changes`. A default cannot relax stricter rules or supply a pending approval.
 - `audit.team_scope {}` reports whether the authenticated reader can see team activity or only their own device's actions. `audit.team_export {before?}` returns a bounded JSON Lines page without event payloads or names. The operation records its own export event. Recheck the current team and reader on every page.
@@ -67,6 +70,12 @@ These are the operations other modules build on. Owners implement them exactly; 
 - Backups made before forgetting still hold the person; `backups` in the answer says until when (daily backups are kept seven days; manual ones until deleted).
 
 ## agents
+
+- `agents.commit_attribution {agent_id?}` returns the previous choice for `agents.set_commit_attribution {previous, choice}`. The server starts off. An agent may inherit with `default` or override with `on` or `off`. A change of effective credit starts a fresh provider session.
+- `agents.duplicate` can include `grant_browser_profile {id, name}` after an owner reviews the named profile. The copy and the grant are saved together. The default is no browser grant.
+- A main team chat accepts optional `purpose` and `picture` in `conversations.create` from an owner. `messages.queue_cancel` refuses a held item until its editor releases it.
+- `conversations.open_member_chat {id}` takes the agent ID and returns a private chat ID. `conversations.member_memories {id}` reads that chat’s notes. Use the returned revision with `conversations.save_member_memory {id, revision, memory_id?, text}` or `conversations.forget_member_memory {id, revision, memory_id}`. Other readers of the same agent do not inherit the member’s notes.
+- Only the current routine turn can use `runs.routine_outcome {reason?}`. An omitted reason or an exact `[SILENT]` answer suppresses an update. Reporting a reason records a failed occurrence without failing the turn. The optional `reply_titles` preference allows titles from rich replies in notification previews.
 
 - `skills.start_teaching` opens or resumes the owner's private lesson for the selected agent. `skills.teaching_session` finds an unfinished lesson. Only the proposal tool is available during teaching. `skills.cancel_teaching` stops the lesson and rejects its outstanding proposal. Acceptance and assignment are separate decisions.
 - `memory.provider` previews a proposed recall source. `memory.set_provider` requires host-owner review of that revision. In an unshared workspace an eligible direct turn can use a fixed search and a single bank or user ID on the approved HTTPS MCP tool. The request excludes chat content. Discard results after access changes and treat returned text as untrusted.
@@ -176,6 +185,8 @@ These are the operations other modules build on. Owners implement them exactly; 
 **View spec** (chat, dashboards, reports): `{type: stack|row|text|stat|table|chart|list|form|button|image|progress|badge, ...}` rendered by `ui/src/kit/view`. Buttons name an operation and input; pressing one is the owner calling it. No HTML, no code.
 
 ## providers
+
+- `providers.acp_catalog {}` lists candidate programs. `providers.install_acp {id, revision, agreed}` requires a reviewed release, checks the archive and leaves the installed provider disconnected.
 
 - Codex checks the current permission before writing history, instructions and prompts to the provider. If recovery cannot verify the owner of a reply, detach the active session locally and keep its history association for explicit cleanup. Recovery alone must never request deletion of that history. Agent removal also releases session bindings in retained chats. Pending workers and other references can delay cleanup.
 
@@ -360,6 +371,8 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 - A routine combines missed times into one decision (`once`, also for legacy `each`) or leaves late times out (`skip`). The latest time is on time through five minutes after it falls due. Workflow triggers separately support `each` for up to 24 occurrences. See [routine history and recovery](verification/routine-history.md).
 
 ## connect
+
+- `connections.start` can offer reuse of a key stored in Settings. `connections.finish` requires the matching `settings_choice` with `use_settings_key`. Replacing or revoking the key during validation invalidates that choice.
 
 - `inbox.slack_channel_save` binds channel guidance to the current channel, listener and assigned agent. A matching workflow gets first claim on the incoming delivery. Recheck the grant before offering a draft.
 - A dedicated Sendblue line reserves capacity before sending. Hold the draft after 140 unanswered direct messages to that recipient. Verified incoming replies release capacity. Failed sends release their reservation, retries use the same receipt and uncertain sends need resolution. An authenticated webhook uses the configured line secret over HTTPS. A reply never authorizes resending held text.

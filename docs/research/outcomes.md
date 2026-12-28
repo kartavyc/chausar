@@ -66,7 +66,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Watching → Product availability | Choose a specific variant, see a local restock alert, restart and stop watching. | product-stock | 1 | |
 | Routines → MCP events | Discover events on a local server, save a paused routine and review the event choice before activation in both languages. | mcp-event-routine | 2 | |
 | Chat → Return a side result | Return an opted-in result in English and Hindi, leave private replies out, move a waiting message to a side chat and keep tab order after reopening. | chat-side-result | 4 | |
-| Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 1 | conflict.png |
+| Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 2 | conflict.png |
 | Agents → Computers | Reorder servers by mouse or keyboard. Verify unread counts and updated number keys after reload. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 7 | numbered.png |
 | Chat → Another computer | Close the desktop before a local service records a sample. Crash the worker after confirmation, request the same action again and check the original conversation, one request and one receipt. | remote-continuation | 1 | recovered.png |
 | Browser → Take over | Deny a reader, recover a lost frame and decline a request after restart. | browser-private | 3 | recovered.png |
@@ -168,7 +168,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Tool names | Filter repeated calls by exact name without showing arguments. Keep the choice on the device. | chat-tool-names | 1 | trace.png steps.png |
 | Chat → Live progress | Limit the live display and review the saved calls in English and Hindi. | chat-tool-progress | 2 | |
 | Agents → Default browser | Choose an allowed profile, revoke it and prevent an unintended switch or a stale save. | agent-browser-default | 3 | browser-default-granted.png browser-default-missing-390.png |
-| Agents → Copy | Review repeating checks, copy only the chosen ones paused and recheck after an edit elsewhere. | agent-copy | 3 | ready.png hi.png |
+| Agents → Copy | Review repeating checks, copy only the chosen ones paused and recheck after an edit elsewhere. | agent-copy | 6 | ready.png hi.png |
 | Agents → Instructions | Import, edit and download instructions. Reject bad files and preserve competing edits. | agent-instructions | 2 | review.png |
 | Agents → Memory limit | Limit new memories and keep earlier notes at both widths. | agent-memory-budget | 2 | memory-1280.png limit-390.png |
 | Chat → Review agent edits | Inspect proposed changes in chat and reject a proposal that is out of date. | agent-profile-chat | 2 | |
@@ -273,7 +273,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → AI accounts | Compare usage windows, enter a model by name, clear a key when switching services and control backup order. | ai-accounts | 4 | |
 | Settings → Custom AI server | Discover models and test the saved protocol, replace a key, and refuse a failed request without trying a different protocol. | ai-protocol | 4 | |
 | Start → Local model | Check the selected model before sending the first chat. | local-model | 1 | |
-| Settings → Appearance | Change font and motion settings in English and Hindi and reload. Respect the computer’s motion preference. | appearance | 2 | |
+| Settings → Appearance | Change font and motion settings in English and Hindi and reload. Respect the computer’s motion preference. | appearance | 4 | |
 | Account → Export | Review workspace and diagnostic exports without downloading them. Try opening the same controls as a remote member or viewer. | account-menu-exports | 5 | |
 | Chat → Archive task | Archive a chat task, find it and restore it in English and Hindi. | task-archive | 2 | |
 | Dashboard → Board | Cancel a change, move a record by keyboard, undo it and reload. Check that hidden fields stay private. | dashboard-board | 2 | |
@@ -322,6 +322,16 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Answer with a reaction | Cancel a suggested answer, confirm a different one and reload to verify the saved response in English and Hindi. | chat-question-reaction | 2 | |
 | Chat → Automated updates | Change the treatment for each sender. Reopen the room and check ignored messages, flagged updates and grouped originals. | room-digest | 3 | |
 | Agents → Import bot profiles | Review local Rakazo JSON and ZIP profiles and Grok groups. Confirm only the selected details, then check the saved agent. | agent-bot-import | 3 | |
+| Skills → Teach | Start a lesson, reopen the pending proposal and cancel it without assigning a skill. | skill-teaching | 1 | |
+| Settings → Server defaults | Change workspace defaults, reach the account limit and recover from a stale change in another window. | server-provisioning | 3 | |
+| Settings → Pause workspace | Cancel once, then pause and reopen one workspace. Check another workspace still works and resume in both languages. | workspace-pause | 2 | |
+| Chat → Restore team chat | Confirm the purpose, picture and each reader’s alerts survive archive and restore. | channel-lifecycle | 1 | |
+| Chat → Private memories | Reopen a shared agent as a paired member, save then forget a private note, and check another reader cannot access it. | member-memory | 2 | |
+| Chat → Pending questions | Answer two independently supplied forms during a running task in English and Hindi using local socket fixtures. | chat-pending-questions | 2 | |
+| Chat → Reply titles | Check the title of a page, chart or poster in chat and in opted-in previews. | chat-rich-reply-titles | 3 | |
+| Chat → Create a team | Give a team chat a purpose and picture when creating it. Recover from an invalid picture in Hindi. | channel-create | 2 | |
+| Chat → First responder | Change the lead, reload, reply to the former lead and remove them. Check the recipient for each request. | channel-first-responder | 1 | |
+| Settings → Git commit credit | Turn on optional credit for the server. Override the choice on one agent and restore inheritance. Check Hindi and reload. | commit-attribution | 2 | |
 
 ## Repeat locally
 
