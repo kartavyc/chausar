@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { startEngine, type World } from "./engine";
 import { listenLocal } from "./loopback";
-import { caller } from "./seed";
 
 export const teams = {
   account: "10000000-2222-4333-8444-555555555555",
@@ -78,20 +77,7 @@ export async function desktop(page: Page, engine: World, workspace: string, toke
   await nav.waitFor();
 }
 
-export async function pairMember(engine: World, workspace: string) {
-  const { code } = (await engine.call("devices.pair_start", {
-    role: "member",
-    workspaces: [workspace],
-  })) as { code: string };
-  const response = await fetch(engine.url + "/api/pair", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ code, name: "Fictional member's desktop" }),
-  });
-  const result = (await response.json()) as { ok?: { token: string } };
-  if (!result.ok) throw new Error("Could not pair the fictional member");
-  return { token: result.ok.token, call: caller(engine.url, result.ok.token) };
-}
+export { pairMember } from "./pair-member";
 
 function write(home: string, apply: (db: DatabaseSync) => void) {
   const db = new DatabaseSync(join(home, "chausar.sqlite"));

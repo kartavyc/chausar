@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { CDPSession, Locator, Page } from "@playwright/test";
 import type { Conversation, File, Message, Part } from "../../src/contracts";
 import { expect, test, type Stage } from "./fixtures";
+import { pairMember } from "./pair-member";
 import { png } from "./pictures";
 
 const words = "The paper boats are ready.";
@@ -38,6 +39,7 @@ async function setup(app: Stage, page: Page, { picture = false, later = false } 
   const channel = await create(app, ws, "Boat workshop", "group");
   const parts: Part[] = [{ type: "text", text: words }];
   if (picture) {
+    await pairMember(app, ws);
     const f = (await app.call("files.write", { path: "Paper boat.png", base64: png(80, 60) }, ws)) as File;
     parts.push({
       type: "file",
@@ -206,6 +208,7 @@ test.describe("message actions on a phone", () => {
     await expect(page.getByRole("menu")).toHaveCount(0);
 
     await hold(page, touch, body);
+    await expect(item(page, "Forward to channel")).toHaveCount(0);
     await item(page, "Select text").tap();
     const selection = page.getByRole("dialog", { name: "Select text" });
     const text = selection.getByRole("textbox", { name: "Message text" });

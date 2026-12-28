@@ -43,7 +43,12 @@ export function useForwardMessage(chat: Conversation) {
   const ws = useWorkspace();
   const online = useStatus().state === "online";
   const can = useMay("messages.forward");
-  const supported = useHasAll(["conversations.list", "messages.forward_preview", "messages.forward"]);
+  const supported = useHasAll([
+    "conversations.list",
+    "messages.forward_preview",
+    "messages.forward",
+    "people.audiences",
+  ]);
   const enabled =
     supported &&
     can &&
@@ -53,13 +58,22 @@ export function useForwardMessage(chat: Conversation) {
     chat.state !== "archived" &&
     (chat.kind === "direct" || chat.kind === "group") &&
     chat.origin !== "history_import";
+  // Forwarding creates a team post. The engine requires an active member even
+  // when the owner is posting and the channel already exists.
+  const people = useOp(
+    "people.audiences",
+    { for_post: true },
+    { enabled, topics: ["devices", "workspaces"], every: 60000 },
+  );
+  const audience = people.data?.find((a) => a.workspace_id === ws.id);
+  const hasMember = !people.error && audience?.review?.readers.some((p) => p.role === "member");
   const [source, setSource] = useState<Source>();
   function open(m: Message, opener: HTMLButtonElement | null) {
     if (enabled && online && canForward(m) && m.workspace_id === ws.id && m.conversation_id === chat.id)
       setSource({ id: m.id, updated_at: m.updated_at, conversation_id: m.conversation_id, opener });
   }
   return {
-    open: enabled && online ? open : undefined,
+    open: enabled && online && hasMember ? open : undefined,
     dialog: enabled && source?.conversation_id === chat.id && (
       <ForwardMessage chat={chat} source={source} online={online} close={() => setSource(undefined)} />
     ),
