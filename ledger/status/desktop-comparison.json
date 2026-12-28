@@ -18,8 +18,8 @@
       {
         "id": "OB-agents-003",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-workspace-rules.spec.ts",
-        "note": "Owners can review, edit and save AGENTS.md or CLAUDE.md in a managed workspace. External changes invalidate stale saves and preserve the editor draft. Applying a file to a profile is a separate choice. Provider workspace equivalence still needs verification."
+        "file": "crates/agents/tests/workspace_rules.rs",
+        "note": "On Mac, desktop edits and private file creation passed alongside engine checks for symlinks, stale saves and applying a reviewed revision after restart. The editor supports Mac and Linux hosts. Windows support is open."
       },
       {
         "id": "OB-agents-004",
@@ -54,8 +54,8 @@
       {
         "id": "OB-agents-009",
         "status": "partial",
-        "file": "crates/agents/tests/codex_review.rs",
-        "note": "Per-agent autonomy is enforced for tool requests. Increasing it leaves prior approvals pending so the owner decides on the exact action. Chausar has four levels and does not automatically approve earlier requests."
+        "file": "ui/tests/e2e/agent-powers.spec.ts",
+        "note": "Higher autonomy and removing a cost limit require separate review. Cancelling a cost change and trying again passed ten desktop repeats. Earlier requests still require an individual decision. Current native restrictions and active-run revocation need integrated verification."
       },
       {
         "id": "OB-agents-010",
@@ -307,7 +307,7 @@
         "id": "OB-messaging-016",
         "status": "partial",
         "file": "crates/engine/tests/chat_browser_handoff.rs",
-        "note": "The requesting chat can show a browser takeover and hand-back card for the exact active request and tab. Local engine and component tests cover request matching. Phone push delivery remains open."
+        "note": "The requesting chat shows a takeover and hand-back card for the active request and tab. Native permission cards distinguish recorded approval from execution. Per-request delivery after interruption and phone push still need verification."
       },
       {
         "id": "OB-messaging-017",
@@ -445,7 +445,7 @@
         "id": "OB-workspace-007",
         "status": "partial",
         "file": "ui/tests/e2e/channel-folders.spec.ts",
-        "note": "Team members, lead, pictures and per-reader alerts passed locally. Nine tests cover host folder review, stale picks, revocation and access after archiving. Further review found risks in approval notes from revoked devices and ambiguous provider events."
+        "note": "Team members, lead, pictures and per-reader alerts passed locally. A roster change during review now dismisses a stale folder choice. Folder access and revocation passed repeat checks. Revoked devices and ambiguous provider events need broader testing."
       },
       {
         "id": "OB-workspace-008",
@@ -486,8 +486,8 @@
       {
         "id": "OB-workspace-014",
         "status": "partial",
-        "file": "crates/business/tests/crm.rs",
-        "note": "The five direct customer and recurring-plan checks passed. Independent review found gaps in generic record actions, erased customer merges, recurring dates, reports and one-time review. These remain release blockers."
+        "file": "crates/engine/tests/issued_buyers.rs",
+        "note": "Six local checks passed for buyer details, erased customers and split receipts. Independent review found further issues with agent-created customers, duplicate payments, merged records, recurring schedule changes and older invoice letters. Connected payment sync also remains open."
       },
       {
         "id": "OB-workspace-015",
@@ -745,7 +745,7 @@
         "id": "OB-browser-006",
         "status": "partial",
         "file": "docs/browser-saved-signins.md",
-        "note": "The host owner can save a login for an exact HTTPS site in one managed profile. Agents cannot list or fill these entries. Protected form filling and capture isolation are still open."
+        "note": "Local tests cover exact-site sign-ins, profile locks, interrupted replacements, revocation when erasing an account, and keeping sign-in details out of agent responses. Agents cannot select and fill saved sign-ins. Protected form entry remains open."
       },
       {
         "id": "OB-browser-007",
@@ -1248,8 +1248,8 @@
       {
         "id": "OB-workflows-001",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-typed-tool-input.spec.ts",
-        "note": "The editor jumps to invalid nested tool inputs. Users can insert prior step references and edit a group or list without discarding siblings. Five engine tests cover known types and expressions. Exact autosave, version limits and conflict behavior still require comparison."
+        "file": "ui/tests/e2e/workflow-autosave.spec.ts",
+        "note": "The editor waits 400 ms after edits. Local tests cover offline recovery, conflicting edits, preserving local work, previewing and restoring versions. The desktop pages history in groups of 50 and keeps older versions accessible. OpenBot caps the stored history."
       },
       {
         "id": "OB-workflows-002",
