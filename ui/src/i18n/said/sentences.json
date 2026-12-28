@@ -1437,6 +1437,10 @@
       "crate": "agents"
     },
     {
+      "text": "Allow task callbacks for an MCP client key",
+      "crate": "server"
+    },
+    {
       "text": "Allow the reviewed window request",
       "crate": "computer"
     },
@@ -2833,6 +2837,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change page access",
+      "crate": "dashboards"
+    },
+    {
       "text": "Change part of a project",
       "crate": "content"
     },
@@ -3447,6 +3455,10 @@
     {
       "text": "Check sender verification for agent mail",
       "crate": "connect"
+    },
+    {
+      "text": "Check team audit access",
+      "crate": "server"
     },
     {
       "text": "Check that Chausar is running there (chausar status on that computer) and that its address or tunnel still works, then check again.",
@@ -4383,6 +4395,10 @@
     {
       "text": "Choose a valid approval setting for this workspace.",
       "crate": "kernel"
+    },
+    {
+      "text": "Choose a valid audit log position.",
+      "crate": "server"
     },
     {
       "text": "Choose a value that is a list.",
@@ -6143,6 +6159,10 @@
     {
       "text": "Download the Chrome side panel",
       "crate": "browser"
+    },
+    {
+      "text": "Download the team audit log",
+      "crate": "server"
     },
     {
       "text": "Draft a campaign plan",
@@ -11749,6 +11769,10 @@
       "crate": "providers"
     },
     {
+      "text": "Only the owner on this computer can change page access.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Only the owner on this computer can convert voice notes.",
       "crate": "content"
     },
@@ -11999,6 +12023,10 @@
     {
       "text": "Open a workflow",
       "crate": "workflows"
+    },
+    {
+      "text": "Open an active workspace in your saved team and check your device access.",
+      "crate": "server"
     },
     {
       "text": "Open an active workspace on the local engine to use a calendar link.",
@@ -12341,12 +12369,20 @@
       "crate": "browser"
     },
     {
+      "text": "Page access changed. Open the sharing settings again.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Page text",
       "crate": "browser"
     },
     {
       "text": "Pages",
       "crate": "content"
+    },
+    {
+      "text": "Pages shared with named reviewers cannot have public links.",
+      "crate": "dashboards"
     },
     {
       "text": "Pages visited",
@@ -13175,6 +13211,10 @@
     {
       "text": "Read a setting",
       "crate": "kernel"
+    },
+    {
+      "text": "Read a shared page version",
+      "crate": "dashboards"
     },
     {
       "text": "Read a skill",
@@ -14519,6 +14559,10 @@
     {
       "text": "Review other access changes in the agent’s settings.",
       "crate": "agents"
+    },
+    {
+      "text": "Review page access",
+      "crate": "dashboards"
     },
     {
       "text": "Review past candidate erasures",
@@ -15937,6 +15981,10 @@
       "crate": "connect"
     },
     {
+      "text": "Send one task update",
+      "crate": "server"
+    },
+    {
       "text": "Send redacted administrative audit events from this point onward to one monitoring endpoint.",
       "crate": "server"
     },
@@ -16243,6 +16291,10 @@
     {
       "text": "Share as a file",
       "crate": "market"
+    },
+    {
+      "text": "Share output and questions from opted-in tasks and their follow-ups with this address until access ends.",
+      "crate": "server"
     },
     {
       "text": "Share the next live window picture",
@@ -17418,6 +17470,10 @@
     },
     {
       "text": "Team access changed. Review the current devices and invitations.",
+      "crate": "server"
+    },
+    {
+      "text": "Team audit access is unavailable.",
       "crate": "server"
     },
     {
@@ -20845,6 +20901,14 @@
       "crate": "dashboards"
     },
     {
+      "text": "The receiver did not accept the task update.",
+      "crate": "server"
+    },
+    {
+      "text": "The receiver did not confirm the task update.",
+      "crate": "server"
+    },
+    {
       "text": "The recipient or sending account changed. Check this conversation before sending.",
       "crate": "connect"
     },
@@ -21171,6 +21235,10 @@
     {
       "text": "The table has more than {rows} rows.",
       "crate": "files"
+    },
+    {
+      "text": "The task callback address could not be verified.",
+      "crate": "server"
     },
     {
       "text": "The task or team changed. Check who should do it again.",
@@ -23953,6 +24021,14 @@
       "crate": "server"
     },
     {
+      "text": "Turn off task callbacks for an MCP client key",
+      "crate": "server"
+    },
+    {
+      "text": "Turn off task callbacks for this key before choosing a new address.",
+      "crate": "server"
+    },
+    {
       "text": "Turn on audit forwarding",
       "crate": "server"
     },
@@ -24247,6 +24323,10 @@
     {
       "text": "Use a private tab",
       "crate": "browser"
+    },
+    {
+      "text": "Use a public HTTPS address on port 443 without credentials, a query or a fragment.",
+      "crate": "server"
     },
     {
       "text": "Use a public address. The owner can allow a host on their own network in settings.",
@@ -27872,6 +27952,11 @@
     {
       "text": "`within_days` works on dates and times.",
       "crate": "business",
+      "why": "names an operation or shows code: written for an agent"
+    },
+    {
+      "text": "dashboards.alert_save is not available here.",
+      "crate": "dashboards",
       "why": "names an operation or shows code: written for an agent"
     },
     {

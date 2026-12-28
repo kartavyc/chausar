@@ -4,6 +4,9 @@ These are the operations other modules build on. Owners implement them exactly; 
 
 ## Calls, rules and approvals (kernel)
 
+- `permissions.approval_defaults {}` reports the account mode, effective workspace mode, override state and revision. The owner passes `{workspace_id,revision,action,mode?}` to `permissions.set_approval_defaults`. Actions are `set_default`, `customize`, `set_workspace` and `rejoin`. Modes are `standard`, `ask_external` and `ask_changes`. A default cannot relax stricter rules or supply a pending approval.
+- `audit.team_scope {}` reports whether the authenticated reader can see team activity or only their own device's actions. `audit.team_export {before?}` returns a bounded JSON Lines page without event payloads or names. The operation records its own export event. Recheck the current team and reader on every page.
+
 - **Input is named fields.** A list where the schema expects a structure is `invalid_input`, at any depth and for every caller, before `facts` or `ready` see it.
 - **`Facts`** say who (`recipient`, `recipients`), what leaves (`content`, a hash, when the input only points at it), `account`, `connector`, `object_id`, `place`, `amount` and `effect`. Facts may raise an effect, never lower it. They are compared when an approved call runs: a difference, or a higher price, ends the approval `failed` with `conflict` and nothing runs. `summary` is shown and not compared.
 - `Op::discover_when` limits whether a tool appears in `tools.search` or a named lookup through `Ctx::tool`, including `workflows.tool`. Both use the caller’s current context. Policy checks and handler authorization still apply on every call. When a contextual tool refuses an approval preview, `tools.call` cannot save the request on its behalf.
@@ -63,6 +66,11 @@ These are the operations other modules build on. Owners implement them exactly; 
 - Backups made before forgetting still hold the person; `backups` in the answer says until when (daily backups are kept seven days; manual ones until deleted).
 
 ## agents
+
+- `agents.instruction_history {id}` supplies the revision for `agents.restore_instructions {id,version_id,revision}`. A stale restore leaves the current text in place.
+- `conversations.recap {days,through?}` includes one to 366 workspace calendar days through an optional inclusive YYYY-MM-DD date and applies the current reader's scope.
+- `conversations.channel_memories {id}` reads the main room's approved facts. Owners use `conversations.save_channel_memory {id,revision,text,memory_id?}` and `conversations.forget_channel_memory {id,revision,memory_id}`. Each room holds up to 32 facts of 500 characters each. A roster change suspends sharing until review. The turn opener rechecks access and treats the text as untrusted.
+- The saved length limit for a personal note and the total recall budget for ranked excerpts are separate. Reducing either preserves existing notes. Zero recall keeps notes out of automatic recall.
 
 - `agents.required_ai {}` reads the server model policy. The owner uses `agents.require_ai {previous?, choice?}` with the reviewed prior choice. A new choice requires a connected account and listed model. Clearing the rule restores individual choices.
 - `messages.remove {id}` requires access to the conversation. A member with write access can remove their own eligible messages. The owner can moderate. Stop a message still being written before removing it.
@@ -348,6 +356,12 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 
 ## connect
 
+- `inbox.bot_mail_status {connection_id,account_id}` checks mailbox capability. A bot address alone does not prove a sender or envelope. An adapter must supply independent verification before automatic routing.
+- `inbox.telegram_groups {}` lists personal group decisions for paired senders. `inbox.telegram_group_decide {id,revision,action}` accepts `approve`, `decline` or `leave`. Future addressed messages reach approved agents as separate private reviews with no tools or automatic send. For Slack, the opted-in workflow gets first claim. An unclaimed message can produce a private draft.
+- `mcp.team_tool_policies {}` returns linked offers for the active saved team. `mcp.set_team_tools {team_id,id,seen,tools}` checks the offer version. Explicit null restores the fixed offer, an empty list blocks all tools and a subset binds each tool name to its reviewed definition. Workspace limits still apply at dispatch.
+- After authorization loss, a chat can offer reconnect only when `data.mcp_server` and `data.mcp_reconnect_epoch` match the current installation and outage. A successful discovery clears the outage without replaying the request.
+- The host owner permits one HTTPS receiver with `devices.mcp_callback_enable {key_id,callback_url}`. A client separately supplies the same `callback_url` to `POST /api/v1/tasks` and gets `callback_secret` on creation. Key settings expose only `callback_enabled`. `devices.mcp_callback_disable {key_id}` withdraws the grant. Receivers deduplicate `X-Chausar-Delivery` and verify the `v1` HMAC-SHA256 in `X-Chausar-Signature` over the decimal `t` timestamp in seconds, a period and the exact request bytes, using the returned secret as text.
+
 - `connections.gmail_status {}` shows the owner when each direct Gmail inbox was checked, when history restarted, missing message counts and provider retry times. It never returns tokens or email bodies.
 - `connections.gmail_check {id}` asks the owner’s selected direct Gmail account for one page. On first use it records a starting point. Further checks count new mail, duplicates and messages that disappeared. The regular inbox process continues remaining pages. Revoked accounts, stale positions and provider pauses prevent an unsafe update. Connecting Gmail for chat alone does not set up this sync.
 
@@ -423,6 +437,8 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 
 ## market and playbooks
 
+- Agent drafts for `market.share_preview` and `market.submit` select optional `skill_ids` and `routine_ids`. Submission binds the reviewed fingerprint. No unselected tools, credentials or schedules travel with the template. The recipient reviews skills and explicitly enables installed routines.
+
 - Package (`catalog/<kinds>/<id>/package.yaml` plus its files): `{format: chausar.package/1, kind: playbook|agent|skill|workflow|dashboard|mcp|connection|creative, id, version, title, summary, description, category, publisher {id, name}, licence, homepage?, engine (compatible Chausar versions), needs {connectors[], programs[], ai, packages[]}, may[] (operations, globs allowed), fits[] {connector|records|playbook}, cost?, changes[], tags[]}`. One hash per file and one for the whole package (`content`); a signature (`signature.json`, ed25519 in our own format) when the publisher has a key. Unsigned is shown as "Unknown publisher". Kinds `playbook`, `connection` and `creative` are listed here and installed by their owners' own operations (`install_via`).
 - Reading: `market.search {query?, kind?, category?, installed?, updates?, fits?, source?} -> {items, kinds, categories, problems}`, `market.get {kind, id, source?}` (powers worst first, needs and whether each is in place, cost, findings, files and hashes, `update_changes` when a newer version from the same publisher is there), `market.installed`, `market.installation {installation} -> {items, with, steps, health, notes, previous}`. Looking never runs anything.
 - Changing: `market.install {kind, id, source, content, values}` (Admin; `content` must be the hash that was shown, else it is asked again; refused for blocked findings, hidden powers, missing connectors; dependencies first; a failure leaves nothing behind), `market.update {installation, content}` (Admin; another publisher or key is refused; the owner's own edits are kept), `market.rollback {installation}` (Admin), `market.remove {installation}` (Delete, the owner's alone; says what stays). An agent or workflow can only call these through an approval.
@@ -448,6 +464,9 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 - `app_studio.change` checks the app and metadata revisions. `app_studio.capture` records the managed project tree when it changes. Use `app_studio.versions` and `app_studio.compare` before `app_studio.restore {slug, version, current, undo?}`. Intervening edits invalidate a restore.
 
 ## dashboards
+
+- `dashboards.page_question {id,page,version}` reviews the original author and destination. `dashboards.page_ask {target,binding,key,question,figures?}` rechecks the binding. Reuse the key after a lost response. Figures are limited to the displayed text the reader chose to share.
+- `dashboards.page_reviewers {id,page,version}` provides the revision for `dashboards.set_page_reviewer {id,page,version,revision,device_id,first_version}`. A paired device receives only its authorized pages starting at the chosen revision. Explicit null revokes its grant. The first grant restricts the entire dashboard, closes public links and disables workspace-wide alerts. Removing all grants keeps it restricted. `dashboards.page_review` checks the requested version and current membership.
 
 - `dashboards.revision_brief` prepares a request about a discussion. `dashboards.revision_ask` sends the reviewed request to the page’s agent. `dashboards.revision_stop` stops work and `dashboards.revision_discard` discards a draft. Publishing selected changes is separate.
 - `routines.put_on_page` binds the reviewed routine to the current page version. `dashboards.page_routines` lists bindings and `dashboards.page_routine_remove` removes one. `routines.run_from_page` checks both revisions and reuses the key for the same press after a lost reply.
@@ -530,6 +549,8 @@ Module `sites` in `crates/content/src/site/`, own migrations and forgetting. Des
 - Forgetting: their enquiries are deleted; record, texts, versions and old-site measures are scrubbed; built pages that named them are written again without them; zips of those versions are deleted and listed as kept with the client.
 
 ## Moving a workspace (server, every module)
+
+- `transfer.instance_export {include_settings}` creates an owner archive. `transfer.instance_preview {file_id}` supplies the review token and item keys for `transfer.instance_apply {file_id,seen,keys,include_settings}`. This moves custom agents, reviewable skills, paused routines and an optional language preference. It excludes account credentials, files and conversation history.
 
 A workspace travels as one file, or moves between the owner's own engines. Code: `crates/server/src/transfer/` and `moving.rs`. Tests: `crates/server/tests/transfer.rs`, `crates/engine/tests/transfer.rs` and `moves.rs`.
 

@@ -1357,6 +1357,8 @@ export type AssetsQuery = {
 };
 
 export type Assign = {
+  /** The host owner can separately opt the current agent into preparing Slack replies. */
+  slack_review?: boolean | null;
   thread_id: string;
   /** Require the conversation and its assignee to be unchanged since review. */
   reply_revision?: string | null;
@@ -4168,6 +4170,7 @@ export type Dashboard = {
   /** `daily` or `weekly` snapshots, if any. */
   schedule?: string | null;
   published: boolean;
+  restricted?: boolean;
   protected_until?: number | null;
   created_by: string;
   created_at: number;
@@ -4618,6 +4621,10 @@ export type DirectoryToken = {
   token: string;
 };
 
+export type Disable = {
+  key_id: string;
+};
+
 export type DiscoverProjectFolders = Record<string, unknown>;
 
 export type Dismiss = {
@@ -5023,6 +5030,11 @@ export type Enable = {
 };
 
 export type Enable2 = {
+  key_id: string;
+  callback_url: string;
+};
+
+export type Enable3 = {
   id: string;
   /** One test person to begin with. Then up to five. */
   candidate_ids: string[];
@@ -7853,6 +7865,7 @@ export type Listed = {
   created_at: number;
   revoked_at?: number | null;
   reader_grant_active: boolean;
+  callback_enabled: boolean;
 };
 
 export type Listen = "this_computer" | "openai";
@@ -10870,6 +10883,39 @@ export type PageQuestionReview = {
 };
 
 export type PageQuestionTarget = {
+  id: string;
+  page: string;
+  version: number;
+};
+
+export type PageReview = {
+  page: Page;
+  version: number;
+  first_version: number;
+  current: number;
+};
+
+export type PageReviewIn = {
+  id: string;
+  page: string;
+  version?: number | null;
+};
+
+export type PageReviewer = {
+  device_id: string;
+  name: string;
+  role: Role;
+  first_version?: number | null;
+};
+
+export type PageReviewers = {
+  restricted: boolean;
+  revision: string;
+  devices: PageReviewer[];
+  versions: number[];
+};
+
+export type PageReviewersIn = {
   id: string;
   page: string;
   version: number;
@@ -16336,6 +16382,16 @@ export type SetLearning = {
   expected: LearningLevel;
 };
 
+export type SetPageReviewer = {
+  id: string;
+  page: string;
+  version: number;
+  revision: string;
+  device_id: string;
+  /** Explicit null removes this grant. An omitted choice is not a revocation. */
+  first_version?: number | null;
+};
+
 export type SetPortrait = {
   id: string;
   /** The revision shown, or an empty string for the original icon. */
@@ -18186,6 +18242,21 @@ export type TeamAttachmentRevision = {
   name: string;
 };
 
+export type TeamAuditDownload = {
+  jsonl: string;
+  count: number;
+  next_before?: number | null;
+};
+
+export type TeamAuditQuery = {
+  before?: number | null;
+};
+
+export type TeamAuditScope = {
+  own_only: boolean;
+  limit: number;
+};
+
 export type TeamChat = {
   id?: string | null;
   archived: boolean;
@@ -18635,6 +18706,7 @@ export type ThreadRow = {
 export type ThreadState = "open" | "waiting" | "closed";
 
 export type ThreadView = {
+  slack_review?: boolean | null;
   reply_watches?: ReplyWatch[];
   watch_offer?: WatchOffer | null;
   /** Exact Sent checks available to this owner for this view. */
@@ -21243,6 +21315,10 @@ export interface Ops {
   "audit.forwarding_enable": { input: Enable; output: Done };
   /** Check audit forwarding (admin) */
   "audit.forwarding_status": { input: Empty; output: Status3 };
+  /** Download the team audit log (write) */
+  "audit.team_export": { input: TeamAuditQuery; output: TeamAuditDownload };
+  /** Check team audit access (read) */
+  "audit.team_scope": { input: Empty; output: TeamAuditScope | null };
   /** Check a backup (write) */
   "backups.check": { input: ABackup; output: BackupCopy };
   /** Backups (read) */
@@ -21608,7 +21684,7 @@ export interface Ops {
   /** Decide the next step of the move (write) */
   "careers.cutover_decide": { input: Decide2; output: Cutover };
   /** Look after people from here (write) */
-  "careers.cutover_enable": { input: Enable2; output: Cutover };
+  "careers.cutover_enable": { input: Enable3; output: Cutover };
   /** Write what the old service has to know (write) */
   "careers.cutover_export": { input: Export; output: Exported3 };
   /** Go back to the old service (write) */
@@ -22315,6 +22391,10 @@ export interface Ops {
   "dashboards.page_ask": { input: PageAsk; output: PageAnswer };
   /** Review where a page question will go (read) */
   "dashboards.page_question": { input: PageQuestionTarget; output: PageQuestionReview };
+  /** Read a shared page version (read) */
+  "dashboards.page_review": { input: PageReviewIn; output: PageReview };
+  /** Review page access (read) */
+  "dashboards.page_reviewers": { input: PageReviewersIn; output: PageReviewers };
   /** Take a routine off a page (write) */
   "dashboards.page_routine_remove": { input: PageRoutineRef; output: Done };
   /** Routines on a dashboard's pages (read) */
@@ -22353,6 +22433,8 @@ export interface Ops {
   "dashboards.save": { input: Save2; output: Dashboard };
   /** Take snapshots on a schedule (write) */
   "dashboards.schedule": { input: Schedule; output: Dashboard };
+  /** Change page access (admin) */
+  "dashboards.set_page_reviewer": { input: SetPageReviewer; output: PageReviewers };
   /** Keep today's numbers (write) */
   "dashboards.snapshot": { input: Id3; output: Snapshot };
   /** Snapshot history (read) */
@@ -22391,6 +22473,10 @@ export interface Ops {
   "devices.history": { input: Empty; output: AccessChange[] };
   /** List paired devices (read) */
   "devices.list": { input: Empty; output: Device[] };
+  /** Turn off task callbacks for an MCP client key (admin) */
+  "devices.mcp_callback_disable": { input: Disable; output: Done };
+  /** Allow task callbacks for an MCP client key (admin) */
+  "devices.mcp_callback_enable": { input: Enable2; output: Done };
   /** Issue an MCP client key (admin) */
   "devices.mcp_key_issue": { input: Issue; output: Issued };
   /** Revoke an MCP client key (admin) */
