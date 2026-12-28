@@ -117,6 +117,8 @@ export const hi: Words = {
     "Chausar इसे अपने साथ काम करने वाले AI प्रोग्राम के लिए खुद शुरू करता है।",
   "Check that you copied all of it and that it has not been revoked.":
     "जाँचें कि आपने पूरी कॉपी की है और उसे रद्द नहीं किया गया है।",
+  "Check what was already done before you try again. Chausar continued this once and stopped.":
+    "फिर कोशिश करने से पहले देखें कि क्या-क्या हो चुका है। Chausar ने इसे एक बार आगे बढ़ाया और फिर रुक गया।",
   "Check the address in Settings, AI, and that the program behind it is running.":
     "सेटिंग, AI में पता जाँचें, और यह भी कि उसके पीछे का प्रोग्राम चल रहा है।",
   "Check your internet connection. If other sites open, the trouble is with {name}: try again later.":

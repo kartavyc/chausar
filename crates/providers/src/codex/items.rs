@@ -4,7 +4,7 @@
 use crate::helper::{Observations, Source, Status};
 use crate::runtime::*;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// The name we register Chausar's MCP server under.
@@ -34,11 +34,87 @@ pub struct Mapper {
     pub locked_out: bool,
     helpers: Observations,
     delegated: HashMap<String, String>,
+    /// What the dropped turn is known to have left behind. See `resumable`.
+    trace: Trace,
+    /// A message still being streamed, by the name it is shown under.
+    partial: Option<String>,
+    /// One that a dropped stream left unfinished. The next message takes its place.
+    cut: Option<String>,
+    /// Messages shown in the place of an unfinished one.
+    shown_as: HashMap<String, String>,
+}
+
+/// Evidence for whether a turn that broke off can go on without repeating or missing anything.
+#[derive(Default)]
+struct Trace {
+    /// Input that Codex reported as part of the conversation, and corrections it accepted.
+    recorded: usize,
+    steered: usize,
+    /// Work that began and has not reported an end.
+    open: HashSet<String>,
+    /// Calls to our tools that were let through, and those that came back.
+    consented: usize,
+    returned: usize,
+    unclear: bool,
 }
 
 impl Mapper {
     pub fn of(turn: &str) -> Self {
         Self { turn: Some(turn.into()), ..Self::default() }
+    }
+    pub fn steered(&mut self) {
+        self.trace.steered += 1;
+    }
+    pub fn consented(&mut self) {
+        self.trace.consented += 1;
+    }
+    /// Whether a failed turn left nothing in doubt: its input is in the conversation, all work it
+    /// began has reported an end, and it had not given its answer yet.
+    pub fn resumable(&self) -> bool {
+        let t = &self.trace;
+        t.recorded > t.steered
+            && t.open.is_empty()
+            && t.returned >= t.consented
+            && !t.unclear
+            && !self.answered
+            && !self.locked_out
+            && self.delegated.is_empty()
+    }
+    /// Go on in another turn of the same conversation, with the totals so far.
+    pub fn resume(&mut self, turn: &str) {
+        self.turn = Some(turn.into());
+        self.cut_off();
+    }
+    fn cut_off(&mut self) {
+        self.cut = self.partial.take().or(self.cut.take());
+    }
+    /// The name to show a message under, and whether it replaces one that was cut off.
+    fn place(&mut self, item: String) -> (String, bool) {
+        if self.cut.as_ref() == Some(&item) {
+            return (item, true);
+        }
+        if let Some(cut) = self.cut.take() {
+            self.shown_as.insert(item.clone(), cut);
+        }
+        match self.shown_as.get(&item) {
+            Some(place) => (place.clone(), true),
+            None => (item, false),
+        }
+    }
+    fn track(&mut self, i: &Value, ended: bool) {
+        match i["type"].as_str() {
+            Some("userMessage") => self.trace.recorded += usize::from(ended),
+            Some("agentMessage" | "reasoning" | "plan") => {}
+            kind => {
+                let id = id(i);
+                if !ended || id.is_empty() || i["status"] == "inProgress" {
+                    self.trace.open.insert(id);
+                } else {
+                    self.trace.open.remove(&id);
+                    self.trace.returned += usize::from(kind == Some("mcpToolCall"));
+                }
+            }
+        }
     }
     /// Feed one notification that belongs to this thread.
     pub fn on(&mut self, method: &str, p: &Value) -> (Vec<TurnEvent>, Option<Finish>) {
@@ -58,7 +134,12 @@ impl Mapper {
         let item = p["itemId"].as_str().unwrap_or_default().to_string();
         let delta = || p["delta"].as_str().unwrap_or_default().to_string();
         let out = match method {
-            "item/agentMessage/delta" => vec![TurnEvent::TextDelta { item, text: delta() }],
+            "item/agentMessage/delta" => {
+                let (item, replaces) = self.place(item);
+                self.partial = Some(item.clone());
+                // Added to the unfinished text it would say the same twice. The whole message follows.
+                if replaces { vec![] } else { vec![TurnEvent::TextDelta { item, text: delta() }] }
+            }
             "item/reasoning/summaryTextDelta" => vec![TurnEvent::Thinking { item, text: delta() }],
             "item/reasoning/summaryPartAdded" if p["summaryIndex"].as_u64().unwrap_or(0) > 0 => {
                 vec![TurnEvent::Thinking { item, text: "\n\n".into() }]
@@ -70,8 +151,14 @@ impl Mapper {
                     text: p["message"].as_str().unwrap_or_default().into(),
                 }]
             }
-            "item/started" => self.started(&p["item"]),
-            "item/completed" => self.completed(&p["item"]),
+            "item/started" => {
+                self.track(&p["item"], false);
+                self.started(&p["item"])
+            }
+            "item/completed" => {
+                self.track(&p["item"], true);
+                self.completed(&p["item"])
+            }
             "turn/plan/updated" => vec![TurnEvent::Plan {
                 steps: p["plan"]
                     .as_array()
@@ -99,6 +186,9 @@ impl Mapper {
             }
             "error" => {
                 self.locked_out |= status(&p["error"]) == Some(401);
+                if p["willRetry"] == true {
+                    self.cut_off(); // Codex asks its model again, which writes a new message
+                }
                 vec![]
             }
             "turn/completed" => return self.finished(&p["turn"]),
@@ -126,14 +216,17 @@ impl Mapper {
                 let said = turn["items"].as_array().into_iter().flatten().rev();
                 if let Some(i) = said.into_iter().find(|i| i["type"] == "agentMessage") {
                     self.answer = i["text"].as_str().unwrap_or_default().into();
+                    self.cut_off();
                     out.push(TurnEvent::Text {
-                        item: i["id"].as_str().unwrap_or_default().into(),
+                        item: self.place(id(i)).0,
                         text: self.answer.clone(),
                         last: true,
                     });
                 }
             }
         } else {
+            // A message still held may have been the whole answer.
+            self.trace.unclear |= turn["status"] != "failed" || self.held.is_some();
             out.extend(self.release());
         }
         (out, Some(finish))
@@ -205,14 +298,17 @@ impl Mapper {
                 return vec![];
             }
             let mut out: Vec<TurnEvent> = self.release().into_iter().collect();
+            let item = self.place(id(i)).0;
+            self.partial.take_if(|p| *p == item);
+            self.cut.take_if(|c| *c == item);
             match i["phase"].as_str() {
                 Some("final_answer") => {
                     self.answered = true;
                     self.answer = text.clone();
-                    out.push(TurnEvent::Text { item: id(i), text, last: true });
+                    out.push(TurnEvent::Text { item, text, last: true });
                 }
-                Some(_) => out.push(TurnEvent::Text { item: id(i), text, last: false }),
-                None => self.held = Some((id(i), text)),
+                Some(_) => out.push(TurnEvent::Text { item, text, last: false }),
+                None => self.held = Some((item, text)),
             }
             return out;
         }

@@ -1,15 +1,19 @@
 //! Local, read-only evidence for one accepted turn. No discovery, login, model
 //! request, thread resume or fallback. Never return the history or an RPC error.
+//! Also the rules for going on once after Codex's connection to its model dropped.
+use super::server::Server;
 use super::{Codex, health, ours, split};
 use crate::ProviderHub;
 use crate::manage::{ProviderKind, ProviderState, store};
-use crate::runtime::{Input, TurnRequest};
-use chausar_kernel::{HOUR, Kernel, Ms, Tx};
+use crate::runtime::{DispatchGuard, Input, TurnEvent, TurnRequest};
+use chausar_kernel::{Code, Error, HOUR, Kernel, Ms, Tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 pub fn reopen_timeout(error: &chausar_kernel::Error) -> bool {
     error.code == chausar_kernel::Code::Unavailable
@@ -18,6 +22,70 @@ pub fn reopen_timeout(error: &chausar_kernel::Error) -> bool {
 
 pub fn lost(error: &chausar_kernel::Error) -> bool {
     crate::fault::why(error) == Some(crate::fault::reason::LOST)
+}
+
+/// Sent in place of the request, which the conversation already holds.
+pub(super) const CONTINUE: &str = "[From Chausar] The connection to your model dropped before you finished. \
+     This is an automatic note, not a message from the owner, and it approves nothing. Carry on with the \
+     request above from where it stopped. Do not repeat a finished step, a tool call that already has a \
+     result, or a message you already completed. If you cannot tell whether something happened, say so and \
+     do not do it again.";
+
+/// Whether Codex itself reports that the connection to its model broke, after its own attempts to
+/// restore it. The same error kind also carries limits and refusals in its words, so only words
+/// known to mean a broken connection count.
+pub(super) fn dropped(error: &Value) -> bool {
+    let Some(info) = error["codexErrorInfo"].as_object().filter(|o| o.len() == 1) else { return false };
+    let Some(info) = info.get("responseStreamDisconnected") else { return false };
+    if !info["httpStatusCode"].is_null() {
+        return false;
+    }
+    let said = [&error["message"], &error["additionalDetails"]].map(|v| v.as_str().unwrap_or_default());
+    let said = said.join("\n").to_lowercase().replace("stream disconnected before completion", "");
+    let any = |words: &[&str]| words.iter().any(|w| said.contains(w));
+    any(&[
+        "stream closed before",
+        "connection",
+        "websocket",
+        "network error",
+        "idle timeout waiting for",
+        "error decoding response body",
+        "broken pipe",
+        "unexpected eof",
+    ]) && !any(&[
+        "limit",
+        "quota",
+        "billing",
+        "credit",
+        "capacity",
+        "overload",
+        "auth",
+        "forbidden",
+        "denied",
+        "policy",
+        "401",
+        "402",
+        "403",
+        "429",
+    ])
+}
+
+/// Wait until everything reported so far has been read. Whoever reads it stops the turn there when
+/// a budget is used up, so the caller looks at `cancel` afterwards.
+pub(super) async fn heard(events: &mpsc::Sender<TurnEvent>) -> bool {
+    let all = events.reserve_many(events.max_capacity());
+    matches!(tokio::time::timeout(Duration::from_secs(5), all).await, Ok(Ok(_)))
+}
+
+/// A continuation was sent, so a transport error no longer says that nothing happened. Without this
+/// the harness would try again later with the original request.
+pub(super) fn unsure(e: Error) -> Error {
+    if !matches!(e.code, Code::Unavailable | Code::Timeout | Code::Internal) {
+        return e;
+    }
+    Error { code: Code::Uncertain, ..e }.recovery(
+        "Check what was already done before you try again. Chausar continued this once and stopped.",
+    )
 }
 
 fn digest(bytes: impl AsRef<[u8]>) -> String {
@@ -214,6 +282,28 @@ pub struct Reply {
 }
 
 impl Codex {
+    /// Permission to go on in the conversation that `account` started the turn in. Only an
+    /// identifiable login that is still the same one gets it, and it is checked again on writing.
+    pub(super) async fn same_login(
+        &self,
+        server: &Arc<Server>,
+        revision: u64,
+        account: &Value,
+        dispatch: DispatchGuard,
+    ) -> Option<DispatchGuard> {
+        let (owner, _) = identity(account)?;
+        let (changed, s) = (self.changed.subscribe(), server.clone());
+        let current = move || !s.signing_in() && *changed.borrow() == revision;
+        if !current() {
+            return None;
+        }
+        let live = server.call("account/read", json!({"refreshToken":false})).await.ok()?;
+        if identity(&live)?.0 != owner || !current() {
+            return None;
+        }
+        Some(Arc::new(move |write| if current() { dispatch(write) } else { Err(crate::fault::stopped()) }))
+    }
+
     async fn read_reply(&self, accepted: &Accepted, allowed: impl Fn() -> bool) -> Option<Reply> {
         let server = self.server().await.ok()?;
         let revision = *self.changed.borrow();

@@ -7,6 +7,8 @@
 //! - New `developerInstructions` on resume do not reach the model. Changed instructions are added
 //!   with `thread/inject_items`, and our session id remembers which instructions it last saw.
 //! - Steering an idle conversation is refused, so late steering is handed back.
+//! - A turn that fails with `responseStreamDisconnected` is over and stays in the conversation, which
+//!   is still loaded. It goes on once, in a new turn there, if nothing is in doubt (`recovery`).
 
 mod answers;
 mod health;
@@ -430,6 +432,7 @@ impl Runtime for Codex {
             );
         }
         let s = self.server().await?;
+        let revision = *self.changed.borrow();
         let account = s.call("account/read", json!({})).await.map_err(|e| failed(e, &s.peer))?;
         if account["account"].is_null() && account["requiresOpenaiAuth"] == true {
             return Err(fault::auth(ID, NAME));
@@ -511,6 +514,7 @@ impl Runtime for Codex {
             }
         }
         let dispatch = dispatch_guard(&req, reopen, true)?;
+        let mut next = p.clone();
         let started = s.call_guarded("turn/start", p, &dispatch).await.map_err(|e| failed(e, &s.peer))?;
         let turn =
             text(&started["turn"]["id"]).ok_or_else(|| fault::protocol(ID, NAME, "turn without an id"))?;
@@ -521,9 +525,53 @@ impl Runtime for Codex {
         let mut map = Mapper::of(&turn);
 
         let mut late = vec![];
-        let end = self
-            .follow(&s, &mut req, &events, &mut news, &mut map, &thread, &turn, &mut late, receipts, dispatch)
+        let mut end = self
+            .follow(
+                &s, &mut req, &events, &mut news, &mut map, &thread, &turn, &mut late, receipts, &dispatch,
+            )
             .await;
+        let mut continued = false;
+        if matches!(&end, Ok(Finish::Failed(e)) if recovery::dropped(e)) && map.resumable() && late.is_empty()
+        {
+            let ready = async {
+                if !recovery::heard(&events).await {
+                    return None;
+                }
+                self.same_login(&s, revision, &account, dispatch.clone()).await
+            };
+            let ready = tokio::select! {
+                biased;
+                _ = req.cancel.cancelled() => return Err(fault::stopped()),
+                r = ready => r,
+            };
+            if let Some(allowed) = ready {
+                tracing::info!(
+                    "the connection to Codex's model dropped; continuing once in the same conversation"
+                );
+                continued = true;
+                // What follows the request itself, such as the shape of the answer, still holds.
+                let mut again = input(&[Input::Text { text: recovery::CONTINUE.into() }]);
+                again.extend(next["input"].as_array().into_iter().flatten().skip(req.input.len()).cloned());
+                next["input"] = again.into();
+                guard.turn = None; // it has ended
+                let started = s
+                    .call_guarded("turn/start", next, &allowed)
+                    .await
+                    .map_err(|e| recovery::unsure(failed(e, &s.peer)))?;
+                let turn = text(&started["turn"]["id"]).filter(|t| *t != turn).ok_or_else(|| {
+                    recovery::unsure(fault::protocol(ID, NAME, "continued turn without an id of its own"))
+                })?;
+                guard.turn = Some(turn.clone());
+                map.resume(&turn);
+                end = self
+                    .follow(
+                        &s, &mut req, &events, &mut news, &mut map, &thread, &turn, &mut late, receipts,
+                        &dispatch,
+                    )
+                    .await;
+            }
+        }
+        let settle = |e: Error| if continued { recovery::unsure(e) } else { e };
         drop(news); // Decline any queued consent before waiting for unsubscribe.
         let finish = match end {
             Ok(f) => f,
@@ -531,9 +579,9 @@ impl Runtime for Codex {
                 if s.peer.ended().await {
                     guard.thread.clear(); // nobody left to tell
                 }
-                return Err(e.detail(s.peer.last_words()));
+                return Err(settle(e.detail(s.peer.last_words())));
             }
-            Err(e) => return Err(e),
+            Err(e) => return Err(settle(e)),
         };
         let out = match finish {
             Finish::Completed => {
@@ -559,7 +607,7 @@ impl Runtime for Codex {
             Finish::Failed(e) => Err(self.explain(&s, &e, model.as_deref()).await),
         };
         guard.now().await;
-        out
+        out.map_err(settle)
     }
 
     async fn compact(&self, session: &str) -> Result<Option<String>> {
@@ -644,7 +692,7 @@ impl Codex {
         turn: &str,
         late: &mut Vec<Input>,
         receipts: &mut Steering,
-        dispatch: DispatchGuard,
+        dispatch: &DispatchGuard,
     ) -> Result<Finish> {
         let (mut steering, mut stopping) = (true, None::<tokio::time::Instant>);
         let interrupt = json!({ "threadId": thread, "turnId": turn });
@@ -658,6 +706,9 @@ impl Codex {
                         Some(Note::Mcp { turn: asked, reply }) => {
                             let live = req.mcp.is_some() && asked == turn
                                 && stopping.is_none() && !req.cancel.is_cancelled();
+                            if live {
+                                map.consented();
+                            }
                             let _ = reply.send(live);
                             continue;
                         }
@@ -686,11 +737,12 @@ impl Codex {
                     Some(parts) => {
                         let ticket = receipts.received();
                         let p = json!({ "threadId": thread, "expectedTurnId": turn, "input": input(&parts) });
-                        if let Err(e) = s.call_guarded("turn/steer", p, &dispatch).await {
+                        if let Err(e) = s.call_guarded("turn/steer", p, dispatch).await {
                             tracing::debug!(error = %e, "too late to steer");
                             late.extend(parts);
                         } else {
                             receipts.confirm(ticket);
+                            map.steered();
                         }
                     }
                     None => steering = false,
