@@ -119,11 +119,15 @@ impl<'a, 't> Flow<'a, 't> {
     /// Preserve completed results and the exact ports they took without scheduling those steps.
     pub(super) fn keep_results(&self, kept: &[Step]) -> Result<()> {
         for old in kept {
-            let mut step = self.place(self.node(&old.node_id)?, "")?;
-            step.output.clone_from(&old.output);
-            step.ports.clone_from(&old.ports);
-            step.pinned = true;
-            self.close(&mut step, StepEvent::Finish, None)?;
+            let mut step = self.place(self.node(&old.node_id)?, &old.iter)?;
+            if old.state == StepState::Skipped {
+                self.close(&mut step, StepEvent::Skip, None)?;
+            } else {
+                step.output.clone_from(&old.output);
+                step.ports.clone_from(&old.ports);
+                step.pinned = true;
+                self.close(&mut step, StepEvent::Finish, None)?;
+            }
         }
         Ok(())
     }
@@ -157,6 +161,9 @@ impl<'a, 't> Flow<'a, 't> {
             self.prefill(&from)?;
         }
         self.moved("")?;
+        if self.run.options.retry_of.is_some() {
+            self.resume_kept_pass()?;
+        }
         self.pump()
     }
     /// Where a run that starts in the middle really starts: a step inside a loop needs its loop.

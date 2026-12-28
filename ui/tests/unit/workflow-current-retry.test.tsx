@@ -83,3 +83,20 @@ it("shows both versions, the failed step, reused results and changed values in E
   expect(hindi).toContain("असफल चरण · Prepare amount");
   expect(hindi).toContain("Prepare amount में value बदला");
 });
+
+it("distinguishes the failed pass and each carried result of a repeated step", () => {
+  const render = () =>
+    renderToStaticMarkup(
+      <RetryReview
+        review={{ ...review, failed_step: "shape@each:1", kept_steps: ["first@each:0", "first@each:1"] }}
+        run={source}
+      />,
+    );
+  const english = render();
+  expect(english).toContain("Failed step · Prepare amount (pass 2)");
+  expect(english).toContain("Send acknowledgement (pass 1)");
+  expect(english).toContain("Send acknowledgement (pass 2)");
+  expect(english.match(/shop\.send/g)).toHaveLength(2);
+  prefs.set({ ...initial, language: "hi" });
+  expect(render()).toContain("असफल चरण · Prepare amount (चक्र 2)");
+});

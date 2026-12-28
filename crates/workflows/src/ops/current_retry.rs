@@ -1,5 +1,7 @@
 //! A reviewed continuation under a different published version, with its own run journal.
 
+mod loop_retry;
+
 use super::runs;
 use crate::def::{Definition, Kind};
 use crate::diff::{self, Change};
@@ -13,7 +15,7 @@ use chausar_kernel::{Actor, ById, Code, Ctx, Error, Op, Result, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -22,9 +24,9 @@ pub enum WorkflowCurrentRetryReview {
         fingerprint: String,
         from_version: u32,
         version: u32,
-        /// Node ID of the failure in the original run.
+        /// Step in the original run, including its pass (node@loop:n) inside a loop.
         failed_step: String,
-        /// Node IDs whose recorded results will carry forward.
+        /// Steps whose recorded results will carry forward, including their passes.
         kept_steps: Vec<String>,
         changes: Vec<Change>,
     },
@@ -43,6 +45,7 @@ pub struct WorkflowCurrentRetry {
 struct Candidate {
     review: WorkflowCurrentRetryReview,
     kept: Vec<Step>,
+    each: Option<Step>,
     new: NewRun,
 }
 
@@ -92,7 +95,7 @@ fn settings_changed(changes: &[Change], node: &str) -> bool {
         .any(|c| c.node.as_deref() == Some(node) && !matches!(c.field.as_deref(), Some("title" | "note")))
 }
 
-fn check_prior_work(db: &Connection, run: &Run) -> Result<()> {
+fn check_prior_work(db: &Connection, run: &Run, each: Option<&Step>) -> Result<()> {
     // A failed root can still be recording a parallel step or a child workflow.
     let unsettled: bool = db.query_row(
         "SELECT EXISTS(
@@ -101,6 +104,11 @@ fn check_prior_work(db: &Connection, run: &Run) -> Result<()> {
             UNION ALL
             SELECT 1 FROM workflow_runs w JOIN workflow_steps s ON s.run_id=w.id
                 WHERE w.root_run_id=?1 AND w.workspace_id=?2 AND s.state IN ('ready','running','waiting')
+                    AND s.id IS NOT ?3
+            UNION ALL
+            SELECT 1 FROM workflow_runs w JOIN approvals a ON a.actor->>'$.run_id'=w.id
+                WHERE w.root_run_id=?1 AND w.workspace_id=?2 AND a.workspace_id=?2
+                    AND a.actor->>'$.kind'='workflow' AND a.state IN ('pending','approved')
             UNION ALL
             SELECT 1 FROM workflow_runs w JOIN receipts r ON r.run_id=w.id
                 WHERE w.root_run_id=?1 AND w.workspace_id=?2 AND r.state IN ('sending','uncertain')
@@ -109,7 +117,7 @@ fn check_prior_work(db: &Connection, run: &Run) -> Result<()> {
                 JOIN receipts r ON r.id=a.receipt_id
                 WHERE w.root_run_id=?1 AND w.workspace_id=?2 AND r.state IN ('sending','uncertain')
         )",
-        params![run.id, run.workspace_id], |r| r.get(0),
+        params![run.id, run.workspace_id, each.map(|s| &s.id)], |r| r.get(0),
     )?;
     if unsettled {
         return Err(Error::conflict("Work from the earlier run still needs to settle."));
@@ -141,17 +149,15 @@ fn can_restart(s: &Step) -> bool {
 }
 
 fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
-    let (Some(wf), Some(from_version), Some(trigger), Some(failed)) = (
-        &old.workflow_id,
-        old.version,
-        &old.trigger_node,
-        old.error.as_ref().filter(|e| e.iter.is_empty()).and_then(|e| e.node_id.as_deref()),
-    ) else {
+    let (Some(wf), Some(from_version), Some(trigger), Some(failure)) =
+        (&old.workflow_id, old.version, &old.trigger_node, &old.error)
+    else {
         return Err(no_boundary());
     };
     if old.state != RunState::Failed
         || old.mode != Mode::Live
         || old.parent_step_id.is_some()
+        || old.root_run_id != old.id
         || old.routine_id.is_some()
         || old.options.from_node.is_some()
         || old.options.from_run.is_some()
@@ -174,33 +180,56 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
     if !changes.iter().any(|c| !matches!(c.field.as_deref(), Some("title" | "note"))) {
         return Err(Error::conflict("Publish different settings before starting a new attempt."));
     }
-    if !same_path(&previous, next)
-        || settings_changed(&changes, trigger)
-        || next.nodes.iter().any(|n| n.kind == Kind::Each)
-    {
+    if !same_path(&previous, next) || settings_changed(&changes, trigger) {
         return Err(no_boundary());
     }
-    check_prior_work(db, old)?;
     let all = store::steps(db, &old.id)?;
-    if !all.iter().any(|s| s.node_id == failed && s.state == StepState::Failed) {
-        return Err(no_boundary());
-    }
+    let failed = all
+        .iter()
+        .find(|s| {
+            Some(s.node_id.as_str()) == failure.node_id.as_deref()
+                && s.iter == failure.iter
+                && s.state == StepState::Failed
+                && s.ports.is_empty()
+                && s.error.is_some()
+        })
+        .ok_or_else(no_boundary)?;
+    let checkpoint = loop_retry::checkpoint(db, &previous, &plan, &changes, &all, failed)?;
+    let each = checkpoint.as_ref().map(|c| c.step);
+    check_prior_work(db, old, each)?;
     let mut kept = Vec::new();
-    let mut downstream = HashSet::new();
+    let mut settled = Vec::new();
+    let mut downstream = HashMap::<&str, HashSet<usize>>::new();
     for s in &all {
+        if each.is_some_and(|each| s.id == each.id) {
+            continue;
+        }
         match s.state {
-            StepState::Done if s.kind != Kind::Trigger => kept.push(s),
+            StepState::Done if s.kind != Kind::Trigger => {
+                kept.push(s);
+                settled.push(s);
+            }
+            StepState::Skipped if checkpoint.is_some() && s.kind != Kind::Trigger => settled.push(s),
             StepState::Done | StepState::Skipped => {}
             StepState::Failed | StepState::Stopped if s.ports.is_empty() && can_restart(s) => {
-                downstream.extend(plan.after(plan.find(&s.node_id).ok_or_else(no_boundary)?));
+                downstream
+                    .entry(&s.iter)
+                    .or_default()
+                    .extend(plan.after(plan.find(&s.node_id).ok_or_else(no_boundary)?));
             }
             _ => return Err(no_boundary()),
         }
     }
+    let follows_unfinished = |s: &Step| {
+        plan.find(&s.node_id).is_none_or(|i| {
+            ["", s.iter.as_str()].iter().any(|iter| downstream.get(iter).is_some_and(|d| d.contains(&i)))
+        })
+    };
+    if each.is_some_and(follows_unfinished) {
+        return Err(no_boundary());
+    }
     for s in &kept {
-        if plan.find(&s.node_id).is_none_or(|i| downstream.contains(&i))
-            || settings_changed(&changes, &s.node_id)
-        {
+        if follows_unfinished(s) || settings_changed(&changes, &s.node_id) {
             return Err(no_boundary());
         }
     }
@@ -211,13 +240,16 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
     for s in &all {
         digest.update(serde_json::to_vec(&(s, s.turn, &s.resume))?);
     }
+    if let Some(c) = &checkpoint {
+        c.bind_evidence(db, old, &kept, &mut digest)?;
+    }
     let fingerprint = hex::encode(digest.finalize());
     let review = WorkflowCurrentRetryReview::Ready {
         fingerprint: fingerprint.clone(),
         from_version,
         version,
-        failed_step: failed.into(),
-        kept_steps: kept.iter().map(|s| s.node_id.clone()).collect(),
+        failed_step: failed.tag(),
+        kept_steps: kept.iter().map(|s| s.tag()).collect(),
         changes,
     };
     let new = NewRun {
@@ -239,7 +271,7 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
             ..Options::default()
         },
     };
-    Ok(Candidate { review, kept: kept.into_iter().cloned().collect(), new })
+    Ok(Candidate { review, kept: settled.into_iter().cloned().collect(), each: each.cloned(), new })
 }
 
 pub fn register(s: &mut Setup) {
@@ -279,7 +311,7 @@ pub fn register(s: &mut Setup) {
                     return Err(Error::conflict("The workflow or earlier run changed during review.")
                         .recovery("Review the current settings again before starting an attempt."));
                 }
-                start::start_retry(tx, c.new, &c.kept)
+                start::start_retry(tx, c.new, &c.kept, c.each.as_ref())
             })
         },
     );

@@ -5,6 +5,37 @@ use super::*;
 impl Flow<'_, '_> {
     // ---- loops ----------------------------------------------------------------------------
 
+    /// Install the verified checkpoint before this attempt can be admitted from the queue.
+    pub(in crate::engine) fn keep_loop(&mut self, old: &Step) -> Result<()> {
+        let mut each = self.place(self.node(&old.node_id)?, &old.iter)?;
+        each.input.clone_from(&old.input);
+        each.progress.clone_from(&old.progress);
+        each.started_at = old.started_at;
+        let wait = Wait::new(WaitKind::Loop, format!("loop:{}", each.id), "Working through the list.");
+        self.tx.execute(
+            "INSERT INTO workflow_rounds(step_id,n,result,error,started_at,finished_at)
+             SELECT ?1,n,result,error,started_at,finished_at FROM workflow_rounds WHERE step_id=?2",
+            params![each.id, old.id],
+        )?;
+        self.wait(each, wait)
+    }
+
+    pub(super) fn resume_kept_pass(&mut self) -> Result<()> {
+        let pass: Option<(String, u32)> = self
+            .tx
+            .query_row(
+                "SELECT s.node_id,r.n FROM workflow_steps s JOIN workflow_rounds r ON r.step_id=s.id
+             WHERE s.run_id=? AND s.state='waiting' AND s.wait_kind='loop' AND r.finished_at IS NULL",
+                [&self.run.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((node, n)) = pass {
+            self.moved(&format!("{node}:{n}"))?;
+        }
+        Ok(())
+    }
+
     pub(super) fn each_of(&self, iter: &str) -> Result<(Step, u32)> {
         let (outer, last) = iter.rsplit_once('/').unwrap_or(("", iter));
         let (id, n) = last.split_once(':').unwrap_or((last, "0"));

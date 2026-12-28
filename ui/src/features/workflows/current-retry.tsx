@@ -49,7 +49,7 @@ function RetryDialog({ run, close }: { run: WorkflowRunView; close: () => void }
   const q = useOp(
     "workflows.run_retry_review",
     { id: run.id },
-    { topics: ["workflows", "workflow_runs", "workflow_steps", "receipts"] },
+    { topics: ["workflows", "workflow_runs", "workflow_steps", "receipts", "approvals"] },
   );
   const retry = useAction("workflows.run_retry_current", {
     quiet: true,
@@ -116,6 +116,11 @@ export function RetryReview({ review, run }: { review: Review; run: WorkflowRunV
     const node = nodes.find((n) => n.id === id);
     return node?.title?.trim() || (node ? t(kindNames[node.kind]) : id);
   };
+  function stepName(tag: string) {
+    const [id = tag, pass] = tag.split("@");
+    const n = pass?.match(/^[a-z][a-z0-9_]*:(\d+)$/)?.[1];
+    return n === undefined ? name(id) : t("{step} (pass {n})", { step: name(id), n: Number(n) + 1 });
+  }
   function describe(change: WorkflowChange) {
     const setting = (change.field ?? "").replace(/^(config|settings)\./, "");
     return change.node
@@ -127,17 +132,18 @@ export function RetryReview({ review, run }: { review: Review; run: WorkflowRunV
       <div className="rounded-lg border border-line bg-surface p-3">
         <div className="font-medium">{t("Published version {v}", { v: review.version })}</div>
         <p className="text-sm text-fg2">{t("Earlier run used version {v}", { v: review.from_version })}</p>
-        <p className="mt-1 text-sm">{t("Failed step · {step}", { step: name(review.failed_step) })}</p>
+        <p className="mt-1 text-sm">{t("Failed step · {step}", { step: stepName(review.failed_step) })}</p>
       </div>
       {review.kept_steps.length > 0 && (
         <section>
           <h3 className="font-medium">{t("Completed results to carry forward")}</h3>
           <ul className="list-disc pl-5 text-sm text-fg2">
             {review.kept_steps.map((step) => {
-              const tool = nodes.find((n) => n.id === step && n.kind === "tool")?.config?.tool;
+              const [id] = step.split("@");
+              const tool = nodes.find((n) => n.id === id && n.kind === "tool")?.config?.tool;
               return (
                 <li key={step}>
-                  {name(step)}
+                  {stepName(step)}
                   {typeof tool === "string" && <span className="text-mute"> · {tool}</span>}
                 </li>
               );

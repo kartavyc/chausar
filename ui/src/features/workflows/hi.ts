@@ -11,6 +11,7 @@ export const hi = {
     "समीक्षा का विवरण बदल गया है। यह विंडो बंद करें और मौजूदा सेटिंग की समीक्षा करें।",
   "Earlier run used version {v}": "पहले के रन में संस्करण {v} इस्तेमाल हुआ था",
   "Failed step · {step}": "असफल चरण · {step}",
+  "{step} (pass {n})": "{step} (चक्र {n})",
   "Completed results to carry forward": "पूरे हुए चरणों के इस्तेमाल होने वाले नतीजे",
   "Published changes": "प्रकाशित बदलाव",
   "Changed {setting} in {step}": "{step} में {setting} बदला",

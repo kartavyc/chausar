@@ -35,14 +35,20 @@ pub struct NewRun {
 }
 
 pub fn start(tx: &Tx, n: NewRun) -> Result<Run> {
-    start_under(tx, n, None, &[])
+    start_under(tx, n, None, &[], None)
 }
 
-pub fn start_retry(tx: &Tx, n: NewRun, kept: &[Step]) -> Result<Run> {
-    start_under(tx, n, None, kept)
+pub fn start_retry(tx: &Tx, n: NewRun, kept: &[Step], each: Option<&Step>) -> Result<Run> {
+    start_under(tx, n, None, kept, each)
 }
 
-fn start_under(tx: &Tx, n: NewRun, parent: Option<(&Run, &str)>, kept: &[Step]) -> Result<Run> {
+fn start_under(
+    tx: &Tx,
+    n: NewRun,
+    parent: Option<(&Run, &str)>,
+    kept: &[Step],
+    each: Option<&Step>,
+) -> Result<Run> {
     let id = new_id("wfr");
     let (root, depth) = parent.map_or_else(|| (id.clone(), 0), |(r, _)| (r.root_run_id.clone(), r.depth + 1));
     tx.execute(
@@ -63,6 +69,9 @@ fn start_under(tx: &Tx, n: NewRun, parent: Option<(&Run, &str)>, kept: &[Step]) 
     ))?;
     let mut flow = Flow::open(tx, &id)?;
     flow.keep_results(kept)?;
+    if let Some(each) = each {
+        flow.keep_loop(each)?;
+    }
     if room(tx, &flow.run, &flow.plan)? {
         flow.begin()?;
     }
@@ -254,7 +263,7 @@ pub fn child(
                 options: Options::default(),
                 hands,
             };
-            start_under(tx, new, Some((parent, &step.id)), &[])?
+            start_under(tx, new, Some((parent, &step.id)), &[], None)?
         }
     };
     Ok(match run.state {
