@@ -15,7 +15,9 @@ base64.workspace = true
 chausar-business = { path = "../business" }
 chausar-connect = { path = "../connect" }
 chausar-kernel.workspace = true
+chausar-outreach = { path = "../outreach" }
 chausar-providers.workspace = true
+chausar-workflows = { path = "../workflows" }
 chrono.workspace = true
 chrono-tz.workspace = true
 ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
@@ -47,6 +49,4 @@ chausar-engine = { path = "../engine" }
 chausar-browser = { path = "../browser" }
 chausar-dashboards = { path = "../dashboards" }
 chausar-files = { path = "../files" }
-chausar-outreach = { path = "../outreach" }
-chausar-workflows = { path = "../workflows" }
 axum.workspace = true

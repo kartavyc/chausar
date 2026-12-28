@@ -7,10 +7,12 @@
 //! ones are made, ones the new version dropped are taken away (record types stay). What was
 //! there before is kept, so `playbooks.rollback` can put it back the same way.
 
+mod switchkar;
+
 use super::plan::{self, ItemKind};
 use super::run::{self, ItemStatus, Placed, Source};
 use crate::{merge, store};
-use chausar_kernel::{Ctx, Effect, Error, Op, Result, Setup};
+use chausar_kernel::{Ctx, Effect, Error, NewEvent, Op, Result, Setup, Tx};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -104,7 +106,7 @@ pub struct PartChange {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Do {
     Nothing,
-    Save,
+    Save { revision: Option<u32> },
     Offer,
     StayRemoved,
     Make { held: bool },
@@ -237,7 +239,7 @@ async fn decide(c: &Ctx, old: &[Placed], next: &[plan::Item]) -> (BTreeMap<Strin
                         format!("{was}: becomes {name}. Nobody had changed it.")
                     },
                 );
-                Do::Save
+                Do::Save { revision: l.revision }
             }
         };
         out.insert(item.key.clone(), d);
@@ -398,6 +400,11 @@ async fn reconcile(
             (Some(id), ItemKind::Workflow | ItemKind::Routine | ItemKind::Dashboard | ItemKind::Skill) => {
                 let mut v = input;
                 v["id"] = json!(id);
+                if item.kind == ItemKind::Workflow
+                    && let Do::Save { revision: Some(revision) } = d
+                {
+                    v["revision"] = json!(revision);
+                }
                 (item.op.clone(), v)
             }
             (None, ItemKind::Permission) => {
@@ -518,12 +525,14 @@ fn save(
     items: &[Placed],
     previous: Option<&Snapshot>,
     error: Option<&str>,
+    finish: impl FnOnce(&Tx) -> Result<()>,
 ) -> Result<()> {
     let files = serde_json::to_string(&s.files).map_err(Error::internal)?;
     let base = serde_json::to_string(&s.base_files).map_err(Error::internal)?;
     let items = serde_json::to_string(items).map_err(Error::internal)?;
     let prev = previous.map(serde_json::to_string).transpose().map_err(Error::internal)?;
     c.write(|tx| {
+        finish(tx)?;
         tx.execute(
             "UPDATE market_installations SET version=?1, title=?2, files=?3, base_files=?4, answers=?5, items=?6,
              previous=coalesce(?7, previous), error=?8, updated_at=?9 WHERE id=?10",
@@ -596,7 +605,10 @@ async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Fa
         return Err(Error::invalid(format!("These answers need fixing: {}.", invalid.join("; "))));
     }
     let next_items = plan::plan(&c.k, &pb, &answers).items;
-    let (_, parts) = decide(c, &run::items_of(&inst), &next_items).await;
+    let old = run::items_of(&inst);
+    let (_, mut parts) = decide(c, &old, &next_items).await;
+    let retire = switchkar::on_update(&inst, &pb, &old);
+    parts.extend(retire.review());
     view.grant_changes = parts.iter().map(|p| p.says.clone()).collect();
     // The yes covers the files, the answers and what happens to each part as they are now.
     view.fingerprint = super::grants::fingerprint(&merged.files, &answers)
@@ -604,8 +616,7 @@ async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Fa
     view.parts = parts;
     view.refusals =
         super::grants::problems(&c.k, &pb).into_iter().map(|(f, _, m)| format!("{f}: {m}")).collect();
-    let next = plan::plan(&c.k, &pb, &answers).items;
-    let old = run::items_of(&inst);
+    let next = next_items;
     view.added =
         next.iter().filter(|n| !old.iter().any(|o| o.item.key == n.key)).map(|n| n.title.clone()).collect();
     view.dropped = old
@@ -641,14 +652,22 @@ async fn update_held(c: &Ctx, i: UpdateInput, agreed: Option<&chausar_kernel::Fa
         items: vec![],
     };
     let (items, failure) = reconcile(c, &inst.id, &old, next).await;
+    let failure = failure.or_else(|| {
+        save(c, &inst.id, &after, &items, Some(&before), None, |tx| {
+            retire.apply(tx, &ws)?;
+            tx.emit(NewEvent::new(&ws, "playbooks", "updated", &inst.id, json!({"version": after.version})))?;
+            Ok(())
+        })
+        .err()
+        .map(|e| e.message)
+    });
     match failure {
         None => {
-            save(c, &inst.id, &after, &items, Some(&before), None)?;
             view.outcome = "updated".into();
         }
         Some(e) => {
             let (restored, note) = put_back(c, &inst.id, &old, &items, &e).await;
-            save(c, &inst.id, &before, &restored, None, Some(&note))?;
+            save(c, &inst.id, &before, &restored, None, Some(&note), |_| Ok(()))?;
             view.outcome = "failed".into();
             view.error = Some(note);
         }
@@ -762,11 +781,11 @@ async fn rollback(c: &Ctx, id: &str) -> Result<UpdateView> {
     if let Some(e) = &failure {
         // Not left half way: what the playbook is now comes back, and it stays the playbook's.
         let (restored, note) = put_back(c, id, &here, &items, e).await;
-        save(c, id, &snapshot(&inst), &restored, None, Some(&note))?;
+        save(c, id, &snapshot(&inst), &restored, None, Some(&note), |_| Ok(()))?;
         return Err(Error::invalid(format!("Going back did not finish: {note}")));
     }
     let current = snapshot(&inst);
-    save(c, id, &prev, &items, Some(&current), None)?;
+    save(c, id, &prev, &items, Some(&current), None, |_| Ok(()))?;
     Ok(UpdateView {
         outcome: "rolled_back".into(),
         from_version: inst.version,

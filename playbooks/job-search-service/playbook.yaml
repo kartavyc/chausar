@@ -1,6 +1,6 @@
 format: 1
 id: job-search-service
-version: 1.0.0
+version: 1.0.1
 title: Job search desk for people changing jobs
 summary: Help people who have a job find the next one, from the sign-up form and a profile they confirm to jobs, truthful papers, interviews and a weekly report.
 category: professional-services
@@ -168,4 +168,5 @@ sources:
     supports: The DPDP Rules were notified on 14 November 2025 and the rules on keeping and erasing data apply from May 2027. The desk records agreement and erases on request already.
 
 changes:
+  - "1.0.1: review the exact fee reply and new billing customer together. Open runs using the old fee letter and reply steps stop when you update."
   - "1.0.0: first release. The desk runs from the sign-up form to the weekly report, the fee and forgetting somebody. Every application is handed to the candidate to send."

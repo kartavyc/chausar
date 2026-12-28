@@ -5,10 +5,46 @@ use crate::crm;
 use crate::objects::{self, Fields, Object};
 use crate::privacy::Erase;
 use crate::types::{self, Cardinality, FieldKind, TypeDef};
-use chausar_kernel::{Code, Ctx, Error, Result};
+use chausar_kernel::{Actor, Code, Ctx, Error, Result};
 use rusqlite::{Connection, params};
 use serde_json::Value;
 use std::collections::BTreeSet;
+
+const FEE_FIELDS: [&str; 3] = ["fee_agreed_on", "customer", "fee_charge"];
+
+fn fee_review() -> Error {
+    Error::new(Code::Denied, "The owner reviews the candidate's fee reply and billing customer together.")
+        .recovery("Use the updated Job search fee workflow or ask the owner to review the candidate file.")
+}
+
+// This also applies to owner-authored workflows and calls that were previously approved.
+// The reviewed bind writes both records through the business transaction, and owners can edit by hand.
+fn check_fee_fields(c: &Ctx, type_: &str, changes: impl Fn(&str) -> bool) -> Result<()> {
+    if type_ == "js_client" && c.bound() && FEE_FIELDS.into_iter().any(changes) {
+        return Err(fee_review());
+    }
+    Ok(())
+}
+
+fn check_legacy_fee_buyer(c: &Ctx, db: &Connection, ws: &str, type_: &str) -> Result<()> {
+    let Actor::Workflow { run_id, step: Some(step), .. } = &c.actor else { return Ok(()) };
+    if type_ == "customer"
+        && step == "customer"
+        && c.k.ops().get("workflows.run").is_some()
+        && db
+            .prepare_cached(
+                "SELECT 1 FROM workflow_runs r JOIN workflows w ON w.id=r.workflow_id
+             JOIN workflow_definitions d ON d.hash=r.hash, json_each(d.body, '$.nodes') n
+             WHERE r.workspace_id=?1 AND r.id=?2 AND w.origin='playbook:job-search-service'
+               AND n.value->>'$.config.tool'='objects.update'
+               AND json_type(n.value, '$.config.input.fields.fee_agreed_on') IS NOT NULL",
+            )?
+            .exists(params![ws, run_id])?
+    {
+        return Err(fee_review());
+    }
+    Ok(())
+}
 
 pub(super) fn edit(c: &Ctx, db: &Connection, ws: &str, id: &str) -> Result<()> {
     crm::check_general(c, db, ws, &objects::load(db, ws, id)?)
@@ -53,6 +89,15 @@ fn new_edges<'a>(
 }
 
 pub(super) fn create(c: &Ctx, db: &Connection, ws: &str, t: &TypeDef, i: &Create) -> Result<()> {
+    check_legacy_fee_buyer(c, db, ws, &t.name)?;
+    check_fee_fields(c, &t.name, |key| {
+        i.fields
+            .get(key)
+            .filter(|v| !v.is_null())
+            .or_else(|| t.field(key)?.default.as_ref())
+            .is_some_and(|v| !v.is_null())
+            || i.links.iter().any(|l| l.rel == key)
+    })?;
     let fields = t.live_fields().filter(|f| f.kind == FieldKind::Relation).filter_map(|f| {
         // Creation applies the default even when the caller explicitly supplies null.
         i.fields.get(&f.key).filter(|v| !v.is_null()).or(f.default.as_ref())
@@ -61,6 +106,7 @@ pub(super) fn create(c: &Ctx, db: &Connection, ws: &str, t: &TypeDef, i: &Create
 }
 
 pub(crate) fn imported(c: &Ctx, db: &Connection, ws: &str, t: &TypeDef, fields: &Fields) -> Result<()> {
+    check_fee_fields(c, &t.name, |key| fields.get(key).is_some_and(|v| !v.is_null()))?;
     let related =
         t.live_fields().filter(|f| f.kind == FieldKind::Relation).filter_map(|f| fields.get(&f.key));
     new_edges(c, db, ws, &t.name, related.flat_map(ids))
@@ -78,6 +124,9 @@ pub(super) fn schema(
     next: &TypeDef,
     backfills: &[(String, Value)],
 ) -> Result<()> {
+    check_fee_fields(c, &next.name, |key| {
+        backfills.iter().any(|(field, value)| field == key && !value.is_null())
+    })?;
     if !crm::agent_work(c) {
         return Ok(());
     }
@@ -127,6 +176,9 @@ pub(super) fn update(
     fields: &Fields,
 ) -> Result<()> {
     crm::check_general(c, db, ws, o)?;
+    check_fee_fields(c, &o.type_, |key| {
+        fields.get(key).is_some_and(|v| o.fields.get(key).unwrap_or(&Value::Null) != v)
+    })?;
     relation_changes(c, db, ws, o, t, fields)
 }
 
@@ -170,6 +222,7 @@ pub(super) fn erase(c: &Ctx, db: &Connection, ws: &str, i: &Erase) -> Result<()>
 pub(super) fn link(c: &Ctx, db: &Connection, ws: &str, i: &LinkOp, linking: bool) -> Result<()> {
     let from = objects::load(db, ws, &i.from)?;
     crm::check_general(c, db, ws, &from).map_err(manual_change)?;
+    check_fee_fields(c, &from.type_, |key| i.rel == key)?;
     if !crm::agent_work(c) {
         return Ok(());
     }

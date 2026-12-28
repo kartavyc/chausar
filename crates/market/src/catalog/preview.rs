@@ -328,6 +328,11 @@ fn playbook_ref(inst: &str, version: &str, state: &str) -> MarketInstalledRef {
 pub async fn listing(c: &Ctx, e: &Entry, all: &[Entry], h: &Here) -> MarketListing {
     let installed = installed(c, e, h).await;
     let update = match (&installed, e.package()) {
+        (Some(i), _)
+            if matches!(&e.body, Body::Playbook { .. }) && package::newer(&e.version, &i.version) =>
+        {
+            Some(e.version.clone())
+        }
         (Some(i), Some(_)) => {
             let row = h.installed.iter().find(|r| r.id == i.installation);
             all.iter()

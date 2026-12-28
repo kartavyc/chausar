@@ -297,6 +297,7 @@ pub fn reading(kind: ItemKind) -> Reading {
 pub struct Live {
     pub content: String,
     pub on: Option<bool>,
+    pub revision: Option<u32>,
 }
 
 fn timeless(v: &Value) -> Value {
@@ -350,7 +351,7 @@ pub async fn live(c: &Ctx, kind: ItemKind, id: &str) -> Option<Live> {
     if kind == ItemKind::Permission {
         let p = policies(c).remove(id)?;
         let v = json!({"title": p.title, "rule": p.rule, "scope": p.scope, "limits": p.limits});
-        return Some(Live { content: digest(&v), on: Some(p.enabled) });
+        return Some(Live { content: digest(&v), on: Some(p.enabled), revision: None });
     }
     let input = if r.by_name { json!({"name": id}) } else { json!({"id": id}) };
     let v = if kind == ItemKind::Skill {
@@ -368,7 +369,8 @@ pub async fn live(c: &Ctx, kind: ItemKind, id: &str) -> Option<Live> {
         Value::Object(r.fields.iter().map(|f| (f.to_string(), timeless(&v[*f]))).collect())
     };
     let on = r.switches.then_some(matches!(state, "live" | "active" | "failing"));
-    Some(Live { content: digest(&picked), on })
+    let revision = v["revision"].as_u64().and_then(|n| u32::try_from(n).ok());
+    Some(Live { content: digest(&picked), on, revision })
 }
 
 /// What a part looks like right after the playbook saved it.

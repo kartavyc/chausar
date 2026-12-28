@@ -18,6 +18,7 @@ import { ToolDownload } from "./tool-download";
 import { ServicePreview } from "./gallery";
 import { InstallDialog, NextButton, Steps, hasStep } from "./install";
 import { PlaybookDialog } from "./playbook";
+import { PlaybookUpdate } from "./playbook-update";
 import { around } from "./screen";
 import { packageRef } from "./index";
 import {
@@ -180,7 +181,10 @@ function Page({ d, pinned }: { d: Detail; pinned?: boolean }) {
           </Button>
         </div>
       ) : installed && d.install_via === "playbook" ? (
-        <Started d={d} />
+        <>
+          <Started d={d} />
+          {d.update && <PlaybookUpdate detail={d} installation={installed.installation} version={d.update} />}
+        </>
       ) : installed ? (
         <Mine d={d} installation={installed.installation} />
       ) : (
