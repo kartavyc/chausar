@@ -45,7 +45,7 @@ const KNOWN: &[Row] = &[
         install: "curl -fsSL https://opencode.ai/v2/install | bash", help: "https://opencode.ai/docs/",
         sign_in: "opencode auth login", hosts: &[],
         elsewhere: true },
-    Row { id: "cursor", name: "Cursor", binaries: &["cursor-agent"], args: &["acp"],
+    Row { id: super::cursor::ID, name: "Cursor", binaries: &["cursor-agent"], args: &["acp"],
         install: "", help: "https://cursor.com/docs/cli/acp", sign_in: "cursor-agent",
         hosts: &["*.cursor.sh", "cursor.com", "*.cursor.com"],
         elsewhere: false },

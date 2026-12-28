@@ -20,6 +20,8 @@ pub mod reason {
     /// Nobody answers at the address the owner gave for a service that is usually online.
     pub const ADDRESS: &str = "address";
     pub const MODEL: &str = "model";
+    pub const PAYMENT_METHOD_REQUIRED: &str = "payment_method_required";
+    pub const PLAN_DEPLETED: &str = "plan_depleted";
     pub const REFUSED: &str = "refused";
     /// The owner took the account out of use while it worked.
     pub const REMOVED: &str = "removed";

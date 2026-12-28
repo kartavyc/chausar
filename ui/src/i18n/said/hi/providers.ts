@@ -13,6 +13,11 @@ export const hi: Words = {
     "यह ACP प्रोग्राम बदल गया है या पहले से सेट अप है। सूची फिर से लोड करके उसकी दोबारा समीक्षा करें।",
   "Only the host owner can manage ACP registry programs.":
     "सिर्फ़ होस्ट का मालिक ही ACP रजिस्ट्री के प्रोग्राम सँभाल सकता है।",
+  "Your Cursor account needs a payment method.": "आपके Cursor खाते में भुगतान का तरीका जोड़ना होगा।",
+  "Add a payment method in your Cursor account, then try again.":
+    "अपने Cursor खाते में भुगतान का तरीका जोड़ें, फिर कोशिश करें।",
+  "You have used up your Cursor plan.": "आपने अपने Cursor प्लान की पूरी सीमा इस्तेमाल कर ली है।",
+  "Upgrade your Cursor plan or choose another provider.": "अपना Cursor प्लान अपग्रेड करें या कोई दूसरी AI सेवा चुनें।",
   "That OpenRouter speed is no longer available for this model.":
     "इस मॉडल के लिए OpenRouter की यह रफ़्तार अब उपलब्ध नहीं है।",
   "Choose a listed speed or a different model.": "सूची में दी गई रफ़्तार या कोई दूसरा मॉडल चुनें।",

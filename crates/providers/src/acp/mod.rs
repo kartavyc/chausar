@@ -15,6 +15,7 @@
 
 pub mod catalog;
 mod cell;
+mod cursor;
 mod grok;
 mod health;
 mod hermes;
@@ -329,6 +330,15 @@ impl Acp {
     /// The protocol names only a missing sign-in. The rest is in each program's own words.
     fn sort(&self, e: &RpcError) -> Error {
         let (id, name) = (&*self.about.id, &*self.about.name);
+        if id == cursor::ID
+            && e.code != -32000
+            && let Some(billing) = [Some(e.message.as_str()), e.data.as_str(), e.data["message"].as_str()]
+                .into_iter()
+                .flatten()
+                .find_map(cursor::Billing::from_notice)
+        {
+            return billing.error();
+        }
         let all = format!("{} {}", e.message, e.data).to_lowercase();
         let has = |w: &[&str]| w.iter().any(|w| all.contains(w));
         let detail = fault::scrub(&CallError::Refused(e.clone()).to_string());

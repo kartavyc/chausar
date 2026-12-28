@@ -64,7 +64,9 @@ pub fn explain(p: &Provider, e: &Error) -> Option<Why> {
             // Even if it answered before: being signed in does not show that there is credit again.
             Fix::new(
                 FixKind::Test,
-                if openrouter::account_spend_error(e) {
+                if openrouter::account_spend_error(e)
+                    || matches!(fault::why(e), Some(reason::PAYMENT_METHOD_REQUIRED | reason::PLAN_DEPLETED))
+                {
                     e.recovery.clone().unwrap_or_else(|| format!("Test {name}"))
                 } else {
                     format!("Add credit, then test {name} again")

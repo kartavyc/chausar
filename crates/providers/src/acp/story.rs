@@ -3,7 +3,7 @@
 
 mod child_helpers;
 
-use super::{grok, private_tools};
+use super::{cursor, grok, private_tools};
 use crate::helper::{Observations, Source, Status};
 use crate::mcp;
 use crate::runtime::*;
@@ -55,6 +55,8 @@ pub struct Story {
     /// Where the program may change things.
     pub roots: Vec<PathBuf>,
     pub network: bool,
+    pub(super) cursor: bool,
+    pub(super) cursor_billing: Option<cursor::Billing>,
     pub(super) grok: bool,
     pub(super) opencode: bool,
     /// It may not use tools of its own.
@@ -225,6 +227,16 @@ impl Story {
                 let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty()) else {
                     return vec![];
                 };
+                if self.cursor
+                    && u["content"]["type"] == "text"
+                    && u["parentToolCallId"].as_str().is_none_or(str::is_empty)
+                    && let Some(billing) = cursor::Billing::from_notice(text)
+                {
+                    self.cursor_billing.get_or_insert(billing);
+                }
+                if self.cursor_billing.is_some() {
+                    return vec![];
+                }
                 let mut out = vec![];
                 let id = u["messageId"].as_str();
                 if id.is_some_and(|id| self.open.as_ref().is_some_and(|(open, _)| open != id)) {
@@ -241,10 +253,12 @@ impl Story {
                 }
                 out
             }
-            "agent_thought_chunk" => match u["content"]["text"].as_str().filter(|t| !t.is_empty()) {
-                Some(t) => vec![TurnEvent::Thinking { item: format!("t{}", self.items), text: t.into() }],
-                None => vec![],
-            },
+            "agent_thought_chunk" if self.cursor_billing.is_none() => {
+                match u["content"]["text"].as_str().filter(|t| !t.is_empty()) {
+                    Some(t) => vec![TurnEvent::Thinking { item: format!("t{}", self.items), text: t.into() }],
+                    None => vec![],
+                }
+            }
             "tool_call" | "tool_call_update" => self.tool(u),
             "plan" => {
                 let steps = u["entries"].as_array().into_iter().flatten().map(|e| PlanStep {

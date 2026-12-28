@@ -3,7 +3,7 @@
 use super::cell::Errand;
 use super::options::{deletes, level, models, option, quiet, reopening};
 use super::story::{Story, Verdict};
-use super::{Acp, HELD, Live, QUICK, RESTORE, TURN, mark, split};
+use super::{Acp, HELD, Live, QUICK, RESTORE, TURN, cursor, mark, split};
 use crate::gate::Seen;
 use crate::private::Private;
 use crate::rpc::{CallError, Incoming, Peer};
@@ -262,6 +262,11 @@ impl Acp {
             return Err(fault::no_restraint(&self.about.id, &self.about.name)
                 .detail(format!("it did \"{what}\" although it was told not to act")));
         }
+        if !matches!(answer, Err(CallError::Blocked(_)))
+            && let Some(billing) = story.cursor_billing
+        {
+            return Err(billing.error());
+        }
         let end = match answer {
             Ok(v) => v,
             Err(e) => return Err(self.explain(live, e).await),
@@ -480,6 +485,7 @@ impl Acp {
         live.watch.begin();
 
         let mut story = Story::default();
+        story.cursor = self.about.id == cursor::ID;
         story.grok = self.about.id == super::grok::ID;
         story.opencode = self.is_opencode();
         story.network = req.network;

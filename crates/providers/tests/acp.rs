@@ -21,6 +21,9 @@ const PROJECT_FILE: &str = "sample-project-permission.txt";
 const DENIED_PAYLOAD: &str = "sample-denied-payload";
 const HELD_COMMAND: &str = "echo sample-held-command";
 const HELD_OUTPUT: &str = "sample-held-output";
+const CURSOR_PAYMENT_NOTICE: &str = "Add a payment method to continue.";
+const CURSOR_DIAGNOSTIC: &str = "sample-cursor-diagnostic";
+const CURSOR_QUOTED_NOTICE: &str = "The page says: Add a payment method to continue.";
 
 // ---- the program ---------------------------------------------------------------------------------
 
@@ -410,6 +413,38 @@ fn fixture() {
                         }
                         "limited" => refuse(io, &m, -32603, "429 Too Many Requests: quota exceeded"),
                         "broke" => refuse(io, &m, -32603, "Your credit balance is too low"),
+                        "cursor_payment_notice" => {
+                            says(io, "\n Add a payment method to continue. \n");
+                            says(io, CURSOR_DIAGNOSTIC);
+                            update(
+                                io,
+                                "s1",
+                                json!({ "sessionUpdate": "agent_thought_chunk",
+                                "content": { "type": "text", "text": CURSOR_DIAGNOSTIC } }),
+                            );
+                            end(io, "end_turn");
+                        }
+                        "cursor_payment_refusal" => io.say(json!({
+                            "jsonrpc": "2.0", "id": m["id"], "error": {
+                                "code": -32603, "message": "Billing error", "data": {
+                                    "message": CURSOR_PAYMENT_NOTICE, "diagnostic": CURSOR_DIAGNOSTIC,
+                                },
+                            },
+                        })),
+                        "cursor_depleted" => {
+                            says(io, "\n\nUpgrade your plan to continue");
+                            end(io, "end_turn");
+                        }
+                        "cursor_quoted_notice" => {
+                            update(
+                                io,
+                                "other-session",
+                                json!({ "sessionUpdate": "agent_message_chunk",
+                                "content": { "type": "text", "text": CURSOR_PAYMENT_NOTICE } }),
+                            );
+                            says(io, CURSOR_QUOTED_NOTICE);
+                            end(io, "end_turn");
+                        }
                         "full" => refuse(io, &m, -32603, "prompt is too long: 300000 tokens"),
                         "lapsed" => refuse(io, &m, -32000, "Authentication required"),
                         "odd" => refuse(io, &m, -32603, "Internal error"),
@@ -453,16 +488,22 @@ impl Place {
         self.0.path().join("work")
     }
     fn acp(&self, role: &str) -> Acp {
-        let mut l = program(role);
-        l.env.push(("FIXTURE_DIR".into(), self.home().to_string_lossy().into_owned()));
-        Acp::new(
+        self.acp_for(
             catalog::Program {
                 sign_in: Some("thing login".into()),
                 ..catalog::Program::custom("thing", "Thing", "thing", &[])
             },
-            Some(l),
-            self.0.path().join("thing"),
+            role,
         )
+    }
+    fn cursor(&self, role: &str) -> Acp {
+        let cursor = catalog::known().into_iter().find(|program| program.id == "cursor").unwrap();
+        self.acp_for(cursor, role)
+    }
+    fn acp_for(&self, about: catalog::Program, role: &str) -> Acp {
+        let mut l = program(role);
+        l.env.push(("FIXTURE_DIR".into(), self.home().to_string_lossy().into_owned()));
+        Acp::new(about, Some(l), self.0.path().join("thing"))
     }
     fn log(&self, name: &str) -> Value {
         let t = std::fs::read_to_string(self.home().join(name)).unwrap_or_else(|_| panic!("no {name}"));
@@ -1078,6 +1119,68 @@ async fn failures_are_named() {
     let (mut req, _steer) = request("Go", &p.work(), Tools::none());
     req.model = Some("gone".into());
     assert_eq!(p.acp("fine").turn(req, collect().0).await.unwrap_err().code, Code::NotFound);
+}
+
+#[tokio::test]
+async fn cursor_distinguishes_payment_setup_from_plan_and_credit_limits() {
+    let p = Place::new();
+    for (role, code, reason, recovery) in [
+        (
+            "cursor_payment_notice",
+            Code::BudgetExceeded,
+            Some("payment_method_required"),
+            "Add a payment method in your Cursor account, then try again.",
+        ),
+        (
+            "cursor_payment_refusal",
+            Code::BudgetExceeded,
+            Some("payment_method_required"),
+            "Add a payment method in your Cursor account, then try again.",
+        ),
+        (
+            "cursor_depleted",
+            Code::BudgetExceeded,
+            Some("plan_depleted"),
+            "Upgrade your Cursor plan or choose another provider.",
+        ),
+        ("limited", Code::RateLimited, None, "Wait for the limit to reset, or choose another provider."),
+        (
+            "broke",
+            Code::BudgetExceeded,
+            None,
+            "Add credit or raise the limit in your Cursor account, or choose another provider.",
+        ),
+    ] {
+        let (req, _steer) = request("Go", &p.work(), Tools::none());
+        let (tx, mut recv) = tokio::sync::mpsc::channel(16);
+        let e = p.cursor(role).turn(req, tx).await.unwrap_err();
+        assert_eq!(e.code, code, "{role}");
+        assert_eq!(e.recovery.as_deref(), Some(recovery), "{role}");
+        let data = e.data.as_ref().unwrap();
+        assert_eq!((data["provider"].as_str(), data["reason"].as_str()), (Some("cursor"), reason));
+        if reason.is_some() {
+            assert!(e.detail.is_none(), "{role}");
+            assert!(!serde_json::to_string(&e).unwrap().contains(CURSOR_DIAGNOSTIC), "{role}");
+        }
+        while let Ok(event) = recv.try_recv() {
+            assert!(
+                !matches!(event, TurnEvent::TextDelta { .. } | TurnEvent::Thinking { .. }),
+                "{role}: {event:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn cursor_billing_notices_are_scoped_to_cursor_and_the_current_answer() {
+    let p = Place::new();
+    let (req, _steer) = request("Go", &p.work(), Tools::none());
+    let end = p.cursor("cursor_quoted_notice").turn(req, collect().0).await.unwrap();
+    assert_eq!(end.text, CURSOR_QUOTED_NOTICE);
+
+    let (req, _steer) = request("Go", &p.work(), Tools::none());
+    let end = p.acp("cursor_payment_notice").turn(req, collect().0).await.unwrap();
+    assert!(end.text.contains(CURSOR_PAYMENT_NOTICE));
 }
 
 #[tokio::test]
