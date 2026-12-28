@@ -31,7 +31,8 @@ impl Module for FixtureHub {
 async fn acp_desk(place: &PrivateDir, role: &str) -> Desk {
     let hub = ProviderHub::empty();
     hub.add(PROVIDER, "Fixture ACP", acp_permission::runtime(role, place));
-    let (home, clock, world) = (testkit::temp_home(), Clock::manual(testkit::START), Arc::default());
+    let (home, clock, world) =
+        (testkit::temp_home(), Clock::manual(testkit::START), Arc::<common::World>::default());
     let modules: Vec<Box<dyn Module>> = vec![
         Box::new(FixtureHub(Arc::new(hub))),
         Box::new(common::Fixture(world.clone())),

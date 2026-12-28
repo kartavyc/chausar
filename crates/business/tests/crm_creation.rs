@@ -272,7 +272,13 @@ struct LegacyCreationReview;
 #[async_trait::async_trait]
 impl Module for LegacyCreationReview {
     fn name(&self) -> &'static str {
-        "crm_legacy_creation_test"
+        "business"
+    }
+
+    // Reproduce the old registry against the real schema. Only the reopened
+    // kernel should register the current version of objects.customer_create.
+    fn migrations(&self) -> Vec<chausar_kernel::Migration> {
+        Business.migrations()
     }
 
     fn register(&self, s: &mut Setup) {
@@ -307,7 +313,7 @@ async fn a_legacy_approval_with_an_unknown_outcome_requires_a_fresh_review() {
     let k = testkit::open(
         testkit::temp_home(),
         Clock::manual(testkit::START),
-        vec![Box::new(Business), Box::new(LegacyCreationReview)],
+        vec![Box::new(LegacyCreationReview)],
     );
     let owner = testkit::owner(&k);
     let agent = testkit::agent(&k, "agt_intake");
@@ -315,9 +321,24 @@ async fn a_legacy_approval_with_an_unknown_outcome_requires_a_fresh_review() {
     let request = ask(&agent, input.clone()).await;
     call(&owner, "approvals.answer", answer(&request)).await;
     // Simulate the old insert committing while its approval is still recorded as approved.
-    let mut old_insert = input.clone();
-    old_insert["origin"] = json!(agent.actor.to_string());
-    let original = call(&owner, "objects.create", old_insert).await;
+    use chausar_business::objects::{self, Managed, NewObject, Source};
+    let original = owner
+        .write(|tx| {
+            objects::create(
+                tx,
+                owner.workspace()?,
+                NewObject {
+                    type_: "customer".into(),
+                    fields: input["fields"].as_object().unwrap().clone(),
+                    links: vec![],
+                    origin: Some(agent.actor.to_string()),
+                    state: None,
+                },
+                &Source::default(),
+                Managed::No,
+            )
+        })
+        .unwrap();
 
     let home = testkit::power_cut(&k).home(&k).await;
     let k = testkit::open(home, Clock::manual(testkit::START), vec![Box::new(Business)]);
@@ -328,10 +349,10 @@ async fn a_legacy_approval_with_an_unknown_outcome_requires_a_fresh_review() {
     assert_eq!(stopped.result.unwrap()["code"], "conflict");
     let rows = call(&owner, "objects.query", json!({"type":"customer"})).await;
     assert_eq!(rows["total"], 1);
-    assert_eq!(rows["rows"][0]["id"], original["id"]);
+    assert_eq!(rows["rows"][0]["id"], original.id);
     let agent = testkit::agent(&k, "agt_intake");
     let fresh = approve_create(&owner, &agent, input).await;
-    assert_ne!(fresh.result.unwrap()["id"], original["id"]);
+    assert_ne!(fresh.result.unwrap()["id"], original.id);
     k.shutdown().await;
 }
 

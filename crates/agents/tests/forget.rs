@@ -425,6 +425,8 @@ async fn nothing_is_learned_from_words_that_are_gone() {
         slowly(json!({ "memories": [{ "text": says, "kind": "fact", "subject": null, "quote": null }], "skill": null }))
     }))
     .await;
+    let agent = d.review_agent().await;
+    d.allow_reviews(&agent, 10, false).await;
     let conv = d.chat().await;
     let long = "Please send Riya Quartermaine the lease on Monday morning and tell me when she has signed it and returned it";
     d.until(&text(&d.say(&conv, long).await, "run_id"), "done").await;

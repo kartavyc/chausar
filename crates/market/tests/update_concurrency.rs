@@ -108,7 +108,7 @@ impl Module for Dashboards {
                     rusqlite::params![id, c.workspace()?],
                     |r| r.get(0),
                 )?;
-                Ok(serde_json::from_str(&body)?)
+                Ok(serde_json::from_str::<Value>(&body)?)
             })
         });
     }

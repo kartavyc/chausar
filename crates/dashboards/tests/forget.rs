@@ -64,12 +64,21 @@ async fn forgetting_removes_a_person_from_every_table() {
     let (me, bot) = (owner(&k), agent(&k, "agt_books"));
 
     // Written through many operations, by the owner and by an agent.
-    let c = ok(
-        &bot,
-        "objects.create",
-        json!({"type": "customer", "fields": {"name": NAME, "email": EMAIL, "phone": PHONE, "city": "Pune"}}),
-    )
+    let input =
+        json!({"type": "customer", "fields": {"name": NAME, "email": EMAIL, "phone": PHONE, "city": "Pune"}});
+    let request = bot.call("objects.customer_create", input).await.unwrap_err();
+    assert_eq!(request.code, Code::ApprovalRequired);
+    let detail = request.data.unwrap();
+    let create_id = detail["approval_id"].as_str().unwrap();
+    let creation = || k.db().read(|db| approval::get(db, create_id)).unwrap();
+    ok(&me, "approvals.answer", json!({"id": create_id, "approve": true, "seen": creation().facts.bound}))
+        .await;
+    testkit::eventually("customer review to finish", || {
+        matches!(creation().state, ApprovalState::Done | ApprovalState::Failed)
+    })
     .await;
+    assert_eq!(creation().state, ApprovalState::Done, "{:?}", creation().result);
+    let c = creation().result.unwrap();
     let id = c["id"].as_str().unwrap().to_string();
     ok(
         &me,

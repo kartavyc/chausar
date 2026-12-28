@@ -150,7 +150,7 @@ fn seed(k: &Kernel, ws: &str) {
     k.db()
         .write(|tx| {
             for (sql, n) in [
-                ("INSERT INTO policies(id,workspace_id,title,rule,scope,limits,enabled,origin,created_at,updated_at) VALUES('pol_s{n}',?1,'Send {n}','allow','{{}}','{{\"per_day\":50}}',1,'owner',1,1)", 2),
+                ("INSERT INTO policies(id,workspace_id,title,rule,scope,limits,enabled,origin,created_at,updated_at) VALUES('pol_s{n}',?1,'Send {n}','allow','{{}}','{{\"count_per_day\":50}}',1,'owner',1,1)", 2),
                 ("INSERT INTO policy_uses(policy_id,at) VALUES('pol_s1',{n})", 2),
                 ("INSERT INTO forgotten_addresses(workspace_id,hash,at) VALUES(?1,'forgot{n}',1)", 2),
                 ("INSERT INTO suppressions(workspace_id,hash,kind,reason,at) VALUES(?1,'sup{n}','email','asked',1)", 2),
@@ -241,7 +241,7 @@ async fn a_full_home_put_back_keeps_what_was_decided_later_and_loses_nothing() {
     me.call("devices.set_role", json!({"id":"dev3","role":"viewer","workspaces":[ws]})).await.unwrap();
     k.db()
         .write(|tx| {
-            tx.execute("UPDATE policies SET limits='{\"per_day\":2}' WHERE id='pol_s2'", [])?;
+            tx.execute("UPDATE policies SET limits='{\"count_per_day\":2}' WHERE id='pol_s2'", [])?;
             Ok(())
         })
         .unwrap();
