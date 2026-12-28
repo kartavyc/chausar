@@ -8,7 +8,11 @@ use chausar_kernel::Secret;
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde_json::{Map, Value, json};
 
-pub struct Anthropic;
+pub enum Anthropic {
+    Native,
+    /// The owner provides the full API root, including any version prefix.
+    Custom,
+}
 const VERSION: &str = "2026-10-21";
 /// Room to answer. Streaming, so a high ceiling costs nothing unless it is used.
 const ROOM: u64 = 64_000;
@@ -27,7 +31,10 @@ impl Wire for Anthropic {
         h
     }
     fn path(&self) -> &'static str {
-        "/v1/messages"
+        match self {
+            Self::Native => "/v1/messages",
+            Self::Custom => "/messages",
+        }
     }
     fn past(&self, from_agent: bool, text: &str) -> Value {
         json!({ "role": if from_agent { "assistant" } else { "user" }, "content": [{ "type": "text", "text": text }] })

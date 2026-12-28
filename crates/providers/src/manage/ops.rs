@@ -27,7 +27,7 @@ pub struct Connect {
     /// Only if it is not at its usual address.
     #[serde(default)]
     pub base_url: Option<String>,
-    /// For a custom Chat Completions server only. An empty string restores discovery.
+    /// For a custom server only. An empty string restores discovery.
     #[serde(default)]
     pub manual_model: Option<String>,
     /// The owner said yes to `reviewed_access`. Required for a provider with `before_connect`.
@@ -261,7 +261,11 @@ impl Desk {
         let active_workspace = (p.connected && !new_client).then_some(workspace.as_str());
         let exact_test = test_model.is_some();
         let candidate: std::sync::Arc<dyn Backend> = if exact_test {
-            std::sync::Arc::new(models::Api::new(&p.id, &p.name, api, &new_url, source)?.verify_model())
+            std::sync::Arc::new(
+                models::Api::new(&p.id, &p.name, api, &new_url, source)?
+                    .with_server_protocol(reach.protocol)
+                    .verify_model(),
+            )
         } else {
             listed.build_candidate(&c.k, &reach, source, active_workspace)?
         };
@@ -472,7 +476,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
     );
     op!(
         Op::new(Effect::Admin, "providers.add", "Add your own AI provider")
-            .describe("Add a named key for a supported service, a Chat Completions server, or an Agent Client Protocol program.")
+            .describe("Add a named key for a supported service, a custom model server, or an Agent Client Protocol program.")
             .ui_only()
             .timeout(240),
         |d, c, i: Add| d.add(&c, i).await.map(|p| d.show(&c, p))

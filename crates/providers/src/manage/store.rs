@@ -5,6 +5,7 @@ use super::service::AccountService;
 use super::why::{explain, needs_an_answer};
 use crate::backend::*;
 use crate::hub::Choice;
+use crate::models::ServerProtocol;
 use crate::runtime::{Capabilities, ModelInfo};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};
 use chausar_kernel::{
@@ -85,6 +86,8 @@ pub struct Reach {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub service: Option<AccountService>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<ServerProtocol>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub manual_model: Option<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub base_url: String,
@@ -111,6 +114,9 @@ pub struct Provider {
     /// Extra named key using that service's native protocol and locked address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service: Option<AccountService>,
+    /// The request format of a custom server. Existing servers use Chat Completions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<ServerProtocol>,
     /// Owner-entered model instead of server discovery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual_model: Option<String>,
@@ -187,6 +193,8 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Provider> {
     };
     Ok(Provider {
         service: reach.service,
+        protocol: (reach.custom && reach.service.is_none() && reach.command.is_empty())
+            .then(|| reach.protocol.unwrap_or_default()),
         manual_model: reach.manual_model.clone(),
         id: r.get("id")?,
         name: r.get("name")?,

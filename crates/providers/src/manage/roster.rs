@@ -95,6 +95,7 @@ impl Listed {
                         .with_prompt_cache(
                             cache.map(|k| prompt_cache::workspace_mode(k, &self.id, &reach.client_id)),
                         )
+                        .with_server_protocol(reach.protocol)
                         .with_manual_model(reach.manual_model.clone()),
                 )
             }

@@ -17,17 +17,20 @@ pub struct Add {
     /// Another named API key on the service's own address. Mutually exclusive with a server or program.
     #[serde(default)]
     pub service: Option<AccountService>,
-    /// Model ID for a Chat Completions server that does not list its own models.
+    /// Only for a custom server. Defaults to Chat Completions.
+    #[serde(default)]
+    pub protocol: Option<models::ServerProtocol>,
+    /// Model ID for a custom server that does not list its own models.
     #[serde(default)]
     pub manual_model: Option<String>,
-    /// Test this advertised model before saving a Chat Completions server, keeping its full catalogue.
+    /// Test this advertised model before saving a custom server, keeping its full catalogue.
     #[serde(default)]
     pub test_model: Option<String>,
     /// On the local host, use the tested model if this becomes the only connected AI and no usual AI was chosen.
     #[serde(default)]
     pub use_as_first_default: bool,
     pub name: String,
-    /// The address of a server that speaks OpenAI's Chat Completions, such as https://example.com/v1.
+    /// The server API root, including any version prefix, such as https://example.com/v1.
     #[serde(default)]
     pub base_url: Option<String>,
     #[serde(default)]
@@ -98,7 +101,7 @@ impl Desk {
         let name = i.service.map_or_else(|| name.to_string(), |s| format!("{} · {name}", s.label()));
         let server = i.args.is_empty() && i.hosts.is_empty();
         let reach = match (i.service, &base_url, &command) {
-            (Some(s), None, None) if server && i.manual_model.is_none() => {
+            (Some(s), None, None) if server && i.manual_model.is_none() && i.protocol.is_none() => {
                 if i.key.as_deref().is_none_or(|k| k.trim().is_empty()) {
                     return Err(Error::invalid("Enter the key for this account."));
                 }
@@ -109,19 +112,24 @@ impl Desk {
                 service::safe_label(i.key.as_deref(), &[&base_url])?;
                 Reach {
                     base_url,
+                    protocol: i.protocol,
                     manual_model: service::model_id(i.manual_model.as_deref().unwrap_or_default())?,
                     scoped: true,
                     custom: true,
                     ..Reach::default()
                 }
             }
-            (None, None, Some(cmd)) if i.key.is_none() && i.manual_model.is_none() => Reach {
-                command: cmd.clone(),
-                args: good_args(&i.args)?,
-                hosts: good_hosts(&i.hosts)?,
-                custom: true,
-                ..Reach::default()
-            },
+            (None, None, Some(cmd))
+                if i.key.is_none() && i.manual_model.is_none() && i.protocol.is_none() =>
+            {
+                Reach {
+                    command: cmd.clone(),
+                    args: good_args(&i.args)?,
+                    hosts: good_hosts(&i.hosts)?,
+                    custom: true,
+                    ..Reach::default()
+                }
+            }
             _ => {
                 return Err(Error::invalid(
                     "Give either the address of a server or the command of a program.",

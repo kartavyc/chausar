@@ -27,6 +27,18 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use wire::Wire;
 
+/// Wire format only. Custom servers keep their own address, catalogue and credential policy.
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerProtocol {
+    #[default]
+    ChatCompletions,
+    Responses,
+    Messages,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     OpenAi,
@@ -35,7 +47,7 @@ pub enum Kind {
     Gemini,
     Ollama,
     LmStudio,
-    /// Any server that speaks Chat Completions.
+    /// A custom server. Chat Completions is the default.
     Compatible,
 }
 impl Kind {
@@ -63,7 +75,7 @@ impl Kind {
     fn wire(self) -> Box<dyn Wire> {
         match self {
             Kind::OpenAi => Box::new(responses::Responses),
-            Kind::Anthropic => Box::new(anthropic::Anthropic),
+            Kind::Anthropic => Box::new(anthropic::Anthropic::Native),
             Kind::Gemini => Box::new(gemini::Gemini),
             Kind::OpenRouter => Box::new(chat::Chat(Flavour::OpenRouter)),
             Kind::Ollama => Box::new(chat::Chat(Flavour::Ollama)),
@@ -122,6 +134,16 @@ impl Api {
             cache: None,
             workspace: None,
         })
+    }
+    pub(crate) fn with_server_protocol(mut self, protocol: Option<ServerProtocol>) -> Self {
+        if self.kind == Kind::Compatible {
+            self.wire = match protocol.unwrap_or_default() {
+                ServerProtocol::ChatCompletions => return self,
+                ServerProtocol::Responses => Arc::new(responses::Responses),
+                ServerProtocol::Messages => Arc::new(anthropic::Anthropic::Custom),
+            };
+        }
+        self
     }
     pub(crate) fn verify_model(mut self) -> Self {
         self.verify_model = true;
