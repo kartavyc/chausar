@@ -1,0 +1,18 @@
+due_days: terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: original-handoff
+    title: First private handoff of a learner progress report
+    every: once
+    for: {type: tpr_report, bill_to: buyer, if: "state == 'handed_off' and fields.edition == 1 and not empty(fields.handoff_ref)"}
+    components: [original_report]
+    message: invoice-review
+terms: Draft the agreed fee once per original report after the month in which the handoff was recorded closes. The owner reviews the adult buyer, agreed scope, tax and draft before issuing in Money.
+late:
+  - Confirm whether the adult buyer received the issued invoice, then record received payment in Money.
+  - Use the existing private buyer channel for questions about that invoice and keep learner or guardian details out of the correspondence.
+disputes: Compare the signed scope and logged original handoff reference with the draft. If the invoice was issued, use the Money adjustment process after the owner agrees the resolution with the buyer. A replacement report carries no extra fee.
+tax: Use the accountant's confirmed choice and the centre's verified billing details.

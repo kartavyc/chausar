@@ -1,0 +1,513 @@
+{
+  "id": "review-invitations",
+  "title": "Review invited adult enquiries",
+  "summary": "Find recorded adult requests, create a centre enquiry and prepare one exact reply under Outreach approval.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Find waiting adult invitations",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "tpr_invitation",
+            "limit": 5,
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "waiting"
+              },
+              {
+                "field": "invitation_ref",
+                "op": "not_empty"
+              },
+              {
+                "field": "email",
+                "op": "not_empty"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review the adult enquiries individually",
+        "config": {
+          "items": "{{ nodes.queue.output.rows }}"
+        },
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      {
+        "id": "suitable",
+        "kind": "condition",
+        "title": "Does the adult enquiry fit the service?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.unsafe_request }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 900,
+          "y": 0
+        }
+      },
+      {
+        "id": "existing",
+        "kind": "tool",
+        "title": "Find an earlier record for this same invitation",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "tpr_centre",
+            "limit": 2,
+            "where": [
+              {
+                "field": "invitation",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "Does the adult invitation need a centre record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.existing.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the adult buyer enquiry",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "tpr_centre",
+            "fields": {
+              "centre_name": "{{ item.fields.centre_name }}",
+              "coordinator": "{{ item.fields.coordinator }}",
+              "email": "{{ item.fields.email }}",
+              "invitation_ref": "{{ item.fields.invitation_ref }}",
+              "reporting_signal": "{{ item.fields.reporting_signal }}",
+              "evidence_ready": "{{ item.fields.evidence_ready }}",
+              "unsafe_request": "{{ item.fields.unsafe_request }}",
+              "invitation": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "locate",
+        "kind": "tool",
+        "title": "Read the single centre attached to this invitation",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "tpr_centre",
+            "limit": 2,
+            "where": [
+              {
+                "field": "invitation",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "match",
+        "kind": "condition",
+        "title": "Is there exactly one open matching centre enquiry?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.locate.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.locate.output.rows.0.state }}",
+              "op": "eq",
+              "to": "enquiry"
+            },
+            {
+              "value": "{{ nodes.locate.output.rows.0.fields.email }}",
+              "op": "eq",
+              "to": "{{ item.fields.email }}"
+            },
+            {
+              "value": "{{ nodes.locate.output.rows.0.fields.invitation_ref }}",
+              "op": "eq",
+              "to": "{{ item.fields.invitation_ref }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 900,
+          "y": 150
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Write one invited reply for the adult coordinator",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "adult-reply",
+            "record": "{{ nodes.locate.output.rows.0.id }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "owner",
+        "kind": "human",
+        "title": "Check the original invitation and the adult addressee",
+        "config": {
+          "question": "Confirm that the coordinator invited a reply at this address and that no learner or guardian details appear.",
+          "details": "{{ nodes.render.output.body }}",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Queue the exact adult reply for Outreach approval"
+            },
+            {
+              "id": "hold",
+              "label": "Leave this invitation private"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 300
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare one exact reply in Outreach",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "name": "{{ item.fields.coordinator }}",
+              "address": "{{ item.fields.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "approval": "each",
+            "about": {
+              "type": "tpr_centre",
+              "id": "{{ nodes.locate.output.rows.0.id }}"
+            },
+            "purpose": "sales",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "is": "{{ item.fields.email }}",
+                    "words": "The adult reply address still matches the original request."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "invitation_ref",
+                    "is": "{{ item.fields.invitation_ref }}",
+                    "words": "The original adult invitation is still current."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "unsafe_request",
+                    "is": "{{ item.fields.unsafe_request }}",
+                    "words": "The request still fits the agreed service boundary."
+                  },
+                  {
+                    "id": "{{ nodes.locate.output.rows.0.id }}",
+                    "field": "state",
+                    "is": "enquiry",
+                    "words": "The adult centre enquiry is still open."
+                  },
+                  {
+                    "id": "{{ nodes.locate.output.rows.0.id }}",
+                    "field": "email",
+                    "is": "{{ item.fields.email }}",
+                    "words": "The centre record still names the invited reply address."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "mark",
+        "kind": "tool",
+        "title": "Mark the adult invitation as queued",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "prepare_reply"
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "skipped",
+        "kind": "end",
+        "title": "Keep this invited reply private",
+        "config": {
+          "result": {
+            "status": "skipped"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 300
+        }
+      },
+      {
+        "id": "queued",
+        "kind": "end",
+        "title": "The reply waits in Outreach for exact owner approval",
+        "config": {
+          "result": {
+            "status": "queued"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 300
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The adult enquiry review is complete",
+        "config": {
+          "result": {
+            "status": "done"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 450
+        }
+      },
+      {
+        "id": "tool_error",
+        "kind": "end",
+        "title": "The adult enquiry queue could not be read",
+        "config": {
+          "result": {
+            "status": "blocked"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 450
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "queue",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "suitable",
+        "to": "existing",
+        "port": "yes"
+      },
+      {
+        "from": "suitable",
+        "to": "skipped",
+        "port": "no"
+      },
+      {
+        "from": "existing",
+        "to": "skipped",
+        "port": "error"
+      },
+      {
+        "from": "new",
+        "to": "create",
+        "port": "yes"
+      },
+      {
+        "from": "new",
+        "to": "locate",
+        "port": "no"
+      },
+      {
+        "from": "create",
+        "to": "skipped",
+        "port": "error"
+      },
+      {
+        "from": "locate",
+        "to": "skipped",
+        "port": "error"
+      },
+      {
+        "from": "match",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "match",
+        "to": "skipped",
+        "port": "no"
+      },
+      {
+        "from": "render",
+        "to": "skipped",
+        "port": "error"
+      },
+      {
+        "from": "prepare",
+        "to": "skipped",
+        "port": "error"
+      },
+      {
+        "from": "mark",
+        "to": "skipped",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "suitable",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "existing",
+        "to": "new"
+      },
+      {
+        "from": "create",
+        "to": "locate"
+      },
+      {
+        "from": "locate",
+        "to": "match"
+      },
+      {
+        "from": "render",
+        "to": "owner"
+      },
+      {
+        "from": "owner",
+        "to": "prepare",
+        "port": "prepare"
+      },
+      {
+        "from": "owner",
+        "to": "skipped",
+        "port": "hold"
+      },
+      {
+        "from": "prepare",
+        "to": "mark"
+      },
+      {
+        "from": "mark",
+        "to": "queued"
+      }
+    ]
+  }
+}

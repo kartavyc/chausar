@@ -1,0 +1,33 @@
+metrics:
+  - {id: original_deliveries, title: Original private handoffs, definition: Original editions with a recorded guardian handoff., query: {type: tpr_report, where: [{field: state, op: eq, value: handed_off}, {field: edition, op: eq, value: 1}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: on_time, title: On-time original handoffs, definition: Recorded originals that met the agreed deadline., query: {type: tpr_report, where: [{field: state, op: eq, value: handed_off}, {field: edition, op: eq, value: 1}, {field: on_time, op: eq, value: true}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: on_time_rate, title: Original handoff punctuality, definition: On-time share of logged originals. Read with original volume., expr: "m.on_time / max(m.original_deliveries, 1) * 100", unit: percent, good: up}
+  - {id: pending_reports, title: Editions awaiting review or handoff, definition: Open drafts and approved editions without a logged handoff., query: {type: tpr_report, where: [{field: state, op: in, value: [draft, approved]}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+  - {id: comparison_reports, title: Original reports with comparable assessments, definition: Original private handoffs containing a validated pair., query: {type: tpr_report, where: [{field: state, op: eq, value: handed_off}, {field: edition, op: eq, value: 1}, {field: comparable, op: eq, value: true}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: educator_minutes, title: Average educator minutes per original, definition: Recorded educator review time across handed-off originals., query: {type: tpr_report, where: [{field: state, op: eq, value: handed_off}, {field: edition, op: eq, value: 1}], measures: [{fn: avg, field: educator_minutes, as: average}]}, unit: minutes, good: down}
+  - {id: replacements, title: Numbered replacements handed off, definition: Correction editions with a recorded private handoff., query: {type: tpr_report, where: [{field: state, op: eq, value: handed_off}, {field: edition, op: gt, value: 1}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+dashboards:
+  - id: tutor-report-desk
+    title: Tutor report desk
+    pages:
+      - id: reporting
+        title: Private report operations
+        widgets:
+          - {id: delivered, kind: stat, title: Original private handoffs, metric: original_deliveries, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: time, kind: stat, title: Original handoff punctuality, metric: on_time_rate, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: pending, kind: stat, title: Editions waiting, metric: pending_reports, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: review, kind: stat, title: Average educator minutes, metric: educator_minutes, layout: {x: 0, y: 2, w: 6, h: 2}}
+          - {id: revisions, kind: stat, title: Numbered replacements, metric: replacements, layout: {x: 6, y: 2, w: 6, h: 2}}
+improvement:
+  - id: period-review
+    cadence: monthly
+    reads: [original_deliveries, pending_reports, on_time_rate, comparison_reports]
+    question: Which evidence or route checks delayed this month's handoffs, and did any comparison wording confuse the educator?
+    who: owner
+    may_change: [Clarify the next batch's source checklist and request independently verified equivalent assessment forms.]
+  - id: signed-pilot-retro
+    cadence: monthly
+    reads: [educator_minutes, replacements]
+    question: How much time did approval or correction take compared with the signed pilot assumption?
+    who: owner
+    may_change: [Replace cost assumptions with the tutor's timed totals and update the next quote.]

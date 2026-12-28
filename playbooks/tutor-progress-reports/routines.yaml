@@ -1,0 +1,6 @@
+routines:
+  - id: adult-enquiry-review
+    title: Review invited tutor report enquiries
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: review-invitations}
+    why: Review the original adult requests together and decide which private replies to prepare.

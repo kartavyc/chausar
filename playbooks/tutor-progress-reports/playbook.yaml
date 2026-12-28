@@ -1,0 +1,59 @@
+format: 1
+id: tutor-progress-reports
+version: 1.0.0
+title: Tutor progress reports
+summary: Build one private learner report from verified lesson and assessment evidence and record exact educator approval before guardian handoff.
+category: education
+tags: [tutoring, progress-reports, assessment, guardian-communication]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires: {engine: ">=0.1", modules: [business, workflows, agents, outreach, dashboards]}
+parameters:
+  - {id: desk_name, question: What name signs adult buyer enquiries?, kind: text, sample: Linden Tutor Report Desk}
+  - {id: desk_mailbox, question: Which desk-owned mailbox handles invited adult buyer enquiries?, kind: connection, sample: con_tpr_desk, shareable: false}
+  - {id: report_fee, question: What fee did the centre agree per original delivered report?, kind: money, sample: "350"}
+  - {id: terms_days, question: What payment term did the centre agree from invoice issue?, kind: integer, default: 14}
+  - {id: tax_treatment, question: Which treatment did your accountant confirm?, kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: What accountant-confirmed tax rate applies?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: What accountant-confirmed service code applies?, kind: text, required: false}
+  - {id: reverse_charge, question: Does the treatment use reverse charge?, kind: boolean, default: false}
+permissions:
+  - id: assistants-read-no-records
+    title: Report assistants work from invented or de-identified excerpts
+    why: The educator verifies the source records and guardian authorization in the centre's private workspace.
+    rule: deny
+    tools: [objects.get, objects.query, objects.export, objects.create, objects.update, objects.move, playbooks.move, playbooks.render, workflows.run, outreach.start, inbox.send, money.invoice_issue]
+    agents: [evidence-reviewer, family-copy-editor]
+  - id: issuer-review
+    title: Check the exact centre invoice
+    why: The adult buyer and agreed fees need owner review before an invoice is issued.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - id: parent-reporting
+    title: Communication and reporting with parents and carers
+    publisher: UK Department for Education workload reduction toolkit
+    url: https://improve-workload-and-wellbeing-for-school-staff.education.gov.uk/workload-reduction-toolkit/address-workload-issues/communications/share-expectations-for-communication-and-reporting-with-parents-and-carers
+    review_by: "2027-06-30"
+    supports: The supplied research identifies time spent on reporting and the value of agreeing communication expectations with families. This is practice guidance.
+  - id: tutoring-practice
+    title: What to expect from tutor progress reports
+    publisher: Tutopiya
+    url: https://www.tutopiya.com/blog/tutoring-guides/tutor-progress-reports-what-to-expect/
+    review_by: "2027-06-30"
+    supports: The supplied owner guide suggests combining topics, strengths, areas to improve and a next step with observable evidence. This is a tutoring vendor's practice guidance.
+  - id: edusys-erp
+    title: Coaching centre management software
+    publisher: EduSys
+    url: https://edusys.co/en-in/coaching-center-management-software.html
+    review_by: "2027-06-30"
+    supports: The supplied research records a vendor software benchmark of INR 12 to 20 per student per month before taxes. Current pricing and willingness to buy a writing service remain unverified.
+  - id: privacy-research
+    title: Analysis of India's DPDP Act and Rules
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    review_by: "2027-06-30"
+    supports: The supplied secondary commentary identifies children's data and guardian permission as matters to verify before accepting records. Confirm current obligations from authoritative sources with the centre.
+changes: ["1.0.0. Add evidence-led tutor reports, restricted guardian handoff and numbered replacements."]

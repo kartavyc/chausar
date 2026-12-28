@@ -1,0 +1,119 @@
+types:
+  - name: tpr_invitation
+    title: Invited adult enquiry
+    plural: Invited adult enquiries
+    description: An adult coordinator's own request or expressly invited introduction about private tutor reports.
+    title_field: invitation_key
+    fields:
+      - {name: invitation_key, title: Stable enquiry key from the original thread, kind: text, required: true}
+      - {name: centre_name, title: Centre display name, kind: text, required: true}
+      - {name: coordinator, title: Adult coordinator, kind: text, required: true}
+      - {name: email, title: Consented reply address, kind: email, sensitive: true}
+      - {name: invitation_ref, title: Original permission to reply, kind: text, sensitive: true}
+      - {name: reporting_signal, title: Immediate reporting need, kind: text}
+      - {name: evidence_ready, title: Tutor has lesson records, kind: boolean}
+      - {name: unsafe_request, title: Adult enquiry requests prohibited handling, kind: boolean}
+    states:
+      states:
+        - {name: waiting, explain: The desk has yet to review the request.}
+        - {name: queued, explain: The invited reply has been prepared for review., final: true}
+        - {name: closed, explain: The adult request has been closed., final: true}
+      transitions:
+        - {from: waiting, event: prepare_reply, to: queued, by: [owner, system]}
+        - {from: waiting, event: close, to: closed, by: [owner]}
+  - name: tpr_centre
+    title: Tutor report enquiry
+    plural: Tutor report enquiries
+    description: Adult buyer inquiry for an evidence-led reporting pilot.
+    title_field: centre_name
+    fields:
+      - {name: centre_name, title: Centre display name, kind: text, required: true}
+      - {name: coordinator, title: Adult coordinator, kind: text, required: true}
+      - {name: invitation, title: Source invitation, kind: relation, to: tpr_invitation}
+      - {name: email, title: Invited reply address, kind: email, sensitive: true}
+      - {name: invitation_ref, title: Original permission to reply, kind: text, sensitive: true}
+      - {name: reporting_signal, title: Immediate reporting need, kind: text}
+      - {name: evidence_ready, title: Teacher can supply evidence, kind: boolean}
+      - {name: unsafe_request, title: Inappropriate requested scope, kind: boolean}
+      - {name: quote_ref, title: Signed scope and price reference, kind: text, sensitive: true}
+      - {name: reviewer_key, title: Named educator's private reviewer code, kind: text, sensitive: true}
+      - {name: route_policy, title: Agreed private delivery method and retention reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: enquiry, explain: Consent and evidence fit still need a review.}
+        - {name: quoted, explain: An agreed pilot is being scoped.}
+        - {name: commissioned, explain: The buyer agreed the scope and named an educator.}
+        - {name: closed, explain: The centre is no longer accepting reports., final: true}
+      transitions:
+        - {from: enquiry, event: quote, to: quoted, by: [owner]}
+        - {from: quoted, event: commission, to: commissioned, by: [owner], guard: "fields.evidence_ready == true and fields.unsafe_request != true and not empty(fields.quote_ref) and not empty(fields.reviewer_key) and not empty(fields.route_policy)"}
+        - {from: enquiry, event: close, to: closed, by: [owner]}
+        - {from: quoted, event: close, to: closed, by: [owner]}
+        - {from: commissioned, event: close, to: closed, by: [owner]}
+  - name: tpr_learner
+    title: Learner subject register
+    plural: Learner subject registers
+    description: A single learner and subject with the minimum data needed to prepare their report.
+    title_field: learner_key
+    fields:
+      - {name: learner_key, title: Opaque roster and subject key, kind: text, required: true}
+      - {name: centre, title: Commissioned reporting centre, kind: relation, to: tpr_centre, required: true}
+      - {name: buyer, title: Paying centre organisation, kind: relation, to: organisation}
+      - {name: given_name, title: Learner's approved given name, kind: text, sensitive: true}
+      - {name: subject, title: Subject approved for reporting, kind: text}
+  - name: tpr_guardian
+    title: Guardian reporting permission
+    plural: Guardian reporting permissions
+    description: Centre-verified private destination for one learner and subject.
+    title_field: permission_key
+    fields:
+      - {name: permission_key, title: Opaque permission identifier, kind: text, required: true}
+      - {name: learner, title: Exact learner subject register, kind: relation, to: tpr_learner, required: true}
+      - {name: role, title: Verified recipient role, kind: select, options: [guardian, learner, other], required: true}
+      - {name: recipient_key, title: Guardian routing code in the centre's private directory, kind: text, sensitive: true}
+      - {name: route, title: Private destination type, kind: select, options: [private_portal, verified_private_email]}
+      - {name: permission_ref, title: Dated guardian authority and permission evidence, kind: text, sensitive: true}
+      - {name: valid_through, title: Last date covered by permission, kind: date}
+      - {name: revocation_ref, title: Dated revocation evidence, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: pending, explain: The centre has not recorded a verification of this recipient.}
+        - {name: authorized, explain: The centre has checked this private destination and permission.}
+        - {name: revoked, explain: No further handoff to this destination under this permission., final: true}
+      transitions:
+        - {from: pending, event: verify, to: authorized, by: [owner], guard: "fields.role == 'guardian' and not empty(fields.recipient_key) and not empty(fields.permission_ref) and not empty(fields.route) and not empty(fields.valid_through) and empty(fields.revocation_ref)"}
+        - {from: pending, event: revoke, to: revoked, by: [owner], guard: "not empty(fields.revocation_ref)"}
+        - {from: authorized, event: revoke, to: revoked, by: [owner], guard: "not empty(fields.revocation_ref)"}
+  - name: tpr_report
+    title: Tutor report edition
+    plural: Tutor report editions
+    description: One calendar-month report edition with its verified evidence and private approval and handoff history.
+    title_field: report_key
+    fields:
+      - {name: report_key, title: Opaque report edition identifier, kind: text, required: true}
+      - {name: learner, title: Learner and subject register, kind: relation, to: tpr_learner, required: true}
+      - {name: guardian, title: Exact guardian permission, kind: relation, to: tpr_guardian, required: true}
+      - {name: buyer, title: Paying centre organisation, kind: relation, to: organisation}
+      - {name: period, title: Reporting month as YYYY-MM, kind: text, required: true}
+      - {name: due_on, title: Agreed handoff date, kind: date, required: true}
+      - {name: edition, title: Report edition number, kind: integer, required: true}
+      - {name: correction_ref, title: Educator's dated correction source for a replacement, kind: text, sensitive: true}
+      - {name: register, title: Verified lesson and assessment evidence, kind: json, sensitive: true}
+      - {name: approval, title: Exact approved edition and permission snapshot, kind: json, sensitive: true}
+      - {name: handoff_ref, title: Manual transfer reference, kind: text, sensitive: true}
+      - {name: handed_on, title: Date of private handoff, kind: date}
+      - {name: educator_minutes, title: Measured educator minutes, kind: integer}
+      - {name: on_time, title: Original reported on time, kind: boolean}
+      - {name: comparable, title: Report contains a comparable assessment pair, kind: boolean}
+    states:
+      states:
+        - {name: draft, explain: Waiting for sufficient source evidence and educator review.}
+        - {name: approved, explain: The educator approved one exact edition for this guardian route.}
+        - {name: handed_off, explain: The educator recorded the private handoff., final: true}
+        - {name: withdrawn, explain: This unsent edition was retired. Its approval cannot be used., final: true}
+      transitions:
+        - {from: draft, event: approve_edition, to: approved, by: [owner, system], guard: "not empty(fields.approval.reference)"}
+        - {from: approved, event: reopen, to: draft, by: [owner]}
+        - {from: approved, event: log_handoff, to: handed_off, by: [owner, system], guard: "not empty(fields.approval.reference) and not empty(fields.handoff_ref) and not empty(fields.handed_on) and not empty(fields.buyer)"}
+        - {from: draft, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: approved, event: withdraw, to: withdrawn, by: [owner]}

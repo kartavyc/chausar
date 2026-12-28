@@ -1,0 +1,104 @@
+id: guardian-pilot
+title: Walk a verified report from an invited business enquiry through private handoff and billing
+kind: normal
+fixtures: [fixtures/normal.yaml]
+steps:
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Willow Learning Centre, address: "4 Invented Lane, Pune 411001"}}, expect: {output: {title: Willow Learning Centre}}}
+  - call: {op: objects.update, input: {id: "$fixture:learner", fields: {buyer: "$record:organisation:Willow Learning Centre"}}, expect: {}}
+  - call: {op: objects.update, input: {id: "$fixture:original", fields: {buyer: "$record:organisation:Willow Learning Centre"}}, expect: {}}
+  - check: {id: report_scope, record: original, expect: pass}
+  - check: {id: active_route, record: guardian, expect: pass}
+  - call: {op: sandbox.connect, input: {ids: [con_tpr_desk]}, expect: {}}
+  - workflow:
+      id: review-invitations
+      choices: {owner: prepare}
+      expect: {output: {steps: [{node_id: mark, state: done}]}}
+  - approve: {expect: 1, to: coordinator@willow-tuition.example}
+  - workflow: &preview
+      id: prepare-report
+      input: {report_id: "$fixture:original", action: preview}
+      expect:
+        output:
+          output:
+            status: preview
+            subject: "Fractions progress report | November 2026"
+            comparable: true
+            body: &exact_body |
+              # Yara’s Fractions progress report
+
+              Willow Learning Centre · November 2026 · Edition 1
+
+              ## Lessons this month
+
+              4 scheduled lessons: 2 attended, 1 missed, 1 cancelled. Missed lesson dates: 2026-11-12.
+
+              ## What your tutor saw
+
+              On 2026-11-05 the tutor worked on finding equivalent fractions with Yara. Yara drew bar models for equivalent fractions and paused when asked to explain why the numerator and denominator both changed.
+
+              ## Assessment evidence
+
+              The 2026-11-26 assessment score was 8 out of 10. The equivalent 2026-10-22 assessment was 6 out of 10. That is 2 points higher this month.
+
+              ## What to practise next
+
+              Draw matching fraction bars for halves and quarters and explain out loud why the shaded amounts match.
+
+              Please bring questions to your tutor through the centre’s usual private contact route.
+  - workflow: *preview
+  - next_day: {days: 1}
+  - workflow: *preview
+  - sent: {expect: 1}
+  - workflow:
+      id: review-invitations
+      expect: {output: {output: {status: done}}}
+  - approve: {expect: 0, to: coordinator@willow-tuition.example}
+  - call: {op: sandbox.outbox, input: {contains: "Yara"}, expect: {output: {count: 0}}}
+  - economics: {expect: {work_minutes: 24, direct_cost: 200, contribution: 150}}
+  - render: {message: pilot-scope, record: centre, expect: {contains: ["350", Held reports and corrections], absent: [GST]}}
+  - render: {message: intake, record: centre, expect: {contains: [scoring guide and conditions, guardian permissions]}}
+  - render: {message: invoice-review, record: original, expect: {contains: ["350", 14 days from issue]}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$fixture:original", action: release}
+      expect: {output: {output: {status: blocked}}}
+  - workflow:
+      id: prepare-report
+      input: &review {report_id: "$fixture:original", action: review, approval_ref: EDU-WLC-NOV-E1}
+      choices: {confirm: defer}
+      expect: {output: {output: {status: deferred}}}
+  - workflow:
+      id: prepare-report
+      input: *review
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: approved}}}
+  - call: {op: objects.get, input: {id: "$fixture:original"}, expect: {output: {state: approved, fields: {comparable: true, approval: {reference: EDU-WLC-NOV-E1, approved_on: "2026-12-17", body: *exact_body}}}}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$fixture:original", action: release}
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: ready_for_private_handoff, subject: "Fractions progress report | November 2026", body: *exact_body}}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$fixture:original", action: record, receipt: BAD-DATE, delivered: "2026-12-16", minutes: 7}
+      expect: {output: {output: {status: blocked}}}
+  - workflow:
+      id: prepare-report
+      input: &record {report_id: "$fixture:original", action: record, receipt: PRIVATE-TEST-01, delivered: "2026-12-17", minutes: 7}
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: handed_off}}}
+  - workflow:
+      id: prepare-report
+      input: *record
+      expect: {output: {output: {status: blocked}}}
+  - call: {op: objects.get, input: {id: "$fixture:original"}, expect: {output: {state: handed_off, fields: {handoff_ref: PRIVATE-TEST-01, on_time: true, educator_minutes: 7}}}}
+  - call: {op: playbooks.metric, input: {installation: "$installation", metric: original_deliveries}, expect: {output: {value: 1}}}
+  - call: {op: playbooks.metric, input: {installation: "$installation", metric: on_time_rate}, expect: {output: {value: 100}}}
+  - next_day: {days: 18}
+  - workflow: &fee
+      id: draft-report-fee
+      input: {report_id: "$fixture:original"}
+      expect: {output: {output: {status: billing_checked}}}
+  - workflow: *fee
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 1, rows: [{state: draft, fields: {total: {minor: 35000, currency: INR}}}]}}}
+  - sent: {expect: 1}

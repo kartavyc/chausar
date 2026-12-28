@@ -1,0 +1,179 @@
+{
+  "id": "draft-report-fee",
+  "title": "Draft the original report fee",
+  "summary": "Draft a fee for a logged original handoff after the record’s billing month closes.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "report_id",
+        "label": "Original report edition ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Read the original report ledger entry",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.report_id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "billable",
+        "kind": "condition",
+        "title": "Is this a logged original handoff?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.report.output.type }}",
+              "op": "eq",
+              "to": "tpr_report"
+            },
+            {
+              "value": "{{ nodes.report.output.state }}",
+              "op": "eq",
+              "to": "handed_off"
+            },
+            {
+              "value": "{{ nodes.report.output.fields.edition }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.report.output.fields.handoff_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.report.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft the original handoff fee once",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "rule": "original-handoff",
+            "record": "{{ nodes.report.output.id }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "draft_review",
+        "kind": "end",
+        "title": "Review the billing result and any draft in Money",
+        "config": {
+          "result": {
+            "status": "billing_checked"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 0
+        }
+      },
+      {
+        "id": "ineligible",
+        "kind": "end",
+        "title": "There is no charge for this edition",
+        "config": {
+          "result": {
+            "status": "ineligible"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        }
+      },
+      {
+        "id": "tool_error",
+        "kind": "end",
+        "title": "Resolve the recorded buyer or billing issue",
+        "config": {
+          "result": {
+            "status": "blocked"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 150
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "report",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "billable",
+        "to": "bill",
+        "port": "yes"
+      },
+      {
+        "from": "billable",
+        "to": "ineligible",
+        "port": "no"
+      },
+      {
+        "from": "bill",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "report"
+      },
+      {
+        "from": "report",
+        "to": "billable"
+      },
+      {
+        "from": "bill",
+        "to": "draft_review"
+      }
+    ]
+  }
+}

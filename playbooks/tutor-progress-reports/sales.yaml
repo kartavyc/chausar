@@ -1,0 +1,66 @@
+channels:
+  - id: adult-inbound
+    title: Tutor or centre enquiries
+    why: A coordinator asking for help can explain the present reporting burden.
+    steps:
+      - Save a consented adult request and its original thread reference as an Invited adult enquiry.
+      - Run the invitation review and check the draft against the request.
+    limits: [One reply to the original adult address. Close a declined or silent enquiry., Ask for approximate counts and reporting examples using invented data.]
+    needs: [mail]
+    messages: [adult-reply, pilot-scope]
+  - id: invited-referral
+    title: Introductions from tutoring partners
+    why: A neighbouring centre or tutor can introduce an adult buyer who wants a pilot.
+    steps:
+      - Ask your partner to confirm the tutor asked for an introduction.
+      - Add the original consent and use the adult invitation workflow once.
+    limits: [Never harvest tutors' contact lists or enter parent chats. Require express consent for the introduction.]
+    needs: [mail]
+    messages: [adult-reply]
+research:
+  - id: invitation
+    step: Record the adult coordinator, centre, invited address and permission after reading the original request.
+    source: The adult coordinator's email or a written consented introduction.
+    fills: [tpr_invitation.invitation_key, tpr_invitation.centre_name, tpr_invitation.coordinator, tpr_invitation.email, tpr_invitation.invitation_ref]
+    rule: Keep child and guardian information out of the enquiry record.
+  - id: timing
+    step: Record the number of reports usually prepared and the next centre deadline in brief.
+    source: The coordinator's description of their own reporting cycle.
+    fills: [tpr_invitation.reporting_signal]
+    rule: Treat the coordinator's accounts of effort and demand as estimates until timed.
+  - id: usable-input
+    step: Confirm whether tutors have dated notes and whether the requester expects any inappropriate alteration or disclosure.
+    source: The coordinator's answers and an invented example of their current worksheet.
+    fills: [tpr_invitation.evidence_ready, tpr_invitation.unsafe_request]
+    rule: Decline direct-to-child dispatch, invented grades and bulk sharing of individual results.
+qualification:
+  type: tpr_centre
+  rules:
+    - {id: evidence, when: "fields.evidence_ready == true", points: 4, reason: The centre can supply dated records to check.}
+    - {id: current-need, when: "not empty(fields.reporting_signal)", points: 2, reason: The coordinator knows when updates are due.}
+    - {id: reviewer, when: "not empty(fields.reviewer_key)", points: 1, reason: An educator is responsible for the exact wording.}
+  disqualify:
+    - {id: unsuitable, when: "fields.unsafe_request == true", reason: Stop when the buyer asks to alter results or share with an unauthorized recipient.}
+  tiers:
+    - {id: pilot-fit, min: 6, action: Scope one subject and time an educator's review of an invented report.}
+    - {id: evidence-first, min: 0, action: Ask the centre to identify an educator and show how tutor observations are verified.}
+process:
+  - {id: respond, state: tpr_centre.enquiry, goal: Confirm the invitation and evidence fit., owner: owner, messages: [adult-reply], actions: [Read the invited enquiry and verify its adult reply address.], wait_days: 10, if_silent: close, exit: Quote only after the coordinator names a pilot and confirms they can supply verified observations.}
+  - {id: agree, state: tpr_centre.quoted, goal: Agree the scope and private route., owner: owner, messages: [pilot-scope], actions: [Review timing and fees with the coordinator.], wait_days: 14, if_silent: close, exit: Commission only after a signed quote and a named educator review and guardian privacy plan.}
+  - {id: start, state: tpr_centre.commissioned, goal: Set up a safe pilot in the centre workspace., owner: owner, messages: [intake], actions: [Confirm the educator role and rehearsal results before fieldwork.], exit: Close the engagement if the centre withdraws or cannot provide an authorized educator and route.}
+onboarding:
+  type: tpr_centre
+  message: intake
+  form:
+    - {field: quote_ref, label: What signed fee and reporting scope did the centre accept?, sample: LINDEN-PILOT-1, missing: Record the exact written agreement., sensitive: true}
+    - {field: reviewer_key, label: Who verifies evidence and approves each family copy?, sample: EDU-MATH-A, missing: Name the responsible educator in the centre's private directory., sensitive: true}
+    - {field: route_policy, label: Who verifies the private guardian route and handles withdrawal?, sample: ROUTING-PLAN-4, missing: Record the agreed private routing and retention reference., sensitive: true}
+    - {field: evidence_ready, label: Are dated lesson records available from the tutor?, sample: true, valid: "value == true", missing: Ask the tutor to confirm dated source records.}
+  required:
+    - {id: named-educator, what: A named educator and source register, why: A tutor verifies the observation and marks before they can be repeated., how: Assign the educator's routing code and record dated source locators., until: Hold any report with unresolved source rows.}
+    - {id: authorized-destination, what: Guardian authority and one private route per learner-subject report, why: Similar names or shared numbers can misroute sensitive records., how: Check the centre directory and record the permission and its expiry., until: Keep the report within the centre's educator workspace.}
+    - {id: approval-and-price, what: Signed scope and method for collecting exact approval, why: The signed pilot makes the reviewer and fee clear., how: "Agree review timing, exact edition references and the centre's receipt process.", until: Keep an invented-data rehearsal separate from any commissioned work.}
+retention:
+  - {id: reporting-retro, type: tpr_report, when: "state == 'handed_off' and fields.edition == 1", every: once, action: Ask the educator which next-step prompts and comparison caveats families found clear. Collect centre-level themes without identifiers.}
+upsell:
+  - {id: term-summary, type: tpr_report, when: "state == 'handed_off' and fields.comparable == true", every: once, action: Quote a separate term summary only when the educator can reconcile comparable source records and verify current guardian permissions for the wider scope.}

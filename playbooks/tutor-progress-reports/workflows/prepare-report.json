@@ -1,0 +1,1177 @@
+{
+  "id": "prepare-report",
+  "title": "Prepare and release a tutor report",
+  "summary": "Validate one source register, route and edition, then require the educator’s decision for exact approval, private handoff or receipt.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "report_id",
+        "label": "Report edition ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "action",
+        "label": "Action (preview, review, release or record)",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "approval_ref",
+        "label": "Exact educator approval reference for review",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "receipt",
+        "label": "Opaque handoff receipt for record",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "delivered",
+        "label": "Private handoff date (YYYY-MM-DD) for record",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "minutes",
+        "label": "Measured educator minutes for record",
+        "kind": "number",
+        "required": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Read the report edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.report_id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "is_report",
+        "kind": "condition",
+        "title": "Did you choose an active tutor report?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.report.output.type }}",
+              "op": "eq",
+              "to": "tpr_report"
+            },
+            {
+              "value": "{{ nodes.report.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      {
+        "id": "report_rule",
+        "kind": "tool",
+        "title": "Check the edition shape",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "report_scope",
+            "record": "{{ nodes.report.output.id }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Does the report have its source and revision basis?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.report_rule.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 0
+        }
+      },
+      {
+        "id": "learner",
+        "kind": "tool",
+        "title": "Read the exact learner subject register",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.report.output.fields.learner }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "centre",
+        "kind": "tool",
+        "title": "Read the learner’s commissioned centre",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.learner.output.fields.centre }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "guardian",
+        "kind": "tool",
+        "title": "Read only the permission nominated for this edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.report.output.fields.guardian }}"
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "route_rule",
+        "kind": "tool",
+        "title": "Check the named guardian’s permission",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "active_route",
+            "record": "{{ nodes.guardian.output.id }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 150
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "active_route",
+        "kind": "condition",
+        "title": "Is the named permission authorized?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.route_rule.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 150
+        }
+      },
+      {
+        "id": "history",
+        "kind": "tool",
+        "title": "Read editions of this learner’s reporting month",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "tpr_report",
+            "limit": 25,
+            "where": [
+              {
+                "field": "learner",
+                "op": "eq",
+                "value": "{{ nodes.report.output.fields.learner }}"
+              },
+              {
+                "field": "period",
+                "op": "eq",
+                "value": "{{ nodes.report.output.fields.period }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "compile",
+        "kind": "code",
+        "title": "Check the timetable and assessment evidence and build the family copy",
+        "config": {
+          "code": "const {report, learner, centre, guardian, history, now, action} = input;\nconst f = report.fields;\nconst l = learner.fields;\nconst c = centre.fields;\nconst g = guardian.fields;\nconst block = reason => ({ok: false, reason});\nconst today = String(now).slice(0, 10);\nconst token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(value);\nconst day = value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&\n  Number.isFinite(Date.parse(value)) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;\nconst words = (value, limit) => typeof value === 'string' && value === value.trim() &&\n  value.length > 1 && value.length <= limit && /^[\\p{L}\\p{M}][\\p{L}\\p{M} ,.'’()\\-]+$/u.test(value);\nconst active = (record, type) => record.type === type && !record.archived;\nif (!active(report, 'tpr_report') || !active(learner, 'tpr_learner') ||\n    !active(centre, 'tpr_centre') || centre.state !== 'commissioned' ||\n    !token(c.reviewer_key) || !token(c.quote_ref) || !token(c.route_policy) ||\n    c.evidence_ready !== true || c.unsafe_request === true || !f.buyer || f.buyer !== l.buyer) {\n  return block('Match the learner, commissioned centre, assigned educator and billing organisation.');\n}\nif (!active(guardian, 'tpr_guardian') || g.learner !== learner.id ||\n    !token(g.recipient_key) || !token(g.permission_ref) ||\n    !['private_portal', 'verified_private_email'].includes(g.route) ||\n    !day(g.valid_through) || !day(today) || g.valid_through < today) {\n  return block('The permission must match this learner and have a verified private destination and current expiry.');\n}\nif (!['preview', 'review', 'release', 'record'].includes(action) ||\n    (action === 'review' && report.state !== 'draft') ||\n    (['release', 'record'].includes(action) && report.state !== 'approved') ||\n    !['draft', 'approved'].includes(report.state)) {\n  return block('Select Preview or Review on a draft, or Release or Record on an approved edition.');\n}\nconst start = f.period + '-01';\nif (!day(start)) return block('Use a calendar month in YYYY-MM form.');\nconst next = new Date(start + 'T00:00:00Z');\nnext.setUTCMonth(next.getUTCMonth() + 1);\nconst until = next.toISOString().slice(0, 10);\nconst last = new Date(next.getTime() - 86400000).toISOString().slice(0, 10);\nif (today < until || !day(f.due_on) || f.due_on < until ||\n    !Number.isSafeInteger(f.edition) || f.edition < 1 || f.edition > 20) {\n  return block('Use a closed reporting month, a handoff deadline after month end and an edition from 1 to 20.');\n}\nconst windowRows = history.rows;\nif (history.total !== windowRows.length || !windowRows.some(row => row.id === report.id)) {\n  return block('The report edition ledger is incomplete.');\n}\nconst previous = windowRows.filter(row => row.id !== report.id && row.state !== 'withdrawn')\n  .sort((left, right) => left.fields.edition - right.fields.edition);\nif (previous.length !== f.edition - 1 ||\n    previous.some((row, i) => row.fields.edition !== i + 1 || row.state !== 'handed_off' || !row.fields.handoff_ref) ||\n    (f.edition > 1 && !token(f.correction_ref))) {\n  return block('Resolve duplicate or missing report editions and provide a verified correction reference for a replacement.');\n}\nif (!words(l.given_name, 50) || !words(l.subject, 65) || !words(c.centre_name, 90)) {\n  return block('Use a short approved learner given name, subject and centre name without contact details.');\n}\nconst ev = f.register;\nif (!ev || ev.learner_key !== l.learner_key || ev.reviewer !== c.reviewer_key ||\n    !token(ev.verification_ref) || !day(ev.verified_on) || ev.verified_on < last || ev.verified_on > today ||\n    !Number.isSafeInteger(ev.scheduled_count) || ev.scheduled_count < 1 || ev.scheduled_count > 60 ||\n    !token(ev.timetable_ref) || !Array.isArray(ev.lessons) || ev.lessons.length !== ev.scheduled_count) {\n  return block('Supply the assigned educator’s verified complete timetable and evidence register for this learner.');\n}\nconst lessons = new Map();\nconst lessonSources = new Set();\nconst attendanceCount = {attended: 0, missed: 0, cancelled: 0};\nconst missedDates = [];\nfor (const entry of ev.lessons) {\n  if (!entry || !token(entry.key) || !token(entry.source) || lessons.has(entry.key) ||\n      lessonSources.has(entry.source) || !day(entry.date) || entry.date < start || entry.date >= until ||\n      !Object.hasOwn(attendanceCount, entry.status)) {\n    return block('Each timetable entry needs a unique lesson and source row, an in-period date and a verified attendance status.');\n  }\n  lessons.set(entry.key, entry);\n  lessonSources.add(entry.source);\n  attendanceCount[entry.status] += 1;\n  if (entry.status === 'missed') missedDates.push(entry.date);\n}\nconst obs = ev.observation;\nconst baseLesson = obs && lessons.get(obs.lesson_key);\nif (!obs || !baseLesson || baseLesson.status !== 'attended' || !token(obs.source) ||\n    !words(obs.skill, 75) || !words(obs.seen, 190) || !words(obs.practice, 170)) {\n  return block('Supply a tutor-verified observation and practice task linked to an attended lesson.');\n}\nconst assessment = ev.assessment;\nlet comparable = false;\nlet assessmentText;\nconst score = row => row && token(row.source) && day(row.date) &&\n  token(row.skill_code) && token(row.family) && token(row.form) && token(row.rubric) &&\n  ['independent', 'prompted', 'accommodated'].includes(row.support) && token(row.conditions) &&\n  Number.isSafeInteger(row.earned) && Number.isSafeInteger(row.maximum) &&\n  row.maximum >= 1 && row.maximum <= 10000 && row.earned >= 0 && row.earned <= row.maximum;\nif (assessment?.status === 'scored') {\n  const current = assessment.current;\n  const prior = assessment.previous;\n  const tested = current && lessons.get(current.lesson_key);\n  if (!score(current) || !tested || tested.status !== 'attended' || tested.date !== current.date) {\n    return block('Verify the current score and possible points against an attended assessment date.');\n  }\n  if (prior != null && (!score(prior) || prior.date >= start || prior.source === current.source)) {\n    return block('Verify the earlier assessment date, score, scale and distinct source.');\n  }\n  assessmentText = 'The ' + current.date + ' assessment score was ' + current.earned + ' out of ' + current.maximum + '.';\n  comparable = Boolean(prior && token(assessment.equivalence_ref) && prior.form !== current.form &&\n    ['skill_code', 'family', 'rubric', 'support', 'conditions', 'maximum'].every(key => prior[key] === current[key]));\n  if (comparable) {\n    const difference = current.earned - prior.earned;\n    const movement = difference === 0 ? 'the same score on both' : Math.abs(difference) +\n      (Math.abs(difference) === 1 ? ' point ' : ' points ') + (difference > 0 ? 'higher' : 'lower') + ' this month';\n    assessmentText += ' The equivalent ' + prior.date + ' assessment was ' + prior.earned + ' out of ' +\n      prior.maximum + '. That is ' + movement + '.';\n  } else if (prior) {\n    assessmentText += ' We haven’t drawn a comparison with the earlier assessment because the tutor could not verify equivalent forms, scoring and conditions.';\n  } else {\n    assessmentText += ' The tutor has no comparable earlier result on file for this report.';\n  }\n} else if (assessment?.status === 'not_scheduled' && assessment.current == null &&\n    assessment.previous == null && token(assessment.source)) {\n  assessmentText = 'The tutor confirmed that no assessment was scheduled this month.';\n} else if (assessment?.status === 'missed' && assessment.current == null &&\n    assessment.previous == null && token(assessment.source) &&\n    lessons.get(assessment.lesson_key)?.status === 'missed') {\n  assessmentText = 'The scheduled assessment on ' + lessons.get(assessment.lesson_key).date + ' was missed, so there is no score for it.';\n} else {\n  return block('Record a verified score or a confirmed assessment absence. A missing or unverified mark stays on hold.');\n}\nconst attendance = ev.scheduled_count + ' scheduled ' + (ev.scheduled_count === 1 ? 'lesson' : 'lessons') +\n  ': ' + attendanceCount.attended + ' attended, ' + attendanceCount.missed + ' missed, ' +\n  attendanceCount.cancelled + ' cancelled.' +\n  (missedDates.length ? ' Missed lesson dates: ' + missedDates.sort().join(', ') + '.' : '');\nconst months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',\n  'September', 'October', 'November', 'December'];\nconst sentence = value => /\\.$/.test(value) ? value : value + '.';\nconst draft = {\n  name: l.given_name, subject: l.subject, month_label: months[Number(start.slice(5, 7)) - 1] + ' ' + start.slice(0, 4),\n  centre: c.centre_name, edition: f.edition,\n  replacement: f.edition > 1 ? ' (replaces edition ' + (f.edition - 1) + ')' : '',\n  attendance, observation: 'On ' + baseLesson.date + ' the tutor worked on ' + obs.skill +\n    ' with ' + l.given_name + '. ' + sentence(obs.seen),\n  assessment: assessmentText, practice: sentence(obs.practice)\n};\nconst ledger = previous.map(row => [row.id, row.version]);\nconst basis = JSON.stringify({\n  learner: [learner.id, learner.version], centre: [centre.id, centre.version],\n  guardian: [guardian.id, guardian.version], report: report.id, buyer: f.buyer,\n  period: f.period, dueOn: f.due_on, edition: f.edition, correction: f.correction_ref ?? null,\n  register: ev, ledger\n});\nreturn {ok: true, basis, ledger: JSON.stringify(ledger), draft, comparable, today, until};\n",
+          "input": {
+            "report": "{{ nodes.report.output }}",
+            "learner": "{{ nodes.learner.output }}",
+            "centre": "{{ nodes.centre.output }}",
+            "guardian": "{{ nodes.guardian.output }}",
+            "history": "{{ nodes.history.output }}",
+            "now": "{{ now }}",
+            "action": "{{ trigger.action }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "usable",
+        "kind": "condition",
+        "title": "Did the evidence and recipient checks pass?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.compile.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 300
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the exact private family report",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "guardian-report",
+            "with": {
+              "draft": "{{ nodes.compile.output.result.draft }}"
+            }
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "copy_rule",
+        "kind": "tool",
+        "title": "Check that the copy contains no contact details or administrative refs",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "private_copy",
+            "record": "{{ nodes.report.output.id }}",
+            "text": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "safe_copy",
+        "kind": "condition",
+        "title": "Did the family copy pass the privacy check?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.copy_rule.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 450
+        }
+      },
+      {
+        "id": "decide",
+        "kind": "code",
+        "title": "Match the action to the exact copy and approval or receipt",
+        "config": {
+          "code": "const {report, compile, guardian, centre, rendered, action, approvalRef, receipt, delivered, minutes} = input;\nconst f = report.fields, snapshot = f.approval;\nconst token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/.test(value);\nconst block = reason => ({path: 'blocked', reason});\nif (action === 'preview') return {path: 'preview'};\nif (action === 'review') {\n  if (!token(approvalRef)) return block('Enter the educator’s exact edition approval reference.');\n} else if (!snapshot || snapshot.basis !== compile.basis || snapshot.body !== rendered.body ||\n    snapshot.subject !== rendered.subject || !token(snapshot.reference)) {\n  return block('The approved copy, source evidence, permission or destination changed. Reopen and obtain fresh exact approval.');\n}\nif (action === 'record' && (!token(receipt) || typeof delivered !== 'string' ||\n    !/^\\d{4}-\\d{2}-\\d{2}$/.test(delivered) || !Number.isFinite(Date.parse(delivered)) ||\n    new Date(delivered + 'T00:00:00Z').toISOString().slice(0, 10) !== delivered ||\n    delivered < compile.until || delivered < snapshot.approved_on || delivered > compile.today ||\n    !Number.isSafeInteger(minutes) || minutes < 1 || minutes > 720)) {\n  return block('Enter the actual handoff receipt, a valid date since approval and verified educator minutes.');\n}\nconst path = action === 'review' ? 'review' : action;\nconst details = 'Educator directory code: ' + centre.fields.reviewer_key +\n  '\\nGuardian directory code: ' + guardian.fields.recipient_key +\n  '\\nPrivate route: ' + guardian.fields.route + '\\nPermission reference: ' + guardian.fields.permission_ref +\n  '\\n' + (action === 'review' ? 'Educator approval reference: ' + approvalRef :\n    'Approved reference: ' + snapshot.reference) +\n  (action === 'record' ? '\\nHandoff receipt: ' + receipt + ' · ' + delivered + ' · ' + minutes + ' educator minutes' : '') +\n  '\\n\\n' + rendered.subject + '\\n\\n' + rendered.body;\nreturn {path, details, snapshot: {basis: compile.basis, body: rendered.body, subject: rendered.subject,\n  reference: approvalRef, approved_on: compile.today}, onTime: delivered <= f.due_on};\n",
+          "input": {
+            "report": "{{ nodes.report.output }}",
+            "compile": "{{ nodes.compile.output.result }}",
+            "guardian": "{{ nodes.guardian.output }}",
+            "centre": "{{ nodes.centre.output }}",
+            "rendered": "{{ nodes.render.output }}",
+            "action": "{{ trigger.action }}",
+            "approvalRef": "{{ trigger.approval_ref | default(\"\") }}",
+            "receipt": "{{ trigger.receipt | default(\"\") }}",
+            "delivered": "{{ trigger.delivered | default(\"\") }}",
+            "minutes": "{{ trigger.minutes | default(0) }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 450
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "review_or_preview",
+        "kind": "switch",
+        "title": "Preview or continue to an educator decision",
+        "config": {
+          "value": "{{ nodes.decide.output.result.path }}",
+          "cases": [
+            {
+              "id": "preview",
+              "label": "Preview",
+              "op": "eq",
+              "to": "preview"
+            },
+            {
+              "id": "blocked",
+              "label": "Blocked",
+              "op": "eq",
+              "to": "blocked"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 450
+        }
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Educator’s exact edition and guardian review",
+        "config": {
+          "question": "Check this exact copy, source evidence, educator approval or receipt, and the named guardian route in your private directory.",
+          "details": "{{ nodes.decide.output.result.details }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Confirm this action for the displayed exact edition and guardian"
+            },
+            {
+              "id": "defer",
+              "label": "Keep the edition private and stop"
+            }
+          ]
+        },
+        "position": {
+          "x": 900,
+          "y": 450
+        }
+      },
+      {
+        "id": "fresh_report",
+        "kind": "tool",
+        "title": "Recheck the edition after the decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.report.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 450
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_learner",
+        "kind": "tool",
+        "title": "Recheck the learner after the decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.learner.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_centre",
+        "kind": "tool",
+        "title": "Recheck the centre after the decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.centre.output.id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_guardian",
+        "kind": "tool",
+        "title": "Recheck the guardian permission after the decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.guardian.output.id }}"
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_history",
+        "kind": "tool",
+        "title": "Read the edition ledger again",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "tpr_report",
+            "limit": 25,
+            "where": [
+              {
+                "field": "learner",
+                "op": "eq",
+                "value": "{{ nodes.fresh_report.output.fields.learner }}"
+              },
+              {
+                "field": "period",
+                "op": "eq",
+                "value": "{{ nodes.fresh_report.output.fields.period }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh",
+        "kind": "code",
+        "title": "Reject any changed record, edition ledger or guardian permission",
+        "config": {
+          "code": "const {before, learner, guardian, centre, report, currentLearner, currentGuardian, currentCentre, history, ledger, today, now} = input;\nconst unchanged = (old, current) => old.id === current.id && old.version === current.version && !current.archived;\nconst previous = history.rows.filter(row => row.id !== report.id && row.state !== 'withdrawn')\n  .sort((left, right) => left.fields.edition - right.fields.edition);\nreturn unchanged(before, report) && unchanged(learner, currentLearner) &&\n  unchanged(guardian, currentGuardian) && unchanged(centre, currentCentre) &&\n  currentGuardian.state === 'authorized' && !currentGuardian.fields.revocation_ref &&\n  currentGuardian.fields.valid_through >= String(now).slice(0, 10) && today === String(now).slice(0, 10) &&\n  history.total === history.rows.length && history.rows.some(row => row.id === report.id) &&\n  JSON.stringify(previous.map(row => [row.id, row.version])) === ledger;\n",
+          "input": {
+            "before": "{{ nodes.report.output }}",
+            "learner": "{{ nodes.learner.output }}",
+            "guardian": "{{ nodes.guardian.output }}",
+            "centre": "{{ nodes.centre.output }}",
+            "report": "{{ nodes.fresh_report.output }}",
+            "currentLearner": "{{ nodes.fresh_learner.output }}",
+            "currentGuardian": "{{ nodes.fresh_guardian.output }}",
+            "currentCentre": "{{ nodes.fresh_centre.output }}",
+            "history": "{{ nodes.fresh_history.output }}",
+            "ledger": "{{ nodes.compile.output.result.ledger }}",
+            "today": "{{ nodes.compile.output.result.today }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Is the reviewed information still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 750
+        }
+      },
+      {
+        "id": "apply",
+        "kind": "switch",
+        "title": "Apply the confirmed action",
+        "config": {
+          "value": "{{ nodes.decide.output.result.path }}",
+          "cases": [
+            {
+              "id": "review",
+              "label": "Review",
+              "op": "eq",
+              "to": "review"
+            },
+            {
+              "id": "release",
+              "label": "Release",
+              "op": "eq",
+              "to": "release"
+            },
+            {
+              "id": "record",
+              "label": "Record",
+              "op": "eq",
+              "to": "record"
+            }
+          ]
+        },
+        "position": {
+          "x": 300,
+          "y": 750
+        }
+      },
+      {
+        "id": "save_approval",
+        "kind": "tool",
+        "title": "Store the educator’s exact approval",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.fresh_report.output.id }}",
+            "version": "{{ nodes.fresh_report.output.version }}",
+            "fields": {
+              "approval": "{{ nodes.decide.output.result.snapshot }}",
+              "comparable": "{{ nodes.compile.output.result.comparable }}"
+            }
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 750
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "approved",
+        "kind": "tool",
+        "title": "Move the exact edition to Approved",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.fresh_report.output.id }}",
+            "event": "approve_edition"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 750
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "save_handoff",
+        "kind": "tool",
+        "title": "Record the centre’s actual private handoff",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.fresh_report.output.id }}",
+            "version": "{{ nodes.fresh_report.output.version }}",
+            "fields": {
+              "handoff_ref": "{{ trigger.receipt }}",
+              "handed_on": "{{ trigger.delivered }}",
+              "educator_minutes": "{{ trigger.minutes }}",
+              "on_time": "{{ nodes.decide.output.result.onTime }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 750
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "handed_off",
+        "kind": "tool",
+        "title": "Move the receipted edition to Handed off",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.fresh_report.output.id }}",
+            "event": "log_handoff"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 900
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "previewed",
+        "kind": "end",
+        "title": "Inspect the exact family copy in the private workspace",
+        "config": {
+          "result": {
+            "status": "preview",
+            "subject": "{{ nodes.render.output.subject }}",
+            "body": "{{ nodes.render.output.body }}",
+            "comparable": "{{ nodes.compile.output.result.comparable }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 900
+        }
+      },
+      {
+        "id": "approved_end",
+        "kind": "end",
+        "title": "The educator approved this exact version",
+        "config": {
+          "result": {
+            "status": "approved"
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 900
+        }
+      },
+      {
+        "id": "handoff_ready",
+        "kind": "end",
+        "title": "Use this copy after a final directory check in the private centre route",
+        "config": {
+          "result": {
+            "status": "ready_for_private_handoff",
+            "subject": "{{ nodes.render.output.subject }}",
+            "body": "{{ nodes.render.output.body }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 900
+        }
+      },
+      {
+        "id": "recorded",
+        "kind": "end",
+        "title": "The centre’s private handoff was recorded",
+        "config": {
+          "result": {
+            "status": "handed_off"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 900
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "The educator deferred the action",
+        "config": {
+          "result": {
+            "status": "deferred"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1050
+        }
+      },
+      {
+        "id": "wrong_report",
+        "kind": "end",
+        "title": "Select an active tutor report edition",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Select an active tutor report edition."
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 1050
+        }
+      },
+      {
+        "id": "report_hold",
+        "kind": "end",
+        "title": "Keep an unsupported draft private",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.report_rule.output.message }}"
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 1050
+        }
+      },
+      {
+        "id": "route_hold",
+        "kind": "end",
+        "title": "Keep the report private until the permission is verified",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "The guardian permission is pending, revoked or outside the approved route."
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 1050
+        }
+      },
+      {
+        "id": "evidence_hold",
+        "kind": "end",
+        "title": "Keep the report private until the evidence or destination is resolved",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.compile.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 1050
+        }
+      },
+      {
+        "id": "copy_hold",
+        "kind": "end",
+        "title": "Keep the copy private and resolve identifiers",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "The family copy did not pass its privacy check."
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1200
+        }
+      },
+      {
+        "id": "approval_hold",
+        "kind": "end",
+        "title": "Keep the edition private until approval or receipt is verified",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.decide.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 1200
+        }
+      },
+      {
+        "id": "fresh_hold",
+        "kind": "end",
+        "title": "Stop the action and get the current evidence or permission",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "The report, evidence, date or guardian permission changed during review."
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 1200
+        }
+      },
+      {
+        "id": "invalid_action",
+        "kind": "end",
+        "title": "Stop the unrecognized action",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Choose a supported report action."
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 1200
+        }
+      },
+      {
+        "id": "tool_error",
+        "kind": "end",
+        "title": "Keep the copy private and inspect the failed step",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "A report check or record operation failed. Inspect the failed step before retrying."
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 1200
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "report",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "is_report",
+        "to": "report_rule",
+        "port": "yes"
+      },
+      {
+        "from": "is_report",
+        "to": "wrong_report",
+        "port": "no"
+      },
+      {
+        "from": "report_rule",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "eligible",
+        "to": "learner",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "report_hold",
+        "port": "no"
+      },
+      {
+        "from": "learner",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "centre",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "guardian",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "route_rule",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "active_route",
+        "to": "history",
+        "port": "yes"
+      },
+      {
+        "from": "active_route",
+        "to": "route_hold",
+        "port": "no"
+      },
+      {
+        "from": "history",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "compile",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "usable",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "usable",
+        "to": "evidence_hold",
+        "port": "no"
+      },
+      {
+        "from": "render",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "copy_rule",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "safe_copy",
+        "to": "decide",
+        "port": "yes"
+      },
+      {
+        "from": "safe_copy",
+        "to": "copy_hold",
+        "port": "no"
+      },
+      {
+        "from": "decide",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "review_or_preview",
+        "to": "previewed",
+        "port": "preview"
+      },
+      {
+        "from": "review_or_preview",
+        "to": "approval_hold",
+        "port": "blocked"
+      },
+      {
+        "from": "review_or_preview",
+        "to": "confirm",
+        "port": "other"
+      },
+      {
+        "from": "confirm",
+        "to": "fresh_report",
+        "port": "confirm"
+      },
+      {
+        "from": "confirm",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "fresh_report",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "fresh_learner",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "fresh_centre",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "fresh_guardian",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "fresh_history",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "fresh",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "unchanged",
+        "to": "apply",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "fresh_hold",
+        "port": "no"
+      },
+      {
+        "from": "apply",
+        "to": "save_approval",
+        "port": "review"
+      },
+      {
+        "from": "apply",
+        "to": "handoff_ready",
+        "port": "release"
+      },
+      {
+        "from": "apply",
+        "to": "save_handoff",
+        "port": "record"
+      },
+      {
+        "from": "apply",
+        "to": "invalid_action",
+        "port": "other"
+      },
+      {
+        "from": "save_approval",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "approved",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "save_handoff",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "handed_off",
+        "to": "tool_error",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "report"
+      },
+      {
+        "from": "report",
+        "to": "is_report"
+      },
+      {
+        "from": "report_rule",
+        "to": "eligible"
+      },
+      {
+        "from": "learner",
+        "to": "centre"
+      },
+      {
+        "from": "centre",
+        "to": "guardian"
+      },
+      {
+        "from": "guardian",
+        "to": "route_rule"
+      },
+      {
+        "from": "route_rule",
+        "to": "active_route"
+      },
+      {
+        "from": "history",
+        "to": "compile"
+      },
+      {
+        "from": "compile",
+        "to": "usable"
+      },
+      {
+        "from": "render",
+        "to": "copy_rule"
+      },
+      {
+        "from": "copy_rule",
+        "to": "safe_copy"
+      },
+      {
+        "from": "decide",
+        "to": "review_or_preview"
+      },
+      {
+        "from": "fresh_report",
+        "to": "fresh_learner"
+      },
+      {
+        "from": "fresh_learner",
+        "to": "fresh_centre"
+      },
+      {
+        "from": "fresh_centre",
+        "to": "fresh_guardian"
+      },
+      {
+        "from": "fresh_guardian",
+        "to": "fresh_history"
+      },
+      {
+        "from": "fresh_history",
+        "to": "fresh"
+      },
+      {
+        "from": "fresh",
+        "to": "unchanged"
+      },
+      {
+        "from": "save_approval",
+        "to": "approved"
+      },
+      {
+        "from": "approved",
+        "to": "approved_end"
+      },
+      {
+        "from": "save_handoff",
+        "to": "handed_off"
+      },
+      {
+        "from": "handed_off",
+        "to": "recorded"
+      }
+    ]
+  },
+  "main": true
+}

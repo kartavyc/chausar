@@ -1,0 +1,66 @@
+customer:
+  who: Independent tutors and small coaching centres that already keep lesson registers and want a regular private update for each family.
+  size: Start with one subject and a small batch for which a named educator can review each learner's report.
+  where: Start with Indian tuition centres that can use English for family reports and already have a private guardian channel.
+  buyer: The tutor or centre owner responsible for teaching records, educator approval and guardian access.
+  signals:
+    - A guardian asks what was covered and what to practise before an exam.
+    - A new batch makes it hard to turn timetable entries, workbook notes and marks into consistent individual reports.
+  not_for:
+    - Operators with no verified lesson observations or who ask for raised marks, hidden absences, direct messages to minors or wider access to the class register.
+problem:
+  statement: A timetable, a mark register and a tutor's observations answer different questions. Assembling them in a hurry can turn a missed lesson into a low score or present unrelated tests as progress.
+  cost: Tutors spend preparation time finding old notes and answering families' questions when an update gives no clear task or evidence.
+  alternatives:
+    - Tutors can write their own updates by hand or buy a centre ERP and keep evidence checks and report writing in house. The EduSys source describes the ERP alternative.
+outcome:
+  statement: Track which original reports reach an authorized guardian, which reports are held, and how much educator time the handoffs take.
+  measured_by: [original_deliveries, on_time_rate, pending_reports, comparison_reports, educator_minutes, replacements]
+offer:
+  name: Private monthly tutor progress reports
+  summary: Prepare a family-readable report for one learner, one subject and one complete calendar month from educator-verified inputs.
+  deliverables:
+    - {what: An individual report with attendance, a dated observation, available assessment evidence and a specific practice task., by: [prepare-evidence, review-report]}
+    - {what: A private record of the exact educator approval and the guardian handoff reference., by: [review-report, handoff-report]}
+  includes:
+    - {what: A numbered replacement when the educator verifies a correction to a delivered report., by: [review-report, handoff-report]}
+  excludes:
+    - Original teaching or marking, diagnosis, school grades, cohort comparisons, class or sibling mailings, portal administration and delivery by the reporting desk.
+  cycle: One complete calendar month per learner and subject. Agree the report deadline and manual guardian route at intake.
+  pilot: Use an invented learner to test the evidence register, review and private copy procedure. Time the first commissioned batch and review its holds together.
+pricing:
+  model: A fixed fee for each original report with a recorded private handoff. Held reports and replacements carry no fee.
+  components:
+    - {id: original_report, label: Original progress report, kind: fixed, price: report_fee, when: After the original handoff is recorded.}
+  guidance:
+    - Set the rate from timed intake and educator review of the pilot. Quote the adult buyer and specify the treatment of revisions.
+    - ERP subscriptions price software. Use the benchmark to discuss the buyer's current process and measure their time before setting a service fee.
+economics:
+  assumptions:
+    - {id: prepare, label: Desk preparation per report, value: 12, unit: minutes, source: estimate, note: Time source checking and data entry on the first small batch.}
+    - {id: educator, label: Educator review per report, value: 8, unit: minutes, source: estimate, note: Record review minutes at each private handoff.}
+    - {id: rework, label: Correction allowance per report, value: 4, unit: minutes, source: estimate, note: Divide observed correction time by delivered originals after the first two cycles.}
+    - {id: hourly, label: Loaded labour cost, value: 450, unit: rupees per hour, source: estimate, note: Replace with the owner's loaded hourly cost for the work.}
+    - {id: tools, label: Tool allocation per report, value: 20, unit: rupees, source: estimate, note: Allocate actual workspace and secure delivery costs across original deliveries.}
+  formulas:
+    - {id: work_minutes, label: Estimated minutes per original, expr: a.prepare + a.educator + a.rework, unit: minutes}
+    - {id: direct_cost, label: Estimated direct cost per original, expr: f.work_minutes * a.hourly / 60 + a.tools, unit: rupees}
+    - {id: contribution, label: Estimated contribution before tax, expr: params.report_fee - f.direct_cost, unit: rupees}
+  sensitivity:
+    - Measure how disputed marks, repeated consent checks and manual transcription affect time before quoting a larger cohort.
+limits:
+  - id: family-privacy
+    kind: privacy
+    rule: Release one learner's copy privately to the verified guardian named for that learner and subject. Remove a withdrawn route from use immediately.
+    handling: Check an active matching permission and require the educator to verify the current private destination before release. Store opaque references for the route and consent. The centre controls any copies already handed off.
+    sources: [privacy-research, parent-reporting]
+    enforced_by: [active_route, private_copy, educator_review]
+  - id: honest-evidence
+    kind: ethics
+    rule: Quote verified marks exactly and compare only proven equivalent assessments. Describe attendance separately from ability.
+    handling: Reject inconsistent source rows, omit unavailable marks and withhold trends when the method changed. The educator checks the exact copy against the source excerpts before approval.
+    sources: [tutoring-practice, parent-reporting]
+    enforced_by: [report_scope, private_copy, educator_review]
+check_before_relying:
+  - The supplied December research cites secondary commentary on Indian children's privacy duties. The centre must verify current requirements, guardian authority, age-specific duties and a retention schedule before collecting any live learner data.
+  - The time and unit-cost figures are pilot estimates. The supplied service research does not establish a prevailing fee for a done-for-you report.

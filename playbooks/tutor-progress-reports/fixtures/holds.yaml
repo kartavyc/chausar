@@ -1,0 +1,36 @@
+note: This is an invented centre and its invented worksheet, with no real contacts or learner information.
+records:
+  - ref: centre
+    type: tpr_centre
+    state: commissioned
+    fields: {centre_name: Juniper Study Room, coordinator: Sela West, evidence_ready: true, unsafe_request: false, quote_ref: JSR-QUOTE, reviewer_key: JSR-EDU-A, route_policy: JSR-ROUTING}
+  - ref: learner
+    type: tpr_learner
+    fields: {learner_key: JUNIPER-RATIO, centre: centre, given_name: Iona, subject: Ratios}
+  - ref: sibling
+    type: tpr_learner
+    fields: {learner_key: JUNIPER-SIBLING, centre: centre, given_name: Orla, subject: Ratios}
+  - ref: sibling-permission
+    type: tpr_guardian
+    state: authorized
+    fields: {permission_key: JUNIPER-SIB-PERM, learner: sibling, role: guardian, recipient_key: JUNIPER-G-SIB, route: private_portal, permission_ref: PERMISSION-SIB, valid_through: "2027-03-31"}
+  - ref: permission
+    type: tpr_guardian
+    state: authorized
+    fields: {permission_key: JUNIPER-PERM, learner: learner, role: guardian, recipient_key: JUNIPER-G-ONE, route: private_portal, permission_ref: PERMISSION-ONE, valid_through: "2027-03-31"}
+  - ref: direct-learner
+    type: tpr_guardian
+    fields: {permission_key: JUNIPER-CHILD, learner: learner, role: learner, recipient_key: JUNIPER-CHILD-ROUTE, route: private_portal, permission_ref: REQUEST-CHILD, valid_through: "2027-03-31"}
+  - ref: expired
+    type: tpr_guardian
+    state: authorized
+    fields: {permission_key: JUNIPER-EXPIRED, learner: learner, role: guardian, recipient_key: JUNIPER-G-OLD, route: private_portal, permission_ref: PERMISSION-OLD, valid_through: "2026-11-30"}
+  - ref: holds
+    type: tpr_report
+    fields:
+      report_key: JSR-NOV-HOLDS
+      learner: learner
+      guardian: permission
+      period: "2026-11"
+      due_on: "2026-12-22"
+      edition: 1

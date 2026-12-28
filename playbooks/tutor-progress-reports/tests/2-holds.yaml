@@ -1,0 +1,157 @@
+id: evidence-and-permissions
+title: Hold missing or implausible evidence and block sibling, learner, expired and withdrawn routes
+kind: missing_information
+fixtures: [fixtures/holds.yaml]
+steps:
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Juniper Study Room}}, expect: {}}
+  - call: {op: objects.update, input: {id: "$fixture:learner", fields: {buyer: "$record:organisation:Juniper Study Room"}}, expect: {}}
+  - call: {op: objects.update, input: {id: "$fixture:holds", fields: {buyer: "$record:organisation:Juniper Study Room"}}, expect: {}}
+  - check: {id: report_scope, record: holds, expect: fail}
+  - check: {id: active_route, record: direct-learner, expect: fail}
+  - transition: {record: direct-learner, event: verify, expect: refused}
+  - workflow:
+      id: prepare-report
+      input: &preview {report_id: "$fixture:holds", action: preview}
+      expect: {output: {output: {status: blocked}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:holds"
+        fields:
+          register: &valid_register
+            learner_key: JUNIPER-RATIO
+            reviewer: JSR-EDU-A
+            verification_ref: JSR-NOV-VERIFY
+            verified_on: "2026-12-01"
+            timetable_ref: JSR-NOV-ATT
+            scheduled_count: 2
+            lessons: &lessons
+              - {key: JSR-A, source: JSR-ATT-A, date: "2026-11-11", status: attended}
+              - {key: JSR-B, source: JSR-ATT-B, date: "2026-11-18", status: missed}
+            observation: &observation
+              lesson_key: JSR-A
+              source: JSR-OBS-A
+              skill: matching ratios
+              seen: Iona drew matching groups without prompting.
+              practice: Draw two groups and explain which quantities stay in proportion.
+            assessment: {status: missed, source: JSR-TEST-MISSED, lesson_key: JSR-B}
+      expect: {}
+  - workflow:
+      id: prepare-report
+      input: *preview
+      expect: {output: {output: {status: preview, comparable: false}, steps: [{node_id: compile, output: {result: {draft: {assessment: "The scheduled assessment on 2026-11-18 was missed, so there is no score for it."}}}}]}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:holds"
+        fields:
+          register:
+            learner_key: JUNIPER-RATIO
+            reviewer: JSR-EDU-A
+            verification_ref: JSR-NOV-VERIFY
+            verified_on: "2026-12-01"
+            timetable_ref: JSR-NOV-ATT
+            scheduled_count: 2
+            lessons: *lessons
+            observation:
+              lesson_key: JSR-B
+              source: JSR-OBS-A
+              skill: matching ratios
+              seen: Iona drew matching groups without prompting.
+              practice: Draw two groups and explain which quantities stay in proportion.
+            assessment: {status: missed, source: JSR-TEST-MISSED, lesson_key: JSR-B}
+      expect: {}
+  - workflow:
+      id: prepare-report
+      input: *preview
+      expect: {output: {output: {status: blocked, reason: Supply a tutor-verified observation and practice task linked to an attended lesson.}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:holds"
+        fields:
+          register:
+            learner_key: JUNIPER-RATIO
+            reviewer: JSR-EDU-A
+            verification_ref: JSR-NOV-VERIFY
+            verified_on: "2026-12-01"
+            timetable_ref: JSR-NOV-ATT
+            scheduled_count: 2
+            lessons: *lessons
+            observation: *observation
+            assessment:
+              status: scored
+              current: {lesson_key: JSR-A, source: JSR-TEST-A, date: "2026-11-11", skill_code: RATIOS, family: GROUPS, form: FORM-A, rubric: RUBRIC-A, support: independent, conditions: ROOM-A, earned: 11, maximum: 10}
+      expect: {}
+  - workflow:
+      id: prepare-report
+      input: *preview
+      expect: {output: {output: {status: blocked, reason: Verify the current score and possible points against an attended assessment date.}}}
+  - call: {op: objects.update, input: {id: "$fixture:holds", fields: {guardian: "$fixture:sibling-permission", register: *valid_register}}, expect: {}}
+  - workflow:
+      id: prepare-report
+      input: *preview
+      expect: &bad_route {output: {output: {status: blocked, reason: The permission must match this learner and have a verified private destination and current expiry.}}}
+  - call: {op: objects.update, input: {id: "$fixture:holds", fields: {guardian: "$fixture:expired"}}, expect: {}}
+  - workflow: {id: prepare-report, input: *preview, expect: *bad_route}
+  - call: {op: objects.update, input: {id: "$fixture:holds", fields: {guardian: "$fixture:permission"}}, expect: {}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$fixture:holds", action: review, approval_ref: JSR-APPROVAL-01}
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: approved}}}
+  - call: {op: objects.update, input: {id: "$fixture:permission", fields: {recipient_key: JUNIPER-G-CHANGED}}, expect: {}}
+  - workflow:
+      id: prepare-report
+      input: &release {report_id: "$fixture:holds", action: release}
+      expect: {output: {output: {status: blocked, reason: "The approved copy, source evidence, permission or destination changed. Reopen and obtain fresh exact approval."}}}
+  - call: {op: objects.move, input: {id: "$fixture:holds", event: reopen}, expect: {output: {state: draft}}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$fixture:holds", action: review, approval_ref: JSR-APPROVAL-02}
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: approved}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:holds"
+        fields:
+          register:
+            learner_key: JUNIPER-RATIO
+            reviewer: JSR-EDU-A
+            verification_ref: JSR-NOV-SECOND-VERIFY
+            verified_on: "2026-12-02"
+            timetable_ref: JSR-NOV-ATT
+            scheduled_count: 2
+            lessons: *lessons
+            observation:
+              lesson_key: JSR-A
+              source: JSR-OBS-A
+              skill: matching ratios
+              seen: Iona drew matching groups after a prompt.
+              practice: Draw two groups and explain which quantities stay in proportion.
+            assessment: {status: not_scheduled, source: JSR-TIMETABLE-NO-TEST}
+      expect: {}
+  - workflow:
+      id: prepare-report
+      input: *release
+      expect: {output: {output: {status: blocked, reason: "The approved copy, source evidence, permission or destination changed. Reopen and obtain fresh exact approval."}}}
+  - call: {op: objects.move, input: {id: "$fixture:holds", event: reopen}, expect: {output: {state: draft}}}
+  - workflow:
+      id: prepare-report
+      input: *preview
+      expect: {output: {output: {status: preview, comparable: false}, steps: [{node_id: compile, output: {result: {draft: {assessment: The tutor confirmed that no assessment was scheduled this month.}}}}]}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$fixture:holds", action: review, approval_ref: JSR-APPROVAL-03}
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: approved}}}
+  - call: {op: objects.update, input: {id: "$fixture:permission", fields: {revocation_ref: JSR-STOP-01}}, expect: {output: {state: authorized}}}
+  - workflow:
+      id: prepare-report
+      input: *release
+      expect: &revoked {output: {output: {status: blocked, reason: "The guardian permission is pending, revoked or outside the approved route."}}}
+  - call: {op: objects.move, input: {id: "$fixture:permission", event: revoke}, expect: {output: {state: revoked}}}
+  - workflow: {id: prepare-report, input: *release, expect: *revoked}
+  - call: {op: objects.get, input: {id: "$fixture:holds"}, expect: {output: {state: approved}}}
+  - sent: {expect: 0}

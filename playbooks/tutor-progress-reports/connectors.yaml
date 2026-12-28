@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Reporting desk's adult-enquiry mailbox
+    why: Stage one reply to an invited adult buyer for owner approval.
+    optional: true
+    tools: []
+    manual: Leave the invitation routine paused without a desk mailbox. The owner checks the original adult request and can answer privately using the centre's existing enquiry process. The playbook never connects a guardian destination.

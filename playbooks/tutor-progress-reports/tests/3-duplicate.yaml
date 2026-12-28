@@ -1,0 +1,105 @@
+id: duplicate-and-correction
+title: Reject duplicate and skipped editions and require new approval for a corrected assessment
+kind: duplicate
+fixtures: [fixtures/normal.yaml]
+steps:
+  - call: {op: objects.update, input: {id: "$fixture:learner", fields: {buyer: "$record:organisation:Willow Learning Centre"}}, expect: {}}
+  - call: {op: objects.update, input: {id: "$fixture:original", fields: {buyer: "$record:organisation:Willow Learning Centre"}}, expect: {}}
+  - call:
+      op: objects.create
+      input:
+        type: tpr_report
+        fields:
+          report_key: DUPLICATE-EDITION-ONE
+          learner: "$fixture:learner"
+          guardian: "$fixture:guardian"
+          buyer: "$record:organisation:Willow Learning Centre"
+          period: "2026-11"
+          due_on: "2026-12-20"
+          edition: 1
+      expect: {output: {state: draft}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$fixture:original", action: preview}
+      expect: &duplicate_result {output: {output: {status: blocked, reason: Resolve duplicate or missing report editions and provide a verified correction reference for a replacement.}}}
+  - call: {op: objects.move, input: {id: "$record:tpr_report:DUPLICATE-EDITION-ONE", event: withdraw}, expect: {output: {state: withdrawn}}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$fixture:original", action: review, approval_ref: EDU-DUP-ORIGINAL}
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: approved}}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$fixture:original", action: record, receipt: PRIVATE-DUP-E1, delivered: "2027-01-04", minutes: 6}
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: handed_off}}}
+  - call:
+      op: objects.create
+      input:
+        type: tpr_report
+        fields:
+          report_key: WLC-DUP-R2
+          learner: "$fixture:learner"
+          guardian: "$fixture:guardian"
+          buyer: "$record:organisation:Willow Learning Centre"
+          period: "2026-11"
+          due_on: "2026-12-20"
+          edition: 3
+          correction_ref: WLC-CORRECTION-01
+          register:
+            reviewer: EDU-WLC-A
+            learner_key: LEARN-WLC-FRAC
+            verification_ref: WLC-VERIFY-CORRECTED
+            verified_on: "2027-01-04"
+            timetable_ref: WLC-CORRECTED-TIMETABLE
+            scheduled_count: 4
+            lessons:
+              - {key: LSN-A, source: ATT-WLC-11-A, date: "2026-11-05", status: attended}
+              - {key: LSN-B, source: ATT-WLC-11-B, date: "2026-11-12", status: missed}
+              - {key: LSN-C, source: ATT-WLC-11-C, date: "2026-11-19", status: cancelled}
+              - {key: LSN-D, source: ATT-WLC-11-D, date: "2026-11-26", status: attended}
+            observation: {lesson_key: LSN-D, source: C-WLC-OBS, skill: finding equivalent fractions, seen: Yara explained the matching bars using a tutor prompt., practice: Draw bars for thirds and sixths and explain why the marked parts match.}
+            assessment:
+              status: scored
+              equivalence_ref: WLC-FORMS
+              current: {lesson_key: LSN-D, source: C-SCORE-11, date: "2026-11-26", skill_code: EQUIV-FRAC, family: BAR-MODELS, form: FORM-B, rubric: RUBRIC-A, support: prompted, conditions: PAPER-ROOM-A, earned: 7, maximum: 10}
+              previous: {source: C-SCORE-10, date: "2026-10-22", skill_code: EQUIV-FRAC, family: BAR-MODELS, form: FORM-A, rubric: RUBRIC-A, support: independent, conditions: PAPER-ROOM-A, earned: 6, maximum: 10}
+      expect: {}
+  - workflow:
+      id: prepare-report
+      input: &replacement_preview {report_id: "$record:tpr_report:WLC-DUP-R2", action: preview}
+      expect: *duplicate_result
+  - call: {op: objects.update, input: {id: "$record:tpr_report:WLC-DUP-R2", fields: {edition: 2}}, expect: {}}
+  - workflow:
+      id: prepare-report
+      input: *replacement_preview
+      expect:
+        output:
+          output: {status: preview, comparable: false}
+          steps:
+            - node_id: compile
+              output:
+                result:
+                  draft:
+                    replacement: " (replaces edition 1)"
+                    assessment: "The 2026-11-26 assessment score was 7 out of 10. We haven’t drawn a comparison with the earlier assessment because the tutor could not verify equivalent forms, scoring and conditions."
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$record:tpr_report:WLC-DUP-R2", action: release}
+      expect: {output: {output: {status: blocked}}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$record:tpr_report:WLC-DUP-R2", action: review, approval_ref: EDU-DUP-REPLACEMENT}
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: approved}}}
+  - workflow:
+      id: prepare-report
+      input: {report_id: "$record:tpr_report:WLC-DUP-R2", action: record, receipt: PRIVATE-DUP-E2, delivered: "2027-01-04", minutes: 6}
+      choices: {confirm: confirm}
+      expect: {output: {output: {status: handed_off}}}
+  - workflow:
+      id: draft-report-fee
+      input: {report_id: "$record:tpr_report:WLC-DUP-R2"}
+      expect: {output: {output: {status: ineligible}}}
+  - call: {op: playbooks.metric, input: {installation: "$installation", metric: replacements}, expect: {output: {value: 1}}}
+  - sent: {expect: 0}

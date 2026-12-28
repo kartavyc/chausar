@@ -1,0 +1,104 @@
+steps:
+  - id: register-family
+    title: Match the centre, learner and guardian permission
+    owner: owner
+    consumes: [Centre roster key, signed guardian permission and private destination]
+    produces: [tpr_learner.learner_key, tpr_learner.given_name, tpr_learner.subject, tpr_guardian.permission_key, tpr_guardian.role, tpr_guardian.recipient_key, tpr_guardian.route, tpr_guardian.permission_ref, tpr_guardian.valid_through]
+    checks: [active_route]
+    how: Use one roster key for one learner and subject. Check the guardian's authority for that learner in the centre's directory, record a dated permission reference with an expiry and link the guardian permission to the same register. Keep the actual destination and verification documents in the centre's authorized directory. Move the route to Authorized only after those checks.
+    if_fails: Leave the permission Pending. Work with the centre owner to verify a private destination, especially when adults share responsibility or a sibling has a similar name.
+  - id: prepare-evidence
+    title: Reconcile dated lessons and tutor-confirmed assessments
+    owner: client
+    consumes: [Tutor timetable, source locators and signed observation]
+    workflow: prepare-report#compile
+    produces: [tpr_report.report_key, tpr_report.period, tpr_report.due_on, tpr_report.edition, tpr_report.register, tpr_report.correction_ref]
+    checks: [report_scope]
+    how: In the report register enter a verified timetable count and every lesson in that count. Tie the chosen observation and next practice task to an attended lesson and the assigned educator's dated check. Transcribe each verified score exactly using its source row and possible points. Record the reason when no assessment was given or a scheduled assessment was missed.
+    if_fails: Keep the edition in Draft and ask the assigned educator to verify the missing row. A blurry register photo, unconfirmed grade or unexplained missing entry is insufficient evidence.
+  - id: review-report
+    title: Approve the exact report and current route
+    owner: owner
+    consumes: [Exact rendered report, checked evidence and signed educator reference]
+    produces: [tpr_report.approval, tpr_report.comparable]
+    workflow: prepare-report#confirm
+    checks: [private_copy, educator_review]
+    approval: true
+    how: Preview the generated copy. The named educator compares every line with the timetable, notes and assessments, including any caveat, then issues a dated reference for that exact wording, edition and guardian permission. Run Review and confirm the displayed copy and private route in the decision.
+    if_fails: Defer the exact decision. Reopen an approved unsent edition before amending it or withdraw an unsent edition you do not plan to use.
+  - id: handoff-report
+    title: Hand off privately and record what happened
+    owner: client
+    consumes: [Approved report, current permission and original private receipt]
+    produces: [tpr_report.handoff_ref, tpr_report.handed_on, tpr_report.educator_minutes, tpr_report.on_time]
+    workflow: prepare-report#handoff_ready
+    checks: [active_route, private_copy, educator_review]
+    approval: true
+    how: Run Release immediately before opening the centre's private destination. Check the guardian directory again, including the learner identifier and permission. Share only the returned copy with that guardian. Capture the real handoff date, private receipt and educator minutes, then run Record and confirm the exact copy and receipt.
+    if_fails: Stop the handoff. For a mistake after release, restrict portal access where possible, follow the centre's incident process and record the affected edition before reviewing a correction.
+  - id: revoke-permission
+    title: Retire a withdrawn guardian route
+    owner: owner
+    consumes: [Recorded withdrawal and exact permission]
+    produces: [tpr_guardian.revocation_ref]
+    checks: [active_route]
+    how: When the centre receives a withdrawal, enter its dated reference on the matching permission immediately, then move it to Revoked. Do this before investigating or editing reports. Ask the centre to close portal access and follow its verified retention and response procedure.
+    if_fails: Keep all affected copies from release and tell the centre owner immediately. Leave portal access and local erasure decisions with the people authorized to make them.
+  - id: reconcile-invoice
+    title: Reconcile the original report fee
+    owner: owner
+    consumes: [Signed quote, logged original handoff and accountant settings]
+    produces: [Adult centre invoice draft]
+    workflow: draft-report-fee#bill
+    approval: true
+    how: After the recorded handoff month closes, draft the original report fee for the adult buyer. Compare the draft and its evidence with the signed pilot. Issue from Money after checking the exact invoice.
+    if_fails: Hold any draft that lacks a verified transfer or the agreed buyer. Resolve disputed or previously issued fees with the owner before preparing an adjustment.
+checks:
+  - id: report_scope
+    title: The edition has a source register and a valid revision shape
+    applies_to: tpr_report
+    kind: rule
+    rule: "fields.edition >= 1 and not empty(fields.register) and (fields.edition == 1 or not empty(fields.correction_ref))"
+    severity: block
+    fail: Supply the educator's period register and a dated correction reference for a replacement.
+  - id: active_route
+    title: The guardian route has current documented permission
+    applies_to: tpr_guardian
+    kind: rule
+    rule: "state == 'authorized' and fields.role == 'guardian' and not empty(fields.recipient_key) and not empty(fields.permission_ref) and not empty(fields.route) and not empty(fields.valid_through) and empty(fields.revocation_ref)"
+    severity: block
+    fail: Verify the exact guardian permission before sharing any report. The workflow also checks expiry and the learner relationship.
+  - id: private_copy
+    title: The family copy contains no contact or administrative record references
+    applies_to: message
+    kind: rule
+    rule: "not contains(text, '@') and not contains(lower(text), 'https://') and not contains(lower(text), 'permission_ref') and not contains(lower(text), 'recipient_key')"
+    severity: block
+    fail: Remove private references, contact information and links from the family-facing copy and repeat the review.
+  - id: educator_review
+    title: The educator compares the exact copy with source evidence and recipient authorization
+    applies_to: tpr_report
+    kind: judge
+    rubric:
+      - Check dates, attendance distinctions and both mark scales against the verified evidence. Confirm that equivalent assessment forms and support conditions were documented before any comparison.
+      - Check that the observation, strength or developmental need and practice task describe this learner only. Remove details about peers or family and any unsupported diagnosis, grade or forecast.
+      - Compare the exact edition and intended guardian against the centre's directory before release. Confirm that the permission still covers the actual route, duration and learner.
+    severity: block
+    fail: Do not sign the report until the source or routing concern is resolved.
+evidence:
+  - {id: checked-register, what: Timetable count and dated tutor-checked observation and assessment locators., proves: The report is grounded in this learner's verified record., kind: record, required_for: [prepare-evidence, review-report]}
+  - {id: exact-edition, what: Exact report copy with the educator's reference and bound permission and evidence basis., proves: Identifies the content and intended private destination the educator reviewed., kind: record, required_for: [review-report, handoff-report]}
+  - {id: transfer-proof, what: "Dated private handoff receipt held by the centre, with an opaque reference in the workspace.", proves: Confirms which edition reached the authorized guardian and supports the original invoice., kind: reply, required_for: [handoff-report, reconcile-invoice]}
+exceptions:
+  - {id: missing-observation, when: "The lesson register has no dated observation from an attended lesson or a mark cannot be verified.", handled_by: owner, action: "Keep the draft private and ask the educator for the source row. With no attended lesson during the month, defer a learning report and discuss an attendance-only update in the existing centre process."}
+  - {id: missed-lesson, when: "An expected lesson or assessment was missed.", handled_by: owner, action: "Record the missed item as missed with its verified date. Leave its mark absent and include only practice from attended evidence. Do not infer why the learner was away."}
+  - {id: unlike-assessments, when: "Earlier and current assessments use different support conditions or scoring methods.", handled_by: owner, action: "Give the current verified score as a standalone result and explain that no direct comparison was made. Ask the tutor to design an appropriate later comparison."}
+  - {id: withdrawn-route, when: "A guardian withdraws permission, the code points to another learner, or authority expires.", handled_by: owner, action: "Stop release immediately and restrict access through the centre. A fresh permission and an exact new review are needed before a different authorized guardian can receive a copy."}
+  - {id: wrong-mark, when: "A guardian disputes a released mark or a source row is corrected.", handled_by: owner, action: "Verify the original with the tutor. Preserve the prior transfer evidence and open the next numbered replacement only after resolving the source issue. Reverify the guardian route and approval."}
+  - {id: duplicate-edition, when: "Another open edition overlaps the same learner period or a replacement skips a delivered edition.", handled_by: owner, action: "Verify the ledger against the centre's records. Withdraw the accidental duplicate and retry the exact edition."}
+first_delivery:
+  - Confirm the adult enquiry mailbox, the signed pilot rate and the accountant's settings, then rehearse the invitation with invented records.
+  - Create an invented learner subject register and guardian permission with the centre, and rehearse an expired and a revoked permission.
+  - Ask the educator to verify each date and compare a missed lesson with a cancelled lesson and an attended observation.
+  - Rehearse a draft and a changed assessment condition. Verify that an educator can defer review and that a changed copy needs fresh approval.
+  - Walk through the centre's private directory check and recorded handoff with an invented receipt; reconcile the first actual invoice only after its original handoff evidence is complete.

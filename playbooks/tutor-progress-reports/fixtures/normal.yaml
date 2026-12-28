@@ -1,0 +1,70 @@
+note: All people, centre details, registers, consent codes, prices and receipt references are invented for this local check.
+records:
+  - ref: invited
+    type: tpr_invitation
+    fields:
+      invitation_key: INVITE-WILLOW
+      centre_name: Willow Tuition
+      coordinator: Lita Bell
+      email: coordinator@willow-tuition.example
+      invitation_ref: WIL-REQUEST-01
+      reporting_signal: The coordinator wants to rehearse November exam updates for a new maths batch.
+      evidence_ready: true
+      unsafe_request: false
+  - ref: centre
+    type: tpr_centre
+    state: commissioned
+    fields:
+      centre_name: Willow Learning Centre
+      coordinator: Mae North
+      evidence_ready: true
+      unsafe_request: false
+      quote_ref: WLC-QUOTE-A
+      reviewer_key: EDU-WLC-A
+      route_policy: WLC-ROUTE-A
+  - ref: learner
+    type: tpr_learner
+    fields: {learner_key: LEARN-WLC-FRAC, centre: centre, given_name: Yara, subject: Fractions}
+  - ref: guardian
+    type: tpr_guardian
+    state: authorized
+    fields:
+      permission_key: PERM-WILLOW-A
+      learner: learner
+      role: guardian
+      recipient_key: ADULT-WILLOW-CODE
+      route: private_portal
+      permission_ref: CONSENT-WLC-01
+      valid_through: "2027-03-31"
+  - ref: original
+    type: tpr_report
+    fields:
+      report_key: WLC-FRAC-NOV-1
+      learner: learner
+      guardian: guardian
+      period: "2026-11"
+      due_on: "2026-12-20"
+      edition: 1
+      register:
+        learner_key: LEARN-WLC-FRAC
+        reviewer: EDU-WLC-A
+        verification_ref: EDU-WLC-NOV-VERIFY
+        verified_on: "2026-12-02"
+        timetable_ref: TIMETABLE-WLC-FRAC
+        scheduled_count: 4
+        lessons:
+          - {key: LSN-A, source: ATT-WLC-11-A, date: "2026-11-05", status: attended}
+          - {key: LSN-B, source: ATT-WLC-11-B, date: "2026-11-12", status: missed}
+          - {key: LSN-C, source: ATT-WLC-11-C, date: "2026-11-19", status: cancelled}
+          - {key: LSN-D, source: ATT-WLC-11-D, date: "2026-11-26", status: attended}
+        observation:
+          lesson_key: LSN-A
+          source: OBS-WLC-A
+          skill: finding equivalent fractions
+          seen: Yara drew bar models for equivalent fractions and paused when asked to explain why the numerator and denominator both changed.
+          practice: Draw matching fraction bars for halves and quarters and explain out loud why the shaded amounts match.
+        assessment:
+          status: scored
+          equivalence_ref: EQUIV-WLC-A
+          current: {lesson_key: LSN-D, source: SCORE-WLC-11, date: "2026-11-26", skill_code: EQUIV-FRAC, family: BAR-MODELS, form: FORM-B, rubric: RUBRIC-A, support: independent, conditions: PAPER-ROOM-A, earned: 8, maximum: 10}
+          previous: {source: SCORE-WLC-10, date: "2026-10-22", skill_code: EQUIV-FRAC, family: BAR-MODELS, form: FORM-A, rubric: RUBRIC-A, support: independent, conditions: PAPER-ROOM-A, earned: 6, maximum: 10}
