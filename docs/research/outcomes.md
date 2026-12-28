@@ -259,6 +259,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Agents → Remove an agent | Cancel removal and require a new review when the affected work changes. | agent-removal | 2 | |
 | Tools → MCP servers | Preview a local server, recover from startup failure and review sign-in and saved settings. | mcp-library | 6 | |
 | Settings → AI accounts | Compare usage windows, enter a model by name, clear a key when switching services and control backup order. | ai-accounts | 4 | |
+| Settings → Custom AI server | Discover models and test the saved protocol, replace a key, and refuse a failed request without trying a different protocol. | ai-protocol | 4 | |
 | Start → Local model | Check the selected model before sending the first chat. | local-model | 1 | |
 
 ## Repeat locally
