@@ -199,7 +199,7 @@ test("a local conversation draft can be resumed from Home without exposing its w
 });
 
 test("the host can see another workspace's handover and stop all from Home without reading its reason", async ({
-  app,
+  fresh: app,
   page,
 }, info) => {
   await desktop(page);
