@@ -172,6 +172,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.ops.add(
         Op::new(Effect::Write, OP, "Let a program use its own tool")
             .describe("A program with tools of its own asks to change, delete or run something. Asked by the run itself, never by a model.")
+            .fixed_approval()
             .facts(facts)
             .shows_or(shown),
         |c: Ctx, i: OwnTool| async move {
@@ -188,7 +189,7 @@ pub(crate) fn register(s: &mut Setup) {
     );
 }
 
-/// Ask, and wait for the answer. Dropping the future withdraws the question.
+/// Ask, and wait for the kernel to validate a yes. Dropping the future withdraws an unanswered question.
 pub(crate) async fn ask(
     ctx: &Ctx,
     run_id: &str,
@@ -196,7 +197,7 @@ pub(crate) async fn ask(
     card: impl Fn(&str) -> Result<()>,
 ) -> Result<Permit> {
     let input = json!({ "run_id": run_id, "act": act });
-    let id = match ctx.call(OP, input).await {
+    let id = match ctx.call(OP, input.clone()).await {
         Ok(_) => return Ok(Permit::Yes),
         Err(e) if e.code == Code::ApprovalRequired => {
             e.data.as_ref().and_then(|d| d["approval_id"].as_str()).unwrap_or_default().to_string()
@@ -209,10 +210,14 @@ pub(crate) async fn ask(
     let mut open = Open { ctx, id, answered: false };
     card(&open.id)?;
     loop {
-        let state = ctx.read(|db| approval::get(db, &open.id))?.state;
-        match state {
-            ApprovalState::Pending => tokio::time::sleep(Duration::from_millis(200)).await,
-            ApprovalState::Approved | ApprovalState::Done => {
+        let request = ctx.read(|db| approval::get(db, &open.id))?;
+        match request.state {
+            // The owner's answer queues the kernel check. Only its successful result can release
+            // the program, which will act on the original input it is still holding.
+            ApprovalState::Pending | ApprovalState::Approved => {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            ApprovalState::Done if request.input == input => {
                 open.answered = true;
                 return Ok(Permit::Yes);
             }

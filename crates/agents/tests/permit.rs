@@ -80,6 +80,104 @@ async fn the_owner_answers_each_request_and_a_yes_does_not_cover_the_next() {
     assert_eq!(results(&d), [json!("yes"), json!("no")]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_owner_cannot_approve_an_edit_or_remember_the_answer() {
+    let d =
+        Desk::new(Scripted::new([ask(vec![command("show sample", true)], 20), answer("Finished.")])).await;
+    let lead = d.lead().await;
+    d.ok("agents.update", json!({ "id": lead["id"], "autonomy": "suggest" })).await;
+    let run = text(&d.say(&d.chat().await, "Look at the sample").await, "run_id");
+    let original = pending(&d, 1).await.remove(0);
+    let approval = id(&original);
+    let edited = json!({ "run_id": run, "act": command("show another sample", true) });
+    let seen = chausar_kernel::testkit::seen_edited(&d.k, &approval, &edited).await;
+
+    for answer in [
+        json!({ "id": approval, "approve": true, "input": edited, "seen": seen }),
+        json!({ "id": approval, "approve": true, "remember": "tool", "seen": original["facts"]["bound"] }),
+    ] {
+        let error = d.call("approvals.answer", answer).await.expect_err("fixed approval");
+        assert_eq!(error.code, Code::InvalidInput);
+        assert_eq!(error.message, "Approve this request just once, as written.");
+        assert_eq!(state(&d, &approval).await, "pending");
+    }
+    d.ok("approvals.answer", json!({ "id": approval, "approve": false })).await;
+    d.until(&run, "done").await;
+    assert_eq!(results(&d), [json!("no")]);
+    d.k.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_program_waits_for_validation_and_a_changed_file_refuses_the_yes() {
+    for (changed, expected_state, expected_reply) in [(false, "done", "yes"), (true, "failed", "no")] {
+        let brain = Scripted::new([]);
+        let d = Desk::new(brain.clone()).await;
+        let path = d.home.root().join("sample.txt");
+        std::fs::write(&path, "Original sample").unwrap();
+        let act = OwnAct {
+            program: "Hermes".into(),
+            kind: OwnKind::Change,
+            what: "Edit the sample".into(),
+            paths: vec![path.clone()],
+            request: json!({ "kind": "edit" }),
+            confined: true,
+        };
+        brain.then([ask(vec![act], 20), answer("Finished.")]);
+        let lead = d.lead().await;
+        d.ok("agents.update", json!({ "id": lead["id"], "autonomy": "suggest" })).await;
+        // Pause the real validation job as it is enqueued, inside the owner's answer transaction.
+        d.k.db()
+            .write(|tx| {
+                tx.execute(
+                    "CREATE TRIGGER pause_validation AFTER INSERT ON jobs
+                 WHEN NEW.kind='kernel.approved_call'
+                 BEGIN UPDATE jobs SET run_at=NEW.run_at+60000 WHERE id=NEW.id; END",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let run = text(&d.say(&d.chat().await, "Edit the sample").await, "run_id");
+        let original = pending(&d, 1).await.remove(0);
+        let approval = id(&original);
+        d.ok(
+            "approvals.answer",
+            json!({ "id": approval, "approve": true, "seen": original["facts"]["bound"] }),
+        )
+        .await;
+        // Let the program poll the card while the job is still paused.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(state(&d, &approval).await, "approved");
+        assert!(results(&d).is_empty(), "the program is still waiting");
+
+        if changed {
+            std::fs::write(&path, "Changed sample!").unwrap();
+        }
+        d.k.db()
+            .write(|tx| {
+                let jobs = tx.execute(
+                    "UPDATE jobs SET run_at=? WHERE dedupe=? AND state='queued'",
+                    rusqlite::params![tx.now, format!("approved:{approval}")],
+                )?;
+                assert_eq!(jobs, 1);
+                Ok(())
+            })
+            .unwrap();
+
+        d.until(&run, "done").await;
+        let checked = d.ok("approvals.get", json!({ "id": approval })).await;
+        assert_eq!(checked["state"], expected_state);
+        assert_eq!(results(&d), [json!(expected_reply)]);
+        if changed {
+            assert_eq!(checked["result"]["code"], "conflict");
+        } else {
+            assert_eq!(checked["result"]["allowed"], true);
+        }
+        d.k.shutdown().await;
+    }
+}
+
 /// Held by our confinement, a command is an action like Codex's: at the usual freedom it needs no card.
 #[tokio::test(flavor = "multi_thread")]
 async fn held_by_our_confinement_a_command_is_an_action() {
