@@ -187,14 +187,20 @@ async fn sample(job: &JobCtx, request: &Request) -> Result<()> {
         if !request.current(db, &run, job.k.now())? {
             return Ok(None);
         }
-        let window: Option<u64> = db.query_row(
+        let window: Option<i64> = db.query_row(
             "SELECT max(json_extract(s.usage,'$.context_window')) FROM agent_sessions s JOIN messages m
              ON s.conversation_id=m.conversation_id AND s.agent_id=m.agent_id AND s.provider_id=m.provider
              WHERE m.run_id=? AND m.conversation_id=? AND json_extract(s.usage,'$.reading_route')=?",
             params![run.id, id, request.client],
             |row| row.get(0),
         )?;
-        prepare(db, id, Some(request.threshold), KEEP, summary_budget(window.unwrap_or(0)))
+        prepare(
+            db,
+            id,
+            Some(request.threshold),
+            KEEP,
+            summary_budget(window.and_then(|size| u64::try_from(size).ok()).unwrap_or_default()),
+        )
     })?
     else {
         return Ok(());
