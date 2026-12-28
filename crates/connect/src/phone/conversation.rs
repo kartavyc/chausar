@@ -1,0 +1,277 @@
+//! One opt-in reply and one owner-reviewed answer on an approved outbound call.
+//! The session and caller text live only in this engine's memory.
+mod reply;
+mod webhook;
+
+use super::calls::{PhoneCall, PhoneParties};
+use super::receipt_recovery::{self, Callback};
+use super::review::{self, PhoneLanguage, PhoneMessage, PhoneReview};
+use super::{PhoneLine, changed, line, media, token_name};
+use chausar_kernel::{Code, Ctx, DONE, Done, Empty, Error, Kernel, Ms, Op, Result, SECOND, Setup};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+pub(super) use webhook::{opening, routes};
+
+// Ring timeout plus the provider's maximum connected time.
+const CALL_TIME: Ms = 85 * SECOND;
+const REVIEW_TIME: Ms = 22 * SECOND;
+const MAX_SESSIONS: usize = 32;
+
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Prompts {
+    disclosure: String,
+    opt_in: String,
+    listen: String,
+}
+
+pub(super) fn prompts(language: &PhoneLanguage) -> Prompts {
+    let (disclosure, opt_in, listen) = match language {
+        PhoneLanguage::English => (
+            "This is an automated call. You can give one optional reply. Twilio will turn your words into text for the owner to read privately. Please leave out sensitive information. To decline, hang up or do nothing.",
+            "To agree and give a reply, press 1 now.",
+            "Please give one short reply, then wait a moment for the owner.",
+        ),
+        PhoneLanguage::Hindi => (
+            "यह एक स्वचालित कॉल है। आप चाहें तो एक जवाब दे सकते हैं। ट्विलियो आपकी बात को लिखित रूप में बदलेगा, जिसे सिर्फ़ मालिक पढ़ेंगे। कृपया संवेदनशील जानकारी न दें। अगर आप सहमत नहीं हैं, तो फ़ोन काट दें या कुछ न करें।",
+            "अगर आप सहमत हैं और जवाब देना चाहते हैं, तो अब 1 दबाएँ।",
+            "कृपया एक छोटा जवाब दें और फिर मालिक के जवाब का थोड़ा इंतज़ार करें।",
+        ),
+    };
+    Prompts { disclosure: disclosure.into(), opt_in: opt_in.into(), listen: listen.into() }
+}
+
+#[derive(Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ConversationKey {
+    line_id: String,
+    review_id: String,
+}
+
+#[derive(Clone)]
+struct Grant {
+    line: PhoneLine,
+    message: PhoneMessage,
+    consent_id: String,
+    origin: String,
+    parties: PhoneParties,
+}
+
+impl Grant {
+    async fn allowed(&self, c: &Ctx) -> Result<()> {
+        let ws = c.workspace()?;
+        if c.k.is_forgotten(ws, std::slice::from_ref(&self.message.peer), None)?[0]
+            || review::consent(c, &self.message).await? != self.consent_id
+        {
+            return Err(stale());
+        }
+        Ok(())
+    }
+
+    fn matches(&self, event: &Callback) -> bool {
+        self.line.account == event.account
+            && self.parties.sid == event.call
+            && self.parties.from == event.from
+            && self.parties.to == event.to
+    }
+}
+
+enum Phase {
+    Dialing,
+    Consent,
+    Listening,
+    Finished,
+    Reply { text: String, review_hash: Option<String> },
+}
+
+struct Session {
+    grant: Grant,
+    review_id: String,
+    revision: i64,
+    deadline: Instant,
+    expires_at: Ms,
+    phase: Phase,
+}
+
+impl Session {
+    fn matches(&self, key: &ConversationKey) -> bool {
+        self.grant.line.id == key.line_id && self.review_id == key.review_id
+    }
+
+    fn expired(&self, k: &Kernel) -> bool {
+        Instant::now() >= self.deadline || k.now() >= self.expires_at
+    }
+
+    fn valid(&self, c: &Ctx, ws: &str) -> bool {
+        !self.expired(&c.k)
+            && !c.cancel.is_cancelled()
+            && !c.k.stopping().is_cancelled()
+            && media::workspace_revision(c, ws).is_ok_and(|rev| rev == self.revision)
+            && line(c).is_ok_and(|line| line.as_ref() == Some(&self.grant.line))
+            && receipt_recovery::origin(c).as_ref() == Some(&self.grant.origin)
+            && c.k.vault().get(&token_name(&self.grant.line.id)).is_ok_and(|token| token.is_some())
+    }
+}
+
+#[derive(Default)]
+struct Sessions(Mutex<HashMap<String, Session>>);
+
+impl Sessions {
+    fn find(k: &Kernel) -> Result<Arc<Self>> {
+        k.ext::<Self>().ok_or_else(|| Error::internal("missing phone conversations"))
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, HashMap<String, Session>>> {
+        self.0.lock().map_err(|_| Error::internal("phone conversation lock"))
+    }
+
+    fn change<T>(
+        &self,
+        c: &Ctx,
+        key: &ConversationKey,
+        f: impl FnOnce(&mut Session) -> Result<T>,
+    ) -> Result<T> {
+        let ws = c.workspace()?;
+        let mut entries = self.lock()?;
+        let session = entries.get_mut(ws).filter(|s| s.matches(key)).ok_or_else(stale)?;
+        if !session.valid(c, ws) {
+            entries.remove(ws);
+            return Err(stale());
+        }
+        f(session)
+    }
+
+    fn remove(&self, keep: impl Fn(&str, &Session) -> bool) {
+        if let Ok(mut entries) = self.lock() {
+            entries.retain(|ws, s| !keep(ws, s));
+        }
+    }
+
+    fn forget(&self, ws: &str, key: &ConversationKey) {
+        self.remove(|workspace, s| workspace == ws && s.matches(key));
+    }
+
+    fn expire(self: &Arc<Self>, deadline: Instant) {
+        let sessions = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep_until(deadline.into()).await;
+            if let Some(sessions) = sessions.upgrade() {
+                sessions.remove(|_, s| s.deadline <= Instant::now());
+            }
+        });
+    }
+}
+
+pub(super) fn access(c: &Ctx) -> Result<&str> {
+    if !c.is_host_owner() {
+        return Err(Error::new(Code::Denied, "Only the owner on this computer can review caller replies."));
+    }
+    c.workspace()
+}
+
+fn stale() -> Error {
+    Error::conflict("This phone conversation is no longer ready for a reply.")
+}
+
+pub(super) fn no_callback() -> Error {
+    Error::unavailable("Set up the public HTTPS phone callback before asking for a reply.")
+}
+
+pub(super) fn reserve(c: &Ctx, line: &PhoneLine, review: &PhoneReview) -> Result<()> {
+    let ws = access(c)?;
+    let revision = media::workspace_revision(c, ws)?;
+    let origin = review.callback_origin.clone().ok_or_else(no_callback)?;
+    let sessions = Sessions::find(&c.k)?;
+    let deadline = Instant::now() + Duration::from_millis(CALL_TIME as u64);
+    let pending = Session {
+        grant: Grant {
+            line: line.clone(),
+            message: review.request.clone(),
+            consent_id: review.consent_id.clone(),
+            origin,
+            parties: PhoneParties {
+                line_id: line.id.clone(),
+                sid: String::new(),
+                from: line.number.clone(),
+                to: review.request.peer.clone(),
+            },
+        },
+        review_id: review.review_id.clone(),
+        revision,
+        deadline,
+        expires_at: c.k.now() + CALL_TIME,
+        phase: Phase::Dialing,
+    };
+    if !pending.valid(c, ws) {
+        return Err(changed());
+    }
+    let mut entries = sessions.lock()?;
+    entries.retain(|_, s| !s.expired(&c.k));
+    if entries.get(ws).is_some_and(|s| s.valid(c, ws)) || entries.len() >= MAX_SESSIONS {
+        return Err(Error::conflict("A phone conversation is already open. Wait for it to end."));
+    }
+    entries.insert(ws.into(), pending);
+    drop(entries);
+    sessions.expire(deadline);
+    Ok(())
+}
+
+pub(super) fn dial_result(c: &Ctx, review: &PhoneReview, call: Option<&PhoneCall>) {
+    let (Ok(ws), Ok(sessions)) = (access(c), Sessions::find(&c.k)) else { return };
+    let key =
+        ConversationKey { line_id: review.request.line_id.clone(), review_id: review.review_id.clone() };
+    if let Some(call) = call
+        && matches!(call.status.as_str(), "queued" | "ringing" | "in-progress")
+        && sessions
+            .change(c, &key, |session| {
+                if !matches!(session.phase, Phase::Dialing) {
+                    return Err(stale());
+                }
+                session.grant.parties.sid.clone_from(&call.parties.sid);
+                session.phase = Phase::Consent;
+                Ok(())
+            })
+            .is_ok()
+    {
+        return;
+    }
+    sessions.forget(ws, &key);
+}
+
+pub(super) fn completed(k: &Kernel, line: &str, review: &str, event: &Callback) {
+    if let Ok(sessions) = Sessions::find(k) {
+        sessions.remove(|_, s| s.grant.line.id == line && s.review_id == review && s.grant.matches(event));
+    }
+}
+
+pub(super) fn hangup(c: &Ctx, parties: &PhoneParties) {
+    if let (Ok(ws), Ok(sessions)) = (c.workspace(), Sessions::find(&c.k)) {
+        sessions.remove(|workspace, s| workspace == ws && s.grant.parties == *parties);
+    }
+}
+
+pub(super) fn disconnect(c: &Ctx, line: &str) {
+    if let (Ok(ws), Ok(sessions)) = (c.workspace(), Sessions::find(&c.k)) {
+        sessions.remove(|workspace, s| workspace == ws && s.grant.line.id == line);
+    }
+}
+
+async fn close(c: Ctx, key: ConversationKey) -> Result<Done> {
+    let ws = access(&c)?;
+    Sessions::find(&c.k)?.forget(ws, &key);
+    Ok(DONE)
+}
+
+pub(super) fn register(s: &mut Setup) {
+    s.provide(Arc::new(Sessions::default()));
+    s.ops.add(
+        Op::read("phone.conversation_available", "Check phone conversation availability").ui_only(),
+        |c: Ctx, _: Empty| async move { Ok(access(&c).is_ok() && receipt_recovery::origin(&c).is_some()) },
+    );
+    s.ops.add(Op::write("phone.conversation_close", "Clear the private caller reply").ui_only(), close);
+    reply::register(s);
+}

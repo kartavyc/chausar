@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::Sha256;
 
-const PATH: &str = "/hooks/connect/phone";
+pub(super) const PATH: &str = "/hooks/connect/phone";
 
 // This engine must serve PATH on the configured HTTPS origin. Proxies in front
 // of the engine must keep callback query strings out of their access logs.
@@ -47,12 +47,18 @@ pub(super) fn callback(c: &Ctx, l: &PhoneLine, origin: &str, review: &str) -> Re
     Ok(format!("{origin}{PATH}/{}/{review}?proof={proof}", l.id))
 }
 
-#[derive(Deserialize)]
-struct CallbackProof {
-    proof: String,
+pub(super) fn authentic(k: &Kernel, line: &str, path: &str, proof: &str) -> bool {
+    proof.len() == 64
+        && hex::decode(proof)
+            .is_ok_and(|proof| tag(k, line, path).is_ok_and(|mac| mac.verify_slice(&proof).is_ok()))
 }
 
-fn id(s: &str, prefix: &str) -> bool {
+#[derive(Deserialize)]
+pub(super) struct CallbackProof {
+    pub proof: String,
+}
+
+pub(super) fn id(s: &str, prefix: &str) -> bool {
     s.strip_prefix(prefix)
         .is_some_and(|suffix| suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit()))
 }
@@ -63,15 +69,16 @@ async fn receive(
     Query(auth): Query<CallbackProof>,
     body: Bytes,
 ) -> StatusCode {
-    if !id(&line, "phl_")
-        || !id(&review, "phr_")
-        || auth.proof.len() != 64
-        || !hex::decode(auth.proof)
-            .is_ok_and(|proof| tag(&k, &line, &review).is_ok_and(|mac| mac.verify_slice(&proof).is_ok()))
-    {
+    if !id(&line, "phl_") || !id(&review, "phr_") || !authentic(&k, &line, &review, &auth.proof) {
         return StatusCode::FORBIDDEN;
     }
     let Some(event) = Callback::parse(&body) else { return StatusCode::BAD_REQUEST };
+    if url::form_urlencoded::parse(&body).any(|(key, value)| {
+        key == "CallStatus"
+            && matches!(value.as_ref(), "completed" | "busy" | "failed" | "canceled" | "no-answer")
+    }) {
+        super::conversation::completed(&k, &line, &review, &event);
+    }
     match k.db().write_as("phone.callback", |tx| {
         // The line row also ties the receipt to the current workspace and account.
         // A callback can arrive before the REST response, or long after a restart.
@@ -114,15 +121,15 @@ pub(crate) fn routes(k: &Kernel) -> axum::Router {
 }
 
 #[derive(Default)]
-struct Callback {
-    account: String,
-    call: String,
-    from: String,
-    to: String,
+pub(super) struct Callback {
+    pub account: String,
+    pub call: String,
+    pub from: String,
+    pub to: String,
 }
 
 impl Callback {
-    fn parse(body: &[u8]) -> Option<Self> {
+    pub fn parse(body: &[u8]) -> Option<Self> {
         let mut event = Self::default();
         for (key, value) in url::form_urlencoded::parse(body) {
             let target = match key.as_ref() {

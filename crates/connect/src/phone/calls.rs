@@ -216,7 +216,7 @@ pub(super) fn unresolved(c: &Ctx) -> Result<bool> {
     c.read(|db| {
         let pending = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=?
-                AND tool IN ('phone.speak','phone.end') AND state IN ('sending','uncertain'))",
+                AND tool IN ('phone.speak','phone.end','phone.reply') AND state IN ('sending','uncertain'))",
             [ws],
             |r| r.get(0),
         )?;
@@ -289,6 +289,7 @@ pub(super) async fn end(c: Ctx, p: PhoneParties) -> Result<PhoneCall> {
         _ => return Err(Error::new(Code::NotAllowedNow, "This call has already ended.")),
     };
     let req = api.post(Some(&p.sid), &[("Status", status)])?;
+    super::conversation::hangup(&c, &p);
     let receipt = c
         .external("phone.end", &format!("phone.end:{}", p.sid), "End this phone call", json!(p), || async {
             // The receipt is written before the request leaves. A forget can

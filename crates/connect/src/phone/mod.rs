@@ -1,12 +1,15 @@
 //! One verified Twilio number per workspace. No general Twilio tool,
 //! background redial or default account. See docs/phone.md.
 mod calls;
+mod conversation;
 mod media;
 mod receipt_recovery;
 mod review;
 mod twilio;
 
-pub(super) use receipt_recovery::routes;
+pub(super) fn routes(k: &chausar_kernel::Kernel) -> axum::Router {
+    receipt_recovery::routes(k).merge(conversation::routes(k))
+}
 
 use crate::Hub;
 use chausar_kernel::rusqlite::{OptionalExtension, params};
@@ -144,7 +147,9 @@ async fn disconnect(c: Ctx, i: ById) -> Result<Done> {
         Vault::remove_named(tx, &token_name(&i.id))?;
         tx.emit(NewEvent::new(ws, "phone", "disconnected", &i.id, json!({})))?;
         Ok(DONE)
-    })
+    })?;
+    conversation::disconnect(&c, &i.id);
+    Ok(DONE)
 }
 
 pub(super) fn register(s: &mut Setup) {
@@ -170,4 +175,5 @@ pub(super) fn register(s: &mut Setup) {
         calls::end,
     );
     media::register(s);
+    conversation::register(s);
 }

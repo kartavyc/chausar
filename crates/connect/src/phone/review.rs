@@ -1,8 +1,8 @@
 //! Only the owner can mint or redeem a review. What the owner saw must match
 //! again, including the exact voice, spoken disclosure, price and consent row.
 use super::calls::{self, PhoneCall, PhoneParties};
-use super::receipt_recovery;
 use super::{Api, PhoneLine, changed, load, lock, number, owner};
+use super::{conversation, receipt_recovery};
 use crate::{content_hash, inbox};
 use chausar_kernel::rusqlite::params;
 use chausar_kernel::{Code, Ctx, DAY, Dispatch, Error, Facts, MINUTE, Money, Ms, Result, address, new_id};
@@ -12,37 +12,65 @@ use serde_json::{Value, json};
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum PhoneLanguage {
+pub(super) enum PhoneLanguage {
     English,
     Hindi,
+}
+
+impl PhoneLanguage {
+    pub(super) fn say(&self, words: &str) -> String {
+        let (language, voice) = match self {
+            Self::English => ("en-US", "Polly.Joanna"),
+            Self::Hindi => ("hi-IN", "Polly.Aditi"),
+        };
+        let text = words.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        format!(r#"<Say language="{language}" voice="{voice}">{text}</Say>"#)
+    }
+
+    pub(super) fn valid_words(words: &str, max: usize) -> bool {
+        !words.trim().is_empty()
+            && words.chars().count() <= max
+            && !words.chars().any(|ch| {
+                ch.is_control()
+                    || matches!(ch,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{fffe}'|'\u{ffff}')
+            })
+    }
+}
+
+fn off(v: &bool) -> bool {
+    !*v
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PhoneMessage {
-    line_id: String,
-    peer: String,
-    language: PhoneLanguage,
+    pub(super) line_id: String,
+    pub(super) peer: String,
+    pub(super) language: PhoneLanguage,
     message: String,
     /// Present only to speak on this live incoming call. Never dial a callback.
     incoming_sid: Option<String>,
+    #[serde(default, skip_serializing_if = "off")]
+    listen: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PhoneReview {
-    request: PhoneMessage,
+    pub(super) request: PhoneMessage,
     account: String,
     from: String,
     to: String,
     spoken: String,
     rate: String,
     estimate: Money,
-    consent_id: String,
-    review_id: String,
+    pub(super) consent_id: String,
+    pub(super) review_id: String,
     expires_at: Ms,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    callback_origin: Option<String>,
+    pub(super) callback_origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conversation_prompts: Option<conversation::Prompts>,
 }
 
 fn no_contact() -> Error {
@@ -85,7 +113,7 @@ fn local_checks(c: &Ctx, m: &PhoneMessage) -> Result<()> {
     })
 }
 
-async fn consent(c: &Ctx, m: &PhoneMessage) -> Result<String> {
+pub(super) async fn consent(c: &Ctx, m: &PhoneMessage) -> Result<String> {
     local_checks(c, m)?;
     let barred = c.call("suppression.check", json!({"addresses":[m.peer],"channel":"call"})).await?;
     if barred[0]["suppressed"] != false {
@@ -155,15 +183,17 @@ async fn quote(
     review_id: String,
     expires_at: Ms,
 ) -> Result<PhoneReview> {
-    if !number(&m.peer)
-        || m.peer == l.number
-        || m.message.trim().is_empty()
-        || m.message.chars().count() > 300
-        || m.message.chars().any(|ch| {
-            ch.is_control()
-                || matches!(ch,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{fffe}'|'\u{ffff}')
-        })
-    {
+    let incoming = m.incoming_sid.is_some();
+    let callback_origin = (!incoming).then(|| receipt_recovery::origin(c)).flatten();
+    if m.listen {
+        if incoming {
+            return Err(Error::invalid("Caller replies are available for approved outgoing calls."));
+        }
+        if callback_origin.is_none() {
+            return Err(conversation::no_callback());
+        }
+    }
+    if !number(&m.peer) || m.peer == l.number || !PhoneLanguage::valid_words(&m.message, 300) {
         return Err(Error::invalid(
             "Enter one different full number starting with + and a single line of up to 300 characters.",
         ));
@@ -173,7 +203,6 @@ async fn quote(
     if api.verify(&l.number, l.incoming).await? != l.number_sid {
         return Err(changed());
     }
-    let incoming = m.incoming_sid.is_some();
     let (rate, estimate) = api.price(l, &m.peer, incoming).await?;
     let (from, to) = if let Some(id) = &m.incoming_sid {
         let p = PhoneParties {
@@ -194,6 +223,7 @@ async fn quote(
         PhoneLanguage::English => format!("This is an automated service message. {}", m.message),
         PhoneLanguage::Hindi => format!("यह एक स्वचालित सेवा संदेश है। {}", m.message),
     };
+    let conversation_prompts = m.listen.then(|| conversation::prompts(&m.language));
     Ok(PhoneReview {
         request: m,
         account: l.account.clone(),
@@ -205,11 +235,15 @@ async fn quote(
         consent_id,
         review_id,
         expires_at,
-        callback_origin: (!incoming).then(|| receipt_recovery::origin(c)).flatten(),
+        callback_origin,
+        conversation_prompts,
     })
 }
 
 pub(super) async fn review(c: Ctx, m: PhoneMessage) -> Result<PhoneReview> {
+    if m.listen {
+        conversation::access(&c)?;
+    }
     let _guard = lock(&c).await?;
     let (l, api) = load(&c, &m.line_id)?;
     let q = quote(&c, &l, &api, m, new_id("phr"), c.k.now() + 5 * MINUTE).await?;
@@ -240,6 +274,9 @@ pub(super) fn facts(v: &Value) -> Facts {
 }
 
 pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
+    if q.request.listen {
+        conversation::access(&c)?;
+    }
     let _guard = lock(&c).await?;
     let ws = owner(&c)?;
     let (l, api) = load(&c, &q.request.line_id)?;
@@ -258,12 +295,12 @@ pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
     if quote(&c, &l, &api, m.clone(), q.review_id.clone(), q.expires_at).await? != q {
         return Err(stale());
     }
-    let (lang, voice) = match m.language {
-        PhoneLanguage::English => ("en-US", "Polly.Joanna"),
-        PhoneLanguage::Hindi => ("hi-IN", "Polly.Aditi"),
+    let opening = m.language.say(&q.spoken);
+    let xml = if let Some(prompts) = &q.conversation_prompts {
+        conversation::opening(&c, &l, &q, &opening, prompts)?
+    } else {
+        format!("<Response>{opening}<Hangup/></Response>")
     };
-    let text = q.spoken.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let xml = format!(r#"<Response><Say language="{lang}" voice="{voice}">{text}</Say><Hangup/></Response>"#);
     let mut form = vec![("Twiml", xml.as_str()), ("TimeLimit", "60")];
     let callback = q
         .callback_origin
@@ -312,6 +349,11 @@ pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
                 // reads between this final consent check and the one permitted POST.
                 match consent(&c, m).await {
                     Ok(id) if id == q.consent_id && c.k.now() < q.expires_at => {
+                        if m.listen
+                            && let Err(error) = conversation::reserve(&c, &l, &q)
+                        {
+                            return Dispatch::Rejected(error);
+                        }
                         calls::submit(req, &l, &p, false).await
                     }
                     Ok(_) => Dispatch::Rejected(stale()),
@@ -319,6 +361,12 @@ pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
                 }
             },
         )
-        .await?;
-    serde_json::from_value(receipt.response.ok_or_else(changed)?).map_err(|_| changed())
+        .await;
+    let result = receipt.and_then(|r| {
+        serde_json::from_value::<PhoneCall>(r.response.ok_or_else(changed)?).map_err(|_| changed())
+    });
+    if m.listen {
+        conversation::dial_result(&c, &q, result.as_ref().ok());
+    }
+    result
 }

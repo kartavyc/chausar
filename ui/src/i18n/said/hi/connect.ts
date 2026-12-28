@@ -2,6 +2,22 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner on this computer can review caller replies.":
+    "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक कॉलर के जवाब की समीक्षा कर सकते हैं।",
+  "Caller replies are available for approved outgoing calls.":
+    "कॉलर का जवाब मंज़ूर की गई आउटगोइंग कॉल पर लिया जा सकता है।",
+  "This phone conversation is no longer ready for a reply.": "इस फ़ोन बातचीत पर अब जवाब नहीं भेजा जा सकता।",
+  "Set up the public HTTPS phone callback before asking for a reply.":
+    "जवाब माँगने से पहले फ़ोन के लिए सार्वजनिक HTTPS कॉलबैक सेट करें।",
+  "A phone conversation is already open. Wait for it to end.":
+    "एक फ़ोन बातचीत पहले से खुली है। उसके खत्म होने का इंतज़ार करें।",
+  "Check phone conversation availability": "फ़ोन बातचीत की उपलब्धता जाँचें",
+  "Clear the private caller reply": "कॉलर का निजी जवाब मिटाएँ",
+  "See the private caller reply": "कॉलर का निजी जवाब देखें",
+  "Review one exact response to the caller": "कॉलर के लिए जवाब के शब्दों की समीक्षा करें",
+  "Enter one line of up to 300 characters for the response.": "जवाब के लिए अधिकतम 300 अक्षरों की एक पंक्ति लिखें।",
+  "Speak the reviewed response on this call": "इसी कॉल पर मंज़ूर किया गया जवाब बोलें",
+  "One reviewed response on a live phone call": "चल रही फ़ोन कॉल पर एक मंज़ूर किया गया जवाब",
   "Find attachments in the original email": "मूल ईमेल में संलग्न फ़ाइलें खोजें",
   "Download one mail attachment": "ईमेल की एक संलग्न फ़ाइल डाउनलोड करें",
   "The original email or attachment could not be verified.": "मूल ईमेल या संलग्न फ़ाइल की पुष्टि नहीं हो सकी।",

@@ -15,7 +15,10 @@ async fn lose_ack(f: &Fixture) -> (Value, reqwest::Url) {
     (err.data.unwrap()["receipt_id"].clone(), url)
 }
 
-async fn callback_server(c: &Ctx, proof: &reqwest::Url) -> (reqwest::Url, tokio::task::JoinHandle<()>) {
+pub(super) async fn callback_server(
+    c: &Ctx,
+    proof: &reqwest::Url,
+) -> (reqwest::Url, tokio::task::JoinHandle<()>) {
     let app = App { k: c.k.clone(), gate: Arc::new(OwnerToken("fictional-local-only".into())) };
     let (ready, listening) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async move {

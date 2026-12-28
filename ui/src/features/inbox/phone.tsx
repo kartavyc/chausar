@@ -1,12 +1,19 @@
 import { Phone, PhoneIncoming, PhoneOutgoing } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { PhoneCall, PhoneLanguage, PhoneLine, PhoneParties, PhoneReview } from "@/contracts";
+import type { PhoneCall, PhoneLanguage, PhoneLine, PhoneParties } from "@/contracts";
 import { type EngineError, opQuery, useAction, useEngine, useHasAll, useOp, useWorkspace } from "@/engine";
 import { language, t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, ErrorNote, Field, Input, Load, Select, Time, money } from "@/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Load, Select, Time, money } from "@/kit";
 import { useOwner } from "@/shell/role";
+import {
+  ConversationDisclosure,
+  type ConversationKey,
+  type ConversationReview,
+  PhoneConversation,
+  usePhoneConversationAvailable,
+} from "./phone-conversation";
 import { PhoneRecovery, type PhoneReceiptHistory } from "./phone-recovery";
 import { fullNumber, PhoneSetup } from "./phone-setup";
 
@@ -76,6 +83,7 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const [answer, reply] = useState<PhoneParties>();
   const [accepted, show] = useState<PhoneCall>();
+  const [conversation, setConversation] = useState<ConversationKey>();
   const watch = accepted && live(accepted) ? accepted.parties : undefined;
   // Phone numbers, watches and live controls should not remain cached when
   // the owner closes the panel or changes which call to follow.
@@ -128,7 +136,7 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
             <span className="wrap-anywhere select-text">{p.sid}</span>
           </details>
         </div>
-        {call.incoming && call.status === "in-progress" && !answer && (
+        {call.incoming && call.status === "in-progress" && !answer && !conversation && (
           <Button onClick={() => reply(p)}>{t("Reply on this call")}</Button>
         )}
         {live(call) && (
@@ -173,14 +181,28 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
       {answer && !incomingLive && (
         <p role="status">{t("This caller is no longer on the line. No callback will be placed.")}</p>
       )}
-      <Compose
-        key={answer?.sid ?? "outgoing"}
-        line={line}
-        answer={answer}
-        back={() => reply(undefined)}
-        blocked={!!history.data?.unresolved || !incomingLive}
-        update={update}
-      />
+      {conversation ? (
+        <PhoneConversation
+          key={conversation.review_id}
+          target={conversation}
+          close={() => setConversation(undefined)}
+          updated={update}
+        />
+      ) : (
+        <Compose
+          key={answer?.sid ?? "outgoing"}
+          line={line}
+          answer={answer}
+          back={() => reply(undefined)}
+          blocked={!!history.data?.unresolved || !incomingLive}
+          update={(call, review) => {
+            update(call);
+            if (review.conversation_prompts && live(call)) {
+              setConversation({ line_id: line.id, review_id: review.review_id });
+            }
+          }}
+        />
+      )}
       <div>
         <h3 className="font-medium">{t("Recent calls")}</h3>
         <p className="text-sm text-mute">
@@ -234,20 +256,23 @@ function Compose({
   answer?: PhoneParties;
   back: () => void;
   blocked: boolean;
-  update: (call: PhoneCall) => void;
+  update: (call: PhoneCall, review: ConversationReview) => void;
 }) {
   const [peer, setPeer] = useState(answer?.from ?? "");
   const [message, write] = useState("");
   const [voice, choose] = useState<PhoneLanguage>(language() === "hi" ? "hindi" : "english");
-  const [review, setReview] = useState<PhoneReview & { callback_origin?: string }>();
+  const [review, setReview] = useState<ConversationReview>();
+  const [listen, setListen] = useState(false);
+  const conversationAvailable = usePhoneConversationAvailable();
   const check = useAction("phone.review", { quiet: true, onSuccess: setReview });
   const speak = useAction("phone.speak", {
     quiet: true,
-    onSuccess: (call) => {
+    onSuccess: (call, approved) => {
       write("");
       setPeer("");
       setReview(undefined);
-      update(call);
+      setListen(false);
+      update(call, approved);
     },
   });
   const pending = check.isPending || speak.isPending;
@@ -269,6 +294,7 @@ function Compose({
           <blockquote className="border-l-2 border-line-strong pl-3 whitespace-pre-wrap wrap-anywhere">
             {review.spoken}
           </blockquote>
+          <ConversationDisclosure review={review} />
           <p>
             {t("Twilio voice rate {unit} {rate} per minute. One minute is about {estimate}.", {
               unit: review.estimate.currency,
@@ -277,9 +303,11 @@ function Compose({
             })}
           </p>
           <p className="text-sm text-fg2">
-            {t(
-              "Twilio receives the numbers and words. Speech, taxes and rounding may cost extra. The call ends after the message or at the 60 second limit.",
-            )}
+            {review.conversation_prompts
+              ? t("Twilio receives the numbers and words. The call lasts up to 60 seconds after answer.")
+              : t(
+                  "Twilio receives the numbers and words. Speech, taxes and rounding may cost extra. The call ends after the message or at the 60 second limit.",
+                )}
           </p>
           {review.callback_origin && (
             <p className="text-sm text-fg2 wrap-anywhere">
@@ -293,7 +321,11 @@ function Compose({
               disabled={blocked}
               onClick={() => speak.mutate(review, { onError: () => setReview(undefined) })}
             >
-              {answer ? t("Approve and speak on this call") : t("Approve and call once")}
+              {answer
+                ? t("Approve and speak on this call")
+                : review.conversation_prompts
+                  ? t("Approve one call with a reply")
+                  : t("Approve and call once")}
             </Button>
             <Button disabled={pending} onClick={() => setReview(undefined)}>
               {t("Edit")}
@@ -343,16 +375,31 @@ function Compose({
               onChange={(e) => write(e.target.value)}
             />
           </Field>
+          {!answer && (conversationAvailable || listen) && (
+            <Checkbox
+              label={t("Offer the caller one optional spoken reply")}
+              checked={listen}
+              onChange={setListen}
+              disabled={pending}
+            />
+          )}
           <p className="text-sm text-fg2">
             {t("Review sends both numbers to Twilio for a price. It does not dial.")}
           </p>
           <Button
             className="self-start"
             busy={check.isPending}
-            disabled={blocked || !message.trim() || !fullNumber(peer)}
+            disabled={blocked || !message.trim() || !fullNumber(peer) || (listen && !conversationAvailable)}
             onClick={() => {
               speak.reset();
-              check.mutate({ line_id: line.id, peer, message, language: voice, incoming_sid: answer?.sid });
+              check.mutate({
+                line_id: line.id,
+                peer,
+                message,
+                language: voice,
+                incoming_sid: answer?.sid,
+                ...(!answer && listen ? { listen: true } : {}),
+              });
             }}
           >
             {t("Review call and cost")}

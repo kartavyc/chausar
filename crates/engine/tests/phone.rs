@@ -1,4 +1,6 @@
 //! Real kernel, real consent and receipts, fictional numbers and a loopback-only Twilio.
+#[path = "phone/conversation.rs"]
+mod conversation;
 #[path = "phone/privacy.rs"]
 mod privacy;
 #[path = "phone/receipt_recovery.rs"]

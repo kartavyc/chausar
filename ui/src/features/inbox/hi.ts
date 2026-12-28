@@ -1,7 +1,9 @@
+import { phoneConversationHi } from "./phone-conversation-hi";
 import { phoneMediaHi } from "./phone-media-hi";
 
 export const hi = {
   ...phoneMediaHi,
+  ...phoneConversationHi,
   "Couldn’t verify the email’s current folder.": "ईमेल के मौजूदा फ़ोल्डर की पुष्टि नहीं हो सकी।",
   "Change mailbox read status": "मेल खाते में पढ़ने की स्थिति बदलें",
   "Move email": "ईमेल दूसरे फ़ोल्डर में ले जाएँ",

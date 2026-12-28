@@ -1,4 +1,4 @@
-//! One local, explicitly approved two-way call. The carrier path has no duplex transport.
+//! One local, explicitly approved two-way audio test.
 mod loopback;
 
 use chausar_kernel::{Code, Ctx, DONE, Done, Empty, Error, MINUTE, Ms, Op, Result, SECOND, Setup, new_id};
@@ -122,7 +122,7 @@ fn expired() -> Error {
     Error::conflict("This two-way call needs a fresh review.")
 }
 
-fn workspace_revision(c: &Ctx, workspace: &str) -> Result<i64> {
+pub(super) fn workspace_revision(c: &Ctx, workspace: &str) -> Result<i64> {
     c.read(|db| {
         if base::workspace(db, workspace)?.state != base::WorkspaceState::Active {
             return Err(Error::new(Code::NotAllowedNow, "Restore this workspace before using phone calls."));
