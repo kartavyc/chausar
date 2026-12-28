@@ -12,8 +12,8 @@
       {
         "id": "OB-agents-002",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-profile-edit.spec.ts",
-        "note": "The profile editor compares text before saving and preserves conflicting edits for review. Requesting every change through conversation and provider-generated avatars still need work."
+        "file": "ui/tests/e2e/agent-profile-request.spec.ts",
+        "note": "The editor opens an unsent request with the intended agent. English and Hindi checks cover explicit owner review, stale changes and draft preservation. Generating a portrait from chat still needs work."
       },
       {
         "id": "OB-agents-003",
@@ -937,7 +937,7 @@
         "id": "OB-marketplace-002",
         "status": "partial",
         "file": "ui/tests/e2e/market-app-directory.spec.ts",
-        "note": "Search all 267 pinned services offline across eight categories. Keyboard and Hindi tests passed with plugin and web-account review. Most entries require a separately supplied connection. Discovery does not establish connectivity."
+        "note": "Search 267 pinned services offline in eight categories. English and Hindi checks cover keyboard navigation, setup and account options. 28 services open existing setup flows, one requires a preliminary check and 238 have no direct setup. Live connections remain unverified."
       },
       {
         "id": "OB-marketplace-003",
