@@ -54,6 +54,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("agent_ai_fallbacks", THIS_COMPUTER),
     ("agent_call_preferences", THIS_COMPUTER),
     ("agent_calls", HISTORY),
+    ("agent_instruction_versions", HISTORY),
     ("agent_next_ai", THIS_COMPUTER),
     ("agent_notification_preferences", ENGINE),
     ("agent_portraits", Data),

@@ -240,6 +240,17 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
         Shown::new("Last worked", last.map_or_else(|| "Never".to_string(), day)),
         Shown::new("Removed", "The agent’s profile and settings, including its instructions."),
     ];
+    let versions: Option<String> = db.query_row(
+        "SELECT group_concat(id, ',') FROM
+         (SELECT id FROM agent_instruction_versions WHERE agent_id=? ORDER BY seq)",
+        [id],
+        |r| r.get(0),
+    )?;
+    if let Some(ids) = versions {
+        let mut history = Shown::new("Removed", "Earlier agent instructions");
+        history.digest = Some(hex::encode(Sha256::digest(ids)));
+        out.push(history);
+    }
     let runs = crate::access::contributor_work(db, &a.workspace_id, id, None)?;
     // An owner can stop a contributor without being a reader of the conversation.
     // Keep binding the review to the run IDs, but never show a private prompt as a title.

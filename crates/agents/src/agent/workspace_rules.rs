@@ -13,9 +13,9 @@ const APPLIED: &str = "workspace_rules_applied";
 /// A local generation for the reviewed profile text. Prompt assembly never opens the file.
 pub(crate) fn applied_revision(db: &Connection, agent: &str) -> Result<i64> {
     Ok(db.query_row(
-        "SELECT coalesce((SELECT seq FROM events WHERE entity_id=?1 AND topic='agents' AND kind=?2
+        "SELECT coalesce((SELECT seq FROM events WHERE entity_id=?1 AND topic='agents' AND kind IN (?2,?3)
          ORDER BY seq DESC LIMIT 1),0)",
-        params![agent, APPLIED],
+        params![agent, APPLIED, super::instruction_history::RESTORED],
         |r| r.get(0),
     )?)
 }
@@ -61,7 +61,7 @@ fn available(a: &Agent) -> Result<[&str; 4]> {
     agent_dir_parts(a)
 }
 
-fn validate(text: &str) -> Result<()> {
+pub(super) fn validate(text: &str) -> Result<()> {
     if text.len() > disk::LIMIT {
         return Err(Error::invalid("Choose a text file up to 64 KB."));
     }

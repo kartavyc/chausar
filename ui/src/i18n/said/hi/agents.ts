@@ -297,6 +297,12 @@ export const hi: Words = {
   "Restore this agent before editing its workspace instructions.":
     "इस एजेंट के कार्यस्थान के निर्देश बदलने से पहले इसे वापस लाएँ।",
   "Read workspace instructions": "कार्यस्थान के निर्देश पढ़ें",
+  "Review earlier agent instructions": "एजेंट के पुराने निर्देश देखें",
+  "Restore earlier agent instructions": "एजेंट के पुराने निर्देश वापस लाएँ",
+  "Earlier agent instructions": "एजेंट के पुराने निर्देश",
+  "Review or restore earlier instructions as the owner on this computer.":
+    "पुराने निर्देश देखने या वापस लाने के लिए इस कंप्यूटर पर मालिक के रूप में साइन इन करें।",
+  "Bring this agent back before reviewing its instructions.": "इस एजेंट के निर्देश देखने से पहले इसे वापस लाएँ।",
   "Save workspace instructions": "कार्यस्थान के निर्देश सहेजें",
   "Apply workspace instructions to an agent": "कार्यस्थान के निर्देश एजेंट पर लागू करें",
   "A teammate shared files for this reply.": "टीम के एक एजेंट ने इस जवाब के लिए फ़ाइलें साझा कीं।",

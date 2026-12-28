@@ -63,6 +63,21 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
         }
     }
     crate::agent::guidance::forget(tx, ws, who)?;
+    // Never offer a rewritten instruction as the original version the owner saved.
+    let mut versions = tx.prepare(
+        "SELECT v.id,v.instructions FROM agent_instruction_versions v
+         JOIN agents a ON a.id=v.agent_id WHERE a.workspace_id=?",
+    )?;
+    let mut remove = Vec::new();
+    for row in versions.query_map([ws], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (id, text) = row?;
+        if who.is_in(&text) {
+            remove.push(id);
+        }
+    }
+    for id in remove {
+        tx.execute("DELETE FROM agent_instruction_versions WHERE id=?", [id])?;
+    }
     words(tx, ws, who)?;
     still_there(tx, ws, who, names)
 }

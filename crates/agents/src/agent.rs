@@ -16,6 +16,7 @@ mod defaults;
 pub(crate) mod dirs;
 pub(crate) mod first_task;
 pub(crate) mod guidance;
+mod instruction_history;
 mod ops;
 pub(crate) mod portrait;
 pub(crate) mod profile_proposal;
@@ -520,6 +521,11 @@ fn validated_patch(
 
 fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Agent> {
     let old = in_workspace(tx, ws, &i.id)?;
+    apply_update(tx, old, i, device, false)
+}
+
+fn apply_update(tx: &Tx, old: Agent, i: AgentUpdate, device: Option<&str>, restored: bool) -> Result<Agent> {
+    let ws = old.workspace_id.as_str();
     let active_ai = ai_choice(&old.profile);
     if i.expected_ai.as_ref().is_some_and(|seen| seen != old.next_ai.as_ref().unwrap_or(&active_ai)) {
         return Err(Error::conflict("This setting changed elsewhere. Check the latest text before saving."));
@@ -551,6 +557,9 @@ fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Age
     }
     let was_plan_first = old.profile.plan_first;
     let (name, folder, mut p) = validated_patch(tx, ws, &old, &i)?;
+    if p.instructions != old.profile.instructions {
+        instruction_history::remember(tx, &old, restored)?;
+    }
     if let Some(ai) = &i.ai {
         if ai != &active_ai && crate::run::model_route::busy(tx, &i.id)? {
             crate::run::model_route::schedule(tx, &i.id, ai)?;
