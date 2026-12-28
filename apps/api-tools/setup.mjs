@@ -74,7 +74,7 @@ async function main() {
     );
   const mode = await ask(
     t(
-      "Reads only · 1 OpenAPI, 2 saved GraphQL queries, 3 local GraphQL schema.\nChanges requiring review · 4 OpenAPI JSON writes, 5 local GraphQL mutations, 6 OpenAPI DELETE (may permanently remove data). Choose a number.",
+      "Reads only · 1 OpenAPI, 2 saved GraphQL queries, 3 local GraphQL schema.\nChanges requiring review · 4 OpenAPI JSON writes, 5 local GraphQL mutations, 6 OpenAPI DELETE (may permanently delete data). Choose a number.",
       "केवल पढ़ने के लिए · 1 OpenAPI, 2 सहेजी हुई GraphQL क्वेरी, 3 स्थानीय GraphQL स्कीमा।\nसमीक्षा वाले बदलावों के लिए · 4 OpenAPI JSON, 5 स्थानीय GraphQL म्यूटेशन, 6 OpenAPI DELETE (डेटा हमेशा के लिए हट सकता है)। नंबर चुनें।",
     ),
   );
