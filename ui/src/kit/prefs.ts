@@ -3,12 +3,14 @@ import { servers, windowComputer } from "@/engine/servers";
 import { type Theme, themeFor, withTheme } from "./appearance";
 import { watchFrame } from "./frame";
 import { store } from "./store";
-import { type Palette, paletteKeys, themeOverrides, validPalette } from "./palette";
+import { type Palette, paletteKeys, themeOverrides, tones, validColor, validPalette } from "./palette";
 import { paletteFiles, watchPalettes } from "./palette-files";
 
 /** How this device likes to see Chausar. Never sent to the engine. */
 export type Prefs = {
   palette?: Palette | null;
+  /** Optional colour for the main Chausar mark, kept on this device. */
+  logoColor?: string | null;
   chatBackground?: string | null;
   bubbleStyle: "filled" | "outline" | "plain";
   theme: Theme;
@@ -79,6 +81,14 @@ export function applyPrefs() {
   const saved = validPalette(p.palette) ? p.palette : undefined;
   const selected = saved?.id ? paletteFiles.get().palettes.find((item) => item.id === saved.id) : saved;
   const values = themeOverrides(selected, root.dataset.theme === "dark", p.chatBackground);
+  if (validColor(p.logoColor)) {
+    const colors = {
+      ...selected,
+      accent: p.logoColor,
+      ...(validColor(p.chatBackground) ? { chatBackground: p.chatBackground } : {}),
+    };
+    root.style.setProperty("--logo-color", tones(colors, root.dataset.theme === "dark")["--accent-text"]);
+  } else root.style.removeProperty("--logo-color");
   if (p.bubbleStyle === "outline" || p.bubbleStyle === "plain") root.dataset.bubbles = p.bubbleStyle;
   else delete root.dataset.bubbles;
   for (const key of paletteKeys) {

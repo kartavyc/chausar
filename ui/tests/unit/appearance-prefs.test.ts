@@ -7,7 +7,18 @@ function device(saved?: object) {
   const kept = new Map<string, string>(saved ? [[key, JSON.stringify(saved)]] : []);
   return async () => {
     vi.resetModules();
-    const root = { dataset: {} as Record<string, string>, style: { setProperty() {}, removeProperty() {} } };
+    const styles: Record<string, string> = {};
+    const root = {
+      dataset: {} as Record<string, string>,
+      style: {
+        setProperty: (key: string, value: string) => {
+          styles[key] = value;
+        },
+        removeProperty: (key: string) => {
+          delete styles[key];
+        },
+      },
+    };
     vi.stubGlobal("localStorage", {
       getItem: (name: string) => kept.get(name) ?? null,
       setItem: (name: string, value: string) => void kept.set(name, value),
@@ -17,7 +28,7 @@ function device(saved?: object) {
     const { prefs, applyPrefs } = await import("@/kit/prefs");
     prefs.subscribe(applyPrefs);
     applyPrefs();
-    return { prefs, shown: root.dataset };
+    return { prefs, shown: root.dataset, styles };
   };
 }
 
@@ -49,4 +60,21 @@ test("a font and reduced motion apply at once, survive a reload and can be undon
 test("stored values that are not choices change nothing", async () => {
   const { shown } = await device({ font: "Comic Sans MS", reduceMotion: "false" })();
   expect(shown).toEqual({ theme: "light" });
+});
+
+test("logo colour is validated, readable in both themes, persisted and reset", async () => {
+  const { contrast } = await import("@/kit/palette");
+  const load = device();
+  const first = await load();
+  expect(first.styles["--logo-color"]).toBeUndefined();
+  first.prefs.set((p) => ({ ...p, logoColor: "#ffffff" }));
+  expect(contrast(first.styles["--logo-color"]!, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  const again = await load();
+  expect(again.styles["--logo-color"]).toBe(first.styles["--logo-color"]);
+  again.prefs.set((p) => ({ ...p, theme: "dark", logoColor: "#000000" }));
+  expect(contrast(again.styles["--logo-color"]!, "#17181a")).toBeGreaterThanOrEqual(4.5);
+  again.prefs.set((p) => ({ ...p, logoColor: "url(evil)" }));
+  expect(again.styles["--logo-color"]).toBeUndefined();
+  again.prefs.set((p) => ({ ...p, logoColor: null }));
+  expect((await load()).styles["--logo-color"]).toBeUndefined();
 });

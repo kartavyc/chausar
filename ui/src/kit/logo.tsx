@@ -33,8 +33,8 @@ function Drawing({ size, className, moving }: { size: number; className?: string
         width="18"
         height="18"
         rx="4.5"
-        fill="var(--brand-jade)"
-        className={moving ? "logo-moves" : undefined}
+        fill={moving ? "var(--brand-jade)" : "var(--logo-color, var(--brand-jade))"}
+        className={moving ? "logo-moves" : "chausar-logo-tile"}
       />
     </svg>
   );

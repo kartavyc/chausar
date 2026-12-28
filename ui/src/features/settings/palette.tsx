@@ -26,7 +26,7 @@ function Dot({ color }: { color: string }) {
 }
 
 export function PaletteSettings() {
-  const { palette, bubbleStyle, chatBackground } = useStore(prefs);
+  const { palette, bubbleStyle, chatBackground, logoColor } = useStore(prefs);
   const { palettes } = useStore(paletteFiles);
   const [open, show] = useState(false);
   const saved = validPalette(palette) ? palette : undefined;
@@ -44,6 +44,27 @@ export function PaletteSettings() {
           {open && <Editor value={saved} close={() => show(false)} />}
         </div>
       </SettingTarget>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor="logo-colour" className="font-medium">
+          {t("Logo colour")}
+        </label>
+        <div className="flex items-center gap-2">
+          <input
+            id="logo-colour"
+            type="color"
+            className="size-8 cursor-pointer rounded-md"
+            value={validColor(logoColor) ? logoColor : "#2fb67c"}
+            onChange={(e) => prefs.set((p) => ({ ...p, logoColor: e.currentTarget.value }))}
+          />
+          {validColor(logoColor) ? (
+            <Button size="sm" onClick={() => prefs.set((p) => ({ ...p, logoColor: null }))}>
+              {t("Use brand colour")}
+            </Button>
+          ) : (
+            <span className="text-sm text-fg2">{t("Using brand colour")}</span>
+          )}
+        </div>
+      </div>
       <SettingTarget name="bubble-style">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium">{t("Bubble style")}</span>
@@ -179,7 +200,7 @@ function Editor({ value, close }: { value?: Palette; close: () => void }) {
       <div className="flex flex-col gap-4 text-sm">
         <p>
           {t(
-            "Chausar adjusts colours for readability in light and dark mode. The logo and warning colours stay the same.",
+            "Chausar adjusts colours for readability in light and dark mode. Warning colours stay the same.",
           )}
         </p>
         <div className="grid grid-cols-2 gap-2">

@@ -88,3 +88,54 @@ test("Hindi font and motion choices fit a phone and survive a reload", async ({ 
   await page.locator("#setting-motion").scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath("comfort-hindi.png"), animations: "disabled" });
 });
+
+test("logo colour changes the mark, survives reload and returns to the brand colour", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Appearance");
+  await app.open(page, "/settings/this-device", ws);
+  const picker = page.getByLabel("Logo colour");
+  const mark = page.locator(".chausar-logo-tile").first();
+  const brand = await mark.evaluate((el) => getComputedStyle(el).fill);
+  await picker.fill("#a020c0");
+  await expect.poll(() => mark.evaluate((el) => getComputedStyle(el).fill)).not.toBe(brand);
+  const chosen = await mark.evaluate((el) => getComputedStyle(el).fill);
+  await page.reload();
+  await expect(picker).toHaveValue("#a020c0");
+  await expect.poll(() => mark.evaluate((el) => getComputedStyle(el).fill)).toBe(chosen);
+  await page.getByRole("radio", { name: "Dark", exact: true }).click();
+  await expect.poll(() => mark.evaluate((el) => getComputedStyle(el).fill)).not.toBe(brand);
+  await page.emulateMedia({ forcedColors: "active" });
+  await expect
+    .poll(() => mark.evaluate((el) => getComputedStyle(el).fill))
+    .toBe(
+      await page.evaluate(() => {
+        const probe = document.body.appendChild(document.createElement("span"));
+        probe.style.color = "CanvasText";
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      }),
+    );
+  await page.emulateMedia({ forcedColors: "none" });
+  await page.getByRole("radio", { name: "Light", exact: true }).click();
+  await page.getByRole("button", { name: "Use brand colour" }).click();
+  await expect.poll(() => mark.evaluate((el) => getComputedStyle(el).fill)).toBe(brand);
+  await page.reload();
+  await expect(page.getByText("Using brand colour")).toBeVisible();
+  await expect.poll(() => mark.evaluate((el) => getComputedStyle(el).fill)).toBe(brand);
+});
+
+test("Hindi logo colour choice survives reload and reset", async ({ app, page }) => {
+  const ws = await app.workspace("रंग");
+  await app.open(page, "/settings/this-device", ws);
+  await page.getByRole("radio", { name: "हिन्दी" }).click();
+  const picker = page.getByLabel("लोगो का रंग");
+  await picker.fill("#375ab0");
+  await page.reload();
+  await expect(picker).toHaveValue("#375ab0");
+  await page.getByRole("button", { name: "मूल रंग लगाएँ" }).click();
+  await page.reload();
+  await expect(page.getByText("मूल रंग लगा है")).toBeVisible();
+});

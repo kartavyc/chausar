@@ -274,3 +274,9 @@
   background-color: var(--accent-strong);
   color: var(--accent-ink);
 }
+
+@media (forced-colors: active) {
+  .chausar-logo-tile {
+    fill: CanvasText;
+  }
+}

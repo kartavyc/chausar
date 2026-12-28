@@ -13,6 +13,9 @@ export const paletteHi = {
   "Accent colour": "मुख्य रंग",
   "Chausar green": "चौसर हरा",
   "Theme colours": "थीम के रंग",
+  "Logo colour": "लोगो का रंग",
+  "Use brand colour": "मूल रंग लगाएँ",
+  "Using brand colour": "मूल रंग लगा है",
   "Bubble style": "संदेश की शैली",
   Filled: "भरा हुआ",
   "Plain text": "सादा पाठ",
@@ -25,8 +28,8 @@ export const paletteHi = {
   "Your message colour": "आपके संदेश का रंग",
   "Theme chat background": "थीम में चैट की पृष्ठभूमि",
   "Reset {colour}": "पहले जैसा करें ({colour})",
-  "Chausar adjusts colours for readability in light and dark mode. The logo and warning colours stay the same.":
-    "हल्के और गहरे रूप में पढ़ना आसान हो, इसलिए चौसर रंगों को समायोजित करता है। लोगो और चेतावनी के रंग वही रहते हैं।",
+  "Chausar adjusts colours for readability in light and dark mode. Warning colours stay the same.":
+    "हल्के और गहरे रूप में पढ़ना आसान हो, इसलिए चौसर रंगों को समायोजित करता है। चेतावनी के रंग वही रहते हैं।",
   "Accent colour and theme": "मुख्य रंग और थीम",
   "Apply colours": "रंग लगाएँ",
   "Choose colour": "रंग चुनें",
