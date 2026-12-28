@@ -9,10 +9,10 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::task::Poll;
+use std::task::{Poll, ready};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStdin, Command};
+use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -76,27 +76,79 @@ struct Outgoing {
 }
 
 async fn write_guarded(
-    input: &mut ChildStdin,
+    input: &mut (impl AsyncWrite + Unpin),
     line: &[u8],
     guard: &PromptGuard,
-    reply: &oneshot::Sender<Result<bool>>,
-) -> Result<bool> {
-    // A queued prompt can wait for an earlier write or a writable pipe. Recheck until it starts.
-    let first = poll_fn(|cx| {
-        if reply.is_closed() {
-            return Poll::Ready(Ok(None));
+    mut reply: oneshot::Sender<Result<bool>>,
+    stop: &CancellationToken,
+) -> bool {
+    let mut written = 0;
+    // Hold back the last JSON byte with the newline. The pipe can take only part of a frame,
+    // and closing stdin may otherwise let a reader parse an undelimited value at EOF.
+    let tail = line.len() - 2;
+    let sent = poll_fn(|cx| {
+        while written < line.len() {
+            if reply.poll_closed(cx).is_ready() {
+                return Poll::Ready(None);
+            }
+            if let Err(error) = guard() {
+                return Poll::Ready(Some(Err(error)));
+            }
+            if reply.is_closed() {
+                return Poll::Ready(None);
+            }
+            let end = if written < tail { (written + 16 * 1024).min(tail) } else { line.len() };
+            match ready!(Pin::new(&mut *input).poll_write(cx, &line[written..end])) {
+                Ok(0) | Err(_) => return Poll::Ready(Some(Ok(false))),
+                Ok(n) => written += n,
+            }
         }
-        if let Err(e) = guard() {
-            return Poll::Ready(Err(e));
+        match Pin::new(&mut *input).poll_flush(cx) {
+            Poll::Ready(result) => Poll::Ready(Some(Ok(result.is_ok()))),
+            Poll::Pending if reply.poll_closed(cx).is_ready() => Poll::Ready(None),
+            // Some platforms queue writes asynchronously. Stop the child if the flush
+            // is still waiting and authorization has changed.
+            Poll::Pending => match guard() {
+                Ok(()) => Poll::Pending,
+                Err(error) => Poll::Ready(Some(Err(error))),
+            },
         }
-        Pin::new(&mut *input).poll_write(cx, line).map(|result| Ok(Some(result)))
     })
-    .await?;
-    match first {
-        None => Ok(true),
-        Some(Ok(n)) if n > 0 => Ok(input.write_all(&line[n..]).await.is_ok() && input.flush().await.is_ok()),
-        Some(_) => Ok(false),
+    .await;
+    let open = match &sent {
+        Some(Ok(sent)) => *sent,
+        Some(Err(_)) | None => written == 0,
+    };
+    if !open {
+        // A prefix may already be visible to the child. Further messages would continue its frame.
+        stop.cancel();
     }
+    if let Some(sent) = sent {
+        let _ = reply.send(sent);
+    }
+    open
+}
+
+async fn write_lines(
+    mut input: impl AsyncWrite + Unpin,
+    mut lines: mpsc::Receiver<Outgoing>,
+    stop: CancellationToken,
+    gone: CancellationToken,
+) {
+    while let Some(Outgoing { mut line, guarded }) = lines.recv().await {
+        line.push('\n');
+        if let Some((guard, reply)) = guarded {
+            if !write_guarded(&mut input, line.as_bytes(), &guard, reply, &stop).await {
+                drop(lines);
+                // Keep stdin open until the child exits. Some readers treat EOF as a delimiter.
+                gone.cancelled().await;
+                return;
+            }
+        } else if input.write_all(line.as_bytes()).await.is_err() || input.flush().await.is_err() {
+            break;
+        }
+    }
+    // Dropping `input` closes the program's stdin, which asks well-behaved ones to finish.
 }
 
 pub struct Process {
@@ -126,31 +178,15 @@ impl Process {
                 _ => e.into(),
             })?;
         let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-        let (Some(mut input), Some(output), Some(errors)) = pipes else {
+        let (Some(input), Some(output), Some(errors)) = pipes else {
             return Err(Error::internal("child started without pipes"));
         };
-        let (stdin, mut lines) = mpsc::channel::<Outgoing>(256);
+        let (stdin, lines) = mpsc::channel::<Outgoing>(256);
         let (out, values) = mpsc::channel::<Value>(1024);
         let (stop, gone) = (CancellationToken::new(), CancellationToken::new());
         let words = Arc::new(Mutex::new(VecDeque::new()));
 
-        tokio::spawn(async move {
-            while let Some(Outgoing { mut line, guarded }) = lines.recv().await {
-                line.push('\n');
-                let open = if let Some((guard, reply)) = guarded {
-                    let sent = write_guarded(&mut input, line.as_bytes(), &guard, &reply).await;
-                    let open = !matches!(sent, Ok(false));
-                    let _ = reply.send(sent);
-                    open
-                } else {
-                    input.write_all(line.as_bytes()).await.is_ok() && input.flush().await.is_ok()
-                };
-                if !open {
-                    break;
-                }
-            }
-            // Dropping `input` closes the program's stdin, which asks well-behaved ones to finish.
-        });
+        tokio::spawn(write_lines(input, lines, stop.clone(), gone.clone()));
         let heard = words.clone();
         tokio::spawn(async move {
             let mut r = BufReader::new(errors).lines();
@@ -290,3 +326,6 @@ fn signal(group: Option<u32>, hard: bool) {
         let _ = kill_process_group(pid, sig);
     }
 }
+
+#[cfg(test)]
+mod prompt_tests;

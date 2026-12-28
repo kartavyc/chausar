@@ -392,16 +392,10 @@ impl Turn<'_> {
             self.api.request(http::one_request_client().post(url))?
         } else {
             self.api.post(self.wire.path())?
-        }
-        .json(&self.wire.body(ask));
+        };
         let idle = self.api.idle();
-        if let Some(guard) = &self.prompt_guard {
-            guard().map_err(Trouble::last)?;
-        }
-        let sent = tokio::time::timeout(idle, request.send()).await;
-        let sent =
-            sent.map_err(|_| Trouble::passing(fault::down(peer.id, peer.name).detail("no answer in time")))?;
-        let response = http::check(sent.map_err(|e| http::failed(&e, peer))?, peer, now()).await?;
+        let sent = http::send(request, &self.wire.body(ask), self.prompt_guard.as_ref(), idle, peer).await?;
+        let response = http::check(sent, peer, now()).await?;
         let mut stream = Events::new(response, idle);
         let mut reader = self.wire.reader();
         loop {

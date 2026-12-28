@@ -2,13 +2,20 @@
 
 use super::wire::Complaint;
 use crate::fault;
+use crate::runtime::PromptGuard;
 use chausar_kernel::{Error, Ms, Result};
-use futures::StreamExt;
-use reqwest::header::HeaderMap;
-use reqwest::{Response, StatusCode};
+use futures::{Stream, StreamExt};
+use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap};
+use reqwest::{Body, RequestBuilder, Response, StatusCode};
 use serde_json::Value;
+use std::io;
 use std::sync::OnceLock;
+use std::task::Poll;
 use std::time::Duration;
+use tokio::sync::oneshot;
+
+#[cfg(test)]
+mod prompt_tests;
 
 /// Never follows redirects: the key belongs to one address.
 pub fn client() -> &'static reqwest::Client {
@@ -68,6 +75,83 @@ pub struct Peer<'a> {
 
 /// Longest wait worth sitting through inside a turn. Beyond this the harness decides.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+pub(super) async fn send(
+    request: RequestBuilder,
+    json: &Value,
+    guard: Option<&PromptGuard>,
+    idle: Duration,
+    peer: Peer<'_>,
+) -> Result<Response, Trouble> {
+    let (request, handoff) = if let Some(guard) = guard {
+        let bytes = serde_json::to_vec(json).map_err(|e| Trouble::last(e.into()))?;
+        guard().map_err(Trouble::last)?;
+        let length = bytes.len();
+        let (stream, checked) = guarded_body(bytes, guard.clone());
+        // Keep the usual JSON framing. The declared length lets the receiver detect a short upload.
+        let request = request
+            .header(CONTENT_TYPE, "application/json")
+            .header(CONTENT_LENGTH, length)
+            .body(Body::wrap_stream(stream));
+        (request, Some(checked))
+    } else {
+        (request.json(json), None)
+    };
+
+    let sent = tokio::time::timeout(idle, request.send()).await;
+    if let Some(mut checked) = handoff {
+        match checked.try_recv() {
+            Ok(Err(error)) => return Err(Trouble::last(error)),
+            Ok(Ok(())) => {}
+            Err(_) if matches!(&sent, Ok(Ok(response)) if response.status().is_success()) => {
+                return Err(Trouble::last(
+                    fault::lost(peer.id, peer.name).detail("the server answered before the prompt was sent"),
+                ));
+            }
+            Err(_) => {}
+        }
+        // An early response or timeout also closes the receiver so the body stops if polled again.
+    }
+    sent.map_err(|_| Trouble::passing(fault::down(peer.id, peer.name).detail("no answer in time")))?
+        .map_err(|error| failed(&error, peer))
+}
+
+const BODY_CHUNK: usize = 16 * 1024;
+
+fn guarded_body(
+    bytes: Vec<u8>,
+    guard: PromptGuard,
+) -> (impl Stream<Item = io::Result<Vec<u8>>>, oneshot::Receiver<Result<()>>) {
+    let (sent, checked) = oneshot::channel();
+    let (mut offset, mut sent) = (0, Some(sent));
+    let stream = futures::stream::poll_fn(move |_| {
+        let Some(done) = sent.take() else { return Poll::Ready(None) };
+        let ended = || Poll::Ready(Some(Err(io::Error::other("prompt upload stopped"))));
+        if done.is_closed() {
+            return ended();
+        }
+        let end = (offset + BODY_CHUNK).min(bytes.len());
+        let chunk = bytes[offset..end].to_vec();
+        // The client polls the body after connecting and as it can take more data. Bytes already
+        // handed to the HTTP stack may be buffered or delivered by the time a later check fails.
+        if let Err(error) = guard() {
+            let _ = done.send(Err(error));
+            return ended();
+        }
+        offset = end;
+        if offset == bytes.len() {
+            if done.send(Ok(())).is_err() {
+                return ended();
+            }
+        } else if done.is_closed() {
+            return ended();
+        } else {
+            sent = Some(done);
+        }
+        Poll::Ready(Some(Ok(chunk)))
+    });
+    (stream, checked)
+}
 
 pub async fn check(r: Response, p: Peer<'_>, now: Ms) -> Result<Response, Trouble> {
     let status = r.status();
