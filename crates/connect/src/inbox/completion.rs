@@ -4,7 +4,7 @@
 use super::{OutboxEvent, OutboxMachine, OutboxState, Thread, ThreadEvent, ThreadMachine, message};
 use chausar_kernel::external::{self, ReceiptState};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};
-use chausar_kernel::{Ms, NewEvent, Receipt, Result, Tx, new_id};
+use chausar_kernel::{Error, Ms, NewEvent, Receipt, Result, Tx, new_id};
 use serde_json::{Value, json};
 
 pub(super) fn accepted(
@@ -100,6 +100,51 @@ pub(super) fn accepted(
         json!({"thread_id": t.id, "message_id": id, "connection_id": account, "channel": t.channel}),
     ))?;
     Ok(())
+}
+
+// The provider callback runs only for a fresh attempt, after its receipt is committed.
+// Bind it under the caller's guard so a connector tool using the same key cannot
+// settle an unrelated Inbox message.
+pub(super) fn link_send(tx: &Tx, t: &Thread, id: &str, account: &str) -> Result<String> {
+    let tool = format!("{}.send", t.channel);
+    let key = format!("{tool}:inbox:{account}:{id}");
+    let receipt: String = tx.query_row(
+        "SELECT id FROM receipts WHERE workspace_id=? AND tool=? AND key=? AND state='sending'",
+        params![t.workspace_id, tool, key],
+        |r| r.get(0),
+    )?;
+    if tx.execute(
+        "UPDATE inbox_outbox SET receipt_id=? WHERE id=? AND workspace_id=? AND thread_id=? AND state='sending'",
+        params![receipt, id, t.workspace_id, t.id],
+    )? != 1
+    {
+        return Err(Error::conflict("Review this reply again."));
+    }
+    Ok(receipt)
+}
+
+pub(super) fn provider_confirmed(tx: &Tx, ws: &str, receipt: &str) -> Result<()> {
+    let target: Option<(String, String, Option<Ms>)> = tx
+        .query_row(
+            "SELECT o.id,t.id,json_extract(m.meta,'$.send_last_inbound_at') FROM receipts r
+             JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.receipt_id=r.id
+             JOIN inbox_messages m ON m.id=o.id AND m.workspace_id=o.workspace_id AND m.thread_id=o.thread_id
+             JOIN inbox_threads t ON t.id=o.thread_id AND t.workspace_id=o.workspace_id
+             WHERE r.workspace_id=? AND r.id=? AND r.state='confirmed'
+             AND r.key GLOB r.tool||':inbox:*'
+             AND r.tool=t.channel||'.send'
+             AND r.key=r.tool||':inbox:'||coalesce(t.connection_id,'builtin_'||t.channel)||':'||o.id
+             AND o.state='sending' AND m.direction='out'",
+            params![ws, receipt],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((id, thread, last_inbound_at)) = target else { return Ok(()) };
+    let mut t = super::thread(tx, ws, &thread)?;
+    t.last_inbound_at = last_inbound_at;
+    let account = t.connection_id.clone().unwrap_or_else(|| format!("builtin_{}", t.channel));
+    let r = external::get(tx, receipt)?;
+    accepted(tx, &t, &id, &account, Some(receipt), r.response.as_ref().unwrap_or(&Value::Null), r.updated_at)
 }
 
 pub(super) fn claim_reviewed(

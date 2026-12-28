@@ -207,9 +207,8 @@ pub(super) async fn check(c: &Ctx, id: &str, version: Option<&str>, gmail_only: 
     })
 }
 
-/// Activity lets the owner record what they found outside Chausar. Mirror
-/// only that decision, never attempt a send. The direct check already updated
-/// its outbox in the same transaction, so replay of its event is a no-op.
+/// Mirror a provider confirmation or an owner's decision in Activity. The
+/// direct check already updated its outbox, so replay of its event is a no-op.
 pub(super) struct OwnerDecision;
 #[async_trait::async_trait]
 impl chausar_kernel::Subscriber for OwnerDecision {
@@ -217,6 +216,11 @@ impl chausar_kernel::Subscriber for OwnerDecision {
         let Some(ws) = e.workspace_id.as_deref() else {
             return Ok(());
         };
+        if e.kind == "state" && e.data["event"] == "confirm" {
+            return k
+                .db()
+                .write_as("system:inbox", |tx| completion::provider_confirmed(tx, ws, &e.entity_id));
+        }
         if e.kind == "state" && e.data["from"] == "sending" && e.data["to"] == "uncertain" {
             return k.db().write_as("system:inbox", |tx| completion::interrupted(tx, ws, &e.entity_id));
         }

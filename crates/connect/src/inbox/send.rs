@@ -12,7 +12,7 @@ use chausar_kernel::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub const DISPATCH_JOB: &str = "inbox.dispatch";
 
@@ -777,6 +777,7 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
         })?;
     // Our own Message-ID, so an unclear result can be looked up in Sent instead of sent twice.
     let mut meta = m.meta.clone();
+    meta["send_last_inbound_at"] = json!(t.last_inbound_at);
     // The words are the ones read just now and agreed to: a template's, filled in from the account.
     let mut input = json!({ "to": to, "text": loaded.text, "key": format!("inbox:{}:{}", row.id, id) });
     if EMAIL.contains(&t.channel.as_str()) {
@@ -833,7 +834,7 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
         }
         tx.execute("UPDATE inbox_messages SET meta=?, attachments=CASE WHEN ?2='[]' THEN attachments ELSE ?2 END WHERE id=?3",
             params![meta.to_string(),serde_json::to_string(&loaded.listed)?,id])?;
-        tx.execute("UPDATE inbox_outbox SET error=NULL, scheduled_for=NULL WHERE id=?",[id])?;
+        tx.execute("UPDATE inbox_outbox SET error=NULL, scheduled_for=NULL, receipt_id=NULL WHERE id=?",[id])?;
         tx.advance::<OutboxMachine>(id,OutboxEvent::Send,None)?;
         Ok(false)
     })?;
@@ -850,29 +851,34 @@ async fn try_dispatch(ctx: &Ctx, id: &str, scheduled: Option<&Actor>) -> Result<
         text: &loaded.text,
         attachments: &loaded.attachment_proofs,
     });
+    let linked_receipt = OnceLock::new();
     // Reading a template's words and keeping the receipt take time: look once more as it leaves.
     let still = || {
-        ctx.read(|db| {
+        let receipt = ctx.write(|tx| {
             if parts.reply.is_some() || m.meta["sending_account_id"].is_string() {
-                let current = super::thread(db, &ws, &t.id)?;
-                super::routing::verify(db, &current, &m)?;
-                super::mail_output::Reply::saved(db, &current, &m)?;
+                let current = super::thread(tx, &ws, &t.id)?;
+                super::routing::verify(tx, &current, &m)?;
+                super::mail_output::Reply::saved(tx, &current, &m)?;
             }
-            super::guard::last_look(ctx, db, &t.channel, &to, m.meta["purpose"].as_str(), email.as_ref())
-        })
+            super::guard::last_look(ctx, tx, &t.channel, &to, m.meta["purpose"].as_str(), email.as_ref())?;
+            super::completion::link_send(tx, &t, id, &row_id)
+        })?;
+        let _ = linked_receipt.set(receipt);
+        Ok(())
     };
     let result = crate::tools::run_checked(ctx, &hub, row, "send", input, &still).await;
     ctx.write(|tx| {
         match &result {
-            Ok(v) => super::completion::accepted(
-                tx,
-                &t,
-                id,
-                &row_id,
-                v.get("receipt_id").and_then(Value::as_str),
-                v,
-                tx.now,
-            )?,
+            Ok(v) => {
+                if let Some(receipt) = linked_receipt.get() {
+                    // The subscriber uses the same binding and may have settled it first.
+                    super::completion::provider_confirmed(tx, &ws, receipt)?;
+                } else {
+                    // An already confirmed receipt returns without invoking the callback.
+                    let receipt = v.get("receipt_id").and_then(Value::as_str);
+                    super::completion::accepted(tx, &t, id, &row_id, receipt, v, tx.now)?;
+                }
+            }
             Err(e) => {
                 let rid = e.data.as_ref().and_then(|d| d.get("receipt_id")).and_then(Value::as_str);
                 tx.execute(
