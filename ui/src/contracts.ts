@@ -3555,6 +3555,17 @@ export type CustomerBrief = {
   limited: boolean;
 };
 
+export type CustomerEdit = {
+  id: string;
+  /** The version returned by objects.get or objects.query. */
+  version: number;
+  /** Customer or lead fields to change. Tags replace the previous list. */
+  fields?: Record<string, unknown>;
+  /** A lifecycle event listed by objects.type_get. */
+  event?: string | null;
+  reason?: string | null;
+};
+
 export type CustomerFollowUp = {
   customer_id: string;
   name: string;
@@ -12939,6 +12950,8 @@ export type Recurring = {
 
 export type RecurringInput = {
   id?: string | null;
+  /** The version read from an existing plan. Required for proposed edits. */
+  version?: number | null;
   title: string;
   customer: string;
   lines: LineInput[];
@@ -12951,6 +12964,16 @@ export type RecurringInput = {
   tax_treatment?: Treatment | null;
   due_days?: number | null;
   service?: string | null;
+};
+
+export type RecurringStep = {
+  id: string;
+  /** For orders: `deliver close reopen cancel`. For offers: `accept decline withdraw expire revise`. For payments: `clear bounce reverse`. For recurring plans: `pause resume end`. */
+  event: string;
+  on?: string | null;
+  reason?: string | null;
+  /** The version read from the plan. Required for proposed lifecycle changes. */
+  version?: number | null;
 };
 
 /** What proves the time: an email, a calendar invitation, a message. */
@@ -20997,7 +21020,7 @@ export interface Ops {
   /** Create or change a recurring plan (write) */
   "money.recurring_save": { input: RecurringInput; output: Object };
   /** Pause, resume or end a recurring plan (write) */
-  "money.recurring_step": { input: Step; output: Object };
+  "money.recurring_step": { input: RecurringStep; output: Object };
   /** Record a refund paid back (write) */
   "money.refund_record": { input: RefundInput; output: Object };
   /** Printable invoice (read) */
@@ -21018,6 +21041,8 @@ export interface Ops {
   "objects.archive": { input: ById; output: Object };
   /** Create a record (write) */
   "objects.create": { input: Create; output: Object };
+  /** Edit a customer or lead (write) */
+  "objects.customer_edit": { input: CustomerEdit; output: Done };
   /** Erase fields from records for good (delete) */
   "objects.erase_fields": { input: Erase; output: Erased };
   /** Export records as CSV (read) */
