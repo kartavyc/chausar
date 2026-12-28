@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { Conversation, Pairing, Message } from "../../src/contracts";
+import type { Conversation, File, Pairing, Message, TeamPost } from "../../src/contracts";
 import { type Stage, test, expect, KEYS } from "./fixtures";
 import { caller } from "./seed";
 
@@ -191,7 +191,127 @@ test("Hindi team posts fit a narrow phone and Enter leaves a new line", async ({
   await page.getByRole("button", { name: "टीम को भेजें" }).click();
   await expect(page.getByRole("article")).toContainText("नौ बजे");
   await expect(box).toHaveValue("");
+  await page.getByRole("article").getByRole("button", { name: "इसका जवाब दें" }).click();
+  await expect(box).toBeFocused();
+  await expect(page.locator("[data-team-composer]").getByText("कल सुबह नौ बजे मिलें।")).toBeVisible();
+  await page.getByRole("button", { name: "इसका जवाब न दें" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "फ़ाइलें जोड़ें" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "बहुतलंबीफ़ाइलकानामजोछोटीस्क्रीनपरभीफ़िटहोनाचाहिए.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("synthetic"),
+  });
+  await expect(page.getByRole("list", { name: "जोड़ी गई फ़ाइलें" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(await runs()).toHaveLength(0);
   await page.screenshot({ path: info.outputPath("team-post-hi.png"), animations: "disabled" });
+});
+
+test("Team replies and prepared files stay out of the agent draft and reject stale versions", async ({
+  fresh: app,
+  page,
+}) => {
+  const { ws, id, messages, runs } = await group(app);
+  await connect(app, ws, "Mina");
+  const calls: string[] = [];
+  let release: (() => void) | undefined;
+  let sent: TeamPost | undefined;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((raw) => {
+      const frame = JSON.parse(String(raw)) as { op?: string; input?: TeamPost };
+      if (frame.op === "messages.send" || frame.op === "messages.post_to_team") calls.push(frame.op);
+      if (frame.op === "messages.post_to_team" && frame.input?.reply_to && !release) {
+        sent = frame.input;
+        release = () => server.send(raw);
+      } else server.send(raw);
+    });
+  });
+  await app.open(page, "/chat/" + id, ws);
+  await editor(page).fill("Kept in the agent draft.");
+  await post(page).click();
+  const submit = page.getByRole("button", { name: "Post to team", exact: true });
+  await teamText(page).fill("Workshop plan");
+  await submit.click();
+  const parent = page.getByRole("article").filter({ hasText: "Workshop plan" });
+  await expect(parent).toBeVisible();
+  const [original] = await messages();
+  await parent.getByRole("button", { name: "Reply to this" }).click();
+  await expect(teamText(page)).toBeFocused();
+  const composer = page.locator("[data-team-composer]");
+  await expect(composer.getByText("Workshop plan", { exact: true })).toBeVisible();
+  await expect(submit).toBeDisabled();
+
+  const chooser = page.waitForEvent("filechooser");
+  await composer.getByRole("button", { name: "Attach files" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "chosen.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Choose this file"),
+  });
+  const data = await page.evaluateHandle(() => {
+    const files = new DataTransfer();
+    files.items.add(new File(["Drop this file"], "drop.txt", { type: "text/plain" }));
+    return files;
+  });
+  await teamText(page).dispatchEvent("drop", { dataTransfer: data });
+  await data.dispose();
+  await expect(composer.getByText("drop.txt", { exact: true })).toBeVisible();
+  await composer.getByRole("button", { name: "Remove chosen.txt" }).click();
+
+  await ask(page).click();
+  await expect(editor(page)).toHaveValue("Kept in the agent draft.");
+  await expect(page.getByText("drop.txt", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Replying to", { exact: true })).toHaveCount(0);
+  await post(page).click();
+  await expect(composer.getByText("Workshop plan", { exact: true })).toBeVisible();
+  await expect(composer.getByText("drop.txt", { exact: true })).toBeVisible();
+  await expect(composer.getByText("On device", { exact: false })).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await composer.getByRole("button", { name: "Upload to workspace" }).click();
+  await expect(composer.getByText("Version 1", { exact: true })).toBeVisible();
+  const path = "Attachments/drop.txt";
+  const file = (await app.call("files.get", { path }, ws)) as File;
+  await expect(submit).toBeEnabled();
+
+  await submit.click();
+  await expect
+    .poll(() => sent)
+    .toMatchObject({
+      text: "",
+      files: [file.id],
+      expect_files: [{ id: file.id, version: 1, sha256: file.sha256 }],
+      reply_to: original!.id,
+      expected_reply_updated_at: original!.updated_at,
+    });
+  await expect(submit).toBeDisabled();
+  await teamText(page).press("Control+Enter");
+  expect(calls).toEqual(["messages.post_to_team", "messages.post_to_team"]);
+  await app.call("files.write", { path, text: "New bytes", expect_version: 1 }, ws);
+  release!();
+  await expect(composer.getByText(/An attachment changed/).first()).toBeVisible();
+  await expect(composer.getByText("Version 1", { exact: true })).toBeVisible();
+  expect(await messages()).toHaveLength(1);
+
+  await composer.getByRole("button", { name: "Browse workspace" }).click();
+  const browser = page.getByRole("dialog", { name: "Browse workspace" });
+  await browser.getByRole("button", { name: "Attachments" }).click();
+  await browser.getByRole("button", { name: /drop\.txt/ }).click();
+  await browser.getByRole("button", { name: "Attach this version" }).click();
+  await expect(composer.getByText("Version 2", { exact: true })).toBeVisible();
+  await submit.click();
+  await expect.poll(messages).toMatchObject([
+    {
+      reply_to: original!.id,
+      parts: [{ type: "team_post", attachments: [{ file_id: file.id, version: 2 }] }],
+    },
+    { id: original!.id },
+  ]);
+  expect(calls.every((op) => op === "messages.post_to_team")).toBe(true);
+  expect(await runs()).toHaveLength(0);
 });

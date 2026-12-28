@@ -25,7 +25,7 @@ export function Thumb({ file, mime }: { file?: File; mime: string }) {
   );
 }
 
-export function UploadStatus({ transfer }: { transfer: FileTransfer }) {
+export function UploadStatus({ transfer }: { transfer: Pick<FileTransfer, "source" | "progress"> }) {
   const { loaded } = useStore(transfer.progress);
   const { size, name } = transfer.source;
   if (loaded === null) return <>{bytes(size)}</>;

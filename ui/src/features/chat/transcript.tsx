@@ -43,6 +43,7 @@ export function TranscriptView({
   find,
   canChat,
   onReply,
+  teamReply,
   onFollow,
   foot,
   ref,
@@ -54,6 +55,7 @@ export function TranscriptView({
   canChat: boolean;
   find?: ChatFind;
   onReply?: (m: Message) => void;
+  teamReply?: boolean;
   onFollow?: (prompt: string) => void;
   /** After the last message: what is being worked on right now. */
   foot?: ReactNode;
@@ -286,6 +288,7 @@ export function TranscriptView({
                     again={again.has(m.id)}
                     quoted={m.reply_to ? messages[index.get(m.reply_to) ?? -1] : undefined}
                     onReply={onReply}
+                    teamReply={teamReply}
                     onMarkUnread={markUnread}
                     onFollow={onFollow}
                     onGoTo={(id) => void goTo(id)}

@@ -7,7 +7,9 @@ import { toast } from "@/kit";
 import { useCan } from "@/shell/role";
 import type { ComposerHandle } from "./composer";
 
-export function useDesktopDrop(composer: RefObject<ComposerHandle | null>) {
+export function useDesktopDrop(
+  composer: RefObject<ComposerHandle | null> | (() => Pick<ComposerHandle, "drop"> | null),
+) {
   const can = useCan();
   return useDroppedPaths((paths) => {
     if (!can("files.bring_in")) {
@@ -15,7 +17,7 @@ export function useDesktopDrop(composer: RefObject<ComposerHandle | null>) {
       return;
     }
     // An import can outlive this screen. Keep it with the draft where it was dropped.
-    const target = composer.current;
+    const target = typeof composer === "function" ? composer() : composer.current;
     if (!target) return;
     for (const path of paths) target.drop(path);
   });

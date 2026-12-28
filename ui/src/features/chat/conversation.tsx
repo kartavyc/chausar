@@ -1,10 +1,10 @@
 /** One conversation: what was said, what is happening, what waits in line, and where to write. */
 import { Discussions } from "./discussions";
-import { TeamPostComposer, useTeamPost } from "./team-post";
+import { TeamPostComposer, type TeamPostHandle, useTeamPost } from "./team-post";
 import { useDraftWriter } from "./draft-writer";
 import { InitialChat } from "./initial";
 import { Activity, CircleAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDesktopDrop } from "./desktop-drop";
 import { acceptsFileDrop } from "@/features/files/dropped";
 import { type Conversation, type Message, useAction, useCall, useCurrentServer, useOp } from "@/engine";
@@ -75,6 +75,7 @@ export function ConversationView({
   const pendingReply = useRef<string | null>(null);
   const view = useRef<TranscriptHandle>(null);
   const composer = useRef<ComposerHandle>(null);
+  const teamComposer = useRef<TeamPostHandle>(null);
   const routing = useChannelRouting(c, () => view.current?.toEnd());
   const here = c.agent_ids.flatMap((id) => byId.get(id) ?? []);
   const only = here.length === 1 ? here[0] : undefined;
@@ -95,31 +96,42 @@ export function ConversationView({
   }, [goTo, last]);
   const { take } = writer;
   useEffect(() => {
-    if (writes && pendingReply.current) composer.current?.replyTo(pendingReply.current);
+    if (writes && !mode.source.get().team && pendingReply.current)
+      composer.current?.replyTo(pendingReply.current);
     if (writes || writer.state !== "waiting") pendingReply.current = null;
-  }, [writes, writer.state]);
+  }, [writes, writer.state, mode.source]);
   const onReply = useCallback(
     (m: Message) => {
+      if (mode.source.get().team !== mode.active) return;
+      if (mode.active) {
+        teamComposer.current?.replyTo(m);
+        return;
+      }
       if (writes) composer.current?.replyTo(m.id);
       else {
         pendingReply.current = m.id;
         take();
       }
     },
-    [writes, take],
+    [mode.source, mode.active, writes, take],
   );
-  const drop = useDrop((files) => composer.current?.add(files));
-  const zone = useDesktopDrop(composer);
+  const dropTarget = () => {
+    if (mode.source.get().team !== mode.active) return null;
+    return mode.active ? teamComposer.current : composer.current;
+  };
+  const drop = useDrop((files) => dropTarget()?.add(files));
+  const zone = useDesktopDrop(dropTarget);
+  const dropHere = writes && (ask || (mode.active && mode.ready));
   const recent = c.state === "open" && !asleep && !c.active.length && (
-    <RecentWork id={c.id} draft={writes ? () => composer.current?.continuation() : undefined} />
+    <RecentWork id={c.id} draft={ask ? () => composer.current?.continuation() : undefined} />
   );
 
   const pane = (
     <div
       ref={speech.pane}
-      data-drop-zone={ask ? zone : undefined}
+      data-drop-zone={dropHere ? zone : undefined}
       className="relative flex h-full min-h-0 flex-col"
-      {...(ask ? drop.on : {})}
+      {...(dropHere ? drop.on : {})}
     >
       {!beside && !docked && c.kind !== "work" && <SideChats chat={c} />}
       <Discussions chat={c} />
@@ -157,10 +169,11 @@ export function ConversationView({
                 find={find}
                 data={data}
                 canChat={chats}
-                onReply={!writable || mode.active ? undefined : onReply}
+                onReply={!writable || (mode.active && (!writes || !mode.ready)) ? undefined : onReply}
+                teamReply={mode.active}
                 ref={view}
                 onFollow={
-                  c.state === "open" && writes && !asleep
+                  c.state === "open" && ask && !asleep
                     ? (prompt) =>
                         setFollow({
                           prompt,
@@ -245,6 +258,7 @@ export function ConversationView({
         {c.state !== "archived" && writes && mode.active && (
           <TeamPostComposer
             key={mode.key}
+            ref={teamComposer}
             mode={mode}
             chat={c}
             onSent={() => view.current?.toEnd()}
@@ -455,7 +469,7 @@ export function useDrop(add: (f: Iterable<File>) => void) {
   const depth = useRef(0);
   const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
   const latest = useRef(add);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = add;
   });
   const on = useMemo(

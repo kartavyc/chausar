@@ -40,6 +40,7 @@ import { PosterOrigin } from "./visual-reply";
 import type { PosterLink } from "./business-data";
 import { MessageSources } from "./sources";
 import { useMay, useOwner } from "@/shell/role";
+import { teamReplyable } from "./team-post-draft";
 import { replySource } from "./record";
 import type { useChatBackdrop } from "./backdrop";
 import type { useForwardMessage } from "./forward-message";
@@ -71,6 +72,7 @@ export type MessageProps = {
   onBackdrop?: ReturnType<typeof useChatBackdrop>["set"];
   onClearBackdrop?: () => void;
   onReply?: (m: Message) => void;
+  teamReply?: boolean;
   onMarkUnread?: (id: string) => void;
   onFollow?: (prompt: string) => void;
   onGoTo: (id: string) => void;
@@ -98,8 +100,11 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   const menuButton = useRef<HTMLButtonElement>(null);
   const teamPost = parts.some((p) => p.type === "team_post");
   const readerUpdate = parts.some((p) => p.type === "automated_update");
+  const mayAsk = useMay("messages.send");
   const replies =
-    useMay("messages.send") && !teamPost && !readerUpdate && !parts.some(isSideResult) && !!p.onReply;
+    !!p.onReply &&
+    !parts.some(isSideResult) &&
+    (p.teamReply ? teamReplyable(m) : mayAsk && !teamPost && !readerUpdate);
   const { items, dialog } = useMessageMenu(p, menuButton, replies, () => setEditing(true), composePost);
   const { allowOpen, ...gesture } = useMessageMenuGesture();
   const mine = p.mine;
@@ -256,15 +261,15 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
                 {composePost && (
                   <IconButton size="sm" icon={ImagePlus} label={t("Use in a post")} onClick={composePost} />
                 )}
-                {replies && (
-                  <IconButton
-                    size="sm"
-                    icon={MessageSquareReply}
-                    label={t("Reply to this")}
-                    onClick={() => p.onReply?.(m)}
-                  />
-                )}
               </>
+            )}
+            {replies && (!compact || p.teamReply) && (
+              <IconButton
+                size="sm"
+                icon={MessageSquareReply}
+                label={t("Reply to this")}
+                onClick={() => p.onReply?.(m)}
+              />
             )}
             {lesson && (
               <Teach
