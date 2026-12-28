@@ -19,7 +19,7 @@
         "id": "OB-agents-003",
         "status": "partial",
         "file": "crates/agents/tests/workspace_rules.rs",
-        "note": "On Mac, desktop edits and private file creation passed alongside engine checks for symlinks, stale saves and applying a reviewed revision after restart. The editor supports Mac and Linux hosts. Windows support is open."
+        "note": "Workspace instruction edits take effect on the next authorized session. Tests cover stale drafts, replacements, restart and retained files. The Windows file handling still needs a Windows run."
       },
       {
         "id": "OB-agents-004",
@@ -539,9 +539,9 @@
       },
       {
         "id": "OB-workspace-023",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/app-studio.spec.ts",
-        "note": "Compare versions, restore as a new version and undo that restore. Reject a stale edit or busy project. Automatic snapshots of a whole file tree around arbitrary model requests remain missing."
+        "note": "App requests capture the managed project tree before and after work. Desktop and engine tests preview, compare, restore and undo complete trees. They cover an interrupted restore, a busy project, stale reviews and restart."
       },
       {
         "id": "OB-workspace-024",
@@ -577,7 +577,7 @@
         "id": "OB-providers-004",
         "status": "partial",
         "file": "ui/tests/e2e/ai-programs.spec.ts",
-        "note": "An installed OpenCode program can list models without a prompt after consent. The owner can select an advertised no-key Zen option, test it and save it without granting business access. Local fixtures cover sign-in, no list, stale models and selection mismatches. Managed installs, Go key setup, live prices and native compaction are open."
+        "note": "First run separates free models and tests the chosen model. Rechecking OpenCode after sign-out keeps Settings open. English and Hindi desktop cases use a local program double. Live sign-in, real keys and service availability are unverified."
       },
       {
         "id": "OB-providers-005",
@@ -961,7 +961,7 @@
         "id": "OB-marketplace-006",
         "status": "partial",
         "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Local pack review and repair copy shared text references into each independent skill. Access and prior revisions survive repair. Executable scripts and broader pack formats remain open."
+        "note": "Local pack review and repair preserve nested text assets, references, independent copies and prior revisions. Executable scripts and broader formats remain open."
       },
       {
         "id": "OB-marketplace-007",
@@ -1050,8 +1050,8 @@
       {
         "id": "OB-communications-009",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-mail-countdown.spec.ts",
-        "note": "An exact grant starts a ten-second countdown. The owner stopped one message in chat and the next reached local SMTP once. Engine tests cover quiet hours, replay, revocation and lost replies. An agent can use a message after an approved move. Folder deletion and live delivery remain open."
+        "file": "ui/tests/e2e/inbox-mail-organization.spec.ts",
+        "note": "A local IMAP server exercised marking, moving and reviewed deletion of an empty folder. Tests cover cancellation, account changes and an unknown deletion result. Sending and revoking a grant use local SMTP. Live delivery remains unverified."
       },
       {
         "id": "OB-communications-010",
@@ -1248,8 +1248,8 @@
       {
         "id": "OB-workflows-001",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-autosave.spec.ts",
-        "note": "The editor waits 400 ms after edits. Local tests cover offline recovery, conflicting edits, preserving local work, previewing and restoring versions. The desktop pages history in groups of 50 and keeps older versions accessible. OpenBot caps the stored history."
+        "file": "ui/tests/e2e/workflow-history.spec.ts",
+        "note": "The editor exposes and restores the latest 50 versions. Engine and desktop tests cover the boundary, pinned runs, stale restores and conflicting drafts. Older content remains stored for published versions and existing runs."
       },
       {
         "id": "OB-workflows-002",
@@ -1421,9 +1421,9 @@
       },
       {
         "id": "OB-automation-003",
-        "status": "partial",
-        "file": "crates/workflows/src/routines/mod.rs",
-        "note": "A read-only check can skip an agent turn. Users cannot select a workspace script as the check."
+        "status": "tested",
+        "file": "ui/tests/e2e/routine-script.spec.ts",
+        "note": "An owner reads and approves the exact script and inputs. English and Hindi desktop checks cover activation, changed content, recovery and withdrawal. The local engine rejects stale decisions and can skip a model turn when the check is quiet."
       },
       {
         "id": "OB-automation-004",
@@ -1439,9 +1439,9 @@
       },
       {
         "id": "OB-automation-006",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/routine-calendar.spec.ts",
-        "note": "Users can download a calendar for the week. A calendar subscription that stays updated is missing."
+        "note": "The host owner can reveal, replace and revoke a private loopback calendar link in English and Hindi. Refresh follows schedule changes. Engine tests check restart, revocation, workspace boundaries and denial on other hosts."
       },
       {
         "id": "OB-automation-007",
@@ -2143,9 +2143,9 @@
         "id": "RZ-007",
         "area": "Conversation",
         "name": "Activity list sorted by recent changes",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-jobs.spec.ts",
-        "note": "Quick switch lists working and waiting agents. The chat list also shows blocked tasks and new results. It keeps drafts when reviewing another chat. A single feed sorted by every type of change remains missing.",
+        "note": "Quick switch sorts recent approvals, waiting work, replies and background tasks by their changes. The chat list loads statuses in a batch and opens waiting work without loading result bodies.",
         "upstream": [
           "packages/adapters/src/events/space-events.ts"
         ]
@@ -2176,9 +2176,9 @@
         "id": "RZ-010",
         "area": "Agent work",
         "name": "Shared and private scratchpads",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-checklist.spec.ts",
-        "note": "Team and tasks has a shared checklist with explicit handoff. Everyone with workspace task access can see those items. My notes stay on this device. Shared free-form text and private notes synced across devices remain gaps.",
+        "status": "tested",
+        "file": "ui/tests/e2e/team-notes.spec.ts",
+        "note": "A second member sees shared text and resolves conflicting edits. Private notes follow the authorized login. Device drafts stay separate. The Hindi editor stays open while waiting for a save reply. Engine tests cover loss of access and revisions.",
         "upstream": [
           "packages/adapters/src/tasks/scratchpad-tools.ts"
         ]
@@ -2220,9 +2220,9 @@
         "id": "RZ-014",
         "area": "Computer",
         "name": "Company network per browser profile",
-        "status": "partial",
-        "file": "ui/tests/e2e/files-browser.spec.ts",
-        "note": "A browser profile can save a route. Test observed traffic, consent changes and blocked fallback with a running browser before claiming coverage of company network access.",
+        "status": "tested",
+        "file": "crates/browser/tests/network.rs",
+        "note": "Local Chromium sent two profiles through independent loopback proxies. Tests covered stale and revoked choices, a failed route and restart with no direct fallback. No corporate network was contacted.",
         "upstream": [
           "packages/adapters/src/computers/browser-egress-access.ts"
         ]
@@ -2342,8 +2342,8 @@
         "area": "Connections",
         "name": "Discover GraphQL queries and mutations",
         "status": "partial",
-        "file": "ui/tests/e2e/api-tools.spec.ts",
-        "note": "Saved read queries are available. Schema discovery, subscriptions and mutations are missing.",
+        "file": "apps/api-tools/tests/discovery.test.mjs",
+        "note": "Import a local SDL or introspection file, inspect arguments, preview read queries and choose which ones to expose. Seven offline importer and bridge tests passed. Remote introspection and mutations remain outside this path.",
         "upstream": [
           "packages/adapters/src/integrations/graphql-connectors.ts"
         ]
@@ -3517,9 +3517,9 @@
         "id": "RZ-126",
         "area": "Apps",
         "name": "Create reusable lists from a chat and display them in an app",
-        "status": "partial",
-        "file": "ui/tests/e2e/agent-tables.spec.ts",
-        "note": "An agent can create a shared table and the owner can add it to a dashboard. Bindings across several lists with separate field and action declarations remain unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-list-bindings.spec.ts",
+        "note": "Two agent-created lists on the same dashboard keep their own columns and reviewed actions. Tests also cover a changed record and loss of access.",
         "upstream": [
           "apps/api/src/content/page-collections.ts",
           "apps/web/src/pages/space/Collections.tsx"
@@ -3541,9 +3541,9 @@
         "id": "RZ-128",
         "area": "Apps",
         "name": "Start an owner’s routine from the page that belongs to its chat",
-        "status": "partial",
-        "file": "ui/src/features/routines/routine-panel.tsx",
-        "note": "Run now is available from routine details. A page button bound to a reviewed page version, bot and original private chat with replay of the same start is missing.",
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-page-routine.spec.ts",
+        "note": "The owner binds a reviewed routine to its own agent, original private chat and page version. A lost start response can be retried without a second run. A changed page stops a new request.",
         "upstream": [
           "apps/api/src/content/page-routine-action.ts",
           "apps/web/src/components/pages/use-page-routine-action.tsx"
@@ -3635,9 +3635,9 @@
         "id": "RZ-136",
         "area": "Pages & media",
         "name": "Turn one open comment into a draft revision for publication",
-        "status": "partial",
-        "file": "ui/tests/e2e/dashboard-discussion.spec.ts",
-        "note": "The owner can draft a limited change from an open comment, inspect it, publish it separately and resolve the comment. A stale draft cannot overwrite a newer version. Asking the original bot for a replacement draft and retrying that request remain open.",
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-page-revisions.spec.ts",
+        "note": "An owner asks the agent that made the page to revise an open comment. A failed request can be retried and a proposed change published separately. Tests cover restart, response loss, permissions and competing edits.",
         "upstream": [
           "apps/api/src/content/page-revisions.ts",
           "apps/web/src/components/pages/PageReviewHost.tsx"
@@ -3860,8 +3860,8 @@
         "area": "Messaging",
         "name": "Link a messaging identity to a bot with a short-lived code",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-routing.spec.ts",
-        "note": "An owner can assign an inbox conversation to an agent. Redeeming a code from the external sender and moving that identity between bots while retaining its groups is missing.",
+        "file": "ui/tests/e2e/inbox-sender-pairing.spec.ts",
+        "note": "The owner issues a short-lived code for a known direct sender. Synthetic WhatsApp and Telegram checks cover wrong senders, cancellation, moving one chat, unaffected groups and code privacy. Live delivery remains unverified.",
         "upstream": [
           "apps/api/src/messaging/messaging-owner-commands.ts",
           "apps/api/src/routes/messaging.ts"
@@ -3947,9 +3947,9 @@
         "id": "RZ-162",
         "area": "Messaging",
         "name": "Transcribe incoming voice notes with a file fallback",
-        "status": "partial",
-        "file": "crates/connect/src/adapters/telegram.rs",
-        "note": "The Telegram adapter handles text. Routing inbound audio through the voice provider with a time budget and retaining the original attachment on failure remains a gap.",
+        "status": "tested",
+        "file": "ui/tests/e2e/inbox-voice.spec.ts",
+        "note": "After consent a local Telegram stand-in delivered an Opus file for decoding and transcription with Whisper. Playback and opt-out passed. Engine tests cover timeouts, failure with the original file kept, retry and duplicate delivery. The live Telegram service was not contacted.",
         "upstream": [
           "apps/api/src/messaging/inbound-attachments.ts",
           "docs/messaging-apps.md"
@@ -3970,9 +3970,9 @@
         "id": "RZ-164",
         "area": "Voice",
         "name": "Recover a device recording and retry transcription later",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-meeting.spec.ts",
-        "note": "Local recovery, download, manual transcription and a reviewed follow-up have a fixture. Catching up only the missing transcript chunks while recording continues offline remains unverified.",
+        "note": "Reconnect catches up only missing chunks while the recorder stays open. Restart, private audio, manual retry and local Whisper transcription passed with a synthetic speech sample.",
         "upstream": [
           "apps/web/src/pages/shell/meetings/in-person-meeting.tsx",
           "docs/meetings.md"
@@ -4211,8 +4211,8 @@
         "area": "Administration",
         "name": "Follow a public task stream and answer its question",
         "status": "partial",
-        "file": "crates/server/src/lib.rs",
-        "note": "Clients can call operations and subscribe to events. A public per-task event stream and follow-up endpoint that returns a new task ID after completion are missing.",
+        "file": "crates/engine/tests/openai_compat/http_tasks.rs",
+        "note": "Local clients follow a task through snapshots and streamed events. A follow-up after completion creates one scoped turn, even on simultaneous delivery. Revocation stops access. The question check starts with a seeded card and still needs a real interactive tool turn.",
         "upstream": [
           "apps/api/src/bot-access/public-api-routes.ts",
           "packages/adapters/src/tasks/public-task.ts",
@@ -4345,8 +4345,8 @@
         "area": "Desktop",
         "name": "Find a specific setting by its keywords",
         "status": "partial",
-        "file": "ui/tests/e2e/settings-links.spec.ts",
-        "note": "Keyboard search can focus a setting, and links are scoped to the viewer’s access. Dynamic results for deployment administrators, labs and platform-only options still need comparison.",
+        "file": "ui/tests/e2e/settings-server-search.spec.ts",
+        "note": "English and Hindi keyboard search covers billing, team administrators, custom roles, unavailable controls, and host settings with a simulated native bridge. Native availability and additional deployment choices remain unverified.",
         "upstream": [
           "apps/web/src/pages/settings/settings-search.ts"
         ]
@@ -4367,8 +4367,8 @@
         "area": "Desktop",
         "name": "Keep appearance preferences separate by server",
         "status": "partial",
-        "file": "ui/src/kit/prefs.ts",
-        "note": "Light, dark and system choices are device preferences. The local store has no per-server theme map or matching rule for native frames when multiple origins are open.",
+        "file": "ui/tests/e2e/appearance-servers.spec.ts",
+        "note": "Light and dark preferences are separate for each server across navigation and reload. Multiple native window frames on different servers still need verification.",
         "upstream": [
           "apps/desktop/src/main/system/appearance.ts"
         ]
