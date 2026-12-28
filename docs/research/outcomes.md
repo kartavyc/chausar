@@ -312,7 +312,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Work → Tasks and side chats | Find tasks and side conversations together, then reopen the original item. | work-side-chats | 2 | |
 | Kit → Catalogue | Find and reset sample states, correct invalid text, dismiss a dialog and return focus by keyboard. | kit-catalogue | 1 | |
 | Settings → Team audit log | Download the team record as an owner and a single member’s actions as a paired reader. Keep unrelated workspaces private. | team-audit | 1 | |
-| Dashboard → Page reviewers | Share from a reviewed revision. Reject stale grants and remove both live and historical views immediately when access ends. | dashboard-page-reviewers | 2 | |
+| Dashboard → Page reviewers | Share from a reviewed revision. Reject stale grants and remove both live and historical views immediately when access ends. | dashboard-page-reviewers | 3 | |
 | Chat → Mention a resource | Resolve groups, routines, workflows and apps. Revoke one before sending and keep the draft until the reference is removed. | chat-context-mentions | 2 | |
 | Settings → Saved meetings | Reopen and delete a local recording after losing access to the chat. Check that another reader cannot use the recording. | recording-privacy | 2 | |
 | Chat → Agent dock | Reopen the selected conversation and keep drafts separate. Check the masked screen, destination and reply before changing agents. | dock | 4 | |
@@ -321,12 +321,12 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Workflows → Incoming messages | Receive a local inbox message, verify a single workflow starts and reopen the editor with its mailbox selected. | workflow-inbox | 1 | |
 | Chat → Answer with a reaction | Cancel a suggested answer, confirm a different one and reload to verify the saved response in English and Hindi. | chat-question-reaction | 2 | |
 | Chat → Automated updates | Change the treatment for each sender. Reopen the room and check ignored messages, flagged updates and grouped originals. | room-digest | 3 | |
-| Agents → Import bot profiles | Review local Rakazo JSON and ZIP profiles and Grok groups. Confirm only the selected details, then check the saved agent. | agent-bot-import | 3 | |
+| Agents → Import bot profiles | Review local Rakazo JSON and ZIP profiles and Grok groups. Confirm only the selected details, then check the saved agent. | agent-bot-import | 4 | |
 | Skills → Teach | Start a lesson, reopen the pending proposal and cancel it without assigning a skill. | skill-teaching | 1 | |
 | Settings → Server defaults | Change workspace defaults, reach the account limit and recover from a stale change in another window. | server-provisioning | 3 | |
 | Settings → Pause workspace | Cancel once, then pause and reopen one workspace. Check another workspace still works and resume in both languages. | workspace-pause | 2 | |
 | Chat → Restore team chat | Confirm the purpose, picture and each reader’s alerts survive archive and restore. | channel-lifecycle | 1 | |
-| Chat → Private memories | Reopen a shared agent as a paired member, save then forget a private note, and check another reader cannot access it. | member-memory | 3 | |
+| Chat → Private memories | Reopen a shared agent as a paired member, save then forget a private note, and check another reader cannot access it. | member-memory | 4 | |
 | Chat → Pending questions | Answer two independently supplied forms during a running task in English and Hindi using local socket fixtures. | chat-pending-questions | 2 | |
 | Chat → Reply titles | Check the title of a page, chart or poster in chat and in opted-in previews. | chat-rich-reply-titles | 3 | |
 | Chat → Create a team | Give a team chat a purpose and picture when creating it. Recover from an invalid picture in Hindi. | channel-create | 2 | |
@@ -363,6 +363,12 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Workspaces → Add on a paired computer | Create a workspace on a known host while keeping the current one open. Refuse a member in Hindi. | workspace-elsewhere | 2 | |
 | Permissions → Shared spending | Check precise currency amounts in two workspaces. Refuse stale changes and keep limits away from paired devices. | spending-limit | 2 | |
 | Permissions → Concurrent spending reviews | Settle a pending receipt between reviews. Remove a paired owner and archive an open workspace. | spending-limit-change | 2 | |
+| Team → Owner devices | Review paired owners, cancel, handle a changed list and end only the selected access from the host. | team-owner-access | 1 | |
+| Mail → Member review | Grant and remove one device’s ability to review waiting mail without sending it. | member-mail-permission | 1 | |
+| Chat → Teach a task | Keep the existing draft, discard a lesson safely or save an unpublished manual workflow after review. | teach-task | 3 | |
+| App Studio → Share a snapshot | Share saved display values behind a passcode, review an update, stop the link and check expiry. | app-studio-sharing | 1 | |
+| Settings → Memory review model | Confirm the model and spending limit, check access after restart and turn off automatic review. | memory-review-ai | 1 | |
+| Inbox → Slack channel routing | Change the default bot and confirm that pinned channels and individual threads keep their own choices. | inbox-slack-channel | 1 | |
 
 ## Repeat locally
 

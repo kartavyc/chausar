@@ -168,8 +168,8 @@
       {
         "id": "OB-agents-028",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-finish.spec.ts",
-        "note": "An optional check on direct replies flags open steps, a failed or uncertain last change, a missing file or repeated text. It replaces a completion notice without retrying the work or making an extra AI call. This is not a general check of whether the answer satisfies every requirement."
+        "file": "crates/agents/tests/finish_review.rs",
+        "note": "Finish checks track uncertain receipts across timer wakes. The checks are deterministic. A general semantic review remains open."
       },
       {
         "id": "OB-agents-029",
@@ -552,8 +552,8 @@
       {
         "id": "OB-workspace-025",
         "status": "partial",
-        "file": "ui/tests/e2e/app-studio.spec.ts",
-        "note": "Review a local starter for apparent secrets and unsafe markup. The check is limited to the supported format. Public app deployment, version checks against visitors’ copies and revocation remain missing."
+        "file": "ui/tests/e2e/app-studio-sharing.spec.ts",
+        "note": "Reviewed snapshot publication preserves saved values with password protection, version checks, expiry and revocation. Interactive app hosting remains open."
       },
       {
         "id": "OB-providers-001",
@@ -1182,8 +1182,8 @@
       {
         "id": "OB-remote-008",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-access-changes.spec.ts",
-        "note": "Local role and agent access changes took effect in an open chat and a second tab. Tests cover restrictions, removal and restored access. Live remote membership remains unverified."
+        "file": "ui/tests/e2e/team-owner-access.spec.ts",
+        "note": "An owner can review devices, cancel stale access and end just the selected device session. Ownership transfer and live devices remain open."
       },
       {
         "id": "OB-remote-009",
@@ -1278,8 +1278,8 @@
       {
         "id": "OB-workflows-006",
         "status": "partial",
-        "file": "crates/connect/src/adapters/dev.rs",
-        "note": "GitHub tools open issues and comment. Automatic runs per issue or pull request and deduplicated reviews are missing."
+        "file": "crates/workflows/tests/github_own_actions.rs",
+        "note": "Signed GitHub events run in order per issue or pull request. Reviews pin the commit and label decisions deduplicate. Self-trigger suppression uses confirmed local receipts. Live GitHub App identity, lost replies and Discord attachments remain open."
       },
       {
         "id": "OB-workflows-007",
@@ -1308,8 +1308,8 @@
       {
         "id": "OB-workflows-011",
         "status": "partial",
-        "file": "crates/workflows/src/ops/library.rs",
-        "note": "Workflows have folders and file sharing. Exports strip outreach files, but I found no reset of the selected mailbox."
+        "file": "crates/workflows/tests/portable_accounts.rs",
+        "note": "Workflow export and import clear owner-specific accounts, mailboxes and destinations. Missing required choices block publication. Desktop file transfer coverage remains to be verified."
       },
       {
         "id": "OB-workflows-012",
@@ -1476,8 +1476,8 @@
       {
         "id": "OB-automation-012",
         "status": "partial",
-        "file": "ui/tests/e2e/files-browser.spec.ts",
-        "note": "A browser demonstration becomes a draft workflow. Chat does not offer the same menu to teach a general task or skill."
+        "file": "ui/tests/e2e/teach-task.spec.ts",
+        "note": "Chat Tools can teach a task, discard a typed draft or save it as an unpublished manual workflow. Browser recording is separate and arbitrary computer actions are not recorded."
       },
       {
         "id": "OB-automation-013",
@@ -1566,8 +1566,8 @@
       {
         "id": "OB-memory-002",
         "status": "partial",
-        "file": "ui/tests/e2e/learning-timing.spec.ts",
-        "note": "Review after 10, 20 or 40 completed turns, after 10, 15, 30 or 60 quiet minutes, on archive if enabled, or by hand. Review runs without tools. There is no dedicated lower-cost model choice or review triggered by erasure."
+        "file": "crates/agents/tests/memory_review_model.rs",
+        "note": "An owner can select a separate AI for tool-free reviews. Consent, spending caps and permission changes during review were tested with synthetic providers. Automatic cheaper model choice and review on clear remain open."
       },
       {
         "id": "OB-memory-003",
@@ -2123,7 +2123,7 @@
         "name": "Private threads under one shared bot",
         "status": "partial",
         "file": "ui/tests/e2e/member-memory.spec.ts",
-        "note": "Members with access to one shared bot can open separate private chats with it. Engine checks exercise separate readers, selective access, and stopping a turn. Private branches within a shared room remain open.",
+        "note": "Members can follow up privately from a group message and return to its source. This uses one private chat per member and agent. Independent private branches remain open.",
         "upstream": [
           "packages/adapters/src/threads/linked-chat-thread.ts"
         ]
@@ -3612,8 +3612,8 @@
         "area": "Pages & media",
         "name": "Give a page recipient edit rights on the owner’s lists",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-live.spec.ts",
-        "note": "Workspace permissions constrain who may update a reviewed field. Per-recipient list editing through a page grant outside the workspace remains unverified.",
+        "file": "ui/tests/e2e/dashboard-page-reviewers.spec.ts",
+        "note": "Paired members can edit a reviewed list. Local tests cover persistence, read-only downgrade and revocation of the old grant. Outside recipient link editing remains open.",
         "upstream": [
           "apps/api/src/content/page-collection-sharing.ts",
           "apps/web/src/components/pages/SharePopover.tsx"
@@ -3684,7 +3684,7 @@
         "name": "Export a bot setup and preview it for import elsewhere",
         "status": "partial",
         "file": "ui/tests/e2e/agent-bot-import.spec.ts",
-        "note": "Preview Rakazo JSON and ZIP profiles, Grok groups and required apps. Apply selected details to restricted drafts. Export to Rakazo and full group and conflict round trips remain open.",
+        "note": "An individual Rakazo v1 setup can be reviewed, edited, downloaded, inspected and imported as a restricted agent. Owners must check free text. Group and conflict round trips remain open.",
         "upstream": [
           "apps/api/src/bots/bot-export.ts",
           "apps/api/src/bots/agent-import.ts",
@@ -3871,9 +3871,9 @@
         "id": "RZ-156",
         "area": "Messaging",
         "name": "Choose a Slack bot per channel and control when it listens",
-        "status": "partial",
-        "file": "crates/connect/src/inbox/rules.rs",
-        "note": "Group routing supports all messages, mentions or off. Channel-specific guidance and inheritance when the default Slack bot changes remain unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/inbox-slack-channel.spec.ts",
+        "note": "Local routing and desktop tests cover pinned and inherited bot choices, changing defaults, pauses, mention rules, channel guidance and independent thread assignments. No live Slack traffic.",
         "upstream": [
           "apps/web/src/pages/settings/ExternalConversationSettings.tsx",
           "packages/core/src/bots/room-settings.ts",
@@ -4285,8 +4285,8 @@
         "area": "Administration",
         "name": "Back up and restore files held in object storage",
         "status": "partial",
-        "file": "crates/cli/src/backup.rs",
-        "note": "A local backup pairs a database copy with a manifest and file digests. A separate inventory and recovery of files in a remote object store has no verified counterpart.",
+        "file": "crates/cli/tests/objects.rs",
+        "note": "Local files and content assets can be checked against stored digests. Recovery preview and apply preserve deletions and reject damaged backups. No external object store was verified.",
         "upstream": [
           "apps/api/src/cli/backup-objects.ts",
           "packages/adapters/src/storage/backup-objects.ts"
