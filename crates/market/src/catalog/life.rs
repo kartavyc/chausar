@@ -1,17 +1,19 @@
 //! Installing, updating, going back and removing. Everything that could stop an install is
 //! checked before anything is written; a part that fails takes every part made so far away again.
 
+mod template;
+
 use super::kinds::{self, Health};
 use super::package::{self, Package, PackageKind};
 use super::preview;
 use super::sign::Identity;
 use super::sources::{self, Entry};
 use super::store::{self, Made, PackageEvent, PackageMachine, Previous};
-use chausar_kernel::{Code, Ctx, Error, NewEvent, Result, new_id};
+use chausar_kernel::{Code, Ctx, Error, NewEvent, Result};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -58,13 +60,6 @@ pub struct MarketInstalled {
     pub previous: Option<String>,
 }
 
-fn emit(c: &Ctx, ws: &str, what: &str, id: &str, data: Value) -> Result<()> {
-    c.write(|tx| {
-        tx.emit(NewEvent::new(ws, "market", what, id, data))?;
-        Ok(())
-    })
-}
-
 /// What a yes to install covers: every file of every package that would be installed, in order.
 /// One package alone keeps its own hash, so a page and an install agree as before.
 pub fn plan_hash(plan: &[&Entry]) -> String {
@@ -99,7 +94,10 @@ pub fn order<'a>(all: &'a [Entry], first: &'a Entry, installed: &[store::Row]) -
         let p = e.package().ok_or_else(|| Error::invalid("Only packages from files have dependencies."))?;
         for dep in &p.manifest.needs.packages {
             let (k, id) = dep.split_once('/').unwrap_or_default();
-            if installed.iter().any(|r| r.kind == k && r.package_id == id)
+            // Keep an agent's skill in the reviewed plan even when we can reuse its
+            // installation. Its files still determine what the new agent may read.
+            let have = installed.iter().any(|r| r.kind == k && r.package_id == id);
+            if (have && !(e.kind == PackageKind::Agent && k == "skill"))
                 || out.iter().any(|x| x.kind.as_str() == k && x.id == id)
             {
                 continue;
@@ -111,7 +109,11 @@ pub fn order<'a>(all: &'a [Entry], first: &'a Entry, installed: &[store::Row]) -
             if !kind.from_files() {
                 return Err(Error::missing("package", format!("Add {} first.", d.title)));
             }
-            visit(all, d, installed, seen, out)?;
+            if have {
+                out.push(d);
+            } else {
+                visit(all, d, installed, seen, out)?;
+            }
         }
         seen.pop();
         out.push(e);
@@ -130,9 +132,9 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
         return Err(Error::invalid(format!("{} is added through its own steps, not as a package.", e.title)));
     }
     let here = preview::here(c, &all).await?;
-    if here.installed.iter().any(|r| r.kind == e.kind.as_str() && r.package_id == e.id) {
-        return Err(Error::conflict(format!("{} is already installed.", e.title))
-            .recovery("Update it from its page instead."));
+    let existing = here.installed.iter().find(|r| r.kind == e.kind.as_str() && r.package_id == e.id);
+    if existing.is_some() && e.kind != PackageKind::Agent {
+        return Err(template::already(e));
     }
     let plan = order(&all, e, &here.installed)?;
     // The yes covers every file of every part. What is installed is this copy, read once and
@@ -144,6 +146,9 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
         )
         .recovery("Open it again and agree to what it shows now.")
         .data(json!({"content": whole})));
+    }
+    if let Some(row) = existing {
+        return template::reopen(c, e, row).await;
     }
     // Every package in the plan is checked before anything is made.
     let owner = preview::owner_names(c).await;
@@ -185,51 +190,72 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
             }
         }
     }
-    // Make each, dependencies first. On any failure take everything made in this install away.
+    let template::Reserved { fresh, kept } = template::reserve(c, &o, &plan, &here.installed).await?;
     let mut done: Vec<(String, Vec<Made>)> = vec![];
-    let mut deps_made: Vec<Made> = vec![];
+    let mut skills = BTreeMap::new();
+    for k in &kept {
+        skills.insert(k.package.clone(), k.item.clone());
+    }
+    let main = fresh.last().expect("main package").1.clone();
+    let with = fresh.iter().take(fresh.len() - 1).map(|(_, id)| id);
     let mut result = Ok(());
-    for x in &plan {
+    for (x, rid) in &fresh {
         let xp = x.package().expect("checked above");
-        let rid = new_id("mkp");
-        let publisher = json!({"id": xp.manifest.publisher.id, "name": xp.manifest.publisher.name, "key": x.identity.key()});
-        c.write(|tx| {
-            super::community::current(tx, &x.source.id, xp)?;
-            tx.execute(
-                "INSERT INTO market_packages(id, workspace_id, kind, package_id, version, title, publisher, source, state, hash, files, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'installing', ?9, ?10, ?11, ?11)",
-                params![rid, ws, x.kind.as_str(), x.id, x.version, x.title, publisher.to_string(), json!({"id": x.source.id, "title": x.source.title}).to_string(), xp.hash, serde_json::to_string(&xp.files)?, tx.now],
-            )?;
-            Ok(())
-        })?;
-        let values = if x.id == e.id { i.values.clone() } else { BTreeMap::new() };
-        match kinds::make(&o, xp, &values, &deps_made).await {
+        let values = if rid == &main { i.values.clone() } else { BTreeMap::new() };
+        match kinds::make(&o, xp, &values).await {
             Ok(made) => {
-                deps_made.extend(made.clone());
-                c.write(|tx| {
-                    tx.execute(
-                        "UPDATE market_packages SET items=? WHERE id=?",
-                        params![serde_json::to_string(&made)?, rid],
-                    )?;
-                    Ok(())
-                })?;
-                done.push((rid, made));
+                if x.kind == PackageKind::Skill {
+                    skills.insert(format!("skill/{}", x.id), made[0].clone());
+                }
+                if x.kind == PackageKind::Agent {
+                    result = template::assign(&o, xp, &made[0].id, &skills, &kept).await;
+                }
+                done.push((rid.clone(), made));
+                if result.is_err() {
+                    break;
+                }
             }
             Err(err) => {
-                done.push((rid, vec![]));
                 result = Err(err);
                 break;
             }
         }
     }
+    let result = result.and_then(|()| c.write(|tx| {
+        for skill in &kept {
+            skill.check(tx, &ws)?;
+        }
+        for (rid, made) in &done {
+            tx.execute("UPDATE market_packages SET items=? WHERE id=?", params![serde_json::to_string(made)?, rid])?;
+            tx.advance::<PackageMachine>(rid, PackageEvent::Finish, None)?;
+        }
+        for dep in with.chain(kept.iter().map(|k| &k.installation)) {
+            let raw: String = tx.query_row("SELECT needed_by FROM market_packages WHERE id=?", [dep], |r| r.get(0))?;
+            let mut by: Vec<String> = serde_json::from_str(&raw).unwrap_or_default();
+            by.push(main.clone());
+            tx.execute("UPDATE market_packages SET needed_by=? WHERE id=?", params![serde_json::to_string(&by)?, dep])?;
+        }
+        for x in &plan {
+            if let Identity::Signed { key, .. } = &x.identity {
+                tx.execute(
+                    "INSERT OR IGNORE INTO market_keys(workspace_id, publisher_id, key, name, first_seen) VALUES (?,?,?,?,?)",
+                    params![ws, x.publisher.id, key, x.publisher.name, tx.now],
+                )?;
+            }
+        }
+        tx.emit(NewEvent::new(&ws, "market", "installed", &main, json!({"kind": e.kind, "id": e.id})))?;
+        Ok(())
+    }));
     if let Err(err) = result {
         let mut left = vec![];
-        for (rid, made) in done.iter().rev() {
+        for (_, made) in done.iter().rev() {
             for m in made.iter().rev() {
                 if let Err(e2) = kinds::take_away(&o, m, true).await {
                     left.push(format!("{} {}: {}", m.kind, m.id, e2.message));
                 }
             }
+        }
+        for (_, rid) in &fresh {
             c.write(|tx| {
                 tx.execute(
                     "UPDATE market_packages SET items='[]', error=? WHERE id=?",
@@ -249,29 +275,6 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
             ..err
         });
     }
-    let main = done.last().map(|d| d.0.clone()).unwrap_or_default();
-    let with: Vec<String> = done.iter().take(done.len().saturating_sub(1)).map(|d| d.0.clone()).collect();
-    c.write(|tx| {
-        for (rid, _) in &done {
-            tx.advance::<PackageMachine>(rid, PackageEvent::Finish, None)?;
-        }
-        for dep in &with {
-            let raw: String = tx.query_row("SELECT needed_by FROM market_packages WHERE id=?", [dep], |r| r.get(0))?;
-            let mut by: Vec<String> = serde_json::from_str(&raw).unwrap_or_default();
-            by.push(main.clone());
-            tx.execute("UPDATE market_packages SET needed_by=? WHERE id=?", params![serde_json::to_string(&by)?, dep])?;
-        }
-        for x in &plan {
-            if let Identity::Signed { key, .. } = &x.identity {
-                tx.execute(
-                    "INSERT OR IGNORE INTO market_keys(workspace_id, publisher_id, key, name, first_seen) VALUES (?,?,?,?,?)",
-                    params![ws, x.publisher.id, key, x.publisher.name, tx.now],
-                )?;
-            }
-        }
-        Ok(())
-    })?;
-    emit(c, &ws, "installed", &main, json!({"kind": e.kind, "id": e.id}))?;
     view(c, &main, vec![]).await
 }
 
@@ -279,11 +282,19 @@ pub async fn install(c: &Ctx, i: MarketInstall) -> Result<MarketInstalled> {
 pub async fn view(c: &Ctx, id: &str, notes: Vec<String>) -> Result<MarketInstalled> {
     let ws = c.workspace()?.to_string();
     let row = c.read(|db| store::get(db, &ws, id))?;
+    if row.state != "installed" && row.state != "installing" {
+        return Err(Error::not_found("installed package", id));
+    }
+    if matches!(c.actor, chausar_kernel::Actor::Person { .. }) {
+        for m in row.items.iter().filter(|m| m.kind == "agent") {
+            c.call("agents.get", json!({"id": m.id})).await?;
+        }
+    }
     let (all, _) = sources::all(c).await?;
     let here = preview::here(c, &all).await?;
     let p = package::parse(row.files.clone())?;
     let mut steps = vec![];
-    for conn in &p.manifest.needs.connectors {
+    for conn in &super::connectors(&p, &row, &here) {
         let name = here.connectors.get(conn).cloned().unwrap_or_else(|| conn.clone());
         steps.push(MarketStep {
             action: "connect".into(),
@@ -341,12 +352,8 @@ pub async fn view(c: &Ctx, id: &str, notes: Vec<String>) -> Result<MarketInstall
             done: live,
         });
     }
-    let with = c
-        .read(|db| store::live(db, &ws))?
-        .into_iter()
-        .filter(|r| r.needed_by.contains(&row.id))
-        .map(|r| r.title)
-        .collect();
+    let with =
+        here.installed.iter().filter(|r| r.needed_by.contains(&row.id)).map(|r| r.title.clone()).collect();
     Ok(MarketInstalled {
         health: super::health(c, &row, &here).await,
         installation: row.id,

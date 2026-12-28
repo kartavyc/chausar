@@ -56,6 +56,26 @@ pub(crate) fn hands(c: &Ctx) -> Ctx {
     }
 }
 
+/// An agent's setup includes the apps its installed skills need. Read the installed
+/// manifests, not a newer release the owner hasn't chosen yet.
+fn connectors(p: &package::Package, row: &store::Row, here: &preview::Here) -> Vec<String> {
+    let mut apps = p.manifest.needs.connectors.clone();
+    if p.manifest.kind == package::PackageKind::Agent {
+        for dep in &here.installed {
+            if dep.kind == "skill"
+                && dep.state == "installed"
+                && dep.needed_by.contains(&row.id)
+                && let Ok(skill) = package::parse(dep.files.clone())
+            {
+                apps.extend(skill.manifest.needs.connectors);
+            }
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    apps.retain(|id| seen.insert(id.clone()));
+    apps
+}
+
 /// How an installed package is doing, from its parts and what it needs, worst first.
 pub async fn health(c: &Ctx, row: &store::Row, h: &preview::Here) -> Health {
     if row.state == "installing" {
@@ -70,7 +90,7 @@ pub async fn health(c: &Ctx, row: &store::Row, h: &preview::Here) -> Health {
     }
     let p = package::parse(row.files.clone()).ok();
     if let Some(p) = &p {
-        for id in &p.manifest.needs.connectors {
+        for id in &connectors(p, row, h) {
             if !h.connected.contains_key(id) {
                 let name = h.connectors.get(id).cloned().unwrap_or_else(|| id.clone());
                 return kinds::needs(

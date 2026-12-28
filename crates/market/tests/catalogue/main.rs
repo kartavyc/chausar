@@ -12,3 +12,4 @@ mod kinds;
 mod life;
 mod sources;
 mod tables;
+mod template;

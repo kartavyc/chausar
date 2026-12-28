@@ -59,12 +59,15 @@ export async function templateReadiness(call: Call, d: Detail, x: Installed, a: 
   }
 
   const needs = detail.needs.filter((n) => n.kind === "package");
-  const connectors = detail.needs.filter((n) => n.kind === "connector");
+  const connectors = new Set(detail.needs.filter((n) => n.kind === "connector").map((n) => n.id));
+  for (const step of installation.steps) {
+    if (step.action === "connect" && step.target) connectors.add(step.target);
+  }
   const [installed, connections] = await Promise.all([
     needs.length ? call("market.installed", {}, signal) : undefined,
-    connectors.length ? call("connections.list", {}, signal) : undefined,
+    connectors.size ? call("connections.list", {}, signal) : undefined,
   ]);
-  const accounts = connectors.map(({ id }) => {
+  const accounts = [...connectors].map((id) => {
     const active = connections?.filter(
       (c) =>
         c.workspace_id === a.workspace_id &&

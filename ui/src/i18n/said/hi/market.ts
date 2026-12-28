@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This agent is no longer available.": "यह एजेंट अब उपलब्ध नहीं है।",
+  "Review the installed agent in Marketplace.": "मार्केटप्लेस में इंस्टॉल किया हुआ एजेंट जाँचें।",
+  "The installed skill no longer matches this template.": "इंस्टॉल किया हुआ कौशल अब इस टेम्पलेट से मेल नहीं खाता।",
+  "Check the skill and its publisher in Marketplace before trying again.":
+    "फिर से कोशिश करने से पहले मार्केटप्लेस में कौशल और उसके प्रकाशक को जाँचें।",
   "Add your business details": "अपने कारोबार की जानकारी जोड़ें",
   "Bill again": "फिर से बिल बनाएँ",
   "Bring the bill up to date": "बिल में हाल के बदलाव शामिल करें",

@@ -6,7 +6,7 @@ import { SkillWindow } from "@/features/agents/skills";
 import { t } from "@/i18n";
 import { Button, toast } from "@/kit";
 import { openPanel } from "@/shell/panel";
-import { useCan } from "@/shell/role";
+import { useAgentAccess, useCan } from "@/shell/role";
 import { go } from "@/shell/router";
 import { type Installed, type Listing } from "./words";
 
@@ -15,6 +15,7 @@ import { type Installed, type Listing } from "./words";
 export function Launch({ x, known, leave }: { x: Listing; known?: Installed; leave?: () => void }) {
   const [skill, setSkill] = useState<string | null>(null);
   const can = useCan();
+  const access = useAgentAccess();
   const read = useAction("market.installation");
   const installed = x.installed;
   if (!installed) return null;
@@ -33,6 +34,8 @@ export function Launch({ x, known, leave }: { x: Listing; known?: Installed; lea
     installed.health.state === "working" &&
     can("messages.send") &&
     can("conversations.create");
+  const agent = known?.items.find((item) => item.kind === "agent");
+  if (agent && !access([agent.id], chat ? "chat" : "view")) return null;
   const destination = {
     agent: chat
       ? { label: t("Chat"), open: (id: string) => go("/chat/new?with=" + encodeURIComponent(id)) }
@@ -56,6 +59,8 @@ export function Launch({ x, known, leave }: { x: Listing; known?: Installed; lea
       data.id !== x.id ||
       data.kind !== x.kind ||
       data.installation !== installed.installation ||
+      (x.kind === "agent" &&
+        (!access([item.id], chat ? "chat" : "view") || (chat && data.health.state !== "working"))) ||
       data.health.state === "broken"
     ) {
       toast(t("Check the installation before opening it."));
@@ -71,7 +76,7 @@ export function Launch({ x, known, leave }: { x: Listing; known?: Installed; lea
         aria-label={destination.label + " · " + name}
         busy={read.isPending}
         onClick={() => {
-          if (known) launch(known);
+          if (known && x.kind !== "agent") launch(known);
           else read.mutate({ installation: installed.installation }, { onSuccess: launch });
         }}
       >

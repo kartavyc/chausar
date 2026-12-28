@@ -4,6 +4,17 @@ import { fileSkillHi } from "./skill-file-hi";
 export const hi = {
   ...fileSkillHi,
   ...appHi,
+  "Include a paused routine": "एक रुका हुआ नियमित काम भी जोड़ें",
+  "Fridays at 5 pm": "हर शुक्रवार शाम 5 बजे",
+  "Weekdays at 9 am": "सोमवार से शुक्रवार सुबह 9 बजे",
+  "Saving the paused routine…": "नियमित काम बंद रखकर सहेज रहे हैं…",
+  "Kept the existing schedule.": "मौजूदा समय-सारणी रखी गई है।",
+  "Routine saved paused. Review it in Routines before switching it on.":
+    "नियमित काम अभी बंद है। चालू करने से पहले इसे नियमित काम में जाँचें।",
+  "The agent is installed. Check Routines before adding a schedule.":
+    "एजेंट इंस्टॉल हो गया है। समय-सारणी जोड़ने से पहले नियमित काम जाँचें।",
+  "Apps to set up": "जोड़ने के लिए ऐप",
+  "Ask the owner to connect these apps.": "मालिक से ये ऐप जोड़ने के लिए कहें।",
   "Review interrupted version change": "रुके हुए संस्करण बदलाव की समीक्षा करें",
   "Result unconfirmed": "नतीजे की पुष्टि बाकी है",
   "Operation completed": "कार्रवाई पूरी हुई",

@@ -177,7 +177,7 @@ fn workspace_account(card: &Value) -> Option<&Value> {
 }
 
 fn ready_account(account: &Value) -> bool {
-    account["state"] == "ready" && account["account"].is_string()
+    account["state"] == "ready" && account["account"].as_str().is_some_and(|name| !name.trim().is_empty())
 }
 
 pub async fn here(c: &Ctx, entries: &[Entry]) -> Result<Here> {

@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { SkillWindow } from "@/features/agents/skills";
 import { Assignment } from "./assignment";
 import { Launch } from "./launch";
-import { useAction, useOp } from "@/engine";
+import { prompt } from "./examples";
+import { saveTemplateRoutine, templateSchedule } from "./template-routine";
+import { useCan, useOwner } from "@/shell/role";
+import { useAsleep } from "@/shell/asleep";
+import { asError, useAction, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, Field, Input, List, Row, Status, toast } from "@/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Input, List, Row, Status, toast } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import type { Detail, Health, Installed } from "./words";
@@ -16,11 +20,63 @@ import type { Detail, Health, Installed } from "./words";
  * finish, because the installation is read again whenever they change.
  */
 export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
+  const call = useCall();
+  const owner = useOwner();
+  const can = useCan();
+  const ws = useWorkspace();
+  const asleep = useAsleep();
+  const ops = ["routines.save", "routines.list", "agents.get", "market.get", "market.installation"] as const;
+  const supported = useHasAll(ops);
+  const sample =
+    d.kind === "agent" && d.source.id === "chausar" && owner && !asleep && supported && ops.every(can)
+      ? prompt(d)
+      : undefined;
+  const [include, setInclude] = useState(false);
+  const [routine, setRoutine] = useState<"saving" | "paused" | "existing">();
+  const [failure, setFailure] = useState<ReturnType<typeof asError>>();
+  const pending = useRef<AbortController>(null);
+  useLayoutEffect(
+    () => () => {
+      pending.current?.abort();
+      pending.current = null;
+    },
+    [call, owner, asleep],
+  );
   const [reviewed] = useState(d.content);
   const powers = d.total ?? d.powers;
   const [values, setValues] = useState<Record<string, string>>({});
   const [made, setMade] = useState<Installed | null>(null);
-  const install = useAction("market.install", { onSuccess: setMade, quiet: true });
+  const install = useAction("market.install", { quiet: true });
+  const add = async () => {
+    if (pending.current || d.installed || reviewed !== d.content || !can("market.install")) return;
+    const active = new AbortController();
+    pending.current = active;
+    try {
+      const x = await install.mutateAsync({
+        kind: d.kind,
+        id: d.id,
+        source: d.source.id,
+        content: reviewed ?? "",
+        values,
+      });
+      if (active.signal.aborted) return;
+      setMade(x);
+      if (include && sample) {
+        setRoutine("saving");
+        try {
+          const result = await saveTemplateRoutine(call, d, x, ws.id, sample, active.signal);
+          setRoutine(active.signal.aborted ? undefined : result);
+        } catch (e) {
+          if (!active.signal.aborted) setFailure(asError(e));
+          setRoutine(undefined);
+        }
+      }
+    } catch {
+      // The install error and recovery are shown below.
+    } finally {
+      if (pending.current === active) pending.current = null;
+    }
+  };
   // Opened again after it was installed (the window changed size, or the address was kept): show the result.
   const again = useOp(
     "market.installation",
@@ -40,20 +96,21 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
     },
   );
   const done = again.data ?? made;
+  const saving = install.isPending || routine === "saving";
   const missing = d.values.filter((v) => !values[v.name]?.trim());
   return (
     <Dialog
       open
-      onOpenChange={(o) => !o && onClose()}
+      onOpenChange={(o) => !o && !saving && onClose()}
       title={done ? t("{title} is installed", { title: d.title }) : t("Install {title}?", { title: d.title })}
       actions={
         done ? (
-          <Button kind="primary" onClick={onClose}>
+          <Button kind="primary" disabled={saving} onClick={onClose}>
             {t("Done")}
           </Button>
         ) : (
           <>
-            <Button kind="ghost" onClick={onClose}>
+            <Button kind="ghost" disabled={saving} onClick={onClose}>
               {t("Not now")}
             </Button>
             <Button
@@ -68,15 +125,7 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
                       ? t("Fill in what it needs first")
                       : undefined
               }
-              onClick={() =>
-                install.mutate({
-                  kind: d.kind,
-                  id: d.id,
-                  source: d.source.id,
-                  content: reviewed ?? "",
-                  values,
-                })
-              }
+              onClick={() => void add()}
             >
               {t("Install")}
             </Button>
@@ -84,13 +133,35 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
         )
       }
     >
-      {done ? (
+      {again.error ? (
+        <ErrorNote error={again.error} onRetry={() => void again.refetch()} />
+      ) : done ? (
         <div className="flex flex-col gap-4">
           {done.with.length > 0 && (
             <p className="text-fg2">{t("Also installed: {names}", { names: done.with.join(", ") })}</p>
           )}
-          <Assignment d={d} x={done} leave={onClose} />
-          <Steps x={done} leave={onClose} />
+          {routine && (
+            <p role="status">
+              {routine === "saving"
+                ? t("Saving the paused routine…")
+                : routine === "existing"
+                  ? t("Kept the existing schedule.")
+                  : t("Routine saved paused. Review it in Routines before switching it on.")}
+            </p>
+          )}
+          {failure && (
+            <div>
+              <p>{t("The agent is installed. Check Routines before adding a schedule.")}</p>
+              <ErrorNote error={failure} />
+            </div>
+          )}
+          {done.kind === "agent" && !saving && (
+            <div>
+              <Launch x={{ ...d, installed: done }} known={done} leave={onClose} />
+            </div>
+          )}
+          {!saving && <Assignment d={d} x={done} leave={onClose} />}
+          {!saving && <Steps x={done} leave={onClose} />}
           {done.health.next && !hasStep(done, done.health.next) ? (
             <NextButton next={done.health.next} leave={onClose} />
           ) : (
@@ -148,6 +219,20 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
               </ul>
             </div>
           )}
+          {sample && !d.installed && (
+            <div className="space-y-1">
+              <Checkbox
+                checked={include}
+                onChange={setInclude}
+                disabled={install.isPending}
+                label={t("Include a paused routine")}
+              />
+              <p className="text-sm text-fg2">
+                {templateSchedule(d).label} · {ws.timezone}
+              </p>
+              <p className="text-sm text-fg2">{sample}</p>
+            </div>
+          )}
           {d.needs.some((n) => !n.ready) && (
             <p className="text-fg2">
               {t("After it is installed, Chausar walks you through what it still needs.")}
@@ -163,23 +248,42 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
 
 /** The steps still to take, in order, each with the button that takes it. */
 export function Steps({ x, leave }: { x: Installed; leave?: () => void }) {
-  if (x.steps.length === 0) return null;
+  const can = useCan();
+  const connect = can("connectors.get") && can("connections.start");
+  const apps = x.kind === "agent" ? x.steps.filter((s) => s.action === "connect" && !s.done) : [];
+  const other = x.kind === "agent" ? x.steps.filter((s) => s.action !== "connect") : x.steps;
+  if (!apps.length && !other.length) return null;
   return (
-    <List>
-      {x.steps.map((s) => (
-        <Row
-          key={`${s.action}-${s.target ?? ""}`}
-          title={<span className="font-normal">{said(s.label)}</span>}
-          meta={
-            s.done ? (
-              <Status tone="done">{t("Done")}</Status>
-            ) : (
-              <NextButton next={{ label: s.label, action: s.action, target: s.target }} leave={leave} />
-            )
-          }
-        />
-      ))}
-    </List>
+    <>
+      {apps.length > 0 && (
+        <section aria-label={t("Apps to set up")} className="space-y-2">
+          <h4 className="font-medium">{t("Apps to set up")}</h4>
+          <div className="flex flex-wrap gap-2">
+            {apps.map((s) =>
+              connect ? (
+                <NextButton key={s.target} next={s} leave={leave} />
+              ) : (
+                <span key={s.target} className="text-sm text-fg2">
+                  {said(s.label)}
+                </span>
+              ),
+            )}
+          </div>
+          {!connect && <p className="text-sm text-fg2">{t("Ask the owner to connect these apps.")}</p>}
+        </section>
+      )}
+      {other.length > 0 && (
+        <List>
+          {other.map((s) => (
+            <Row
+              key={s.action + "-" + (s.target ?? "")}
+              title={<span className="font-normal">{said(s.label)}</span>}
+              meta={s.done ? <Status tone="done">{t("Done")}</Status> : <NextButton next={s} leave={leave} />}
+            />
+          ))}
+        </List>
+      )}
+    </>
   );
 }
 
@@ -215,8 +319,10 @@ export function NextButton({ next, leave }: { next: Next; leave?: () => void }) 
   }
   const target = next.target ?? "";
   const label = said(next.label);
+  const can = useCan();
   switch (next.action) {
     case "connect":
+      if (!can("connectors.get") || !can("connections.start")) return null;
       return (
         <Button size="sm" onClick={() => navigate(() => openPanel("connector", target))}>
           {label}

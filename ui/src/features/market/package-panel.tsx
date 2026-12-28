@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useDraftKey } from "@/features/chat/drafts";
 import { NewKind } from "../records/schema";
 import { ours } from "./catalog-hi";
 import { useAction, useOp } from "@/engine";
@@ -95,6 +96,7 @@ function PinnedPage({
 
 function Page({ d, pinned }: { d: Detail; pinned?: boolean }) {
   const can = useCan();
+  const installKey = useDraftKey(["install", d.kind, d.id, d.source.id].join("/"));
   const [making, make] = useState(false);
   const missingType = d.needs.some((n) => n.kind === "record_type" && !n.ready);
   const missingField = d.needs.find((n) => n.kind === "records" && !n.ready);
@@ -317,7 +319,7 @@ function Page({ d, pinned }: { d: Detail; pinned?: boolean }) {
       )}
 
       {installing && allowed && !d.blocked.length && d.install_via === "market" && (
-        <InstallDialog d={d} onClose={() => setInstalling(false)} />
+        <InstallDialog key={installKey} d={d} onClose={() => setInstalling(false)} />
       )}
       {installing && allowed && !d.blocked.length && d.install_via === "playbook" && (
         <PlaybookDialog d={d} onClose={() => setInstalling(false)} />
@@ -400,8 +402,9 @@ function Mine({ d, installation }: { d: Detail; installation: string }) {
           )}
         </div>
       )}
+      {ours && view.error && <ErrorNote error={view.error} onRetry={() => void view.refetch()} />}
       {ours && view.data && !view.error && <Assignment d={d} x={view.data} />}
-      {ours && view.data && <Steps x={view.data} />}
+      {ours && view.data && !view.error && <Steps x={view.data} />}
       {ours && view.data && view.data.notes.length > 0 && (
         <ul className="list-disc space-y-1 pl-5 text-sm text-fg2">
           {view.data.notes.map((n) => (

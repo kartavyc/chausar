@@ -2,7 +2,7 @@
  * Neither an example nor an install ever sends a message or switches on a routine. */
 import { CalendarClock, MessageSquarePlus } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { Agent, RoutineRow, Skill } from "@/contracts";
+import type { Agent, Skill } from "@/contracts";
 import { EngineError, useCall, useOp, useWorkspace } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { hasSkill } from "@/features/agents/skill-access";
@@ -17,10 +17,11 @@ import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Select, StateLabel, Waiting } from "@/kit";
 import { useAsleep } from "@/shell/asleep";
 import { openPanel } from "@/shell/panel";
-import { useCan, useOwner } from "@/shell/role";
+import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { prompt } from "./examples";
 import { ours } from "./catalog-hi";
+import { repeats, templateSchedule } from "./template-routine";
 import { TemplateTask } from "./template-task";
 import type { Detail, Installed } from "./words";
 
@@ -36,8 +37,10 @@ export function Assignment(props: Props) {
   const can = useCan();
   const ws = useWorkspace();
   const item = target(x);
+  const access = useAgentAccess();
   if (
     !item ||
+    (x.kind === "agent" && !access([item], "chat")) ||
     x.kind !== d.kind ||
     x.id !== d.id ||
     (d.installed && d.installed.installation !== x.installation) ||
@@ -108,17 +111,6 @@ function Choose({ item, ...props }: Props & { item: string }) {
   );
 }
 
-function repeats(r: RoutineRow, a: Agent) {
-  return (
-    r.workspace_id === a.workspace_id &&
-    "prompt" in r.do &&
-    !r.do.conversation_id &&
-    r.state !== "finished" &&
-    r.state !== "removed" &&
-    !r.schedule.at &&
-    (r.do.agent_id ? r.do.agent_id === a.id : a.lead)
-  );
-}
 function changed(group: boolean) {
   return new EngineError({
     code: "conflict",
@@ -392,10 +384,7 @@ export function Task({
             name,
             title: name,
             task: { agent_id: a.id, prompt: sample ?? "" },
-            schedule: {
-              cron:
-                d.identity.kind === "built_in" && d.id === "weekly-reporter" ? "0 17 * * 5" : "0 9 * * 1-5",
-            },
+            schedule: { cron: templateSchedule(d).cron },
             verify: async () => {
               await verify();
               if ((await call("routines.list", {})).some((r) => repeats(r, a)))

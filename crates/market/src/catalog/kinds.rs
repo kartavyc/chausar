@@ -19,13 +19,8 @@ fn id_of(v: &Value) -> Result<String> {
     v["id"].as_str().map(str::to_string).ok_or_else(|| Error::internal("an owner's operation gave no id"))
 }
 
-/// Make the package's parts. `deps` are what its dependencies made (skills an agent uses).
-pub async fn make(
-    c: &Ctx,
-    p: &Package,
-    values: &BTreeMap<String, String>,
-    deps: &[Made],
-) -> Result<Vec<Made>> {
+/// Make the package's parts. The installer binds reviewed skills after recording the new agent.
+pub async fn make(c: &Ctx, p: &Package, values: &BTreeMap<String, String>) -> Result<Vec<Made>> {
     match p.manifest.kind {
         PackageKind::Agent => {
             let (a, instructions) = content::agent(p)?;
@@ -34,18 +29,17 @@ pub async fn make(
                 "personality": a.personality, "avatar": {"icon": a.icon, "color": a.color},
                 "tools": a.tools, "autonomy": "prepare",
             });
+            // Empty means *all* ordinary skills. Start restricted until the reviewed IDs
+            // have been checked and assigned, including skills installed previously.
+            let restricted = !p.manifest.needs.packages.is_empty();
+            let skills = if restricted { vec!["@none"] } else { vec![] };
             let out = c
                 .call(
                     "agents.import",
-                    json!({"bundle": {"format": "chausar.agents/1", "agents": [{"agent": agent}], "skills": []}, "origin": origin(p)}),
+                    json!({"bundle": {"format": "chausar.agents/2", "agents": [{"agent": agent, "skills": skills}], "skills": []}, "origin": origin(p)}),
                 )
                 .await?;
             let id = id_of(&out["agents"][0])?;
-            let skills: Vec<&str> =
-                deps.iter().filter(|d| d.kind == "skill").map(|d| d.id.as_str()).collect();
-            if !skills.is_empty() {
-                c.call("agents.update", json!({"id": id, "skills": skills})).await?;
-            }
             Ok(vec![Made { kind: "agent".into(), id, version: None }])
         }
         PackageKind::Skill => {
@@ -131,7 +125,11 @@ pub async fn take_away(c: &Ctx, m: &Made, fresh: bool) -> Result<()> {
     let r = match m.kind.as_str() {
         // An agent that was just made in a failed install has nothing of the owner's yet.
         "agent" if fresh => c.call("agents.remove", json!({"id": m.id})).await,
-        "agent" => c.call("agents.archive", json!({"id": m.id})).await,
+        "agent" => match c.call("agents.get", json!({"id": m.id})).await {
+            Ok(agent) if agent["state"] == "archived" => Ok(Value::Null),
+            Ok(_) => c.call("agents.archive", json!({"id": m.id})).await,
+            Err(e) => Err(e),
+        },
         "skill" => c.call("skills.remove", json!({"id": m.id})).await,
         "workflow" => {
             let r = c.call("workflows.archive", json!({"id": m.id})).await;
@@ -247,7 +245,7 @@ pub async fn change(
             // A workflow from outside is a draft until the owner publishes it, so a new version
             // arrives as a new draft rather than becoming the owner's own by being saved over theirs.
             "workflow" => {
-                let fresh = make(c, new, values, &[]).await?;
+                let fresh = make(c, new, values).await?;
                 let _ = c.call("workflows.archive", json!({"id": m.id})).await;
                 *m = fresh.into_iter().next().ok_or_else(|| Error::internal("no workflow made"))?;
                 notes.push("The new version is a draft. Look it over and publish it to switch it on.".into());

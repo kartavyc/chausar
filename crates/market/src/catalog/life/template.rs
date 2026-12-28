@@ -1,0 +1,191 @@
+//! A template identifies the installed package, never an agent or skill with a similar name.
+use super::{BTreeMap, Entry, Made, MarketInstalled, Package, PackageKind, store, view};
+use crate::catalog::{community, sign::Identity};
+use chausar_kernel::{Ctx, Error, Result, new_id};
+use rusqlite::{Connection, params};
+use serde_json::json;
+
+pub(super) fn already(e: &Entry) -> Error {
+    Error::conflict(format!("{} is already installed.", e.title)).recovery("Update it from its page instead.")
+}
+
+fn same_source(row: &store::Row, e: &Entry) -> bool {
+    row.state == "installed"
+        && row.source["id"] == e.source.id.as_str()
+        && row.publisher["id"] == e.publisher.id.as_str()
+        && row.publisher["key"].as_str() == e.identity.key()
+        && !matches!(e.identity, Identity::Broken { .. })
+}
+
+/// Reopening an older version is not an update. In particular, do not repopulate skills,
+/// rewrite the profile, restore an archived agent or start anything on the owner's behalf.
+pub(super) async fn reopen(c: &Ctx, e: &Entry, row: &store::Row) -> Result<MarketInstalled> {
+    let [item] = row.items.as_slice() else { return Err(already(e)) };
+    if e.kind != PackageKind::Agent
+        || item.kind != "agent"
+        || !same_source(row, e)
+        || (row.version == e.version && e.hash().as_ref() != Some(&row.hash))
+    {
+        return Err(already(e));
+    }
+    let out = view(c, &row.id, vec![]).await?;
+    let agent = c.call("agents.get", json!({"id": item.id})).await?;
+    let ws = c.workspace()?;
+    if agent["workspace_id"] != ws
+        || agent["id"] != item.id.as_str()
+        || agent["origin"] != format!("market:agent/{}", e.id)
+        || agent["hidden"] != false
+        || !matches!(agent["state"].as_str(), Some("active" | "paused"))
+    {
+        return Err(Error::conflict("This agent is no longer available.")
+            .recovery("Review the installed agent in Marketplace."));
+    }
+    c.read(|db| {
+        community::current(db, &e.source.id, e.package().expect("file package"))?;
+        let now = store::get(db, ws, &row.id)?;
+        if now.state != "installed" || now.items != row.items || now.hash != row.hash {
+            return Err(already(e));
+        }
+        Ok(out)
+    })
+}
+
+fn changed() -> Error {
+    Error::conflict("The installed skill no longer matches this template.")
+        .recovery("Check the skill and its publisher in Marketplace before trying again.")
+}
+
+/// Recheck both the installation and the actual revision under the writer lock when granting
+/// access. A disabled, removed, edited or substituted skill must never fall back to all skills.
+#[derive(Clone)]
+pub(super) struct Kept {
+    pub installation: String,
+    pub item: Made,
+    hash: String,
+    pub package: String,
+}
+
+impl Kept {
+    pub fn check(&self, db: &Connection, ws: &str) -> Result<()> {
+        let row = store::get(db, ws, &self.installation)?;
+        let valid: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM skills s JOIN skill_versions v ON v.skill_id=s.id
+             WHERE s.workspace_id=? AND s.id=? AND s.state='active' AND s.origin=?
+               AND v.state='current' AND v.version=?)",
+            params![ws, self.item.id, format!("market:{}", self.package), self.item.version],
+            |r| r.get(0),
+        )?;
+        if !valid
+            || row.state != "installed"
+            || row.hash != self.hash
+            || row.items.as_slice() != std::slice::from_ref(&self.item)
+        {
+            return Err(changed());
+        }
+        Ok(())
+    }
+}
+
+async fn kept_skill(c: &Ctx, e: &Entry, row: &store::Row) -> Result<Kept> {
+    let [item] = row.items.as_slice() else { return Err(changed()) };
+    if !same_source(row, e)
+        || e.hash().as_ref() != Some(&row.hash)
+        || item.kind != "skill"
+        || item.version.is_none()
+    {
+        return Err(changed());
+    }
+    let skill = c.call("skills.get", json!({"id": item.id})).await?;
+    let ws = c.workspace()?;
+    if skill["workspace_id"] != ws || skill["id"] != item.id.as_str() {
+        return Err(changed());
+    }
+    let kept = Kept {
+        installation: row.id.clone(),
+        item: item.clone(),
+        hash: row.hash.clone(),
+        package: format!("skill/{}", e.id),
+    };
+    c.read(|db| kept.check(db, ws))?;
+    Ok(kept)
+}
+
+pub(super) async fn assign(
+    c: &Ctx,
+    p: &Package,
+    agent: &str,
+    skills: &BTreeMap<String, Made>,
+    kept: &[Kept],
+) -> Result<()> {
+    let mut ids = vec![];
+    for key in p.manifest.needs.packages.iter().filter(|s| s.starts_with("skill/")) {
+        let id = &skills.get(key).ok_or_else(changed)?.id;
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
+    if !ids.is_empty() {
+        let ws = c.workspace()?.to_owned();
+        let kept = kept.to_vec();
+        c.clone()
+            .with_write_check(move |db| {
+                for skill in &kept {
+                    skill.check(db, &ws)?;
+                }
+                Ok(())
+            })
+            .call("agents.update", json!({"id": agent, "expected_skills":["@none"], "skills": ids}))
+            .await?;
+    }
+    Ok(())
+}
+
+pub(super) struct Reserved<'a> {
+    pub fresh: Vec<(&'a Entry, String)>,
+    pub kept: Vec<Kept>,
+}
+
+pub(super) async fn reserve<'a>(
+    c: &Ctx,
+    hands: &Ctx,
+    plan: &[&'a Entry],
+    installed: &[store::Row],
+) -> Result<Reserved<'a>> {
+    let ws = c.workspace()?;
+    let mut kept = vec![];
+    let mut fresh = vec![];
+    for x in plan {
+        if let Some(row) = installed
+            .iter()
+            .find(|r| r.kind == "skill" && x.kind == PackageKind::Skill && r.package_id == x.id)
+        {
+            kept.push(kept_skill(hands, x, row).await?);
+        } else {
+            fresh.push((*x, new_id("mkp")));
+        }
+    }
+    // Reserve the whole plan together. Two windows may have reviewed the same empty
+    // workspace, but only one can claim the template, even if it needs no new skills.
+    c.write(|tx| {
+        for x in plan {
+            community::current(tx, &x.source.id, x.package().expect("checked above"))?;
+        }
+        for (x, rid) in &fresh {
+            if tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM market_packages WHERE workspace_id=? AND kind=? AND package_id=? AND state IN ('installing','installed'))",
+                params![ws, x.kind.as_str(), x.id], |r| r.get::<_, bool>(0),
+            )? {
+                return Err(already(x));
+            }
+            let xp = x.package().expect("checked above");
+            let publisher = json!({"id": xp.manifest.publisher.id, "name": xp.manifest.publisher.name, "key": x.identity.key()});
+            tx.execute(
+                "INSERT INTO market_packages(id, workspace_id, kind, package_id, version, title, publisher, source, state, hash, files, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'installing', ?9, ?10, ?11, ?11)",
+                params![rid, ws, x.kind.as_str(), x.id, x.version, x.title, publisher.to_string(), json!({"id": x.source.id, "title": x.source.title}).to_string(), xp.hash, serde_json::to_string(&xp.files)?, tx.now],
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(Reserved { fresh, kept })
+}
