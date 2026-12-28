@@ -776,10 +776,15 @@ impl Kernel {
     pub(crate) fn ctx_for_job(&self, job: &Job) -> Ctx {
         self.ctx(Actor::system(&job.kind), job.workspace_id.as_deref())
     }
-    /// Every tool an actor could call: agent-visible operations plus run-time sources.
+    /// Agent tools offered in this context, including run-time sources.
     pub async fn tools(&self, ctx: &Ctx) -> Result<Vec<ToolSpec>> {
-        let mut out: Vec<ToolSpec> =
-            self.ops().iter().filter(|o| o.spec.agent).map(|o| o.spec.clone()).collect();
+        // The registry is immutable here, so predicates can do their own database reads.
+        let mut out: Vec<ToolSpec> = self
+            .ops()
+            .iter()
+            .filter(|o| o.spec.agent && o.discoverable(ctx))
+            .map(|o| o.spec.clone())
+            .collect();
         for (name, s) in &self.0.setup.sources {
             match s.tools(ctx).await {
                 Ok(t) => out.extend(t),
@@ -788,6 +793,11 @@ impl Kernel {
         }
         Ok(out)
     }
+}
+
+fn no_tool(name: &str) -> Error {
+    Error::new(Code::NotFound, format!("There is no tool called \"{name}\"."))
+        .recovery("Use tools.search to find the right one.")
 }
 
 type WriteCheck = Arc<dyn Fn(&Connection) -> Result<()> + Send + Sync>;
@@ -1047,12 +1057,14 @@ impl Ctx {
                 return Ok((t, Some(s.clone())));
             }
         }
-        Err(Error::new(Code::NotFound, format!("There is no tool called \"{name}\"."))
-            .recovery("Use tools.search to find the right one."))
+        Err(no_tool(name))
     }
 
-    /// Look up any operation or tool by name.
+    /// Look up tool metadata by name, respecting any discovery predicate.
     pub async fn tool(&self, name: &str) -> Result<ToolSpec> {
+        if self.k.ops().get(name).is_some_and(|op| !op.discoverable(self)) {
+            return Err(no_tool(name));
+        }
         Ok(self.resolve(name).await?.0)
     }
 

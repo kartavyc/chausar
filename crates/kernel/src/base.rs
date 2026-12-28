@@ -362,6 +362,23 @@ pub struct ToolCall {
     #[serde(default)]
     pub input: Value,
 }
+
+async fn show_tool_call(c: Ctx, input: Value) -> Result<Vec<crate::shown::Shown>> {
+    let Some(name) = input["name"].as_str() else { return Ok(crate::shown::as_written(&input)) };
+    if name == "tools.call" {
+        return Err(Error::invalid("Name the tool you want to run."));
+    }
+    let Some(op) = c.k.ops().get(name).filter(|op| op.has_discovery_predicate()) else {
+        return Ok(crate::shown::as_written(&input));
+    };
+    // The wrapper can be asked about before dispatch. Use the scoped operation's own preview
+    // so it can refuse a saved approval without exposing its private input.
+    crate::shape::check(&op.spec.input_schema, &input["input"])?;
+    let mut shown = crate::shown::input_in_words(&json!({"name": name}));
+    shown.extend(op.try_shown(&c, &input["input"]).await?);
+    Ok(shown)
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct SettingKey {
     pub key: String,
@@ -888,6 +905,7 @@ pub(crate) fn register(s: &mut Setup) {
             .describe(
                 "Run any tool found with tools.search. The same permissions apply as calling it directly.",
             )
+            .shows_or(show_tool_call)
             .timeout(3600),
         |c: Ctx, i: ToolCall| async move {
             if i.name == "tools.call" {

@@ -181,6 +181,7 @@ pub struct Operation {
     pub(crate) facts: Option<FactsFn>,
     pub(crate) facts_in: Option<FactsInFn>,
     pub(crate) ready: Option<ReadyFn>,
+    discover: Option<fn(&Ctx) -> bool>,
     team: bool,
     owner_only: bool,
     /// Agents and workflows only with the owner's yes each time; why, in the owner's words.
@@ -192,6 +193,13 @@ pub struct Operation {
     ts_out: Value,
 }
 impl Operation {
+    pub(crate) fn has_discovery_predicate(&self) -> bool {
+        self.discover.is_some()
+    }
+    pub(crate) fn discoverable(&self, ctx: &Ctx) -> bool {
+        // A predicate's workspace lookup must not count as one made by the enclosing operation.
+        self.discover.is_none_or(|predicate| predicate(&ctx.fresh()))
+    }
     /// Whether other people may use this operation. Even a read of the browser can show a
     /// signed-in session. This check is for people only. Agents have their own profile grants.
     pub fn owners_only(&self) -> bool {
@@ -281,6 +289,7 @@ pub struct Op {
     facts: Option<FactsFn>,
     facts_in: Option<FactsInFn>,
     ready: Option<ReadyFn>,
+    discover: Option<fn(&Ctx) -> bool>,
     team: bool,
     owner_only: bool,
     owners_yes: Option<String>,
@@ -305,6 +314,7 @@ impl Op {
             facts: None,
             facts_in: None,
             ready: None,
+            discover: None,
             team: false,
             owner_only: false,
             owners_yes: None,
@@ -322,6 +332,14 @@ impl Op {
     /// What a model needs to choose and use it well.
     pub fn describe(mut self, text: &str) -> Self {
         self.spec.description = text.into();
+        self
+    }
+    /// Offer this operation in tool discovery only when the caller's context matches.
+    /// The predicate may read local state. Keep it read-only and do not call operations or
+    /// re-enter tool discovery from it. The operation's handler still checks access on each call.
+    /// When `tools.call` asks for approval, it uses this operation's preview.
+    pub fn discover_when(mut self, predicate: fn(&Ctx) -> bool) -> Self {
+        self.discover = Some(predicate);
         self
     }
     /// Keep it off the agents' tool list (view state, pairing, raw exports). If it does something,
@@ -457,6 +475,7 @@ impl Registry {
             facts,
             facts_in,
             ready,
+            discover,
             team,
             owner_only,
             owners_yes,
@@ -487,6 +506,7 @@ impl Registry {
                 facts,
                 facts_in,
                 ready,
+                discover,
                 team,
                 owner_only,
                 owners_yes,
