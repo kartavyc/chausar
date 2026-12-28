@@ -12,6 +12,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod access;
+
 const START: &str = "incoming_event";
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -202,6 +204,7 @@ async fn draft(ctx: Ctx, i: WebRoutineDraft) -> Result<WebRoutine> {
 }
 
 pub fn register(s: &mut Setup) {
+    access::register(s);
     s.ops.add(
         Op::read("routines.webhooks", "List routines started by other apps").describe(
             "Drafts and live routines, including their version, filters and local path. No secrets.",

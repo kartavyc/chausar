@@ -5,6 +5,7 @@
 
 use crate::def::{HookCheck, HookFilter, Kind, TriggerConfig};
 use crate::engine::store::Source;
+use crate::hands::Hands;
 use crate::library;
 use crate::trigger::{self, Trigger};
 use axum::Json;
@@ -288,8 +289,9 @@ async fn receive(
         }
     }
 }
-#[derive(Debug)]
-enum Delivery {
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(tag = "status", content = "run_id", rename_all = "snake_case")]
+pub(crate) enum Delivery {
     Started(String),
     Duplicate,
     Filtered,
@@ -322,6 +324,35 @@ pub(crate) fn matches(rules: &[HookFilter], body: &Value) -> bool {
                 == Some(r.equals.as_str())
         })
 }
+
+fn event_input(body: Value, headers: Map<String, Value>, query: Value, now: Ms, tz: Tz) -> Result<Value> {
+    chausar_kernel::saved_signins::check_embedded(&body)?;
+    chausar_kernel::saved_signins::check_embedded(&query)?;
+    Ok(json!({"body": body, "headers": headers, "query": query,
+        "received_at": crate::engine::data::iso(now, tz)}))
+}
+
+/// Local delivery has its own replay namespace, so an agent cannot reserve an outside sender's ID.
+pub(crate) fn local(tx: &Tx, t: &Trigger, key: &str, body: Value, starters: Hands) -> Result<Delivery> {
+    let TriggerConfig::Webhook { only, .. } = &t.config else {
+        return Err(Error::internal("local delivery needs a webhook trigger"));
+    };
+    if serde_json::to_vec(&body)?.len() > MAX_BODY {
+        return Err(Error::invalid("The event is too large."));
+    }
+    let tz = crate::schedule::zone(&chausar_kernel::base::workspace(tx, &t.workspace_id)?.timezone)?;
+    let input = event_input(body, Map::new(), json!({}), tx.now, tz)?;
+    if !matches(only, &input["body"]) {
+        return Ok(Delivery::Filtered);
+    }
+    fire(tx, t, key, input, starters)
+}
+
+fn fire(tx: &Tx, t: &Trigger, key: &str, input: Value, starters: Hands) -> Result<Delivery> {
+    let run = trigger::fire(tx, t, Source::Webhook, key, input, None, starters)?;
+    Ok(run.map_or(Delivery::Duplicate, Delivery::Started))
+}
+
 fn accept(
     k: &Kernel,
     id: &str,
@@ -341,16 +372,9 @@ fn accept(
     let tz: Tz = k
         .db()
         .read(|c| crate::schedule::zone(&chausar_kernel::base::workspace(c, &t.workspace_id)?.timezone))?;
-    let input = json!({
-        "body": read_body(headers, body), "headers": shown(headers), "query": query,
-        "received_at": crate::engine::data::iso(now, tz),
-    });
-    if ["body", "query"]
-        .iter()
-        .any(|key| chausar_kernel::saved_signins::check_embedded(&input[*key]).is_err())
-    {
+    let Ok(input) = event_input(read_body(headers, body), shown(headers), json!(query), now, tz) else {
         return Ok(Err(Refusal::SavedSignin));
-    }
+    };
     if !matches(only, &input["body"]) {
         return Ok(Ok(Delivery::Filtered));
     }
@@ -381,8 +405,7 @@ fn accept(
             Some(n) => format!("call:{}", n.chars().take(300).collect::<String>()),
             None => format!("call:{}", chausar_kernel::new_id("in")),
         };
-        let run = trigger::fire(tx, &current, Source::Webhook, &key, input, None, vec![])?;
-        Ok(Ok(run.map_or(Delivery::Duplicate, Delivery::Started)))
+        Ok(Ok(fire(tx, &current, &key, input, vec![])?))
     })
 }
 

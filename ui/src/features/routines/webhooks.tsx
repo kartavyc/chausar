@@ -23,6 +23,7 @@ import {
 } from "@/kit";
 import { go, useQueryValue } from "@/shell/router";
 import { useOwner } from "@/shell/role";
+import { WebhookAccess } from "./webhook-access";
 
 function sample(rules: HookFilter[]) {
   const root: Record<string, unknown> = Object.create(null);
@@ -270,6 +271,15 @@ function Setup({
             />
           )}
         </div>
+        {owner && (
+          <WebhookAccess
+            key={row.id + ":" + d.revision}
+            id={row.id}
+            agents={names.team.filter((a) => a.state === "active")}
+            ready={live && row.configured}
+            disabled={changing}
+          />
+        )}
         <details className="text-sm">
           <summary className="cursor-pointer">{t("Example request")}</summary>
           <p className="mt-2 text-mute">

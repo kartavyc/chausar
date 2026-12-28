@@ -384,6 +384,7 @@ pub async fn run(ctx: &Ctx, i: WorkflowStart, test_id: Option<String>) -> Result
                     from_run: i.from_run,
                     pins: i.pins,
                     test_id,
+                    ..Options::default()
                 },
                 hands,
             },
@@ -819,6 +820,9 @@ pub fn register(s: &mut Setup) {
                 let r = mine(tx, &ws, &i.id)?;
                 if r.state != RunState::Failed {
                     return Err(Error::conflict("Only a run that failed can be continued."));
+                }
+                if super::current_retry::started(tx, &r)?.is_some() {
+                    return Err(super::current_retry::already_started());
                 }
                 if !is_owner(&c.actor) && r.mode == Mode::Live && !current(tx, &r)? {
                     return Err(Error::new(

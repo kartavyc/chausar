@@ -5,13 +5,23 @@ import type { WorkflowChange } from "@/contracts";
 import { t } from "@/i18n";
 import { cx } from "@/kit";
 
-export function Changes({ list, onPick }: { list: WorkflowChange[]; onPick?: (node: string) => void }) {
+export function Changes({
+  list,
+  onPick,
+  describe,
+  showDetails = false,
+}: {
+  list: WorkflowChange[];
+  onPick?: (node: string) => void;
+  describe?: (change: WorkflowChange) => string;
+  showDetails?: boolean;
+}) {
   if (!list.length) return <p className="text-mute">{t("Nothing is different.")}</p>;
   return (
     <ul className="divide-y divide-line">
       {list.map((c, i) => (
         <li key={i} className="py-2">
-          <Change change={c} onPick={onPick} />
+          <Change change={c} onPick={onPick} description={describe?.(c)} showDetails={showDetails} />
         </li>
       ))}
     </ul>
@@ -19,13 +29,23 @@ export function Changes({ list, onPick }: { list: WorkflowChange[]; onPick?: (no
 }
 const worded = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
 
-function Change({ change: c, onPick }: { change: WorkflowChange; onPick?: (node: string) => void }) {
-  const [open, setOpen] = useState(false);
+function Change({
+  change: c,
+  onPick,
+  description,
+  showDetails,
+}: {
+  change: WorkflowChange;
+  onPick?: (node: string) => void;
+  description?: string;
+  showDetails: boolean;
+}) {
+  const [open, setOpen] = useState(showDetails);
   const details = c.before !== undefined || c.after !== undefined;
   return (
     <>
       <div className="flex items-start gap-1">
-        <span className="min-w-0 flex-1 wrap-anywhere">{c.text}</span>
+        <span className="min-w-0 flex-1 wrap-anywhere">{description ?? c.text}</span>
         {c.node && onPick && c.kind !== "removed" && (
           <button
             type="button"

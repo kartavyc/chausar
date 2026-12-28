@@ -31,6 +31,17 @@ function AgentRequest({ caller, by, workspace }: { caller: string; by: string; w
 
 export function RunOrigin({ run, names }: { run: WorkflowRunView; names: Names }) {
   const can = useCan();
+  const retryOf = run.options?.retry_of;
+  if (retryOf) {
+    return (
+      <div className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 pb-1 text-sm text-fg2">
+        <span>{t("New attempt with published settings")}</span>
+        <Link className={link} to={`/workflows/runs/${encodeURIComponent(retryOf)}`}>
+          {t("Open the original run")}
+        </Link>
+      </div>
+    );
+  }
   const log = run.routine_log;
   const p = log?.provenance;
   let text: string | undefined;

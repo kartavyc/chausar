@@ -1,6 +1,20 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "Retry with published settings": "प्रकाशित सेटिंग के साथ दोबारा चलाएँ",
+  "Continue this work in a separate live attempt with the earlier inputs. Unfinished steps can make real changes under the workflow’s usual permissions.":
+    "पहले के इनपुट के साथ इस काम को एक अलग वास्तविक रन में आगे बढ़ाएँ। बाकी चरण वर्कफ़्लो की सामान्य अनुमतियों के तहत असली बदलाव कर सकते हैं।",
+  "Start new attempt": "नया प्रयास शुरू करें",
+  "Open the new attempt": "नया प्रयास खोलें",
+  "New attempt with published settings": "प्रकाशित सेटिंग के साथ नया प्रयास",
+  "The review changed. Close this window and review the current settings.":
+    "समीक्षा का विवरण बदल गया है। यह विंडो बंद करें और मौजूदा सेटिंग की समीक्षा करें।",
+  "Earlier run used version {v}": "पहले के रन में संस्करण {v} इस्तेमाल हुआ था",
+  "Failed step · {step}": "असफल चरण · {step}",
+  "Completed results to carry forward": "पूरे हुए चरणों के इस्तेमाल होने वाले नतीजे",
+  "Published changes": "प्रकाशित बदलाव",
+  "Changed {setting} in {step}": "{step} में {setting} बदला",
+  "Changed workflow setting {setting}": "वर्कफ़्लो की सेटिंग {setting} बदली",
   "Review the agent's work": "एजेंट के काम की समीक्षा करें",
   "The agent finished its work.": "एजेंट का काम पूरा हो गया।",
   "Use the agent's result to continue the workflow.": "वर्कफ़्लो आगे बढ़ाने के लिए एजेंट का नतीजा इस्तेमाल करें।",

@@ -93,7 +93,7 @@ pub enum Source {
     Routine,
     Test,
 }
-/// How a trial run differs from an ordinary one.
+/// Options for trials, partial runs and separate retry attempts.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 #[schemars(rename = "WorkflowRunOptions")]
@@ -111,6 +111,12 @@ pub struct Options {
     pub pins: Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_id: Option<String>,
+    /// The failed run whose completed results this new attempt carries forward.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<String>,
+    /// The review that started this attempt, for a repeated confirmation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_review: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "WorkflowRunError")]

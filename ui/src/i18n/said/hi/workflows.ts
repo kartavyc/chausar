@@ -2,6 +2,38 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "AI use": "AI का इस्तेमाल",
+  "Allow an agent to start this routine": "एजेंट को यह नियमित काम शुरू करने दें",
+  "Choose a short delivery ID using letters, digits, dots, underscores, colons or dashes.":
+    "अक्षर, अंक, बिंदु, अंडरस्कोर, कोलन या डैश का इस्तेमाल करके एक छोटी डिलीवरी ID चुनें।",
+  "List routines you may start with an event": "वे नियमित काम दिखाएँ जिन्हें आप घटना से शुरू कर सकते हैं",
+  "Only the owner can manage agent access to a routine.":
+    "नियमित काम के लिए एजेंट की पहुँच सिर्फ़ मालिक तय कर सकता है।",
+  "Review agent access to a routine": "नियमित काम के लिए एजेंट की पहुँच की समीक्षा करें",
+  "Review the routine and agent again before allowing access.":
+    "पहुँच देने से पहले नियमित काम और एजेंट की फिर से समीक्षा करें।",
+  "Revoke agent access to a routine": "नियमित काम के लिए एजेंट की पहुँच वापस लें",
+  "Start a routine with an event": "घटना से नियमित काम शुरू करें",
+  "Starting this routine can use your AI plan.": "यह नियमित काम शुरू करने से आपके AI प्लान का इस्तेमाल हो सकता है।",
+  "The event is too large.": "घटना का डेटा बहुत बड़ा है।",
+  "This agent does not have current access to start this routine.":
+    "इस एजेंट के पास अभी यह नियमित काम शुरू करने की पहुँच नहीं है।",
+  "Review a retry with published settings": "प्रकाशित सेटिंग के साथ दोबारा चलाने की समीक्षा करें",
+  "Retry with published settings": "प्रकाशित सेटिंग के साथ दोबारा चलाएँ",
+  "Only the owner can retry with published settings.": "सिर्फ़ मालिक प्रकाशित सेटिंग के साथ दोबारा चला सकते हैं।",
+  "This run already has a new attempt.": "इस रन का एक नया प्रयास पहले से है।",
+  "Open the new attempt to see how it went.": "नतीजा देखने के लिए नया प्रयास खोलें।",
+  "The new settings cannot safely continue this run.":
+    "नई सेटिंग के साथ इस रन को सुरक्षित रूप से आगे नहीं बढ़ाया जा सकता।",
+  "Review the original run and continue it from where it stopped.":
+    "मूल रन की समीक्षा करें और उसे वहीं से आगे बढ़ाएँ जहाँ वह रुका था।",
+  "Work from the earlier run still needs to settle.": "पहले के रन का कुछ काम अभी पूरा होना बाकी है।",
+  "A person already answered a question in this run.": "इस रन में किसी ने पहले ही एक सवाल का जवाब दिया है।",
+  "Publish different settings before starting a new attempt.":
+    "नया प्रयास शुरू करने से पहले बदली हुई सेटिंग प्रकाशित करें।",
+  "The workflow or earlier run changed during review.": "समीक्षा के दौरान वर्कफ़्लो या पहले का रन बदल गया।",
+  "Review the current settings again before starting an attempt.":
+    "नया प्रयास शुरू करने से पहले मौजूदा सेटिंग फिर से जाँचें।",
   "The agent's work needs to be checked.": "एजेंट के काम की जाँच करनी है।",
   "Check what the agent did, add a note when continuing its work, and wait for it to finish.":
     "देखें कि एजेंट ने क्या किया। उसका काम आगे बढ़ाते समय एक नोट जोड़ें और उसके पूरा होने का इंतज़ार करें।",

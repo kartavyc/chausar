@@ -20,8 +20,9 @@ import {
 } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
-import { go } from "@/shell/router";
+import { go, Link } from "@/shell/router";
 import { AnotherTrial } from "./another-trial";
+import { CurrentRetry } from "./current-retry";
 import { handsLine } from "./hands";
 import { useNames } from "./names";
 import { over } from "./overlay";
@@ -101,12 +102,17 @@ function Fixes({
   onStep: (node: string) => void;
   onFix?: () => void;
 }) {
-  const why = useOp("workflows.diagnose", { id: run.id }, { topics: ["runs", "workflow_steps"] });
+  const why = useOp(
+    "workflows.diagnose",
+    { id: run.id },
+    { topics: ["runs", "workflow_runs", "workflow_steps"] },
+  );
   const call = useCall();
   const d = why.data;
   const has = (kind: string) => d?.fixes.find((f) => f.kind === kind);
   const connect = has("connect");
   const review = has("answer")?.target;
+  const attempt = has("open_attempt")?.target;
   const mayReview = useMay("runs.get");
   const canReview = useHas("runs.get") && mayReview && canOpen("run");
   const agent = useOp("runs.get", { id: review ?? "" }, { enabled: Boolean(review && canReview) });
@@ -129,6 +135,16 @@ function Fixes({
         >
           {t("Go on from there")}
         </Button>
+      )}
+      {attempt ? (
+        <Link
+          className="text-sm underline underline-offset-2"
+          to={`/workflows/runs/${encodeURIComponent(attempt)}`}
+        >
+          {t("Open the new attempt")}
+        </Link>
+      ) : (
+        <CurrentRetry key={run.id} run={run} />
       )}
       {connect?.target && (
         <Button

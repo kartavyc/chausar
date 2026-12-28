@@ -1,4 +1,17 @@
 export const hi = {
+  "Agent access to this routine": "इस नियमित काम के लिए एजेंट की पहुँच",
+  "Agent access could not be checked.": "एजेंट की पहुँच की जाँच नहीं हो सकी।",
+  "{agent} can start this routine until": "{agent} इस समय तक यह नियमित काम शुरू कर सकता है",
+  "The previous grant has ended.": "पहले दी गई पहुँच खत्म हो गई है।",
+  "Revoke access": "पहुँच वापस लें",
+  "Who may start it?": "इसे कौन शुरू कर सकता है?",
+  "For {minutes} minutes, {sender} can submit matching events to {routine} from a direct chat you start. {receiver} handles the event and may use your AI plan.":
+    "आपकी शुरू की गई सीधी चैट से {sender} अगले {minutes} मिनट तक {routine} को मेल खाने वाली घटनाएँ भेज सकता है। {receiver} घटना पर काम करेगा और आपके AI प्लान का इस्तेमाल कर सकता है।",
+  "This stays inside Chausar. The signing secret stays private and the usual approval rules apply.":
+    "यह काम Chausar के अंदर ही होता है। हस्ताक्षर की गुप्त कुंजी निजी रहती है और मंज़ूरी के सामान्य नियम लागू रहते हैं।",
+  "Allow access": "पहुँच दें",
+  "Review access": "पहुँच की समीक्षा करें",
+  "This routine or agent is unavailable for access.": "इस नियमित काम या एजेंट के लिए पहुँच उपलब्ध नहीं है।",
   "Choose an event and fill in its arguments.": "कोई घटना चुनें और उसके तर्क भरें।",
   "Choose a repeating schedule for MCP events.": "MCP घटनाओं के लिए दोहराया जाने वाला समय चुनें।",
   "Save paused": "बंद रखकर सहेजें",

@@ -105,7 +105,7 @@ pub struct WorkflowDiagnosis {
 pub struct Fix {
     pub kind: FixKind,
     pub text: String,
-    /// The app to connect, request to answer, or agent run to review.
+    /// The app to connect, request to answer, agent run to review, or new attempt to open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
 }
@@ -115,6 +115,8 @@ pub struct Fix {
 pub enum FixKind {
     /// Continue the run where it stopped.
     Retry,
+    /// Open the separate attempt that continued this run with published settings.
+    OpenAttempt,
     Connect,
     /// Answer a question or a request. On a failed run, review the agent run and
     /// use `runs.resume` with a note before continuing the workflow.
@@ -557,6 +559,19 @@ fn diagnose(ctx: &Ctx, id: &str) -> Result<WorkflowDiagnosis> {
             Some(&s.node_id) == e.node_id.as_ref() && s.iter == e.iter && s.state == StepState::Failed
         });
         if run.state == RunState::Failed {
+            if let Some(next) = super::current_retry::started(c, &run)? {
+                return Ok(WorkflowDiagnosis {
+                    run_id: id.into(),
+                    step,
+                    node,
+                    what: format!("{name}{}", e.error.message),
+                    fixes: vec![fix(
+                        FixKind::OpenAttempt,
+                        "This run already has a new attempt.",
+                        Some(next.id),
+                    )],
+                });
+            }
             let action = match agent_review::status(c, &run)? {
                 Review::Pending(pending) => {
                     let error = pending.error();
