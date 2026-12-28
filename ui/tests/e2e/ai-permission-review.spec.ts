@@ -102,5 +102,15 @@ test("independent AI reviews preserve other choices and do not start work", asyn
   expect(await app.call("agents.background_reviews", {}, ws)).toMatchObject({
     memory_ai: { choice: { provider_id: reviewProvider, model: memoryModel } },
   });
+  await page.goto(`${app.url}/settings/ai-recipients`);
+  const checkIns = page.getByRole("region", { name: "Check-ins with their own AI" });
+  await expect(checkIns.getByRole("link", { name: "Fictional morning check" })).toBeVisible();
+  await expect(checkIns.getByText("Paused", { exact: true })).toBeVisible();
+  await expect(checkIns).toContainText(`Review fixture · ${routineModel}`);
+  await expect(checkIns).not.toContainText(memoryModel);
+  const background = page.getByRole("region", { name: "Background reviews" });
+  await expect(background).toContainText("Review agent: Mira");
+  await expect(background.getByText("Memory reviews", { exact: true })).toBeVisible();
+  await expect(background).toContainText(`Review fixture · ${memoryModel}`);
   expect(app.ai.asked).toHaveLength(0);
 });
