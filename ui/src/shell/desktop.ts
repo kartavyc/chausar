@@ -25,11 +25,13 @@ export function placeIn(path: unknown): string | null {
   return url.origin === base ? url.pathname + url.search : null;
 }
 
-export function listenToDesktop() {
+export function listenToDesktop(beforeNavigate?: (to: string) => void) {
   const listen = window.__TAURI__?.event?.listen;
   if (!listen) return;
   void listen("navigate", ({ payload }) => {
     const to = placeIn(payload);
-    if (to) go(to);
+    if (!to) return;
+    beforeNavigate?.(to);
+    go(to);
   });
 }

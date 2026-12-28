@@ -8,6 +8,7 @@ import { Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
   EngineProvider,
+  type Conversation,
   WorkspaceProvider,
   setActionErrorHandler,
   useChosenWorkspace,
@@ -15,6 +16,8 @@ import {
   useOperations,
   useStatus,
 } from "@/engine";
+import type { Workspace } from "@/contracts";
+import { chatLinkParameter, chatLinkTarget } from "@/engine/chat-link";
 import { usePrivateOnly } from "@/engine/network";
 import { type Server, currentServer, openServer, servers, windowComputer } from "@/engine/servers";
 import { t } from "@/i18n";
@@ -50,6 +53,7 @@ import { Link, go, usePlace } from "./router";
 import { SearchDialog } from "./search";
 import { ActivitySwitcher } from "./activity-switcher";
 import { NavContent, Sidebar } from "./sidebar";
+import { ChatLinkGate } from "./chat-link-gate";
 
 setActionErrorHandler((e) => {
   const approval = e.get("approval_id");
@@ -66,10 +70,16 @@ export function App() {
   // Words are read outside React, so a new language redraws everything.
   const language = useStore(prefs, (p) => p.language);
   const server = currentServer(saved);
+  const { path, query } = usePlace();
+  const shared = query.has(chatLinkParameter);
   return (
     <TipProvider key={language}>
       <ComputerFrame server={server}>
-        {server ? (
+        {shared ? (
+          <ChatLinkGate target={chatLinkTarget(path, query)} current={server} saved={saved.servers}>
+            {(workspace, archived) => <WorkspaceDesk workspace={workspace} shared archived={archived} />}
+          </ChatLinkGate>
+        ) : server ? (
           <EngineProvider key={`${server.id}:${server.token}`} server={server}>
             <Gate server={server} />
           </EngineProvider>
@@ -97,15 +107,7 @@ function Gate({ server }: { server: Server }) {
     );
   const active = workspaces.data?.filter((w) => w.state === "active");
   const workspace = active?.find((w) => w.id === chosen) ?? active?.[0];
-  if (workspace)
-    return (
-      <WorkspaceProvider workspace={workspace}>
-        <JoinedNotices />
-        <DirectDrafts key={workspace.id}>
-          <Shell />
-        </DirectDrafts>
-      </WorkspaceProvider>
-    );
+  if (workspace) return <WorkspaceDesk workspace={workspace} />;
   if (status.state === "online" && active?.length === 0 && !workspaces.error)
     return (
       <main className="mx-auto flex h-full max-w-sm flex-col items-center justify-center gap-3 px-6 text-center">
@@ -130,6 +132,33 @@ function Gate({ server }: { server: Server }) {
     );
   const error = workspaces.error ?? operations.error;
   return <Opening server={server} error={error} />;
+}
+
+const SharedArchive = lazy(() => import("@/features/chat/shared-archive"));
+
+function WorkspaceDesk({
+  workspace,
+  shared,
+  archived,
+}: {
+  workspace: Workspace;
+  shared?: boolean;
+  archived?: Conversation;
+}) {
+  return (
+    <WorkspaceProvider workspace={workspace}>
+      {archived ? (
+        <Suspense fallback={<Waiting />}>
+          <SharedArchive chat={archived} />
+        </Suspense>
+      ) : (
+        <>
+          <JoinedNotices />
+          <DirectDrafts key={workspace.id}>{shared ? <Desk /> : <Shell />}</DirectDrafts>
+        </>
+      )}
+    </WorkspaceProvider>
+  );
 }
 
 /** A failed or empty remote login must never strand the desktop on that server. */

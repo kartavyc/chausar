@@ -10,7 +10,9 @@ import { linuxServerHi } from "./linux-server-hi";
 import { exchangeHi } from "./exchange-hi";
 import { briefPlanHi } from "./brief-plan-hi";
 import { workspaceRulesHi } from "./workspace-rules-hi";
+import { chatLinkHi } from "./chat-link-hi";
 export const hi = {
+  ...chatLinkHi,
   ...guidanceHi,
   ...workspaceRulesHi,
   ...defaultBrowserHi,

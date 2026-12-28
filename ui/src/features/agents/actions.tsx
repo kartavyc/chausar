@@ -26,6 +26,7 @@ import { Button, Dialog, ErrorNote, Field, Input, confirm, type MenuItem } from 
 import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { useAgentWindow } from "@/features/chat/dock-target";
+import { useCopyChatLink } from "@/features/chat/copy-chat-link";
 import { canCopyAgentId, copyAgentId } from "./agent-id";
 import { agentName } from "./names";
 import { CopyAgent } from "./copy-agent";
@@ -49,6 +50,8 @@ export function useAgentActions(detail = false) {
   const id = panel?.agent.workspace_id === workspace ? panel.agent.id : undefined;
   const close = () => show(undefined);
   const openAgent = useAgentWindow();
+  const copyLink = useCopyChatLink();
+  const hasLink = useHasAll(["agents.get", "workspaces.list"]) && can("agents.get");
   const update = useAction("agents.update");
   const pause = useAction("agents.pause");
   const resume = useAction("agents.resume");
@@ -154,6 +157,9 @@ export function useAgentActions(detail = false) {
       (detail || sidebar) && removalAction(a, returnTo, sidebar),
     ];
     return [
+      ...(!sidebar && talk && a.workspace_id === workspace && hasLink && access([id], "view")
+        ? copyLink(id)
+        : []),
       history && {
         label: t("Chat history"),
         icon: History,

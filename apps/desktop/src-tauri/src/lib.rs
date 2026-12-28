@@ -33,8 +33,8 @@ mod voice_model;
 use engine::{Conn, Engine, Problem};
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -200,17 +200,35 @@ fn relink(app: &AppHandle) {
     }
 }
 
+#[derive(Default)]
+struct LaunchLink(Mutex<Option<String>>);
+
 fn show_main(app: &AppHandle) {
-    let w = match app.get_webview_window("main") {
-        Some(w) => w,
-        None => match window(app, "main", WebviewUrl::default())
-            .inner_size(1200.0, 800.0)
-            .min_inner_size(380.0, 480.0)
-            .build()
-        {
-            Ok(w) => w,
-            Err(_) => return,
-        },
+    let main = app.get_webview_window("main");
+    if main.is_none() && app.state::<Arc<Engine>>().conn().is_none() {
+        return;
+    }
+    let pending = app.state::<LaunchLink>();
+    let path = pending.0.lock().unwrap().take();
+    let w = match main {
+        Some(w) => {
+            if let Some(path) = path {
+                let _ = w.emit("navigate", path);
+            }
+            w
+        }
+        None => {
+            // Keep the leading slash so the app URL cannot interpret a path segment as a scheme.
+            let url = path.map(|path| WebviewUrl::App(path.into()));
+            match window(app, "main", url.unwrap_or_default())
+                .inner_size(1200.0, 800.0)
+                .min_inner_size(380.0, 480.0)
+                .build()
+            {
+                Ok(w) => w,
+                Err(_) => return,
+            }
+        }
     };
     let main = w.clone();
     let _ = w.run_on_main_thread(move || {
@@ -221,10 +239,11 @@ fn show_main(app: &AppHandle) {
         let _ = main.set_focus();
     });
 }
-fn navigate(app: &AppHandle, path: &str) {
-    show_main(app);
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.emit("navigate", path.to_string());
+fn navigate(app: &AppHandle, path: String) {
+    // On a cold launch there is no webview listening yet. Start it at the link once the engine is ready.
+    *app.state::<LaunchLink>().0.lock().unwrap() = Some(path);
+    if app.state::<Arc<Engine>>().conn().is_some() {
+        show_main(app);
     }
 }
 static WINDOWS: AtomicU32 = AtomicU32::new(1);
@@ -526,6 +545,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .register_uri_scheme_protocol("chausar-page", page_apps::protocol)
         .manage(shared)
+        .manage(LaunchLink::default())
         .manage(page_apps::Windows::default())
         .manage(QuitPrompt::default())
         .manage(notify::Pending::default())
@@ -671,6 +691,13 @@ pub fn run() {
                         open_link(&h2, u.as_str());
                     }
                 });
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    for url in urls {
+                        if let Some(path) = app_path(url.as_str()) {
+                            *app.state::<LaunchLink>().0.lock().unwrap() = Some(path);
+                        }
+                    }
+                }
                 #[cfg(any(target_os = "linux", windows))]
                 let _ = app.deep_link().register_all();
             }
@@ -738,7 +765,7 @@ pub fn run() {
 /// `chausar://open/<path>` opens a place in the app; `chausar://pair?code=...` starts pairing.
 fn open_link(app: &AppHandle, link: &str) {
     if let Some(path) = app_path(link) {
-        navigate(app, &path);
+        navigate(app, path);
     } else {
         show_main(app);
     }
@@ -786,6 +813,10 @@ mod tests {
         for (link, path) in [
             ("chausar://open", "/"),
             ("chausar://open/chat/abc?view=files#item", "/chat/abc?view=files"),
+            (
+                "chausar://open/chat/cnv_1?chat-link=1&server=https%3A%2F%2Fexample.invalid&workspace=ws_1&agent=agt_1",
+                "/chat/cnv_1?chat-link=1&server=https%3A%2F%2Fexample.invalid&workspace=ws_1&agent=agt_1",
+            ),
             ("chausar://pair?code=sample", "/settings/devices?code=sample"),
         ] {
             assert_eq!(app_path(link).as_deref(), Some(path));

@@ -1,5 +1,6 @@
 import { canConnect } from "./network";
 import { invitation } from "./invitation";
+import { chatLinkParameter } from "./chat-link";
 /**
  * Which engines this device knows and how it proves itself. A token reaches us three ways: the
  * desktop shell sets it on `window`, the engine's own link carries it in the URL fragment (never
@@ -162,7 +163,15 @@ export function boot() {
     addServer(window.__CHAUSAR__, !dock || !selectedServer(servers.get()));
   }
   // Out of the address bar and the history at once, whatever comes of it.
-  if (takeLink()) window.history.replaceState(window.history.state, "", window.location.pathname);
+  if (new URLSearchParams(window.location.search).has(chatLinkParameter)) {
+    // A shared chat address can only refer to an existing login.
+    if (window.location.hash)
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + window.location.search,
+      );
+  } else if (takeLink()) window.history.replaceState(window.history.state, "", window.location.pathname);
   if (!inShell()) protectOtherTabs();
 }
 

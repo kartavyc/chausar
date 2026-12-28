@@ -60,6 +60,7 @@ import { NewTask } from "@/features/work/new-task";
 import { useBackdropPreference } from "./backdrop";
 import { MemoryService } from "./memory-service";
 import { canClearChannel, channelClearPreview, ClearChannel, type ChannelClearReview } from "./clear-channel";
+import { useConversationLink } from "./copy-chat-link";
 
 /** Everything that can be done to a conversation. */
 export function ConversationMenu({
@@ -130,6 +131,7 @@ export function ConversationMenu({
   const edits = chats && can("conversations.update");
   const mayDownload = edits && can("messages.list") && can("conversations.get");
   const download = useChatDownload(c, mayDownload);
+  const copyLink = useConversationLink(c);
   const mayStartSide =
     !asleep &&
     chats &&
@@ -165,6 +167,7 @@ export function ConversationMenu({
       onSelect: showUsage,
     };
   const items: MenuItem[] = [
+    ...copyLink,
     edits && { label: t("Rename"), icon: Pencil, onSelect: () => setRenaming(true) },
     edits && {
       label: c.pinned ? t("Unpin") : t("Pin"),

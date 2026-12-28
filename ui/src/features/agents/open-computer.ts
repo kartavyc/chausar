@@ -1,6 +1,7 @@
 import { useLayoutEffect } from "react";
-import { rememberHere, useCurrentServer, useWorkspace } from "@/engine";
-import { type Server, selectComputer, servers } from "@/engine/servers";
+import { rememberHere, useCurrentServer, useWorkspace, workspaceHere } from "@/engine";
+import { chatLinkTarget } from "@/engine/chat-link";
+import { type Server, currentServer, selectComputer, servers } from "@/engine/servers";
 import { placeIn } from "@/shell/desktop";
 import { go, usePlace } from "@/shell/router";
 
@@ -47,6 +48,16 @@ if (typeof window !== "undefined")
   });
 
 const recordId = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function rememberBeforeChatLink(to: string) {
+  const url = new URL(to, "http://app.invalid");
+  const target = chatLinkTarget(url.pathname, url.searchParams);
+  const server = currentServer(servers.get());
+  if (!target || !server || !window.__CHAUSAR__ || target.server === server.url) return;
+  const state = window.history.state as VisitState | null;
+  if (!state?.computerVisit && !state?.settingsServer)
+    bookmark({ server, workspace: workspaceHere(server.id) }, crypto.randomUUID());
+}
 
 export function openComputerChat(from: Place, server: Server, workspace: string, chat: string) {
   if (!recordId.test(chat)) return false;

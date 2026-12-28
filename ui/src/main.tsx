@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { boot } from "./engine/servers";
+import { rememberBeforeChatLink } from "./features/agents/open-computer";
 import { watchPrefs } from "./kit/prefs";
 import { App } from "./shell/app";
 import { Broken, Catch } from "./shell/broken";
@@ -14,7 +15,7 @@ const root = document.getElementById("root");
 try {
   boot();
   watchPrefs();
-  listenToDesktop();
+  listenToDesktop(rememberBeforeChatLink);
   await loadFeatures();
   if (root)
     createRoot(root).render(

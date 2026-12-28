@@ -14,7 +14,7 @@ import {
 } from "react";
 import { asError, type Conversation, type Message } from "@/engine";
 import { t } from "@/i18n";
-import { Button, ErrorNote, Waiting, Spinner, dayLabel, daysBetween, toastError } from "@/kit";
+import { Button, ErrorNote, Markdown, Waiting, Spinner, dayLabel, daysBetween, toastError } from "@/kit";
 import { useWho } from "@/features/agents/use-agents";
 import { type useTranscript, writtenAgain } from "./live";
 import { estimate, useKeepPlace, usePlaceInChat, useReadThrough } from "./reading";
@@ -27,6 +27,7 @@ import type { ChatFind } from "./find-here";
 import { revealFindText, useFindHighlights } from "./find-highlights";
 import { useForwardMessage } from "./forward-message";
 import { useChatBackdrop } from "./backdrop";
+import { recordSection } from "./record-markdown";
 
 const sameSender = (a: Message, b: Message) =>
   a.sender.kind === b.sender.kind &&
@@ -44,6 +45,7 @@ export function TranscriptView({
   jump,
   find,
   canChat,
+  readOnly = false,
   canAnswerFirstTask,
   onReply,
   teamReply,
@@ -56,6 +58,7 @@ export function TranscriptView({
   beside: boolean;
   jump: boolean;
   canChat: boolean;
+  readOnly?: boolean;
   canAnswerFirstTask?: boolean;
   find?: ChatFind;
   onReply?: (m: Message) => void;
@@ -132,7 +135,7 @@ export function TranscriptView({
     !hold && !!data.reader && newest && newest.state !== "writing" && latest.data?.[0]?.id === newest.id;
   const { markUnread, resume } = useReadThrough(
     conversation.id,
-    conversation.unread && mayAdvance ? newest.id : undefined,
+    !readOnly && conversation.unread && mayAdvance ? newest.id : undefined,
     end,
     box,
   );
@@ -261,6 +264,7 @@ export function TranscriptView({
             const newDay = !before || daysBetween(before.created_at, m.created_at) !== 0;
             const first =
               newDay || !before || !sameSender(before, m) || m.created_at - before.created_at > 15 * 60_000;
+            const record = readOnly ? recordSection(m, (sender) => actor(sender), "") : undefined;
             return (
               <div
                 key={item.key}
@@ -272,50 +276,62 @@ export function TranscriptView({
                 {newDay && (
                   <p className="pt-6 text-center text-xs font-medium text-mute">{dayLabel(m.created_at)}</p>
                 )}
-                <ReplyMessage key={space?.reader} value={m.id}>
-                  <MessageRow
-                    message={m}
-                    group={conversation.kind === "group"}
-                    onForward={forward.open}
-                    onBackdrop={backdrop.set}
-                    onClearBackdrop={backdrop.clear}
-                    onShare={
-                      share && shareable
-                        ? (preview) =>
-                            share({
-                              target: {
-                                kind: "message",
-                                message_id: m.id,
-                                conversation_id: conversation.id,
-                                updated_at: m.updated_at,
-                              },
-                              title: conversation.title || t("Conversation"),
-                              preview,
-                            })
-                        : undefined
-                    }
-                    lesson={lessons.get(m.id)}
-                    mine={mine(m.sender)}
-                    self={self}
-                    store={store}
-                    agent={m.sender.kind === "agent" ? byId.get(m.sender.agent_id) : undefined}
-                    from={actor(m.sender)}
-                    first={first}
-                    canChat={canChat}
-                    canAnswerFirstTask={canAnswerFirstTask}
-                    sideChats={messageSides.byMessage.get(m.id)}
-                    onNewMessageSide={messageSides.open}
-                    again={again.has(m.id)}
-                    quoted={m.reply_to ? messages[index.get(m.reply_to) ?? -1] : undefined}
-                    onReply={onReply}
-                    teamReply={teamReply}
-                    onMarkUnread={markUnread}
-                    onFollow={onFollow}
-                    onGoTo={(id) => void goTo(id)}
-                    found={found === m.id}
-                    findMatch={find?.ids.has(m.id) ? (activeMatch === m.id ? "active" : "match") : undefined}
-                  />
-                </ReplyMessage>
+                {readOnly ? (
+                  record && (
+                    <div className="mx-auto max-w-[47rem] px-6 py-3">
+                      <Markdown
+                        text={record.heading + record.body + record.passages.map((p) => p.comment).join("")}
+                      />
+                    </div>
+                  )
+                ) : (
+                  <ReplyMessage key={space?.reader} value={m.id}>
+                    <MessageRow
+                      message={m}
+                      group={conversation.kind === "group"}
+                      onForward={forward.open}
+                      onBackdrop={backdrop.set}
+                      onClearBackdrop={backdrop.clear}
+                      onShare={
+                        share && shareable
+                          ? (preview) =>
+                              share({
+                                target: {
+                                  kind: "message",
+                                  message_id: m.id,
+                                  conversation_id: conversation.id,
+                                  updated_at: m.updated_at,
+                                },
+                                title: conversation.title || t("Conversation"),
+                                preview,
+                              })
+                          : undefined
+                      }
+                      lesson={lessons.get(m.id)}
+                      mine={mine(m.sender)}
+                      self={self}
+                      store={store}
+                      agent={m.sender.kind === "agent" ? byId.get(m.sender.agent_id) : undefined}
+                      from={actor(m.sender)}
+                      first={first}
+                      canChat={canChat}
+                      canAnswerFirstTask={canAnswerFirstTask}
+                      sideChats={messageSides.byMessage.get(m.id)}
+                      onNewMessageSide={messageSides.open}
+                      again={again.has(m.id)}
+                      quoted={m.reply_to ? messages[index.get(m.reply_to) ?? -1] : undefined}
+                      onReply={onReply}
+                      teamReply={teamReply}
+                      onMarkUnread={markUnread}
+                      onFollow={onFollow}
+                      onGoTo={(id) => void goTo(id)}
+                      found={found === m.id}
+                      findMatch={
+                        find?.ids.has(m.id) ? (activeMatch === m.id ? "active" : "match") : undefined
+                      }
+                    />
+                  </ReplyMessage>
+                )}
               </div>
             );
           })}

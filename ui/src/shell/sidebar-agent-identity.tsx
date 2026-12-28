@@ -4,6 +4,7 @@ import type { Agent, Me } from "@/contracts";
 import { useHasAll } from "@/engine";
 import { canCopyAgentId, copyAgentId } from "@/features/agents/agent-id";
 import { CopyAgent } from "@/features/agents/copy-agent";
+import { useCopyChatLink } from "@/features/chat/copy-chat-link";
 import { t } from "@/i18n";
 import type { MenuItem } from "@/kit";
 import { agentAccess } from "./role";
@@ -58,6 +59,8 @@ export function sidebarAgentIdentityItems(
 
 export function useSidebarAgentIdentity(workspace: string, reader: Me, agents: Agent[]) {
   const supportsCopy = useHasAll(["agents.get", "agents.duplicate"]);
+  const supportsLink = useHasAll(["agents.get", "workspaces.list"]);
+  const copyLink = useCopyChatLink();
   const byId = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
   const scope = useMemo(
     () => ({ workspace, reader, agents: byId, supportsCopy }),
@@ -74,13 +77,17 @@ export function useSidebarAgentIdentity(workspace: string, reader: Me, agents: A
   const source = copying && copySource(scope, copying.source);
   if (copying && !source) setCopying(undefined);
   return {
-    items: (agent: Agent, returnTo: RefObject<HTMLElement | null>) =>
-      sidebarAgentIdentityItems(
+    items: (agent: Agent, returnTo: RefObject<HTMLElement | null>): MenuItem[] => [
+      ...(supportsLink && visibleAgent(scope, agent)
+        ? copyLink(agent.id, undefined, () => !!visibleAgent(live.current, agent))
+        : []),
+      ...sidebarAgentIdentityItems(
         agent,
         scope,
         () => live.current,
         (source) => setCopying({ source, returnTo }),
       ),
+    ],
     dialog: copying && source && (
       <CopyAgent
         key={source.id}
