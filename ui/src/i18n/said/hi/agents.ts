@@ -9,8 +9,8 @@ export const hi: Words = {
   "Describe the app change in up to 8,000 bytes.": "ऐप में बदलाव का विवरण 8,000 बाइट तक रखें।",
   "Reload the app and review the latest version.": "ऐप फिर से लोड करें और सबसे नया संस्करण जाँचें।",
   "Remove keys or tokens from the app and request before using AI.":
-    "एआई इस्तेमाल करने से पहले ऐप और अनुरोध से कुंजियाँ या टोकन हटा दें।",
-  "Resume the project chat before using AI.": "एआई इस्तेमाल करने से पहले प्रोजेक्ट की चैट फिर से शुरू करें।",
+    "AI इस्तेमाल करने से पहले ऐप और अनुरोध से कुंजियाँ या टोकन हटा दें।",
+  "Resume the project chat before using AI.": "AI इस्तेमाल करने से पहले प्रोजेक्ट की चैट फिर से शुरू करें।",
   "That app project no longer exists.": "वह ऐप प्रोजेक्ट अब मौजूद नहीं है।",
   "That app version no longer exists.": "ऐप का वह संस्करण अब मौजूद नहीं है।",
   "The app change does not contain a valid declarative blueprint.":
