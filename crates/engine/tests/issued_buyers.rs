@@ -331,6 +331,41 @@ async fn split_receipts_only_name_an_agreed_invoice_buyer() {
 }
 
 #[tokio::test]
+async fn a_receipt_across_an_erased_and_a_current_buyer_settles_both_without_naming_either() {
+    let k = engine().await;
+    let c = testkit::owner(&k);
+    let former = customer(&c, NAME, STREET).await;
+    let current = customer(&c, "Heron Music", "32 Oak Crescent").await;
+    let a = issue(&c, &former).await;
+    let b = issue(&c, &current).await;
+    call(&c, "privacy.forget", json!({"subject":former})).await;
+
+    let receipt = call(
+        &c,
+        "money.payment_record",
+        json!({
+            "allocations":[{"invoice":a["id"],"minor":10000},{"invoice":b["id"],"minor":10000}],
+            "amount_minor":20000
+        }),
+    )
+    .await;
+    for invoice in [&a, &b] {
+        let saved = call(&c, "objects.get", json!({"id":invoice["id"]})).await;
+        assert_eq!(saved["state"], "paid");
+    }
+    let file = call(&c, "money.document_file", json!({"id":receipt["id"]})).await;
+    let html = String::from_utf8(bytes(&c, &file).await).unwrap();
+    assert_eq!(file["missing"], json!(["Who the payment came from"]));
+    for detail in [NAME, STREET, "Heron Music", "32 Oak Crescent"] {
+        assert!(!html.contains(detail), "{detail} was attributed to the joint payment");
+    }
+    assert_paper_is_private(&c, &file).await;
+    assert_eq!(c.call("objects.get", json!({"id":former})).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(call(&c, "objects.get", json!({"id":current})).await["fields"]["name"], "Heron Music");
+    k.shutdown().await;
+}
+
+#[tokio::test]
 async fn buyer_snapshot_travels_with_its_issued_invoice() {
     let source = engine().await;
     let from = testkit::owner(&source);
