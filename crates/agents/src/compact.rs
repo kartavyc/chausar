@@ -225,7 +225,7 @@ fn prepare_from(
         // Only a reply that took the chat across the limit qualifies.
         // Don't repeat a failed foreground summary while the owner is away.
         let before_reply = total - messages.last().map_or(0, |m| m.tokens);
-        if total <= limit || before_reply > limit || total > budget {
+        if total <= limit || before_reply > limit {
             return Ok(None);
         }
     }
@@ -268,8 +268,9 @@ fn prepare_from(
         .filter(|s| !s.is_empty())
         .map(|s| format!("The summary so far:\n{}\n\n", mark::note("you", &s)))
         .unwrap_or_default();
-    // Start at the first unsummarised message. A bounded request can fold a
-    // smaller prefix, but must never skip messages or split a request and reply.
+    // Bound only what goes to the model. The recent exchange stays verbatim
+    // even when it puts the full history over the summary budget.
+    // A summary must still cover a contiguous prefix of complete exchanges.
     let mut room = budget.saturating_sub(tokens(&before) + tokens(SUMMARY) + 128);
     let mut end = 0;
     for m in &messages[..split] {

@@ -3,7 +3,7 @@ mod common;
 
 use chausar_kernel::{Actor, Autonomy, Ctx, MINUTE, Reach, Role, testkit};
 use chausar_providers::{
-    runtime::{Capabilities, Runtime},
+    runtime::{Capabilities, Runtime, Usage},
     testkit::{MODEL, PROVIDER, Scripted, Step, answer, call},
 };
 use common::*;
@@ -221,6 +221,33 @@ async fn one_idle_summary_survives_restart_and_is_used_by_the_next_turn() {
     turn(&d, &chat, "What colour did we choose?").await;
     assert_eq!(d.brain.seen().len(), 4);
     assert!(d.brain.last().unwrap().history.iter().any(|p| p.text.contains(RESULT)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_summary_can_fold_an_older_exchange_when_the_full_history_exceeds_its_budget() {
+    let d = Desk::new(scripted()).await;
+    // The earlier policy triggers at 24k history tokens. A 48k context window
+    // also gives the summariser a 24k input budget, including its instructions.
+    d.brain.uses(Usage { context_window: Some(48_000), ..Default::default() });
+    let chat = history(&d, true).await;
+    assert_eq!(jobs(&d, "queued"), 1);
+    d.brain.then([answer(RESULT)]);
+    elapsed(&d).await;
+
+    assert_eq!(d.brain.seen().len(), 3);
+    let sample = d.brain.last().unwrap();
+    assert!(sample.text().contains("Use indigo cloth"));
+    assert!(sample.text().contains("I have the design."));
+    assert!(!sample.text().contains("next request intact"));
+    assert!(!sample.text().contains("weave."));
+    assert_eq!(summary(&d, &chat).await, RESULT);
+
+    d.brain.then([answer("Ready.")]);
+    turn(&d, &chat, "What colour did we choose?").await;
+    let next = d.brain.last().unwrap();
+    assert!(next.history.iter().any(|p| p.text.contains(RESULT)));
+    assert!(next.history.iter().any(|p| p.text.contains("next request intact")));
+    assert!(!next.history.iter().any(|p| p.text.contains("Use indigo cloth")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
