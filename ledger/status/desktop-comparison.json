@@ -48,14 +48,14 @@
       {
         "id": "OB-agents-008",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-clear-channel.spec.ts",
-        "note": "Owners can clear a reviewed channel without removing the channel, child discussions, files or drafts. Deleting an active chat stops its run. Agent removal retains files and differs from upstream cleanup."
+        "file": "ui/tests/e2e/agent-removal.spec.ts",
+        "note": "English and Hindi desktop checks cover cancelled removal, changed work and recreating a name. A replacement gets a fresh folder. The old instructions and linked or shared chats remain. Unlike upstream deletion, Chausar deliberately retains workspace files."
       },
       {
         "id": "OB-agents-009",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-permission-consent.spec.ts",
-        "note": "Cancelling creation leaves no autonomous agent. Confirming it keeps workspace defaults and moving another agent retains its permissions. Local revocation tests cover running tools. Native programs can have their own authority and need separate checks."
+        "file": "crates/agents/tests/autonomy_revocation.rs",
+        "note": "Lowering permissions withdraws outstanding native requests, including a reply in validation. A dispatched action requires review. A higher setting does not approve existing requests. Separate live program permissions still need testing."
       },
       {
         "id": "OB-agents-010",
@@ -576,8 +576,8 @@
       {
         "id": "OB-providers-004",
         "status": "partial",
-        "file": "crates/providers/src/acp/catalog.rs",
-        "note": "An existing OpenCode installation can be used. Managed downloads and distinct Free and Go setup are absent."
+        "file": "ui/tests/e2e/ai-programs.spec.ts",
+        "note": "An installed OpenCode program can list models without a prompt after consent. The owner can select an advertised no-key Zen option, test it and save it without granting business access. Local fixtures cover sign-in, no list, stale models and selection mismatches. Managed installs, Go key setup, live prices and native compaction are open."
       },
       {
         "id": "OB-providers-005",
@@ -720,8 +720,8 @@
       {
         "id": "OB-browser-002",
         "status": "partial",
-        "file": "crates/browser/src/hub/snapshot_tests.rs",
-        "note": "Repeated local snapshots reconstruct the outline, retire removed targets and isolate tab, grant, agent and document changes. Four desktop element-sharing checks failed after these changes. Fixes await a combined run. Script execution and malformed tool recovery remain open."
+        "file": "ui/tests/e2e/browser-elements.spec.ts",
+        "note": "All five desktop element-sharing cases passed with engine e6d755bd, including duplicates, handoff, reloading, navigation and bounded excerpts. Earlier outline tests cover identity and incremental changes. Script execution and tool input recovery remain open."
       },
       {
         "id": "OB-browser-003",
@@ -1608,8 +1608,8 @@
       {
         "id": "OB-onboarding-002",
         "status": "partial",
-        "file": "ui/src/features/start/first.tsx",
-        "note": "Setup lists installed AI programs and key-based options. There is no equivalent free plan or managed download progress."
+        "file": "ui/tests/e2e/ai-programs.spec.ts",
+        "note": "English and Hindi first start separate known no-key Zen models from other installed OpenCode models. User selection sends exactly one test and persists the choice after reload. No hosted free plan or managed download progress."
       },
       {
         "id": "OB-onboarding-003",
