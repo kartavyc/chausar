@@ -59,6 +59,24 @@ export function First() {
         <h1 className="mb-2 mt-12 text-[2rem] leading-tight font-semibold tracking-[-.04em] text-balance narrow:mt-8 narrow:text-2xl">
           {t("Which AI should do the work?")}
         </h1>
+        <section
+          aria-labelledby="start-protections"
+          className="mt-3 mb-5 space-y-2 rounded-lg border border-line p-4 text-sm text-fg2"
+        >
+          <h2 id="start-protections" className="font-medium text-fg">
+            {t("What Chausar asks you to approve")}
+          </h2>
+          <p>
+            {t(
+              "By default, an agent can look things up and prepare work in Chausar. It asks before sending, publishing, spending money, deleting or changing permissions.",
+            )}
+          </p>
+          <p>
+            {t(
+              "Some AI programs use their own tools and may act without a prompt from Chausar. With full access, a program can read or change files, run commands and go online with the permissions of the account running it. You must agree to that access before connecting a program Chausar cannot restrict.",
+            )}
+          </p>
+        </section>
         <Choices onReady={() => start()} />
         <div className="mt-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-t border-line pt-5">
           <div className="flex flex-wrap items-center gap-2">

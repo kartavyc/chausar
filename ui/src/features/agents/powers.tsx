@@ -63,11 +63,22 @@ export function Powers({ a: given }: { a: Agent }) {
         ? await confirm({
             title: t("Let {name} do more?", { name }),
             about: (
-              <ul className="list-disc pl-5">
-                {more.map((m) => (
-                  <li key={m}>{m}</li>
-                ))}
-              </ul>
+              <>
+                <span role="list" className="block list-disc pl-5">
+                  {more.map((m) => (
+                    <span key={m} role="listitem" className="list-item">
+                      {m}
+                    </span>
+                  ))}
+                </span>
+                {a.autonomy === "suggest" && change.autonomy && (
+                  <span className="mt-3 block">
+                    {t(
+                      "Leaving Only suggests can also let programs such as Codex or Claude Code use their own tools again. They may take some actions without a prompt from Chausar.",
+                    )}
+                  </span>
+                )}
+              </>
             ),
             action: t("Allow it"),
           })
@@ -97,6 +108,11 @@ function Level({ a, save }: { a: Agent; save: Save }) {
   const asks = everyEffect.filter((e) => !alone.includes(e));
   return (
     <Section title={t("How far it goes alone")}>
+      <p className="mb-3 text-sm text-fg2">
+        {t(
+          "The permissions below govern Chausar’s tools. Some AI programs use their own tools and may act without a prompt from Chausar.",
+        )}
+      </p>
       {save ? (
         <div className="-mx-2">
           <Choices

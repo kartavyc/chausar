@@ -26,6 +26,15 @@ export const hi = {
   "Find a business to start": "शुरू करने के लिए कोई कारोबार चुनें",
   Language: "भाषा",
   "Which AI should do the work?": "काम कौन सा AI करे?",
+  "What Chausar asks you to approve": "Chausar किन कामों के लिए आपसे मंज़ूरी माँगता है",
+  "By default, an agent can look things up and prepare work in Chausar. It asks before sending, publishing, spending money, deleting or changing permissions.":
+    "शुरुआत में एजेंट जानकारी खोज सकता है और Chausar में काम तैयार कर सकता है। कुछ भेजने, प्रकाशित करने, पैसे खर्च करने, मिटाने या अनुमतियाँ बदलने से पहले वह आपसे पूछता है।",
+  "Some AI programs use their own tools and may act without a prompt from Chausar. With full access, a program can read or change files, run commands and go online with the permissions of the account running it. You must agree to that access before connecting a program Chausar cannot restrict.":
+    "कुछ AI प्रोग्राम अपने औज़ार इस्तेमाल करते हैं और Chausar की ओर से आपसे पूछे बिना काम कर सकते हैं। पूरी पहुँच मिलने पर प्रोग्राम उसे चलाने वाले खाते की अनुमतियों से फ़ाइलें पढ़ या बदल सकता है, कमांड चला सकता है और इंटरनेट इस्तेमाल कर सकता है। जिस प्रोग्राम की पहुँच Chausar सीमित नहीं कर सकता, उसे जोड़ने से पहले आपको उस पहुँच के लिए सहमति देनी होगी।",
+  "The permissions below govern Chausar’s tools. Some AI programs use their own tools and may act without a prompt from Chausar.":
+    "नीचे दी गई अनुमतियाँ Chausar के औज़ारों पर लागू होती हैं। कुछ AI प्रोग्राम अपने औज़ार इस्तेमाल करते हैं और Chausar की ओर से आपसे पूछे बिना काम कर सकते हैं।",
+  "Leaving Only suggests can also let programs such as Codex or Claude Code use their own tools again. They may take some actions without a prompt from Chausar.":
+    "‘सिर्फ़ सुझाव देता है’ वाला विकल्प बदलने पर Codex या Claude Code जैसे प्रोग्राम फिर से अपने औज़ार इस्तेमाल कर सकते हैं। वे कुछ काम Chausar की ओर से आपसे पूछे बिना कर सकते हैं।",
   "None was found on this computer. Install one, or add a key.":
     "इस कंप्यूटर पर कोई AI नहीं मिला। एक इंस्टॉल करें, या कुंजी जोड़ें।",
   "Use one you already have, or add a key. You can change it at any time.":
