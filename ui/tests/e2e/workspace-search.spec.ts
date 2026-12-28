@@ -35,11 +35,11 @@ async function pair(app: Stage, workspaces: string[]) {
   };
 }
 
-async function searchDesk(page: Page, workspace: string, language: "en" | "hi") {
+async function searchDesk(page: Page, serverUrl: string, language: "en" | "hi") {
   await page.addInitScript(
-    ({ workspace, language }) =>
-      localStorage.setItem("chausar.prefs", JSON.stringify({ language, lookedAround: [workspace] })),
-    { workspace, language },
+    ({ serverUrl, language }) =>
+      localStorage.setItem("chausar.prefs", JSON.stringify({ language, lookedAround: [serverUrl] })),
+    { serverUrl, language },
   );
 }
 
@@ -108,7 +108,7 @@ test("desktop search sends an explicit query only to selected authorized workspa
   );
   const { calls } = await watchSearches(page);
   await desktopComputers(page, fresh, here, [paired.server]);
-  await searchDesk(page, here, "en");
+  await searchDesk(page, fresh.url, "en");
   await page.goto("http://tauri.localhost/chat/new");
 
   const start = page.getByRole("navigation").getByRole("button", { name: /^Search(?: |$)/ });
@@ -175,7 +175,7 @@ test("Hindi desktop search keeps available results, discards late answers and cl
   await message(second, remote, "गुलाब का ऑर्डर", "लाल गुलाब भेजें।");
   const paired = await pair(second, [remote]);
   await desktopComputers(page, fresh, here, [paired.server]);
-  await searchDesk(page, here, "hi");
+  await searchDesk(page, fresh.url, "hi");
   const { calls, releases } = await watchSearches(
     page,
     (frame) =>
@@ -262,7 +262,7 @@ test("explicit workspace search opens permitted resources and keeps the original
   const paired = await pair(second, [remote]);
   const { frames } = await watchSearches(page);
   await desktopComputers(page, fresh, here, [paired.server]);
-  await searchDesk(page, here, "en");
+  await searchDesk(page, fresh.url, "en");
   await page.goto("http://tauri.localhost/chat/new");
 
   const draft = page.locator("#main textarea[data-message]");
@@ -279,7 +279,7 @@ test("explicit workspace search opens permitted resources and keeps the original
     ["Channels", /Cobalt proof handoff/, "Partner studio", `/chat/${channel.chat}?computer=`],
     ["Files", /Cobalt proof.txt/, "Partner studio", "/files?computer="],
     ["Routines", /Cobalt proof reminder/, "Design archive", "/routines?computer="],
-    ["Dashboards", /Studio reports.*Cobalt proof/, "Partner studio", `/dashboards/${board.id}?computer=`],
+    ["Dashboards", /Cobalt proof.*Studio reports/, "Partner studio", `/dashboards/${board.id}?computer=`],
     ["Tasks", /Cobalt proof checklist/, "Design archive", "/work?computer="],
   ] as const;
   for (const [group, name, workspace, address] of destinations) {
@@ -361,7 +361,7 @@ test("a file result is checked again before opening and late resource answers ar
       frame.host === paired.server.id && frame.op === "files.search" && frame.input?.query === "Cedar",
   );
   await desktopComputers(page, fresh, here, [paired.server]);
-  await searchDesk(page, here, "en");
+  await searchDesk(page, fresh.url, "en");
   await page.goto("http://tauri.localhost/chat/new");
 
   const start = page.getByRole("navigation").getByRole("button", { name: /^Search(?: |$)/ });
@@ -417,7 +417,7 @@ test("revoking an agent during result opening clears the old answer and keeps th
     (frame) => frame.host === paired.server.id && frame.op === "agents.get" && frame.input?.id === agent.id,
   );
   await desktopComputers(page, fresh, here, [paired.server]);
-  await searchDesk(page, here, "en");
+  await searchDesk(page, fresh.url, "en");
   await page.goto("http://tauri.localhost/chat/new");
 
   const start = page.getByRole("navigation").getByRole("button", { name: /^Search(?: |$)/ });
