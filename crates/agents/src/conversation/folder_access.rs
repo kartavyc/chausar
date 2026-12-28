@@ -15,6 +15,16 @@ pub(crate) fn is_tool(name: &str) -> bool {
     matches!(name, DISCOVER | LIST | READ)
 }
 
+pub(super) fn can_open(root: &super::folders::Root) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    return supported::can_open(root);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = root;
+        false
+    }
+}
+
 pub(crate) fn available(c: &Ctx) -> bool {
     available_for(c, None)
 }

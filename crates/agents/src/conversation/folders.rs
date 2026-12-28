@@ -131,9 +131,22 @@ fn project(db: &Connection, path: &str) -> Option<Root> {
     let real = PathBuf::from(real);
     let meta = real.symlink_metadata().ok()?;
     let (dev, ino) = directory_identity(&meta)?;
-    let created = meta.created().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+    let created = created_at(&meta);
     let name = real.file_name()?.to_str()?.to_owned();
-    Some(Root { id: String::new(), name, path: real, dev, ino, created })
+    let root = Root { id: String::new(), name, path: real, dev, ino, created };
+    super::folder_access::can_open(&root).then_some(root)
+}
+
+fn created_at(meta: &Metadata) -> Option<Duration> {
+    meta.created().ok()?.duration_since(UNIX_EPOCH).ok()
+}
+
+impl Root {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(super) fn matches_open_directory(&self, meta: &Metadata) -> bool {
+        directory_identity(meta) == Some((self.dev, self.ino))
+            && self.created.is_none_or(|expected| created_at(meta) == Some(expected))
+    }
 }
 
 fn same_directory(saved: &Root, current: &Root) -> bool {
@@ -174,8 +187,18 @@ fn available(db: &Connection, root: &Root, links: &[PathBuf]) -> bool {
 
 /// Resolve the saved roots in the current database snapshot. The caller checks
 /// the run's conversation, membership and rights before opening a root by identity.
-pub(super) fn roots(db: &Connection, ws: &str, channel_id: &str) -> Result<Vec<Root>> {
-    let saved = recorded_roots(db, ws, channel_id)?;
+pub(super) fn roots(
+    db: &Connection,
+    ws: &str,
+    channel_id: &str,
+    requested: Option<&str>,
+) -> Result<Vec<Root>> {
+    // Select in memory before resolving any paths. A read on one volume must
+    // not touch the other shares, which may have gone offline during the turn.
+    let mut saved = recorded_roots(db, ws, channel_id)?;
+    if let Some(wanted) = requested {
+        saved.retain(|root| root.id == wanted);
+    }
     if saved.is_empty() {
         return Ok(saved);
     }

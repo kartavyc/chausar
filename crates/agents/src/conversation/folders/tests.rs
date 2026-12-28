@@ -107,7 +107,7 @@ async fn only_the_direct_host_owner_can_see_or_change_grants() {
         assert_eq!(c.call(SET, revoke).await.unwrap_err().code, Code::Denied);
     }
     assert_eq!(call(&owner, GET, json!({"id":id})).await, saved);
-    assert!(k.db().read(|db| roots(db, "another-workspace", id.as_str().unwrap())).unwrap().is_empty());
+    assert!(k.db().read(|db| roots(db, "another-workspace", id.as_str().unwrap(), None)).unwrap().is_empty());
     k.shutdown().await;
 }
 
@@ -203,6 +203,8 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
         json!([path, sub]),
         json!([sub, path]),
         json!([private]),
+        json!([projects.dir(".project")]),
+        json!([projects.dir("Secrets")]),
         json!([missing]),
         json!(["relative"]),
         json!([path.join("../survey")]),
@@ -239,7 +241,7 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
 
     let saved = call(&owner, SET, reviewed_edit(&owner, &id, &before["revision"], json!([path])).await).await;
     let original_id = &saved["folders"][0]["id"];
-    let open = k.db().read(|db| roots(db, ws, channel)).unwrap();
+    let open = k.db().read(|db| roots(db, ws, channel, None)).unwrap();
     assert_eq!(open[0].id, original_id.as_str().unwrap());
     assert_eq!(open[0].path, path);
     let pending = reviewed_edit(&owner, &id, &saved["revision"], json!([path])).await;
@@ -253,7 +255,7 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
             Ok(())
         })
         .unwrap();
-    assert!(k.db().read(|db| roots(db, ws, channel)).unwrap().is_empty());
+    assert!(k.db().read(|db| roots(db, ws, channel, None)).unwrap().is_empty());
     let linked = call(&owner, GET, read.clone()).await;
     assert_ne!(linked["revision"], saved["revision"]);
     assert_eq!(linked["folders"][0]["available"], false);
@@ -267,7 +269,7 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
     let renamed = projects.0.root().join("old-survey");
     fs::rename(&path, renamed).unwrap();
     fs::create_dir(&path).unwrap();
-    assert!(k.db().read(|db| roots(db, ws, channel)).unwrap().is_empty());
+    assert!(k.db().read(|db| roots(db, ws, channel, None)).unwrap().is_empty());
     assert_eq!(
         k.db().read(|db| recorded_roots(db, ws, channel)).unwrap()[0].id,
         original_id.as_str().unwrap()
@@ -361,6 +363,11 @@ async fn review_is_bound_to_the_chat_revision_and_ordered_canonical_list() {
     }
     let mut input = json!({"id":id,"revision":revision,"paths":[first,second],"review":token});
     let saved = call(&owner, SET, input.clone()).await;
+    let wanted = saved["folders"][1]["id"].as_str().unwrap();
+    let selected =
+        k.db().read(|db| roots(db, owner.workspace().unwrap(), id.as_str().unwrap(), Some(wanted))).unwrap();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].path, second);
     assert_eq!(saved["folders"], review["folders"]);
     input["revision"] = saved["revision"].clone();
     assert_eq!(owner.call(SET, input).await.unwrap_err().code, Code::Conflict);

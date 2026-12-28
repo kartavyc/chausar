@@ -79,9 +79,7 @@ pub(super) fn open_root(root: &Root) -> Result<File> {
     }
     let dir = File::from(dir);
     let stat = dir.metadata().map_err(|_| unavailable())?;
-    if (stat.dev(), stat.ino()) != (root.dev, root.ino)
-        || !visible_stat(&fs::fstat(&dir).map_err(|_| unavailable())?)
-    {
+    if !root.matches_open_directory(&stat) || !visible_stat(&fs::fstat(&dir).map_err(|_| unavailable())?) {
         return Err(unavailable());
     }
     // A Linux host without openat2 cannot enforce the mount boundary.

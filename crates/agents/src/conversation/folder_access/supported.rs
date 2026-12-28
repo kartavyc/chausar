@@ -12,6 +12,10 @@ use tokio::sync::Semaphore;
 #[path = "disk.rs"]
 mod disk;
 
+pub(super) fn can_open(root: &Root) -> bool {
+    disk::open_root(root).is_ok()
+}
+
 const MAX_ROOTS: usize = 8;
 static DISK_READS: Semaphore = Semaphore::const_new(8);
 
@@ -121,11 +125,11 @@ fn grant(c: &Ctx, tool: Option<&str>, final_policy: bool) -> Result<Grant> {
 
 // Do not let a disconnected volume disable the other shared folders. Planned
 // and delivered reads must still refer to the original, unchanged grant.
-fn disk_grant(c: &Ctx, prior: &Grant) -> Result<Grant> {
+fn disk_grant(c: &Ctx, prior: &Grant, requested: Option<&str>) -> Result<Grant> {
     let ws = c.workspace().map_err(|_| unavailable())?;
     c.read(|db| {
         let tx = db.unchecked_transaction()?;
-        let visible = roots(&tx, ws, &prior.channel)?;
+        let visible = roots(&tx, ws, &prior.channel, requested)?;
         for root in &visible {
             let saved = prior.root(&root.id)?;
             if root.path != saved.path
@@ -187,6 +191,7 @@ fn folder_id(id: &str) -> Result<()> {
 async fn with_grant<T: Send + 'static>(
     c: Ctx,
     tool: &'static str,
+    requested: Option<String>,
     work: impl FnOnce(&Grant) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let slot = DISK_READS.try_acquire().map_err(|_| unavailable())?;
@@ -194,9 +199,9 @@ async fn with_grant<T: Send + 'static>(
     let disk_ctx = c.clone();
     let (prior, output) = tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        let visible = disk_grant(&disk_ctx, &prior)?;
+        let visible = disk_grant(&disk_ctx, &prior, requested.as_deref())?;
         let output = work(&visible)?;
-        if !visible.matches(&disk_grant(&disk_ctx, &prior)?) {
+        if !visible.matches(&disk_grant(&disk_ctx, &prior, requested.as_deref())?) {
             return Err(unavailable());
         }
         Ok::<_, chausar_kernel::Error>((prior, output))
@@ -209,11 +214,11 @@ async fn with_grant<T: Send + 'static>(
 }
 
 pub(super) async fn discover(c: Ctx) -> Result<ProjectFolders> {
-    with_grant(c, DISCOVER, |grant| {
+    with_grant(c, DISCOVER, None, |grant| {
         let folders = grant
             .roots
             .iter()
-            .filter(|root| folder_id(&root.id).is_ok() && disk::open_root(root).is_ok())
+            .filter(|root| folder_id(&root.id).is_ok())
             .map(|root| ProjectFolder { id: root.id.clone(), name: root.name.clone() })
             .collect();
         Ok(ProjectFolders { folders, untrusted: true })
@@ -224,11 +229,17 @@ pub(super) async fn discover(c: Ctx) -> Result<ProjectFolders> {
 pub(super) async fn list(c: Ctx, i: ListProjectFolder) -> Result<ProjectListing> {
     folder_id(&i.folder_id)?;
     disk::check_path(&i.path, true)?;
-    with_grant(c, LIST, move |grant| disk::list(grant.root(&i.folder_id)?, &i.path)).await
+    with_grant(c, LIST, Some(i.folder_id.clone()), move |grant| {
+        disk::list(grant.root(&i.folder_id)?, &i.path)
+    })
+    .await
 }
 
 pub(super) async fn read(c: Ctx, i: ReadProjectFile) -> Result<ProjectFileText> {
     folder_id(&i.folder_id)?;
     disk::check_path(&i.path, false)?;
-    with_grant(c, READ, move |grant| disk::read(grant.root(&i.folder_id)?, &i.path)).await
+    with_grant(c, READ, Some(i.folder_id.clone()), move |grant| {
+        disk::read(grant.root(&i.folder_id)?, &i.path)
+    })
+    .await
 }
