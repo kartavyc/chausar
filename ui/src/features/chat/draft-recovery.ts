@@ -34,14 +34,17 @@ function plain(d: State | Entry) {
 // on the shelf if combining them could change the recipient or instructions.
 export function recoverRejected(d: State, id: string): State {
   const entry = d.saved.find((s) => s.id === id && s.uncertain);
-  if (!entry) return d;
+  if (!entry || entry.channelReceipt?.review) return d;
   // A side thread records its single agent on both versions of the draft.
   // Never combine different recipients or let a group choose one route for two requests.
   const sameRecipient =
     (!d.team && !entry.team) ||
     (d.team?.length === 1 && entry.team?.length === 1 && d.team[0] === entry.team[0]);
   if (!sameRecipient || !plain(d) || !plain(entry)) {
-    return { ...d, saved: d.saved.map((s) => (s === entry ? { ...s, uncertain: false } : s)) };
+    return {
+      ...d,
+      saved: d.saved.map((s) => (s === entry ? { ...s, channelReceipt: undefined, uncertain: false } : s)),
+    };
   }
   return {
     ...d,

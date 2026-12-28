@@ -52,7 +52,7 @@ import type { Selection } from "@/features/computer/start";
 import { ChatComputer } from "@/features/computer/chat";
 import { BrowserBeside } from "@/features/browser/beside";
 import { reviewAgentMentions } from "./mention-review";
-import type { DraftAttempt } from "./channel-send-receipt";
+import { channelRecoveryError, type DraftAttempt } from "./channel-send-receipt";
 export { useDraftText, useSetDraft } from "./drafts";
 export type Draft = {
   computer?: Selection;
@@ -145,13 +145,14 @@ export function Composer({
   );
   const draftSource = scratch ?? draftStore(draftKey);
   const draft = useStore(draftSource);
+  const recovering = draft.channelReceipt?.review === true;
   const { text: savedText, choice, replyTo, mentions: selectedMentions } = draft;
   const mentioned = selectedMentions?.map((a) => a.id) ?? [];
   const roster = conversation?.agent_ids;
   useLayoutEffect(() => {
-    if (roster && !draft.team && hasContents(draft))
+    if (roster && !draft.team && !recovering && hasContents(draft))
       draftSource.set((d) => (d === draft ? { ...d, team: roster } : d));
-  }, [draft, draftSource, roster]);
+  }, [draft, draftSource, recovering, roster]);
   const teamChanged = !!roster && !!draft.team && JSON.stringify(draft.team) !== JSON.stringify(roster);
   // Intercept /btw before the first keystroke of the question reaches the persistent
   // draft. Even an edit to the prefix stays temporary until the box is cleared.
@@ -274,7 +275,7 @@ export function Composer({
     {
       attach,
       quote,
-      disabled: side || sending || !!voice.mode,
+      disabled: side || sending || !!voice.mode || recovering,
       tabs: !scratch && (areaKey === "new" || !!conversationId),
       direct: !conversation || conversation.kind === "direct",
     },
@@ -445,19 +446,14 @@ export function Composer({
             throw error;
           });
         }
-        await onSend(draft, {
-          source: draftSource,
-          key: draftKey,
-          id: outgoing,
-          defaultTiming: !other && !chosen && !otherRequest,
-        });
+        await onSend(draft, { source: draftSource, key: draftKey, id: outgoing });
       }
       removeSaved(draftSource, outgoing);
       if (element) dropSentElement();
     } catch (e) {
       const next = draftSource.get();
       if (asError(e).code !== "uncertain") {
-        if (!hasContents(next) && !next.choice) restore(draftSource, outgoing);
+        if (!hasContents(next) && !next.choice) restore(draftSource, outgoing, "rejected");
         else draftSource.set((d) => recoverRejected(d, outgoing));
       } else {
         if (scratch) restore(draftSource, outgoing);
@@ -504,6 +500,58 @@ export function Composer({
     e.preventDefault();
     if (!side) add(e.clipboardData.files);
   };
+
+  const retryOriginal = async () => {
+    if (waiting || sending || draftSource.get() !== draft) return;
+    const pins = draft.files.flatMap(({ file }) => (file ? [file] : []));
+    if (pins.length !== draft.files.length) {
+      toastError(channelRecoveryError());
+      return;
+    }
+    setSending(true);
+    const id = park(draftSource, true);
+    try {
+      await onSend(
+        {
+          text: draft.text.trim(),
+          files: pins.map((file) => file.id),
+          ...(pins.length && { expect_files: pins }),
+          to: [],
+        },
+        { source: draftSource, key: draftKey, id },
+      );
+      removeSaved(draftSource, id);
+    } catch {
+      const current = draftSource.get();
+      if (!hasContents(current) && !current.choice) restore(draftSource, id);
+      toastError(channelRecoveryError());
+    } finally {
+      setSending(false);
+    }
+  };
+  if (recovering)
+    return (
+      <div data-screen-composer="" className="rounded-xl border border-field/60 bg-surface">
+        <textarea
+          ref={area}
+          data-message=""
+          rows={1}
+          value={savedText}
+          aria-label={t("Draft awaiting delivery confirmation")}
+          readOnly
+          className="block w-full resize-none bg-transparent px-3.5 pt-3 text-read outline-none"
+        />
+        {draft.files.length > 0 && (
+          <p className="truncate px-3 text-sm text-fg2">{draft.files.map(({ name }) => name).join(", ")}</p>
+        )}
+        <DraftTools source={draftSource} save={save} busy={sending} focus={() => area.current?.focus()} />
+        <div className="flex justify-end p-1.5">
+          <Button kind="primary" busy={sending} disabled={waiting} onClick={() => void retryOriginal()}>
+            {t("Retry original send")}
+          </Button>
+        </div>
+      </div>
+    );
 
   return (
     <div data-screen-composer="" className="relative">

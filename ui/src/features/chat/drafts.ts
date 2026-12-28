@@ -60,6 +60,7 @@ export function hasContents(d: Contents) {
 export function needsOriginalWindow(draft: State) {
   return (
     draft.unsaved ||
+    draft.channelReceipt?.review ||
     draft.saved.some((entry) => entry.uncertain) ||
     [draft, ...draft.saved].some(({ files }) =>
       files.some((f) => f.local || f.transfer || (!f.file && !f.failed)),
@@ -275,12 +276,18 @@ export function draftStore(key: string | null): DraftStore {
       if (next === current) return;
       if (next.team && !hasContents(next)) next = { ...next, team: undefined };
       if (next.home && !hasContents(next)) next = { ...next, home: undefined };
-      if (
-        next.channelReceipt &&
-        next.channelReceipt === current.channelReceipt &&
-        JSON.stringify(encode(next)) !== JSON.stringify(encode(current))
-      )
-        next = { ...next, channelReceipt: undefined };
+      if (current.channelReceipt?.review && next.channelReceipt === current.channelReceipt) {
+        // Team refreshes must keep the roster used by the original request.
+        next = { ...next, team: current.team };
+        if (JSON.stringify(encode(next)) !== JSON.stringify(encode(current))) {
+          const { saved: _saved, unsaved: _unsaved, ...original } = current;
+          next = {
+            ...next,
+            channelReceipt: undefined,
+            saved: [{ ...original, id: crypto.randomUUID(), uncertain: true }, ...next.saved],
+          };
+        }
+      }
       // Set the destination on the first edit only, never on restoring an old
       // draft or receiving another window's storage event.
       if (
@@ -384,7 +391,7 @@ export function park(source: DraftStore, uncertain = false) {
   const id = crypto.randomUUID();
   source.set(({ saved, unsaved: _unsaved, ...contents }) => ({
     ...empty(),
-    saved: [{ ...contents, id, uncertain }, ...saved],
+    saved: [{ ...contents, id, uncertain: uncertain || contents.channelReceipt?.review }, ...saved],
   }));
   return id;
 }
@@ -393,21 +400,24 @@ export function removeSaved(source: DraftStore, id: string) {
   source.set((d) => ({ ...d, saved: d.saved.filter((s) => s.id !== id) }));
 }
 
-export function restore(source: DraftStore, id: string, reviewDelivery = false) {
+export function restore(source: DraftStore, id: string, action?: "open" | "rejected") {
   source.set((d) => {
     const { saved: entries, unsaved: _unsaved, ...contents } = d;
     const entry = entries.find((s) => s.id === id);
     if (!entry) return d;
     const saved = entries.filter((s) => s.id !== id);
-    if (hasContents(contents)) saved.unshift({ ...contents, id: crypto.randomUUID() });
+    if (hasContents(contents))
+      saved.unshift({ ...contents, id: crypto.randomUUID(), uncertain: contents.channelReceipt?.review });
     const { id: _id, uncertain: _uncertain, ...restored } = entry;
     const channelReceipt = restored.channelReceipt;
     return {
       ...restored,
       channelReceipt:
-        reviewDelivery && entry.uncertain && channelReceipt
+        action === "open" && entry.uncertain && channelReceipt
           ? { ...channelReceipt, review: true }
-          : channelReceipt,
+          : action === "rejected" && !channelReceipt?.review
+            ? undefined
+            : channelReceipt,
       saved,
     };
   });

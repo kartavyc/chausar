@@ -20,7 +20,8 @@ export function DraftTools({
   const [deleting, ask] = useState("");
   const draft = useStore(source);
   const { saved, unsaved } = draft;
-  const doubtful = draft.channelReceipt?.review || saved.some((s) => s.uncertain);
+  const recovering = draft.channelReceipt?.review;
+  const doubtful = recovering || saved.some((s) => s.uncertain);
   const full = hasContents(draft);
   if (busy || (!save && !saved.length && !unsaved)) return null;
   return (
@@ -32,7 +33,9 @@ export function DraftTools({
       )}
       {doubtful && (
         <p role="status" className="w-full">
-          {t("Delivery was not confirmed. Check the conversation before sending again.")}
+          {recovering
+            ? t("Delivery was not confirmed. Retry with the original team or set this draft aside.")
+            : t("Delivery was not confirmed. Check the conversation before sending again.")}
         </p>
       )}
       {save && !unsaved && (
@@ -111,7 +114,7 @@ export function DraftTools({
                         size="sm"
                         disabled={full && !save}
                         onClick={() => {
-                          restore(source, entry.id, true);
+                          restore(source, entry.id, "open");
                           show(false);
                           requestAnimationFrame(focus);
                         }}

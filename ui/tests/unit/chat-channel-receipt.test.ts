@@ -29,7 +29,6 @@ const draft: Draft = { text: "Check the poster layout.", to: [], files: [] };
 const key = JSON.stringify(["workshop.test", room.workspace_id, room.id, "device_one"]);
 const writer = {
   key,
-  defaultTiming: true,
   server: { id: "workshop.test", url: "https://workshop.test", name: "Workshop", token: "" },
   person: { role: "member", device_id: "device_one" },
 } satisfies Omit<ChannelAttempt, "source" | "id">;
@@ -62,11 +61,11 @@ function engine(send: (request: Request) => Promise<MessageSent>) {
   return { call: call as unknown as ReturnType<typeof useCall>, calls: call.mock.calls };
 }
 
-function write(source: DraftStore) {
-  source.set((state) => ({ ...state, text: draft.text, team: room.agent_ids }));
+function write(source: DraftStore, chat = room) {
+  source.set((state) => ({ ...state, text: draft.text, team: chat.agent_ids }));
 }
 
-it("recovers a dropped reply after reload and sends a later identical draft as new work", async () => {
+it("recovers a dropped reply after a roster change and reload, then sends identical new writing", async () => {
   const initial = await import("@/features/chat/drafts");
   const source = initial.draftStore(key);
   const posts = new Map<string, string>();
@@ -94,30 +93,38 @@ it("recovers a dropped reply after reload and sends a later identical draft as n
   const recovered = reopened.draftStore(key);
   expect(recovered.get().text).toBe("");
   expect(recovered.get().saved).toMatchObject([{ id, text: draft.text, uncertain: true }]);
-  reopened.restore(recovered, id, true);
+  reopened.restore(recovered, id, "open");
   expect(recovered.get().channelReceipt).toMatchObject({ id: receipt, review: true });
   expect(calls).toHaveLength(1);
 
+  const changed = { ...room, agent_ids: ["lead"] };
+  recovered.set((state) => ({ ...state, team: changed.agent_ids }));
+  expect(recovered.get().team).toEqual(room.agent_ids);
+  const aside = reopened.park(recovered);
+  expect(recovered.get().saved).toMatchObject([{ id: aside, uncertain: true }]);
+  reopened.restore(recovered, aside, "open");
   const retry = reopened.park(recovered, true);
   await expect(
-    sendDraft(call, room, { ...draft, mode: "steer" }, { ...writer, source: recovered, id: retry }),
+    sendDraft(call, changed, draft, { ...writer, source: recovered, id: retry }),
   ).resolves.toMatchObject({ message_id: "message_1" });
   expect(calls[1]).toEqual(calls[0]);
   expect(posts.size).toBe(1);
   reopened.removeSaved(recovered, retry);
 
-  write(recovered);
+  const newTeam = { ...room, agent_ids: ["lead", "research"] };
+  write(recovered, newTeam);
   const next = reopened.park(recovered, true);
   await expect(
-    sendDraft(call, room, draft, { ...writer, source: recovered, id: next }),
+    sendDraft(call, newTeam, draft, { ...writer, source: recovered, id: next }),
   ).resolves.toMatchObject({
     message_id: "message_2",
   });
   expect(calls[2]![1].request_id).not.toBe(receipt);
+  expect(calls[2]![1].expected_agents).toEqual(newTeam.agent_ids);
   expect(posts.size).toBe(2);
 });
 
-it("keeps a rejected draft and its receipt separate from newer writing", async () => {
+it("keeps a definitely rejected draft separate from newer writing and allows a fresh send", async () => {
   const { draftStore, park, restore } = await import("@/features/chat/drafts");
   const source = draftStore(key);
   const denied = { code: "not_allowed_now" };
@@ -130,22 +137,14 @@ it("keeps a rejected draft and its receipt separate from newer writing", async (
   write(source); // Another draft can have the same words, even while the response arrives.
   source.set((state) => recoverRejected(state, id));
   expect(source.get().channelReceipt).toBeUndefined();
-  expect(source.get().saved).toMatchObject([{ id, uncertain: false }]);
+  expect(source.get().saved).toMatchObject([{ id, uncertain: false, channelReceipt: undefined }]);
   restore(source, id);
   const retry = park(source, true);
   await expect(sendDraft(call, room, draft, { ...writer, source, id: retry })).rejects.toBe(denied);
-  expect(calls[1]).toEqual(calls[0]);
-
-  restore(source, retry);
-  source.set((state) => ({ ...state, text: draft.text + " Revised." }));
-  write(source);
-  expect(source.get().channelReceipt).toBeUndefined();
-  const edit = park(source, true);
-  await expect(sendDraft(call, room, draft, { ...writer, source, id: edit })).rejects.toBe(denied);
-  expect(calls[2]![1].request_id).not.toBe(calls[0]![1].request_id);
+  expect(calls[1]![1].request_id).not.toBe(calls[0]![1].request_id);
 });
 
-it("binds receipts to the writer, engine, workspace, discussion, roster and attachment revision", async () => {
+it("refuses replay for a different writer, engine, workspace, discussion or attachment revision", async () => {
   const { draftStore, park, restore } = await import("@/features/chat/drafts");
   const source = draftStore(key);
   const { call, calls } = engine(async () => ({ message_id: "fixture", delivery: "queued" }));
@@ -155,25 +154,46 @@ it("binds receipts to the writer, engine, workspace, discussion, roster and atta
   write(source);
   source.set((state) => ({ ...state, files: [attachment] }));
   const id = park(source, true);
-  await sendDraft(call, room, withFile, { ...writer, source, id });
-  restore(source, id);
+  await sendDraft(call, room, { ...withFile, mode: "auto" }, { ...writer, source, id });
+  restore(source, id, "open");
   const saved = source.get();
   const changed: [Conversation, Omit<ChannelAttempt, "source" | "id">, Draft][] = [
     [room, { ...writer, person: { role: "member", device_id: "device_two" } }, withFile],
     [room, { ...writer, person: { role: "owner" } }, withFile],
+    [room, { ...writer, person: undefined }, withFile],
     [room, { ...writer, server: { ...writer.server, url: "https://annex.test" } }, withFile],
     [{ ...room, workspace_id: "ws_annex" }, writer, withFile],
     [{ ...room, id: "chat_discussion", channel_id: room.id }, writer, withFile],
-    [{ ...room, agent_ids: [...room.agent_ids].reverse() }, writer, withFile],
     [room, writer, { ...withFile, expect_files: [{ ...file, version: 2 }] }],
   ];
   for (const [chat, context, message] of changed) {
     source.set(saved);
-    await sendDraft(call, chat, message, { ...context, source, id: park(source, true) });
+    await expect(
+      sendDraft(call, chat, message, { ...context, source, id: park(source, true) }),
+    ).rejects.toMatchObject({
+      code: "conflict",
+    });
   }
-  const ids = calls.map(([, request]) => request.request_id);
-  expect(ids.every(Boolean)).toBe(true);
-  expect(new Set(ids).size).toBe(ids.length);
+  expect(calls).toHaveLength(1);
+  source.set(saved);
+  const reordered = { ...room, agent_ids: [...room.agent_ids].reverse() };
+  await sendDraft(call, reordered, withFile, { ...writer, source, id: park(source, true) });
+  expect(calls[1]).toEqual(calls[0]);
+});
+
+it("does not submit a new routing request when the receipt cannot be saved", async () => {
+  const { draftStore, park } = await import("@/features/chat/drafts");
+  const source = draftStore(key);
+  write(source);
+  const id = park(source, true);
+  vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new Error("Storage unavailable");
+  });
+  const { call, calls } = engine(async () => ({ message_id: "fixture", delivery: "queued" }));
+  await expect(sendDraft(call, room, draft, { ...writer, source, id })).rejects.toMatchObject({
+    code: "unavailable",
+  });
+  expect(calls).toEqual([]);
 });
 
 it("sends an explicit mention without a routing ID after the lead rejects automatic routing", async () => {
@@ -187,7 +207,7 @@ it("sends an explicit mention without a routing ID after the lead rejects automa
   write(source);
   const id = park(source, true);
   await expect(sendDraft(call, room, draft, { ...writer, source, id })).rejects.toBe(rejection);
-  restore(source, id);
+  restore(source, id, "rejected");
   const addressed = { ...draft, text: "@Asha " + draft.text, to: ["layout"], explicitTo: true };
   source.set((state) => ({ ...state, text: addressed.text, mentions: [{ id: "layout", label: "Asha" }] }));
   await sendDraft(call, room, addressed, { ...writer, source, id: park(source, true) });
@@ -195,7 +215,7 @@ it("sends an explicit mention without a routing ID after the lead rejects automa
   expect(calls[1]![1]).not.toHaveProperty("request_id");
 });
 
-it("keeps a deliberate queue choice and skips automatic routing on that attempt", async () => {
+it("keeps a deliberate queue choice for new writing separate from an uncertain send", async () => {
   const { draftStore, park, restore } = await import("@/features/chat/drafts");
   const source = draftStore(key);
   const lost = { code: "uncertain" };
@@ -205,17 +225,48 @@ it("keeps a deliberate queue choice and skips automatic routing on that attempt"
   write(source);
   const first = park(source, true);
   await expect(sendDraft(call, room, draft, { ...writer, source, id: first })).rejects.toBe(lost);
-  restore(source, first, true);
+  restore(source, first, "open");
+  const aside = park(source);
+  write(source);
   const second = park(source, true);
   await expect(
-    sendDraft(
-      call,
-      room,
-      { ...draft, mode: "queue" },
-      { ...writer, source, id: second, defaultTiming: false },
-    ),
+    sendDraft(call, room, { ...draft, mode: "queue" }, { ...writer, source, id: second }),
   ).rejects.toBe(lost);
   expect(calls[1]![1]).toMatchObject({ mode: "queue" });
   expect(calls[1]![1]).not.toHaveProperty("request_id");
   expect(source.get().saved[0]?.channelReceipt).toBeUndefined();
+  expect(source.get().saved[1]).toMatchObject({
+    id: aside,
+    uncertain: true,
+    channelReceipt: { review: true },
+  });
+});
+
+it("keeps the original draft when a retry finds no admission and the old roster is rejected", async () => {
+  const { draftStore, park, restore } = await import("@/features/chat/drafts");
+  const source = draftStore(key);
+  const { call, calls } = engine(async () => {
+    if (calls.length === 1) throw { code: "uncertain" };
+    throw { code: "conflict" };
+  });
+  write(source);
+  const id = park(source, true);
+  await expect(sendDraft(call, room, draft, { ...writer, source, id })).rejects.toMatchObject({
+    code: "uncertain",
+  });
+  restore(source, id, "open");
+  const retry = park(source, true);
+  const changed = { ...room, agent_ids: ["lead", "research"] };
+  await expect(sendDraft(call, changed, draft, { ...writer, source, id: retry })).rejects.toMatchObject({
+    code: "conflict",
+  });
+  expect(calls).toEqual([calls[0], calls[0]]);
+  const newer = { ...source.get(), text: "Review the handout.", team: changed.agent_ids };
+  expect(recoverRejected(newer, retry)).toBe(newer);
+  restore(source, retry, "rejected");
+  expect(source.get()).toMatchObject({
+    text: draft.text,
+    team: room.agent_ids,
+    channelReceipt: { id: calls[0]![1].request_id, review: true },
+  });
 });

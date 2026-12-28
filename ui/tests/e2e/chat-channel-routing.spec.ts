@@ -49,7 +49,7 @@ async function channel(app: Stage) {
   const runs = async () => (await app.call("runs.list", { conversation_id: id }, ws)) as Run[];
   app.ai.asked = [];
   app.ai.seen = [];
-  return { ws, id, lead, layout, audience, messages, runs };
+  return { ws, id, add, lead, layout, audience, messages, runs };
 }
 
 async function openChannel(app: Stage, page: Page, room: Awaited<ReturnType<typeof channel>>) {
@@ -123,72 +123,128 @@ test("a named specialist bypasses the lead review and answers alone", async ({ f
   expect(JSON.stringify(app.ai.asked)).not.toContain(selectionGuide);
 });
 
-test("a reopened routing draft recovers a lost reply and identical new writing sends again", async ({
-  fresh: app,
-  page,
-}) => {
-  const room = await channel(app);
-  const settings = (await app.call("conversations.channel", { id: room.id }, room.ws)) as object;
-  await app.call("conversations.set_channel", { ...settings, automatic_routing: true }, room.ws);
-  const picks = [{ agent_id: room.layout.id, reason: english.layoutReason }];
-  app.ai.turns.push({
-    when: english.request,
-    steps: [
-      () => {
-        const input = JSON.stringify(app.ai.asked?.at(-1)?.input);
-        return { text: input.includes(selectionGuide) ? JSON.stringify({ picks }) : english.layoutReply };
-      },
-    ],
-  });
+const recovery = {
+  en: {
+    ...english,
+    sendMessage: "Send",
+    saved: "Saved drafts (1)",
+    open: "Open draft",
+    retry: "Retry original send",
+    pending: "Delivery was not confirmed. Check the conversation before sending again.",
+    reopened: "Delivery was not confirmed. Retry with the original team or set this draft aside.",
+  },
+  hi: {
+    ...hindi,
+    sendMessage: "भेजें",
+    saved: "सहेजे ड्राफ़्ट (1)",
+    open: "ड्राफ़्ट खोलें",
+    retry: "उसी टीम को फिर से भेजें",
+    pending: "संदेश पहुँचने की पुष्टि नहीं हुई। फिर से भेजने से पहले बातचीत जाँचें।",
+    reopened: "संदेश पहुँचने की पुष्टि नहीं हुई। उसी टीम को फिर से भेजें या यह ड्राफ़्ट अलग रखें।",
+  },
+};
 
-  const receipts: string[] = [];
-  await page.routeWebSocket(/\/rpc/, (socket) => {
-    const server = socket.connectToServer();
-    let drop: number | undefined;
-    socket.onMessage((message) => {
-      const frame = JSON.parse(String(message));
-      if (frame.op === "messages.send") {
-        if (!receipts.length) drop = frame.id;
-        receipts.push(frame.input.request_id);
-      }
-      server.send(message);
+for (const [locale, copy] of Object.entries(recovery)) {
+  test(`a reopened routing draft recovers the original admission after the roster changes (${locale})`, async ({
+    fresh: app,
+    page,
+  }) => {
+    await page.addInitScript((language) => {
+      localStorage.setItem("chausar.prefs", JSON.stringify({ language, theme: "dark" }));
+    }, locale);
+    const room = await channel(app);
+    const observer = await room.add("Mina", "Workshop supplies");
+    const remaining = [room.lead.id, room.layout.id, room.audience.id];
+    const originalRoster = [...remaining, observer.id];
+    await app.call("conversations.update", { id: room.id, agent_ids: originalRoster }, room.ws);
+    const settings = (await app.call("conversations.channel", { id: room.id }, room.ws)) as object;
+    await app.call("conversations.set_channel", { ...settings, automatic_routing: true }, room.ws);
+    const picks = [
+      { agent_id: room.layout.id, reason: copy.layoutReason },
+      { agent_id: room.audience.id, reason: copy.audienceReason },
+    ];
+    app.ai.turns.push({
+      when: copy.request,
+      steps: [
+        () => {
+          const input = JSON.stringify(app.ai.asked?.at(-1)?.input);
+          if (input.includes(selectionGuide)) return { text: JSON.stringify({ picks }) };
+          return { text: input.includes("You are Asha") ? copy.layoutReply : copy.audienceReply };
+        },
+      ],
     });
-    server.onMessage((message) => {
-      const frame = JSON.parse(String(message));
-      if (drop === undefined || frame.id !== drop) socket.send(message);
+
+    const receipts: { id: string; roster: string[] }[] = [];
+    await page.routeWebSocket(/\/rpc/, (socket) => {
+      const server = socket.connectToServer();
+      let drop: number | undefined;
+      socket.onMessage((message) => {
+        const frame = JSON.parse(String(message));
+        if (frame.op === "messages.send") {
+          if (!receipts.length) drop = frame.id;
+          receipts.push({ id: frame.input.request_id, roster: frame.input.expected_agents });
+        }
+        server.send(message);
+      });
+      server.onMessage((message) => {
+        const frame = JSON.parse(String(message));
+        if (drop === undefined || frame.id !== drop) socket.send(message);
+      });
     });
+    const posts = async () => (await room.messages()).filter((message) => message.sender.kind === "owner");
+    const samples = () =>
+      app.ai.asked?.filter((request) => JSON.stringify(request.input).includes(selectionGuide));
+    const send = page.getByRole("button", { name: copy.sendMessage, exact: true });
+    await openChannel(app, page, room);
+    await editor(page).fill(copy.request);
+    await send.click();
+    await expect.poll(posts).toHaveLength(1);
+    await expect.poll(async () => (await room.runs()).filter((run) => run.state === "done")).toHaveLength(2);
+    const originalRuns = await room.runs();
+    expect(originalRuns.map(({ agent_id }) => agent_id).sort()).toEqual(
+      [room.layout.id, room.audience.id].sort(),
+    );
+    expect(new Set(originalRuns.map(({ task_id }) => task_id)).size).toBe(2);
+    for (const run of originalRuns) {
+      expect(run.task_id).toEqual(expect.any(String));
+      expect(run.parent_run_id).toBeNull();
+      expect(run.root_run_id).toBe(run.id);
+    }
+    expect(receipts).toEqual([{ id: expect.any(String), roster: originalRoster }]);
+
+    expect(
+      await app.call("conversations.update", { id: room.id, agent_ids: remaining }, room.ws),
+    ).toMatchObject({
+      agent_ids: remaining,
+    });
+    await page.reload();
+    await expect(page.getByText(copy.pending, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: copy.saved, exact: true }).click();
+    await page.getByRole("button", { name: copy.open, exact: true }).click();
+    await expect(editor(page)).toHaveValue(copy.request);
+    await expect(editor(page)).not.toBeEditable();
+    await expect(page.getByText(copy.reopened, { exact: true })).toBeVisible();
+    await expect(send).toHaveCount(0);
+    expect(receipts).toHaveLength(1);
+
+    await page.getByRole("button", { name: copy.retry, exact: true }).click();
+    await expect.poll(() => receipts).toEqual([receipts[0], receipts[0]]);
+    await expect(editor(page)).not.toHaveAttribute("data-draft-busy", "");
+    await expect(editor(page)).toBeEditable();
+    await expect(page.getByRole("button", { name: copy.saved, exact: true })).toHaveCount(0);
+    expect(await posts()).toHaveLength(1);
+    expect(samples()).toHaveLength(1);
+    expect((await room.runs()).map(({ id }) => id).sort()).toEqual(originalRuns.map(({ id }) => id).sort());
+    await expect(page.getByText(copy.headline, { exact: true })).toHaveCount(1);
+
+    await editor(page).fill(copy.request);
+    await send.click();
+    await expect.poll(posts).toHaveLength(2);
+    await expect.poll(samples).toHaveLength(2);
+    expect(receipts[2]).toEqual({ id: expect.any(String), roster: remaining });
+    expect(receipts[2]?.id).not.toBe(receipts[0]?.id);
   });
-  const posts = async () => (await room.messages()).filter((message) => message.sender.kind === "owner");
-  const samples = () =>
-    app.ai.asked?.filter((request) => JSON.stringify(request.input).includes(selectionGuide));
-  const send = page.getByRole("button", { name: "Send", exact: true });
-  await openChannel(app, page, room);
-  await editor(page).fill(english.request);
-  await send.click();
-  await expect.poll(posts).toHaveLength(1);
-  await expect.poll(room.runs).toMatchObject([{ agent_id: room.layout.id, state: "done" }]);
-  expect(receipts).toEqual([expect.any(String)]);
-
-  await page.reload();
-  await expect(page.getByText(/Delivery was not confirmed/)).toBeVisible();
-  await page.getByRole("button", { name: "Saved drafts (1)" }).click();
-  await page.getByRole("button", { name: "Open draft" }).click();
-  await expect(editor(page)).toHaveValue(english.request);
-  expect(receipts).toHaveLength(1);
-  await send.click();
-  await expect.poll(() => receipts).toEqual([receipts[0], receipts[0]]);
-  await expect(editor(page)).not.toHaveAttribute("data-draft-busy", "");
-  await expect(page.getByText(/Delivery was not confirmed/)).toHaveCount(0);
-  await expect.poll(posts).toHaveLength(1);
-  expect(samples()).toHaveLength(1);
-
-  await editor(page).fill(english.request);
-  await send.click();
-  await expect.poll(posts).toHaveLength(2);
-  await expect.poll(samples).toHaveLength(2);
-  expect(receipts[2]).toEqual(expect.any(String));
-  expect(receipts[2]).not.toBe(receipts[0]);
-});
+}
 
 for (const [locale, copy] of Object.entries({ en: english, hi: hindi })) {
   test(`reviewed recipients and reasons appear before separate specialist replies (${locale})`, async ({

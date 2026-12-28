@@ -1,10 +1,12 @@
 import type { Conversation, Me, MessageSend } from "@/contracts";
+import { EngineError } from "@/engine";
 import type { Server } from "@/engine/servers";
+import { t } from "@/i18n";
 import type { Draft } from "./composer";
 import type { DraftStore } from "./drafts";
 
-export type ChannelReceipt = { id: string; scope: string; review?: boolean };
-export type DraftAttempt = { source: DraftStore; key: string; id: string; defaultTiming: boolean };
+export type ChannelReceipt = { id: string; scope: string; review?: boolean; mode?: "auto" };
+export type DraftAttempt = { source: DraftStore; key: string; id: string };
 export type ChannelAttempt = DraftAttempt & { server: Server; person?: Me };
 
 export function readChannelReceipt(receipt?: ChannelReceipt) {
@@ -14,7 +16,19 @@ export function readChannelReceipt(receipt?: ChannelReceipt) {
     typeof receipt.scope === "string" &&
     /^[\da-f]{64}$/.test(receipt.scope)
   )
-    return { id: receipt.id, scope: receipt.scope, review: receipt.review === true };
+    return {
+      id: receipt.id,
+      scope: receipt.scope,
+      review: receipt.review === true,
+      mode: receipt.mode === "auto" ? receipt.mode : undefined,
+    };
+}
+
+export function channelRecoveryError() {
+  return new EngineError({
+    code: "conflict",
+    message: t("Could not confirm the original send. Check the conversation or set this draft aside."),
+  });
 }
 
 /** Record the ID on this parked draft before the send can reach the engine. */
@@ -26,44 +40,40 @@ export async function channelSendRequest(
 ): Promise<MessageSend> {
   if (!attempt) return request;
   const { source, id, key, server, person } = attempt;
-  const entry = source.get().saved.find((saved) => saved.id === id && saved.uncertain);
-  if (!entry) return request;
+  const parked = () => source.get().saved.find((saved) => saved.id === id && saved.uncertain);
+  const entry = parked();
+  if (!entry) throw channelRecoveryError();
   const receipt = entry.channelReceipt;
-  const retain = (channelReceipt?: ChannelReceipt) =>
-    source.set((state) => ({
-      ...state,
-      saved: state.saved.map((saved) => (saved.id === id ? { ...saved, channelReceipt } : saved)),
-    }));
-  const withoutReceipt = () => {
-    if (receipt) retain();
+  if (!person || (person.role !== "owner" && person.role !== "member")) {
+    if (receipt) throw channelRecoveryError();
     return request;
-  };
+  }
 
   if (
-    !person ||
-    (person.role !== "owner" && person.role !== "member") ||
-    chat.kind !== "group" ||
-    chat.parent_id ||
-    chat.origin === "history_import" ||
-    chat.agent_ids.length < 2 ||
-    draft.explicitTo ||
-    draft.to.length ||
-    /(^|[^\p{L}\p{N}])@(?:all|everyone)(?![\p{L}\p{N}])/iu.test(draft.text) ||
-    request.reply_to != null ||
-    request.page_excerpt != null ||
-    request.skills?.length ||
-    request.requested_tool ||
-    !request.text?.trim() ||
-    entry.tab ||
-    entry.files.some((f) => !f.file)
+    !receipt &&
+    (chat.kind !== "group" ||
+      chat.parent_id ||
+      chat.origin === "history_import" ||
+      chat.agent_ids.length < 2 ||
+      draft.explicitTo ||
+      draft.to.length ||
+      /(^|[^\p{L}\p{N}])@(?:all|everyone)(?![\p{L}\p{N}])/iu.test(draft.text) ||
+      request.reply_to != null ||
+      request.page_excerpt != null ||
+      request.skills?.length ||
+      request.requested_tool ||
+      !request.text?.trim() ||
+      (request.mode != null && request.mode !== "auto") ||
+      entry.tab ||
+      entry.files.some((f) => !f.file))
   )
-    return withoutReceipt();
+    return request;
 
-  const changedTiming = request.mode != null && request.mode !== "auto";
-  if (changedTiming && (!receipt || !attempt.defaultTiming)) return withoutReceipt();
-  // The original send can already be running. Its work changes the default
-  // timing of a new send, but a reviewed retry can still ask for its receipt.
-  const candidate = changedTiming ? { ...request, mode: undefined } : request;
+  // The engine checks for an existing admission before checking the roster.
+  // If there is no receipt, the original roster still guards a new admission.
+  const candidate = receipt
+    ? { ...request, expected_agents: entry.team ?? request.expected_agents, mode: receipt.mode }
+    : request;
   // The owner identity can hide its paired device ID. Bind to the authenticated
   // connection in that case without storing its credential or another copy of the text.
   const hash = await crypto.subtle.digest(
@@ -81,9 +91,28 @@ export async function channelSendRequest(
     ),
   );
   const scope = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  if (receipt?.scope === scope) return { ...candidate, request_id: receipt.id };
-  if (changedTiming) return withoutReceipt();
-  const channelReceipt = { id: crypto.randomUUID(), scope };
-  retain(channelReceipt);
+  if (parked() !== entry) throw channelRecoveryError();
+  if (receipt) {
+    if (receipt.scope !== scope || (request.mode != null && request.mode !== receipt.mode))
+      throw channelRecoveryError();
+    return { ...candidate, request_id: receipt.id };
+  }
+  const channelReceipt: ChannelReceipt = {
+    id: crypto.randomUUID(),
+    scope,
+    mode: request.mode === "auto" ? request.mode : undefined,
+  };
+  source.set((state) => ({
+    ...state,
+    saved: state.saved.map((saved) =>
+      saved === entry ? { ...saved, team: chat.agent_ids, channelReceipt } : saved,
+    ),
+  }));
+  if (source.get().unsaved) {
+    throw new EngineError({
+      code: "unavailable",
+      message: t("This device could not save the draft. Copy your text before leaving."),
+    });
+  }
   return { ...request, request_id: channelReceipt.id };
 }

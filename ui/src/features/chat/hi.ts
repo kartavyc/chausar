@@ -443,6 +443,12 @@ export const hi = {
     "इस डिवाइस पर ड्राफ़्ट नहीं सहेजा जा सका। जाने से पहले अपना लिखा कॉपी करें।",
   "Delivery was not confirmed. Check the conversation before sending again.":
     "संदेश पहुँचने की पुष्टि नहीं हुई। फिर से भेजने से पहले बातचीत जाँचें।",
+  "Delivery was not confirmed. Retry with the original team or set this draft aside.":
+    "संदेश पहुँचने की पुष्टि नहीं हुई। उसी टीम को फिर से भेजें या यह ड्राफ़्ट अलग रखें।",
+  "Could not confirm the original send. Check the conversation or set this draft aside.":
+    "पहले भेजे गए संदेश की पुष्टि नहीं हो सकी। बातचीत देखें या यह ड्राफ़्ट अलग रखें।",
+  "Draft awaiting delivery confirmation": "ड्राफ़्ट जिसके पहुँचने की पुष्टि बाकी है",
+  "Retry original send": "उसी टीम को फिर से भेजें",
   "Set aside this draft": "यह ड्राफ़्ट अलग रखें",
   "Saved drafts ({n})": "सहेजे ड्राफ़्ट ({n})",
   "Saved drafts": "सहेजे ड्राफ़्ट",
