@@ -182,15 +182,13 @@ test("background downloads require separate consent and await explicit installat
       downloading: false,
       automatic_checks: { on: true, revision: 1, download: false },
     };
-    let changed: (() => void) | undefined;
+    const listeners = new Set<() => void>();
     Object.assign(window, {
       __TAURI__: {
         event: {
           listen: async (_name: string, callback: () => void) => {
-            changed = callback;
-            return () => {
-              changed = undefined;
-            };
+            if (_name === "desktop-updates-changed") listeners.add(callback);
+            return () => listeners.delete(callback);
           },
         },
         core: {
@@ -198,6 +196,7 @@ test("background downloads require separate consent and await explicit installat
             _name: string,
             args: { action: string; consent?: { on: boolean; revision: number; download?: boolean } },
           ) => {
+            if (_name !== "desktop_update") throw Error("unavailable");
             if (args.action === "status") return status;
             const actions = JSON.parse(sessionStorage.getItem("background-updates") ?? "[]");
             actions.push(args);
@@ -221,7 +220,7 @@ test("background downloads require separate consent and await explicit installat
       },
       prepareSyntheticUpdate: () => {
         status = { ...status, downloading: false, available: "1.0.1", prepared: 7 };
-        changed?.();
+        for (const notify of listeners) notify();
       },
     });
   });

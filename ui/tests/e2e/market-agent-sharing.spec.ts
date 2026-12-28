@@ -159,7 +159,9 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
   await review.getByRole("checkbox").check();
   await review.getByRole("button", { name: "Approve and share" }).click();
   await expect(queue.getByText("No versions are waiting for review.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Brief editor", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("main").getByRole("button", { name: "Brief editor", exact: true }),
+  ).toBeVisible();
   const history = (await app.call("market.submissions", {}, ws)) as MarketSubmissions;
   const published = history.items.find((x) => x.state === "published")!;
   const ref = { kind: published.kind, id: published.package_id, source: published.source };
@@ -211,7 +213,9 @@ test("an agent release is reviewed, returned for changes, shared and withdrawn",
     .getByRole("dialog", { name: "Withdraw Brief editor 1.0.0?" })
     .getByRole("button", { name: "Withdraw" })
     .click();
-  await expect(page.getByRole("button", { name: "Brief editor", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("button", { name: "Brief editor", exact: true })).toHaveCount(
+    0,
+  );
   expect(await app.call("market.installation", { installation: installed.installation }, host)).toMatchObject(
     { items },
   );

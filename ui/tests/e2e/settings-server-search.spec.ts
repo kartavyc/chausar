@@ -14,9 +14,10 @@ test("search opens each server panel, on the control itself or the page that has
     ["Workspace name", "Workspace name"],
     ["compaction", "Automatic summaries"],
     ["reviewer", "Automatic approval review"],
+    ["personality", "Instructions for every agent on this server"],
     ["members", "Paired with this Chausar"],
     ["custom roles", "Custom roles"],
-    ["audit", "Access history"],
+    ["audit log changes", "Access history"],
     ["two people", "A team of two"],
     ["SCIM", "Company directories"],
     ["managed hosting", "Managed server"],
@@ -44,7 +45,7 @@ test("search opens each server panel, on the control itself or the page that has
   await search().fill("Shared workspace naming");
   await expect(page.getByText("No matching settings")).toBeVisible();
 
-  await search().fill("audit");
+  await search().fill("Access history");
   await search().press("Enter");
   await expect(page.getByRole("group", { name: "Access history" })).toBeFocused();
   await page.keyboard.press("Tab");
@@ -70,7 +71,11 @@ test("search opens each server panel, on the control itself or the page that has
       "/settings/team-integration-policy",
       page.getByRole("heading", { name: "Team integration settings" }),
     ],
-    ["personality", "/agents", page.getByRole("button", { name: /^Shared instructions and style/ })],
+    [
+      "Shared instructions and style",
+      "/agents",
+      page.getByRole("button", { name: /^Shared instructions and style/ }),
+    ],
     ["defaults for new", "/agents", page.getByRole("button", { name: /^Defaults for new agents/ })],
     ["approval mode", "/permissions", page.getByRole("heading", { name: "Permissions", level: 1 })],
     ["memory facts", "/agents/known", page.getByRole("heading", { name: "What your agents know" })],
