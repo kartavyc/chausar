@@ -430,7 +430,12 @@ export const hi = {
   "Whenever it finishes or needs me": "जब भी काम पूरा हो या मेरी ज़रूरत हो",
   "Also when a piece of work is done.": "काम पूरा होने पर भी।",
   Never: "कभी नहीं",
-  "Silence desktop notices from this agent.": "कंप्यूटर पर इस एजेंट की सूचनाएँ बंद रखें।",
+  "Silence desktop notices from this agent. Choose another level and save to turn them back on.":
+    "कंप्यूटर पर इस एजेंट की सूचनाएँ बंद रखें। उन्हें फिर चालू करने के लिए दूसरा स्तर चुनें और सहेजें।",
+  "This choice is saved on this agent’s profile in the workspace. Device notice settings still apply.":
+    "यह विकल्प इस वर्कस्पेस में एजेंट की प्रोफ़ाइल में सहेजा जाता है। डिवाइस की सूचना सेटिंग भी लागू रहती हैं।",
+  "You need permission to manage this agent to change its notification level.":
+    "सूचना स्तर बदलने के लिए आपके पास इस एजेंट को सँभालने की अनुमति होनी चाहिए।",
   "Channel alert choices can change finished-reply notices. Never silences this agent in channels too.":
     "चैनल की सेटिंग से पूरे हुए जवाबों की सूचनाएँ बदल सकती हैं। कभी नहीं चुनने पर चैनलों में भी इस एजेंट की सूचनाएँ बंद रहेंगी।",
   "Pending approvals stay in Home and Approvals at every level.":

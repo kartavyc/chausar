@@ -19,7 +19,7 @@ export const notifyWords: Record<Notify, { title: string; about: string }> = {
   },
   nothing: {
     title: "Never",
-    about: "Silence desktop notices from this agent.",
+    about: "Silence desktop notices from this agent. Choose another level and save to turn them back on.",
   },
 };
 
@@ -28,12 +28,13 @@ export function AgentNotifications({ agent }: { agent: Agent }) {
   const owner = useOwner() === true;
   const may = useMay("agents.update");
   const access = useAgentAccess();
+  const allowed = may && access([agent.id], "manage");
   if (!owner) return null;
   return (
     <NotificationEditor
-      key={JSON.stringify([server.id, agent.workspace_id, agent.id])}
+      key={JSON.stringify([server.id, agent.workspace_id, agent.id, allowed])}
       agent={agent}
-      allowed={may && access([agent.id], "manage")}
+      allowed={allowed}
     />
   );
 }
@@ -60,14 +61,18 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
       edit(undefined);
     },
   });
-  const schema = useOperations().data?.get("agents.update")?.input_schema as
+  const operations = useOperations();
+  const schema = operations.data?.get("agents.update")?.input_schema as
     { properties?: Record<string, unknown> } | undefined;
-  const supported = !!schema?.properties?.expected_notify;
-  const oldHost = !!schema && !supported;
+  const supported = !!operations.data?.has("agents.get") && !!schema?.properties?.expected_notify;
+  const oldHost = !!operations.data && !operations.error && !supported;
   const archived = current.state === "archived";
-  const busy = update.isPending || loadingSaved || query.isFetching;
+  const busy = update.isPending || loadingSaved;
   const stale = !update.isPending && !!draft && (draft.before !== saved || update.error?.code === "conflict");
-  const readOnly = !allowed || !supported || archived || !!query.error;
+  const canEdit = allowed && supported && !operations.error && !archived;
+  const readOnly = !canEdit || !query.data || !!query.error;
+  const recover = stale || (!!query.error && canEdit);
+  const saveDisabled = readOnly || busy || query.isFetching || recover || !draft || draft.level === saved;
   const level = draft?.level ?? saved;
 
   const loadSaved = async () => {
@@ -88,17 +93,22 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
         className="space-y-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!draft || draft.level === saved || readOnly || busy || stale) return;
+          if (saveDisabled) return;
           const input = { id: agent.id, notify: draft.level, expected_notify: draft.before };
           update.mutate(input, { onSuccess: () => toast(t("Saved")) });
         }}
       >
+        <p className="text-sm text-fg2">
+          {t(
+            "This choice is saved on this agent’s profile in the workspace. Device notice settings still apply.",
+          )}
+        </p>
         <div className="-mx-2">
           <Choices<Notify>
             label={t("When it may tell you")}
-            value={level}
+            value={query.error ? undefined : level}
             onChange={(level) => {
-              if (readOnly || busy || stale) return;
+              if (readOnly || busy || recover) return;
               update.reset();
               edit(level === saved ? undefined : { before: saved, level });
             }}
@@ -106,10 +116,47 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
               value,
               label: t(notifyWords[value].title),
               hint: t(notifyWords[value].about),
-              disabled: readOnly || busy || stale,
+              disabled: readOnly || busy || recover,
             }))}
           />
         </div>
+        {archived ? (
+          <p className="text-sm text-mute">{t("Restore this agent to change its notification level.")}</p>
+        ) : !allowed ? (
+          <p className="text-sm text-mute">
+            {t("You need permission to manage this agent to change its notification level.")}
+          </p>
+        ) : oldHost ? (
+          <p className="text-sm text-mute">
+            {t("Update Chausar on the computer hosting this workspace before saving this edit.")}
+          </p>
+        ) : null}
+        {operations.error && <ErrorNote error={operations.error} onRetry={() => void operations.refetch()} />}
+        {query.error && (
+          <ErrorNote error={query.error} onRetry={recover ? undefined : () => void query.refetch()} />
+        )}
+        {draft && !query.error && (
+          <p className="text-sm">{t("Saved choice · {choice}", { choice: t(notifyWords[saved].title) })}</p>
+        )}
+        {stale ? (
+          <p role="alert" className="text-sm font-medium">
+            {t("The notification level changed elsewhere. Load the saved choice before editing again.")}
+          </p>
+        ) : (
+          update.error && <ErrorNote error={update.error} />
+        )}
+        {/* Keep focus on the action when a failed save turns into a reload. */}
+        {(recover || canEdit) && (
+          <Button
+            type={recover ? "button" : "submit"}
+            size="sm"
+            busy={busy}
+            aria-disabled={(recover ? busy : saveDisabled) || undefined}
+            onClick={recover ? () => void loadSaved() : undefined}
+          >
+            {recover ? t("Load saved choice") : t("Save notification level")}
+          </Button>
+        )}
         <p className="text-sm text-mute">
           {t(
             "Channel alert choices can change finished-reply notices. Never silences this agent in channels too.",
@@ -126,36 +173,6 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
             {t("Open device notice settings")}
           </Link>
         </div>
-        {archived ? (
-          <p className="text-sm text-mute">{t("Restore this agent to change its notification level.")}</p>
-        ) : oldHost ? (
-          <p className="text-sm text-mute">
-            {t("Update Chausar on the computer hosting this workspace before saving this edit.")}
-          </p>
-        ) : null}
-        {query.error && <ErrorNote error={query.error} onRetry={() => void query.refetch()} />}
-        {draft && !query.error && (
-          <p className="text-sm">{t("Saved choice · {choice}", { choice: t(notifyWords[saved].title) })}</p>
-        )}
-        {stale ? (
-          <div className="space-y-2">
-            <p role="alert" className="text-sm font-medium">
-              {t("The notification level changed elsewhere. Load the saved choice before editing again.")}
-            </p>
-            <Button size="sm" busy={loadingSaved} onClick={() => void loadSaved()}>
-              {t("Load saved choice")}
-            </Button>
-          </div>
-        ) : (
-          <>
-            {update.error && <ErrorNote error={update.error} />}
-            {!readOnly && (
-              <Button type="submit" size="sm" busy={update.isPending} disabled={busy || level === saved}>
-                {t("Save notification level")}
-              </Button>
-            )}
-          </>
-        )}
       </form>
     </Section>
   );

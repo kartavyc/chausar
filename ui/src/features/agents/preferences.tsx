@@ -9,10 +9,16 @@ import { EmailAccess } from "./email-access";
 import { AgentNotifications } from "./notification-level";
 import { ScriptAccess } from "./script-access";
 
-export function AgentPreferences({ agent }: { agent: Agent }) {
+export function AgentPreferences({
+  agent,
+  showNotifications = true,
+}: {
+  agent: Agent;
+  showNotifications?: boolean;
+}) {
   return (
     <>
-      <AgentNotifications agent={agent} />
+      {showNotifications && <AgentNotifications agent={agent} />}
       <DefaultBrowser agent={agent} />
       <ReplyVoices archived={agent.state === "archived"} id={agent.id} />
       <ScriptAccess agent={agent} />

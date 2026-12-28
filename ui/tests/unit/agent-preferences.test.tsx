@@ -1,8 +1,10 @@
+import { Tooltip } from "radix-ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Agent, Policy, Scope } from "@/contracts";
 import { useVoiceChoice } from "@/features/chat/voice-choices";
 import { AgentPreferences } from "@/features/agents/preferences";
+import AgentSettingsPanel from "@/features/agents/settings-panel";
 import { prefs } from "@/kit/prefs";
 
 const { operations, queries, request } = vi.hoisted(() => {
@@ -49,6 +51,7 @@ vi.mock("@/features/browser/profile-label", () => ({
 vi.mock("@/features/agents/use-agents", () => ({
   useAgents: () => ({ byId: new Map([["sana", { name: "Sana" }]]) }),
 }));
+vi.mock("@/features/agents/agent", () => ({ AgentAbout: () => null }));
 
 const sana: Agent = {
   id: "sana",
@@ -126,22 +129,63 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("shows Notifications alongside the other agent settings views in both languages", () => {
+  queries.set("agents.get", { data: sana });
+  const panel = () =>
+    renderToStaticMarkup(
+      <Tooltip.Provider>
+        <AgentSettingsPanel id={sana.id} />
+      </Tooltip.Provider>,
+    );
+  expect(panel()).toMatch(/role="radio"[^>]*value="notifications"[^>]*>Notifications<\/button>/);
+  prefs.set({ ...prefs.get(), language: "hi" });
+  expect(panel()).toMatch(/role="radio"[^>]*value="notifications"[^>]*>सूचनाएँ<\/button>/);
+  queries.set("people.me", { data: { role: "member" } });
+  expect(panel()).not.toContain('value="notifications"');
+});
+
 it("shows the saved notification level and where approvals stay visible in English and Hindi", () => {
   queries.set("agents.get", { data: { ...sana, notify: "nothing" } });
   const en = render();
   expect(en).toContain('aria-label="When it may tell you"');
   expect(en).toMatch(/role="radio" aria-checked="true"[^>]*value="nothing"/);
+  expect(en).toContain("This choice is saved on this agent’s profile in the workspace.");
+  expect(en).toContain("Choose another level and save to turn them back on.");
   expect(en).toContain("Pending approvals stay in Home and Approvals at every level.");
   expect(en).toContain('href="/settings/this-device?show=notices"');
 
   prefs.set({ ...prefs.get(), language: "hi" });
   expect(render()).toContain("लंबित मंज़ूरियाँ हर स्तर पर होम और मंज़ूरियाँ में दिखती हैं।");
+  expect(render()).toContain("यह विकल्प इस वर्कस्पेस में एजेंट की प्रोफ़ाइल में सहेजा जाता है।");
   queries.set("agents.get", { data: { ...sana, state: "archived" } });
   expect(render()).toContain("सूचना स्तर बदलने के लिए इस एजेंट को वापस लाएँ।");
   expect(render()).not.toContain("सूचना स्तर सहेजें");
 
   queries.set("people.me", { data: { role: "member", host_owner: false } });
   expect(render()).not.toContain('aria-label="यह आपको कब बताए"');
+});
+
+it("shows permission and host recovery without allowing a notification write", () => {
+  queries.set("agents.get", { data: { ...sana, notify: "nothing" } });
+  queries.set("people.me", { data: { role: "owner", agents: { sana: "view" } } });
+  expect(render()).toContain("You need permission to manage this agent to change its notification level.");
+  expect(render()).not.toContain("Save notification level");
+
+  queries.set("people.me", { data: { role: "owner" } });
+  operations.delete("agents.update");
+  expect(render()).toContain(
+    "Update Chausar on the computer hosting this workspace before saving this edit.",
+  );
+  expect(render()).not.toContain("Save notification level");
+});
+
+it("offers to reload a failed profile read without presenting the cached level as current", () => {
+  queries.set("agents.get", { data: { ...sana, notify: "nothing" }, error: { message: "Read failed" } });
+  const html = render();
+  expect(html).toContain("Read failed");
+  expect(html).toContain("Load saved choice");
+  expect(html).not.toContain("Save notification level");
+  expect(html).not.toMatch(/role="radio" aria-checked="true"[^>]*value="nothing"/);
 });
 
 it("reads the effective browser default instead of the old agent field and exposes revocation", () => {
