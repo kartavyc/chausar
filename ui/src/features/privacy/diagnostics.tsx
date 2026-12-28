@@ -13,6 +13,7 @@ import {
 } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Facts, Section } from "@/kit";
+import { DailyResources } from "./daily-resources";
 import { DailyUsage } from "./daily-usage";
 import { diagnostics, diagnosticRows, download } from "./reports";
 import { SupportDraft } from "./support-draft";
@@ -23,13 +24,14 @@ export function Diagnostics() {
   const status = useStatus();
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const health = useHas("system.health");
+  const resources = useHas("system.resources");
   const usage = useHas("usage.summary");
   if (
     status.state !== "online" ||
     me.error ||
     me.data?.role !== "owner" ||
     (me.data.workspaces && !me.data.workspaces.includes(workspace.id)) ||
-    !(health || usage)
+    !(health || usage || resources)
   )
     return null;
   const scope = JSON.stringify([server.id, workspace.id, me.data.device_id]);
@@ -37,6 +39,7 @@ export function Diagnostics() {
     <Section title={t("Diagnostics")}>
       {health && <SupportReport key={"health" + scope} workspace={workspace} owner={me.data} />}
       {usage && <DailyUsage key={"usage" + scope} />}
+      {resources && <DailyResources key={"resources" + scope} owner={me.data} />}
     </Section>
   );
 }

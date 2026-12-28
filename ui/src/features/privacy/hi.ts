@@ -39,6 +39,20 @@ export const hi = {
   "Could not open the draft. Check the selected agent and try again.":
     "मसौदा नहीं खुल सका। चुने हुए एजेंट को जाँचें और फिर कोशिश करें।",
   "Please help me understand these Chausar diagnostics.": "कृपया चौसर की इस जाँच के नतीजे समझने में मेरी मदद करें।",
+  "Daily machine usage": "मशीन का रोज़ाना उपयोग",
+  "Daily highs from the last 7 days (UTC) on this server. Samples come from owner checks here and in storage settings. Usage can be higher between checks.":
+    "इस सर्वर पर पिछले 7 दिनों (UTC) में हर दिन दर्ज सबसे ऊँचे आँकड़े। ये मालिक की यहाँ और स्टोरेज सेटिंग्स में की गई जाँच से मिलते हैं। दो जाँचों के बीच उपयोग ज़्यादा हो सकता है।",
+  "Only dates, check counts and percentages are saved on the server. They stay out of the support report.":
+    "सर्वर पर सिर्फ़ तारीखें, जाँच की गिनती और प्रतिशत सेव होते हैं। ये सहायता रिपोर्ट में शामिल नहीं होते।",
+  "Machine history is unavailable. Try again or check the server version and storage.":
+    "मशीन के पिछले आँकड़े उपलब्ध नहीं हैं। फिर कोशिश करें या सर्वर का वर्ज़न और स्टोरेज जाँचें।",
+  "Take another sample": "फिर से आँकड़े लें",
+  CPU: "सीपीयू",
+  "Memory used": "इस्तेमाल हुई मेमोरी",
+  "Disk used": "इस्तेमाल हुई डिस्क",
+  "1 check": "1 जाँच",
+  "{n} checks": "{n} जाँचें",
+  "No samples": "कोई आँकड़ा दर्ज नहीं है",
   "Daily AI usage": "हर दिन का AI उपयोग",
   "Last 7 days in this workspace": "इस वर्कस्पेस के पिछले 7 दिन",
   "Daily AI usage is unavailable.": "हर दिन का AI उपयोग उपलब्ध नहीं है।",

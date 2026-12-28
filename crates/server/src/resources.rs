@@ -7,7 +7,18 @@ use chausar_kernel::{Ctx, Error, JobCtx, JobHandler, NewEvent, NewJob, Op, Outco
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+mod daily;
+pub use daily::ResourceDay;
+
+#[derive(Deserialize, JsonSchema)]
+struct ResourceQuery {
+    /// Include seven days of sampled machine usage for the owner.
+    #[serde(default)]
+    include_daily: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Resources {
@@ -27,11 +38,14 @@ pub struct Resources {
     pub data_bytes: u64,
     pub uptime_secs: u64,
     pub pid: u32,
+    /// Present only for an explicit owner request when local history is available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily: Option<Vec<ResourceDay>>,
 }
 
-static SYS: std::sync::LazyLock<Mutex<sysinfo::System>> =
-    std::sync::LazyLock::new(|| Mutex::new(sysinfo::System::new()));
-static STARTED: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
+static SYS: LazyLock<Mutex<(sysinfo::System, Option<Instant>)>> =
+    LazyLock::new(|| Mutex::new((sysinfo::System::new(), None)));
+static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// Capacity and bytes available to this process on the volume containing the path.
 /// Query the destination directly. On macOS, enumerating volumes can cause Core
@@ -64,10 +78,29 @@ pub fn free_space(path: &std::path::Path) -> Option<u64> {
 }
 
 pub fn measure(home: &std::path::Path) -> Resources {
+    sample(home, false).0
+}
+
+fn sample(home: &std::path::Path, warm_cpu: bool) -> (Resources, bool) {
     let _ = *STARTED;
     let pid = sysinfo::Pid::from_u32(std::process::id());
-    let mut sys = SYS.lock().unwrap_or_else(|p| p.into_inner());
-    sys.refresh_cpu_usage();
+    let mut system = SYS.lock().unwrap_or_else(|p| p.into_inner());
+    let (sys, previous) = &mut *system;
+    // CPU is a difference between measurements. Don't count a cold start,
+    // a repeated reading or an interval spanning hours as today's CPU load.
+    let interval = sysinfo::MINIMUM_CPU_UPDATE_INTERVAL;
+    let elapsed = previous.map(|at| at.elapsed());
+    let mut ready = elapsed.is_some_and(|d| d >= interval && d <= Duration::from_secs(60));
+    if elapsed.is_none_or(|d| d >= interval) {
+        sys.refresh_cpu_usage();
+        *previous = Some(Instant::now());
+    }
+    if warm_cpu && !ready {
+        std::thread::sleep(interval.saturating_sub(previous.map_or(Duration::ZERO, |at| at.elapsed())));
+        sys.refresh_cpu_usage();
+        *previous = Some(Instant::now());
+        ready = true;
+    }
     sys.refresh_memory();
     sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
     let me = sys.process(pid);
@@ -77,22 +110,26 @@ pub fn measure(home: &std::path::Path) -> Resources {
         .filter_map(|f| std::fs::metadata(home.join(f)).ok())
         .map(|m| m.len())
         .sum();
-    Resources {
-        version: chausar_kernel::VERSION.into(),
-        os: std::env::consts::OS.into(),
-        arch: std::env::consts::ARCH.into(),
-        cpus: sys.cpus().len(),
-        cpu_percent: sys.global_cpu_usage(),
-        engine_cpu_percent: me.map_or(0.0, |p| p.cpu_usage()),
-        memory_total: sys.total_memory(),
-        memory_used: sys.used_memory(),
-        engine_memory: me.map_or(0, |p| p.memory()),
-        disk_total,
-        disk_free,
-        data_bytes,
-        uptime_secs: STARTED.elapsed().as_secs(),
-        pid: std::process::id(),
-    }
+    (
+        Resources {
+            version: chausar_kernel::VERSION.into(),
+            os: std::env::consts::OS.into(),
+            arch: std::env::consts::ARCH.into(),
+            cpus: sys.cpus().len(),
+            cpu_percent: sys.global_cpu_usage(),
+            engine_cpu_percent: me.map_or(0.0, |p| p.cpu_usage()),
+            memory_total: sys.total_memory(),
+            memory_used: sys.used_memory(),
+            engine_memory: me.map_or(0, |p| p.memory()),
+            disk_total,
+            disk_free,
+            data_bytes,
+            uptime_secs: STARTED.elapsed().as_secs(),
+            pid: std::process::id(),
+            daily: None,
+        },
+        ready,
+    )
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -171,9 +208,8 @@ pub fn register(s: &mut Setup) {
         Op::read("system.resources", "Machine resources").describe(
             "CPU, memory and disk of the machine running this engine, and what the engine itself uses.",
         ),
-        |c: Ctx, _: chausar_kernel::Empty| async move {
-            let home = c.k.home().root().to_path_buf();
-            Ok(tokio::task::spawn_blocking(move || measure(&home)).await?)
+        |c: Ctx, query: ResourceQuery| async move {
+            tokio::task::spawn_blocking(move || daily::report(&c, query.include_daily, sample)).await?
         },
     );
     o.add(

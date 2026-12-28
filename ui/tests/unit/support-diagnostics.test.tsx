@@ -1,3 +1,4 @@
+import { notifyManager } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,6 +81,7 @@ const usage: UsageRow[] = [
 const ops = [
   "people.me",
   "system.health",
+  "system.resources",
   "usage.summary",
   "agents.list",
   "conversations.create",
@@ -97,9 +99,22 @@ let currentPerson: Me;
 let reviewedPerson: Me;
 let currentRoster: Agent[] | Promise<Agent[]>;
 let usageResult: UsageRow[] | EngineError;
+const machineDays = () =>
+  Array.from({ length: 7 }, (_, index) => ({
+    day: Date.UTC(2026, 11, 28 - index),
+    checks: index === 0 ? 2 : index === 2 ? 1 : 0,
+    cpu_percent: index === 0 ? 33 : null,
+    memory_percent: index === 0 ? 41 : index === 2 ? 0 : null,
+    disk_percent: index === 0 ? 70 : index === 2 ? 100 : null,
+  }));
+let resources: unknown;
 
 const command = vi.fn(
-  async (op: string, _input: unknown, options?: { repeatable?: boolean }): Promise<unknown> => {
+  async (
+    op: string,
+    _input: unknown,
+    options?: { repeatable?: boolean; signal?: AbortSignal },
+  ): Promise<unknown> => {
     switch (op) {
       case "system.operations":
         return ops.map((name) => ({ name }));
@@ -107,6 +122,9 @@ const command = vi.fn(
         return options?.repeatable ? currentPerson : reviewedPerson;
       case "system.health":
         return health;
+      case "system.resources":
+        if (resources instanceof EngineError) throw resources;
+        return resources;
       case "usage.summary":
         if (usageResult instanceof EngineError) throw usageResult;
         return usageResult;
@@ -119,6 +137,7 @@ const command = vi.fn(
 );
 
 beforeEach(() => {
+  notifyManager.setScheduler(queueMicrotask);
   const doc = new Document();
   const storage = new Map<string, string>();
   doc.defaultView = Object.assign(new EventTarget(), { document: doc, HTMLIFrameElement: class {} });
@@ -145,6 +164,7 @@ beforeEach(() => {
   currentPerson = reviewedPerson = owner;
   currentRoster = [agent];
   usageResult = usage;
+  resources = { daily: machineDays(), pid: 12345, os: "private machine", version: "private version" };
   command.mockClear();
   go.mockClear();
   host = doc.createElement("div");
@@ -161,6 +181,7 @@ afterEach(async () => {
   expect(command.mock.calls.map(([op]) => op)).not.toContain("conversations.create");
   expect(command.mock.calls.map(([op]) => op)).not.toContain("messages.send");
   prefs.set((p) => ({ ...p, language: initialLanguage }));
+  notifyManager.setScheduler((callback) => setTimeout(callback, 0));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -180,7 +201,7 @@ async function click(name: string) {
   await act(async () => void dispatch(host, button(name)!, "click", { button: 0 }));
 }
 const render = (draft?: NewChatArea, ws = workspace) =>
-  act(() =>
+  act(async () =>
     root.render(
       <EngineProvider server={server}>
         <WorkspaceScope workspace={ws}>
@@ -197,6 +218,104 @@ async function chooseAgent() {
 }
 
 describe("diagnostics and support", () => {
+  it("shows seven UTC days of machine peaks on demand, including gaps and partial checks", async () => {
+    await render();
+    await until(() => expect(button("Daily machine usage")).toBeDefined());
+    expect(command.mock.calls.map(([op]) => op)).not.toContain("system.resources");
+    await click("Daily machine usage");
+    await until(() => expect(button("Take another sample")).toBeDefined());
+    expect(command).toHaveBeenCalledWith(
+      "system.resources",
+      { include_daily: true },
+      expect.objectContaining({ workspace: workspace.id }),
+    );
+    const table = host.find((e) => e.tagName === "TABLE")[0]!;
+    expect(table.getAttribute("aria-label")).toBe("Daily machine usage");
+    const rows = table.find((e) => e.tagName === "TR").slice(1);
+    expect(rows).toHaveLength(7);
+    expect(rows[0]!.textContent).toContain("28 Dec 2026");
+    expect(rows[0]!.textContent).toContain("2 checks");
+    expect(rows[0]!.find((e) => e.tagName === "TD").map((e) => e.textContent)).toEqual(["33%", "41%", "70%"]);
+    expect(rows[1]!.textContent).toContain("No samples");
+    expect(rows[2]!.textContent).toContain("1 check");
+    expect(rows[2]!.find((e) => e.tagName === "TD").map((e) => e.textContent)).toEqual([
+      "Unavailable",
+      "0%",
+      "100%",
+    ]);
+    expect(host.textContent).toContain("UTC");
+    expect(host.textContent).not.toMatch(/private|12345/);
+    expect(command.mock.calls.filter(([op]) => op === "system.resources")).toHaveLength(1);
+    resources = { daily: machineDays().map((d) => (d.checks ? { ...d, cpu_percent: 88 } : d)) };
+    await click("Take another sample");
+    await until(() => expect(host.textContent).toContain("88%"));
+    await click("Daily machine usage");
+    expect(host.textContent).not.toContain("88%");
+  });
+
+  it("shows machine history and missing samples in Hindi", async () => {
+    prefs.set((p) => ({ ...p, language: "hi" }));
+    await render();
+    await click("मशीन का रोज़ाना उपयोग");
+    await until(() => expect(button("फिर से आँकड़े लें")).toBeDefined());
+    expect(host.textContent).toContain("कोई आँकड़ा दर्ज नहीं है");
+    expect(host.textContent).toContain("सीपीयू");
+    expect(host.textContent).toContain("2 जाँचें");
+    expect(host.textContent).toContain("33%");
+  });
+
+  it("clears stale machine readings on failure and rejects live-only and malformed replies", async () => {
+    await render();
+    await click("Daily machine usage");
+    await until(() => expect(host.textContent).toContain("33%"));
+    resources = new EngineError({ code: "denied", message: "private failure" });
+    await click("Take another sample");
+    await until(() => expect(host.textContent).toContain("Machine history is unavailable."));
+    expect(host.textContent).not.toMatch(/private|33%/);
+    for (const response of [
+      { cpu_percent: 95 },
+      { daily: machineDays().slice(1) },
+      { daily: machineDays().reverse() },
+      { daily: machineDays().map((row) => ({ ...row, cpu_percent: "private" })) },
+    ]) {
+      resources = response;
+      await click("Try again");
+      await until(() => expect(button("Try again")).toBeDefined());
+      expect(host.textContent).not.toMatch(/private|95%/);
+    }
+    resources = { daily: machineDays() };
+    await click("Try again");
+    await until(() => expect(host.textContent).toContain("33%"));
+  });
+
+  it.each(["owner revoked", "device changed", "workspace removed"])(
+    "drops machine history when %s",
+    async (change) => {
+      await render();
+      reviewedPerson =
+        change === "owner revoked"
+          ? { ...owner, role: "viewer" }
+          : change === "device changed"
+            ? { ...owner, device_id: "other-device" }
+            : { ...owner, workspaces: [] };
+      await click("Daily machine usage");
+      await until(() => expect(button("Try again")).toBeDefined());
+      expect(host.textContent).not.toContain("33%");
+    },
+  );
+
+  it("discards an in-flight machine check when the workspace changes", async () => {
+    const waiting = Promise.withResolvers<unknown>();
+    resources = waiting.promise;
+    await render();
+    await click("Daily machine usage");
+    const call = command.mock.calls.find(([op]) => op === "system.resources");
+    await render(undefined, { ...workspace, id: "other" });
+    await act(async () => waiting.resolve({ daily: machineDays() }));
+    expect(call?.[2]?.signal?.aborted).toBe(true);
+    expect(host.textContent).not.toContain("33%");
+  });
+
   it("loads only the active workspace’s recorded daily use on demand", async () => {
     await render();
     await until(() => expect(button("Daily AI usage")).toBeDefined());
@@ -233,6 +352,8 @@ describe("diagnostics and support", () => {
 
   it("offers only redacted fields to the chosen agent and keeps existing text until consent", async () => {
     await chooseAgent();
+    await click("Daily machine usage");
+    await until(() => expect(host.textContent).toContain("33%"));
     expect(button("Paused assistant")).toBeUndefined();
     expect(button("Other assistant")).toBeUndefined();
     const draft = draftStore(key(server.id, area));
@@ -292,6 +413,7 @@ describe("diagnostics and support", () => {
     await render();
     await until(() => expect(command.mock.calls.map(([op]) => op)).toContain("people.me"));
     expect(host.textContent).toBe("");
+    expect(command.mock.calls.map(([op]) => op)).not.toContain("system.resources");
     expect(command.mock.calls.map(([op]) => op)).not.toContain("system.health");
     expect(command.mock.calls.map(([op]) => op)).not.toContain("usage.summary");
     expect(command.mock.calls.map(([op]) => op)).not.toContain("agents.list");
