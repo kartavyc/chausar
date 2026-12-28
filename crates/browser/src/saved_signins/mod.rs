@@ -5,7 +5,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use chausar_kernel::saved_signins::{Session, denied};
+use chausar_kernel::saved_signins::{Access, Session, denied};
 use chausar_kernel::{Code, Ctx, DONE, Done, Effect, Error, Op, Result, Secret, Setup, Tx};
 use rusqlite::params;
 use schemars::JsonSchema;
@@ -24,6 +24,7 @@ struct Unlocks(Mutex<HashMap<Scope, Unlock>>);
 
 struct Unlock {
     session: Session,
+    access: Access,
     until: Instant,
 }
 
@@ -114,7 +115,7 @@ fn with_unlocks<T>(c: &Ctx, f: impl FnOnce(&mut HashMap<Scope, Unlock>) -> Resul
     let state = c.k.ext::<Unlocks>().ok_or_else(unavailable)?;
     let mut deadlines = state.0.lock().map_err(|_| unavailable())?;
     let now = Instant::now();
-    deadlines.retain(|_, unlock| unlock.until > now && unlock.session.live());
+    deadlines.retain(|_, unlock| unlock.until > now && unlock.session.live() && unlock.access.current());
     f(&mut deadlines)
 }
 
@@ -131,14 +132,16 @@ fn scoped<T>(
     with_unlocks(c, |unlocks| f(unlocks, scope, session))
 }
 
-fn checked<T>(c: &Ctx, scope: &Scope, f: impl FnOnce(&Tx) -> Result<T>) -> Result<T> {
+fn checked<T>(
+    c: &Ctx,
+    scope: &Scope,
+    unlock_until: Option<Instant>,
+    f: impl FnOnce(&Tx) -> Result<T>,
+) -> Result<T> {
     // Checking membership and reading sealed data share a transaction with profile cleanup.
-    c.write(|tx| {
-        c.saved_signins_session().ok_or_else(denied)?;
+    c.write_saved_signins(unlock_until, |tx| {
         active(c, tx, scope)?;
-        let value = f(tx)?;
-        c.saved_signins_session().ok_or_else(denied)?;
-        Ok(value)
+        f(tx)
     })
     .map_err(|mut error| {
         error.detail = None;
@@ -149,19 +152,16 @@ fn checked<T>(c: &Ctx, scope: &Scope, f: impl FnOnce(&Tx) -> Result<T>) -> Resul
 fn mutate<T>(c: &Ctx, profile: String, f: impl FnOnce(&Tx, &Scope) -> Result<T>) -> Result<T> {
     scoped(c, profile, |unlocks, scope, session| {
         let deadline = deadline(unlocks.get(&scope), session).ok_or_else(locked)?;
-        let result = checked(c, &scope, |tx| {
-            if Instant::now() >= deadline {
-                return Err(locked());
-            }
-            let value = f(tx, &scope)?;
-            if Instant::now() >= deadline {
-                return Err(locked());
-            }
-            Ok(value)
-        })?;
-        unlocks.insert(scope, Unlock { session: session.clone(), until: Instant::now() + IDLE });
+        let result = checked(c, &scope, Some(deadline), |tx| f(tx, &scope))?;
+        refresh(c, unlocks, scope, session)?;
         Ok(result)
     })
+}
+
+fn refresh(c: &Ctx, unlocks: &mut HashMap<Scope, Unlock>, scope: Scope, session: &Session) -> Result<()> {
+    let access = c.saved_signins_access().ok_or_else(denied)?.clone();
+    unlocks.insert(scope, Unlock { session: session.clone(), access, until: Instant::now() + IDLE });
+    Ok(())
 }
 
 pub(super) fn require_profile_reset_owner(c: &Ctx) -> Result<()> {
@@ -179,19 +179,17 @@ pub(super) fn reset_profile<T>(
     f: impl FnOnce(&Tx) -> Result<T>,
 ) -> Result<T> {
     require_profile_reset_owner(c)?;
-    with_unlocks(c, |unlocks| {
-        unlocks.remove(&Scope { workspace: workspace.into(), profile: profile.into() });
-        c.write(|tx| {
-            remove_profile(tx, workspace, profile)?;
-            f(tx)
-        })
+    c.write(|tx| {
+        remove_profile(tx, workspace, profile)?;
+        tx.invalidate_profile_saved_signins(workspace, profile);
+        f(tx)
     })
 }
 
 async fn list(c: Ctx, input: Profile) -> Result<List> {
     scoped(&c, input.profile, |unlocks, scope, session| {
         let deadline = deadline(unlocks.get(&scope), session);
-        checked(&c, &scope, |tx| {
+        checked(&c, &scope, None, |tx| {
             if let Some(until) = deadline
                 && Instant::now() < until
             {
@@ -207,18 +205,19 @@ async fn list(c: Ctx, input: Profile) -> Result<List> {
 
 async fn unlock(c: Ctx, input: Profile) -> Result<Done> {
     scoped(&c, input.profile, |unlocks, scope, session| {
-        checked(&c, &scope, |_| Ok(()))?;
-        unlocks.insert(scope, Unlock { session: session.clone(), until: Instant::now() + IDLE });
+        checked(&c, &scope, None, |_| Ok(()))?;
+        refresh(&c, unlocks, scope, session)?;
         Ok(DONE)
     })
 }
 
 async fn lock(c: Ctx, input: Profile) -> Result<Done> {
     scoped(&c, input.profile, |unlocks, scope, session| {
+        checked(&c, &scope, None, |_| Ok(()))?;
         if deadline(unlocks.get(&scope), session).is_some() {
             unlocks.remove(&scope);
         }
-        checked(&c, &scope, |_| Ok(DONE))
+        Ok(DONE)
     })
 }
 

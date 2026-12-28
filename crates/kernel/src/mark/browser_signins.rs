@@ -38,13 +38,17 @@ fn paths(root: &Path) -> impl Iterator<Item = PathBuf> {
         .flatten()
 }
 
-fn write_generation(path: &Path, generation: &str) -> std::io::Result<()> {
+fn write_generation(path: &Path, generation: &[u8], replaced: impl FnOnce()) -> std::io::Result<()> {
     #[cfg(unix)]
     let (parent, new_dir) = {
         let parent = path.parent().expect("generation path has a parent");
         (parent, !parent.exists())
     };
-    super::write_file(path, generation.as_bytes())?;
+    if let Err(error) = super::write_file(path, generation) {
+        let _ = std::fs::remove_file(path.with_extension("tmp"));
+        return Err(error);
+    }
+    replaced();
     #[cfg(unix)]
     {
         sync_dir(parent)?;
@@ -72,14 +76,73 @@ fn invalidate_generation(path: &Path) -> std::io::Result<()> {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct PendingGeneration {
+    next: Option<String>,
+    previous: Vec<(PathBuf, Option<Vec<u8>>)>,
+}
+
+impl PendingGeneration {
+    /// When the transaction is refused after advancing the files, put back
+    /// exactly the state that vouched for the still-committed SQLite version.
+    pub(crate) fn restore(self) -> Result<()> {
+        let mut result = Ok(());
+        for (path, previous) in self.previous.into_iter().rev() {
+            let restored = match previous {
+                Some(bytes) => write_generation(&path, &bytes, || {}),
+                None => invalidate_generation(&path),
+            };
+            if let Err(error) = restored {
+                result = Err(mark_error(error));
+            }
+        }
+        result
+    }
+
+    pub(crate) fn restore_if_rolled_back(self, db: &Connection) -> Result<()> {
+        if let Some(next) = &self.next
+            && db.is_autocommit()
+            && db
+                .query_row("SELECT value FROM settings WHERE key=?", [GENERATION], |row| {
+                    row.get::<_, String>(0)
+                })
+                .optional()
+                .is_ok_and(|current| current.as_ref() != Some(next))
+        {
+            self.restore()?;
+        }
+        Ok(())
+    }
+}
+
+fn mark_error(error: std::io::Error) -> Error {
+    Error::internal(format!("could not persist the saved sign-in mark: {error}"))
+}
+
+fn advance(pending: &mut PendingGeneration, root: &Path, generation: &str) -> Result<()> {
+    for path in paths(root) {
+        let previous = match std::fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(mark_error(e)),
+        };
+        write_generation(&path, generation.as_bytes(), || {
+            pending.previous.push((path.clone(), previous));
+        })
+        .map_err(mark_error)?;
+    }
+    Ok(())
+}
+
 /// Persist the next generation before SQLite can commit. A crash between the two
 /// leaves a mismatch and discards local sign-ins on open. Advancing the file after
 /// commit would leave a window where an older copy could resurrect a deletion.
-pub(crate) fn before_commit(tx: &Tx, root: &Path) -> Result<()> {
+pub(crate) fn before_commit(tx: &Tx, root: &Path) -> Result<PendingGeneration> {
+    let mut pending = PendingGeneration::default();
     let dirty: bool =
         tx.prepare_cached("SELECT dirty FROM temp.browser_signin_change")?.query_row([], |r| r.get(0))?;
     if !dirty {
-        return Ok(());
+        return Ok(pending);
     }
     tx.execute("UPDATE temp.browser_signin_change SET dirty=0", [])?;
     let generation = uuid::Uuid::new_v4().simple().to_string();
@@ -88,11 +151,12 @@ pub(crate) fn before_commit(tx: &Tx, root: &Path) -> Result<()> {
          ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
         params![GENERATION, generation, tx.now],
     )?;
-    for path in paths(root) {
-        write_generation(&path, &generation)
-            .map_err(|e| Error::internal(format!("could not persist the saved sign-in mark: {e}")))?;
+    if let Err(error) = advance(&mut pending, root, &generation) {
+        pending.restore()?;
+        return Err(error);
     }
-    Ok(())
+    pending.next = Some(generation);
+    Ok(pending)
 }
 
 /// Trust the rows only when the database and all configured local marks agree.

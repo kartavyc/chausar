@@ -1,9 +1,14 @@
 use super::{FILE, Why, browser_signins, lineage, now_mark, put_back, read_file, sql_json, write};
+use crate::saved_signins::Session;
 use crate::vault::{clear_browser_saved_signins, remove_browser_saved_signins_prefix};
-use crate::{Clock, Error, Home, Kernel, Secret, testkit};
+use crate::{Clock, Code, Error, Home, Kernel, Secret, testkit};
 use rusqlite::types::ValueRef;
 use serde_json::json;
-use std::{fs, path::Path, time::Duration};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const ENTRY: &str = "browser-saved-signin:776f726b:70726f66696c65:fixture";
 const OTHER: &str = "browser-saved-signin:776f726b:6f74686572:fixture";
@@ -84,6 +89,70 @@ fn saved_signins_survive_restart_and_failed_mutations_without_events() {
     let k = open(dir.path());
     assert_eq!(k.vault().get(ENTRY).unwrap().unwrap().expose(), FIXTURE);
     assert_eq!(k.db().last_seq().unwrap(), seq);
+}
+
+#[test]
+fn lease_invalidation_after_the_mark_is_durable_rolls_back_the_write_and_mark() {
+    for replacement in [false, true] {
+        for invalidate in [Session::close, Session::expire] {
+            let dir = tempfile::tempdir().unwrap();
+            let k = open(dir.path());
+            let file = dir.path().join(browser_signins::FILE);
+            if replacement {
+                store(&k, ENTRY, FIXTURE);
+            }
+            let previous = fs::read(&file).ok();
+            let session = Session::new(Instant::now());
+            let rejected = k.db().write_guarded(
+                "fixture",
+                |tx| {
+                    assert!(session.live());
+                    k.vault().put(tx, ENTRY, &Secret::new("synthetic pending write"))
+                },
+                || {
+                    // The operation's transaction body finished and the next mark is on disk.
+                    assert_ne!(Some(fs::read(&file).unwrap()), previous);
+                    invalidate(&session);
+                    session.at_commit(|| Ok(()))
+                },
+            );
+            assert_eq!(rejected.unwrap_err().code, Code::Denied);
+            assert_eq!(fs::read(&file).ok(), previous);
+            assert!(!file.with_extension("tmp").exists());
+            close(k);
+            let reopened = open(dir.path());
+            let saved = reopened.vault().get(ENTRY).unwrap();
+            assert_eq!(saved.as_ref().map(Secret::expose), replacement.then_some(FIXTURE));
+            close(reopened);
+        }
+    }
+}
+
+#[test]
+fn a_sqlite_commit_refusal_preserves_the_previous_saved_signin_mark() {
+    let dir = tempfile::tempdir().unwrap();
+    let k = open(dir.path());
+    store(&k, ENTRY, FIXTURE);
+    let file = dir.path().join(browser_signins::FILE);
+    let mark = fs::read(&file).unwrap();
+    k.db().write(|tx| {
+        tx.execute_batch(
+            "CREATE TABLE fixture_parent (id INTEGER PRIMARY KEY);
+             CREATE TABLE fixture_child (id INTEGER REFERENCES fixture_parent(id) DEFERRABLE INITIALLY DEFERRED);",
+        )?;
+        Ok(())
+    }).unwrap();
+    let rejected = k.db().write(|tx| {
+        clear_browser_saved_signins(tx)?;
+        tx.execute("INSERT INTO fixture_child VALUES (42)", [])?;
+        Ok(())
+    });
+    assert!(rejected.is_err());
+    assert_eq!(fs::read(&file).unwrap(), mark);
+    close(k);
+    let reopened = open(dir.path());
+    assert_eq!(reopened.vault().get(ENTRY).unwrap().unwrap().expose(), FIXTURE);
+    close(reopened);
 }
 
 #[test]

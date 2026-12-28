@@ -9,6 +9,7 @@ use crate::error::{Code, Error, Result};
 use crate::event::{Event, NewEvent};
 use crate::machine::Machine;
 use crate::people::agents::{AgentScope, AgentScopeFn};
+use crate::saved_signins::{self, Reset};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -55,6 +56,7 @@ struct Inner {
     closed: AtomicBool,
     clock: Clock,
     committed: broadcast::Sender<Arc<Event>>,
+    saved_signins: saved_signins::Accesses,
     /// The newest `wake_jobs`, numbered. A job that is about to wait asks whether its key was woken since it began.
     woken: Mutex<(u64, VecDeque<(u64, String)>)>,
 }
@@ -81,12 +83,23 @@ pub struct Tx<'a> {
     pub now: Ms,
     actor: String,
     events: RefCell<Vec<Event>>,
+    saved_signin_resets: RefCell<Vec<Reset>>,
     pub(crate) woken: RefCell<Vec<String>>,
 }
 impl std::ops::Deref for Tx<'_> {
     type Target = Connection;
     fn deref(&self) -> &Connection {
         self.conn
+    }
+}
+
+impl Tx<'_> {
+    pub fn invalidate_host_saved_signins(&self) {
+        self.saved_signin_resets.borrow_mut().push(Reset::Host);
+    }
+
+    pub fn invalidate_profile_saved_signins(&self, workspace: &str, profile: &str) {
+        self.saved_signin_resets.borrow_mut().push(Reset::Profile((workspace.into(), profile.into())));
     }
 }
 
@@ -141,6 +154,7 @@ impl Db {
                 closed: AtomicBool::new(false),
                 clock,
                 committed,
+                saved_signins: Default::default(),
                 woken: Mutex::default(),
             }),
         };
@@ -261,6 +275,19 @@ impl Db {
     /// Run `f` in an immediate transaction as `actor`. Events emitted inside are published only
     /// after the commit succeeds.
     pub fn write_as<T>(&self, actor: &str, f: impl FnOnce(&Tx) -> Result<T>) -> Result<T> {
+        self.write_guarded(actor, f, || Ok(()))
+    }
+
+    pub(crate) fn saved_signin_access(&self, scope: Option<(&str, &str)>) -> saved_signins::Access {
+        self.inner.saved_signins.capture(scope)
+    }
+
+    pub(crate) fn write_guarded<T, G>(
+        &self,
+        actor: &str,
+        f: impl FnOnce(&Tx) -> Result<T>,
+        before_commit: impl FnOnce() -> Result<G>,
+    ) -> Result<T> {
         let mut w = lock(&self.inner.writer);
         if self.inner.closed.load(SeqCst) {
             return Err(closing());
@@ -277,17 +304,33 @@ impl Db {
             now: self.inner.clock.now(),
             actor: actor.to_string(),
             events: RefCell::default(),
+            saved_signin_resets: RefCell::default(),
             woken: RefCell::default(),
         };
         let out = f(&tx)?;
-        if let Some(home) = &self.browser_signin_home
+        let mark = if let Some(home) = &self.browser_signin_home
             && sql.total_changes() != changes
         {
             // An acknowledged erasure must survive a database-only rollback.
-            crate::mark::browser_signins::before_commit(&tx, home)?;
-        }
+            crate::mark::browser_signins::before_commit(&tx, home)?
+        } else {
+            Default::default()
+        };
         let (events, woken) = (tx.events.into_inner(), tx.woken.into_inner());
-        sql.commit()?;
+        let resets = tx.saved_signin_resets.into_inner();
+        let guard = match before_commit() {
+            Ok(guard) => guard,
+            Err(error) => {
+                mark.restore()?;
+                return Err(error);
+            }
+        };
+        let committed = self.inner.saved_signins.commit(resets, || Ok(sql.commit()?));
+        drop(guard);
+        if let Err(error) = committed {
+            mark.restore_if_rolled_back(&w)?;
+            return Err(error);
+        }
         // Before the next write can begin, so that no job lies down to sleep without seeing it.
         if !woken.is_empty() {
             let mut w = lock(&self.inner.woken);

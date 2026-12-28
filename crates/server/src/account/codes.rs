@@ -351,6 +351,23 @@ pub(super) fn matches(
     Ok(true)
 }
 
+#[cfg(test)]
+pub(super) fn open_deletion_fixture(c: &Ctx, review: &str, code: &Secret) -> Result<String> {
+    c.write(|tx| {
+        let id = "synthetic_deletion_request";
+        let email = deletion::recipient(c, tx, tx.now, review)?;
+        let tag = destination(c, tx, &email)?;
+        let purpose = Purpose::Delete(review);
+        let verifier = purpose.verifier(c, tx, id, &email, code)?.finalize().into_bytes().to_vec();
+        tx.execute(
+            "INSERT INTO account_requests(id,device,destination,purpose,verifier,state,created_at,updated_at)
+             VALUES(?,?,?,?,?,'open',?,?)",
+            params![id, device(c, tx)?, tag, purpose.name(), verifier, tx.now, tx.now],
+        )?;
+        Ok(id.to_owned())
+    })
+}
+
 pub(super) fn verify(c: &Ctx, input: VerifyEmail) -> Result<EmailSession> {
     let address = address(&input.email)?;
     let email = address.text();

@@ -85,13 +85,13 @@ impl Grant {
     fn attach(&self) -> Result<String> {
         let token = token()?;
         let mut current = self.attachment.lock().map_err(|_| saved_signins::denied())?;
-        let next = Attachment {
-            proof: Self::mac(token.as_bytes()).finalize().into_bytes().into(),
-            session: saved_signins::Session::new(Instant::now()),
-        };
-        if let Some(old) = current.replace(next) {
+        if let Some(old) = current.take() {
             old.session.close();
         }
+        *current = Some(Attachment {
+            proof: Self::mac(token.as_bytes()).finalize().into_bytes().into(),
+            session: saved_signins::Session::new(Instant::now()),
+        });
         Ok(token)
     }
 
@@ -154,32 +154,40 @@ async fn attach(
     State((app, grant)): State<(App, Option<Grant>)>,
     request: Request,
 ) -> Result<Json<Value>, ApiError> {
-    let grant = grant.as_ref().ok_or_else(saved_signins::denied)?;
-    admit(&app, Some(grant), &request)?;
-    let headers = request.headers();
-    let ok = if headers.contains_key(SESSION) {
-        if !grant.session(headers)?.renew(Instant::now()) {
-            return Err(saved_signins::denied().into());
-        }
-        json!(true)
-    } else {
-        json!(
-            grant
-                .attach()
-                .map_err(|_| Error::unavailable("Chausar could not complete the saved sign-in request."))?
-        )
-    };
-    Ok(Json(json!({ "ok": ok })))
+    let grant = grant.ok_or_else(saved_signins::denied)?;
+    tokio::task::spawn_blocking(move || {
+        admit(&app, Some(&grant), &request)?;
+        let headers = request.headers();
+        let ok = if headers.contains_key(SESSION) {
+            if !grant.session(headers)?.renew() {
+                return Err(saved_signins::denied().into());
+            }
+            json!(true)
+        } else {
+            json!(grant.attach().map_err(|_| attachment_unavailable())?)
+        };
+        Ok(Json(json!({ "ok": ok })))
+    })
+    .await
+    .map_err(|_| attachment_unavailable())?
 }
 
 async fn detach(
     State((app, grant)): State<(App, Option<Grant>)>,
     request: Request,
 ) -> Result<Json<Value>, ApiError> {
-    let grant = grant.as_ref().ok_or_else(saved_signins::denied)?;
-    admit(&app, Some(grant), &request)?;
-    grant.session(request.headers())?.close();
-    Ok(Json(json!({ "ok": true })))
+    let grant = grant.ok_or_else(saved_signins::denied)?;
+    tokio::task::spawn_blocking(move || {
+        admit(&app, Some(&grant), &request)?;
+        grant.session(request.headers())?.close();
+        Ok(Json(json!({ "ok": true })))
+    })
+    .await
+    .map_err(|_| attachment_unavailable())?
+}
+
+fn attachment_unavailable() -> Error {
+    Error::unavailable("Chausar could not complete the saved sign-in request.")
 }
 
 async fn call(
@@ -204,12 +212,13 @@ async fn call(
     let admission = Request::from_parts(parts, axum::body::Body::empty());
     admit(&app, Some(grant), &admission)?;
     let Call { op, workspace, input } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    let output =
-        app.k.ctx(Actor::Owner, workspace.as_deref()).call_saved_signins(&session, &op, input).await?;
-    admit(&app, Some(grant), &admission)?;
-    if !session.live() {
-        return Err(saved_signins::denied().into());
-    }
+    let output = app
+        .k
+        .ctx(Actor::Owner, workspace.as_deref())
+        .call_saved_signins_rechecking(&session, &op, input, || {
+            admit(&app, Some(grant), &admission).map_err(|error| error.0)
+        })
+        .await?;
     Ok(Json(json!({ "ok": output })))
 }
 
@@ -219,7 +228,7 @@ mod tests {
     use crate::{Gate, Kernel};
     use axum::body::Body;
     use axum::http::StatusCode;
-    use chausar_kernel::{Ctx, Empty, Module, Op, Role, Setup, testkit};
+    use chausar_kernel::{Code, Ctx, Module, Op, Role, Setup, testkit};
     use std::sync::Arc;
 
     const OWNER: &str = "fixture-owner";
@@ -254,7 +263,7 @@ mod tests {
         }
 
         fn register(&self, s: &mut Setup) {
-            s.ops.add(Op::read(SECRET_OP, "Fixture sign-ins").ui_only(), |ctx: Ctx, _: Empty| async move {
+            s.ops.add(Op::read(SECRET_OP, "Fixture sign-ins").ui_only(), |ctx: Ctx, _: Value| async move {
                 assert!(ctx.is_direct_saved_signins());
                 if ctx.workspace_opt().as_deref() == Some("pause") {
                     let paused = ctx.k.ext::<Pause>().unwrap();
@@ -266,6 +275,47 @@ mod tests {
             });
             s.provide(Arc::new(Pause::default()));
         }
+    }
+
+    #[tokio::test]
+    async fn a_profile_reset_discards_a_pending_saved_signin_response() {
+        let k = testkit::kernel(vec![Box::new(Fixture)]).await;
+        let paused = k.ext::<Pause>().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let grant = Grant::publish(home.path()).unwrap();
+        let proof = std::fs::read_to_string(home.path().join("saved-signins.token")).unwrap();
+        let token = grant.attach().unwrap();
+        let request = Request::post(PATH)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, format!("Bearer {OWNER}"))
+            .header(PROOF, proof.as_str())
+            .header(SESSION, token.as_str())
+            .extension(DirectHost)
+            .body(Body::from(
+                json!({"op":SECRET_OP,"workspace":"pause","input":{"profile":"fixture"}}).to_string(),
+            ))
+            .unwrap();
+        let state = State((App { k: k.clone(), gate: Arc::new(TestGate) }, Some(grant)));
+        let reset = async {
+            paused.entered.notified().await;
+            k.db()
+                .write(|tx| {
+                    tx.invalidate_profile_saved_signins("pause", "fixture");
+                    Ok(())
+                })
+                .unwrap();
+            paused.resume.notify_one();
+        };
+        let (response, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(call(state, request), reset)
+        })
+        .await
+        .unwrap();
+        let error = response.err().expect("the reply belongs to the old profile");
+        assert_eq!(error.0.code, Code::NotAllowedNow);
+        let body = to_bytes(error.into_response().into_body(), MAX_BODY).await.unwrap();
+        assert!(!String::from_utf8_lossy(&body).contains(MARKER));
+        k.shutdown().await;
     }
 
     #[tokio::test]
@@ -389,7 +439,7 @@ mod tests {
         let expired = saved_signins::Session::new(Instant::now() - std::time::Duration::from_secs(60));
         grant.attachment.lock().unwrap().as_mut().unwrap().session = expired.clone();
         assert!(grant.session(&headers).is_err());
-        assert!(!expired.renew(Instant::now()));
+        assert!(!expired.renew());
     }
 
     #[test]

@@ -3,7 +3,8 @@
 
 use crate::{Code, Error, Result};
 use serde_json::Value;
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 const LEASE: Duration = Duration::from_secs(15);
@@ -18,8 +19,9 @@ impl Session {
         Self(Arc::new(Mutex::new(Some(now + LEASE))))
     }
 
-    pub fn renew(&self, now: Instant) -> bool {
+    pub fn renew(&self) -> bool {
         let Ok(mut deadline) = self.0.lock() else { return false };
+        let now = Instant::now();
         if !deadline.is_some_and(|until| now < until) {
             return false;
         }
@@ -28,7 +30,18 @@ impl Session {
     }
 
     pub fn live(&self) -> bool {
-        self.0.lock().is_ok_and(|deadline| deadline.is_some_and(|until| Instant::now() < until))
+        self.at_commit(|| Ok(())).is_ok()
+    }
+
+    /// Keep detach, replacement and renewal on one side of the SQLite commit.
+    /// Take this guard after the rollback marks have reached disk.
+    pub(crate) fn at_commit(
+        &self,
+        check: impl FnOnce() -> Result<()>,
+    ) -> Result<MutexGuard<'_, Option<Instant>>> {
+        let deadline = self.0.lock().map_err(|_| denied())?;
+        check()?;
+        if deadline.is_some_and(|until| Instant::now() < until) { Ok(deadline) } else { Err(denied()) }
     }
 
     pub fn close(&self) {
@@ -38,6 +51,95 @@ impl Session {
     pub fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
+
+    #[cfg(test)]
+    pub(crate) fn expire(&self) {
+        *self.0.lock().unwrap() = Some(Instant::now());
+    }
+}
+
+type Profile = (String, String);
+
+pub(crate) enum Reset {
+    Host,
+    Profile(Profile),
+}
+
+#[derive(Default)]
+struct Revisions {
+    host: Arc<()>,
+    profiles: HashMap<Profile, Weak<()>>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Accesses(Arc<Mutex<Revisions>>);
+
+/// A request or unlock belongs to the host and profile lifetimes it started in.
+/// The registry retains only weak references to profiles held by live users.
+#[derive(Clone)]
+pub struct Access {
+    accesses: Accesses,
+    host: Arc<()>,
+    profile: Option<(Profile, Arc<()>)>,
+}
+
+impl Accesses {
+    pub(crate) fn capture(&self, profile: Option<(&str, &str)>) -> Access {
+        let mut revisions = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        revisions.profiles.retain(|_, revision| revision.strong_count() > 0);
+        let profile = profile.map(|(workspace, profile)| {
+            let scope = (workspace.into(), profile.into());
+            let current = revisions.profiles.entry(scope.clone()).or_default();
+            let revision = current.upgrade().unwrap_or_else(|| {
+                let revision = Arc::new(());
+                *current = Arc::downgrade(&revision);
+                revision
+            });
+            (scope, revision)
+        });
+        Access { accesses: self.clone(), host: revisions.host.clone(), profile }
+    }
+
+    pub(crate) fn commit(&self, resets: Vec<Reset>, commit: impl FnOnce() -> Result<()>) -> Result<()> {
+        if resets.is_empty() {
+            return commit();
+        }
+        // Make the SQLite commit and access revocation indivisible to requests
+        // checking their previous access or capturing it for a new operation.
+        let mut revisions = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        commit()?;
+        for reset in resets {
+            match reset {
+                Reset::Host => {
+                    revisions.host = Arc::new(());
+                    revisions.profiles.clear();
+                }
+                Reset::Profile(scope) => {
+                    revisions.profiles.remove(&scope);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Access {
+    pub fn current(&self) -> bool {
+        let revisions = self.accesses.0.lock().unwrap_or_else(|e| e.into_inner());
+        Arc::ptr_eq(&self.host, &revisions.host)
+            && self.profile.as_ref().is_none_or(|(scope, revision)| {
+                revisions
+                    .profiles
+                    .get(scope)
+                    .is_some_and(|current| Weak::as_ptr(current) == Arc::as_ptr(revision))
+            })
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Direct {
+    pub session: Session,
+    pub access: Access,
 }
 
 pub(crate) const NAMES: [&str; 6] = [
@@ -141,10 +243,18 @@ pub(crate) fn private_error(code: Code) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Actor, Ctx, Module, Op, Role, Setup, testkit};
+    use crate::{Actor, Ctx, Module, Op, Role, Secret, Setup, testkit};
     use serde_json::json;
+    use tokio::sync::Notify;
 
     const MARKER: &str = "synthetic marker for saved sign-in";
+    const QUEUED_WRITE: &str = "browser-saved-signin:00:01:fixture";
+
+    #[derive(Default)]
+    struct Pause {
+        entered: Notify,
+        resume: Notify,
+    }
 
     struct Fixture;
     #[async_trait::async_trait]
@@ -154,6 +264,7 @@ mod tests {
         }
 
         fn register(&self, setup: &mut Setup) {
+            setup.provide(Arc::new(Pause::default()));
             for name in NAMES {
                 setup.ops.add(
                     Op::write(name, "Fixture sign-in")
@@ -164,11 +275,48 @@ mod tests {
                         if input["invalid"] == true {
                             return Err(Error::invalid(MARKER).detail(MARKER).recovery(MARKER).data(input));
                         }
+                        if input["queued_write"] == true {
+                            let pause = ctx.k.ext::<Pause>().unwrap();
+                            pause.entered.notify_one();
+                            pause.resume.notified().await;
+                            ctx.write_saved_signins(None, |tx| {
+                                ctx.k.vault().put(tx, QUEUED_WRITE, &Secret::new(MARKER))
+                            })?;
+                        }
                         Ok(json!({"ok": true}))
                     },
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_write_queued_before_host_erasure_cannot_create_a_saved_signin_afterward() {
+        let k = testkit::kernel(vec![Box::new(Fixture)]).await;
+        let owner = testkit::owner(&k);
+        let session = Session::new(Instant::now());
+        let pause = k.ext::<Pause>().unwrap();
+        let queued =
+            owner.call_saved_signins(&session, NAMES[3], json!({"profile":"fixture","queued_write":true}));
+        let erase = async {
+            pause.entered.notified().await;
+            owner
+                .write(|tx| {
+                    crate::vault::clear_browser_saved_signins(tx)?;
+                    tx.invalidate_host_saved_signins();
+                    Ok(())
+                })
+                .unwrap();
+            pause.resume.notify_one();
+        };
+        let (result, ()) =
+            tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(queued, erase) })
+                .await
+                .unwrap();
+        assert_eq!(result.unwrap_err().code, Code::NotAllowedNow);
+        assert!(k.vault().get(QUEUED_WRITE).unwrap().is_none());
+        assert!(session.live());
+        k.shutdown().await;
     }
 
     #[tokio::test]

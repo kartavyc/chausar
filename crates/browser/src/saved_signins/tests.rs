@@ -284,6 +284,39 @@ async fn a_new_desktop_attachment_cannot_reuse_or_lock_another_attachments_unloc
 }
 
 #[tokio::test]
+async fn erasing_the_host_account_revokes_existing_unlocks_even_when_no_rows_remain() {
+    let f = Fixture::new();
+    let k = f.open(Autonomy::Autonomous);
+    let ws = testkit::first_workspace(&k);
+    let c = testkit::owner(&k);
+    for id in [PROFILE, OTHER] {
+        profile(&k, &ws, id, "named");
+        invoke(&c, UNLOCK, json!({"profile":id})).await;
+    }
+    let created = invoke(&c, CREATE, entry(PROFILE, SITE)).await;
+    let rejected = c.write::<()>(|tx| {
+        chausar_kernel::vault::clear_browser_saved_signins(tx)?;
+        tx.invalidate_host_saved_signins();
+        Err(Error::internal("synthetic account erasure rollback"))
+    });
+    assert!(rejected.is_err());
+    assert_eq!(invoke(&c, LIST, json!({"profile":PROFILE})).await["entries"], json!([created]));
+    invoke(&c, DELETE, target(PROFILE, &created)).await;
+    c.write(|tx| {
+        assert_eq!(chausar_kernel::vault::clear_browser_saved_signins(tx)?, 0);
+        tx.invalidate_host_saved_signins();
+        Ok(())
+    })
+    .unwrap();
+    for id in [PROFILE, OTHER] {
+        assert_eq!(invoke(&c, LIST, json!({"profile":id})).await, json!({"locked":true,"entries":[]}));
+        refuted(&c, CREATE, entry(id, SITE), Code::NotAllowedNow).await;
+    }
+    invoke(&c, UNLOCK, json!({"profile":PROFILE})).await;
+    invoke(&c, CREATE, entry(PROFILE, SITE)).await;
+}
+
+#[tokio::test]
 async fn replacement_is_atomic_and_deletion_uses_the_current_scope_and_revision() {
     let f = Fixture::new();
     let k = f.open(Autonomy::Prepare);

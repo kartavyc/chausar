@@ -827,7 +827,7 @@ pub struct Ctx {
     /// Set by the desktop dashboard operation after checking the installed grant.
     desktop_question: Option<String>,
     /// Only set in the context passed to a single saved sign-in handler.
-    direct_saved_signins: Option<crate::saved_signins::Session>,
+    direct_saved_signins: Option<crate::saved_signins::Direct>,
     workspace: Option<String>,
     pub cancel: CancellationToken,
     yes: Option<String>,
@@ -911,7 +911,14 @@ impl Ctx {
     }
 
     pub fn saved_signins_session(&self) -> Option<&crate::saved_signins::Session> {
-        self.direct_saved_signins.as_ref().filter(|session| self.is_host_owner() && session.live())
+        self.direct_saved_signins
+            .as_ref()
+            .filter(|direct| self.is_host_owner() && direct.session.live())
+            .map(|direct| &direct.session)
+    }
+
+    pub fn saved_signins_access(&self) -> Option<&crate::saved_signins::Access> {
+        self.direct_saved_signins.as_ref().map(|direct| &direct.access)
     }
 
     /// The dedicated authenticated desktop POST is the only transport allowed
@@ -923,7 +930,18 @@ impl Ctx {
         name: &str,
         input: Value,
     ) -> Result<Value> {
-        use crate::saved_signins::{NAMES, denied, private_error};
+        self.call_saved_signins_rechecking(session, name, input, || Ok(())).await
+    }
+
+    /// Recheck the transport's admission before the final lease and reset checks.
+    pub async fn call_saved_signins_rechecking(
+        &self,
+        session: &crate::saved_signins::Session,
+        name: &str,
+        input: Value,
+        recheck: impl FnOnce() -> Result<()>,
+    ) -> Result<Value> {
+        use crate::saved_signins::{Direct, NAMES, denied, private_error};
 
         if !self.is_host_owner()
             || self.direct_saved_signins.is_some()
@@ -936,6 +954,8 @@ impl Ctx {
         {
             return Err(denied());
         }
+        let scope = self.workspace.as_deref().zip(input.get("profile").and_then(Value::as_str));
+        let access = self.k.db().saved_signin_access(scope);
         let op = self.k.ops().get(name).ok_or_else(|| private_error(Code::Unavailable))?;
         if op.spec.effect > Effect::Fetch
             && self.read(|c| self.held_back(c)).map_err(|e| private_error(e.code))?.is_some()
@@ -944,7 +964,7 @@ impl Ctx {
         }
         crate::shape::check(&op.spec.input_schema, &input).map_err(|e| private_error(e.code))?;
         let mut run = self.fresh();
-        run.direct_saved_signins = Some(session.clone());
+        run.direct_saved_signins = Some(Direct { session: session.clone(), access: access.clone() });
         let work = (op.handler)(run, input);
         let result = tokio::select! {
             biased;
@@ -960,9 +980,11 @@ impl Ctx {
             session.close();
             return result;
         }
-        if !session.live() {
-            return Err(denied());
+        if result.is_ok() {
+            recheck()?;
         }
+        let _attached = session
+            .at_commit(|| access.current().then_some(()).ok_or_else(|| private_error(Code::NotAllowedNow)))?;
         result
     }
 
@@ -1060,9 +1082,46 @@ impl Ctx {
     /// record the yes was tied to is as it was (`Ctx::hold_to_yes`), so nothing slips in between the
     /// last look and the act.
     pub fn write<T>(&self, f: impl FnOnce(&crate::db::Tx) -> Result<T>) -> Result<T> {
+        self.write_guarded(f, || Ok(()))
+    }
+
+    /// Check an interactive write again after its rollback marks have reached disk.
+    pub fn write_saved_signins<T>(
+        &self,
+        unlock_until: Option<std::time::Instant>,
+        f: impl FnOnce(&crate::db::Tx) -> Result<T>,
+    ) -> Result<T> {
+        use crate::saved_signins::{denied, private_error};
+        let direct =
+            self.direct_saved_signins.as_ref().filter(|_| self.is_host_owner()).ok_or_else(denied)?;
+        let check = || {
+            if self.cancel.is_cancelled() || self.k.stopping().is_cancelled() {
+                return Err(private_error(Code::Cancelled));
+            }
+            if !direct.access.current()
+                || unlock_until.is_some_and(|until| std::time::Instant::now() >= until)
+            {
+                return Err(private_error(Code::NotAllowedNow));
+            }
+            Ok(())
+        };
+        self.write_guarded(
+            |tx| {
+                direct.session.at_commit(check).map(drop)?;
+                f(tx)
+            },
+            || direct.session.at_commit(check),
+        )
+    }
+
+    fn write_guarded<T, G>(
+        &self,
+        f: impl FnOnce(&crate::db::Tx) -> Result<T>,
+        before_commit: impl FnOnce() -> Result<G>,
+    ) -> Result<T> {
         use std::sync::atomic::Ordering;
         let needs_yes = self.yes.is_some() && !self.held.load(Ordering::Relaxed);
-        let out = self.k.db().write_as(&self.actor.to_string(), |tx| {
+        let write = |tx: &crate::db::Tx| {
             if let Some(door) = &self.person_door {
                 door.check_current(self, tx)?;
             }
@@ -1073,7 +1132,8 @@ impl Ctx {
                 self.hold_to_yes(tx)?;
             }
             f(tx)
-        });
+        };
+        let out = self.k.db().write_guarded(&self.actor.to_string(), write, before_commit);
         if needs_yes && out.is_ok() {
             self.held.store(true, Ordering::Relaxed);
         }

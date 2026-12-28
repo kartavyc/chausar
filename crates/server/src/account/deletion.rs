@@ -115,7 +115,12 @@ fn delete(c: &Ctx, input: DeleteEmailAccount) -> Result<Done> {
             )? > 0;
             // Saved browser sign-ins belong to the host owner, across workspaces.
             let clear = host_changed || c.is_host_owner();
-            let cleared = if clear { vault::clear_browser_saved_signins(tx)? } else { 0 };
+            let cleared = if clear {
+                tx.invalidate_host_saved_signins();
+                vault::clear_browser_saved_signins(tx)?
+            } else {
+                0
+            };
             tx.execute("DELETE FROM account_sessions WHERE account_id=?", [&account.account_id])?;
             if tx.execute("DELETE FROM email_accounts WHERE id=?", [&account.account_id])? != 1 {
                 return Err(stale());
