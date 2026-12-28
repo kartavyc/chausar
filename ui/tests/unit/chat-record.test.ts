@@ -59,6 +59,59 @@ afterEach(() => {
 });
 
 describe("chat Markdown", () => {
+  it("records validated interactive forms and tables without control values or hidden data", () => {
+    const form = {
+      title: "Event details",
+      fields: [
+        { id: "contact", label: "Guest", kind: "text", value: "private-default" },
+        { id: "day", label: "Day", kind: "select", options: ["Monday", "Friday"] },
+      ],
+    };
+    const table = {
+      title: "Attendance",
+      columns: [
+        { key: "day", label: "Day" },
+        { key: "count", label: "Count", numeric: true },
+      ],
+      rows: [
+        { day: "Monday", count: 12 },
+        { day: "/private/file_123", count: 8 },
+      ],
+    };
+    const body = recordSection(
+      message(
+        1,
+        [
+          {
+            type: "text",
+            text: `Before\n\`\`\`form\n${JSON.stringify(form)}\n\`\`\`\n\`\`\`table\n${JSON.stringify(table)}\n\`\`\`\nAfter`,
+          },
+        ],
+        { sender: agent },
+      ),
+      names,
+      "",
+    )!.body;
+    expect(body).toContain("Form · Event details\n- Guest\n- Day\n  - Monday\n  - Friday");
+    expect(body).toContain("Table · Attendance\nDay | Count\nMonday | 12\n– | 8");
+    expect(body).not.toMatch(/private|file_123|contact|"rows"/);
+    prefs.set((p) => ({ ...p, language: "hi" }));
+    const hindi = recordSection(
+      message(2, [{ type: "text", text: `~~~form\n${JSON.stringify(form)}\n~~~` }], { sender: agent }),
+      names,
+      "",
+    )!.body;
+    expect(hindi).toContain("फ़ॉर्म · Event details");
+  });
+
+  it("omits malformed and unfinished card payloads", () => {
+    const text =
+      'Before\n```table\n{"title":"private-hidden","columns":[]}\n```\nAfter\n```form\nprivate-unclosed';
+    const body = recordSection(message(1, [{ type: "text", text }], { sender: agent }), names, "")!.body;
+    expect(body).toContain("Before\nAfter");
+    expect(body).not.toContain("private");
+  });
+
   it("records inert view text and selected data without control inputs, hidden columns or file ids", () => {
     const press = { op: "hidden.operation", input: { email: "hidden@example.test" } };
     const view: Part = {

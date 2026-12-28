@@ -5,6 +5,7 @@ export const recordHi = {
   "Attached card · {kind}": "जुड़ा कार्ड · {kind}",
   "Only part of this view is shown.": "इस दृश्य का कुछ हिस्सा ही दिखाया गया है।",
   "Form · {label}": "फ़ॉर्म · {label}",
+  "Table · {label}": "तालिका · {label}",
   "Button · {label}": "बटन · {label}",
   "Image · {label}": "चित्र · {label}",
   "Question closed": "सवाल बंद हो गया",

@@ -4,6 +4,7 @@ import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { cardWords } from "./card-words";
 import { recordView } from "./record-view";
+import { recordCard } from "./record-cards";
 import { historyLabel } from "./history-label";
 import { excerpt, messageQuotes, type CheckedQuote } from "./message-quote-range";
 import { paidWords } from "./paid-media";
@@ -60,22 +61,31 @@ const appFences = new Set([
 
 /** Preview payloads can contain prompts, preview form internals or destinations hidden by the card. */
 function replyText(text: string) {
-  let open: { mark: string; omit: boolean } | undefined;
+  let open: { mark: string; omit: boolean; kind: string; lines: string[] } | undefined;
   return text
     .split(/\r\n?|\n/)
-    .filter((line) => {
+    .flatMap((line) => {
       const fence = /^\s*(?:(?:>|[-+*]|\d+[.)])\s*)*(`{3,}|~{3,})(.*)$/.exec(line);
       if (open) {
-        const show = !open.omit;
-        if (fence?.[1]?.startsWith(open.mark) && !fence[2]?.trim()) open = undefined;
-        return show;
+        if (fence?.[1]?.startsWith(open.mark) && !fence[2]?.trim()) {
+          const card = open.omit ? recordCard(open.kind, open.lines.join("\n")) : "";
+          const shown = open.omit ? (card ? [card] : []) : [line];
+          open = undefined;
+          return shown;
+        }
+        if (open.omit) {
+          open.lines.push(line);
+          return [];
+        }
+        return [line];
       }
-      if (!fence) return true;
+      if (!fence) return [line];
       const mark = fence[1]!;
       const info = fence[2] ?? "";
-      if (mark[0] === "`" && info.includes("`")) return true;
-      open = { mark, omit: appFences.has(info.trim().toLowerCase().split(/\s/, 1)[0] ?? "") };
-      return !open.omit;
+      if (mark[0] === "`" && info.includes("`")) return [line];
+      const kind = info.trim().toLowerCase().split(/\s/, 1)[0] ?? "";
+      open = { mark, omit: appFences.has(kind), kind, lines: [] };
+      return open.omit ? [] : [line];
     })
     .join("\n");
 }
