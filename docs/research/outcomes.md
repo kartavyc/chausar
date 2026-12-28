@@ -321,7 +321,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Workflows → Incoming messages | Receive a local inbox message, verify a single workflow starts and reopen the editor with its mailbox selected. | workflow-inbox | 1 | |
 | Chat → Answer with a reaction | Cancel a suggested answer, confirm a different one and reload to verify the saved response in English and Hindi. | chat-question-reaction | 2 | |
 | Chat → Automated updates | Change the treatment for each sender. Reopen the room and check ignored messages, flagged updates and grouped originals. | room-digest | 3 | |
-| Agents → Import bot profiles | Review local Rakazo JSON and ZIP profiles and Grok groups. Confirm only the selected details, then check the saved agent. | agent-bot-import | 4 | |
+| Agents → Import bot profiles | Review OpenBot and Rakazo profiles and Grok groups. Export a selected group, check name conflicts and confirm only the intended profiles. | agent-bot-import | 6 | |
 | Skills → Teach | Start a lesson, reopen the pending proposal and cancel it without assigning a skill. | skill-teaching | 1 | |
 | Settings → Server defaults | Change workspace defaults, reach the account limit and recover from a stale change in another window. | server-provisioning | 3 | |
 | Settings → Pause workspace | Cancel once, then pause and reopen one workspace. Check another workspace still works and resume in both languages. | workspace-pause | 2 | |
@@ -369,6 +369,14 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | App Studio → Share a snapshot | Share saved display values behind a passcode, review an update, stop the link and check expiry. | app-studio-sharing | 1 | |
 | Settings → Memory review model | Confirm the model and spending limit, check access after restart and turn off automatic review. | memory-review-ai | 1 | |
 | Inbox → Slack channel routing | Change the default bot and confirm that pinned channels and individual threads keep their own choices. | inbox-slack-channel | 1 | |
+| Workflows → Move a workflow | Export by folder and reselect the receiving mailbox before publishing. | workflow-file | 3 | |
+| Settings → Google apps | Check each account and open the chosen connection without sending a request. | google-apps | 3 | |
+| Settings → Who receives AI work | Check independent choices for reviews, agents and check-ins without calling AI. | ai-permission-review | 1 | |
+| Chat → Waiting on teammates | Restart while an AI limit holds a teammate. Keep their name visible. | delegated-wait | 1 | |
+| Chat → Clear conversation | Clear with and without a chosen memory review. | clear-review | 2 | |
+| Settings → Diagnostics | Review daily usage, open a redacted draft without sending and check that a viewer cannot read owner information. | support-diagnostics | 2 | |
+| Apps → Open a desktop link | Inspect a package, recover from a withdrawn preview and verify that opening a link installs nothing. | market-desktop-link | 3 | |
+| Workflows → Choose AI for one step | Review and publish a scheduled step without changing the agent or sending a prompt. | workflow-step-ai | 1 | |
 
 ## Repeat locally
 

@@ -132,8 +132,8 @@
       {
         "id": "OB-agents-022",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-transfer.spec.ts",
-        "note": "Import a plain profile from AGENTS.md or SOUL.md and edit it before saving. Full archives, MCP configuration and provider history are not transferred with a profile."
+        "file": "ui/tests/e2e/agent-bot-import.spec.ts",
+        "note": "Import selected profiles from OpenBot v1 archives after reviewing names, roles and instructions. A local test confirms files are excluded and no work starts. Joined server and full workspace transfer remain open."
       },
       {
         "id": "OB-agents-023",
@@ -353,9 +353,9 @@
       },
       {
         "id": "OB-messaging-024",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-jobs.spec.ts",
-        "note": "The chat list links directly to waiting or completed work without reading result text. Its new-result marker covers the twelve most recent completions per chat. Tasks retain previous attempts. Full provider-side waiting and restart behaviour remains unverified."
+        "status": "tested",
+        "file": "ui/tests/e2e/delegated-wait.spec.ts",
+        "note": "After restart the chat summary keeps the name of each teammate still awaited, including when a usage limit holds work. A result arriving while the lead is paused survives."
       },
       {
         "id": "OB-messaging-025",
@@ -499,7 +499,7 @@
         "id": "OB-workspace-016",
         "status": "partial",
         "file": "crates/content/tests/site_publish.rs",
-        "note": "A checked site can be published, replaced and revoked on Chausar. Public hosting with account quotas and link previews is missing."
+        "note": "Published snapshots include localized link previews with public images on a configured domain. Owners can see hosting usage. Publishing checks free space. Account plans and hosted infrastructure remain open."
       },
       {
         "id": "OB-workspace-017",
@@ -570,8 +570,8 @@
       {
         "id": "OB-providers-003",
         "status": "partial",
-        "file": "crates/providers/src/acp/catalog.rs",
-        "note": "Grok is recognised with login instructions. Its specialised media results and search progress are missing."
+        "file": "crates/providers/src/acp/story/grok_tests.rs",
+        "note": "Synthetic Grok ACP tests cover file search progress, typed media and quota failures. Live sign-in and generation remain unverified."
       },
       {
         "id": "OB-providers-004",
@@ -594,8 +594,8 @@
       {
         "id": "OB-providers-007",
         "status": "partial",
-        "file": "crates/providers/src/acp/mod.rs",
-        "note": "Hermes models are discovered on a real turn. There is no installer or up-front list of signed-in providers."
+        "file": "crates/providers/tests/acp_hermes.rs",
+        "note": "A reviewed Hermes ACP connection lists available models before a test prompt. Tests use a synthetic program. Installation and real account discovery remain unverified."
       },
       {
         "id": "OB-providers-008",
@@ -954,8 +954,8 @@
       {
         "id": "OB-marketplace-005",
         "status": "partial",
-        "file": "ui/tests/e2e/market-public-preview.spec.ts",
-        "note": "A guest sees a limited package summary for up to one hour. The local review link identifies the exact package without installing it. Withdrawal or revocation stops access. Public hosting and installed-app routing remain unverified."
+        "file": "ui/tests/e2e/market-desktop-link.spec.ts",
+        "note": "Desktop plugin, integration and package preview links open a review without installing anything. Withdrawal, invalid destinations and a paired viewer are covered. OS link registration and public hosting remain unverified."
       },
       {
         "id": "OB-marketplace-006",
@@ -1307,9 +1307,9 @@
       },
       {
         "id": "OB-workflows-011",
-        "status": "partial",
-        "file": "crates/workflows/tests/portable_accounts.rs",
-        "note": "Workflow export and import clear owner-specific accounts, mailboxes and destinations. Missing required choices block publication. Desktop file transfer coverage remains to be verified."
+        "status": "tested",
+        "file": "ui/tests/e2e/workflow-file.spec.ts",
+        "note": "English and Hindi checks cover folder filtering and file export. Even edited files lose mailbox choices on import. After the owner picks a new mailbox, a synthetic email runs only in the destination workspace."
       },
       {
         "id": "OB-workflows-012",
@@ -1566,8 +1566,8 @@
       {
         "id": "OB-memory-002",
         "status": "partial",
-        "file": "crates/agents/tests/memory_review_model.rs",
-        "note": "An owner can select a separate AI for tool-free reviews. Consent, spending caps and permission changes during review were tested with synthetic providers. Automatic cheaper model choice and review on clear remain open."
+        "file": "ui/tests/e2e/clear-review.spec.ts",
+        "note": "An owner-selected tool-free model performs scheduled memory reviews. An optional review before clearing keeps saved memories. Skipping it sends nothing. Automatic cheaper model selection and live provider behavior remain open."
       },
       {
         "id": "OB-memory-003",
@@ -1710,8 +1710,8 @@
       {
         "id": "OB-settings-010",
         "status": "partial",
-        "file": "ui/tests/e2e/settings-server-search.spec.ts",
-        "note": "Keyboard search navigates to server controls and related pages. English and Hindi checks exercise owner panels, direct links, focus and restricted members. Coverage of Google app management, updates on installed systems and remote transfer remains incomplete."
+        "file": "ui/tests/e2e/google-apps.spec.ts",
+        "note": "Owners can review Google app permissions and open the selected account from settings. Installed updates and remote transfer remain unverified."
       },
       {
         "id": "OB-settings-011",
@@ -1764,8 +1764,8 @@
       {
         "id": "OB-desktop_shell-003",
         "status": "partial",
-        "file": "ui/tests/e2e/mac-menu.spec.ts",
-        "note": "The Mac menu and tray use the same choice between keeping work running and quitting. No hold-to-quit gesture."
+        "file": "apps/desktop/src-tauri/tests/quit_guard.c",
+        "note": "Two Cmd-Q presses within two seconds open the quit dialog. The menu goes straight there. Native keyboard and VoiceOver behavior remain unverified."
       },
       {
         "id": "OB-desktop_shell-004",
@@ -1812,14 +1812,14 @@
       {
         "id": "OB-desktop_shell-011",
         "status": "partial",
-        "file": "crates/cli/src/admin.rs",
-        "note": "The command line exports redacted diagnostics. Agent follow-up on feedback reports and daily resource summaries are missing."
+        "file": "ui/tests/e2e/support-diagnostics.spec.ts",
+        "note": "Owners can inspect daily AI turns and tokens, review a redacted report and start an unsent draft. Viewers cannot request these details. CPU, memory and disk readings are current samples. Daily history remains open."
       },
       {
         "id": "OB-desktop_shell-012",
         "status": "partial",
-        "file": "scripts/perf.py",
-        "note": "Startup timing covers the engine on first launch. App animation preferences and a fallback for graphics failures are absent."
+        "file": "ui/tests/unit/startup-animation.test.tsx",
+        "note": "Startup motion preferences, tray graphics help and --software-rendering recovery for Linux and Windows have local tests. Native graphics failure recovery remains unverified."
       },
       {
         "id": "OB-mobile-001",
@@ -2299,7 +2299,7 @@
         "name": "Prompt before sharing more information",
         "status": "partial",
         "file": "ui/tests/e2e/mcp-forms.spec.ts",
-        "note": "The owner can review the original action before answering a form in an active MCP write, including on a server without lookup tools. Tests check cancellation, stale grants and exact responses. Redirects and additional rounds requiring another tool call are unsupported.",
+        "note": "Owners can review up to four questions in sequence inside one active MCP call with a shared 85-second deadline, including writes. English and Hindi tests cover it. Redirects and additional tool calls remain open.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-elicitation.ts"
         ]
@@ -2331,8 +2331,8 @@
         "area": "Connections",
         "name": "Import selected OpenAPI actions",
         "status": "partial",
-        "file": "ui/tests/e2e/api-writes.spec.ts",
-        "note": "The local bridge imports selected reads, JSON writes and separately selected DELETE operations. Tests confirm exact owner review and one attempt after uncertain delivery. Multipart uploads and live services remain unverified.",
+        "file": "apps/api-tools/tests/forms.test.mjs",
+        "note": "Selected multipart writes now accept bounded file data. Local bridge tests check the selected schema, safe names and file types. Desktop approval for multipart writes and live endpoints remain unverified.",
         "upstream": [
           "packages/adapters/src/integrations/installed-api-tools.ts"
         ]
@@ -2342,8 +2342,8 @@
         "area": "Connections",
         "name": "Discover GraphQL queries and mutations",
         "status": "partial",
-        "file": "ui/tests/e2e/api-writes.spec.ts",
-        "note": "Local SDL and introspection files supply selected queries and mutations. An approved mutation reaches the loopback service once. Declining and uncertain delivery are checked. Remote discovery and live services remain open.",
+        "file": "apps/api-tools/tests/introspect.test.mjs",
+        "note": "The importer reads schema files or a named endpoint after explicit confirmation. It requires separate selection of queries and mutations. Local tests cover cancellation, malformed schemas, response limits and redirects. Live services remain unverified.",
         "upstream": [
           "packages/adapters/src/integrations/graphql-connectors.ts"
         ]
@@ -2843,9 +2843,9 @@
         "id": "RZ-069",
         "area": "Connections",
         "name": "Register an OAuth client or supply an existing one",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/connect/tests/mcp_oauth.rs",
-        "note": "The local authorization fixture covers registration and owner-supplied clients. Replacing an incompatible registration after the callback address changes is unverified.",
+        "note": "A local OAuth server checks each exact callback. Reconnecting registers a fresh client when needed. Tests also cover an owner-supplied ID and vault secret. No external login.",
         "upstream": [
           "packages/adapters/src/mcp/oauth/mcp-oauth-dcr.ts",
           "packages/adapters/src/mcp/mcp-server-health.ts"
@@ -3161,9 +3161,9 @@
         "id": "RZ-096",
         "area": "Autonomy",
         "name": "Pin the model and thinking level on a routine",
-        "status": "partial",
-        "file": "ui/tests/e2e/check-in-ai.spec.ts",
-        "note": "Choose a separate model, account and thinking level for recurring check-ins, repair a retired choice or follow the agent. Other conversations keep their settings. General workflow actions do not inherit the override.",
+        "status": "tested",
+        "file": "ui/tests/e2e/workflow-step-ai.spec.ts",
+        "note": "Owners select an account, model and thinking level for a scheduled agent step or recurring check-in. Publishing preserves the agent settings and sends no prompt. Tests cover retired choices and resetting to agent defaults.",
         "upstream": [
           "apps/web/src/pages/routines/routine-editor/model-settings.tsx",
           "apps/api/src/routines/routines.ts"
@@ -3175,7 +3175,7 @@
         "name": "Copy scheduled replies to the linked messaging app",
         "status": "partial",
         "file": "crates/workflows/tests/routine_reply.rs",
-        "note": "An owner can review copying the final reply from history to a linked Telegram conversation. Tests use synthetic data. Automatic delivery to all linked apps and real delivery remain open.",
+        "note": "Owners review Telegram, Slack and WhatsApp direct replies before sending. Local tests cover a changed route, closed WhatsApp window and uncertain delivery. Automatic delivery and live services remain open.",
         "upstream": [
           "apps/web/src/pages/routines/routine-editor/model-settings.tsx",
           "docs/routines.md"
@@ -3682,9 +3682,9 @@
         "id": "RZ-140",
         "area": "Agent work",
         "name": "Export a bot setup and preview it for import elsewhere",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-bot-import.spec.ts",
-        "note": "An individual Rakazo v1 setup can be reviewed, edited, downloaded, inspected and imported as a restricted agent. Owners must check free text. Group and conflict round trips remain open.",
+        "note": "Owners can export one or several reviewed Rakazo v1 profiles, see conflicts on import and choose which profiles to add as restricted agents. Free text needs owner review. The v1 ZIP does not recreate a group conversation.",
         "upstream": [
           "apps/api/src/bots/bot-export.ts",
           "apps/api/src/bots/agent-import.ts",
@@ -4112,9 +4112,9 @@
         "id": "RZ-176",
         "area": "Models",
         "name": "Review which AI providers can receive work",
-        "status": "partial",
-        "file": "ui/tests/e2e/ai-backup-order.spec.ts",
-        "note": "Owners review the order and account revisions before allowing a backup to receive work. Independent routine choices and optional services still need separate checks.",
+        "status": "tested",
+        "file": "ui/tests/e2e/ai-permission-review.spec.ts",
+        "note": "Owners can review which accounts receive work. Changing an agent preserves independent memory, background review and check-in choices. Reviewing settings sends no AI request. Backup order and account revisions have separate tests.",
         "upstream": [
           "apps/api/src/account/ai-consent.ts",
           "packages/adapters/src/models/model-ai-recipient.ts"
