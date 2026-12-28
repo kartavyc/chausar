@@ -804,6 +804,31 @@ export type AppStatus = {
   blocked?: string | null;
 };
 
+export type AppStudioChangeIn = {
+  slug: string;
+  app: AppStudioRevision;
+  metadata: AppStudioRevision;
+  change: AppStudioEdit;
+};
+
+export type AppStudioEdit = {
+  kind: "save";
+  text: string;
+  note?: string | null;
+} | {
+  kind: "generate";
+  request: string;
+} | {
+  kind: "restore";
+  version: number;
+  undo?: boolean | null;
+};
+
+export type AppStudioRevision = {
+  id: string;
+  version: number;
+};
+
 export type Application = {
   id: string;
   candidate_id: string;
@@ -15480,6 +15505,32 @@ export type Sender = {
   kind: "chausar";
 };
 
+/** Shown once. It cannot be read again. */
+export type SenderPairingCode = {
+  code: string;
+  agent_id: string;
+  expires_at: number;
+};
+
+export type SenderPairingStart = {
+  thread_id: string;
+  /** The conversation as the owner saw it, from `inbox.thread`. */
+  reply_revision: string;
+  agent_id: string;
+};
+
+export type SenderPairingStatus = {
+  /** Whether this sender can be paired now. */
+  available: boolean;
+  /** The agent a live code is for. */
+  agent_id?: string | null;
+  expires_at?: number | null;
+};
+
+export type SenderPairingThread = {
+  thread_id: string;
+};
+
 /** The connected account a message goes out from. */
 export type SendingAccount = {
   connection_id: string;
@@ -20572,6 +20623,8 @@ export interface Ops {
   "agents.update": { input: AgentUpdate; output: Agent };
   /** Read workspace instructions (read) */
   "agents.workspace_rules": { input: ReadRules; output: RulesFile };
+  /** Change an app project (write) */
+  "app_studio.change": { input: AppStudioChangeIn; output: File };
   /** Answer a request (admin) */
   "approvals.answer": { input: Answer; output: Approval };
   /** Look at one request (read) */
@@ -21910,6 +21963,12 @@ export interface Ops {
   "inbox.mark_read": { input: ThreadRef; output: Thread };
   /** Join two people into one (write) */
   "inbox.merge": { input: Merge2; output: Person };
+  /** Cancel a sender pairing code (write) */
+  "inbox.pair_cancel": { input: SenderPairingThread; output: Done };
+  /** Make a sender pairing code (write) */
+  "inbox.pair_start": { input: SenderPairingStart; output: SenderPairingCode };
+  /** Check sender pairing (read) */
+  "inbox.pairing": { input: SenderPairingThread; output: SenderPairingStatus };
   /** Look at a person and their channels (read) */
   "inbox.person": { input: ById; output: Person };
   /** Set a reply reminder (write) */

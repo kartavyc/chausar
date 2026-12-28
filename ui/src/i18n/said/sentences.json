@@ -2521,6 +2521,10 @@
       "crate": "social"
     },
     {
+      "text": "Cancel a sender pairing code",
+      "crate": "connect"
+    },
+    {
       "text": "Cancel a shared workspace naming offer",
       "crate": "server"
     },
@@ -2706,6 +2710,10 @@
     },
     {
       "text": "Change an agent’s picture",
+      "crate": "agents"
+    },
+    {
+      "text": "Change an app project",
       "crate": "agents"
     },
     {
@@ -3345,6 +3353,10 @@
       "crate": "computer"
     },
     {
+      "text": "Check sender pairing",
+      "crate": "connect"
+    },
+    {
       "text": "Check that Chausar is running there (chausar status on that computer) and that its address or tunnel still works, then check again.",
       "crate": "server"
     },
@@ -3401,6 +3413,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the Windows security settings. Only your account should have access, with inheritance disabled.",
+      "crate": "providers"
+    },
+    {
       "text": "Check the account and its search permissions in Connections.",
       "crate": "connect"
     },
@@ -3435,6 +3451,10 @@
     {
       "text": "Check the app client ID and try again.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the app controls and try a smaller change.",
+      "crate": "agents"
     },
     {
       "text": "Check the app password, then repair the connection.",
@@ -5697,6 +5717,10 @@
       "crate": "connect"
     },
     {
+      "text": "Describe the app change in up to 8,000 bytes.",
+      "crate": "agents"
+    },
+    {
       "text": "Describe the permission.",
       "crate": "kernel"
     },
@@ -7221,6 +7245,10 @@
       "crate": "server"
     },
     {
+      "text": "Give it to the person another way, such as in person or by phone.",
+      "crate": "connect"
+    },
+    {
       "text": "Give one browser click target using a ref, a role and name, or both x and y.",
       "crate": "agents"
     },
@@ -8653,6 +8681,10 @@
       "crate": "social"
     },
     {
+      "text": "Leave the pairing code out of this message.",
+      "crate": "connect"
+    },
+    {
       "text": "Leave the text out, or write exactly what the template says.",
       "crate": "connect"
     },
@@ -9523,6 +9555,10 @@
     {
       "text": "Make a new site instead.",
       "crate": "content"
+    },
+    {
+      "text": "Make a sender pairing code",
+      "crate": "connect"
     },
     {
       "text": "Make a short-lived link",
@@ -11205,6 +11241,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can pair a sender with an agent.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can pick a page element.",
       "crate": "browser"
     },
@@ -11967,6 +12007,10 @@
     {
       "text": "Pair a new device",
       "crate": "server"
+    },
+    {
+      "text": "Pairing needs a direct Telegram or WhatsApp Business chat that this person has written in.",
+      "crate": "connect"
     },
     {
       "text": "Part of its normal work.",
@@ -13393,6 +13437,10 @@
       "crate": "content"
     },
     {
+      "text": "Reload the app and review the latest version.",
+      "crate": "agents"
+    },
+    {
       "text": "Reload the page, take a new snapshot, and ask again with the new ref.",
       "crate": "browser"
     },
@@ -13519,6 +13567,10 @@
     {
       "text": "Remove it yourself in Finder or Explorer if you are sure.",
       "crate": "files"
+    },
+    {
+      "text": "Remove keys or tokens from the app and request before using AI.",
+      "crate": "agents"
     },
     {
       "text": "Remove one of the links.",
@@ -13795,6 +13847,10 @@
     {
       "text": "Resume checks for a generation",
       "crate": "content"
+    },
+    {
+      "text": "Resume the project chat before using AI.",
+      "crate": "agents"
     },
     {
       "text": "Retire it",
@@ -17013,6 +17069,14 @@
       "crate": "computer"
     },
     {
+      "text": "That app project no longer exists.",
+      "crate": "agents"
+    },
+    {
+      "text": "That app version no longer exists.",
+      "crate": "agents"
+    },
+    {
       "text": "That app's settings are not on this computer.",
       "crate": "connect"
     },
@@ -18513,6 +18577,14 @@
       "crate": "computer"
     },
     {
+      "text": "The app change does not contain a valid declarative blueprint.",
+      "crate": "agents"
+    },
+    {
+      "text": "The app change was cancelled.",
+      "crate": "agents"
+    },
+    {
       "text": "The app changed after it was read: {d}. Nothing was pressed.",
       "crate": "computer"
     },
@@ -19426,6 +19498,10 @@
     },
     {
       "text": "The model client disconnected.",
+      "crate": "agents"
+    },
+    {
+      "text": "The model declined to change this app.",
       "crate": "agents"
     },
     {
@@ -21369,6 +21445,10 @@
       "crate": "connect"
     },
     {
+      "text": "This agent already handles the conversation.",
+      "crate": "connect"
+    },
+    {
       "text": "This agent already has twenty open message requests.",
       "crate": "agents"
     },
@@ -21422,6 +21502,22 @@
     },
     {
       "text": "This allows one text request to the AI. The amount shown is the maximum charge.",
+      "crate": "agents"
+    },
+    {
+      "text": "This app change contains text that looks like a secret.",
+      "crate": "agents"
+    },
+    {
+      "text": "This app project changed while you were working.",
+      "crate": "agents"
+    },
+    {
+      "text": "This app project does not have readable declarative project files.",
+      "crate": "agents"
+    },
+    {
+      "text": "This app project is busy.",
       "crate": "agents"
     },
     {
@@ -21531,6 +21627,10 @@
     {
       "text": "This change crosses a caption or overlaps another clip.",
       "crate": "content"
+    },
+    {
+      "text": "This change leaves the app as it is.",
+      "crate": "agents"
     },
     {
       "text": "This changed after you agreed: {d}. Nothing was started.",
@@ -21907,6 +22007,10 @@
     {
       "text": "This host cannot share window pictures on Windows or Linux.",
       "crate": "computer"
+    },
+    {
+      "text": "This host does not support workspace instruction files.",
+      "crate": "providers"
     },
     {
       "text": "This inbox connection cannot verify who sent approval replies.",
@@ -23925,6 +24029,10 @@
       "crate": "content"
     },
     {
+      "text": "Wait for the current app change or chat reply to finish.",
+      "crate": "agents"
+    },
+    {
       "text": "Wait for the current reply or resume the chat.",
       "crate": "agents"
     },
@@ -24601,11 +24709,11 @@
       "crate": "content"
     },
     {
-      "text": "Workspace instruction files need a Mac or Linux host.",
+      "text": "Workspace instructions need owned folders and regular files without links.",
       "crate": "providers"
     },
     {
-      "text": "Workspace instructions need owned folders and regular files without links.",
+      "text": "Workspace instructions on Windows need a local NTFS drive.",
       "crate": "providers"
     },
     {
@@ -24993,6 +25101,10 @@
       "crate": "market"
     },
     {
+      "text": "Your role does not allow changes to this app project.",
+      "crate": "agents"
+    },
+    {
       "text": "Your role on this Chausar does not allow \"{title}\".",
       "crate": "kernel"
     },
@@ -25067,6 +25179,10 @@
     {
       "text": "browsing",
       "crate": "browser"
+    },
+    {
+      "text": "busy",
+      "crate": "agents"
     },
     {
       "text": "closing a message",
