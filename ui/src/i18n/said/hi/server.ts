@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Routine buttons you approved work with a private chat on this engine.":
+    "आपके मंज़ूर किए हुए रूटीन के बटन इस इंजन की निजी चैट में काम करते हैं।",
   "See chat colours in this workspace": "इस कार्यक्षेत्र में चैट के रंग देखें",
   "Save your chat colour": "अपनी चैट का रंग सहेजें",
   "Set the hourly request limit for local scripts": "इस कंप्यूटर की स्क्रिप्ट के अनुरोधों की प्रति घंटे की सीमा तय करें",
