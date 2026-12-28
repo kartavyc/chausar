@@ -113,6 +113,7 @@ pub(super) async fn handle(
                 let message = match e.code {
                     Code::NotFound | Code::Denied => "That MCP task or agent is unavailable.",
                     Code::InvalidInput => "Check the agent and task message.",
+                    Code::RateLimited => "This agent has reached its hourly limit for local scripts.",
                     _ => "Chausar could not complete the MCP request.",
                 };
                 json!({"isError":true, "content":[{"type":"text","text":message}]})

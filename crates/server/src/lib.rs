@@ -11,7 +11,9 @@
 mod account;
 mod audit_forwarding;
 pub use account::{clear_restored_account_credentials, desktop_scope as desktop_account_scope};
+mod client_requests;
 pub mod desktop_questions;
+pub use client_requests::admit_client_request;
 pub mod devices;
 pub use devices::connections::ConnectionGuard;
 mod follow_ups;
@@ -117,6 +119,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 18, sql: include_str!("server_18.sql") },
             Migration { module: "server", version: 19, sql: include_str!("server_19.sql") },
             Migration { module: "server", version: 20, sql: include_str!("server_20.sql") },
+            Migration { module: "server", version: 21, sql: include_str!("server_21.sql") },
             Migration { module: "follow_ups", version: 1, sql: follow_ups::MIGRATION },
         ]
     }

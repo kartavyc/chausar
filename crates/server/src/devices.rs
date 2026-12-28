@@ -385,6 +385,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     chrome::register(s, sessions.clone());
     sign_out::register(s, sessions.clone());
     model_keys::register(s, sessions.clone(), reach.clone());
+    crate::client_requests::register(s);
     teams::register(s);
     integration_policy::register(s);
     team_access::register(s);

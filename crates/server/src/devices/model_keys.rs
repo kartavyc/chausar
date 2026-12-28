@@ -102,6 +102,7 @@ struct ClientKeyReader {
 
 #[derive(Serialize, JsonSchema)]
 struct ClientKeySettings {
+    requests_per_hour: u32,
     mcp: ClientKeyGroup,
     model: ClientKeyGroup,
     readers: Vec<ClientKeyReader>,
@@ -187,7 +188,7 @@ fn host(c: &Ctx, audience: Audience) -> Result<()> {
     Ok(())
 }
 
-fn changed(tx: &Tx, kind: &str, id: &str) -> Result<()> {
+pub(crate) fn changed(tx: &Tx, kind: &str, id: &str) -> Result<()> {
     tx.emit(NewEvent {
         workspace_id: None,
         topic: "model_client_keys".into(),
@@ -293,6 +294,7 @@ fn settings(c: &Ctx, reach: &Reach) -> Result<ClientKeySettings> {
             readers.push(ClientKeyReader { id, name: row.get("name")?, chat_agents });
         }
         Ok(ClientKeySettings {
+            requests_per_hour: crate::client_requests::limit(db)?,
             mcp: ClientKeyGroup { endpoint: endpoints.mcp, keys: list(db, Audience::Mcp, Some(ws))? },
             model: ClientKeyGroup { endpoint: endpoints.model, keys: list(db, Audience::Model, Some(ws))? },
             readers,

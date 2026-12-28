@@ -253,6 +253,9 @@ pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result
         {
             return Err(Error::not_found("message", reply));
         }
+        if request.is_some() {
+            chausar_server::admit_client_request(tx, agent)?;
+        }
         let message_id = new_id("msg");
         let sender = Sender::of(&c.actor);
         message::insert(

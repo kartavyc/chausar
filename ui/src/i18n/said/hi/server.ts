@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Set the hourly request limit for local scripts": "इस कंप्यूटर की स्क्रिप्ट के अनुरोधों की प्रति घंटे की सीमा तय करें",
+  "This agent has reached its hourly limit for local scripts.":
+    "इस एजेंट के लिए इस कंप्यूटर की स्क्रिप्ट के अनुरोधों की प्रति घंटे की सीमा पूरी हो गई है।",
+  "Try again later or change the limit in client key settings.":
+    "कुछ देर बाद फिर कोशिश करें या क्लाइंट कुंजी की सेटिंग में सीमा बदलें।",
+  "Choose 30, 60, 120, 300 or 1,000 requests an hour.": "प्रति घंटे 30, 60, 120, 300 या 1,000 अनुरोध चुनें।",
+  "The hourly limit changed. Reload before saving.": "प्रति घंटे की सीमा बदल गई है। सहेजने से पहले फिर लोड करें।",
   "owner-only files are unavailable": "सिर्फ़ मालिक के लिए फ़ाइलें बनाना उपलब्ध नहीं है",
   "saved sign-in files require mode 0600": "सहेजे गए साइन-इन की फ़ाइलों के लिए 0600 अनुमतियाँ ज़रूरी हैं",
   "saved sign-in files require persistent ACLs":

@@ -252,3 +252,51 @@ async fn mcp_clients_submit_text_only_and_can_follow_only_their_own_runs() {
 fn run_state(desk: &Desk, run: &str) -> Option<String> {
     desk.k.db().read(|db| Ok(db.query_row("SELECT state FROM runs WHERE id=?", [run], |r| r.get(0))?)).ok()
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn model_and_mcp_requests_share_the_hour_even_when_keys_change() {
+    let desk = Desk::start_clients(Scripted::echo(), true, true).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let c = desk.ctx(&ws);
+    let target = bot(&c, "Fictional editor").await;
+    let peer = bot(&c, "Fictional artist").await;
+    let (_, device) = desk.pair(&ws, "member").await;
+    let (model, _) = desk.key(&device, &ws, &[&target, &peer]).await;
+    let (mcp, _) = issue(&desk, &device, &ws, &[&target]).await;
+    let used = || {
+        desk.k
+            .db()
+            .read(|db| {
+                Ok(db.query_row("SELECT count(*) FROM client_requests WHERE agent_id=?", [&target], |r| {
+                    r.get::<_, u32>(0)
+                })?)
+            })
+            .unwrap()
+    };
+    good(desk.list(&model).await).await;
+    let bad = call_tool(&desk, &mcp, "submit_task", json!({"agent_id":target,"message":""})).await;
+    assert!(bad["result"]["isError"] == true || bad["error"].is_object());
+    assert_eq!(used(), 0);
+    for _ in 0..28 {
+        desk.k.db().write(|tx| chausar_server::admit_client_request(tx, &target)).unwrap();
+    }
+    good(desk.ask(&model, &target, "A sample caption", false).await).await;
+    let run = submit(&desk, &mcp, &target, "A sample note").await;
+    assert_eq!(used(), 30);
+    let (rotated, _) = desk.key(&device, &ws, &[&target]).await;
+    assert_eq!(
+        desk.ask(&rotated, &target, "Another caption", false).await.status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    let refused =
+        call_tool(&desk, &mcp, "submit_task", json!({"agent_id":target,"message":"Another note"})).await;
+    assert_eq!(refused["result"]["isError"], true);
+    assert!(refused["result"]["content"][0]["text"].as_str().unwrap().contains("hourly limit"));
+    assert_eq!(follow(&desk, &mcp, &run).await["structuredContent"]["run_id"], run);
+    good(desk.ask(&model, &peer, "For the second agent", false).await).await;
+    assert_eq!(used(), 30);
+    c.call("devices.set_client_request_limit", json!({"per_hour":60,"expected_per_hour":30})).await.unwrap();
+    good(desk.ask(&rotated, &target, "Allowed after the change", false).await).await;
+    assert_eq!(used(), 31);
+    desk.k.shutdown().await;
+}
