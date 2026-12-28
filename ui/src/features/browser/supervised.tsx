@@ -14,6 +14,7 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, Field, Input, Load, Section, Select, confirm, toast } from "@/kit";
 import { go } from "@/shell/router";
+import { BrowserRecovery } from "./recovery";
 import type {
   SupervisedSiteAssignment as SiteAssignment,
   SupervisedSiteReview as SitePreview,
@@ -187,6 +188,18 @@ function ManageSites({ profile, refresh }: { profile: SupervisedProfile; refresh
             {t("Open site in managed browser")}
           </Button>
         )}
+        {grant &&
+          !grants.error &&
+          !people.query.error &&
+          people.team.some((agent) => agent.id === grant.agent_id) && (
+            <BrowserRecovery
+              key={JSON.stringify([grant.id, grant.origin, grant.agent_id, profile.name])}
+              profile={profile}
+              grant={grant}
+              agent={agentName(grant)}
+              refresh={refresh}
+            />
+          )}
         <Button
           kind="ghost"
           busy={forget.isPending}
