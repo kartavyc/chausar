@@ -16,6 +16,7 @@ import { asError, type Conversation, type Message } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Markdown, Waiting, Spinner, dayLabel, daysBetween, toastError } from "@/kit";
 import { useWho } from "@/features/agents/use-agents";
+import { useMay } from "@/shell/role";
 import { type useTranscript, writtenAgain } from "./live";
 import { estimate, useKeepPlace, usePlaceInChat, useReadThrough } from "./reading";
 import { useLessonHints } from "./correction";
@@ -30,6 +31,7 @@ import { useChatBackdrop } from "./backdrop";
 import { recordSection } from "./record-markdown";
 import { AgentMailPlacement } from "./agent-mail";
 import { useMcpReconnectCards } from "./mcp-reconnect";
+import { PendingQuestions, pendingQuestions } from "./pending-questions";
 
 const sameSender = (a: Message, b: Message) =>
   a.sender.kind === b.sender.kind &&
@@ -37,7 +39,7 @@ const sameSender = (a: Message, b: Message) =>
   (a.sender.kind !== "person" || b.sender.kind !== "person" || a.sender.device_id === b.sender.device_id) &&
   (a.sender.kind !== "agent" || b.sender.kind !== "agent" || a.sender.agent_id === b.sender.agent_id);
 
-type Jump = { signal?: AbortSignal; find?: boolean };
+type Jump = { signal?: AbortSignal; find?: boolean; question?: string };
 export type TranscriptHandle = { goTo: (id: string, options?: Jump) => Promise<void>; toEnd: () => void };
 
 export function TranscriptView({
@@ -100,6 +102,17 @@ export function TranscriptView({
   const findQuery = find?.query;
   useFindHighlights(box, findQuery ?? "", find?.ids, activeMatch);
   const index = useMemo(() => new Map(messages.map((m, i) => [m.id, i])), [messages]);
+  const mayAnswer = useMay("messages.answer");
+  const showQuestions =
+    mayAnswer &&
+    canChat &&
+    !readOnly &&
+    conversation.state === "open" &&
+    (!conversation.channel_state || conversation.channel_state === "open");
+  const questions = useMemo(
+    () => (showQuestions ? pendingQuestions(messages, (id) => store.partsOf(id)) : []),
+    [messages, showQuestions, store],
+  );
   const again = useMemo(() => writtenAgain(messages), [messages]);
   const reconnect = useMcpReconnectCards(messages, conversation.workspace_id, !readOnly);
   const position = usePlaceInChat(store, beside, jump);
@@ -114,14 +127,15 @@ export function TranscriptView({
     initialMeasurementsCache: position?.sizes ?? [],
     initialOffset: position?.offset ?? 0,
     getItemKey: useCallback((i: number) => messages[i]?.id ?? i, [messages]),
-    // Keep one moved reply alive when the owner scrolls to another part of the chat.
+    // Keep each open form mounted when scrolling away so its draft and submission survive.
     rangeExtractor: useCallback(
       (range: Range) => {
-        const visible = defaultRangeExtractor(range);
-        if (pinned === undefined || visible.includes(pinned)) return visible;
-        return [...visible, pinned].sort((a, b) => a - b);
+        const rows = new Set(defaultRangeExtractor(range));
+        if (pinned !== undefined) rows.add(pinned);
+        for (const question of questions) rows.add(question.row);
+        return [...rows].sort((a, b) => a - b);
       },
-      [pinned],
+      [pinned, questions],
     ),
     overscan: 6,
     paddingEnd: 8,
@@ -151,7 +165,7 @@ export function TranscriptView({
   );
 
   const goTo = useCallback(
-    async (id: string, { signal: cancel, find }: Jump = {}) => {
+    async (id: string, { signal: cancel, find, question }: Jump = {}) => {
       if (cancel?.aborted) return;
       const signal = seek();
       cancel?.addEventListener("abort", dismiss, { once: true, signal });
@@ -188,10 +202,18 @@ export function TranscriptView({
               else retry();
               return;
             }
-            const row = box.current?.querySelector(`#${CSS.escape(id)}`)?.getBoundingClientRect();
+            const message = box.current?.querySelector(`#${CSS.escape(id)}`);
+            const row = message?.getBoundingClientRect();
             const view = box.current?.getBoundingClientRect();
             if (!row || !view || row.bottom <= view.top || row.top >= view.bottom) return retry();
             dismiss();
+            if (question) {
+              const card = message?.querySelector<HTMLElement>(
+                `[data-chat-question="${CSS.escape(question)}"]`,
+              );
+              card?.scrollIntoView({ block: "nearest" });
+              card?.focus({ preventScroll: true });
+            }
             setFound(id);
             clearTimeout(flash.current);
             flash.current = setTimeout(() => setFound(null), 1600);
@@ -242,6 +264,10 @@ export function TranscriptView({
       {backdrop.picture}
       {failed}
       {batch && <CatchUpBar batch={batch} index={index} v={v} dismiss={dismiss} />}
+      <PendingQuestions
+        questions={questions}
+        open={({ message, id }) => void goTo(message, { question: id })}
+      />
       <div
         ref={box}
         onWheelCapture={interrupt}

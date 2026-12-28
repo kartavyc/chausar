@@ -8,6 +8,7 @@ const { owner, answer } = vi.hoisted(() => ({ owner: vi.fn(() => true), answer: 
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useAction: () => ({ mutate: answer }),
+  useHas: () => true,
 }));
 vi.mock("@/features/agents/use-agents", async (original) => ({
   ...(await original<typeof import("@/features/agents/use-agents")>()),

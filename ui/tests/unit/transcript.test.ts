@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Message, Part } from "@/engine";
 import { Transcript, writtenAgain } from "@/features/chat/live";
+import { pendingQuestions } from "@/features/chat/pending-questions";
 
 vi.stubGlobal("requestAnimationFrame", (f: () => void) => (f(), 0));
 const msg = (seq: number, parts: Part[] = [], more: Partial<Message> = {}) =>
@@ -26,6 +27,40 @@ describe("Transcript", () => {
     t.part({ message_id: "m1", index: 0, part: { type: "text", text: "Half" } });
     t.put([msg(1, [{ type: "text", text: "Half and the rest" }], { updated_at: 9 })]);
     expect(t.partsOf("m1")).toEqual([{ type: "text", text: "Half and the rest" }]);
+  });
+  it("lists both live questions by id and drops only the one settled in a stored update", () => {
+    const t = new Transcript();
+    const agent = { kind: "agent", agent_id: "packing-agent" } as const;
+    const first = { type: "question", id: "qst_label", text: "What goes on the label?" } as const;
+    const second = { type: "question", id: "qst_box", text: "Which box?" } as const;
+    const changes = vi.fn();
+    t.put([
+      msg(1, [], { sender: agent, state: "writing" }),
+      msg(
+        2,
+        [
+          { ...first, id: "pln_fixture" },
+          { ...first, id: "lfr_fixture" },
+        ],
+        { sender: agent },
+      ),
+      msg(3, [], { sender: agent, state: "writing" }),
+    ]);
+    t.subscribe(changes);
+    t.part({ message_id: "m1", index: 0, part: first });
+    t.part({ message_id: "m3", index: 0, part: second });
+    expect(changes).toHaveBeenCalledTimes(2);
+    const pending = () => pendingQuestions(t.getList(), (id) => t.partsOf(id));
+    expect(pending()).toEqual([
+      { id: first.id, text: first.text, message: "m1", row: 0 },
+      { id: second.id, text: second.text, message: "m3", row: 2 },
+    ]);
+    t.put([
+      msg(1, [{ ...first, answer: "Sample stock" }], { sender: agent, state: "writing", updated_at: 9 }),
+    ]);
+    expect(pending().map(({ id }) => id)).toEqual([second.id]);
+    t.put([msg(3, [{ ...second, gone: "Work stopped." }], { sender: agent, updated_at: 10 })]);
+    expect(pending()).toEqual([]);
   });
   it("drops what was deleted and keeps what is older than the page", () => {
     const t = new Transcript();

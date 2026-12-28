@@ -372,6 +372,7 @@ function Question({ part: q, reactionScope }: { part: QuestionPart; reactionScop
   const answer = useAction("messages.answer");
   // A plan is put by the engine itself, and only the owner's yes starts the work.
   const plan = q.id.startsWith("pln");
+  const ordinary = q.id.startsWith("qst_");
   const heading = useId();
   // Review this question's snapshot, even if the live plan has since changed.
   const planLines = plan
@@ -405,8 +406,10 @@ function Question({ part: q, reactionScope }: { part: QuestionPart; reactionScop
   };
   return (
     <div
-      role={plan ? "region" : undefined}
-      aria-labelledby={plan ? heading : undefined}
+      role={plan || ordinary ? "region" : undefined}
+      aria-labelledby={plan || ordinary ? heading : undefined}
+      data-chat-question={ordinary ? q.id : undefined}
+      tabIndex={ordinary ? -1 : undefined}
       className={cx(
         "my-3 rounded-lg border bg-surface p-4",
         done === null && !q.gone ? "border-line-strong" : "border-line",
@@ -433,7 +436,9 @@ function Question({ part: q, reactionScope }: { part: QuestionPart; reactionScop
           </p>
         </>
       ) : (
-        <p className="font-semibold">{q.text}</p>
+        <p id={ordinary ? heading : undefined} dir="auto" className="font-semibold">
+          {q.text}
+        </p>
       )}
       {done !== null ? (
         <p className="mt-1 text-fg2">
@@ -461,6 +466,7 @@ function Question({ part: q, reactionScope }: { part: QuestionPart; reactionScop
                     key={o}
                     label={o}
                     checked={picked.includes(o)}
+                    disabled={answer.isPending}
                     onChange={(on) => setPicked((l) => (on ? [...l, o] : l.filter((x) => x !== o)))}
                   />
                 ) : (
@@ -474,6 +480,7 @@ function Question({ part: q, reactionScope }: { part: QuestionPart; reactionScop
           <div className="flex gap-2">
             <Input
               value={own}
+              disabled={answer.isPending}
               onChange={(e) => setOwn(e.target.value)}
               aria-label={t("Your answer")}
               placeholder={
@@ -484,11 +491,11 @@ function Question({ part: q, reactionScope }: { part: QuestionPart; reactionScop
                     : t("Your answer")
               }
             />
-            <Button type="submit" kind="primary" busy={answer.isPending}>
+            <Button type="submit" kind="primary" busy={answer.isPending} disabled={answer.isPending}>
               {t("Answer")}
             </Button>
           </div>
-          {hasAnswer && reactionScope && q.id.startsWith("qst_") && (
+          {hasAnswer && reactionScope && ordinary && (
             <QuestionReaction
               key={JSON.stringify([reactionScope, q.id, q.text, q.options, q.multiple])}
               question={q.text}

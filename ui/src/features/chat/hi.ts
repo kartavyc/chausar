@@ -753,6 +753,7 @@ export const hi = {
   "More for this conversation": "इस बातचीत के लिए और",
   "Side question": "अलग सवाल",
   "Side questions": "अलग सवाल",
+  "Open questions": "जिन सवालों के जवाब बाकी हैं",
   "Chausar doesn’t save these questions or answers. The AI provider may keep them.":
     "चौसर ये सवाल या जवाब सेव नहीं करता। एआई सेवा देने वाली कंपनी इन्हें रख सकती है।",
   "The AI can use recent messages, saved notes and current progress. It can’t use tools.":

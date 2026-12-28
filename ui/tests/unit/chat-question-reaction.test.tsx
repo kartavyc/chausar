@@ -1,15 +1,17 @@
+import { notifyManager, QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Part } from "@/contracts";
+import type { MessageAnswer, Part } from "@/contracts";
 import { Parts } from "@/features/chat/parts";
+import { PendingQuestions } from "@/features/chat/pending-questions";
 import { prefs } from "@/kit/prefs";
 import { Document, dispatch } from "./fake-dom";
 
 const { mutate, may } = vi.hoisted(() => ({ mutate: vi.fn(), may: vi.fn() }));
 vi.mock("@/engine", async (load) => ({
   ...(await load<typeof import("@/engine")>()),
-  useAction: (op: string) => ({ mutateAsync: (input: unknown) => mutate(op, input) }),
+  useAction: (op: string) => useMutation({ mutationFn: (input: MessageAnswer) => mutate(op, input) }),
   useHas: () => true,
 }));
 vi.mock("@/features/agents/use-agents", async (load) => ({
@@ -36,6 +38,7 @@ const first = { type: "question", id: "qst_fixture1", text: "Is the sample compl
 const second = { type: "question", id: "qst_fixture2", text: "Does the sample need a cover?" } as const;
 let dom: Document;
 let root: ReturnType<typeof createRoot>;
+let client: QueryClient;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -44,18 +47,28 @@ beforeEach(() => {
   vi.stubGlobal("window", Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }));
   dom.defaultView = window;
   root = createRoot(dom.body as never);
+  client = new QueryClient();
+  notifyManager.setScheduler(queueMicrotask);
   may.mockReturnValue(true);
   mutate.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  client.clear();
+  notifyManager.setScheduler((callback) => setTimeout(callback, 0));
   prefs.set((p) => ({ ...p, language: "en" }));
   vi.unstubAllGlobals();
 });
 
 const render = (parts: Part[], reactionScope = "reader-a") =>
-  act(async () => root.render(<Parts parts={parts} reactionScope={reactionScope || undefined} />));
+  act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Parts parts={parts} reactionScope={reactionScope || undefined} />
+      </QueryClientProvider>,
+    ),
+  );
 const dialog = () => dom.body.find((el) => el.getAttribute("role") === "dialog")[0];
 const buttons = (text: string) => dom.body.find((el) => el.tagName === "BUTTON" && el.textContent === text);
 async function click(text: string, index = 0) {
@@ -131,4 +144,43 @@ it("reviews and sends the same Hindi answer", async () => {
   expect(send).toBeDefined();
   await act(async () => dispatch(dom.body, send!, "click"));
   expect(mutate).toHaveBeenCalledExactlyOnceWith("messages.answer", { id: first.id, answer: "हाँ" });
+});
+
+it("keeps a delayed answer scoped to its card and lets the other card finish before retrying", async () => {
+  const waiting = Promise.withResolvers<void>();
+  mutate.mockReturnValueOnce(waiting.promise);
+  await render([
+    { ...first, options: ["Complete"] },
+    { ...second, options: ["Add a cover"] },
+  ]);
+  await click("Complete");
+  expect(buttons("Answer")[0]?.getAttribute("aria-busy")).toBe("true");
+  expect(buttons("Answer")[1]?.getAttribute("aria-busy")).toBeNull();
+  await click("Add a cover");
+  expect(buttons("Add a cover")).toHaveLength(0);
+  expect(buttons("Answer")[0]?.getAttribute("aria-busy")).toBe("true");
+  await act(async () => waiting.reject(new Error("Synthetic connection error")));
+  await click("Complete");
+  expect(mutate.mock.calls).toEqual([
+    ["messages.answer", { id: first.id, answer: "Complete" }],
+    ["messages.answer", { id: second.id, answer: "Add a cover" }],
+    ["messages.answer", { id: first.id, answer: "Complete" }],
+  ]);
+  expect(buttons("Answer")).toHaveLength(0);
+});
+
+it.each([
+  ["en", "Open questions"],
+  ["hi", "जिन सवालों के जवाब बाकी हैं"],
+] as const)("opens the exact question from the %s navigation", async (language, label) => {
+  prefs.set((p) => ({ ...p, language }));
+  const open = vi.fn();
+  const questions = [
+    { ...first, message: "msg_a", row: 0 },
+    { ...second, message: "msg_b", row: 5 },
+  ];
+  await act(async () => root.render(<PendingQuestions questions={questions} open={open} />));
+  expect(dom.body.find((el) => el.tagName === "NAV")[0]?.getAttribute("aria-label")).toBe(label);
+  await click(second.text);
+  expect(open).toHaveBeenCalledExactlyOnceWith(questions[1]);
 });

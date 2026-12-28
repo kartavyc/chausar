@@ -203,6 +203,8 @@ export class Transcript {
   part({ message_id, index, part }: PartSignal) {
     if (this.discarded || this.erased.has(message_id)) return;
     this.overlay(message_id).parts.set(index, part);
+    // An open question can arrive while its message is still being written.
+    if (part.type === "question" && part.id.startsWith("qst_") && this.has(message_id)) this.changed();
     this.touch(message_id);
   }
   /** Many small pieces a second become one redraw a frame, and only of the message they are in. */
@@ -234,7 +236,11 @@ export class Transcript {
     const old = this.cache.get(id);
     if (old && old.base === m && old.version === o.version) return old.parts;
     const parts = [...m.parts];
-    for (const [i, p] of o.parts) parts[i] = p;
+    for (const [i, p] of o.parts) {
+      const stored = parts[i];
+      if (stored?.type === "question" && (stored.answer != null || stored.gone)) continue;
+      parts[i] = p;
+    }
     const out = parts.filter(Boolean);
     this.cache.set(id, { base: m, version: o.version, parts: out });
     return out;
