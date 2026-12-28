@@ -85,6 +85,7 @@ export type MessageProps = {
   onFollow?: (prompt: string) => void;
   sideChats?: SavedMessageSide[];
   onNewMessageSide?: (message: Message) => void;
+  onPrivateFollowUp?: (opener: HTMLElement | null) => void;
   onGoTo: (id: string) => void;
   found?: boolean;
   findMatch?: "active" | "match";

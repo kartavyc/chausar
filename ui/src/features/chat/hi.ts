@@ -41,6 +41,11 @@ export const hi = {
   "Private chat with {name}": "{name} के साथ निजी चैट",
   "Choose an agent to open or resume your private chat. Messages stay separate from the team chat.":
     "निजी चैट शुरू करने या पिछली चैट जारी रखने के लिए एक एजेंट चुनें। संदेश टीम की बातचीत से अलग रहते हैं।",
+  "Follow up privately": "निजी तौर पर आगे पूछें",
+  "Choose an agent to open or resume your private chat. The message and the team chat are not copied there, and nothing is sent until you send it.":
+    "निजी चैट शुरू करने या पिछली चैट जारी रखने के लिए एक एजेंट चुनें। यह संदेश और टीम की बातचीत वहाँ कॉपी नहीं होती और आपके लिखकर भेजने तक कुछ नहीं भेजा जाता।",
+  "Private follow-up · The team chat is not copied here":
+    "निजी आगे की बातचीत · टीम की बातचीत यहाँ कॉपी नहीं होती",
   "Keep your own memories with this agent": "इस एजेंट के साथ अपनी निजी यादें रखें",
   "Private chat memories": "निजी चैट की यादें",
   "This private chat accepts text only. Add memories below for this agent to use in your replies.":

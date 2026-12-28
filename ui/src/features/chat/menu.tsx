@@ -27,7 +27,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { asError, type Conversation, useAction, useCall, useHas, useHasAll, useWorkspace } from "@/engine";
+import { asError, type Conversation, useAction, useCall, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -47,11 +47,11 @@ import { useNarrow } from "@/shell/layout";
 import { openPanel } from "@/shell/panel";
 import { useWho } from "@/features/agents/use-agents";
 import { useChatDownload } from "./record-download";
-import { PrivateRoomChat, canOpenPrivateFromRoom } from "./private-room-chat";
+import { PrivateRoomChat, canOpenPrivateFromRoom, useMayOpenPrivate } from "./private-room-chat";
 import { NewSideChat } from "./side-chats";
 import { useSideQuestion } from "./side-question";
 import { go, usePath } from "@/shell/router";
-import { useCan, useConversationAccess, useOwner, useRole } from "@/shell/role";
+import { useCan, useConversationAccess, useOwner } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
 import { useAgentWindow } from "./dock-target";
 import { ResultsPicker } from "./results-picker";
@@ -62,7 +62,7 @@ import { NewTask } from "@/features/work/new-task";
 import { useBackdropPreference } from "./backdrop";
 import { MemoryService } from "./memory-service";
 import { canClearChannel, channelClearPreview, ClearChannel, type ChannelClearReview } from "./clear-channel";
-import { isMemberChat, memberMemoryOps } from "./member-memory";
+import { isMemberChat } from "./member-memory";
 import { useConversationLink } from "./copy-chat-link";
 
 /** Everything that can be done to a conversation. */
@@ -78,10 +78,8 @@ export function ConversationMenu({
   const [resultsFor, setResultsFor] = useState<string>();
   const [reviewFor, setReviewFor] = useState<string>();
   const review = useMayReview(c);
-  const member = useRole() === "member";
   const [privateFor, choosePrivate] = useState<string>();
   const openPrivate = useAction("conversations.open_member_chat");
-  const privateSupported = useHasAll(["conversations.open_member_chat", ...memberMemoryOps]);
   const memoryService = useHas("memory.service_review");
   const clearHistory = useHas("conversations.clear");
   const resetContext = "conversations.reset_context";
@@ -98,7 +96,7 @@ export function ConversationMenu({
   const { byId, self } = useWho();
   const openAgent = useAgentWindow();
   const agent = c.agent_ids.length === 1 && c.agent_ids[0] ? byId.get(c.agent_ids[0]) : undefined;
-  const { id: ws, state: workspaceState } = useWorkspace();
+  const { id: ws } = useWorkspace();
   const current = usePath("/chat/:id")?.id;
   const hasTerminal = useAgentTerminal();
   const owner = useOwner();
@@ -139,21 +137,7 @@ export function ConversationMenu({
   const mayDownload = edits && can("messages.list") && can("conversations.get");
   const download = useChatDownload(c, mayDownload);
   const copyLink = useConversationLink(c);
-  const mayOpenPrivate =
-    privateSupported &&
-    member &&
-    !asleep &&
-    chats &&
-    c.workspace_id === ws &&
-    workspaceState === "active" &&
-    c.state === "open" &&
-    !c.parent_id &&
-    !c.origin?.startsWith("model-client:") &&
-    can("conversations.open_member_chat") &&
-    can("conversations.get") &&
-    can("messages.list") &&
-    can("messages.send") &&
-    memberMemoryOps.every(can);
+  const mayOpenPrivate = useMayOpenPrivate(c);
   const roomScope =
     mayOpenPrivate && current === id && canOpenPrivateFromRoom(c) && available.length > 0
       ? JSON.stringify([ws, self, id, available.map((a) => a.id)])

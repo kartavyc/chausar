@@ -8,6 +8,7 @@ import {
   ImageOff,
   ImagePlus,
   Info,
+  LockKeyhole,
   Mail,
   MessageSquareReply,
   Pencil,
@@ -102,6 +103,7 @@ export function useMessageMenu(
     onReply,
     onMarkUnread,
     onNewMessageSide,
+    onPrivateFollowUp,
     agent,
     mine,
     canChat,
@@ -245,6 +247,11 @@ export function useMessageMenu(
         icon: GitBranch,
         onSelect: () => onNewMessageSide(m),
       },
+    onPrivateFollowUp && {
+      label: t("Follow up privately"),
+      icon: LockKeyhole,
+      onSelect: () => onPrivateFollowUp(menuButton.current),
+    },
     Boolean(m.run_id) && {
       label: t("How this was made"),
       icon: Info,

@@ -24,6 +24,7 @@ import { useSendItem } from "./send-item";
 import { CatchUpBar, useCatchUp } from "./catch-up";
 import { MessageRow } from "./message";
 import { useMessageSideActions } from "./message-side";
+import { usePrivateFollowUp } from "./private-room-chat";
 import type { ChatFind } from "./find-here";
 import { revealFindText, useFindHighlights } from "./find-highlights";
 import { useForwardMessage } from "./forward-message";
@@ -78,6 +79,7 @@ export function TranscriptView({
   const forward = useForwardMessage(conversation);
   const backdrop = useChatBackdrop(conversation);
   const messageSides = useMessageSideActions(conversation, canChat);
+  const followUp = usePrivateFollowUp(conversation);
   const { byId, actor, mine, self } = useWho();
   const reactionReader =
     canChat &&
@@ -356,6 +358,7 @@ export function TranscriptView({
                       canAnswerFirstTask={canAnswerFirstTask}
                       sideChats={messageSides.byMessage.get(m.id)}
                       onNewMessageSide={messageSides.open}
+                      onPrivateFollowUp={followUp.open(m)}
                       again={again.has(m.id)}
                       quoted={m.reply_to ? messages[index.get(m.reply_to) ?? -1] : undefined}
                       onReply={onReply}
@@ -379,6 +382,7 @@ export function TranscriptView({
       </div>
       {dialog}
       {messageSides.dialog}
+      {followUp.dialog}
       {forward.dialog}
       {away && !failed && (
         <Button

@@ -12,6 +12,7 @@ import { isMemberChat } from "./member-memory";
 import { ConversationMenu } from "./menu";
 import { AgentModel } from "./agent-model";
 import { ProviderHelpThread } from "./provider-help";
+import { followUpFull } from "./private-room-chat";
 import { usePanelChat } from "./side-panel-chat";
 import { isProviderReplyThread } from "./provider-help-source";
 
@@ -41,14 +42,15 @@ export default function ConversationPanel({ id }: PanelProps) {
   );
   const related = c && anchor.data && !anchor.error && isProviderReplyThread(anchor.data, c);
   const helperThread = related ? c.id : checkRoom && anchor.isPending ? null : undefined;
-  const [source, reply] = usePlace().query.get("side-message")?.split(":") ?? [];
+  const { query } = usePlace();
+  const [source, reply] = query.get("side-message")?.split(":") ?? [];
 
   return (
     <Panel
       flush
       tabTitle={c ? title : null}
       title={title}
-      openAs={hidden ? undefined : `/chat/${id}`}
+      openAs={hidden ? undefined : followUpFull(query, id)}
       actions={
         c && (
           <>

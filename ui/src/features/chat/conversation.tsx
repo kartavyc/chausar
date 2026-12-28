@@ -30,6 +30,7 @@ import { ChatHelpers } from "./helpers";
 import { SideChats } from "./side-chats";
 import { isMemberChat } from "./member-memory";
 import { isMessageSide, MessageSideSource } from "./message-side";
+import { FollowUpSource } from "./private-room-chat";
 import { ChatJobs } from "./jobs";
 import { WorkingLine } from "./working-line";
 import { Audience } from "./audience";
@@ -150,6 +151,7 @@ export function ConversationView({
     >
       {!beside && !docked && !isMemberChat(c) && c.kind !== "work" && <SideChats chat={c} />}
       {isMessageSide(c) && <MessageSideSource chat={c} />}
+      {isMemberChat(c) && <FollowUpSource chat={c} />}
       <Discussions chat={c} />
       <ThreadCartButton />
       {find?.open && <FindHere find={find} />}
