@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs::{File, TryLockError};
+use tokio_util::sync::CancellationToken;
 
 pub mod native;
 
@@ -71,6 +72,8 @@ pub struct RecordAnswerOrigin(pub fn(&Ctx, &Tx, &Approval) -> Result<()>);
 
 /// Recover a tool's committed result before rechecking the records it already changed. The
 /// reader must verify durable proof tied to the exact request and return only its saved result.
+/// Use for local changes through `Ctx::write`, which refuses new writes during shutdown while
+/// the approved call waits for any post-commit work to finish.
 pub struct RecoverCommittedApproval(
     pub &'static str,
     pub fn(&Connection, &Approval) -> Result<Option<Value>>,
@@ -600,10 +603,31 @@ pub(crate) fn complete(tx: &Tx, id: &str, out: &Result<Value>) -> Result<()> {
     Ok(())
 }
 
-async fn finish(k: &Kernel, req: Approval) -> Result<Outcome> {
-    let ctx = k.ctx(req.actor.clone(), Some(&req.workspace_id)).under(&req.id);
+fn check_running(k: &Kernel) -> Result<()> {
+    if k.stopping().is_cancelled() {
+        return Err(Error::new(Code::Cancelled, "Stopped."));
+    }
+    Ok(())
+}
+
+async fn finish(k: &Kernel, req: Approval, recovery: Option<&RecoverCommittedApproval>) -> Result<Outcome> {
+    let mut ctx = k.ctx(req.actor.clone(), Some(&req.workspace_id)).under(&req.id);
+    if recovery.is_some() {
+        check_running(k)?;
+        let engine = k.clone();
+        // Stop admitting writes at shutdown, but keep waiting for any drain that already began.
+        ctx = ctx.with_cancel(CancellationToken::new()).with_write_check(move |_| check_running(&engine));
+    }
     let out = run_approved(&ctx, &req).await;
-    k.db().write(|tx| complete(tx, &req.id, &out))?;
+    k.db().write(|tx| {
+        let out = match (recovery, out) {
+            (Some(recovery), Ok(result)) => Ok((recovery.1)(tx, &get(tx, &req.id)?)?.unwrap_or(result)),
+            // Leave the approval available for startup to check its proof or recheck the request.
+            (Some(_), Err(e)) if k.stopping().is_cancelled() => return Err(e),
+            (_, out) => out,
+        };
+        complete(tx, &req.id, &out)
+    })?;
     Outcome::done()
 }
 
@@ -627,7 +651,7 @@ impl JobHandler for ApprovedCall {
             return Outcome::done();
         }
         let Some(recovery) = job.k.ext::<RecoverCommittedApproval>().filter(|r| r.0 == req.tool) else {
-            return finish(&job.k, req).await;
+            return finish(&job.k, req, None).await;
         };
         if job.job.workspace_id.as_deref() != Some(req.workspace_id.as_str()) {
             return Err(Error::not_found("request", &id));
@@ -657,7 +681,7 @@ impl JobHandler for ApprovedCall {
                 Ok(Some(current))
             })?;
             match pending {
-                Some(req) => finish(&k, req).await,
+                Some(req) => finish(&k, req, Some(&recovery)).await,
                 None => Outcome::done(),
             }
         })

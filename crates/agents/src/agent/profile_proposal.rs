@@ -304,8 +304,8 @@ pub(super) fn register(s: &mut Setup) {
                 let patch = i.patch(&old);
                 validate(&c, tx, ws, &old, &patch)?;
                 let agent = update(tx, ws, patch, None)?;
-                // The settings and any turn fences commit together. The approval stays open while
-                // the native program drains, but another engine can recognize the committed edit.
+                // Commit the approval proof with the settings and turn fences. The approval stays
+                // open through the drain, and startup can settle it from this proof after a stop.
                 tx.emit(NewEvent::new(ws, "approvals", COMMITTED, id, json!({
                     "agent_id": agent.id,
                     "request": request_digest(&a)?,

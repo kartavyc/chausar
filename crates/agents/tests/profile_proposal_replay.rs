@@ -110,28 +110,53 @@ async fn wait_for_replay(k: &Kernel, card: &str) {
     .await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_crash_during_native_drain_recovers_the_profile_approval_once() {
-    let (d, program, target, card) = draining().await;
-    let d = d.crash().await;
+async fn assert_recovered(d: &Desk, run: &str, target: &str, card: &str) {
     testkit::eventually("the committed approval is recovered", || {
-        approval(&d.k, &card).state == ApprovalState::Done
+        approval(&d.k, card).state == ApprovalState::Done
     })
     .await;
-    assert_eq!(approval(&d.k, &card).result, Some(json!({"ok":true})));
-    assert_eq!(d.run(&program.run).await["state"], "failed");
+    assert_eq!(approval(&d.k, card).result, Some(json!({"ok":true})));
+    assert_eq!(d.run(run).await["state"], "failed");
     assert_eq!(d.ok("agents.get", json!({"id":target})).await["autonomy"], "suggest");
     let events = d.k.db().events_after(0, 10_000).unwrap();
     assert_eq!(
         events.iter().filter(|e| e.entity_id == target && e.topic == "agents" && e.kind == "updated").count(),
         1
     );
-    assert_eq!(
-        events.iter().filter(|e| e.entity_id == program.run && e.kind == "native_tools_revoked").count(),
-        1
-    );
+    assert_eq!(events.iter().filter(|e| e.entity_id == run && e.kind == "native_tools_revoked").count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_during_native_drain_recovers_the_profile_approval_once() {
+    let (d, program, target, card) = draining().await;
+    let d = d.crash().await;
+    assert_recovered(&d, &program.run, &target, &card).await;
     let _ = program.exit.send(());
     d.k.shutdown().await;
+}
+
+#[test]
+fn a_graceful_shutdown_during_native_drain_recovers_the_profile_approval_once() {
+    let old = tokio::runtime::Runtime::new().unwrap();
+    let (d, program, target, card) = old.block_on(async {
+        let (d, program, target, card) = draining().await;
+        d.k.shutdown().await;
+        let pending = approval(&d.k, &card);
+        assert_eq!(pending.state, ApprovalState::Approved);
+        assert_eq!(pending.result, None);
+        assert!(!program.exit.is_closed());
+        (d, program, target, card)
+    });
+    // End the old runtime so only the durable records can settle the approval after restart.
+    drop(old);
+    let Desk { home, clock, brain, world, .. } = d;
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let k = testkit::open(home.clone(), clock.clone(), common::modules(&brain, &world));
+        k.start().await.unwrap();
+        let d = Desk { k, home, clock, brain, world };
+        assert_recovered(&d, &program.run, &target, &card).await;
+        d.k.shutdown().await;
+    });
 }
 
 #[tokio::test(flavor = "multi_thread")]
