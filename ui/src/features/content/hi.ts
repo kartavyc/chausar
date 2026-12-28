@@ -16,6 +16,15 @@ import { videoHi } from "./video-hi";
 import { walkthroughHi } from "./walkthrough-hi";
 
 export const hi = {
+  "Use as agent portrait": "एजेंट के पोर्ट्रेट के लिए इस्तेमाल करें",
+  "A picture preview is needed to crop a portrait.": "पोर्ट्रेट काटने के लिए तस्वीर का पूर्वावलोकन चाहिए।",
+  "Choose an agent in this workspace to crop the Content picture preview for their portrait.":
+    "इस कार्यस्थान का कोई एजेंट चुनें। फिर उसके पोर्ट्रेट के लिए कॉन्टेंट की तस्वीर के पूर्वावलोकन में से हिस्सा चुनें।",
+  "Review crop": "चुना हुआ हिस्सा देखें",
+  "No agents are available in this workspace.": "इस कार्यस्थान में कोई एजेंट उपलब्ध नहीं है।",
+  "This Content picture is no longer available.": "कॉन्टेंट की यह तस्वीर अब उपलब्ध नहीं है।",
+  "The agent or portrait changed. Choose the agent again.": "एजेंट या उसका पोर्ट्रेट बदल गया है। एजेंट फिर से चुनें।",
+  "This picture preview could not be opened.": "तस्वीर का पूर्वावलोकन नहीं खुल सका।",
   "Sending request": "अनुरोध भेज रहे हैं",
   "Stopping checks": "जाँच रोक रहे हैं",
   "Checks paused": "जाँच रुकी है",

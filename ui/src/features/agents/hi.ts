@@ -44,6 +44,9 @@ export const hi = {
   "Remove picture": "तस्वीर हटाएँ",
   "Replace picture": "तस्वीर बदलें",
   "Choose picture": "तस्वीर चुनें",
+  "Generate a portrait": "पोर्ट्रेट बनाएँ",
+  "A square illustrated portrait for an agent, with a simple background.":
+    "एजेंट के लिए सादी पृष्ठभूमि वाला एक चौकोर चित्र।",
   "PNG, JPEG or WebP up to 12 MB. A still picture is saved.":
     "12 MB तक की PNG, JPEG या WebP फ़ाइल। सिर्फ़ स्थिर तस्वीर सहेजी जाएगी।",
   "Choose a readable picture up to 24 megapixels and 8,192 pixels per side.":

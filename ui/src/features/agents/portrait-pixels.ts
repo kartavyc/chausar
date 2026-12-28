@@ -1,5 +1,6 @@
-/** A portrait is always a still square. No file name, metadata, address or
- * compressed image ever crosses the connection. */
+/** A portrait is always a still square. The save sends only cropped pixels. */
+import type { Thumbnail } from "@/contracts";
+
 export const side = 96;
 export const centre = { x: 50, y: 50, zoom: 100 };
 export type Crop = typeof centre;
@@ -79,15 +80,35 @@ function dimensions(raw: ArrayBuffer): [number, number] | null {
 
 export async function localPicture(file: File) {
   if (!file.size || file.size > 12 * 1024 * 1024) return null;
-  const raw = await file.arrayBuffer();
+  return decodePicture(await file.arrayBuffer(), 8192);
+}
+
+const previewLimit = 512 * 1024;
+
+/** Content makes a small WebP from the stored asset. Treat the inline bytes
+ * like a local file and check both lengths and picture bounds before decoding. */
+export async function portraitPreview({ mime, base64 }: Thumbnail) {
+  if (mime !== "image/webp" || !base64 || base64.length > Math.ceil(previewLimit / 3) * 4) return null;
+  try {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    if (bytes.length > previewLimit) return null;
+    const format = new DataView(bytes.buffer);
+    if (format.getUint32(0) !== 0x52494646 || format.getUint32(8) !== 0x57454250) return null;
+    return await decodePicture(bytes.buffer, 320);
+  } catch {
+    return null;
+  }
+}
+
+async function decodePicture(raw: ArrayBuffer, edge: number) {
   const dims = dimensions(raw);
-  if (!dims || !within(...dims)) return null;
+  if (!dims || !within(...dims, edge)) return null;
   const bitmap = await createImageBitmap(new Blob([raw]), { imageOrientation: "from-image" });
-  if (within(bitmap.width, bitmap.height)) return bitmap;
+  if (within(bitmap.width, bitmap.height, edge)) return bitmap;
   bitmap.close();
   return null;
 }
 
-function within(w: number, h: number) {
-  return w > 0 && h > 0 && w <= 8192 && h <= 8192 && w * h <= 24_000_000;
+function within(w: number, h: number, edge: number) {
+  return w > 0 && h > 0 && w <= edge && h <= edge && w * h <= 24_000_000;
 }

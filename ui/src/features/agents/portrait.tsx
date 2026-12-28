@@ -1,9 +1,11 @@
 import { ImagePlus, RotateCcw } from "lucide-react";
-import { useEffect, useCallback, useRef, useState } from "react";
-import { type Agent, useAction, useHas, useWorkspace } from "@/engine";
+import { useEffect, useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { type Agent, asError, useAction, useCall, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, avatarColours, confirm, cx, toast } from "@/kit";
 import { useMay } from "@/shell/role";
+import { agentName } from "./names";
+import { PortraitGeneration } from "./portrait-generation";
 import { Face } from "./use-agents";
 import { type Crop, centre, clamp, drawCrop, localPicture, saveCrop, span } from "./portrait-pixels";
 
@@ -133,6 +135,7 @@ function PictureButtons({ a }: { a: Agent }) {
         >
           {a.portrait ? t("Replace picture") : t("Choose picture")}
         </Button>
+        <PortraitGeneration agent={a} />
         {a.portrait && (
           <Button
             kind="ghost"
@@ -158,20 +161,28 @@ function PictureButtons({ a }: { a: Agent }) {
   );
 }
 
-function CropPicture({
+export function CropPicture({
   a,
   previous,
   bitmap,
   close,
+  beforeSave,
+  returnTo,
 }: {
   a: Agent;
   previous: string;
   bitmap: ImageBitmap;
   close: () => void;
+  beforeSave?: (signal: AbortSignal) => Promise<void>;
+  returnTo?: RefObject<HTMLButtonElement | null>;
 }) {
   const [crop, setCrop] = useState(centre);
   const [empty, setEmpty] = useState(false);
-  const save = useAction("agents.set_portrait", { quiet: true });
+  const [busy, pending] = useState(false);
+  const [error, fail] = useState<ReturnType<typeof asError>>();
+  const call = useCall();
+  const saving = useRef<AbortController>(undefined);
+  useLayoutEffect(() => () => saving.current?.abort(), [call]);
   const changed = previous !== (a.portrait ?? "");
   const drag = useRef<{ crop: Crop; x: number; y: number; id: number } | null>(null);
   const room = span(bitmap, crop.zoom);
@@ -185,41 +196,52 @@ function CropPicture({
     [bitmap, crop],
   );
   function adjust(next: Crop) {
+    if (saving.current) return;
     setEmpty(false);
     setCrop(next);
   }
-  function submit() {
-    if (save.isPending || changed) return;
-    const rgba = saveCrop(bitmap, crop);
-    if (!rgba) {
-      setEmpty(true);
-      return;
+  async function submit() {
+    if (saving.current || changed) return;
+    const attempt = new AbortController();
+    saving.current = attempt;
+    pending(true);
+    fail(undefined);
+    try {
+      const rgba = saveCrop(bitmap, crop);
+      if (!rgba) {
+        setEmpty(true);
+        return;
+      }
+      await beforeSave?.(attempt.signal);
+      attempt.signal.throwIfAborted();
+      await call("agents.set_portrait", { id: a.id, previous, rgba }, attempt.signal);
+      if (!attempt.signal.aborted) {
+        close();
+        toast(t("Picture saved"));
+      }
+    } catch (issue) {
+      if (!attempt.signal.aborted) fail(asError(issue));
+    } finally {
+      if (saving.current === attempt) saving.current = undefined;
+      if (!attempt.signal.aborted) pending(false);
     }
-    save.mutate(
-      { id: a.id, previous, rgba },
-      {
-        onSuccess: () => {
-          close();
-          toast(t("Picture saved"));
-        },
-      },
-    );
   }
   return (
     <Dialog
       open
       title={t("Crop picture")}
       width="md"
+      returnTo={returnTo}
       about={t("Only the crop goes to this workspace. Everyone here can see it.")}
       onOpenChange={(v) => {
-        if (!v && !save.isPending) close();
+        if (!v && !saving.current) close();
       }}
       actions={
         <>
-          <Button disabled={save.isPending} onClick={close}>
+          <Button disabled={busy} onClick={close}>
             {t("Cancel")}
           </Button>
-          <Button kind="primary" busy={save.isPending} disabled={changed || empty} onClick={submit}>
+          <Button kind="primary" busy={busy} disabled={changed || empty} onClick={() => void submit()}>
             {t("Save picture")}
           </Button>
         </>
@@ -235,6 +257,7 @@ function CropPicture({
             role="img"
             className="size-48 max-w-full touch-none cursor-grab rounded-[28%] bg-surface shadow-sm active:cursor-grabbing"
             onPointerDown={(e) => {
+              if (saving.current) return;
               e.currentTarget.setPointerCapture(e.pointerId);
               drag.current = { crop, x: e.clientX, y: e.clientY, id: e.pointerId };
             }}
@@ -262,9 +285,9 @@ function CropPicture({
                 height={96}
                 className="size-7 shrink-0 rounded-[28%]"
               />
-              <strong className="truncate text-sm">{a.name}</strong>
+              <strong className="truncate text-sm">{agentName(a)}</strong>
             </div>
-            <Button size="sm" kind="ghost" icon={RotateCcw} onClick={() => adjust(centre)}>
+            <Button size="sm" kind="ghost" icon={RotateCcw} disabled={busy} onClick={() => adjust(centre)}>
               {t("Reset crop")}
             </Button>
           </div>
@@ -283,7 +306,7 @@ function CropPicture({
               min={key === "zoom" ? 100 : 0}
               max={key === "zoom" ? 400 : 100}
               value={crop[key]}
-              disabled={save.isPending || (key !== "zoom" && !room[key])}
+              disabled={busy || (key !== "zoom" && !room[key])}
               onChange={(e) => adjust({ ...crop, [key]: e.currentTarget.valueAsNumber })}
             />
             <span aria-hidden className="w-11 text-end tabular-nums">
@@ -301,7 +324,7 @@ function CropPicture({
             {t("This crop is transparent. Move to a visible part of the picture.")}
           </p>
         )}
-        {save.error && !changed && <ErrorNote error={save.error} />}
+        {error && !changed && <ErrorNote error={error} />}
       </div>
     </Dialog>
   );

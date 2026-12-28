@@ -6,6 +6,7 @@ import { Button, ErrorNote, bytes } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { AssetActions, Download, Player } from "./assets";
+import { ChatAssetPortrait } from "./chat-asset-portrait";
 import { Thumb, TOPICS } from "./common";
 import { CopyGeneration } from "./generate";
 
@@ -43,6 +44,7 @@ export default function ChatAsset({ asset }: { asset: Asset }) {
         <AssetActions asset={asset} />
         <Download id={asset.id} name={asset.name} />
         {generation_id && <CopyGeneration id={generation_id} assetId={asset.id} />}
+        {generation_id && <ChatAssetPortrait asset={asset} />}
         {project_id && can("content.project_get") && (
           <Button size="sm" onClick={() => go("/content/projects/" + project_id)}>
             {t("Open project")}
