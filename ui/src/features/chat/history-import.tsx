@@ -1,13 +1,15 @@
 import { FileInput, ArrowLeft, ArrowRight } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Agent, ImportProvider } from "@/contracts";
 import { useCall, useCurrentServer, useHas, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import { Button, Checkbox, Dialog, Field, Input, Select } from "@/kit";
 import { go } from "@/shell/router";
 import { agentName } from "../agents/names";
-import { readHistory, type History } from "./history-reader";
+import type { History } from "./history-reader";
 import { historyLabel, sources } from "./history-label";
+import { importReceipt, readExport, recordImport, rejectedImport } from "./history-import-queue";
 
 export function ImportChat({ agents }: { agents: Agent[] }) {
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] }),
@@ -15,37 +17,70 @@ export function ImportChat({ agents }: { agents: Agent[] }) {
     enabled = useHas("conversations.import"),
     ws = useWorkspace(),
     server = useCurrentServer();
-  const [open, setOpen] = useState(false);
   const key = JSON.stringify([server.id, ws.id, ...agents.map((a) => a.id)]);
-  if (!online || me.error || me.data?.host_owner !== true || !enabled || !agents.length) return null;
+  if (me.error || me.data?.host_owner !== true || !enabled || !agents.length) return null;
+  return <ImportEntry key={key} scope={key} agents={agents} online={online} />;
+}
+
+type Destination = { scope: string; agents: Agent[]; online: boolean };
+function ImportEntry(props: Destination) {
+  const [open, setOpen] = useState(false);
   return (
     <>
-      <Button kind="ghost" icon={FileInput} onClick={() => setOpen(true)}>
-        {t("Import a chat")}
-      </Button>
-      {open && <Review key={key} agents={agents} close={() => setOpen(false)} />}
+      {props.online && (
+        <Button kind="ghost" icon={FileInput} onClick={() => setOpen(true)}>
+          {t("Import a chat")}
+        </Button>
+      )}
+      {open && <Review {...props} close={() => setOpen(false)} />}
     </>
   );
 }
 
 const pageSize = 20;
-function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
+type FileResult = {
+  name: string;
+  status:
+    | "{name} · Saved"
+    | "{name} · Skipped"
+    | "{name} · Cancelled"
+    | "{name} · Save failed"
+    | "{name} · Save unconfirmed";
+  detail?: string;
+};
+function Review({ scope, agents, online, close }: Destination & { close: () => void }) {
   const call = useCall(),
     ws = useWorkspace();
   const picker = useRef<HTMLInputElement>(null);
   const active = useRef(false),
-    pending = useRef(false);
-  const [busy, wait] = useState(false);
+    saving = useRef(false),
+    reading = useRef<AbortController | null>(null),
+    stopAfterSave = useRef(false);
+  const [busy, wait] = useState<"read" | "save" | "stopping" | null>(null);
+  const [files, queue] = useState<File[]>([]);
+  const [results, report] = useState<FileResult[]>([]);
   const [problem, fail] = useState("");
   const [format, setFormat] = useState<"auto" | "grok">("auto");
   const [all, list] = useState<History[]>([]);
+  const [digest, setDigest] = useState("");
   const [index, select] = useState(0),
     [title, rename] = useState("");
   const [chosen, pick] = useState<Set<number>>(new Set()),
     [page, show] = useState(0);
   const [filter, search] = useState("");
   const [reviewing, review] = useState(false);
+  const file = files[0];
+  const total = files.length + results.length;
+  const batch = total > 1;
   const chat = all[index];
+  const receiptKey = chat ? JSON.stringify([scope, digest, index]) : "";
+  const receipt = receiptKey && !busy ? importReceipt(receiptKey) : undefined;
+  const blocked =
+    receipt === "saved"
+      ? t("This conversation was already imported here.")
+      : receipt === "unconfirmed"
+        ? t("Save was not confirmed. Check your chats for the result.")
+        : "";
   const lengths = useMemo(() => {
     const encoder = new TextEncoder();
     return (chat?.turns ?? []).map((row) => encoder.encode(row.text).length);
@@ -64,10 +99,11 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
   const needsReview = !reviewing && hidden > 0;
   const bytes = Array.from(chosen).reduce((n, i) => n + (lengths[i] || 0), 0);
   const valid = chosen.size > 0 && chosen.size <= 200 && bytes <= 256 * 1024 && title.trim();
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
+      reading.current?.abort();
     };
   }, []);
   const choose = (items: History[], i: number) => {
@@ -80,45 +116,66 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
     fail("");
     rename(item?.title.slice(0, 120) || (item ? t("{app} conversation", { app: sources[item.source] }) : ""));
   };
-  const load = async (file: File) => {
-    if (pending.current) return;
-    fail("");
-    if (file.size > 16 * 1024 * 1024) {
-      fail(t("Choose an export under 16 MB."));
+  const load = async (next?: File) => {
+    reading.current?.abort();
+    reading.current = null;
+    list([]);
+    setDigest("");
+    choose([], 0);
+    if (!next) {
+      wait(null);
       return;
     }
-    pending.current = true;
-    wait(true);
+    const read = new AbortController();
+    reading.current = read;
+    wait("read");
     try {
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-      if (!active.current) return;
-      const rows = readHistory(file.name, text, format);
-      if (!rows.length) throw new Error();
-      list(rows);
-      choose(rows, 0);
-    } catch {
-      if (active.current)
-        fail(
-          format === "grok"
-            ? t("No messages to import. Choose a file containing one Grok session replay.")
-            : t(
-                "No messages to import. Choose a ChatGPT conversations.json or a Codex or Claude JSONL file.",
-              ),
-        );
+      const { chats, digest } = await readExport(next, format, read.signal);
+      if (read.signal.aborted) return;
+      setDigest(digest);
+      list(chats);
+      choose(chats, 0);
+    } catch (err) {
+      if (!read.signal.aborted)
+        fail(err instanceof Error ? err.message : t("This chat file could not be read."));
     } finally {
-      pending.current = false;
-      if (active.current) wait(false);
+      if (!read.signal.aborted) {
+        reading.current = null;
+        wait(null);
+      }
     }
   };
+  const finish = (result?: FileResult, cancel = false) => {
+    const remaining = result ? files.slice(1) : files;
+    report([
+      ...results,
+      ...(result ? [result] : []),
+      ...(cancel ? remaining.map(({ name }) => ({ name, status: "{name} · Cancelled" as const })) : []),
+    ]);
+    const next = cancel ? [] : remaining;
+    queue(next);
+    void load(next[0]);
+  };
+  const cancel = () => {
+    if (saving.current) {
+      stopAfterSave.current = true;
+      wait("stopping");
+    } else finish(undefined, true);
+  };
   const save = async () => {
-    if (!chat || !valid || pending.current) return;
+    if (!file || !chat || !valid || !online || saving.current || blocked) return;
     if (needsReview) {
       show(0);
       review(true);
       return;
     }
-    pending.current = true;
-    wait(true);
+    if (importReceipt(receiptKey)) {
+      fail(t("Check your chats before trying again."));
+      return;
+    }
+    recordImport(receiptKey, "unconfirmed");
+    saving.current = true;
+    wait("save");
     fail("");
     try {
       const saved = await call("conversations.import", {
@@ -128,16 +185,35 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
         title: title.trim(),
         turns: chat.turns.filter((_, n) => chosen.has(n)),
       });
-      if (active.current) {
+      recordImport(receiptKey, "saved");
+      if (!active.current) return;
+      if (batch) finish({ name: file.name, status: "{name} · Saved" }, stopAfterSave.current);
+      else {
         close();
         go("/chat/" + saved.id);
       }
     } catch (err) {
-      if (active.current)
-        fail(err instanceof Error ? err.message : t("Check your chats before trying again."));
+      const rejected = rejectedImport(err);
+      if (rejected) recordImport(receiptKey);
+      if (!active.current) return;
+      const detail = rejected
+        ? said(err.message)
+        : t("Save was not confirmed. Check your chats for the result.");
+      if (stopAfterSave.current)
+        finish(
+          {
+            name: file.name,
+            status: rejected ? "{name} · Save failed" : "{name} · Save unconfirmed",
+            detail,
+          },
+          true,
+        );
+      else {
+        fail(detail);
+        wait(null);
+      }
     } finally {
-      pending.current = false;
-      if (active.current) wait(false);
+      saving.current = false;
     }
   };
   return (
@@ -146,61 +222,114 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
       width="lg"
       title={t("Import a chat")}
       onOpenChange={(open) => {
-        if (!open && !pending.current) close();
+        if (!open && !saving.current) close();
       }}
       actions={
-        chat ? (
+        batch || chat ? (
           <>
-            <p role="status" className="mr-auto self-center text-xs text-fg2">
-              {t("{n} of {all} selected · {kb} KB", {
-                n: chosen.size,
-                all: chat.turns.length,
-                kb: Math.ceil(bytes / 1024),
-              })}
-              {chat.skipped > 0 && " · " + t("Skipped {n} other entries", { n: chat.skipped })}
-            </p>
-            <Button
-              disabled={busy}
-              kind="ghost"
-              onClick={() => {
-                list([]);
-                choose([], 0);
-              }}
-            >
-              {t("Choose another file")}
-            </Button>
-            <Button disabled={!valid} kind="primary" busy={busy} onClick={save}>
-              {needsReview ? t("Review selection") : t("Save selected messages")}
-            </Button>
+            {chat && (
+              <p role="status" className="mr-auto self-center text-xs text-fg2">
+                {t("{n} of {all} selected · {kb} KB", {
+                  n: chosen.size,
+                  all: chat.turns.length,
+                  kb: Math.ceil(bytes / 1024),
+                })}
+                {chat.skipped > 0 && " · " + t("Skipped {n} other entries", { n: chat.skipped })}
+              </p>
+            )}
+            {batch ? (
+              file ? (
+                <>
+                  <Button kind="ghost" disabled={busy === "stopping"} onClick={cancel}>
+                    {t("Cancel import")}
+                  </Button>
+                  <Button
+                    disabled={!!busy}
+                    onClick={() =>
+                      finish({ name: file.name, status: "{name} · Skipped", detail: blocked || problem })
+                    }
+                  >
+                    {t("Skip file")}
+                  </Button>
+                </>
+              ) : (
+                <Button kind="primary" onClick={close}>
+                  {t("Done")}
+                </Button>
+              )
+            ) : (
+              <Button
+                disabled={!!busy}
+                kind="ghost"
+                onClick={() => {
+                  queue([]);
+                  void load();
+                }}
+              >
+                {t("Choose another file")}
+              </Button>
+            )}
+            {chat && (
+              <Button disabled={!valid || !!blocked || !online} kind="primary" busy={!!busy} onClick={save}>
+                {needsReview ? t("Review selection") : t("Save selected messages")}
+              </Button>
+            )}
           </>
         ) : undefined
       }
     >
       <div className="flex min-w-0 flex-col gap-3 text-sm">
-        {!chat ? (
+        {batch && (
+          <section aria-label={t("Import progress")} className="rounded-lg border p-3">
+            <div role="status">
+              <p>{t("{n} of {total} files processed", { n: results.length, total })}</p>
+              {file && (
+                <p className="font-medium wrap-anywhere">
+                  {t("File {n} of {total} · {name}", { n: results.length + 1, total, name: file.name })}
+                </p>
+              )}
+              {busy === "read" && <p>{t("Reading chat file…")}</p>}
+              {busy === "stopping" && <p>{t("Stopping after the current save…")}</p>}
+            </div>
+            {results.length > 0 && (
+              <ul className="mt-2 max-h-28 overflow-y-auto text-fg2">
+                {results.map(({ name, status, detail }, i) => (
+                  <li key={i} className="wrap-anywhere">
+                    {t(status, { name })}
+                    {detail && <p>{detail}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+        {!chat && !batch && (
           <section className="flex flex-col items-start gap-3 rounded-xl border bg-inner p-5">
             <h3 className="text-base font-semibold">{t("Continue a previous conversation")}</h3>
             <Field label={t("Chat file format")}>
               <Select
                 value={format}
-                disabled={busy}
+                disabled={!!busy}
                 onChange={(value) => {
                   setFormat(value === "grok" ? "grok" : "auto");
                   fail("");
                 }}
                 options={[
-                  { value: "auto", label: t("ChatGPT, Codex or Claude") },
+                  { value: "auto", label: t("Detect file format") },
                   { value: "grok", label: t("Grok session replay") },
                 ]}
               />
             </Field>
             <p>
               {format === "grok"
-                ? t("Choose one Grok session replay in JSON or JSONL. Preview stays on this device.")
+                ? t(
+                    "Choose Grok replays in JSON or JSONL with one session per file. Preview stays on this device.",
+                  )
                 : t(
-                    "Choose conversations.json from your ChatGPT export, or one Codex or Claude JSONL file. Preview stays on this device.",
+                    "Choose ChatGPT conversations.json, Codex or Claude JSONL, or Grok replays in JSON or JSONL. Preview stays on this device.",
                   )}
             </p>
+            <p>{t("You can choose multiple files to review and save one at a time.")}</p>
             <p className="text-fg2">
               {t(
                 "Only text is included. Tool activity, attachments and hidden messages stay out. Check for personal details before saving.",
@@ -209,25 +338,31 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
             <input
               ref={picker}
               type="file"
+              multiple
+              disabled={!!busy}
               className="hidden"
               accept=".json,.jsonl,.ndjson"
               aria-label={t("Chat export")}
               onChange={(e) => {
-                const f = e.currentTarget.files?.[0];
+                const selected = Array.from(e.currentTarget.files ?? []);
                 e.currentTarget.value = "";
-                if (f) void load(f);
+                if (!selected.length || reading.current) return;
+                queue(selected);
+                report([]);
+                void load(selected[0]);
               }}
             />
-            <Button icon={FileInput} kind="primary" busy={busy} onClick={() => picker.current?.click()}>
-              {t("Choose chat file")}
+            <Button icon={FileInput} kind="primary" busy={!!busy} onClick={() => picker.current?.click()}>
+              {t("Choose chat files")}
             </Button>
           </section>
-        ) : (
+        )}
+        {chat && (
           <>
             {all.length > 1 && (
               <Field label={t("Choose a conversation")}>
                 <Select
-                  disabled={busy}
+                  disabled={!!busy}
                   value={String(index)}
                   onChange={(v) => choose(all, Number(v))}
                   options={all.map((c, i) => ({
@@ -238,7 +373,12 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
               </Field>
             )}
             <Field label={t("Chat title")}>
-              <Input value={title} maxLength={120} disabled={busy} onChange={(e) => rename(e.target.value)} />
+              <Input
+                value={title}
+                maxLength={120}
+                disabled={!!busy}
+                onChange={(e) => rename(e.target.value)}
+              />
             </Field>
             <div className="rounded-lg bg-inner p-3 text-fg2">
               <p className="font-medium wrap-anywhere text-fg">
@@ -261,7 +401,7 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
                     review(false);
                     show(0);
                   }}
-                  disabled={busy}
+                  disabled={!!busy}
                 >
                   {t("Back to all messages")}
                 </Button>
@@ -269,7 +409,7 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
             ) : (
               <>
                 <Input
-                  disabled={busy}
+                  disabled={!!busy}
                   value={filter}
                   aria-label={t("Filter messages")}
                   placeholder={t("Filter messages")}
@@ -280,20 +420,20 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
                 />
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
-                    disabled={busy || !matches.length || matches.length > 200}
+                    disabled={!!busy || !matches.length || matches.length > 200}
                     onClick={() => pick(new Set([...chosen, ...matches]))}
                   >
                     {filter.trim() ? t("Select matching") : t("Select all messages")}
                   </Button>
                   {pages > 1 && (
                     <Button
-                      disabled={busy || !slice.length}
+                      disabled={!!busy || !slice.length}
                       onClick={() => pick(new Set([...chosen, ...slice]))}
                     >
                       {t("Select page")}
                     </Button>
                   )}
-                  <Button disabled={busy || !chosen.size} kind="ghost" onClick={() => pick(new Set())}>
+                  <Button disabled={!!busy || !chosen.size} kind="ghost" onClick={() => pick(new Set())}>
                     {t("Clear selection")}
                   </Button>
                 </div>
@@ -311,7 +451,7 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
                     <Checkbox
                       label={i + 1 + " · " + historyLabel(chat.source, row.speaker)}
                       checked={chosen.has(i)}
-                      disabled={busy}
+                      disabled={!!busy}
                       onChange={(on) =>
                         pick((old) => {
                           const next = new Set(old);
@@ -330,7 +470,7 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
             </div>
             {pages > 1 && (
               <div className="flex items-center justify-between">
-                <Button icon={ArrowLeft} disabled={busy || !current} onClick={() => show(current - 1)}>
+                <Button icon={ArrowLeft} disabled={!!busy || !current} onClick={() => show(current - 1)}>
                   {t("Previous")}
                 </Button>
                 <span>
@@ -338,7 +478,7 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
                 </span>
                 <Button
                   icon={ArrowRight}
-                  disabled={busy || current + 1 >= pages}
+                  disabled={!!busy || current + 1 >= pages}
                   onClick={() => show(current + 1)}
                 >
                   {t("Next")}
@@ -350,10 +490,13 @@ function Review({ agents, close }: { agents: Agent[]; close: () => void }) {
             )}
           </>
         )}
-        {problem && (
+        {(blocked || problem) && (
           <p role="alert" className="text-fail">
-            {problem}
+            {blocked || problem}
           </p>
+        )}
+        {!online && chat && !blocked && !busy && (
+          <p role="status">{t("Try again once Chausar reconnects.")}</p>
         )}
       </div>
     </Dialog>

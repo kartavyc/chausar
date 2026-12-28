@@ -10,25 +10,46 @@ export const historyHi = {
   "Imported from {app} · Person": "{app} से आयात · व्यक्ति",
   "{app} conversation": "{app} चैट",
   "Choose an export under 16 MB.": "16 MB तक की फ़ाइल चुनें।",
-  "No messages to import. Choose a ChatGPT conversations.json or a Codex or Claude JSONL file.":
-    "आयात के लिए कोई संदेश नहीं मिला। ChatGPT की conversations.json या Codex या Claude की JSONL फ़ाइल चुनें।",
+  "No messages to import. Choose a ChatGPT, Codex, Claude or Grok export.":
+    "आयात के लिए कोई संदेश नहीं मिला। ChatGPT, Codex, Claude या Grok की निर्यात फ़ाइल चुनें।",
+  "This chat file could not be read.": "यह चैट फ़ाइल पढ़ी नहीं जा सकी।",
   "Check your chats before trying again.": "फिर कोशिश करने से पहले अपनी चैट देखें।",
+  "Try again once Chausar reconnects.": "चौसर के फिर से जुड़ने पर दोबारा कोशिश करें।",
+  "This device could not check the chat file for duplicates.":
+    "यह डिवाइस जाँच नहीं सका कि चैट फ़ाइल पहले आयात हुई है या नहीं।",
+  "This conversation was already imported here.": "यह चैट यहाँ पहले ही आयात हो चुकी है।",
+  "Save was not confirmed. Check your chats for the result.":
+    "चैट सहेजे जाने की पुष्टि नहीं हुई। नतीजा देखने के लिए अपनी चैट देखें।",
+  "Cancel import": "आयात रद्द करें",
+  "Skip file": "फ़ाइल छोड़ें",
+  "Import progress": "आयात की प्रगति",
+  "{n} of {total} files processed": "{total} में से {n} फ़ाइलों पर काम पूरा हुआ",
+  "File {n} of {total} · {name}": "{total} में से फ़ाइल {n} · {name}",
+  "Reading chat file…": "चैट फ़ाइल पढ़ रहे हैं…",
+  "Stopping after the current save…": "मौजूदा चैट सहेजने की कोशिश पूरी होने पर रुकेंगे…",
+  "{name} · Saved": "{name} · सहेजी गई",
+  "{name} · Skipped": "{name} · छोड़ी गई",
+  "{name} · Cancelled": "{name} · रद्द की गई",
+  "{name} · Save failed": "{name} · सहेजी नहीं जा सकी",
+  "{name} · Save unconfirmed": "{name} · सहेजने की पुष्टि नहीं हुई",
+  "You can choose multiple files to review and save one at a time.":
+    "आप एक से ज़्यादा फ़ाइलें चुन सकते हैं। हर फ़ाइल की अलग से समीक्षा करें और उसे सहेजें।",
   "Choose another file": "दूसरी फ़ाइल चुनें",
   "Chat file format": "चैट फ़ाइल का फ़ॉर्मैट",
-  "ChatGPT, Codex or Claude": "ChatGPT, Codex या Claude",
+  "Detect file format": "फ़ाइल का फ़ॉर्मैट पहचानें",
   "Grok session replay": "Grok सेशन का रिकॉर्ड",
-  "Choose one Grok session replay in JSON or JSONL. Preview stays on this device.":
-    "JSON या JSONL में एक Grok सेशन का रिकॉर्ड चुनें। झलक सिर्फ़ इस डिवाइस पर रहेगी।",
+  "Choose Grok replays in JSON or JSONL with one session per file. Preview stays on this device.":
+    "JSON या JSONL में Grok सेशन के रिकॉर्ड चुनें। हर फ़ाइल में एक ही सेशन होना चाहिए। झलक सिर्फ़ इस डिवाइस पर रहेगी।",
   "No messages to import. Choose a file containing one Grok session replay.":
     "आयात के लिए कोई संदेश नहीं मिला। ऐसी फ़ाइल चुनें जिसमें एक Grok सेशन का रिकॉर्ड हो।",
   "Save selected messages": "चुने गए संदेश सहेजें",
   "Continue a previous conversation": "पुरानी चैट आगे बढ़ाएँ",
-  "Choose conversations.json from your ChatGPT export, or one Codex or Claude JSONL file. Preview stays on this device.":
-    "अपने ChatGPT निर्यात की conversations.json या Codex या Claude की एक JSONL फ़ाइल चुनें। झलक सिर्फ़ इस डिवाइस पर रहेगी।",
+  "Choose ChatGPT conversations.json, Codex or Claude JSONL, or Grok replays in JSON or JSONL. Preview stays on this device.":
+    "ChatGPT की conversations.json, Codex या Claude की JSONL फ़ाइलें, या JSON या JSONL में Grok सेशन के रिकॉर्ड चुनें। झलक सिर्फ़ इस डिवाइस पर रहेगी।",
   "Only text is included. Tool activity, attachments and hidden messages stay out. Check for personal details before saving.":
     "सिर्फ़ टेक्स्ट शामिल है। टूल गतिविधि, फ़ाइलें और छिपे संदेश शामिल नहीं हैं। सहेजने से पहले निजी जानकारी जाँच लें।",
   "Chat export": "निर्यात की हुई चैट",
-  "Choose chat file": "चैट की फ़ाइल चुनें",
+  "Choose chat files": "चैट की फ़ाइलें चुनें",
   "Choose a conversation": "एक चैट चुनें",
   "Chat title": "चैट का शीर्षक",
   "Save to {name} · {agents}": "{name} में सहेजें · {agents}",
