@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) mod expiry;
 mod idle;
 mod profile;
+pub(crate) mod recent;
 mod view;
 
 pub const VIEW_W: u32 = 1280;
@@ -115,6 +116,7 @@ pub struct Frame {
 }
 
 pub struct LiveTab {
+    recent: Mutex<recent::Activity>,
     pub id: String,
     pub workspace_id: String,
     pub profile_id: String,
@@ -489,6 +491,7 @@ impl Hub {
             checkout
         };
         let t = Arc::new(LiveTab {
+            recent: Mutex::default(),
             id: id.into(),
             workspace_id: ws.into(),
             profile_id: profile.into(),

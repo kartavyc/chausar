@@ -653,7 +653,9 @@ pub(crate) async fn drive(c: &Ctx, tab: &str) -> Result<(Tab, Arc<LiveTab>)> {
     let live = hub(c)?.ensure(c, tab).await?;
     crate::checkout::check(c, &live).await?;
     // Attaching or restoring a tab can outlast a grant or an owner takeover.
-    Ok((check_turn(c, tab)?, live))
+    let tab = check_turn(c, tab)?;
+    live.note_use(c);
+    Ok((tab, live))
 }
 
 /// Hand the tab to the owner and say why.
@@ -2348,6 +2350,7 @@ pub fn register(s: &mut Setup) {
                 tab.url = url;
                 tab.title.clear();
                 tab.dialog = None;
+            t.note_use(&c);
                 tab.reason = None;
             }
             Ok(tab)

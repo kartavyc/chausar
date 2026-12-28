@@ -87,6 +87,7 @@ impl Module for BrowserModule {
         foreground::register(s);
         location::register(s);
         defaults::register(s);
+        hub::recent::register(s);
         elements::register(s);
         batch::register(s);
         pictures::register(s);
