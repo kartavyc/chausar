@@ -137,17 +137,17 @@ pub(super) fn release(
     Ok(())
 }
 
+pub(super) struct Seen<'a> {
+    pub id: Option<&'a str>,
+    pub upto: i64,
+    pub usage: Option<&'a Usage>,
+    pub had: bool,
+    pub workspace_rules_revision: i64,
+}
+
 /// Remember the session of a turn. `had` says one was on record when the turn began: if it is gone
 /// now, or the turn was cut off, something was deleted or forgotten meanwhile and this copy knows it.
-pub fn save(
-    tx: &Tx,
-    run: &Run,
-    provider: &str,
-    session: Option<&str>,
-    seen: i64,
-    usage: Option<&Usage>,
-    had: bool,
-) -> Result<()> {
+pub(super) fn save(tx: &Tx, run: &Run, provider: &str, seen: Seen<'_>) -> Result<()> {
     let cut: bool = tx
         .query_row("SELECT turn<>? FROM runs WHERE id=?", params![run.turn, run.id], |r| r.get(0))
         .optional()?
@@ -157,13 +157,27 @@ pub fn save(
         [&run.conversation_id, &run.agent_id, provider],
         |r| r.get(0),
     )?;
-    if cut || had && !there {
-        return session.map_or(Ok(()), |s| leave_from_turn(tx, run, provider, s));
+    if cut || seen.had && !there {
+        return seen.id.map_or(Ok(()), |s| leave_from_turn(tx, run, provider, s));
     }
+    // Stamp the rules assembled for this turn, even if the owner applied a new
+    // version while it ran. Older bindings stay in history for normal removal.
     tx.execute(
-        "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,usage,updated_at) VALUES(?1,?2,?3,?4,?5,coalesce(?6,'{}'),?7)
-         ON CONFLICT DO UPDATE SET session=excluded.session, seen_upto=excluded.seen_upto, usage=coalesce(?6,usage), updated_at=excluded.updated_at",
-        params![run.conversation_id, run.agent_id, provider, session, seen, usage.map(serde_json::to_string).transpose()?, tx.now],
+        "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,usage,updated_at)
+         VALUES(?1,?2,?3,?4,?5,json_set(coalesce(?6,'{}'),'$.workspace_rules_revision',?7),?8)
+         ON CONFLICT DO UPDATE SET session=excluded.session, seen_upto=excluded.seen_upto,
+         usage=CASE WHEN ?6 IS NULL AND coalesce(usage->>'$.workspace_rules_revision',0)=?7
+                    THEN usage ELSE excluded.usage END, updated_at=excluded.updated_at",
+        params![
+            run.conversation_id,
+            run.agent_id,
+            provider,
+            seen.id,
+            seen.upto,
+            seen.usage.map(serde_json::to_string).transpose()?,
+            seen.workspace_rules_revision,
+            tx.now
+        ],
     )?;
     Ok(())
 }

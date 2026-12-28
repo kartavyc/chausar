@@ -203,17 +203,24 @@ pub struct Session {
     pub compact_next: bool,
 }
 pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) -> Result<Session> {
+    let rules_revision = agent::workspace_rules::applied_revision(c, agent)?;
     Ok(c.query_row(
         "SELECT session, seen_upto, usage, compact_next FROM agent_sessions WHERE conversation_id=? AND agent_id=? AND provider_id=?",
         [conversation, agent, provider],
         |r| {
             let u: serde_json::Value = chausar_kernel::json_col(r, "usage")?;
+            let compact_next = r.get(3)?;
+            // A provider can keep old standing instructions in its own history.
+            // Replay Chausar's transcript when the owner has applied a new revision.
+            if u["workspace_rules_revision"].as_i64().unwrap_or(0) != rules_revision {
+                return Ok(Session { compact_next, ..Session::default() });
+            }
             Ok(Session {
                 id: r.get(0)?,
                 seen_upto: r.get(1)?,
                 used: u["context_tokens"].as_u64().unwrap_or(0),
                 window: u["context_window"].as_u64().unwrap_or(0),
-                compact_next: r.get(3)?,
+                compact_next,
             })
         },
     )
@@ -240,6 +247,7 @@ pub fn undelivered(c: &Connection, run: &str) -> Result<Vec<Told>> {
 
 pub struct Assembled {
     pub(crate) history_mark: i64,
+    pub(crate) workspace_rules_revision: i64,
     pub input: Vec<Input>,
     pub history: Vec<Past>,
     /// `history` covers the conversation up to here.
@@ -591,6 +599,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let memories = recalled.into_iter().map(|m| m.id).collect();
     Ok(Assembled {
         history_mark: crate::forget::mark(c)?,
+        workspace_rules_revision: agent::workspace_rules::applied_revision(c, &a.id)?,
         input: vec![Input::Text { text: blocks.join("\n\n") }],
         history,
         cut,

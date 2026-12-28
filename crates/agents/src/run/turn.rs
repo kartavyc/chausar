@@ -696,7 +696,18 @@ impl Turn<'_> {
         if conversation::history_changed_since(tx, chat, told.history_mark)? {
             return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));
         }
-        session::save(tx, &self.run, &self.r.provider_id, id, seen, usage, self.had)
+        session::save(
+            tx,
+            &self.run,
+            &self.r.provider_id,
+            session::Seen {
+                id,
+                upto: seen,
+                usage,
+                had: self.had,
+                workspace_rules_revision: told.workspace_rules_revision,
+            },
+        )
     }
 
     /// The runtime finished its turn.

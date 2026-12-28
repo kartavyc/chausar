@@ -4,7 +4,7 @@ mod common;
 
 use chausar_agents::agent::{agent_dir, get};
 use chausar_kernel::{Actor, Code};
-use chausar_providers::testkit::{Scripted, answer};
+use chausar_providers::testkit::{Scripted, Step, answer};
 use common::{Desk, id};
 use serde_json::{Value, json};
 use std::{
@@ -78,6 +78,7 @@ async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     d.until(second["run_id"].as_str().unwrap(), "done").await;
     let turn = d.brain.last().unwrap();
     assert!(turn.system.contains(text));
+    assert!(turn.session.is_none());
     assert_eq!(turn.cwd, directory);
     assert_eq!(turn.extra_dirs, [project.clone()]);
 
@@ -99,6 +100,91 @@ async fn rules_stay_on_disk_until_the_owner_applies_a_reviewed_version() {
     assert!(turn.system.contains(text));
     assert!(turn.extra_dirs.is_empty());
     fs::remove_dir_all(outside.root()).unwrap();
+}
+
+#[tokio::test]
+async fn applying_claude_md_replaces_the_provider_session_after_restart() {
+    let d = desk().await;
+    let agent = id(&d.lead().await);
+    let chat = d.chat().await;
+    let librarian = d.agent("Library").await;
+    let library_chat = id(&d.ok("conversations.create", json!({"agent_ids":[librarian]})).await);
+    let path = folder(&d, &agent).join("CLAUDE.md");
+    let first = "Use the amber reading list.";
+    let second = "Use the indigo reading list.";
+    write(&path, first);
+    let review = d.ok(READ, json!({"id":agent})).await;
+    assert_eq!(review["name"], "CLAUDE.md");
+    d.ok(APPLY, approve(&agent, &review, "")).await;
+
+    let msg = d.say(&library_chat, "Find the library timetable.").await;
+    d.until(msg["run_id"].as_str().unwrap(), "done").await;
+    let msg = d.say(&chat, "Find the classroom timetable.").await;
+    d.until(msg["run_id"].as_str().unwrap(), "done").await;
+
+    let saved = d.ok(SAVE, edit(&agent, &review, second)).await;
+    let d = d.restart().await;
+    let msg = d.say(&chat, "Check tomorrow's classes.").await;
+    d.until(msg["run_id"].as_str().unwrap(), "done").await;
+    let turn = d.brain.last().unwrap();
+    let previous = turn.session.expect("saving a draft keeps the provider session");
+    assert!(turn.system.contains(first));
+    assert!(!turn.system.contains(second));
+
+    d.ok(APPLY, approve(&agent, &saved, first)).await;
+    fs::write(path, [0xff]).unwrap();
+    let d = d.restart().await;
+    let msg = d.say(&chat, "Check Friday's classes.").await;
+    d.until(msg["run_id"].as_str().unwrap(), "done").await;
+    let turn = d.brain.last().unwrap();
+    assert!(turn.session.is_none());
+    assert_eq!(turn.system.matches(second).count(), 1);
+    assert!(!turn.system.contains(first));
+    assert!(turn.history.iter().any(|p| p.text.contains("Find the classroom timetable.")));
+    assert!(!turn.history.iter().any(|p| p.text.contains("Find the library timetable.")));
+
+    let d = d.restart().await;
+    let msg = d.say(&chat, "Check next week's classes.").await;
+    d.until(msg["run_id"].as_str().unwrap(), "done").await;
+    let turn = d.brain.last().unwrap();
+    assert_ne!(turn.session.expect("the replacement session survives restart"), previous);
+    assert!(turn.system.contains(second));
+
+    let msg = d.say(&library_chat, "Check the library hours.").await;
+    d.until(msg["run_id"].as_str().unwrap(), "done").await;
+    let turn = d.brain.last().unwrap();
+    assert!(turn.session.is_some());
+    assert!(!turn.system.contains(second));
+}
+
+#[tokio::test]
+async fn an_in_flight_turn_cannot_mark_its_session_with_a_newly_applied_revision() {
+    let d = desk().await;
+    let agent = id(&d.lead().await);
+    let chat = d.chat().await;
+    let draft = "Use the checked workshop roster.";
+    let absent = d.ok(READ, json!({"id":agent})).await;
+    let review = d.ok(SAVE, edit(&agent, &absent, draft)).await;
+    d.brain.then([Step::AwaitSteer, answer("Roster found.")]);
+    let work = d.say(&chat, "Find the workshop roster.").await;
+    let run = work["run_id"].as_str().unwrap();
+    d.turns(1).await;
+    assert!(!d.brain.last().unwrap().system.contains(draft));
+
+    d.ok(APPLY, approve(&agent, &review, "")).await;
+    let sent = d
+        .ok("messages.send", json!({"conversation_id":chat,"text":"Check the spelling too.","mode":"steer"}))
+        .await;
+    assert_eq!(sent["run_id"], run);
+    assert_eq!(sent["delivery"], "steered");
+    d.until(run, "done").await;
+
+    let msg = d.say(&chat, "Who is coming today?").await;
+    d.until(msg["run_id"].as_str().unwrap(), "done").await;
+    let turn = d.brain.last().unwrap();
+    assert!(turn.session.is_none());
+    assert!(turn.system.contains(draft));
+    assert!(turn.history.iter().any(|p| p.text.contains("Roster found.")));
 }
 
 #[tokio::test]

@@ -1,10 +1,24 @@
 //! Files are drafts until the owner applies a reviewed revision to the existing profile.
 
 use super::{Agent, AgentState, AgentUpdate, agent_dir_parts, in_workspace, update};
-use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Op, Result, Setup};
+use chausar_kernel::{Actor, Code, Ctx, Effect, Error, NewEvent, Op, Result, Setup};
 use chausar_providers::workspace_rules::{self as disk, RulesFile};
+use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::json;
+
+const APPLIED: &str = "workspace_rules_applied";
+
+/// A local generation for the reviewed profile text. Prompt assembly never opens the file.
+pub(crate) fn applied_revision(db: &Connection, agent: &str) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT coalesce((SELECT seq FROM events WHERE entity_id=?1 AND topic='agents' AND kind=?2
+         ORDER BY seq DESC LIMIT 1),0)",
+        params![agent, APPLIED],
+        |r| r.get(0),
+    )?)
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -104,7 +118,7 @@ pub(super) fn register(s: &mut Setup) {
                         "The workspace instruction file changed. Reload it to review the latest version.",
                     ));
                 }
-                update(
+                let updated = update(
                     tx,
                     ws,
                     AgentUpdate {
@@ -114,7 +128,11 @@ pub(super) fn register(s: &mut Setup) {
                         ..AgentUpdate::default()
                     },
                     None,
-                )
+                )?;
+                if updated.profile.instructions != a.profile.instructions {
+                    tx.emit(NewEvent::new(ws, "agents", APPLIED, &updated.id, json!({})))?;
+                }
+                Ok(updated)
             })
         },
     );

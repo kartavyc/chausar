@@ -18,7 +18,7 @@ pub(crate) mod guidance;
 mod ops;
 pub(crate) mod portrait;
 pub(crate) mod profile_proposal;
-mod workspace_rules;
+pub(crate) mod workspace_rules;
 pub(crate) mod yes;
 pub(crate) use ops::register;
 pub use ops::{AgentCreate, AgentDuplicate, AgentUpdate, AgentsArrange, AgentsList};
