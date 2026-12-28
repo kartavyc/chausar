@@ -36,12 +36,22 @@ for (const language of ["en", "hi"] as const) {
       localStorage.setItem("chausar.prefs", JSON.stringify({ language }));
     }, language);
     const sent: { notify: Notify; expected_notify: Notify }[] = [];
+    const heldReads = new Set<number>();
+    const releaseReads = Promise.withResolvers<void>();
+    let holdReads = false;
     await page.routeWebSocket("**/rpc", (socket) => {
       const host = socket.connectToServer();
-      host.onMessage((raw) => socket.send(raw));
+      host.onMessage(async (raw) => {
+        const reply = JSON.parse(String(raw));
+        if (heldReads.has(reply.id)) await releaseReads.promise;
+        socket.send(raw);
+      });
       socket.onMessage(async (raw) => {
         const request = JSON.parse(String(raw));
-        if (request.op === "agents.update") {
+        if (holdReads && request.op === "agents.get" && request.workspace === ws && request.input.id === id) {
+          heldReads.add(request.id);
+        }
+        if (request.op === "agents.update" && request.workspace === ws && request.input.id === id) {
           sent.push(request.input);
           if (sent.length === 1) {
             socket.send(
@@ -53,6 +63,8 @@ for (const language of ["en", "hi"] as const) {
             return;
           }
           if (sent.length === 2) {
+            // Keep the other writer's event-driven refresh in flight when the owner reloads.
+            holdReads = true;
             await app.call("agents.update", { id, notify: "everything" }, ws);
           }
         }
@@ -69,12 +81,24 @@ for (const language of ["en", "hi"] as const) {
     await expect(page.getByRole("alert").filter({ hasText: words.failure })).toBeVisible();
     expect(await read()).toMatchObject({ notify: "needs_you" });
     await expect(never).toBeChecked();
-    await save.click();
-    await expect(page.getByRole("alert").filter({ hasText: words.stale })).toBeVisible();
-    expect(await read()).toMatchObject({ notify: "everything" });
-    await expect(never).toBeDisabled();
-    await page.getByRole("button", { name: words.load }).click();
-    await expect(group.getByRole("radio", { name: words.all })).toBeChecked();
+    const stale = page.getByRole("alert").filter({ hasText: words.stale });
+    const load = page.getByRole("button", { name: words.load, exact: true });
+    const all = group.getByRole("radio", { name: words.all });
+    try {
+      await save.click();
+      await expect(stale).toBeVisible();
+      expect(await read()).toMatchObject({ notify: "everything" });
+      await expect.poll(() => heldReads.size).toBeGreaterThan(0);
+      await expect(never).toBeDisabled();
+      await expect(load).toBeEnabled();
+      holdReads = false;
+      await load.click();
+      await expect(all).toBeChecked();
+      await expect(all).toBeEnabled();
+      await expect(stale).toHaveCount(0);
+    } finally {
+      releaseReads.resolve();
+    }
     await never.click();
     await save.click();
     await expect.poll(read).toMatchObject({ notify: "nothing" });

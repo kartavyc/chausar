@@ -1,6 +1,7 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Notify } from "@/contracts";
-import { type Agent, useAction, useCurrentServer, useOp, useOperations } from "@/engine";
+import { type Agent, type EngineError, useAction, useCurrentServer, useOp, useOperations } from "@/engine";
 import { settingPath } from "@/features/settings/targets";
 import { t } from "@/i18n";
 import { Button, Choices, ErrorNote, Section, toast } from "@/kit";
@@ -37,15 +38,25 @@ export function AgentNotifications({ agent }: { agent: Agent }) {
   );
 }
 
+export async function reloadNotificationLevel(refetch: UseQueryResult<Agent, EngineError>["refetch"]) {
+  // Start a read after the click. An in-flight read may predate the conflict.
+  let result = await refetch({ cancelRefetch: true });
+  // A live event can start another read as this one settles. Follow it without
+  // cancelling it so the editor only discards the draft after a settled success.
+  while (result.isFetching) result = await refetch({ cancelRefetch: false });
+  return result.isSuccess;
+}
+
 function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean }) {
   const [draft, edit] = useState<{ before: Notify; level: Notify }>();
+  const [loadingSaved, setLoadingSaved] = useState(false);
   const query = useOp("agents.get", { id: agent.id });
   const current = query.data ?? agent;
   const saved = current.notify ?? "needs_you";
   const update = useAction("agents.update", {
     quiet: true,
     onSuccess: async () => {
-      await query.refetch();
+      await reloadNotificationLevel(query.refetch);
       edit(undefined);
     },
   });
@@ -54,16 +65,20 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
   const supported = !!schema?.properties?.expected_notify;
   const oldHost = !!schema && !supported;
   const archived = current.state === "archived";
-  const busy = update.isPending || query.isFetching;
+  const busy = update.isPending || loadingSaved || query.isFetching;
   const stale = !update.isPending && !!draft && (draft.before !== saved || update.error?.code === "conflict");
   const readOnly = !allowed || !supported || archived || !!query.error;
   const level = draft?.level ?? saved;
 
   const loadSaved = async () => {
-    const refreshed = await query.refetch();
-    if (refreshed.isSuccess) {
-      edit(undefined);
-      update.reset();
+    setLoadingSaved(true);
+    try {
+      if (await reloadNotificationLevel(query.refetch)) {
+        edit(undefined);
+        update.reset();
+      }
+    } finally {
+      setLoadingSaved(false);
     }
   };
 
@@ -127,7 +142,7 @@ function NotificationEditor({ agent, allowed }: { agent: Agent; allowed: boolean
             <p role="alert" className="text-sm font-medium">
               {t("The notification level changed elsewhere. Load the saved choice before editing again.")}
             </p>
-            <Button size="sm" disabled={busy} onClick={() => void loadSaved()}>
+            <Button size="sm" busy={loadingSaved} onClick={() => void loadSaved()}>
               {t("Load saved choice")}
             </Button>
           </div>
