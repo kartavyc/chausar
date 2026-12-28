@@ -31,7 +31,9 @@ test("search opens each server panel, on the control itself or the page that has
 
   await search().fill("audit");
   await search().press("Enter");
+  await expect(page.getByRole("group", { name: "Access history" })).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Access history" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Access history" })).toBeVisible();
   await page.keyboard.press("Escape");
