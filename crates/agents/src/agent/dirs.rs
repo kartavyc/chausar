@@ -48,6 +48,58 @@ pub(crate) fn database_home(c: &Connection) -> Option<PathBuf> {
     c.path().filter(|p| !p.is_empty()).and_then(|p| Path::new(p).parent()).map(Path::to_path_buf)
 }
 
+/// Reserve only immediate names, including files and broken links. Never open their contents.
+pub(super) fn reserve_existing(home: &Path, ws: &str, mut reserve: impl FnMut(&str)) -> Result<()> {
+    if ws.contains(['/', '\\']) || !matches!(Path::new(ws).components().next(), Some(Component::Normal(_))) {
+        return Err(super::bad_agent_dir());
+    }
+    #[cfg(unix)]
+    {
+        use rustix::fs::{self, Dir, Mode, OFlags};
+        use rustix::io::Errno;
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let mut dir = fs::open(home, flags, Mode::empty()).map_err(std::io::Error::from)?;
+        for part in ["files", ws, "Agents"] {
+            dir = match fs::openat(&dir, part, flags, Mode::empty()) {
+                Ok(next) => next,
+                Err(Errno::NOENT) => return Ok(()),
+                Err(_) => return Err(super::bad_agent_dir()),
+            };
+        }
+        for entry in Dir::read_from(&dir).map_err(std::io::Error::from)? {
+            let entry = entry.map_err(std::io::Error::from)?;
+            if let Ok(name) = entry.file_name().to_str() {
+                reserve(name);
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let mut dir = home.to_path_buf();
+        for part in ["files", ws, "Agents"] {
+            dir.push(part);
+            match std::fs::symlink_metadata(&dir) {
+                Ok(info) if info.is_dir() && !info.is_symlink() =>
+                {
+                    #[cfg(windows)]
+                    if std::os::windows::fs::MetadataExt::file_attributes(&info) & 0x400 != 0 {
+                        return Err(super::bad_agent_dir());
+                    }
+                }
+                Ok(_) => return Err(super::bad_agent_dir()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        for entry in std::fs::read_dir(dir)? {
+            if let Some(name) = entry?.file_name().to_str() {
+                reserve(name);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn real_folder(d: &str) -> Result<PathBuf> {
     let p = Path::new(d);
     if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {

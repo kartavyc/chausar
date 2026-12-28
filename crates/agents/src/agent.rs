@@ -312,16 +312,26 @@ pub fn agent_dir(home: &chausar_kernel::Home, a: &Agent) -> Result<PathBuf> {
     }
 }
 fn folder_name(tx: &Tx, ws: &str, name: &str) -> Result<String> {
+    use chausar_files::paths::key_of;
+
     let clean: String =
         name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { ' ' }).collect();
     let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     let base = if clean.is_empty() { "Agent".to_string() } else { clean };
-    let mut q =
-        tx.prepare_cached("SELECT lower(json_extract(profile,'$.dir')) FROM agents WHERE workspace_id=?")?;
-    let used: Vec<String> = q.query_map([ws], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let mut q = tx.prepare_cached("SELECT json_extract(profile,'$.dir') FROM agents WHERE workspace_id=?")?;
+    let mut used = q
+        .query_map([ws], |r| Ok(key_of(&r.get::<_, String>(0)?)))?
+        .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+    // Removed profiles leave their files behind. Never give a new agent the old
+    // working directory (including unindexed AGENTS.md and CLAUDE.md drafts).
+    if let Some(home) = dirs::database_home(tx) {
+        dirs::reserve_existing(&home, ws, |name| {
+            used.insert(key_of(&format!("Agents/{name}")));
+        })?;
+    }
     let mut dir = format!("Agents/{base}");
     let mut n = 2;
-    while used.contains(&dir.to_lowercase()) {
+    while used.contains(&key_of(&dir)) {
         dir = format!("Agents/{base} {n}");
         n += 1;
     }

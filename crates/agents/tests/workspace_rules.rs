@@ -396,3 +396,40 @@ async fn missing_file_reviews_are_invalidated_by_creation_and_interrupted_saves_
     assert_eq!(fs::read_to_string(&path).unwrap(), "Recovered.");
     assert!(!stage.join("AGENTS.md").exists());
 }
+
+#[tokio::test]
+async fn a_new_agent_never_inherits_retained_files_or_an_old_rules_draft() {
+    let d = desk().await;
+    let original = d.agent("Mira").await;
+    let managed = folder(&d, &original);
+    let draft = managed.join("AGENTS.md");
+    write(&draft, "Use the private notes from the previous project.");
+    let older = managed.parent().unwrap().join("MIRA 2");
+    fs::create_dir(&older).unwrap();
+    let link = managed.parent().unwrap().join("Mira 3");
+    symlink(managed.join("missing"), &link).unwrap();
+    d.ok("agents.update", json!({"id":original,"name":"Retiring Mira"})).await;
+    d.ok("agents.remove", json!({"id":original})).await;
+    let d = d.restart().await;
+    let next = d.agent("Mira").await;
+    assert_eq!(folder(&d, &next).file_name().unwrap(), "Mira 4");
+    let blank = d.ok(READ, json!({"id":next})).await;
+    assert_eq!(blank["exists"], false);
+    d.ok(SAVE, edit(&next, &blank, "Use the new calendar.")).await;
+    assert_eq!(fs::read_to_string(&draft).unwrap(), "Use the private notes from the previous project.");
+    assert!(link.is_symlink());
+    assert!(older.is_dir());
+    d.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_agent_folder_parent_cannot_redirect_allocation() {
+    let d = desk().await;
+    let ws = d.owner().workspace().unwrap().to_string();
+    let files = d.home.dir(&format!("files/{ws}")).unwrap();
+    let outside = chausar_kernel::testkit::temp_home();
+    symlink(outside.root(), files.join("Agents")).unwrap();
+    assert_eq!(d.call("agents.create", json!({"name":"Mira"})).await.unwrap_err().code, Code::Denied);
+    assert!(!outside.root().join("Mira").exists());
+    d.k.shutdown().await;
+}
