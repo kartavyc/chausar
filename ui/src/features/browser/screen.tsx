@@ -26,6 +26,7 @@ import { Downloads, History } from "./keeping";
 import { NewTab } from "./new-tab";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
 import { Profiles } from "./profiles";
+import { RecentUseHint } from "./recent-use";
 import { Recordings } from "./recordings";
 import { host } from "./words";
 
@@ -47,7 +48,8 @@ export default function BrowserScreen() {
 }
 
 function BrowserWorkspace() {
-  const tabs = useOp("browser.tabs", {}, { topics: ["browser_tabs"] });
+  // A click that leaves the address alone is not announced, and the recent use hint needs to see it.
+  const tabs = useOp("browser.tabs", {}, { topics: ["browser_tabs"], every: 10_000 });
   const [open, setOpen] = useQueryValue("tab");
   const [adding, setAdding] = useState<string | null>(null);
   const profiles = useTabProfiles();
@@ -197,10 +199,13 @@ function TabRow({
         </>
       }
       sub={
-        <span className="flex min-w-0 items-center gap-1">
-          <ProfileLabel id={x.profile_id} label={profile} shared={shared} />
-          <span className="min-w-0 truncate">· {host(x.url)}</span>
-        </span>
+        <>
+          <span className="flex min-w-0 items-center gap-1">
+            <ProfileLabel id={x.profile_id} label={profile} shared={shared} />
+            <span className="min-w-0 truncate">· {host(x.url)}</span>
+          </span>
+          <RecentUseHint tab={x} />
+        </>
       }
       selected={selected}
       onOpen={open}

@@ -7112,10 +7112,16 @@
         "name": "set_aside",
         "terminal": false,
         "explain": "This task was set aside."
+      },
+      {
+        "name": "archived",
+        "terminal": false,
+        "explain": "This task was archived."
       }
     ],
     "events": [
       "set_aside",
+      "archive",
       "restore"
     ],
     "transitions": [
@@ -7125,7 +7131,22 @@
         "set_aside"
       ],
       [
+        "on_board",
+        "archive",
+        "archived"
+      ],
+      [
         "set_aside",
+        "restore",
+        "on_board"
+      ],
+      [
+        "set_aside",
+        "archive",
+        "archived"
+      ],
+      [
+        "archived",
         "restore",
         "on_board"
       ]

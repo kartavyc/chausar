@@ -1,5 +1,5 @@
 //! Short-lived hints for people choosing a tab. No page, title or action is recorded.
-use super::{Actor, Ctx, Hub, LiveTab, MINUTE, Result, lock};
+use super::{Actor, Ctx, Hub, LiveTab, MINUTE, lock};
 use chausar_kernel::{
     Op, Setup,
     kernel::{BrowserChatOrigin, BrowserRunBusy},

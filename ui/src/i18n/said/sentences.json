@@ -1477,6 +1477,10 @@
       "crate": "agents"
     },
     {
+      "text": "An agent is still waiting for the result of this task.",
+      "crate": "agents"
+    },
+    {
       "text": "An agent noticed or worked it out",
       "crate": "agents"
     },
@@ -1619,6 +1623,10 @@
     {
       "text": "Another run is drafting this bill now.",
       "crate": "market"
+    },
+    {
+      "text": "Another task is still waiting for this one.",
+      "crate": "agents"
     },
     {
       "text": "Another task is using the computer running Chausar. Wait for it to finish.",
@@ -1807,6 +1815,10 @@
     {
       "text": "Archive a record",
       "crate": "business"
+    },
+    {
+      "text": "Archive a task",
+      "crate": "agents"
     },
     {
       "text": "Archive a workspace",
@@ -2331,6 +2343,10 @@
     {
       "text": "Bring back an archived record",
       "crate": "business"
+    },
+    {
+      "text": "Bring back an archived task",
+      "crate": "agents"
     },
     {
       "text": "Bring in a first copy of the old service's records.",
@@ -5917,6 +5933,10 @@
       "crate": "business"
     },
     {
+      "text": "Drop it first, then archive it.",
+      "crate": "agents"
+    },
+    {
       "text": "Due",
       "crate": "business"
     },
@@ -6715,6 +6735,14 @@
     {
       "text": "Finish letting a workspace go",
       "crate": "server"
+    },
+    {
+      "text": "Finish or drop the task first, then archive it.",
+      "crate": "agents"
+    },
+    {
+      "text": "Finish or drop this task first, then archive it.",
+      "crate": "agents"
     },
     {
       "text": "Finish or remove pending messages before switching AI.",
@@ -10849,6 +10877,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can archive or restore a task.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can ask for a temporary draft.",
       "crate": "agents"
     },
@@ -12981,6 +13013,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Recent use of browser tabs",
+      "crate": "browser"
+    },
+    {
       "text": "Reconnect the original Recall.ai account to check this meeting.",
       "crate": "connect"
     },
@@ -13655,6 +13691,10 @@
     {
       "text": "Restore it first.",
       "crate": "content"
+    },
+    {
+      "text": "Restore it first. Only the owner can do that.",
+      "crate": "agents"
     },
     {
       "text": "Restore the key from a backup, or remove it and enter your passwords again.",
@@ -16323,6 +16363,10 @@
     {
       "text": "Stop everything because a candidate asked to",
       "crate": "careers"
+    },
+    {
+      "text": "Stop it or wait until it ends, then archive the task.",
+      "crate": "agents"
     },
     {
       "text": "Stop its work, then try again.",
@@ -22417,7 +22461,15 @@
       "crate": "computer"
     },
     {
+      "text": "This task is archived.",
+      "crate": "agents"
+    },
+    {
       "text": "This task needs a review of an action that may have happened.",
+      "crate": "agents"
+    },
+    {
+      "text": "This task starts by itself when earlier tasks finish.",
       "crate": "agents"
     },
     {
@@ -24379,6 +24431,10 @@
     {
       "text": "Work of yours runs there, so it was not removed.",
       "crate": "server"
+    },
+    {
+      "text": "Work on this task is still going on.",
+      "crate": "agents"
     },
     {
       "text": "Work out a playbook metric",

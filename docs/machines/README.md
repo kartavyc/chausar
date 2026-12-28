@@ -2294,13 +2294,17 @@ Stored in `task_set_aside`.
 stateDiagram-v2
     [*] --> on_board
     on_board --> set_aside: set_aside
+    on_board --> archived: archive
     set_aside --> on_board: restore
+    set_aside --> archived: archive
+    archived --> on_board: restore
 ```
 
 | State | Final | Meaning |
 |---|---|---|
 | on_board |  | This task is on the Work board. |
 | set_aside |  | This task was set aside. |
+| archived |  | This task was archived. |
 
 ## team_name_offer
 

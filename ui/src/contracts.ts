@@ -2502,6 +2502,7 @@ export type ChatJob = {
   attempts: number;
   updated_at: number;
   ended_at?: number | null;
+  archived_at?: number | null;
   result?: string | null;
   problem?: string | null;
   evidence_count: number;
@@ -2509,7 +2510,7 @@ export type ChatJob = {
   revision: string;
 };
 
-export type ChatJobFocus = "active" | "completed" | "attention";
+export type ChatJobFocus = "active" | "completed" | "attention" | "archived";
 
 export type ChatJobStamp = {
   id: string;
@@ -2520,6 +2521,7 @@ export type ChatJobs = {
   active: number;
   completed: number;
   attention: number;
+  archived: number;
   jobs: ChatJob[];
   more: boolean;
 };
@@ -2529,6 +2531,8 @@ export type ChatJobsQuery = {
   offset?: number;
   focus?: ChatJobFocus | null;
 };
+
+export type ChatRelation = "this" | "other";
 
 export type ChatSelection = {
   /** Zero-based original row positions. Nonempty and strictly increasing. */
@@ -13456,6 +13460,17 @@ export type RecentPhoneCalls = {
   recover_receipt?: string | null;
 };
 
+export type RecentTabUse = {
+  tab: string;
+  agent_id: string;
+  age_ms: number;
+  chat?: ChatRelation | null;
+};
+
+export type RecentUseIn = {
+  conversation_id?: string | null;
+};
+
 export type Recheck = {
   /** A provider ID from providers.list. Omit it to look for all eligible programs. */
   id?: string | null;
@@ -17298,6 +17313,14 @@ export type Task = {
   updated_at: number;
   /** When the task was set aside on the Work board. */
   set_aside_at?: number | null;
+  /** When the owner archived it. It stays as it is until the owner restores it. */
+  archived_at?: number | null;
+};
+
+export type TaskArchive = {
+  id: string;
+  /** `updated_at` of the task as the owner saw it. */
+  expected_update: number;
 };
 
 export type TaskBoard = {
@@ -17308,6 +17331,8 @@ export type TaskBoard = {
   offset?: number;
   /** Search tasks that were set aside, instead of the regular Work board. */
   set_aside?: boolean;
+  /** Only archived tasks, in this chat when one is named. They are left out otherwise. */
+  archived?: boolean;
 };
 
 export type TaskCreate = {
@@ -17447,7 +17472,7 @@ export type TasksList = {
   parent_id?: string | null;
   /** Only tasks about this record. */
   about?: About | null;
-  /** Leave out finished and cancelled ones. */
+  /** Leave out finished, cancelled and archived ones. */
   open?: boolean;
   limit?: number | null;
 };
@@ -20594,6 +20619,8 @@ export interface Ops {
   "browser.read": { input: TabIn; output: Untrusted };
   /** Read article text (read) */
   "browser.reader": { input: TabIn; output: ReaderPage };
+  /** Recent use of browser tabs (read) */
+  "browser.recent_use": { input: RecentUseIn; output: RecentTabUse[] };
   /** Remove a recording (delete) */
   "browser.recording_remove": { input: RecordingIn; output: Done };
   /** Recordings of what was done in the browser (read) */
@@ -22780,6 +22807,8 @@ export interface Ops {
   "system.operations": { input: Empty; output: OperationInfo[] };
   /** Machine resources (read) */
   "system.resources": { input: Empty; output: Resources };
+  /** Archive a task (write) */
+  "tasks.archive": { input: TaskArchive; output: Task };
   /** Change who is responsible for a task (write) */
   "tasks.assign_person": { input: GiveTask; output: Task };
   /** New assignments for me (read) */
@@ -22812,6 +22841,8 @@ export interface Ops {
   "tasks.list": { input: TasksList; output: Task[] };
   /** Who can take responsibility for work here (read) */
   "tasks.people": { input: Empty; output: TaskPerson[] };
+  /** Bring back an archived task (write) */
+  "tasks.restore": { input: ById; output: Task };
   /** Restore a task to the Work board (write) */
   "tasks.restore_set_aside": { input: ById; output: Done };
   /** Change automatic task set-aside settings (admin) */

@@ -11,6 +11,7 @@ import { usePlace } from "@/shell/router";
 import { tabSite } from "./words";
 import { NewTab } from "./new-tab";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
+import { RecentUseHint } from "./recent-use";
 
 const needs = [
   "browser.tabs",
@@ -55,6 +56,7 @@ export function BrowserBeside({ chat, mention, text }: { chat: string; mention?:
       )}
       {choosing && status.state === "online" && (
         <Picker
+          chat={chat === "new" ? undefined : chat}
           mention={mention}
           current={current}
           done={(id) => {
@@ -72,7 +74,9 @@ function Picker({
   done,
   current,
   mention,
+  chat,
 }: {
+  chat?: string;
   done: (id?: string) => void;
   current: string | null;
   mention?: Mention;
@@ -83,6 +87,12 @@ function Picker({
   const tabs = useOp("browser.tabs", {}, { topics: ["browser_tabs", "browser_profiles"], every: 3000 });
   const profiles = useTabProfiles();
   const { byId } = useAgents();
+  // Which tabs are waiting on you, or held by you, for a request made in this chat.
+  const handoffs = useOp(
+    "browser.chat_handoffs",
+    { conversation_id: chat ?? "" },
+    { enabled: !!chat, topics: ["browser_tabs"], every: 3000 },
+  );
   const canOpen = useHasAll(["browser.open", "browser.status"]);
   const status = useOp("browser.status", {}, { enabled: canOpen });
   const check = useAction("browser.tabs", { quiet: true });
@@ -191,6 +201,10 @@ function Picker({
                 const asked = tab.state === "asked";
                 const active = current === "browser-tab:" + tab.id;
                 const Icon = asked ? Hand : Globe;
+                const fromHere =
+                  !handoffs.error &&
+                  tab.state !== "agent" &&
+                  handoffs.data?.some((x) => x.tab === tab.id && x.live && x.state === tab.state);
                 const attach =
                   !profiles.query.error &&
                   mention?.(
@@ -230,6 +244,12 @@ function Picker({
                             </>
                           )}
                         </span>
+                        <RecentUseHint tab={tab} chat={chat} />
+                        {fromHere && (
+                          <span className="block text-sm text-fg2">
+                            {t("The request came from this chat")}
+                          </span>
+                        )}
                       </span>
                       <span
                         className={cx(
