@@ -368,22 +368,24 @@ describe("chat Markdown", () => {
       reply_to: "m1",
     });
     const newest = message(201, [{ type: "text", text: "New after starting" }]);
-    const call = vi.fn(async (op, input: { before?: string; limit: number }) => {
+    const call = vi.fn(async (op, input: { before?: string; limit?: number; through?: number }) => {
       if (op === "conversations.get") return chat;
-      if (input.limit === 1) return [newest];
-      return rows
+      if (op === "messages.record_revision") return { through: 200, count: 200, revision: "frozen" };
+      return [...rows, newest]
         .filter((m) => m.seq < (input.before ? Number(input.before.slice(1)) : Infinity))
         .slice(-100)
         .reverse();
     });
     await downloadChat(chat, call as unknown as ReturnType<typeof useCall>, names, signal);
     expect(call.mock.calls.map(([op, input]) => [op, input.before, input.limit])).toEqual([
+      ["messages.record_revision", undefined, undefined],
       ["messages.list", undefined, 100],
-      ["messages.list", "m101", 100],
-      ["messages.list", "m1", 100],
+      ["messages.list", "m102", 100],
+      ["messages.list", "m2", 100],
       ["conversations.get", undefined, undefined],
-      ["messages.list", undefined, 1],
+      ["messages.record_revision", undefined, undefined],
     ]);
+    expect(call.mock.calls.at(-1)?.[1].through).toBe(200);
     expect(capture.link.click).toHaveBeenCalledOnce();
     expect(capture.link.download).toBe("Workshop planning.md");
     const markdown = await capture.text();
@@ -396,33 +398,88 @@ describe("chat Markdown", () => {
     expect(capture.revoke).toHaveBeenCalledWith("blob:fixture");
   });
 
-  it.each(["aborted", "revoked", "agent grant narrowed", "wrong workspace", "stalled cursor"])(
-    "never creates a download when the read is %s",
-    async (failure) => {
-      const { create, link } = captureDownload();
-      const controller = new AbortController();
-      const rows = Array.from({ length: 100 }, (_, i) =>
-        message(100 - i, [{ type: "text", text: "Buffered" }]),
-      );
-      const call = vi.fn(async (op, input: { before?: string; limit?: number }, signal: AbortSignal) => {
-        expect(signal).toBe(controller.signal);
-        if (op === "conversations.get")
-          return failure === "agent grant narrowed" ? { ...chat, agent_access: "view" } : chat;
-        if (input.limit === 1) throw new EngineError({ code: "denied", message: "Read revoked" });
-        if (!input.before) return rows;
-        if (failure === "aborted") controller.abort();
-        if (failure === "wrong workspace") return [{ ...rows[0], workspace_id: "other", seq: 0 }];
-        return failure === "stalled cursor" || failure === "aborted" ? rows : [];
-      });
-      await expect(
-        downloadChat(chat, call as unknown as ReturnType<typeof useCall>, names, controller.signal),
-      ).rejects.toMatchObject(
-        failure === "aborted"
-          ? { name: "AbortError" }
-          : { code: failure === "revoked" || failure === "agent grant narrowed" ? "denied" : "conflict" },
-      );
-      expect(create).not.toHaveBeenCalled();
-      expect(link.click).not.toHaveBeenCalled();
-    },
-  );
+  it("exports current passages and comments without leaking hidden cards or provider keys", async () => {
+    const capture = captureDownload();
+    const post = message(1, [{ type: "text", text: "Door opens at ten." }]);
+    const hidden = message(2, [{ type: "text", text: "Ready.\n- ~~~TeAmMaTe\n  secret prompt\n  ~~~" }], {
+      sender: agent,
+      provenance: { provider: "prv_internal", model: "Test model" },
+    });
+    const quote = (m: Message, comment: string, revision = m.updated_at): Part => ({
+      type: "message_quote",
+      quote: { message_id: m.id, revision, part: 0, start: 0, end: 10, comment },
+    });
+    const reply = message(3, [
+      quote(post, "Use this time"),
+      quote(hidden, "Keep this comment"),
+      quote(post, "Do not lose this", post.updated_at - 1),
+    ]);
+    const call = vi.fn(async (op) => {
+      if (op === "conversations.get") return chat;
+      if (op === "messages.record_revision") return { through: 3, count: 3, revision: "same" };
+      return [reply, hidden, post];
+    });
+    await downloadChat(
+      chat,
+      call as unknown as ReturnType<typeof useCall>,
+      names,
+      new AbortController().signal,
+      new Map([["prv_internal", "Workshop AI"]]),
+    );
+    const markdown = await capture.text();
+    expect(markdown).toContain("Workshop AI · Test model");
+    expect(markdown).not.toMatch(/prv_internal|secret prompt|teammate/i);
+    expect(markdown.match(/^Door opens$/gm)).toHaveLength(1);
+    expect(markdown.match(/Original passage unavailable/g)).toHaveLength(2);
+    for (const comment of ["Use this time", "Keep this comment", "Do not lose this"])
+      expect(markdown).toContain(comment);
+  });
+
+  it.each([
+    "aborted",
+    "revoked",
+    "agent grant narrowed",
+    "wrong workspace",
+    "stalled cursor",
+    "edited",
+    "removed",
+    "renamed",
+  ])("never creates a download when the read is %s", async (failure) => {
+    const { create, link } = captureDownload();
+    const controller = new AbortController();
+    const rows = Array.from({ length: 100 }, (_, i) =>
+      message(100 - i, [{ type: "text", text: "Buffered" }]),
+    );
+    const call = vi.fn(async (op, input: { before?: string; through?: number }, signal: AbortSignal) => {
+      expect(signal).toBe(controller.signal);
+      if (op === "messages.record_revision") {
+        if (input.through && failure === "revoked")
+          throw new EngineError({ code: "denied", message: "Read revoked" });
+        return {
+          through: 100,
+          count: input.through && failure === "removed" ? 99 : 100,
+          revision: input.through && failure === "edited" ? "changed" : "original",
+        };
+      }
+      if (op === "conversations.get")
+        return failure === "agent grant narrowed"
+          ? { ...chat, agent_access: "view" }
+          : failure === "renamed"
+            ? { ...chat, title: "Revised" }
+            : chat;
+      if (!input.before) return rows;
+      if (failure === "aborted") controller.abort();
+      if (failure === "wrong workspace") return [{ ...rows[0], workspace_id: "other", seq: 0 }];
+      return failure === "stalled cursor" || failure === "aborted" ? rows : [];
+    });
+    await expect(
+      downloadChat(chat, call as unknown as ReturnType<typeof useCall>, names, controller.signal),
+    ).rejects.toMatchObject(
+      failure === "aborted"
+        ? { name: "AbortError" }
+        : { code: failure === "revoked" || failure === "agent grant narrowed" ? "denied" : "conflict" },
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(link.click).not.toHaveBeenCalled();
+  });
 });

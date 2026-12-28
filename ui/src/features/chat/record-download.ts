@@ -13,6 +13,7 @@ export function useChatDownload(chat: Conversation, allowed: boolean) {
   const can = useCan();
   const hasPeople = useHas("people.list");
   const hasAgents = useHas("agents.list");
+  const hasProviders = useHas("providers.list");
   const { list } = usePeople();
   const workspace = useWorkspace().id;
   const { path } = usePlace();
@@ -45,11 +46,13 @@ export function useChatDownload(chat: Conversation, allowed: boolean) {
     current.current = controller;
     setBusy(true);
     try {
-      const [agents, people] = await Promise.all([
+      const [agents, people, providers] = await Promise.all([
         hasAgents && can("agents.list") ? call("agents.list", { include_archived: true }, signal) : [],
         hasPeople && can("people.list") ? call("people.list", {}, signal) : hasPeople ? [] : (list ?? []),
+        hasProviders && can("providers.list") ? call("providers.list", {}, signal) : [],
       ]);
-      await downloadChat(chat, call, recordNames(workspace, agents, people), signal);
+      const labels = new Map(providers.filter((p) => p.id !== p.name).map((p) => [p.id, p.name]));
+      await downloadChat(chat, call, recordNames(workspace, agents, people), signal, labels);
     } catch (error) {
       const failure = asError(error);
       if (!signal.aborted && failure.code !== "cancelled") toastError(failure);

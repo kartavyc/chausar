@@ -5,6 +5,7 @@ import { said } from "@/i18n/said";
 import { cardWords } from "./card-words";
 import { recordView } from "./record-view";
 import { historyLabel } from "./history-label";
+import { excerpt, messageQuotes, type CheckedQuote } from "./message-quote-range";
 import { paidWords } from "./paid-media";
 
 type Sender = Message["sender"];
@@ -63,7 +64,7 @@ function replyText(text: string) {
   return text
     .split(/\r\n?|\n/)
     .filter((line) => {
-      const fence = /^\s*(?:>\s*)*(`{3,}|~{3,})(.*)$/.exec(line);
+      const fence = /^\s*(?:(?:>|[-+*]|\d+[.)])\s*)*(`{3,}|~{3,})(.*)$/.exec(line);
       if (open) {
         const show = !open.omit;
         if (fence?.[1]?.startsWith(open.mark) && !fence[2]?.trim()) open = undefined;
@@ -73,7 +74,7 @@ function replyText(text: string) {
       const mark = fence[1]!;
       const info = fence[2] ?? "";
       if (mark[0] === "`" && info.includes("`")) return true;
-      open = { mark, omit: appFences.has(info.trim().split(/\s/, 1)[0] ?? "") };
+      open = { mark, omit: appFences.has(info.trim().toLowerCase().split(/\s/, 1)[0] ?? "") };
       return !open.omit;
     })
     .join("\n");
@@ -138,11 +139,23 @@ function question(q: Extract<Part, { type: "question" }>, names: RecordNames) {
 export const recordTitle = (title: string) => `# ${inline(title) || inline(t("Conversation"))}\n\n`;
 export const recordReply = (label: string) => `_${inline(t("Reply to {name}", { name: label }))}_\n\n`;
 
+export function recordPassage(m: Message, quote: CheckedQuote) {
+  const part = m.parts[quote.part];
+  if (part?.type !== "text" || (m.sender.kind === "agent" && replyText(part.text) !== part.text)) return "";
+  const text = excerpt(m, quote);
+  return text ? literal(text) + "\n\n" : "";
+}
+
 export function recordSection(m: Message, names: RecordNames, source: string) {
   const words: string[] = [];
   const files: string[] = [];
   const update = m.parts.find((p) => p.type === "automated_update" || p.type === "room_digest");
   const author = (m.sender.kind === "chausar" && cleanText(update?.sender_name)) || names(m.sender);
+  const passages = messageQuotes(m.parts).map((quote) => ({
+    quote,
+    text: "",
+    comment: quote.comment.trim() ? literal(quote.comment) + "\n\n" : "",
+  }));
   for (const p of m.parts) {
     switch (p.type) {
       case "imported_turn":
@@ -195,7 +208,7 @@ export function recordSection(m: Message, names: RecordNames, source: string) {
   }
   const highlights = words.filter(Boolean);
   if (files.length) highlights.push(`**${inline(t("Attachments"))}**\n\n${files.join("\n")}`);
-  if (!highlights.length) return;
+  if (!highlights.length && !passages.length) return;
   const time = new Date(m.created_at).toISOString().slice(0, 16).replace("T", " ") + " UTC";
   const label = `${cleanText(author)} · ${time}`;
   const markers = [
@@ -211,5 +224,5 @@ export function recordSection(m: Message, names: RecordNames, source: string) {
   ];
   const heading = `## ${inline(markers.filter(Boolean).join(" · "))}\n\n`;
   const body = highlights.join("\n\n") + "\n\n";
-  return { label, heading, body, replyTo: m.reply_to, seq: m.seq };
+  return { label, heading, body, passages, replyTo: m.reply_to, seq: m.seq };
 }

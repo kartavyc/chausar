@@ -6,6 +6,8 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 export const hi: Words = {
   ...agentMessageQuotesHi,
   ...agentMessageSidesHi,
+  "Check a conversation download": "बातचीत का डाउनलोड जाँचें",
+  "This conversation is too long to download.": "यह बातचीत डाउनलोड करने के लिए बहुत लंबी है।",
   "Find agent results": "एजेंट के नतीजे खोजें",
   "Open an agent result": "एजेंट का नतीजा खोलें",
   "Choose valid dates in order.": "सही तारीखें क्रम से चुनें।",

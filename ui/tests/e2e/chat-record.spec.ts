@@ -167,3 +167,54 @@ for (const language of [
     );
   });
 }
+
+for (const change of ["edit", "remove"] as const) {
+  test(`a buffered message cannot survive a concurrent ${change} in a desktop download`, async ({
+    app,
+    page,
+  }) => {
+    const { workspace, chat } = await fixture(app, "Workshop record");
+    let release: (() => void) | undefined;
+    let exporting = false;
+    await page.routeWebSocket("**/rpc", (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((raw) => {
+        const req = JSON.parse(raw.toString());
+        if (req.op === "messages.record_revision" && req.input.conversation_id === chat) exporting = true;
+        if (
+          exporting &&
+          !release &&
+          req.op === "messages.list" &&
+          req.input.conversation_id === chat &&
+          req.input.limit === 100 &&
+          req.input.before
+        ) {
+          release = () => server.send(raw);
+          return;
+        }
+        server.send(raw);
+      });
+    });
+    await app.open(page, `/chat/${chat}`, workspace);
+    const files: string[] = [];
+    page.on("download", (file) => files.push(file.suggestedFilename()));
+    await expect(page.getByText("Progress 240.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "More for this conversation", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Download conversation/ }).click();
+    await expect.poll(() => !!release).toBe(true);
+    const id = `msg_${chat}_240`;
+    if (change === "edit")
+      await app.call("messages.edit", { id, text: "Updated before download." }, workspace);
+    else await app.call("messages.remove", { id }, workspace);
+    release?.();
+    await expect(page.getByText("The conversation changed. Open it again to download it.")).toBeVisible();
+    expect(files).toEqual([]);
+    await page.getByRole("button", { name: "More for this conversation", exact: true }).click();
+    const ready = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: /Download conversation/ }).click();
+    const transcript = await readFile(await (await ready).path(), "utf8");
+    expect(transcript).not.toContain("Progress 240.");
+    expect(transcript).toContain("Progress 239.");
+    if (change === "edit") expect(transcript).toContain("Updated before download.");
+  });
+}
