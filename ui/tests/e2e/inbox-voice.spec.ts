@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { engineBinary } from "./engine";
+import { KEYS } from "./ai";
 import { expect, test } from "./fixtures";
 import { installLocalSpeech, realSpeech } from "./local-speech";
 import { telegramStandIn } from "./telegram-stand-in";
@@ -35,6 +36,7 @@ test("only new voice notes after consent go through local Opus decoding and Whis
     "pipe:1",
   ]);
   const ws = await app.workspace("Local voice inbox");
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
   await installLocalSpeech(app, ws);
   const tg = await telegramStandIn(ogg);
   try {
