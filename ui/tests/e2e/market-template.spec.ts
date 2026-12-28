@@ -45,3 +45,100 @@ test("install a template with a paused draft, reopen the same edited agent and k
   expect(await routines()).toMatchObject([{ id: routine!.id, state: "paused" }]);
   expect(await app.call("runs.list", {}, ws)).toEqual([]);
 });
+
+for (const language of ["en", "hi"] as const) {
+  test(`template apps can be reviewed and skipped without connecting (${language})`, async ({
+    app,
+    page,
+  }) => {
+    const ws = await app.workspace(`Template apps ${language}`);
+    await page.addInitScript((lang) => {
+      localStorage.setItem("chausar.prefs", JSON.stringify({ language: lang }));
+    }, language);
+    const starts: unknown[] = [];
+    const reads = new Set<string>();
+    const outside: string[] = [];
+    const origin = new URL(app.url).origin;
+    await page.route("**/*", (route) => {
+      if (new URL(route.request().url()).origin === origin) return route.continue();
+      outside.push(route.request().url());
+      return route.abort();
+    });
+    await page.routeWebSocket(/.*/, (socket) => {
+      const engine = socket.connectToServer();
+      socket.onMessage((raw) => {
+        const message = JSON.parse(String(raw));
+        if (message.op === "market.installation") reads.add(message.id);
+        if (/^connections\.(start|finish)$/.test(message.op)) {
+          starts.push(message);
+          return socket.send(
+            JSON.stringify({ id: message.id, error: { code: "unavailable", message: "Fixture blocked" } }),
+          );
+        }
+        engine.send(raw);
+      });
+      engine.onMessage((raw) => {
+        const message = JSON.parse(String(raw));
+        if (reads.delete(message.id) && message.ok) {
+          message.ok.steps = [
+            { action: "connect", target: "gmail", label: "Connect Gmail", done: false },
+            { action: "connect", target: "sheets", label: "Connect Google Sheets", done: false },
+            { action: "connect", target: "gcal", label: "Connect Google Calendar", done: true },
+          ];
+          return socket.send(JSON.stringify(message));
+        }
+        socket.send(raw);
+      });
+    });
+    await app.open(page, "/market?panel=package:agent%2Ffront-desk%40chausar", ws);
+    await page.getByRole("button", { name: language === "en" ? "Install" : "इंस्टॉल करें", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: language === "en" ? "Install" : "इंस्टॉल करें", exact: true })
+      .click();
+    const ref = { kind: "agent", id: "front-desk", source: "chausar" };
+    const installed = (await app.call("market.get", ref, ws)) as MarketDetail;
+    const details = (await app.call(
+      "market.installation",
+      { installation: installed.installed!.installation },
+      ws,
+    )) as MarketInstalled;
+    const agentId = details.items.find((item) => item.kind === "agent")?.id;
+    expect(agentId).toBeTruthy();
+    const dialog = page.getByRole("dialog");
+    const apps = dialog.getByRole("region", { name: language === "en" ? "Apps to set up" : "जोड़ने के लिए ऐप" });
+    await expect(apps.getByRole("button")).toHaveCount(2);
+    await expect(apps).toContainText(language === "en" ? "Connected" : "जुड़ गया");
+    await apps.getByRole("button").first().click();
+    const review = page.getByRole("dialog").last();
+    await expect(
+      review.getByRole("button", { name: language === "en" ? "Back to agent" : "एजेंट पर वापस जाएँ" }),
+    ).toBeVisible();
+    await review
+      .getByRole("button", { name: language === "en" ? "Set up a direct account" : "खाता सीधे जोड़ें" })
+      .click();
+    const signIn = page.getByRole("dialog").last();
+    await signIn.getByRole("button", { name: language === "en" ? "Close" : "बंद करें", exact: true }).click();
+    await review
+      .getByRole("button", { name: language === "en" ? "Back to agent" : "एजेंट पर वापस जाएँ" })
+      .click();
+    await expect(apps.getByRole("button")).toHaveCount(2);
+    await dialog.getByRole("button", { name: language === "en" ? "Done" : "हो गया", exact: true }).click();
+    await page.reload();
+    await expect(
+      page
+        .getByRole("region", { name: language === "en" ? "Apps to set up" : "जोड़ने के लिए ऐप" })
+        .getByRole("button"),
+    ).toHaveCount(2);
+    const reopened = (await app.call("market.get", ref, ws)) as MarketDetail;
+    expect(reopened.installed?.installation).toBe(installed.installed?.installation);
+    const again = (await app.call(
+      "market.installation",
+      { installation: reopened.installed!.installation },
+      ws,
+    )) as MarketInstalled;
+    expect(again.items.find((item) => item.kind === "agent")?.id).toBe(agentId);
+    expect(starts).toEqual([]);
+    expect(outside).toEqual([]);
+  });
+}

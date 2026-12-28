@@ -10,6 +10,7 @@ const access = vi.hoisted(() => ({ can: true }));
 vi.mock("@/shell/role", async (load) => ({
   ...(await load<typeof import("@/shell/role")>()),
   useCan: () => () => access.can,
+  useOwner: () => access.can,
 }));
 vi.mock("@/engine", async (load) => ({
   ...(await load<typeof import("@/engine")>()),
@@ -79,12 +80,13 @@ afterEach(() => {
   prefs.set({ ...prefs.get(), language: "en" });
 });
 
-it("offers all missing apps together, never a connected one, and respects member access", () => {
+it("shows missing and connected apps together and respects member access", () => {
   const html = renderToStaticMarkup(<Steps x={x} />);
   expect(html).toContain('aria-label="Apps to set up"');
   expect(html).toContain("Connect Mail");
   expect(html).toContain("Connect Slack");
-  expect(html).not.toContain("GitHub");
+  expect(html).toContain("Connect GitHub");
+  expect(html).toContain("Connected");
   expect(html.match(/<button/g)).toHaveLength(2);
   access.can = false;
   prefs.set({ ...prefs.get(), language: "hi" });
@@ -94,7 +96,7 @@ it("offers all missing apps together, never a connected one, and respects member
   expect(member).not.toContain("<button");
   expect(
     renderToStaticMarkup(<Steps x={{ ...x, steps: x.steps.map((s) => ({ ...s, done: true })) }} />),
-  ).toBe("");
+  ).toContain("जुड़ गया");
 });
 
 it("only saves the reviewed example paused, never a run or a connection", async () => {

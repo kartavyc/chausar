@@ -13,6 +13,11 @@ export const hi = {
     "नियमित काम अभी बंद है। चालू करने से पहले इसे नियमित काम में जाँचें।",
   "The agent is installed. Check Routines before adding a schedule.":
     "एजेंट इंस्टॉल हो गया है। समय-सारणी जोड़ने से पहले नियमित काम जाँचें।",
+  "You can set these up now or return later. Connecting an app does not give the agent access.":
+    "आप इन्हें अभी जोड़ सकते हैं या बाद में लौट सकते हैं। ऐप जोड़ने से एजेंट को उसका उपयोग करने की अनुमति नहीं मिलती।",
+  "An account or unfinished setup already exists. Review it in Connections.":
+    "एक खाता या अधूरा सेटअप पहले से है। कनेक्शन में उसकी समीक्षा करें।",
+  "Back to agent": "एजेंट पर वापस जाएँ",
   "Apps to set up": "जोड़ने के लिए ऐप",
   "Ask the owner to connect these apps.": "मालिक से ये ऐप जोड़ने के लिए कहें।",
   "Review interrupted version change": "रुके हुए संस्करण बदलाव की समीक्षा करें",

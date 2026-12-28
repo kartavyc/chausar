@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { SkillWindow } from "@/features/agents/skills";
 import { Assignment } from "./assignment";
+import { TemplateAppSetup } from "./template-app-setup";
 import { Launch } from "./launch";
 import { prompt } from "./examples";
 import { saveTemplateRoutine, templateSchedule } from "./template-routine";
@@ -249,8 +250,15 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
 /** The steps still to take, in order, each with the button that takes it. */
 export function Steps({ x, leave }: { x: Installed; leave?: () => void }) {
   const can = useCan();
-  const connect = can("connectors.get") && can("connections.start");
-  const apps = x.kind === "agent" ? x.steps.filter((s) => s.action === "connect" && !s.done) : [];
+  const owner = useOwner();
+  const [selected, setSelected] = useState<string>();
+  const connect =
+    owner &&
+    can("connectors.list") &&
+    can("connections.list") &&
+    can("connections.start") &&
+    can("connections.finish");
+  const apps = x.kind === "agent" ? x.steps.filter((s) => s.action === "connect") : [];
   const other = x.kind === "agent" ? x.steps.filter((s) => s.action !== "connect") : x.steps;
   if (!apps.length && !other.length) return null;
   return (
@@ -258,10 +266,19 @@ export function Steps({ x, leave }: { x: Installed; leave?: () => void }) {
       {apps.length > 0 && (
         <section aria-label={t("Apps to set up")} className="space-y-2">
           <h4 className="font-medium">{t("Apps to set up")}</h4>
+          <p className="text-sm text-fg2">
+            {t("You can set these up now or return later. Connecting an app does not give the agent access.")}
+          </p>
           <div className="flex flex-wrap gap-2">
             {apps.map((s) =>
-              connect ? (
-                <NextButton key={s.target} next={s} leave={leave} />
+              s.done ? (
+                <span key={s.target} className="text-sm">
+                  {said(s.label)} · {t("Connected")}
+                </span>
+              ) : connect && s.target ? (
+                <Button size="sm" key={s.target} onClick={() => setSelected(s.target!)}>
+                  {said(s.label)}
+                </Button>
               ) : (
                 <span key={s.target} className="text-sm text-fg2">
                   {said(s.label)}
@@ -269,7 +286,10 @@ export function Steps({ x, leave }: { x: Installed; leave?: () => void }) {
               ),
             )}
           </div>
-          {!connect && <p className="text-sm text-fg2">{t("Ask the owner to connect these apps.")}</p>}
+          {!connect && apps.some((s) => !s.done) && (
+            <p className="text-sm text-fg2">{t("Ask the owner to connect these apps.")}</p>
+          )}
+          {selected && <TemplateAppSetup id={selected} close={() => setSelected(undefined)} />}
         </section>
       )}
       {other.length > 0 && (
