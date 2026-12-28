@@ -63,7 +63,8 @@ pub(crate) fn made(c: &Ctx, tx: &Tx, ws: &str, board: Dashboard) -> Result<Dashb
     Ok(board)
 }
 
-fn chat(k: &Kernel, c: &Connection, ws: &str, dashboard: &str, page: &str) -> Result<Option<PageOrigin>> {
+/// The open private chat a page was made in, if it still has one.
+pub(crate) fn chat(k: &Kernel, c: &Connection, ws: &str, dashboard: &str, page: &str) -> Result<Option<PageOrigin>> {
     let Some(find) = k.ext::<PrivateChat>() else { return Ok(None) };
     let run: Option<(String, String)> = c
         .query_row(

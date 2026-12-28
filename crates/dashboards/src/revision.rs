@@ -3,9 +3,11 @@
 //! about the dashboard in the workspace: public links are `dashboards.publish`.
 use crate::{
     check_changes,
-    discussion::{self, CommentEvent, CommentState},
+    discussion::{self, CommentEvent, CommentState, Subject},
     doc::{Doc, Page, Widget, page_ids},
-    reports, says,
+    reports,
+    request::{self, RevisionRequest},
+    says,
     store::{self, Dashboard},
 };
 use chausar_kernel::{Code, Ctx, Error, Ms, Op, Result, Tx, enum_col, new_id, op::Registry};
@@ -77,9 +79,12 @@ pub struct DashboardRevision {
     pub changes: Vec<RevisionChange>,
     /// It can still be published: the dashboard and the comment are as they were.
     pub current: bool,
+    /// The request it came from, when the agent that made the page wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<RevisionRequest>,
 }
 
-const CHARTS: &[&str] = &["bar", "line", "area", "pie", "funnel"];
+pub(crate) const CHARTS: &[&str] = &["bar", "line", "area", "pie", "funnel"];
 
 fn too_much() -> Error {
     Error::invalid(
@@ -153,13 +158,26 @@ pub(crate) fn changes(before: &[Page], after: &[Page]) -> Result<Vec<RevisionCha
     Ok(out)
 }
 
+/// A comment and the version it was read with, as they were on screen.
+pub(crate) struct Seen<'a> {
+    pub id: &'a str,
+    pub comment: &'a str,
+    pub stamp: u32,
+    pub version: u32,
+}
+impl RevisionDraft {
+    fn seen(&self) -> Seen<'_> {
+        Seen { id: &self.id, comment: &self.comment, stamp: self.stamp, version: self.version }
+    }
+}
+
 /// The dashboard, if it, the comment and the card it speaks of are all as they were on screen.
-fn basis(c: &Connection, now: Ms, ws: &str, i: &RevisionDraft) -> Result<Dashboard> {
-    let board = store::get(c, now, ws, &i.id)?;
+pub(crate) fn basis(c: &Connection, now: Ms, ws: &str, i: Seen) -> Result<(Dashboard, Subject)> {
+    let board = store::get(c, now, ws, i.id)?;
     if board.version != i.version {
         return Err(discussion::outdated(board.version));
     }
-    let subject = discussion::find(c, ws, &i.id, &i.comment)?;
+    let subject = discussion::find(c, ws, i.id, i.comment)?;
     if subject.state != CommentState::Open {
         return Err(Error::new(Code::NotAllowedNow, "This comment is resolved.")
             .recovery("Open it again to draft a revision from it."));
@@ -171,7 +189,7 @@ fn basis(c: &Connection, now: Ms, ws: &str, i: &RevisionDraft) -> Result<Dashboa
         return Err(Error::conflict("What this comment speaks of has changed since it was written.")
             .recovery("Write a new comment on the dashboard as it is now."));
     }
-    Ok(board)
+    Ok((board, subject))
 }
 
 /// The draft of a comment that waits to be published.
@@ -220,6 +238,7 @@ fn view(c: &Connection, now: Ms, ws: &str, i: &RevisionRef) -> Result<DashboardR
         current: s.state == RevisionState::Ready
             && board.version == s.base
             && subject.state == CommentState::Open,
+        request: request::behind(c, &s.id)?,
         id: s.id,
         comment_id: s.comment,
         base_version: s.base,
@@ -228,9 +247,21 @@ fn view(c: &Connection, now: Ms, ws: &str, i: &RevisionRef) -> Result<DashboardR
     })
 }
 
+/// Keep a checked document as the draft that waits for the owner.
+pub(crate) fn keep(tx: &Tx, ws: &str, i: Seen, doc: &Doc) -> Result<String> {
+    let id = new_id("rvs");
+    tx.execute(
+        "INSERT INTO dashboard_revisions(id, workspace_id, dashboard_id, comment_id, base_version, doc, state, actor, created_at, updated_at)
+         VALUES(?,?,?,?,?,?,'ready',?,?,?)",
+        params![id, ws, i.id, i.comment, i.version, serde_json::to_string(doc)?, tx.actor(), tx.now, tx.now],
+    )?;
+    // No event: everyone in the workspace would hear it.
+    Ok(id)
+}
+
 async fn draft(c: &Ctx, i: RevisionDraft) -> Result<DashboardRevision> {
     let ws = c.workspace()?.to_string();
-    let board = c.read(|db| basis(db, c.k.now(), &ws, &i))?;
+    let (board, _) = c.read(|db| basis(db, c.k.now(), &ws, i.seen()))?;
     let mut pages = i.pages.clone();
     reports::preserve(&mut pages, &board.pages, true)?;
     // Looked at before any card runs: a draft with another question in it is never asked.
@@ -240,18 +271,16 @@ async fn draft(c: &Ctx, i: RevisionDraft) -> Result<DashboardRevision> {
     let doc = check_changes(c, Doc { title: board.title, pages }, &board.pages).await?;
     c.write(|tx| {
         // The cards took time to run, so everything is looked at again with the save.
-        let board = basis(tx, tx.now, &ws, &i)?;
+        let (board, _) = basis(tx, tx.now, &ws, i.seen())?;
         changes(&board.pages, &doc.pages)?;
+        // Its answer would otherwise come to a comment that has a draft already.
+        if request::working(tx, &i.comment)? {
+            return Err(request::busy());
+        }
         if let Some(old) = waiting(tx, &i.comment)? {
             drop_draft(tx, &old)?;
         }
-        let id = new_id("rvs");
-        tx.execute(
-            "INSERT INTO dashboard_revisions(id, workspace_id, dashboard_id, comment_id, base_version, doc, state, actor, created_at, updated_at)
-             VALUES(?,?,?,?,?,?,'ready',?,?,?)",
-            params![id, ws, i.id, i.comment, i.version, serde_json::to_string(&doc)?, tx.actor(), tx.now, tx.now],
-        )?;
-        // No event: everyone in the workspace would hear it.
+        let id = keep(tx, &ws, i.seen(), &doc)?;
         view(tx, tx.now, &ws, &RevisionRef { id: i.id.clone(), revision: id })
     })
 }

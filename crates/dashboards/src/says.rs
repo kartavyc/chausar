@@ -24,7 +24,8 @@ fn cut(s: &str) -> String {
 
 pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
     let Ok(ws) = c.workspace().map(str::to_string) else { return Facts::default() };
-    let id = v.get("id").and_then(Value::as_str);
+    // A request to the agent keeps what is shared, with the dashboard's id, in `scope`.
+    let id = v.get("id").or_else(|| v.pointer("/scope/id")).and_then(Value::as_str);
     let title = id
         .and_then(|id| {
             c.read(|db| {
@@ -75,6 +76,9 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         "dashboards.revision" => format!("Look at a draft revision of {title}"),
         "dashboards.revision_publish" => format!("Publish a draft revision to {title}"),
         "dashboards.revision_discard" => format!("Discard a draft revision of {title}"),
+        "dashboards.revision_brief" => format!("See what an agent would get to revise {title}"),
+        "dashboards.revision_ask" => format!("Ask the agent that made it to revise {title}"),
+        "dashboards.revision_stop" => format!("Stop an agent's revision of {title}"),
         "dashboards.page_routines" => format!("See the routines on {title}"),
         "dashboards.page_routine_remove" => format!("Take a routine off {title}"),
         "dashboards.templates" => "List ready-made dashboards".into(),

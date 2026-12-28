@@ -1,5 +1,9 @@
 //! Comments tied to the card and version that was read, and who may close them.
-use crate::{doc::Page, doc::Widget, revision, says, store};
+use crate::{
+    doc::{Page, Widget},
+    request::{self, RevisionRequest},
+    revision, says, store,
+};
 use chausar_kernel::{Actor, Code, Ctx, Error, Ms, NewEvent, Op, Result, Tx, enum_col, new_id, op::Registry};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -69,6 +73,9 @@ pub struct Comment {
     /// A draft made from it that waits to be published. Only the owner is told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<String>,
+    /// The newest time the agent that made the page was asked for a draft. Only the owner is told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<RevisionRequest>,
     /// The version a draft made from it became.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_version: Option<u32>,
@@ -79,6 +86,7 @@ pub(crate) struct Subject {
     pub id: String,
     pub widget: Option<String>,
     author: String,
+    pub text: String,
     pub version: Option<u32>,
     pub state: CommentState,
     pub stamp: u32,
@@ -86,7 +94,7 @@ pub(crate) struct Subject {
 
 pub(crate) fn find(c: &Connection, ws: &str, dashboard: &str, id: &str) -> Result<Subject> {
     c.query_row(
-        "SELECT id, widget_id, actor, version, state, stamp FROM dashboard_comments
+        "SELECT id, widget_id, actor, version, state, stamp, text FROM dashboard_comments
          WHERE workspace_id=? AND dashboard_id=? AND id=?",
         params![ws, dashboard, id],
         |r| {
@@ -97,6 +105,7 @@ pub(crate) fn find(c: &Connection, ws: &str, dashboard: &str, id: &str) -> Resul
                 version: r.get(3)?,
                 state: enum_col(r, "state")?,
                 stamp: r.get(5)?,
+                text: r.get(6)?,
             })
         },
     )
@@ -187,6 +196,7 @@ fn load(
                 resolved_by: r.get(8)?,
                 may_resolve: may_resolve(who, &author),
                 draft: if matches!(who, Actor::Owner) { r.get(9)? } else { None },
+                request: None,
                 published_version: r.get(10)?,
                 actor: author,
             })
@@ -195,6 +205,9 @@ fn load(
     // Many comments share a version: read each document once.
     let mut read: HashMap<u32, Vec<Page>> = HashMap::new();
     for comment in &mut all {
+        if matches!(who, Actor::Owner) {
+            comment.request = request::newest(c, &comment.id)?;
+        }
         let Some(version) = comment.version else { continue };
         let then: &[Page] = match read.entry(version) {
             Entry::Occupied(kept) => kept.into_mut(),
@@ -248,7 +261,8 @@ pub(crate) fn step(tx: &Tx, id: &str, event: CommentEvent) -> Result<()> {
     Ok(())
 }
 
-fn resolve(tx: &Tx, ws: &str, i: &CommentResolve, who: &Actor) -> Result<Comment> {
+/// Also gives the agent's run that nobody needs any more.
+fn resolve(tx: &Tx, ws: &str, i: &CommentResolve, who: &Actor) -> Result<(Comment, Option<String>)> {
     store::get(tx, tx.now, ws, &i.id)?;
     let subject = find(tx, ws, &i.id, &i.comment)?;
     if !may_resolve(who, &subject.author) {
@@ -257,6 +271,7 @@ fn resolve(tx: &Tx, ws: &str, i: &CommentResolve, who: &Actor) -> Result<Comment
             "Only the owner or the person who wrote this comment can resolve it or open it again.",
         ));
     }
+    let mut unwanted = None;
     // A repeated request, or two people who agree, find it done already.
     if (subject.state == CommentState::Resolved) != i.resolved {
         if subject.stamp != i.stamp {
@@ -271,10 +286,11 @@ fn resolve(tx: &Tx, ws: &str, i: &CommentResolve, who: &Actor) -> Result<Comment
             if let Some(draft) = waiting {
                 revision::drop_draft(tx, &draft)?;
             }
+            unwanted = request::halt(tx, &subject.id)?;
         }
         step(tx, &subject.id, if i.resolved { CommentEvent::Resolve } else { CommentEvent::Reopen })?;
     }
-    one(tx, tx.now, ws, &i.id, who, &subject.id)
+    Ok((one(tx, tx.now, ws, &i.id, who, &subject.id)?, unwanted))
 }
 
 pub fn register(o: &mut Registry) {
@@ -299,7 +315,9 @@ pub fn register(o: &mut Registry) {
             .facts_in(says::of("dashboards.comment_resolve")),
         |c: Ctx, i: CommentResolve| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| resolve(tx, &ws, &i, &c.actor))
+            let (comment, unwanted) = c.write(|tx| resolve(tx, &ws, &i, &c.actor))?;
+            request::stop_run(&c.k, &ws, unwanted.as_deref()).await;
+            Ok(comment)
         },
     );
 }

@@ -16,11 +16,13 @@ mod records;
 pub mod render;
 mod report_html;
 mod reports;
+mod request;
 mod revision;
 pub mod says;
 mod sharing;
 pub use sharing::LinkProtection;
 pub mod store;
+mod suggest;
 pub mod templates;
 pub mod waking;
 mod watch;
@@ -42,6 +44,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "dashboards", version: 3, sql: include_str!("reader_state.sql") },
     Migration { module: "dashboards", version: 4, sql: include_str!("discussion.sql") },
     Migration { module: "dashboards", version: 5, sql: include_str!("page_routine.sql") },
+    Migration { module: "dashboards", version: 6, sql: include_str!("revision_request.sql") },
 ];
 const SNAPSHOT_JOB: &str = "dashboards.snapshot";
 
@@ -344,6 +347,7 @@ impl Module for Dashboards {
         scrub_table_with(tx, "dashboard_snapshots", "id", &["data"], ws, &who)?;
         scrub_table_with(tx, "dashboard_comments", "id", &["text"], ws, &who)?;
         scrub_table_with(tx, "dashboard_revisions", "id", &["doc"], ws, &who)?;
+        scrub_table_with(tx, "dashboard_revision_requests", "id", &["scope", "problem"], ws, &who)?;
         scrub_table_with(tx, "dashboard_alerts", "id", &["title", "measure"], ws, &who)?;
         scrub_table_with(tx, "dashboard_shares", "token_hash", &["html"], ws, &who)?;
         reader_state::forget(tx, f, &who)?;
@@ -369,6 +373,7 @@ impl Module for Dashboards {
         s.machine::<revision::RevisionMachine>();
         desktop_page::register(s);
         page_routine::register(s);
+        request::register(s);
         let o = &mut s.ops;
         measures::register(o);
         chat::register(o);
