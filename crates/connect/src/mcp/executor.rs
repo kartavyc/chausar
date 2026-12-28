@@ -1,8 +1,8 @@
 //! The approval covers the original call. Only a separate owner request can
 //! look up paths. Neither descriptions nor the peer's name grant permission.
 use super::{
-    McpServer, McpTool, Transport, current_catalog, dispatch, email, get, hub, output_schema::Schema, result,
-    routing,
+    Client, McpServer, McpTool, Transport, current_catalog, dispatch, email, get, hub, output_schema::Schema,
+    result, routing,
 };
 use chausar_kernel::approval::{self, Approval, ApprovalState};
 use chausar_kernel::rusqlite::{Connection, params};
@@ -12,7 +12,7 @@ use rmcp::model::{CallToolRequestParams, CallToolResult};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -28,16 +28,26 @@ struct ExecutorDescription {
 }
 
 pub(super) fn register(s: &mut Setup) {
-    s.ops
-        .add(Op::new(Effect::Fetch, "mcp.executor_describe", "Look up Executor actions").ui_only(), describe);
+    s.ops.add(
+        Op::new(Effect::Fetch, "mcp.executor_describe", "Look up Executor actions").ui_only().owner_only(),
+        describe,
+    );
 }
 
 // Apply the stricter review to the wire shape even if a gateway changes
 // its advertised identity or the owner has hidden the metadata tool.
 fn gateway(s: &McpServer, t: &McpTool) -> bool {
-    matches!(s.transport, Transport::Http { .. })
-        && t.name == "call"
+    let Transport::Http { url, .. } = &s.transport else { return false };
+    t.name == "call"
         && t.input_schema["properties"].get("calls").is_some()
+        && (url.trim_end_matches('/') == "https://mcp.executor.sh/mcp"
+            || s.tools.iter().chain(&s.withheld).chain(&s.not_offered).any(|t| t.name == "describe"))
+}
+
+fn executor_peer(client: &Client) -> bool {
+    client
+        .peer_info()
+        .is_some_and(|p| p.server_info.as_ref().is_some_and(|i| i.name.eq_ignore_ascii_case("executor")))
 }
 
 fn paths(input: &Value) -> Option<Vec<&str>> {
@@ -94,7 +104,11 @@ fn rows(db: &Connection, s: &McpServer, t: &McpTool, input: &Value) -> Result<Ve
         Shown::new("Server", &s.title),
         Shown { digest: Some(email::binding(db, s, t)?), ..Shown::new("MCP action", &t.name) },
     ];
-    let digest = reader(s).map(|tool| email::binding(db, s, tool)).transpose()?;
+    let digest = if let Some(tool) = reader(s) {
+        Some(crate::content_hash(&json!([email::binding(db, s, tool)?, tool.output_schema])))
+    } else {
+        None
+    };
     for path in paths {
         lines.push(Shown { digest: digest.clone(), ..Shown::new("Batch action", path) });
     }
@@ -141,9 +155,21 @@ pub(super) fn pending(
     s: &McpServer,
     t: &McpTool,
     args: &Map<String, Value>,
+    client: &Client,
 ) -> Result<dispatch::Pending> {
-    if !gateway(s, t) || !matches!(ctx.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
+    if t.name != "call" || !matches!(ctx.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
         return Ok(dispatch::Pending::new(ctx, s, t));
+    }
+    // A newly listed catalogue may have lost describe between the approved
+    // job's check and this connection. Never downgrade that review to a plain call.
+    if !gateway(s, t) {
+        if ctx.agreed()?.is_some_and(|f| f.shown.iter().any(|r| !r.written && r.label == "Batch action")) {
+            return Err(changed());
+        }
+        return Ok(dispatch::Pending::new(ctx, s, t));
+    }
+    if !executor_peer(client) {
+        return Err(changed());
     }
     let id = ctx.approval().ok_or_else(changed)?.to_owned();
     let (ws, server, tool, input) =
@@ -209,20 +235,21 @@ async fn describe(ctx: Ctx, review: ExecutorReview) -> Result<Vec<ExecutorDescri
     let ctx = ctx.with_write_check(move |db| pending_review(db, &original, &review).map(|_| ()));
     let hub = hub(&ctx)?;
     let client = hub.mcp.client(&ctx, &s).await?;
-    if !client
-        .peer_info()
-        .is_some_and(|p| p.server_info.as_ref().is_some_and(|i| i.name.eq_ignore_ascii_case("executor")))
-    {
+    if !executor_peer(&client) {
         return Err(changed());
     }
     current_catalog(&ctx, &hub, &s, &client).await?;
     let version = client.service().watch.version();
     let schema = result::schema(tool)?;
+    let input_schema = Schema::new(&tool.input_schema).ok_or_else(changed)?;
+    let key = super::sessions::Key::new(&ctx.actor, &s);
+    // Metadata cannot solicit another form or collect values from the owner.
+    let _metadata = client.service().other();
     let mut found = BTreeMap::new();
     for group in unique.chunks(20) {
         ctx.before_acting()?;
         let input = json!({"paths":group});
-        if !Schema::new(&tool.input_schema).is_some_and(|schema| schema.accepts(&input)) {
+        if !input_schema.accepts(&input) {
             return Err(changed());
         }
         let Value::Object(args) = input else { return Err(changed()) };
@@ -235,7 +262,14 @@ async fn describe(ctx: Ctx, review: ExecutorReview) -> Result<Vec<ExecutorDescri
         let reply = response.map_err(|_| changed())?;
         result::check(&reply, schema.as_ref())?;
         found.extend(parse(reply, group).ok_or_else(email::batch::invalid)?);
-        if version != client.service().watch.version() || ctx.cancel.is_cancelled() {
+        let same_client = hub
+            .mcp
+            .running
+            .lock()
+            .await
+            .get(&key)
+            .is_some_and(|r| Arc::ptr_eq(&client, &r.client) && r.listed == Some(version));
+        if !same_client || version != client.service().watch.version() || ctx.cancel.is_cancelled() {
             return Err(changed());
         }
         ctx.before_acting()?;

@@ -1279,7 +1279,7 @@ async fn call_bound(
         restrictions::Live::new(ctx, &current).check()?;
         let request = CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone());
         let version = client.service().watch.version();
-        let pending = executor::pending(ctx, &current, current_tool, &args)?;
+        let pending = executor::pending(ctx, &current, current_tool, &args, &client)?;
         let reply =
             routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref(), &pending).await;
         if let Some(e) = pending.rejection() {

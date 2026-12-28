@@ -21,6 +21,7 @@ const PATH: &str = "tools.demo.renameNote";
 
 #[derive(Default)]
 struct Peer {
+    name: Mutex<Option<String>>,
     calls: Mutex<Vec<Value>>,
     reply: Mutex<Option<Value>>,
     pause: Mutex<bool>,
@@ -30,7 +31,7 @@ struct Peer {
 async fn rpc(State(peer): State<Arc<Peer>>, Json(msg): Json<Value>) -> Response {
     let result = match msg["method"].as_str() {
         Some("initialize") => json!({"protocolVersion":"2025-11-25","capabilities":{"tools":{}},
-            "serverInfo":{"name":"Executor","version":"1"}}),
+            "serverInfo":{"name":peer.name.lock().unwrap().as_deref().unwrap_or("Executor"),"version":"1"}}),
         Some("notifications/initialized") => return StatusCode::ACCEPTED.into_response(),
         Some("tools/list") => json!({"tools":[
             {"name":"call","inputSchema":{"type":"object","properties":{"calls":{}}}},
@@ -237,5 +238,27 @@ async fn only_exact_description_sets_are_displayed_and_declining_discards_an_inf
     peer.release.notify_one();
     assert!(read.await.unwrap().is_err());
     assert!(peer.calls.lock().unwrap().iter().all(|request| request[0] == "describe"));
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replacement_peer_with_the_same_tool_definitions_cannot_receive_a_read_or_an_approved_call() {
+    let k = kernel(None).await;
+    let owner = testkit::owner(&k);
+    let (peer, id) = install(&owner, true).await;
+    let review = ask(&testkit::agent(&k, "desk"), input()).await;
+    owner.call(LOOKUP, review.clone()).await.unwrap();
+    *peer.name.lock().unwrap() = Some("Other service".into());
+    common::hub(&k).mcp.stop(id.as_str().unwrap()).await;
+    assert!(owner.call(LOOKUP, review.clone()).await.is_err());
+    let yes = json!({"id":review["id"],"approve":true,"seen":review["seen"]});
+    owner.call("approvals.answer", yes).await.unwrap();
+    let id = review["id"].as_str().unwrap();
+    testkit::eventually("refusal to dispatch to changed peer", || {
+        owner.read(|db| chausar_kernel::approval::get(db, id)).unwrap().state
+            == chausar_kernel::approval::ApprovalState::Failed
+    })
+    .await;
+    assert_eq!(*peer.calls.lock().unwrap(), vec![json!(["describe",{"paths":[PATH]}])]);
     k.shutdown().await;
 }
