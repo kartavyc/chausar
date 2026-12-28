@@ -1300,6 +1300,16 @@ pub fn schema_agent(actor: &Actor, i: &TypeSave, old: Option<&TypeDef>) -> Resul
 
 /// How a saved type differs from what is there, and whether existing objects survive it.
 pub fn save(tx: &chausar_kernel::Tx, ws: &str, i: TypeSave, actor: &Actor) -> Result<TypeDef> {
+    save_checked(tx, ws, i, actor, |_, _, _| Ok(()))
+}
+
+pub(crate) fn save_checked(
+    tx: &chausar_kernel::Tx,
+    ws: &str,
+    i: TypeSave,
+    actor: &Actor,
+    check: impl FnOnce(Option<&TypeDef>, &TypeDef, &[(String, Value)]) -> Result<()>,
+) -> Result<TypeDef> {
     let known: Vec<String> = list(tx, ws)?.into_iter().map(|t| t.name).chain([i.name.clone()]).collect();
     let base = builtin(&i.name);
     let old = match get(tx, ws, &i.name) {
@@ -1434,6 +1444,7 @@ pub fn save(tx: &chausar_kernel::Tx, ws: &str, i: TypeSave, actor: &Actor) -> Re
             }
         }
     }
+    check(old.as_ref(), &next, &backfill)?;
     let mut stored_def = next.clone();
     stored_def.version = 0;
     let def = serde_json::to_string(&stored_def)?;

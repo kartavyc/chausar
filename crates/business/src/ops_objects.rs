@@ -1,5 +1,7 @@
 //! `objects.*` operations: the public surface of the ontology.
 
+pub(crate) mod crm_guard;
+
 use crate::objects::{self, Change, Fields, Link, Managed, NewObject, Source};
 use crate::projection::{self, Project, Projected};
 use crate::query::{self, Query, QueryResult};
@@ -104,13 +106,34 @@ fn id_of(v: &Value, k: &str) -> String {
 async fn general_edit(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
     let ws = c.workspace()?;
     let id = id_of(&v, "id");
-    c.read(|db| crate::crm::check_general(&c, db, ws, &objects::load(db, ws, &id)?))
+    c.read(|db| crm_guard::edit(&c, db, ws, &id))
 }
 
-async fn general_link(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
+async fn general_archive(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
+    let ws = c.workspace()?;
+    let id = id_of(&v, "id");
+    c.read(|db| crm_guard::archive(&c, db, ws, &id))
+}
+
+async fn general_create(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
+    let i: Create = chausar_kernel::op::parse(v)?;
+    let ws = c.workspace()?;
+    c.read(|db| crm_guard::create(&c, db, ws, &types::get(db, ws, &i.type_)?, &i))
+}
+
+async fn general_update(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
+    let i: Update = chausar_kernel::op::parse(v)?;
+    let ws = c.workspace()?;
+    c.read(|db| {
+        let o = objects::load_visible(db, ws, &i.id)?;
+        crm_guard::update(&c, db, ws, &o, &types::get(db, ws, &o.type_)?, &i.fields)
+    })
+}
+
+async fn general_link(c: Ctx, v: Value, linking: bool) -> chausar_kernel::Result<()> {
     let ws = c.workspace()?;
     let i: LinkOp = chausar_kernel::op::parse(v)?;
-    c.read(|db| crate::crm::check_general_link(&c, db, ws, &i.from, &i.rel))
+    c.read(|db| crm_guard::link(&c, db, ws, &i, linking))
 }
 
 pub fn register(s: &mut Setup) {
@@ -132,6 +155,7 @@ pub fn register(s: &mut Setup) {
         Op::write("objects.type_save", "Create or change a record type").facts_in(crate::actions::type_save_facts).shows_or(crate::yes::work::type_save)
             .ready(|c: Ctx, v: Value| async move {
                 let i: TypeSave = serde_json::from_value(v).map_err(|e| Error::invalid(e.to_string()))?;
+                crm_guard::manual_kind(&c, &i.name)?;
                 crate::actions::check(&c, &i).await
             })
             .describe("Add a custom type, or add fields to a built-in one. To maintain your own new table, set agent_owned to true at creation. Only you and the owner can then change its fields, using the current version from objects.type_get. Workspace row permissions still apply. Removed fields are hidden, not deleted; a kind change is refused while saved values would not fit. Adding or changing an action asks the owner; actions may not change permissions, approvals, agents or devices.")
@@ -139,17 +163,24 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: TypeSave| async move {
             crate::actions::check(&c, &i).await?;
             let ws = c.workspace()?.to_string();
-            c.write(|tx| types::save(tx, &ws, i, &c.actor))
+            c.write(|tx| {
+                types::save_checked(tx, &ws, i, &c.actor, |old, next, backfills| {
+                    crm_guard::schema(&c, tx, &ws, old, next, backfills)
+                })
+            })
         },
     );
     o.add(
         Op::write("objects.create", "Create a record").facts_in(crate::says::of("objects.create"))
+            .ready(general_create)
             .describe("Create a customer, lead, project or any other record. Fields are checked against the type; relation fields take the other record's id.")
             .facts(|v| Facts { summary: Some(format!("Create a {}", id_of(v, "type"))), ..Default::default() }),
         |c: Ctx, i: Create| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
-                crate::writers::check(&c.actor, &types::get(tx, &ws, &i.type_)?, &i.fields, true)?;
+                let t = types::get(tx, &ws, &i.type_)?;
+                crm_guard::create(&c, tx, &ws, &t, &i)?;
+                crate::writers::check(&c.actor, &t, &i.fields, true)?;
                 let n = NewObject {
                     type_: i.type_,
                     fields: i.fields,
@@ -163,6 +194,7 @@ pub fn register(s: &mut Setup) {
                         actor: &c.actor, type_: &record.type_, fields: &record.fields, event: None, reason: None, to,
                     })?;
                     if !updates.is_empty() {
+                        crm_guard::relation_changes(&c, tx, &ws, &record, &t, &updates)?;
                         return objects::patch(tx, &ws, &record.id, updates, Some(record.version), &Source::default(), Managed::No);
                     }
                 }
@@ -173,15 +205,16 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("objects.update", "Change a record").facts_in(crate::says::of("objects.update"))
             .describe("Change some fields of a record. Send the version you read to avoid overwriting someone else's change. Agents use objects.customer_edit for customers and leads.")
-            .ready(general_edit)
+            .ready(general_update)
             .facts(|v| object_fact(&id_of(v, "id"), "Change a record".into())),
         |c: Ctx, i: Update| async move {
             let ws = c.workspace()?.to_string();
             let now = c.k.now();
             c.write(|tx| {
                 let o = objects::get(tx, &ws, &i.id, false, false, now)?;
-                crate::crm::check_general(&c, tx, &ws, &o)?;
-                crate::writers::check(&c.actor, &types::get(tx, &ws, &o.type_)?, &i.fields, false)?;
+                let t = types::get(tx, &ws, &o.type_)?;
+                crm_guard::update(&c, tx, &ws, &o, &t, &i.fields)?;
+                crate::writers::check(&c.actor, &t, &i.fields, false)?;
                 objects::patch(tx, &ws, &i.id, i.fields, i.version, &Source { source: i.source }, Managed::No)
             })
         },
@@ -203,12 +236,12 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("objects.link", "Link two records")
             .facts_in(crate::says::of("objects.link"))
-            .ready(general_link)
+            .ready(|c, v| general_link(c, v, true))
             .facts(|v| object_fact(&id_of(v, "from"), "Link two records".into())),
         |c: Ctx, i: LinkOp| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
-                crate::crm::check_general_link(&c, tx, &ws, &i.from, &i.rel)?;
+                crm_guard::link(&c, tx, &ws, &i, true)?;
                 objects::link(tx, &ws, &i.from, &i.rel, &i.to, &Source::default())
             })?;
             Ok(chausar_kernel::DONE)
@@ -217,12 +250,12 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("objects.unlink", "Remove a link")
             .facts_in(crate::says::of("objects.unlink"))
-            .ready(general_link)
+            .ready(|c, v| general_link(c, v, false))
             .facts(|v| object_fact(&id_of(v, "from"), "Remove a link".into())),
         |c: Ctx, i: LinkOp| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
-                crate::crm::check_general_link(&c, tx, &ws, &i.from, &i.rel)?;
+                crm_guard::link(&c, tx, &ws, &i, false)?;
                 objects::unlink(tx, &ws, &i.from, &i.rel, &i.to)
             })?;
             Ok(chausar_kernel::DONE)
@@ -248,7 +281,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: Move| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
-                crate::crm::check_general(&c, tx, &ws, &objects::load(tx, &ws, &i.id)?)?;
+                crm_guard::edit(&c, tx, &ws, &i.id)?;
                 objects::move_state(&c, tx, &ws, &i.id, &i.event, i.reason.as_deref())
             })
         },
@@ -265,18 +298,26 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("objects.archive", "Archive a record")
             .facts_in(crate::says::of("objects.archive"))
+            .ready(general_archive)
             .facts(|v| object_fact(&id_of(v, "id"), "Archive a record".into())),
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| objects::archive(tx, &ws, &i.id, false, Managed::No))
+            c.write(|tx| {
+                crm_guard::archive(&c, tx, &ws, &i.id)?;
+                objects::archive(tx, &ws, &i.id, false, Managed::No)
+            })
         },
     );
     o.add(
         Op::write("objects.restore", "Bring back an archived record")
-            .facts_in(crate::says::of("objects.restore")),
+            .facts_in(crate::says::of("objects.restore"))
+            .ready(general_archive),
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| objects::archive(tx, &ws, &i.id, true, Managed::No))
+            c.write(|tx| {
+                crm_guard::archive(&c, tx, &ws, &i.id)?;
+                objects::archive(tx, &ws, &i.id, true, Managed::No)
+            })
         },
     );
     o.add(
@@ -347,6 +388,9 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let agreed = c.agreed()?;
             let out = c.write(|tx| {
+                if agreed.is_none() {
+                    crm_guard::erase(&c, tx, &ws, &i)?;
+                }
                 // In the transaction that erases: exactly the records the owner's yes was tied to.
                 let now = crate::yes::erased(tx, &ws, &i.ids)?;
                 chausar_kernel::shown::hold_to_all(agreed.as_ref(), "Fields emptied for good on", &now)?;
@@ -372,7 +416,7 @@ pub fn register(s: &mut Setup) {
 }
 
 fn title_or(c: &chausar_kernel::rusqlite::Connection, ws: &str, id: &str) -> String {
-    objects::load(c, ws, id)
+    objects::load_visible(c, ws, id)
         .map(|o| o.title)
         .unwrap_or_else(|_| format!("a record that could not be found ({id})"))
 }

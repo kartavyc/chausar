@@ -20,6 +20,7 @@ pub fn register(s: &mut Setup) {
                 let out = csvio::import(tx, &ws, i)?;
                 for id in &out.created {
                     let o = crate::objects::get(tx, &ws, id, false, false, now)?;
+                    crate::ops_objects::crm_guard::imported(&c, tx, &ws, &t, &o.fields)?;
                     crate::writers::check(&c.actor, &t, &o.fields, true)?;
                 }
                 Ok(out)
