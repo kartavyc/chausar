@@ -4,6 +4,9 @@ import { said } from "@/i18n/said";
 
 /** A request to save or take away a permission. The card spells the whole rule out. */
 export const aboutPermission = (tool: string) => tool === "permissions.save" || tool === "permissions.remove";
+export const aboutPermissionChange = (a: Pick<Approval, "tool" | "facts">) =>
+  a.tool === "permissions.save" &&
+  Boolean(a.facts.object_id || a.facts.shown?.some((item) => !item.written && item.before != null));
 export const aboutSideWork = (tool: string) => tool === "messages.request_side_work";
 export const aboutProfile = (tool: string) => tool === "agents.propose_profile";
 

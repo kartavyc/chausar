@@ -1,6 +1,27 @@
 import { batchHi } from "./batch-hi";
+
+export const permissionLimitsHi = {
+  "up to {amount} each time": "हर बार {amount} तक",
+  "up to {amount} a day": "दिन में {amount} तक",
+  "up to {amount} in 30 days": "30 दिनों में {amount} तक",
+  "at most {n} a day": "दिन में ज़्यादा से ज़्यादा {n}",
+  "from {start} to {end}": "{start} से {end} तक",
+  "until {time}": "{time} तक",
+  "with no end date": "कोई समाप्ति तारीख नहीं",
+};
+
 export const hi = {
   ...batchHi,
+  "Save permission change": "अनुमति में बदलाव सहेजें",
+  "Standing permission in this workspace": "इस कार्यक्षेत्र में स्थायी अनुमति",
+  "Permission details": "अनुमति का विवरण",
+  "Existing permission": "मौजूदा अनुमति",
+  "Proposed permission": "प्रस्तावित अनुमति",
+  "Not recorded": "दर्ज नहीं है",
+  "Action types": "काम के प्रकार",
+  "No action type filter": "काम के प्रकार पर कोई पाबंदी नहीं",
+  "Every tool": "हर टूल",
+  "Any account": "कोई भी खाता",
   "Save changes": "बदलाव सहेजें",
   "Save reviewed changes": "जाँचे गए बदलाव सहेजें",
   Reject: "अस्वीकार करें",

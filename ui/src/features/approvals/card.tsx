@@ -47,6 +47,7 @@ import { OwnPermissionOutcome, ownPermissionStanding } from "./own-permission";
 import { hasRemainingProfileChanges, RemainingProfileChanges } from "./profile-review";
 import { OWN } from "./own-request";
 import {
+  aboutPermissionChange,
   aboutProfile,
   aboutSideWork,
   alwaysFor,
@@ -121,6 +122,7 @@ export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string
     return batch.actions[0]?.name === "TWITTER_CREATION_OF_A_POST" ? t("Publish it") : t("Send it");
   }
   if (a.tool === OWN) return t("Allow once");
+  if (aboutPermissionChange(a)) return t("Save permission change");
   if (aboutSideWork(a.tool)) return t("Start side work");
   if (aboutProfile(a.tool))
     return t(hasRemainingProfileChanges(a) ? "Save reviewed changes" : "Save changes");
@@ -210,7 +212,8 @@ export function ApprovalCard({
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
   const sideWork = aboutSideWork(a.tool);
   const profile = aboutProfile(a.tool);
-  const fixed = fixedApprovalTools.has(a.tool);
+  const savingPermission = a.tool === "permissions.save";
+  const fixed = savingPermission || fixedApprovalTools.has(a.tool);
   const check = unsure(a);
   const changed = changedAfterYes(a);
   const receipt = useOp("receipts.get", { id: check ?? "" }, { enabled: Boolean(check) });
@@ -234,7 +237,9 @@ export function ApprovalCard({
   const connected = connectedSend(a) || Boolean(batch);
   const canPreview = useHas("approvals.preview");
   const message = canAnswer && canPreview && a.workspace_id === workspace ? messageFields(a, was) : undefined;
-  const input = connected && (!editingBound || !message || a.state !== "pending") ? was : draft;
+  // A refreshed permission proposal is the call on the card, even when its policy has a new object identity.
+  const input =
+    savingPermission || (connected && (!editingBound || !message || a.state !== "pending")) ? was : draft;
   const edited = isEdited(was, input);
   const { facts, looking, fresh, error: previewError, retry } = useEdited(a, input, edited);
   const email = emailKind(a);

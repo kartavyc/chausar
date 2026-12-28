@@ -14,8 +14,9 @@ import { OWN, OwnRequest } from "./own-request";
 import { Readable } from "./readable";
 import { EmailReview } from "./email";
 import { mcpBatch } from "./mcp-batch";
-import { aboutPermission, aboutProfile, everyone } from "./who";
+import { aboutPermission, aboutPermissionChange, aboutProfile, everyone } from "./who";
 import { ProfileReview } from "./profile-review";
+import { PermissionReview } from "./permission-review";
 
 const LONG = ["text", "body", "message", "content", "html", "caption", "note", "prompt"];
 const SHORT = ["subject", "title", "to", "cc", "bcc", "recipient", "name"];
@@ -64,6 +65,7 @@ export function Payload({
   const price = a.facts.amount && money(a.facts.amount, { exact: true });
   const who = useWho();
   const grants = aboutPermission(a.tool);
+  const permissionChange = aboutPermissionChange(a);
   const own = a.tool === OWN ? (record(a.input).act as OwnAct | undefined) : undefined;
   if (own?.program)
     return <OwnRequest act={own} runId={String(record(a.input).run_id ?? "") || undefined} all={all} />;
@@ -80,11 +82,13 @@ export function Payload({
           <StateIcon tone="needs" /> {t("Chausar cannot see the amount")}
         </p>
       )}
-      {grants && (
+      {grants && !permissionChange && (
         <GrantAsked tool={a.tool} input={record(a.input)} by={who.actor(a.actor, { asking: true })} />
       )}
       {shown.length > 0 &&
-        (a.tool === "agents.remove" ? (
+        (permissionChange ? (
+          <PermissionReview facts={a.facts} all={all} />
+        ) : a.tool === "agents.remove" ? (
           <AgentRemovalReview shown={shown} all={all} />
         ) : (
           <EmailReview approval={a} all={all} />
