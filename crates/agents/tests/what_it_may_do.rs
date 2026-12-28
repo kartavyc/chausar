@@ -15,7 +15,7 @@ async fn asked(
     op: &str,
     input: Value,
 ) -> (String, Vec<(String, Option<String>, String)>) {
-    let e = testkit::agent(&d.k, bot).call(op, input).await.expect_err("asks first");
+    let e = management::caller(d, bot).await.call(op, input).await.expect_err("asks first");
     assert_eq!(e.code, Code::ApprovalRequired, "{e:?}");
     let all = d.ok("approvals.list", json!({})).await;
     let a = all
@@ -130,6 +130,7 @@ async fn a_new_agent_shows_everything_it_will_be_told_and_may_do() {
     )
     .await;
     assert_eq!(line(&lines, "Agent").2, "Mira");
+    assert!(lines.iter().any(|(_, _, text)| text.contains("only in your direct chats on this computer")));
     assert!(line(&lines, "Level").2.starts_with("Prepare"));
     assert_eq!(line(&lines, "May use").2, "inbox.send");
     assert_eq!(line(&lines, "Budget for each piece of work").2, "At most 3 turns");

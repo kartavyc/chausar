@@ -91,6 +91,17 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
     let looser =
         |new: Option<u64>, old: Option<u64>| old.is_some() && new.is_none_or(|n| n > old.unwrap_or(0));
     let w = was.cloned().unwrap_or_default();
+    let scope = |profile: &Profile| match profile.management.mode {
+        super::ManagementMode::Off => Shown::new("Note", "This agent cannot manage other agents."),
+        super::ManagementMode::Chat => Shown::new(
+            "Note",
+            "This agent can manage other agents only in your direct chats on this computer, subject to its permissions.",
+        ),
+        super::ManagementMode::ChatAndCheckIns => Shown::new(
+            "Note",
+            "This agent can manage other agents in your direct chats on this computer and your recurring check-ins, subject to its permissions.",
+        ),
+    };
     let line = |mut s: Shown, before: String, widens: bool| {
         if was.is_some() {
             s.before = Some(before);
@@ -108,6 +119,7 @@ fn settings(p: &Profile, was: Option<&Profile>, names: &BTreeMap<String, String>
             listed(&w.tools, "Everything its permissions allow"),
             was.is_some() && more(&p.tools, &w.tools),
         ),
+        line(scope(p), scope(&w).text, was.is_some() && p.management.mode > w.management.mode),
         line(
             Shown::new("Skills", skills(p, names)),
             skills(&w, names),
@@ -212,6 +224,7 @@ pub(crate) fn new_agent(i: &AgentCreate, names: &BTreeMap<String, String>) -> Ve
 
 /// `agents.create`.
 pub(crate) async fn create(c: Ctx, v: Value) -> Result<Vec<Shown>> {
+    super::management::review(&c, "agents.create")?;
     let mut i: AgentCreate = chausar_kernel::op::parse(v)?;
     c.read(|db| dirs::resolve(db, &mut i.extra_dirs))?;
     Ok(new_agent(&i, &skill_names(&c)))
@@ -245,6 +258,7 @@ pub(crate) fn change(old: &Agent, i: &AgentUpdate, names: &BTreeMap<String, Stri
 
 /// `agents.update`.
 pub(crate) async fn update(c: Ctx, v: Value) -> Result<Vec<Shown>> {
+    super::management::check_update(&c, &v, true)?;
     let mut i: AgentUpdate = chausar_kernel::op::parse(v)?;
     let ws = c.workspace()?.to_string();
     let old = c.read(|db| {
@@ -259,7 +273,8 @@ pub(crate) async fn update(c: Ctx, v: Value) -> Result<Vec<Shown>> {
 
 /// `agents.import`: each agent as it will be kept, after what is changed to keep the import safe,
 /// and the skills it brings, which wait for the owner to accept them.
-pub(crate) async fn import(_c: Ctx, v: Value) -> Result<Vec<Shown>> {
+pub(crate) async fn import(c: Ctx, v: Value) -> Result<Vec<Shown>> {
+    super::management::review(&c, "agents.import")?;
     let i: crate::bundle::AgentsImport = chausar_kernel::op::parse(v)?;
     let mut out = vec![];
     for b in &i.bundle.agents {
@@ -290,6 +305,7 @@ pub(crate) async fn import(_c: Ctx, v: Value) -> Result<Vec<Shown>> {
 /// `agents.resume`: the agent as it will work again, with every setting, and the work that has
 /// been waiting for it, which starts at once.
 pub(crate) async fn resume(c: Ctx, v: Value) -> Result<Vec<Shown>> {
+    super::management::review(&c, "agents.resume")?;
     let id = v.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let ws = c.workspace()?.to_string();
     let a = c.read(|db| in_workspace(db, &ws, &id))?;

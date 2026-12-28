@@ -121,7 +121,7 @@ async fn every_level_needs_owner_approval_for_a_real_folder() {
     let project = outside.dir("project").unwrap().canonicalize().unwrap();
     for level in LEVELS {
         let t = team(level).await;
-        let actor = testkit::agent(&t.d.k, &t.bad);
+        let actor = crate::common::management::caller(&t.d, &t.bad).await;
         for (op, input) in [
             ("agents.update", json!({"id": t.bad, "extra_dirs": [project]})),
             ("agents.create", json!({"name": "New", "extra_dirs": [project]})),
@@ -158,7 +158,7 @@ async fn approval_covers_the_real_target_and_a_changed_link_requires_review() {
     let next = outside.dir("next").unwrap().canonicalize().unwrap();
     let alias = outside.root().join("alias");
     symlink(&first, &alias).unwrap();
-    let actor = testkit::agent(&t.d.k, &t.bad);
+    let actor = crate::common::management::caller(&t.d, &t.bad).await;
     for (op, input) in [
         ("agents.create", json!({"name": "New", "extra_dirs": [alias]})),
         ("agents.update", json!({"id": t.bad, "extra_dirs": [alias]})),

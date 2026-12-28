@@ -1,5 +1,6 @@
 //! One engine with the agents module and a scripted model.
 #![allow(dead_code)]
+pub mod management;
 use chausar_agents::Agents;
 use chausar_kernel::testkit::{self, START};
 use chausar_kernel::{Clock, Ctx, Dispatch, Effect, Error, Facts, Home, Kernel, Module, Op, Result, Setup};

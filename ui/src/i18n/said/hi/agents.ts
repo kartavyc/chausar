@@ -4,6 +4,13 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner on this computer can change who manages other agents.":
+    "सिर्फ़ इस कंप्यूटर पर मालिक तय कर सकते हैं कि दूसरे एजेंट कौन सँभालेगा।",
+  "This agent cannot manage other agents.": "यह एजेंट दूसरे एजेंट नहीं सँभाल सकता।",
+  "This agent can manage other agents only in your direct chats on this computer, subject to its permissions.":
+    "अपनी अनुमतियों के अनुसार यह एजेंट सिर्फ़ इस कंप्यूटर पर आपकी सीधी चैट में दूसरे एजेंट सँभाल सकता है।",
+  "This agent can manage other agents in your direct chats on this computer and your recurring check-ins, subject to its permissions.":
+    "अपनी अनुमतियों के अनुसार यह एजेंट इस कंप्यूटर पर आपकी सीधी चैट और आपकी नियमित जाँच में दूसरे एजेंट सँभाल सकता है।",
   "Allow a connected tool for one agent": "एक एजेंट को जुड़े टूल की अनुमति दें",
   "Only the owner can manage skill teaching sessions.": "सिर्फ़ मालिक स्किल सिखाने के सत्र संभाल सकता है।",
   "This teaching session has ended.": "सिखाने का यह सत्र खत्म हो गया है।",

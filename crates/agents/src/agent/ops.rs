@@ -1,6 +1,7 @@
 //! What can be asked of agents, what the owner is shown when one is to be changed, and what an agent
 //! may change by itself.
 
+use super::management;
 use super::{
     Agent, AgentEvent, AgentMachine, AgentState, Avatar, Notify, advance, create, dirs, free_name, get,
     in_workspace, in_workspace_for, lead_for, list_for, read_key, update,
@@ -87,6 +88,9 @@ pub struct AgentUpdate {
     pub wait_for_ai: Option<bool>,
     pub autonomy: Option<Autonomy>,
     pub tools: Option<Vec<String>>,
+    /// Host owner only. Include the revision received with the agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub management: Option<super::AgentManagement>,
     /// Empty for ordinary active skills, ["@none"] for none, or a list of allowed skill IDs.
     pub skills: Option<Vec<String>>,
     pub network: Option<bool>,
@@ -349,9 +353,12 @@ pub(crate) fn register(s: &mut Setup) {
     o.add(
         Op::new(Effect::Admin, "agents.create", "Add an agent")
             .describe("Add a teammate with a name, role and standing instructions. Give it only what it needs. It starts with the same autonomy rules as everyone: it asks before anything leaves Chausar.")
+            .discover_when(|c| management::available(c, "agents.create"))
+            .ready(|c, _| async move { management::before(&c, "agents.create") })
             .facts(create_facts)
             .shows_or(super::yes::create),
         |c: Ctx, i: AgentCreate| async move {
+            let c = management::guarded(c, "agents.create")?;
             let ws = c.workspace()?.to_string();
             refresh_requested_programs(&c, &ws, i.provider_id.as_deref(), i.model.as_deref(), &i.fallbacks).await;
             let agreed = c.agreed()?;
@@ -373,9 +380,15 @@ pub(crate) fn register(s: &mut Setup) {
     o.add(
         Op::write("agents.update", "Change an agent")
             .describe("Change an agent's name, look, role, instructions, model or limits. Anything that changes what it may do or what it is told needs the owner's yes.")
+            .discover_when(|c| management::available(c, "agents.update"))
+            .ready(|c, v| async move { management::check_update(&c, &v, false) })
             .facts(update_facts)
             .facts_in(|c, v| async move {
                 let mut f = update_facts(&v);
+                if let Err(e) = management::check_update(&c, &v, true) {
+                    f.unread = Some(e);
+                    return f;
+                }
                 let who = v["id"].as_str().and_then(|id| c.read(|db| get(db, id)).ok());
                 if let Some((a, s)) = who.filter(|a| Some(a.workspace_id.as_str()) == c.workspace().ok()).zip(f.summary.as_mut()) {
                     *s = s.replacen("an agent", &a.name, 1);
@@ -384,6 +397,11 @@ pub(crate) fn register(s: &mut Setup) {
             })
             .shows_or(super::yes::update),
         |c: Ctx, i: AgentUpdate| async move {
+            if i.management.is_some() {
+                management::owner(&c)?;
+            }
+            let c = if c.actor.agent_id() == Some(i.id.as_str()) { c }
+                else { management::guarded(c, "agents.update")? };
             let ws = c.workspace()?.to_string();
             let (provider, model) = i.ai.as_ref().map_or(
                 (i.provider_id.as_deref(), i.model.as_deref()),
@@ -405,7 +423,7 @@ pub(crate) fn register(s: &mut Setup) {
             let changing_dirs = i.extra_dirs.is_some();
             let agreed = c.agreed()?;
             let id = i.id.clone();
-            crate::run::revocation::save(&c, &id, i.autonomy.is_some() || i.tools.is_some(), |tx| {
+            crate::run::revocation::save(&c, &id, i.autonomy.is_some() || i.tools.is_some() || i.management.is_some(), |tx| {
                 let previous = in_workspace(tx, &ws, &i.id)?;
                 if let Some(seen) = i.expected_notify.filter(|_| i.notify.is_some()) {
                     if previous.state == AgentState::Archived || previous.profile.notify != seen {
@@ -427,26 +445,38 @@ pub(crate) fn register(s: &mut Setup) {
             }).await
         },
     );
-    o.add(Op::read("agents.get", "Look at one agent"), |c: Ctx, i: ById| async move {
-        let ws = c.workspace()?.to_string();
-        c.read(|db| {
-            let mut agent = in_workspace_for(db, &ws, &i.id, read_key(&c, db)?.as_deref())?;
-            if matches!(c.actor, chausar_kernel::Actor::Owner) {
-                agent.copy_revision = Some(copy_revision(&agent));
-                if let Some(hub) = c.k.ext::<chausar_providers::ProviderHub>() {
-                    agent.fallback_ai = crate::run::model_route::current(db, &hub, &agent)?;
+    o.add(
+        Op::read("agents.get", "Look at one agent").discover_when(|c| management::available(c, "agents.get")),
+        |c: Ctx, i: ById| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| {
+                if c.actor.agent_id() != Some(i.id.as_str()) {
+                    management::check(&c, db, "agents.get")?;
                 }
-            }
-            Ok(agent)
-        })
-    });
+                let mut agent = in_workspace_for(db, &ws, &i.id, read_key(&c, db)?.as_deref())?;
+                if matches!(c.actor, chausar_kernel::Actor::Owner) {
+                    agent.copy_revision = Some(copy_revision(&agent));
+                    if let Some(hub) = c.k.ext::<chausar_providers::ProviderHub>() {
+                        agent.fallback_ai = crate::run::model_route::current(db, &hub, &agent)?;
+                    }
+                }
+                Ok(agent)
+            })
+        },
+    );
     o.add(
         Op::read("agents.list", "List agents")
+            .discover_when(|c| management::available(c, "agents.list"))
             .describe("Everyone on the team here, what each is for and whether they are busy."),
         |c: Ctx, i: AgentsList| async move {
             let ws = c.workspace()?.to_string();
             c.read(|db| {
                 let cursor = read_key(&c, db)?;
+                // A core roster lookup by a helper can still identify itself, never another profile.
+                if management::check(&c, db, "agents.list").is_err() {
+                    let Some(id) = c.actor.agent_id() else { return Ok(vec![]) };
+                    return Ok(vec![in_workspace_for(db, &ws, id, cursor.as_deref())?]);
+                }
                 let mut agents = list_for(db, &ws, i.include_archived, cursor.as_deref())?;
                 crate::queue::channel_work::apply(&c, db, &ws, &mut agents)?;
                 crate::run::notices::apply_reader_levels(&c, db, cursor.as_deref(), &mut agents)?;
@@ -479,16 +509,22 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(
         Op::read("agents.lead", "Get the lead agent")
+            .discover_when(|c| management::available(c, "agents.lead"))
             .describe("The built-in agent called Chausar that leads this workspace."),
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| lead_for(tx, &ws, read_key(&c, tx)?.as_deref()))
+            c.write(|tx| {
+                management::check(&c, tx, "agents.lead")?;
+                lead_for(tx, &ws, read_key(&c, tx)?.as_deref())
+            })
         },
     );
     o.add(
         Op::new(Effect::Admin, "agents.duplicate", "Duplicate an agent")
             .describe("Make a copy with the same settings, its own folder and no history.")
+            .discover_when(|c| management::available(c, "agents.duplicate"))
             .ready(|c, v| async move {
+                management::before(&c, "agents.duplicate")?;
                 if !v["grant_browser_profile"].is_null() {
                     require_profile_review(&c, v["expected"].is_string())?;
                 }
@@ -496,10 +532,13 @@ pub(crate) fn register(s: &mut Setup) {
             })
             .facts(|_| copy_facts(None))
             .facts_in(|c, v| async move {
+                if let Err(e) = management::review(&c, "agents.duplicate") {
+                    return Facts { unread: Some(e), ..Default::default() };
+                }
                 let who = v["id"].as_str().and_then(|id| c.read(|db| get(db, id)).ok());
                 copy_facts(who.filter(|a| Some(a.workspace_id.as_str()) == c.workspace().ok()))
             }),
-        |c: Ctx, i: AgentDuplicate| async move { duplicate(c, i) },
+        |c: Ctx, i: AgentDuplicate| async move { duplicate(management::guarded(c, "agents.duplicate")?, i) },
     );
     o.add(
         Op::write("agents.arrange", "Arrange agents").ui_only().for_team(),
@@ -537,7 +576,17 @@ pub(crate) fn register(s: &mut Setup) {
             AgentEvent::Resume => Op::new(effect, name, title).shows_or(super::yes::resume),
             _ => Op::new(effect, name, title),
         };
-        o.add(op, move |c: Ctx, i: ById| async move { advance(&c, &i.id, event) });
+        let discover: fn(&Ctx) -> bool = match event {
+            AgentEvent::Pause => |c| management::available(c, "agents.pause"),
+            AgentEvent::Resume => |c| management::available(c, "agents.resume"),
+            AgentEvent::Archive => |c| management::available(c, "agents.archive"),
+            AgentEvent::Restore => |c| management::available(c, "agents.restore"),
+        };
+        let op = op.discover_when(discover).ready(move |c, _| async move { management::before(&c, name) });
+        o.add(
+            op,
+            move |c: Ctx, i: ById| async move { advance(&management::guarded(c, name)?, &i.id, event) },
+        );
     }
     super::removal::register(s);
 }

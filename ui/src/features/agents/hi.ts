@@ -14,6 +14,13 @@ import { requiredAiHi } from "./required-ai-hi";
 import { workspaceRulesHi } from "./workspace-rules-hi";
 import { chatLinkHi } from "./chat-link-hi";
 export const hi = {
+  "Manage other agents": "दूसरे एजेंट सँभालें",
+  "Only in your direct chats on this computer": "सिर्फ़ इस कंप्यूटर पर आपकी सीधी चैट में",
+  "In your direct chats on this computer and your recurring check-ins":
+    "इस कंप्यूटर पर आपकी सीधी चैट और आपकी नियमित जाँच में",
+  "Choose when this agent can view other profiles, add agents or change how they work. Tool limits and approvals still apply. Webhooks and background helpers cannot manage agents.":
+    "चुनें कि यह एजेंट कब दूसरी प्रोफ़ाइल देख सकता है, एजेंट जोड़ सकता है या उनके काम करने का तरीका बदल सकता है। टूल की सीमाएँ और मंज़ूरी के नियम लागू रहेंगे। वेबहुक और पीछे काम करने वाले सहायक एजेंट नहीं सँभाल सकते।",
+  "Change this on the computer running Chausar.": "यह सेटिंग उस कंप्यूटर पर बदलें जहाँ चौसर चल रहा है।",
   ...chatLinkHi,
   ...guidanceHi,
   ...workspaceRulesHi,

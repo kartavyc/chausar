@@ -1,4 +1,4 @@
-use crate::agent::Agent;
+use crate::agent::{Agent, ManagementMode};
 use crate::toolbox::{REVOKED, profile_allows};
 use chausar_kernel::approval::{
     self, ApprovalEvent, ApprovalMachine, RecoverCommittedApproval, TOOL_DISPATCHED,
@@ -46,8 +46,23 @@ pub(super) fn revoke(tx: &Tx, before: &Agent, after: &Agent, native_restricted: 
     for (id, tool, state, dispatched) in requests {
         let revoked = if tool == crate::permit::OP {
             native_restricted
+        } else if profile_allows(&before.profile.tools, &tool) && !profile_allows(&after.profile.tools, &tool)
+        {
+            true
+        } else if before.profile.management.mode > after.profile.management.mode
+            && crate::agent::management::managed(&tool)
+        {
+            // Keep self edits, and keep direct chat requests when only check-ins were disabled.
+            let request = approval::get(tx, &id)?;
+            let own = tool == "agents.update" && request.input["id"].as_str() == Some(after.id.as_str());
+            !own && (after.profile.management.mode == ManagementMode::Off
+                || !tx
+                    .prepare_cached(
+                        "SELECT 1 FROM runs WHERE workspace_id=? AND agent_id=? AND id=? AND kind='chat'",
+                    )?
+                    .exists(params![after.workspace_id, after.id, request.actor.run_id()])?)
         } else {
-            profile_allows(&before.profile.tools, &tool) && !profile_allows(&after.profile.tools, &tool)
+            false
         };
         if !revoked {
             continue;

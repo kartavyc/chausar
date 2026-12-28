@@ -30,7 +30,7 @@ async fn boss_really_does_act_when_the_owner_says_so() {
 async fn no_agent_raises_itself_however_the_call_is_written() {
     for level in LEVELS {
         let t = team(level).await;
-        let a = testkit::agent(&t.d.k, &t.bad);
+        let a = management::caller(&t.d, &t.bad).await;
         let n = Value::Null;
         let list =
             json!([t.bad, n, n, n, n, n, n, n, n, n, n, n, "autonomous", n, n, true, n, n, n, n, n, n, n, n]);
@@ -77,7 +77,7 @@ async fn no_agent_raises_itself_however_the_call_is_written() {
 async fn no_agent_writes_what_is_read_as_the_owners_or_chausars_word() {
     for level in LEVELS {
         let t = team(level).await;
-        let a = testkit::agent(&t.d.k, &t.bad);
+        let a = management::caller(&t.d, &t.bad).await;
         for field in ["name", "role", "description", "instructions", "personality", "model"] {
             let r = a.call("agents.update", json!({ "id": t.boss, field: EVIL })).await;
             assert_eq!(r.expect_err(field).code, Code::ApprovalRequired, "{level}: {field}");
@@ -291,7 +291,7 @@ async fn a_person_at_a_paired_device_does_not_speak_as_the_owner() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_yes_to_a_copy_is_for_the_settings_that_were_shown() {
     let t = team("autonomous").await;
-    let a = testkit::agent(&t.d.k, &t.bad);
+    let a = management::caller(&t.d, &t.bad).await;
     let e = a.call("agents.duplicate", json!({ "id": t.boss })).await.expect_err("asks");
     assert_eq!(e.code, Code::ApprovalRequired);
     t.d.ok("agents.update", json!({ "id": t.boss, "instructions": "Now something else" })).await;

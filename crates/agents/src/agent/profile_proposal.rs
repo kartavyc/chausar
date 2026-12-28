@@ -157,6 +157,7 @@ impl ProfileProposal {
 }
 
 fn source(c: &Ctx, db: &Connection, ws: &str) -> Result<Run> {
+    super::management::eligible(c, db, OP, true)?;
     let denied = || Error::new(Code::Denied, "Ask for profile changes from an owner chat.");
     let Actor::Agent { agent_id, run_id } = &c.actor else { return Err(denied()) };
     let r = run::in_workspace(db, ws, run_id)?;
@@ -375,6 +376,7 @@ pub(super) fn register(s: &mut Setup) {
             .describe("Propose an exact edit to a teammate's profile at the owner's request in chat. Use agents.list for the agent ID and providers.list for connected AI accounts and their models. Include only the requested fields. List separately in deferred any requested portrait, other access, or personal notification changes that need the owner to act. Explain those steps in your reply. If nothing can be proposed, explain where the owner can do it instead. The owner decides whether to save the proposal.")
             .owners_yes("The owner reviews each profile change before saving it.")
             .fixed_approval()
+            .discover_when(|c| super::management::available(c, OP))
             .ready(|c, v| async move { c.read(|db| ready(&c, db, c.workspace()?, &v)) })
             .facts_in(|c, v| async move {
                 let facts = c.read(|db| {

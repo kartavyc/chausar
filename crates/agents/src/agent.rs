@@ -18,6 +18,8 @@ pub(crate) mod dirs;
 pub(crate) mod first_task;
 pub(crate) mod guidance;
 mod instruction_history;
+pub(crate) mod management;
+pub use management::{AgentManagement, ManagementMode};
 mod ops;
 pub(crate) mod portrait;
 pub(crate) mod profile_proposal;
@@ -97,6 +99,8 @@ pub struct Profile {
     /// Operations it may use, such as `objects.query` or `inbox.*`. Empty means everything its
     /// permissions allow.
     pub tools: Vec<String>,
+    /// Which owner requests can use the existing agent management tools.
+    pub management: AgentManagement,
     /// Empty allows ordinary active skills. ["@none"] allows none. Otherwise
     /// only these IDs, including any explicitly assigned playbook skills.
     pub skills: Vec<String>,
@@ -417,6 +421,7 @@ pub(crate) fn profile_of(i: &AgentCreate) -> Profile {
         wait_for_ai: i.wait_for_ai,
         autonomy: i.autonomy.unwrap_or_default(),
         tools: i.tools.clone(),
+        management: AgentManagement::default(),
         skills: i.skills.clone(),
         network: i.network,
         extra_dirs: i.extra_dirs.clone(),
@@ -458,6 +463,9 @@ pub(crate) fn patched(old: &Agent, i: &AgentUpdate) -> (String, Option<String>, 
     p.wait_for_ai = i.wait_for_ai.unwrap_or(p.wait_for_ai);
     p.autonomy = i.autonomy.unwrap_or(p.autonomy);
     p.tools = i.tools.clone().unwrap_or(p.tools);
+    if let Some(edit) = &i.management {
+        p.management.mode = edit.mode;
+    }
     p.skills = i.skills.clone().unwrap_or(p.skills);
     p.network = i.network.unwrap_or(p.network);
     p.extra_dirs = i.extra_dirs.clone().unwrap_or(p.extra_dirs);
@@ -556,8 +564,16 @@ fn apply_update(tx: &Tx, old: Agent, i: AgentUpdate, device: Option<&str>, resto
     if i.expected_budget.as_ref().is_some_and(|seen| seen != &old.profile.budget) {
         return Err(Error::conflict("This setting changed elsewhere. Check the latest text before saving."));
     }
+    if let Some(edit) = &i.management
+        && (old.state == AgentState::Archived || edit.revision != old.profile.management.revision)
+    {
+        return Err(Error::conflict("This setting changed elsewhere. Check the latest text before saving."));
+    }
     let was_plan_first = old.profile.plan_first;
     let (name, folder, mut p) = validated_patch(tx, ws, &old, &i)?;
+    if p.management.mode != old.profile.management.mode {
+        p.management.revision = new_id("grant");
+    }
     if p.instructions != old.profile.instructions {
         instruction_history::remember(tx, &old, restored)?;
     }

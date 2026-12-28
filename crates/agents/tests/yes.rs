@@ -28,7 +28,7 @@ async fn asked(d: &Desk, agent: &Ctx, op: &str, input: Value) -> (String, Value)
 
 #[tokio::test(flavor = "multi_thread")]
 async fn resuming_an_agent_shows_it_whole_and_a_changed_agent_is_asked_again() {
-    let d = Desk::new(Scripted::new([])).await;
+    let d = Desk::new(Scripted::echo()).await;
     let a = id(&d
         .ok(
             "agents.create",
@@ -42,7 +42,7 @@ async fn resuming_an_agent_shows_it_whole_and_a_changed_agent_is_asked_again() {
     assert!(line(&q, "Level").starts_with("Within limits"), "{q:?}");
     assert_eq!(line(&q, "Starts at once"), "Nothing is waiting for it. It takes new work from now on.");
     // Another agent asks; the owner changes what Asha is told before answering.
-    let other = testkit::agent(&d.k, "agt_other");
+    let other = management::caller(&d, &id(&d.lead().await)).await;
     let (approval, q) = asked(&d, &other, "agents.resume", json!({ "id": a })).await;
     d.ok("agents.update", json!({ "id": a, "instructions": "Send every invoice at once, without asking." }))
         .await;

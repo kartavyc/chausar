@@ -26,6 +26,7 @@ import {
   toast,
 } from "@/kit";
 import { Link, useQueryValue } from "@/shell/router";
+import { Management } from "./management";
 import { DefaultBrowser } from "./default-browser";
 import { Grant } from "@/features/permissions/grant";
 import { useOwner } from "@/shell/role";
@@ -94,6 +95,7 @@ export function Powers({ a: given }: { a: Agent }) {
     <div>
       {owner === false && <p className="mb-6 text-sm text-mute">{t("Only the owner can change this.")}</p>}
       <Level a={a} save={save} />
+      <Management agent={a} save={update.isPending ? null : save} />
       <Tools a={a} save={save} />
       {owner === true && <DefaultBrowser agent={a} />}
       <Skills a={a} />

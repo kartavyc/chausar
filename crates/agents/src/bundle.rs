@@ -1,6 +1,6 @@
 //! Starting points and moving agents around: templates, drafting from a sentence, export, import.
 
-use crate::agent::{self, Agent, AgentCreate, Avatar};
+use crate::agent::{self, Agent, AgentCreate, Avatar, management};
 use crate::ask::{self, Ask};
 use crate::skill::{self, SkillFile};
 use crate::types::needed;
@@ -254,6 +254,7 @@ pub struct Imported {
 fn export(c: &Ctx, ids: &[String]) -> Result<AgentBundle> {
     let ws = c.workspace()?.to_string();
     c.read(|db| {
+        management::check(c, db, "agents.export")?;
         let mut all = agent::list(db, &ws, false)?;
         if !ids.is_empty() {
             for id in ids {
@@ -273,7 +274,7 @@ fn export(c: &Ctx, ids: &[String]) -> Result<AgentBundle> {
                     names.push(id.clone());
                     continue;
                 }
-                let s = skill::get(db, &ws, id)?;
+                let mut s = skill::get(db, &ws, id)?;
                 if reader
                     .as_ref()
                     .is_some_and(|a| !skill::given(a, &s) || s.state != skill::SkillState::Active)
@@ -444,13 +445,16 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: AgentDraft| draft(c, i),
     );
     o.add(
-        Op::read("agents.export", "Export agents").describe(
+        Op::read("agents.export", "Export agents")
+            .discover_when(|c| management::available(c, "agents.export")).describe(
             "Agents and their skills as one document. Never includes memories, conversations or sign-ins.",
         ),
         |c: Ctx, i: AgentsExport| async move { export(&c, &i.ids) },
     );
     o.add(
         Op::new(Effect::Admin, "agents.import", "Import agents")
+            .discover_when(|c| management::available(c, "agents.import"))
+            .ready(|c, _| async move { management::before(&c, "agents.import") })
             .describe("Add agents from an export. They start asking first, and their skills wait for the owner to accept them.")
             .facts(|v| Facts {
                 summary: Some(match v["bundle"]["agents"].as_array() {
@@ -460,6 +464,6 @@ pub(crate) fn register(s: &mut Setup) {
                 ..Default::default()
             })
             .shows_or(crate::agent::yes::import),
-        |c: Ctx, i: AgentsImport| async move { import(&c, i) },
+        |c: Ctx, i: AgentsImport| async move { import(&management::guarded(c, "agents.import")?, i) },
     );
 }

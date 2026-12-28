@@ -50,7 +50,9 @@ impl Revocation {
         let leases = self.bar.leases(&after.workspace_id);
         let native_restricted = crate::toolbox::unrestricted(&before.profile.tools)
             && !crate::toolbox::unrestricted(&after.profile.tools);
-        if before.profile.tools != after.profile.tools {
+        if before.profile.tools != after.profile.tools
+            || before.profile.management.mode > after.profile.management.mode
+        {
             approvals::revoke(tx, before, after, native_restricted)?;
         }
         let mut stopped = if after.profile.plan_first && !before.profile.plan_first {
