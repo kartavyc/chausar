@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub(crate) mod automatic;
+pub(super) mod follow_up;
 
 const ROUTE: &str = "messages.review_channel_route";
 const MARK: &str = "channel-routing";
@@ -131,6 +132,12 @@ fn snapshot(db: &Connection, ws: &str, d: &Draft) -> Result<Snapshot> {
     Ok(Snapshot { chat, members, lead, choice, addressed })
 }
 
+fn manual_snapshot(db: &Connection, ws: &str, d: &Draft, actor: &Actor) -> Result<Snapshot> {
+    let mut s = snapshot(db, ws, d)?;
+    s.addressed = s.addressed || follow_up::implicit(db, &s.chat, &d.text, actor)?.is_some();
+    Ok(s)
+}
+
 fn identity(client: &Resolved) -> (&str, &str, Option<&str>, Option<chausar_providers::runtime::Effort>) {
     (&client.provider_id, &client.client_id, client.model.as_deref(), client.effort)
 }
@@ -142,6 +149,7 @@ fn fingerprint(c: &Ctx, draft: &Draft, s: &Snapshot, client: &Resolved, picks: &
         draft,
         &s.members,
         &s.lead,
+        s.addressed,
         identity(client),
         picks,
     ))?)
@@ -210,7 +218,8 @@ async fn review(c: &Ctx, draft: Draft) -> Result<Review> {
     {
         return Err(changed());
     }
-    let (s, privacy) = c.read(|db| Ok((snapshot(db, ws, &draft)?, crate::forget::mark(db)?)))?;
+    let (s, privacy) =
+        c.read(|db| Ok((manual_snapshot(db, ws, &draft, &c.actor)?, crate::forget::mark(db)?)))?;
     if s.addressed {
         return Ok(Review::Addressed);
     }
@@ -227,7 +236,7 @@ async fn review(c: &Ctx, draft: Draft) -> Result<Review> {
         json!({"conversation_id": draft.conversation_id, "agent_id": lead, "provider": client.provider_id}),
         || async {
             let fresh = c.read(|db| {
-                let now = snapshot(db, ws, &draft)?;
+                let now = manual_snapshot(db, ws, &draft, &c.actor)?;
                 let current = hub.resolve_in(db, ws, &now.choice)?;
                 if c.cancel.is_cancelled() || crate::forget::since(db, ws, privacy)? {
                     return Err(cancelled());
@@ -264,7 +273,7 @@ async fn review(c: &Ctx, draft: Draft) -> Result<Review> {
     let thought = answer.ok_or_else(changed)??;
     let picks = validated(thought, &s, s.members.len())?;
     c.read(|db| {
-        let now = snapshot(db, ws, &draft)?;
+        let now = manual_snapshot(db, ws, &draft, &c.actor)?;
         let current = hub.resolve_in(db, ws, &now.choice)?;
         if c.cancel.is_cancelled() || crate::forget::since(db, ws, privacy)? {
             return Err(cancelled());
@@ -305,7 +314,7 @@ async fn confirm(c: &Ctx, i: Confirm) -> Result<MessageSent> {
     )
     .await?;
     c.write(|tx| {
-        let s = snapshot(tx, ws, &i.draft)?;
+        let s = manual_snapshot(tx, ws, &i.draft, &c.actor)?;
         let client = hub.resolve_in(tx, ws, &s.choice)?;
         let mut pending = reviews.0.lock().unwrap_or_else(|p| p.into_inner());
         let t = pending.get(&i.id).ok_or_else(changed)?;
@@ -322,7 +331,9 @@ async fn confirm(c: &Ctx, i: Confirm) -> Result<MessageSent> {
         let name = &lead.name;
         let headline = format!("{name} chose these recipients.");
         let mut announcement = vec![Part::note(headline)];
-        let mut roots = vec![];
+        let mut tasks = vec![];
+        let mut first = None;
+        put_request(tx, &s.chat, &m, &Sender::of(&c.actor))?;
         for pick in &i.picks {
             let member = s.members.iter().find(|a| a.id == pick.agent_id).ok_or_else(changed)?;
             let mut n = NewRun::new(&s.chat.id, &member.id, RunKind::Chat, &m.text, &c.actor).input(
@@ -332,10 +343,14 @@ async fn confirm(c: &Ctx, i: Confirm) -> Result<MessageSent> {
             );
             n.channel_request_id = Some(m.id.clone());
             n.key = Some(format!("{ROOT}{}:{}", m.id, member.id));
-            roots.push(n);
+            let task = crate::task::start_channel_root(tx, ws, n)?;
+            if first.is_none() {
+                first = crate::task::get(tx, &task)?.run_id;
+            }
+            tasks.push(Part::Card { kind: CardKind::Task, id: task });
             announcement.push(Part::note(format!("{}: {}", member.name, pick.reason)));
         }
-        put_request(tx, &s.chat, &m, &Sender::of(&c.actor))?;
+        announcement.extend(tasks);
         let notice = message::insert(
             tx,
             NewMessage {
@@ -344,10 +359,6 @@ async fn confirm(c: &Ctx, i: Confirm) -> Result<MessageSent> {
             },
         )?;
         tx.execute("UPDATE message_parts SET item=? WHERE message_id=? AND idx=0", [MARK, &notice])?;
-        let mut first = None;
-        for root in roots {
-            first.get_or_insert(flow::start(tx, ws, root)?);
-        }
         flow::next(tx, &s.chat.id)?;
         pending.remove(&i.id);
         Ok(MessageSent { message_id: m.id, run_id: first, delivery: Delivery::Started, reason: None })

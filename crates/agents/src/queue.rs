@@ -130,9 +130,20 @@ pub struct QueuedMessage {
     actor: Option<Actor>,
     #[serde(skip)]
     to: Vec<String>,
+    #[serde(skip)]
+    follow_up: Option<String>,
 }
+
+#[derive(Serialize, Deserialize)]
+struct QueuedSender(
+    Option<Actor>,
+    Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] Option<String>,
+);
+
 fn load(r: &Row) -> rusqlite::Result<QueuedMessage> {
-    let (actor, to): (Actor, Vec<String>) = json_col(r, "sender")?;
+    let QueuedSender(actor, to, follow_up) = json_col(r, "sender")?;
+    let actor = actor.ok_or(rusqlite::Error::InvalidQuery)?;
     let (skills, expect_skills, requested_tool) = json_col::<skills::Saved>(r, "skills")?.parts();
     let reason: String = r.get("reason")?;
     Ok(QueuedMessage {
@@ -151,6 +162,7 @@ fn load(r: &Row) -> rusqlite::Result<QueuedMessage> {
         sender: Sender::of(&actor),
         actor: Some(actor),
         to,
+        follow_up,
     })
 }
 fn list(c: &Connection, conversation: &str) -> Result<Vec<QueuedMessage>> {
@@ -236,7 +248,7 @@ pub fn mentions(text: &str, team: &[(String, String)]) -> Vec<String> {
 }
 // Explicit recipients are all-or-nothing, even after a long pause. Never interpret a
 // missing recipient as an invitation to choose from the words or the rest of the team.
-fn available(tx: &Tx, c: &Conversation, to: &[String], sender: Option<&str>) -> Result<bool> {
+fn available(tx: &Connection, c: &Conversation, to: &[String], sender: Option<&str>) -> Result<bool> {
     if to.len() > c.agent_ids.len()
         || (c.kind == ConversationKind::Group
             && sender.is_some_and(|id| !c.agent_ids.iter().any(|a| a == id)))
@@ -295,15 +307,7 @@ fn speakers(
         check_recipient(tx, c, to, but)?;
         return Ok(to.to_vec());
     }
-    let mut out = if c.kind == ConversationKind::Group {
-        let mut team = vec![];
-        for id in &c.agent_ids {
-            team.push((id.clone(), agent::get(tx, id)?.name));
-        }
-        mentions(text, &team)
-    } else {
-        vec![]
-    };
+    let mut out = mentioned(tx, c, text)?;
     if out.is_empty()
         && let Some(m) = reply_to.and_then(|id| message::get(tx, id).ok())
         && let Some(a) = m.sender.agent_id()
@@ -337,10 +341,32 @@ fn speakers(
     }
     Ok(out)
 }
+
+fn mentioned(tx: &Connection, c: &Conversation, text: &str) -> Result<Vec<String>> {
+    Ok(if c.kind == ConversationKind::Group && text.contains('@') {
+        let mut team = vec![];
+        for id in &c.agent_ids {
+            team.push((id.clone(), agent::get(tx, id)?.name));
+        }
+        mentions(text, &team)
+    } else {
+        vec![]
+    })
+}
 fn open_run(c: &Connection, conversation: &str, agent: &str) -> Result<Option<Run>> {
     let f =
         format!("conversation_id=?1 AND agent_id=?2 AND state IN {} ORDER BY created_at LIMIT 1", run::OPEN);
     Ok(run::many(c, &f, params![conversation, agent])?.into_iter().next())
+}
+
+fn recipient_run(tx: &Tx, chat: &Conversation, m: &QueuedMessage, agent: &str) -> Result<Option<Run>> {
+    let Some(id) = &m.follow_up else { return open_run(tx, &chat.id, agent) };
+    Ok(run::many(
+        tx,
+        &format!("id=? AND workspace_id=? AND conversation_id=? AND agent_id=? AND state IN {}", run::OPEN),
+        params![id, chat.workspace_id, chat.id, agent],
+    )?
+    .pop())
 }
 
 /// Automatic delivery, including older clients' default "steer", must not
@@ -389,13 +415,14 @@ fn deliver(
     let hand = Hand::of(tx, &actor)?.here(tx, &c.workspace_id)?;
     crate::access::check_chat(tx, &c.workspace_id, &hand.people(), &c.id)?;
     for a in speakers(tx, c, &m.text, &m.to, m.reply_to.as_deref(), sender.agent_id())? {
-        let id = match open_run(tx, &c.id, &a)? {
+        let id = match recipient_run(tx, c, m, &a)? {
             // It is waiting for something else; what was just said may be what it needs. Someone who
             // may do less than that work does not join it: what they ask is work of its own.
             Some(r)
                 if tools.is_none()
                     && m.requested_tool.is_none()
-                    && matches!(r.state, RunState::Waiting | RunState::Blocked)
+                    && (matches!(r.state, RunState::Waiting | RunState::Blocked)
+                        || (r.state == RunState::Queued && m.follow_up.is_some()))
                     && follows_request(&actor, &r)
                     && !hand.is_below(&r) =>
             {
@@ -483,6 +510,7 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
                 }
                 let reason = if !available(tx, c, &m.to, m.sender.agent_id())?
                     || !reply_available(tx, c, m.reply_to.as_deref())?
+                    || !channel_routing::follow_up::still_current(tx, c, &m)?
                 {
                     Some("recipient_unavailable")
                 } else if skills::unavailable(tx, c, &m)? {
@@ -555,6 +583,7 @@ async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
         sender: Sender::of(&c.actor),
         actor: Some(c.actor.clone()),
         to: i.to,
+        follow_up: None,
     })
 }
 
@@ -619,9 +648,18 @@ pub(crate) async fn send_checked(
             return Err(Error::not_found("message", r));
         }
         let sender = Sender::of(&c.actor);
-        let who = speakers(tx, &conv, &m.text, &m.to, m.reply_to.as_deref(), sender.agent_id())?;
         let people = Hand::of(tx, &c.actor)?.people();
         crate::access::check_chat(tx, &ws, &people, &conv.id)?;
+        let follow_up = if named_run.is_none() {
+            channel_routing::follow_up::target(tx, &conv, &m, &c.actor, mode)?
+        } else {
+            None
+        };
+        if let Some(run) = &follow_up {
+            m.to = vec![run.agent_id.clone()];
+            m.follow_up = Some(run.id.clone());
+        }
+        let who = speakers(tx, &conv, &m.text, &m.to, m.reply_to.as_deref(), sender.agent_id())?;
         for id in &who {
             crate::access::check(tx, &ws, &people, id)?;
         }
@@ -661,7 +699,17 @@ pub(crate) async fn send_checked(
             Some(channel) => !conversation::limits::has_room(tx, channel)?,
             None => false,
         };
-        if !busy && !full && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop) {
+        let joins_waiting = if let Some(r) = &follow_up
+            && mode != SendMode::Queue
+            && matches!(r.state, RunState::Queued | RunState::Waiting | RunState::Blocked)
+            && m.requested_tool.is_none()
+            && follows_request(&c.actor, r)
+        {
+            !Hand::of(tx, &c.actor)?.here(tx, &ws)?.is_below(r)
+        } else {
+            false
+        };
+        if joins_waiting || (!busy && !full && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop)) {
             let run_id = deliver(tx, &conv, &m, None)?;
             if let (Some(parent), Some(run)) = (return_to, &run_id) {
                 message::side_result::remember(tx, run, parent)?;
@@ -688,7 +736,7 @@ pub(crate) async fn send_checked(
         if who.len() != 1 {
             return queue(steering::MULTIPLE);
         }
-        let Some(r) = open_run(tx, &conv.id, target)?.filter(|r| r.state == RunState::Working) else {
+        let Some(r) = recipient_run(tx, &conv, &m, target)?.filter(|r| r.state == RunState::Working) else {
             return queue(if conv.active.iter().any(|r| r.state == RunState::Working && r.agent_id != *target) {
                 steering::RECIPIENT
             } else {
@@ -707,7 +755,7 @@ pub(crate) async fn send_checked(
         if !m.files.is_empty() || !m.skills.is_empty() || m.requested_tool.is_some() {
             return queue(steering::CONTENT);
         }
-        if let Some(why) = steering::unavailable(&live, &r) {
+        if m.follow_up.is_none() && let Some(why) = steering::unavailable(&live, &r) {
             return queue(why);
         }
         let (sent, push) = route::prepare(tx, &m, &r, &c.actor)?;
@@ -731,7 +779,7 @@ fn enqueue(tx: &Tx, ws: &str, m: &QueuedMessage, recipients: &[String], reason: 
     tx.execute(
         "INSERT INTO queued_messages(id,workspace_id,conversation_id,position,text,files,skills,reply_to,sender,reason,state,created_at,updated_at)
          VALUES(?1,?2,?3,(SELECT coalesce(max(position),0)+1 FROM queued_messages WHERE conversation_id=?3),?4,?5,?6,?7,?8,?9,'waiting',?10,?10)",
-        params![m.id, ws, m.conversation_id, m.text, serde_json::to_string(&m.files)?, serde_json::to_string(&skills::Saved::for_queue(m))?, m.reply_to, serde_json::to_string(&(&m.actor, recipients))?, reason, tx.now],
+        params![m.id, ws, m.conversation_id, m.text, serde_json::to_string(&m.files)?, serde_json::to_string(&skills::Saved::for_queue(m))?, m.reply_to, serde_json::to_string(&QueuedSender(m.actor.clone(), recipients.to_vec(), m.follow_up.clone()))?, reason, tx.now],
     )?;
     changed(tx, ws, &m.conversation_id)
 }

@@ -176,6 +176,7 @@ pub(crate) fn pass_floor(tx: &Tx, run: &Run) -> Result<()> {
             created_at: tx.now,
             actor: Some(actor),
             to: held,
+            follow_up: None,
         };
         enqueue(tx, &chat.workspace_id, &queued, &queued.to, LIMIT)?;
         tx.advance::<QueueMachine>(&queued.id, QueueEvent::Stop, None)?;

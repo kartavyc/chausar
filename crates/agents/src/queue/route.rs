@@ -46,6 +46,9 @@ fn waiting(tx: &Tx, c: &Ctx, id: &str, text: &str) -> Result<(QueuedMessage, Con
     if m.to.iter().any(|id| !conv.agent_ids.contains(id)) {
         return Err(Error::conflict("The agent for this message changed. Check the chat again."));
     }
+    if !channel_routing::follow_up::still_current(tx, &conv, &m)? {
+        return Err(Error::conflict("Choose a recipient with an @mention."));
+    }
     request::check(tx, &conv, &m)?;
     Ok((m, conv))
 }
@@ -124,7 +127,9 @@ fn reviewed_reply(
     let r = run::in_workspace(tx, &conv.workspace_id, &i.expected_run_id)?;
     let reason = if who.len() > 1 {
         Some(steering::MULTIPLE)
-    } else if who.as_slice() != std::slice::from_ref(&r.agent_id) {
+    } else if who.as_slice() != std::slice::from_ref(&r.agent_id)
+        || m.follow_up.as_ref().is_some_and(|id| id != &r.id)
+    {
         Some(steering::RECIPIENT)
     } else if conv.kind == ConversationKind::Work || r.kind != RunKind::Chat {
         Some(steering::separate(&r).unwrap_or(steering::WORK))
@@ -273,6 +278,7 @@ fn guide(c: Ctx, i: GuideHelper) -> Result<MessageSent> {
             sender: Sender::of(&c.actor),
             actor: Some(c.actor.clone()),
             to: vec![r.agent_id.clone()],
+            follow_up: None,
             files: vec![],
             skills: vec![],
             expect_skills: None,

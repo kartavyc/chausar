@@ -107,6 +107,10 @@ impl Admission {
         m: &QueuedMessage,
         people: &[String],
     ) -> Result<Option<MessageSent>> {
+        // A deterministic follow-up is already bound to an existing task.
+        if m.follow_up.is_some() {
+            return Ok(None);
+        }
         let Some(channel) = conversation::limits::channel(chat) else { return Ok(None) };
         if chat.state != ConversationState::Open || chausar_kernel::hold::is_held(tx, &chat.workspace_id)? {
             return Ok(None);
