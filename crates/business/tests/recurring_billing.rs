@@ -1,8 +1,10 @@
 use chausar_business::Business;
+use chausar_business::objects::{self, Managed, Source};
 use chausar_kernel::approval::{self, Approval, ApprovalState};
 use chausar_kernel::{
     Actor, Autonomy, Clock, Code, Ctx, DAY, Error, HOUR, Kernel, MINUTE, Module, Setup, testkit,
 };
+use chrono::NaiveDate;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -81,6 +83,53 @@ fn plan(customer: &Value, name: &str, starts_on: &str, day: u32) -> Value {
 
 async fn get(c: &Ctx, id: &Value) -> Value {
     call(c, "objects.get", json!({"id":id})).await
+}
+
+fn morning(day: &str) -> i64 {
+    NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .unwrap()
+        .and_hms_opt(6, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp_millis()
+}
+
+fn billing_day(day: &str) -> Kernel {
+    open(Clock::manual(morning(day)), Access { level: Autonomy::Autonomous, cross_midnight: None })
+}
+
+fn saved_patch(c: &Ctx, id: &Value, source: &str, fields: Value) {
+    c.write(|tx| {
+        objects::patch(
+            tx,
+            c.workspace()?,
+            id.as_str().unwrap(),
+            fields.as_object().unwrap().clone(),
+            None,
+            &Source { source: Some(source.into()) },
+            Managed::Yes,
+        )
+    })
+    .unwrap();
+}
+
+async fn forecast_month(c: &Ctx, id: &Value, expected: bool) {
+    let forecast = call(c, "money.forecast", json!({"months":1})).await;
+    let recurring = &forecast["months"][0]["recurring"];
+    let expected =
+        if expected { json!({"INR":{"minor":5000,"currency":"INR","ids":[id]}}) } else { json!({}) };
+    assert_eq!(*recurring, expected, "{forecast}");
+}
+
+async fn draft_for(c: &Ctx, plan: &Value, period: &str) -> Value {
+    let run = call(c, RUN, json!({})).await;
+    let invoices = run["invoices"].as_array().unwrap();
+    assert_eq!(invoices.len(), 1, "{run}");
+    let invoice = get(c, &invoices[0]).await;
+    assert_eq!(invoice["fields"]["plan"], *plan);
+    assert_eq!(invoice["fields"]["period"], period);
+    assert_eq!(invoice["state"], "draft");
+    invoices[0].clone()
 }
 
 fn approval(k: &Kernel, id: &str) -> Approval {
@@ -254,6 +303,103 @@ async fn monthly_starts_and_edits_follow_the_calendar_and_keep_discarded_periods
     }
     assert_eq!(get(&owner, &invoice).await["state"], "discarded");
     k.shutdown().await;
+}
+
+#[tokio::test]
+async fn legacy_cadence_only_edit_recovers_a_cursor_that_still_fits_the_new_schedule() {
+    let k = billing_day("2026-01-01");
+    let owner = testkit::owner(&k);
+    let buyer = customer(&owner, "Aspen Workshop", "accounts@aspen.example").await;
+    let mut input = plan(&buyer, "Annual care", "2026-01-01", 1);
+    input["every"] = json!("year");
+    let row = call(&owner, SAVE, input).await;
+    let id = &row["id"];
+    let january = draft_for(&owner, id, "2026-01-01").await;
+    call(&owner, "money.invoice_void", json!({"id":january,"reason":"Draft cancelled"})).await;
+    saved_patch(&owner, id, SAVE, json!({"every":"month"}));
+    saved_patch(&owner, id, SAVE, json!({"title":"Monthly care"}));
+    let stale = get(&owner, id).await;
+    assert_eq!(stale["fields"]["next_on"], "2027-01-01");
+    forecast_month(&owner, id, false).await;
+    assert_eq!(call(&owner, RUN, json!({})).await["invoices"], json!([]));
+
+    k.clock().advance(31 * DAY);
+    forecast_month(&owner, id, true).await;
+    assert_eq!(get(&owner, id).await["version"], stale["version"]);
+    let pending = ask(&testkit::agent(&k, "agt_legacy_billing"), RUN, json!({})).await;
+    let shown = json!(pending.facts.shown).to_string();
+    assert!(shown.contains("2026-02-01") && shown.contains("2026-03-01"), "{shown}");
+    draft_for(&owner, id, "2026-02-01").await;
+    assert_eq!(get(&owner, id).await["fields"]["next_on"], "2026-03-01");
+    assert_eq!(call(&owner, RUN, json!({})).await["invoices"], json!([]));
+    forecast_month(&owner, id, false).await;
+    assert_eq!(get(&owner, &january).await["state"], "discarded");
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn legacy_cadence_edits_recover_earlier_and_later_dates_across_month_ends() {
+    for (start, old_every, old_day, every, day, stale, due, next) in [
+        ("2026-01-31", "month", 31, "month", 1, "2026-02-28", "2026-02-01", "2026-03-01"),
+        ("2028-01-01", "month", 1, "month", 31, "2028-02-01", "2028-02-29", "2028-03-31"),
+        ("2026-01-31", "month", 31, "year", 31, "2026-02-28", "2027-01-31", "2028-01-31"),
+        ("2028-02-29", "year", 31, "month", 31, "2029-02-28", "2028-03-31", "2028-04-30"),
+    ] {
+        let k = billing_day(start);
+        let owner = testkit::owner(&k);
+        let buyer = customer(&owner, "Hemlock Workshop", "accounts@hemlock.example").await;
+        let mut input = plan(&buyer, "Workshop care", start, old_day);
+        input["every"] = json!(old_every);
+        let row = call(&owner, SAVE, input).await;
+        let id = &row["id"];
+        draft_for(&owner, id, start).await;
+        saved_patch(&owner, id, SAVE, json!({"every":every,"day":day}));
+        assert_eq!(get(&owner, id).await["fields"]["next_on"], stale);
+
+        k.clock().advance(morning(due) - morning(start) - DAY);
+        assert_eq!(call(&owner, RUN, json!({})).await["invoices"], json!([]), "{due}");
+        k.clock().advance(DAY);
+        forecast_month(&owner, id, true).await;
+        draft_for(&owner, id, due).await;
+        assert_eq!(get(&owner, id).await["fields"]["next_on"], next);
+        forecast_month(&owner, id, false).await;
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn legacy_cadence_recovery_respects_pauses_and_explicit_cursor_changes() {
+    for override_date in [None, Some("2026-03-01")] {
+        let k = billing_day("2026-01-01");
+        let owner = testkit::owner(&k);
+        let buyer = customer(&owner, "Rowan Workshop", "accounts@rowan.example").await;
+        let mut input = plan(&buyer, "Workshop care", "2026-01-01", 1);
+        input["every"] = json!("year");
+        let row = call(&owner, SAVE, input).await;
+        let id = &row["id"];
+        draft_for(&owner, id, "2026-01-01").await;
+        call(&owner, "money.recurring_step", json!({"id":id,"event":"pause"})).await;
+        if let Some(date) = override_date {
+            saved_patch(&owner, id, "owner billing exception", json!({"next_on":date}));
+        }
+        saved_patch(&owner, id, SAVE, json!({"every":"month"}));
+
+        k.clock().advance(31 * DAY);
+        forecast_month(&owner, id, false).await;
+        assert_eq!(call(&owner, RUN, json!({})).await["invoices"], json!([]));
+        call(&owner, "money.recurring_step", json!({"id":id,"event":"resume"})).await;
+        let due = if let Some(date) = override_date {
+            forecast_month(&owner, id, false).await;
+            assert_eq!(call(&owner, RUN, json!({})).await["invoices"], json!([]));
+            k.clock().advance(28 * DAY);
+            date
+        } else {
+            "2026-02-01"
+        };
+        forecast_month(&owner, id, true).await;
+        draft_for(&owner, id, due).await;
+        k.shutdown().await;
+    }
 }
 
 #[tokio::test]

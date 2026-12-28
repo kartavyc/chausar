@@ -174,14 +174,19 @@ impl Schedule {
         date >= self.start && self.end.is_none_or(|end| date <= end)
     }
 
-    pub(crate) fn next(&self, c: &Connection, ws: &str, plan: &Object) -> Result<NaiveDate> {
-        if let Some(raw) = text(&plan.fields, "next_on").and_then(|s| util::parse_date(s).ok())
-            && self.on_or_after(raw) == raw
-        {
-            return Ok(raw);
+    fn cursor(&self, c: &Connection, ws: &str, plan: &Object) -> Result<Option<NaiveDate>> {
+        let Some(raw) = text(&plan.fields, "next_on") else { return Ok(None) };
+        let Ok(date) = util::parse_date(raw) else { return Ok(None) };
+        if stale_cursor(c, ws, &plan.id, raw)? {
+            return Ok(None);
         }
-        // Earlier versions saved pre-start dates and left the old cursor on a schedule edit.
-        Ok(self.after_history(last_period(c, ws, &plan.id)?))
+        // Keep an explicit date or a date without matching history as a lower bound.
+        Ok(Some(self.on_or_after(date)))
+    }
+
+    pub(crate) fn next(&self, c: &Connection, ws: &str, plan: &Object) -> Result<NaiveDate> {
+        let unbilled = self.after_history(last_period(c, ws, &plan.id)?);
+        Ok(self.cursor(c, ws, plan)?.map_or(unbilled, |date| date.max(unbilled)))
     }
 
     pub(crate) fn after(&self, date: NaiveDate) -> Option<NaiveDate> {
@@ -190,20 +195,44 @@ impl Schedule {
     }
 }
 
+fn stale_cursor(c: &Connection, ws: &str, id: &str, saved: &str) -> Result<bool> {
+    // Legacy saves edited the cadence without writing next_on. Even when that date happens to
+    // fit the new cadence, it still came from the schedule in force at its last write.
+    Ok(c.prepare_cached(
+        "WITH cursor_write AS (
+             SELECT id, source, CASE kind WHEN 'created' THEN json_extract(changes,'$.next_on')
+                                          ELSE json_extract(changes,'$.next_on.to') END AS next_on
+               FROM object_changes WHERE workspace_id=?1 AND object_id=?2
+                AND (kind='created' OR (kind='updated' AND json_type(changes,'$.next_on') IS NOT NULL))
+              ORDER BY id DESC LIMIT 1
+         )
+         SELECT EXISTS (
+             SELECT 1 FROM cursor_write w JOIN object_changes h ON h.workspace_id=?1 AND h.object_id=?2
+              WHERE w.next_on=?3 AND w.source IN ('money.recurring_save','money.recurring','money.recurring_repair')
+                AND h.id>w.id AND h.kind='updated'
+                AND (json_type(h.changes,'$.every') IS NOT NULL OR json_type(h.changes,'$.day') IS NOT NULL
+                     OR json_type(h.changes,'$.starts_on') IS NOT NULL)
+         )",
+    )?
+    .query_row(params![ws, id, saved], |r| r.get(0))?)
+}
+
 fn last_period(c: &Connection, ws: &str, id: &str) -> Result<Option<NaiveDate>> {
     // A plan can be reassigned before the old customer's drafts are erased. Its own schedule
     // history also carries the consumed dates, without keeping the old customer's details.
-    let last: Option<String> = c.query_row(
-        "SELECT max(period) FROM (
-             SELECT json_extract(fields,'$.period') AS period FROM objects
-              WHERE workspace_id=?1 AND type='invoice' AND json_extract(fields,'$.plan')=?2
+    let last: Option<String> = c
+        .prepare_cached(
+            "SELECT max(period) FROM (
+             SELECT json_extract(i.fields,'$.period') AS period FROM object_links l
+               JOIN objects i ON i.id=l.from_id AND i.workspace_id=l.workspace_id
+              WHERE l.workspace_id=?1 AND l.to_id=?2 AND l.rel='plan' AND i.type='invoice'
+                AND json_extract(i.fields,'$.plan')=?2
              UNION ALL
              SELECT json_extract(changes,'$.next_on.from') FROM object_changes
               WHERE workspace_id=?1 AND object_id=?2 AND kind='updated' AND source='money.recurring'
          ) WHERE date(period)=period",
-        params![ws, id],
-        |r| r.get(0),
-    )?;
+        )?
+        .query_row(params![ws, id], |r| r.get(0))?;
     last.as_deref().map(util::parse_date).transpose()
 }
 
@@ -242,22 +271,25 @@ pub(crate) fn due_plans(c: &Connection, ws: &str, now: Ms) -> Result<Vec<DuePlan
     let mut due = Vec::new();
     for plan in active_plans(c, ws)? {
         let schedule = Schedule::read(&plan.fields)?;
-        let period = schedule.next(c, ws, &plan)?;
+        let cursor = schedule.cursor(c, ws, &plan)?;
+        if cursor.is_some_and(|date| date > today) {
+            continue;
+        }
+        let last = last_period(c, ws, &plan.id)?;
+        let unbilled = schedule.after_history(last);
+        let period = cursor.unwrap_or(unbilled);
         if period > today {
             continue;
         }
         let action = if !schedule.includes(period) {
             DueAction::End
+        } else if period < unbilled {
+            DueAction::Advance(unbilled)
         } else {
-            let last = last_period(c, ws, &plan.id)?;
-            if last.is_some_and(|d| (d.year(), d.month()) >= (period.year(), period.month())) {
-                DueAction::Advance(schedule.after_history(last))
-            } else {
-                let next = schedule
-                    .after(period)
-                    .ok_or_else(|| Error::invalid("The next billing date is out of range."))?;
-                DueAction::Draft(next)
-            }
+            let next = schedule
+                .after(period)
+                .ok_or_else(|| Error::invalid("The next billing date is out of range."))?;
+            DueAction::Draft(next)
         };
         let customer = docs::document_party(c, ws, &plan)?;
         due.push(DuePlan { plan, customer, period, action });
