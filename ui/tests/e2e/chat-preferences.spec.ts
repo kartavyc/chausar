@@ -60,7 +60,7 @@ async function fixtureDesktop(context: BrowserContext, app: Stage, workspace: st
   const outside: string[] = [];
   const opened: { input: unknown; workspace?: string }[] = [];
   const closed: unknown[] = [];
-  const support = { available: true, failOpen: false };
+  const support = { available: true, failOpen: false, statusGate: null as Promise<void> | null };
   await context.addInitScript(
     ({ server, workspace, language }) => {
       if (location.origin !== server.url) return;
@@ -99,8 +99,11 @@ async function fixtureDesktop(context: BrowserContext, app: Stage, workspace: st
       const respond = (ok: unknown) => socket.send(JSON.stringify({ id, ok }));
       // Stub only the existing browser operations so no browser can leave the fixture.
       switch (op) {
-        case "browser.status":
-          return respond({ private_available: support.available });
+        case "browser.status": {
+          const report = () => respond({ private_available: support.available });
+          if (support.statusGate) return void support.statusGate.then(report);
+          return report();
+        }
         case "browser.private_open":
           opened.push({ input, workspace });
           if (support.failOpen)
@@ -143,7 +146,10 @@ const variants = [
     openPrivate: "Open in Chausar private tab",
     privateViewer: "Private tab",
     closePrivate: "Close private tab",
+    checking: "Checking whether Chausar private tabs are available.",
     fallback: "Chausar private tabs are unavailable here.",
+    privateRequirement:
+      "Chausar private tabs require the desktop app on the host computer with private browsing available.",
   },
   {
     language: "hi",
@@ -163,7 +169,9 @@ const variants = [
     openPrivate: "Chausar के निजी टैब में खोलें",
     privateViewer: "निजी टैब",
     closePrivate: "निजी टैब बंद करें",
+    checking: "जाँच रहे हैं कि Chausar के निजी टैब उपलब्ध हैं या नहीं।",
     fallback: "यहाँ Chausar के निजी टैब उपलब्ध नहीं हैं।",
+    privateRequirement: "Chausar के निजी टैब के लिए होस्ट कंप्यूटर पर डेस्कटॉप ऐप और निजी ब्राउज़िंग की सुविधा चाहिए।",
   },
 ];
 
@@ -254,8 +262,12 @@ for (const { copy, viewport } of variants.flatMap((copy) =>
       await expect(target).toContainText(copy.defaultOption);
       await expect(target).toBeEnabled();
       await target.press("Enter");
-      await expect(settings.getByRole("option", { name: copy.privateOption })).toBeEnabled();
+      const defaultChoice = settings.getByRole("option", { name: copy.defaultOption, exact: true });
+      const privateChoice = settings.getByRole("option", { name: copy.privateOption, exact: true });
+      await expect(defaultChoice).toBeFocused();
+      await expect(privateChoice).toBeEnabled();
       await settings.keyboard.press("ArrowDown");
+      await expect(privateChoice).toBeFocused();
       await settings.keyboard.press("Enter");
       await expect(target).toContainText(copy.privateOption);
       await settings.reload();
@@ -286,17 +298,38 @@ for (const { copy, viewport } of variants.flatMap((copy) =>
       await expect.poll(() => fixture.closed).toEqual([fixtureTab]);
 
       fixture.support.available = false;
-      await page.reload();
-      const riskyLink = message.getByRole("button", { name: "Older notes (http://notes.example)" });
-      await expect(riskyLink).toBeEnabled();
-      await riskyLink.press("Enter");
-      await expect(dialog).toContainText(risky);
+      const status = Promise.withResolvers<void>();
+      fixture.support.statusGate = status.promise;
+      try {
+        await page.reload();
+        const riskyLink = message.getByRole("button", { name: "Older notes (http://notes.example)" });
+        await expect(riskyLink).toBeEnabled();
+        await riskyLink.press("Enter");
+        await expect(dialog).toContainText(risky);
+        await expect(dialog.getByRole("status")).toHaveText(copy.checking);
+        expect(await defaultOpens(page)).toEqual([]);
+      } finally {
+        fixture.support.statusGate = null;
+        status.resolve();
+      }
       await expect(dialog.getByRole("status")).toContainText(copy.fallback);
       await expect(dialog.getByRole("button", { name: copy.openPrivate })).toHaveCount(0);
       expect(await defaultOpens(page)).toEqual([]);
-      await dialog.getByRole("button", { name: copy.openDefault }).press("Enter");
+      const openDefault = dialog.getByRole("button", { name: copy.openDefault });
+      await openDefault.dispatchEvent("click");
+      expect(await defaultOpens(page)).toEqual([]);
+      await openDefault.press("Enter");
       expect(await defaultOpens(page)).toEqual([outsideOpen(risky)]);
       expect(fixture.opened).toHaveLength(2);
+
+      await settings.bringToFront();
+      await settings.reload();
+      await expect(target).toContainText(copy.privateOption);
+      await expect(target).toBeEnabled();
+      await expect(target).toHaveAccessibleDescription(copy.privateRequirement);
+      await target.press("Enter");
+      await expect(privateChoice).toBeDisabled();
+      await settings.keyboard.press("Escape");
       expect(fixture.outside).toEqual([]);
     });
   });

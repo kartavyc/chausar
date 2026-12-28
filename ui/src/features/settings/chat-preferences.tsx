@@ -48,11 +48,13 @@ export function ChatPreferences() {
         <Field
           label={t("Open external chat links in")}
           hint={
-            privateBrowser
-              ? t("A Chausar private tab starts without saved sign-ins.")
-              : t(
-                  "Chausar private tabs require the desktop app on the host computer with private browsing available.",
-                )
+            privateBrowser === undefined
+              ? t("Checking whether Chausar private tabs are available.")
+              : privateBrowser
+                ? t("A Chausar private tab starts without saved sign-ins.")
+                : t(
+                    "Chausar private tabs require the desktop app on the host computer with private browsing available.",
+                  )
           }
         >
           <Select

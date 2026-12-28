@@ -92,7 +92,7 @@ type ReviewProps = {
 
 function PrivateLinkReview(props: ReviewProps) {
   const supported = usePrivateChatLinkSupport();
-  const tab = usePrivateTab(props.close, supported);
+  const tab = usePrivateTab(props.close, supported === true);
   if (supported && tab.session)
     return <PrivateViewer {...tab.session} close={props.close} returnTo={props.trigger} />;
   const available = supported && tab.available === true;
@@ -120,7 +120,7 @@ function LinkReview({
   privateChoice,
 }: ReviewProps & {
   scope?: string | null;
-  privateChoice?: { available: boolean; busy: boolean; start: () => void; error?: ReactNode };
+  privateChoice?: { available: boolean | undefined; busy: boolean; start: () => void; error?: ReactNode };
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   const [failed, setFailed] = useState(false);
@@ -157,7 +157,7 @@ function LinkReview({
             </Button>
           )}
           <Button
-            kind={privateChoice?.available ? "plain" : "primary"}
+            kind={privateChoice && privateChoice.available !== false ? "plain" : "primary"}
             disabled={privateChoice?.busy}
             onClick={activate(openDefault)}
           >
@@ -211,7 +211,9 @@ function LinkReview({
       </p>
       {privateChoice && !privateChoice.available && (
         <p className="mt-2 text-sm text-fg2" role="status">
-          {t("Chausar private tabs are unavailable here. You can open this link in the default browser.")}
+          {privateChoice.available === undefined
+            ? t("Checking whether Chausar private tabs are available.")
+            : t("Chausar private tabs are unavailable here. You can open this link in the default browser.")}
         </p>
       )}
       {privateChoice?.error}

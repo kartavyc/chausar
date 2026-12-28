@@ -35,6 +35,7 @@ export const hi = {
   "Open in Chausar private tab": "Chausar के निजी टैब में खोलें",
   "A Chausar private tab starts without saved sign-ins. Review each link before opening it there.":
     "Chausar का निजी टैब बिना सहेजे गए साइन-इन के खुलता है। वहाँ खोलने से पहले हर लिंक जाँचें।",
+  "Checking whether Chausar private tabs are available.": "जाँच रहे हैं कि Chausar के निजी टैब उपलब्ध हैं या नहीं।",
   "Chausar private tabs are unavailable here. You can open this link in the default browser.":
     "यहाँ Chausar के निजी टैब उपलब्ध नहीं हैं। आप यह लिंक डिफ़ॉल्ट ब्राउज़र में खोल सकते हैं।",
   "Other chats": "अन्य चैट",
