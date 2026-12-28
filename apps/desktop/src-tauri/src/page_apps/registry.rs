@@ -70,6 +70,23 @@ impl Registry {
         if grant.id == id { Ok(grant) } else { Err(UNAVAILABLE) }
     }
 
+    pub fn check_open(
+        &self,
+        id: &str,
+        call: impl FnOnce(&str, &str, Value) -> Result<Value, &'static str>,
+    ) -> Result<(), &'static str> {
+        let grant = self.read(id)?;
+        let view = call(
+            &grant.workspace,
+            "dashboards.desktop_page",
+            json!({ "target": grant.input(), "render": false }),
+        )?;
+        if view["scope"].as_str() != Some(&grant.scope) {
+            return Err(UNAVAILABLE);
+        }
+        Ok(())
+    }
+
     pub fn read_in(
         &self,
         id: &str,
@@ -184,6 +201,28 @@ mod tests {
             shortcut: None,
         };
         (root, registry, grant)
+    }
+
+    #[test]
+    fn opening_requires_this_devices_copy_and_its_current_account_and_page_scope() {
+        let (root, registry, grant) = fixture("open");
+        let absent = |_: &str, _: &str, _: Value| panic!("no call for an absent installation");
+        assert!(registry.check_open(&grant.id, absent).is_err());
+        registry.save(&grant).unwrap();
+        assert!(Registry(root.join("other-device")).check_open(&grant.id, absent).is_err());
+        registry
+            .check_open(&grant.id, |ws, op, input| {
+                assert_eq!(ws, grant.workspace);
+                assert_eq!(op, "dashboards.desktop_page");
+                assert_eq!(input, json!({"target": grant.input(), "render": false}));
+                Ok(json!({"scope": grant.scope}))
+            })
+            .unwrap();
+        assert!(registry.check_open(&grant.id, |_, _, _| Err(UNAVAILABLE)).is_err());
+        assert!(registry.check_open(&grant.id, |_, _, _| Ok(json!({"scope": "other"}))).is_err());
+        fs::remove_file(registry.file(&grant.id).unwrap()).unwrap();
+        assert!(registry.check_open(&grant.id, absent).is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

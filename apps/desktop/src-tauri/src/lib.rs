@@ -38,7 +38,7 @@ mod tray;
 mod updates;
 mod voice_model;
 
-use deep_link::app_path;
+use deep_link::{PageRequest, app_path, page_request};
 use engine::{Conn, Engine, Problem};
 use serde_json::{Value, json};
 use startup::{Milestone, Startup};
@@ -559,6 +559,11 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_single_instance::init(|app, argv, _| {
                 // A second launch (or a deep link while running) comes here.
+                match page_request(argv.get(1..).unwrap_or_default()) {
+                    PageRequest::Open(link) => return page_apps::open_link(app, link),
+                    PageRequest::Refuse => return,
+                    PageRequest::None => {}
+                }
                 if let Some(id) = page_apps::launched(argv.iter().cloned()) {
                     let a = app.clone();
                     let _ = app.run_on_main_thread(move || page_apps::open(&a, &id));
@@ -755,8 +760,20 @@ pub fn run() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let h2 = h.clone();
                 app.deep_link().on_open_url(move |event| {
-                    for u in event.urls() {
-                        open_link(&h2, u.as_str());
+                    let urls = event.urls();
+                    match page_request(&urls) {
+                        // The single-instance plugin also emits a normalized copy on
+                        // Windows and Linux. Only admit the original argv there.
+                        #[cfg(any(windows, target_os = "linux"))]
+                        PageRequest::Open(_) => {}
+                        #[cfg(not(any(windows, target_os = "linux")))]
+                        PageRequest::Open(link) => page_apps::open_link(&h2, link),
+                        PageRequest::Refuse => {}
+                        PageRequest::None => {
+                            for u in urls {
+                                open_link(&h2, u.as_str());
+                            }
+                        }
                     }
                 });
                 if let Ok(Some(urls)) = app.deep_link().get_current() {

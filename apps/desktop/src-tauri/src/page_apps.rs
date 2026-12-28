@@ -1,10 +1,11 @@
 //! The local registry is the authority for individual installed copies. Only the
 //! native window label selects a grant; the page has no credential or command bridge.
+mod launch;
 mod launcher;
 mod questions;
 mod registry;
 
-use crate::engine::Engine;
+use crate::engine::{Conn, Engine};
 use crate::startup::{Milestone, Startup};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,8 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, http};
 
-pub use launcher::launched;
-use launcher::{Platform, valid_id};
+pub use launch::{open, open_link};
+use launcher::Platform;
+pub use launcher::{launched, valid_id};
 use registry::{Grant, LauncherAccess, Registry};
 
 const UNAVAILABLE: &str = "unavailable";
@@ -47,10 +49,17 @@ pub struct Windows(Mutex<BTreeMap<String, Arc<Mutex<Session>>>>);
 
 #[derive(Default)]
 struct Session {
+    origin: Option<String>,
     deferred: BTreeSet<Ability>,
 }
 
 impl Session {
+    fn accepts(&self, address: &str) -> bool {
+        self.origin.as_ref().is_none_or(|origin| {
+            local_url(address).is_ok_and(|url| url.origin().ascii_serialization() == *origin)
+        })
+    }
+
     fn state(&self, approved: &BTreeSet<Ability>, ability: Ability) -> &'static str {
         if approved.contains(&ability) {
             "allowed"
@@ -129,35 +138,8 @@ pub fn protocol(
     }
 }
 
-pub fn open(app: &AppHandle, id: &str) {
-    if installed_platform().is_none() || !valid_id(id) {
-        return;
-    }
+fn create(app: &AppHandle, id: &str) {
     let label = label(id);
-    if let Some(window) = app.get_webview_window(&label) {
-        let engine = app.state::<Arc<Engine>>().inner().clone();
-        let id = id.to_owned();
-        drop(tauri::async_runtime::spawn_blocking(move || {
-            let Ok(_access) = ACCESS.lock() else { return };
-            let Ok(grant) = registry(&engine).read(&id) else { return };
-            if call(
-                &engine,
-                &grant.workspace,
-                "dashboards.desktop_page",
-                json!({ "target": grant.input(), "render": false }),
-            )
-            .is_ok()
-            {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }));
-        return;
-    }
-    let state = app.state::<Windows>();
-    let Ok(mut sessions) = state.0.lock() else { return };
-    sessions.insert(id.to_owned(), Arc::default());
-    drop(sessions);
     let url = Url::parse(LOCATION).expect("fixed page window URL");
     let window = crate::webview(app, &label, WebviewUrl::CustomProtocol(url))
         .title("Chausar")
@@ -177,7 +159,7 @@ pub fn open(app: &AppHandle, id: &str) {
         .on_download(|_, _| false)
         .build();
     if window.is_err()
-        && let Ok(mut sessions) = state.0.lock()
+        && let Ok(mut sessions) = app.state::<Windows>().0.lock()
     {
         sessions.remove(id);
     }
@@ -191,10 +173,8 @@ fn registry(engine: &Engine) -> Registry {
     Registry(engine.home.join("desktop-pages"))
 }
 
-/// Use only the local engine. In particular a redirect or a proxy cannot take its credential.
-fn call(engine: &Engine, ws: &str, op: &str, input: Value) -> Result<Value, &'static str> {
-    let conn = engine.conn().ok_or(UNAVAILABLE)?;
-    let url = Url::parse(&conn.url).map_err(|_| UNAVAILABLE)?;
+fn local_url(address: &str) -> Result<Url, &'static str> {
+    let url = Url::parse(address).map_err(|_| UNAVAILABLE)?;
     if url.scheme() != "http"
         || !matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
         || !url.username().is_empty()
@@ -205,6 +185,13 @@ fn call(engine: &Engine, ws: &str, op: &str, input: Value) -> Result<Value, &'st
     {
         return Err(UNAVAILABLE);
     }
+    Ok(url)
+}
+
+/// Use only this attachment to the local engine. No redirect or proxy can take its credential.
+fn call(engine: &Engine, conn: &Arc<Conn>, ws: &str, op: &str, input: Value) -> Result<Value, &'static str> {
+    let url = local_url(&conn.url)?;
+    engine.while_connected(conn, || ()).ok_or(UNAVAILABLE)?;
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(5)))
         .max_redirects(0)
@@ -219,9 +206,7 @@ fn call(engine: &Engine, ws: &str, op: &str, input: Value) -> Result<Value, &'st
         .send_json(input)
         .map_err(|_| UNAVAILABLE)?;
     let result: Value = reply.body_mut().read_json().map_err(|_| UNAVAILABLE)?;
-    if engine.conn().as_ref() != Some(&conn) {
-        return Err(UNAVAILABLE);
-    }
+    engine.while_connected(conn, || ()).ok_or(UNAVAILABLE)?;
     result.get("ok").cloned().ok_or(UNAVAILABLE)
 }
 
@@ -245,12 +230,13 @@ fn executable(platform: Platform) -> std::io::Result<PathBuf> {
 
 fn launcher_access(
     engine: &Engine,
+    conn: &Arc<Conn>,
     workspace: &str,
     grants: &[Grant],
 ) -> Result<LauncherAccess, &'static str> {
     let targets = grants.iter().map(Grant::input).collect::<Vec<_>>();
     let result =
-        call(engine, workspace, "dashboards.desktop_launcher_access", json!({ "targets": targets }))?;
+        call(engine, conn, workspace, "dashboards.desktop_launcher_access", json!({ "targets": targets }))?;
     let access: LauncherAccess = serde_json::from_value(result).map_err(|_| UNAVAILABLE)?;
     if access.current.len() != grants.len() {
         return Err(UNAVAILABLE);
@@ -273,12 +259,13 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
         let engine = app.state::<Arc<Engine>>();
         let registry = registry(&engine);
         let access = ACCESS.lock().map_err(|_| FAILED)?;
+        let conn = engine.connection().ok_or(UNAVAILABLE)?;
         match &request {
             Management::Supported => unreachable!(),
             Management::List { workspace, target } => {
                 let copies = registry
                     .list(workspace.as_deref(), target.as_ref(), |ws, grants| {
-                        launcher_access(&engine, ws, grants)
+                        launcher_access(&engine, &conn, ws, grants)
                     })?
                     .into_iter()
                     .map(|(grant, current)| {
@@ -291,6 +278,7 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
             Management::Install { workspace, target, hindi } => {
                 let view = call(
                     &engine,
+                    &conn,
                     workspace,
                     "dashboards.desktop_page",
                     json!({ "target": target, "render": false }),
@@ -326,6 +314,7 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
                 }
                 call(
                     &engine,
+                    &conn,
                     workspace,
                     "dashboards.desktop_page",
                     json!({ "target": grant.input(), "render": false }),
@@ -338,7 +327,7 @@ pub async fn desktop_page_manage(window: WebviewWindow, request: Management) -> 
             }
             Management::Revoke { workspace, target, id } => {
                 let grant = registry.read_in(id, workspace.as_deref(), target.as_ref())?;
-                let check = launcher_access(&engine, &grant.workspace, std::slice::from_ref(&grant))?;
+                let check = launcher_access(&engine, &conn, &grant.workspace, std::slice::from_ref(&grant))?;
                 let fallback_exe = executable(platform).ok();
                 let removed = registry.revoke(
                     &grant,
@@ -390,16 +379,21 @@ pub async fn desktop_page_window(
         let _access = ACCESS.lock().map_err(|_| FAILED)?;
         let session = windows.0.lock().map_err(|_| FAILED)?.get(id).cloned().ok_or(UNAVAILABLE)?;
         let mut session = session.lock().map_err(|_| FAILED)?;
+        let conn = engine.connection().ok_or(UNAVAILABLE)?;
+        if !session.accepts(&conn.url) {
+            return Err(UNAVAILABLE);
+        }
         let mut grant = registry.read(id)?;
         if matches!(request, WindowRequest::View)
             && grant.needs_owner()
-            && let Ok(access) = launcher_access(&engine, &grant.workspace, std::slice::from_ref(&grant))
+            && let Ok(access) = launcher_access(&engine, &conn, &grant.workspace, std::slice::from_ref(&grant))
         {
             registry.remember_owner(&mut grant, &access.account, access.current[0]);
         }
         let check = |grant: &Grant, render| {
             call(
                 &engine,
+                &conn,
                 &grant.workspace,
                 "dashboards.desktop_page",
                 json!({ "target": grant.input(), "render": render }),
@@ -427,6 +421,7 @@ pub async fn desktop_page_window(
                 }
                 call(
                     &engine,
+                    &conn,
                     &grant.workspace,
                     "dashboards.desktop_ask",
                     json!({"target": grant.input(), "question": question, "key": format!("{id}:{request_id}")}),
@@ -441,6 +436,7 @@ pub async fn desktop_page_window(
         if grant.approved.contains(&Ability::Ask) {
             let result = call(
                 &engine,
+                &conn,
                 &grant.workspace,
                 "dashboards.desktop_question",
                 json!({"target": grant.input(), "launcher": id}),
@@ -508,6 +504,26 @@ mod tests {
             revoke,
             Management::Revoke { workspace: None, target: None, id: saved } if saved == id
         ));
+    }
+
+    #[test]
+    fn linked_window_cannot_follow_a_change_of_engine_origin() {
+        let session = Session { origin: Some("http://127.0.0.1:4680".into()), ..Default::default() };
+        assert!(session.accepts("http://127.0.0.1:4680/"));
+        for address in [
+            "http://127.0.0.1:4681",
+            "http://[::1]:4680",
+            "https://127.0.0.1:4680",
+            "http://127.0.0.1:4680/login",
+            "http://user@127.0.0.1:4680",
+            "http://127.0.0.1:4680?other",
+            "http://127.0.0.1:4680#other",
+            "http://team.example.invalid",
+        ] {
+            assert!(!session.accepts(address), "{address}");
+        }
+        assert!(local_url("http://team.example.invalid").is_err());
+        assert!(local_url("https://team.example.invalid").is_err());
     }
 
     #[test]

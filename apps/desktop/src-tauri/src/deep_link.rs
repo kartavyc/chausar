@@ -1,5 +1,35 @@
 //! Translate desktop links into local navigation. Marketplace links carry one identifier.
 
+const PAGE_APP: &str = "chausar://page-app/";
+
+/// Keep a page request separate from other routes and native shortcut flags.
+#[derive(Debug, PartialEq)]
+pub(crate) enum PageRequest<'a> {
+    None,
+    Open(&'a str),
+    Refuse,
+}
+
+pub(crate) fn page_request<S: AsRef<str>>(args: &[S]) -> PageRequest<'_> {
+    match args {
+        [one] if one.as_ref().starts_with(PAGE_APP) => PageRequest::Open(one.as_ref()),
+        _ if args.iter().any(|arg| arg.as_ref().starts_with(PAGE_APP)) => PageRequest::Refuse,
+        _ => PageRequest::None,
+    }
+}
+
+/// Only the installed copy ID crosses into the launcher. Construct the entire
+/// expected address from the running engine so the link can never supply a URL.
+pub(crate) fn page_app<'a>(link: &'a str, origin: &str) -> Option<&'a str> {
+    let (id, _) = link.strip_prefix(PAGE_APP)?.split_once('?')?;
+    if !crate::page_apps::valid_id(id) {
+        return None;
+    }
+    let mut expected = tauri::Url::parse(&format!("{PAGE_APP}{id}")).ok()?;
+    expected.query_pairs_mut().append_pair("server", origin);
+    (link == expected.as_str()).then_some(id)
+}
+
 pub(crate) fn app_path(link: &str) -> Option<String> {
     if link.contains(|c: char| c.is_control() || c == '\\') {
         return None;
@@ -51,7 +81,52 @@ fn slug(id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::app_path;
+    use super::{PageRequest, app_path, page_app, page_request};
+
+    #[test]
+    fn a_second_launch_cannot_mix_a_page_link_with_another_destination() {
+        let page =
+            "chausar://page-app/pageapp_0123456789abcdef0123456789abcdef?server=http%3A%2F%2F127.0.0.1";
+        assert_eq!(page_request(&[page]), PageRequest::Open(page));
+        assert_eq!(page_request(&[page, page]), PageRequest::Refuse);
+        assert_eq!(page_request(&["chausar://pair", page]), PageRequest::Refuse);
+        assert_eq!(page_request(&[page, "--chausar-page-app=other"]), PageRequest::Refuse);
+        assert_eq!(page_request(&["chausar://open/chat/abc"]), PageRequest::None);
+    }
+
+    #[test]
+    fn page_links_select_one_installed_copy_on_the_exact_running_origin() {
+        let id = "pageapp_0123456789abcdef0123456789abcdef";
+        let origin = "http://127.0.0.1:4680";
+        let server = "server=http%3A%2F%2F127.0.0.1%3A4680";
+        let link = format!("chausar://page-app/{id}?{server}");
+        assert_eq!(page_app(&link, origin), Some(id));
+        assert_eq!(app_path(&link), None);
+        assert_eq!(page_app(&link, "http://127.0.0.1:4681"), None);
+        assert_eq!(page_app(&link, "http://[::1]:4680"), None);
+        let ipv6 = format!("chausar://page-app/{id}?server=http%3A%2F%2F%5B%3A%3A1%5D%3A4680");
+        assert_eq!(page_app(&ipv6, "http://[::1]:4680"), Some(id));
+        for other in [
+            format!("chausar://page-app/{id}"),
+            format!("chausar://page-app/{id}?server="),
+            format!("chausar://page-app/{id}?server=https%3A%2F%2Fexample.invalid"),
+            format!("chausar://page-app/other/../{id}?{server}"),
+            format!("chausar://page-app/%70{}?{server}", &id[1..]),
+            format!("chausar://page-app/{id}/?{server}"),
+            format!("chausar://page-app/{id}a?{server}"),
+            format!("chausar://user@page-app/{id}?{server}"),
+            format!("chausar://page-app:80/{id}?{server}"),
+            format!("chausar://open/{id}?{server}"),
+            format!("{link}&{server}"),
+            format!("{link}&workspace=other"),
+            format!("{link}&url=https://example.invalid"),
+            format!("{link}%2Fother"),
+            format!("{link}#"),
+            format!("{link}\n"),
+        ] {
+            assert_eq!(page_app(&other, origin), None, "{other}");
+        }
+    }
 
     #[test]
     fn desktop_links_reach_only_the_requested_in_app_place() {
