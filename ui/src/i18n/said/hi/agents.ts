@@ -648,6 +648,11 @@ export const hi: Words = {
   "Choose an AI account and one of its models.": "कोई AI खाता और उसका एक मॉडल चुनें।",
   "The AI for every agent changed in another window.": "हर एजेंट का AI किसी दूसरी विंडो में बदल गया।",
   "See Git commit credit": "Git कमिट में श्रेय की सेटिंग देखें",
+  "See whether agents can start fresh chats": "देखें कि एजेंट नई चैट शुरू कर सकते हैं या नहीं",
+  "Choose whether agents can start fresh chats": "चुनें कि एजेंट नई चैट शुरू कर सकें या नहीं",
+  "The fresh chat setting changed. Reload it before saving.":
+    "नई चैट की सेटिंग बदल गई है। सहेजने से पहले उसे फिर से लोड करें।",
+  "Request a fresh chat after this reply": "इस जवाब के बाद नई चैट का अनुरोध करें",
   "Change Git commit credit": "Git कमिट में श्रेय की सेटिंग बदलें",
   "Git commit credit changed. Reload it before saving.":
     "Git कमिट में श्रेय की सेटिंग बदल गई है। सहेजने से पहले इसे फिर से लोड करें।",

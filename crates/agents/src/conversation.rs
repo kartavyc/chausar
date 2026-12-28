@@ -25,6 +25,7 @@ mod import;
 pub(crate) mod limits;
 mod list;
 pub(crate) mod message_sides;
+pub(crate) mod new_chat;
 pub(crate) mod products;
 mod reads;
 pub(crate) mod reply_preview;
@@ -476,16 +477,20 @@ fn reset_context(c: &Ctx, id: &str) -> Result<()> {
         let retryable =
             crate::run::many(tx, "conversation_id=? AND state IN ('failed','over_budget')", [id])?;
         crate::run::flow::stop_all(tx, retryable, RESET_NOTICE, false)?;
-        message::note(tx, ws, id, vec![Part::ContextReset])?;
-        // Keep earlier provider copies on record so a subsequent deletion can remove them.
-        tx.execute("DELETE FROM agent_sessions WHERE conversation_id=?", [id])?;
-        tx.execute(
-            "UPDATE conversations SET summary=NULL,summary_upto=?2 WHERE id=?1",
-            params![id, last_seq(tx, id)?],
-        )?;
-        tx.emit(NewEvent::new(ws, "conversations", "context_reset", id, json!({})))?;
-        Ok(())
+        write_context_reset(tx, ws, id)
     })
+}
+
+fn write_context_reset(tx: &Tx, ws: &str, id: &str) -> Result<()> {
+    message::note(tx, ws, id, vec![Part::ContextReset])?;
+    // Keep earlier provider copies on record so a subsequent deletion can remove them.
+    tx.execute("DELETE FROM agent_sessions WHERE conversation_id=?", [id])?;
+    tx.execute(
+        "UPDATE conversations SET summary=NULL,summary_upto=?2 WHERE id=?1",
+        params![id, last_seq(tx, id)?],
+    )?;
+    tx.emit(NewEvent::new(ws, "conversations", "context_reset", id, json!({})))?;
+    Ok(())
 }
 
 pub fn create(tx: &Tx, ws: &str, i: ConversationCreate) -> Result<Conversation> {
@@ -789,6 +794,7 @@ pub(crate) fn register(s: &mut Setup) {
     room_digest::register(s);
     routine::register(s);
     clear_channel::register(s);
+    new_chat::register(s);
     let o = &mut s.ops;
     o.add(
         Op::read("conversations.team_chat", "Find this workspace’s team chat").ui_only(),

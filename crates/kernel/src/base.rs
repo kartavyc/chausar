@@ -443,6 +443,8 @@ pub struct RestartActivity {
 
 /// The private server default and agent exceptions are managed by the agents module.
 pub const COMMIT_ATTRIBUTION: &str = "agents.commit_attribution";
+/// Server consent and exceptions for agent-requested fresh chat context.
+pub const AGENT_STARTED_CHATS: &str = "agents.agent_started_chats";
 /// The owner's text for every agent on this server, also managed by the agents module.
 pub const SERVER_GUIDANCE: &str = "agents.server_guidance";
 
@@ -968,6 +970,7 @@ pub(crate) fn register(s: &mut Setup) {
         }
         if i.key == crate::agent_limit::KEY
             || i.key == COMMIT_ATTRIBUTION
+            || i.key == AGENT_STARTED_CHATS
             || i.key == SERVER_GUIDANCE
             || i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY
@@ -995,6 +998,7 @@ pub(crate) fn register(s: &mut Setup) {
         }
         if i.key == crate::agent_limit::KEY
             || i.key == COMMIT_ATTRIBUTION
+            || i.key == AGENT_STARTED_CHATS
             || i.key == SERVER_GUIDANCE
             || i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY

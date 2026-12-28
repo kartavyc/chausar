@@ -320,6 +320,9 @@ pub fn end(tx: &Tx, id: &str, event: RunEvent, reason: Option<&str>) -> Result<R
     {
         crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), None)?;
     }
+    if run.state == RunState::Done {
+        conversation::new_chat::after_turn(tx, &run)?;
+    }
     next(tx, &run.conversation_id)?;
     get(tx, id)
 }

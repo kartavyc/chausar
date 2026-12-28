@@ -39,6 +39,11 @@ export const hi = {
   "Default credit on this server": "इस सर्वर पर श्रेय की डिफ़ॉल्ट सेटिंग",
   "Server default · On": "सर्वर की डिफ़ॉल्ट सेटिंग · चालू",
   "Server default · Off": "सर्वर की डिफ़ॉल्ट सेटिंग · बंद",
+  "Agent-started chats": "एजेंट की शुरू की हुई चैट",
+  "Let agents ask to start fresh after a reply in a long direct chat. Earlier messages stay visible.":
+    "लंबी सीधी चैट में जवाब देने के बाद एजेंट नई शुरुआत का अनुरोध कर सकते हैं। पुराने संदेश दिखाई देते रहेंगे।",
+  "Fresh chats for this agent": "इस एजेंट के लिए नई चैट",
+  "Fresh chats by default on this server": "इस सर्वर पर नई चैट की डिफ़ॉल्ट सेटिंग",
   "Search {name}’s replaced private notes": "{name} के बदले गए निजी नोट खोजें",
   "Search replaced private notes": "बदले गए निजी नोट खोजें",
   "Search replaced shared notes": "बदले गए साझा नोट खोजें",

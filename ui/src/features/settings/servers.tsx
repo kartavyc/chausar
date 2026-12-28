@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { Server, WakeList, Worker } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { Experiments } from "./experiments";
+import { AgentStartedChats } from "@/features/agents/agent-started-chats";
 import { CommitAttribution } from "@/features/agents/commit-attribution";
 import { ServerGuidance } from "@/features/agents/server-guidance";
 import { SettingTarget } from "./target";
@@ -95,6 +96,7 @@ export function Servers() {
         <ServerGuidance />
       </SettingTarget>
       <CommitAttribution />
+      <AgentStartedChats />
       <Experiments />
       {adding && <AddServer onClose={() => setAdding(false)} />}
     </>
