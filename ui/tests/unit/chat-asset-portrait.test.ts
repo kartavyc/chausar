@@ -1,7 +1,27 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Asset, Generation } from "@/contracts";
+import type { Agent, Asset, Generation } from "@/contracts";
 import { portraitPreview } from "@/features/agents/portrait-pixels";
-import { generatedPicture } from "@/features/content/chat-asset-portrait";
+import {
+  ChatAssetPortrait,
+  ProfilePortraitTarget,
+  generatedPicture,
+} from "@/features/content/chat-asset-portrait";
+
+const reader = vi.hoisted(() => ({ owner: true, manage: true }));
+vi.mock("@/engine", async (original) => ({
+  ...(await original<typeof import("@/engine")>()),
+  useHasAll: () => true,
+  useWorkspace: () => ({ id: "workspace", state: "active" }),
+  useOp: (_op: string, _input: unknown, options: { enabled: boolean }) => ({
+    data: options.enabled ? generation : undefined,
+  }),
+}));
+vi.mock("@/shell/role", () => ({
+  useOwner: () => reader.owner,
+  useAgentAccess: () => () => reader.manage,
+}));
 
 const asset = {
   id: "ast_test_picture",
@@ -9,6 +29,7 @@ const asset = {
   mime: "image/png",
   state: "active",
   provenance: { generation_id: "gen_test_picture" },
+  meta: { thumb: "thumbnail" },
 } as Asset;
 const generation = {
   id: "gen_test_picture",
@@ -34,6 +55,26 @@ it("offers the action only for the active picture linked to a completed image ge
   expect(generatedPicture({ ...asset, state: "archived" }, generation)).toBe(false);
   expect(generatedPicture({ ...asset, mime: "image/svg+xml" }, generation)).toBe(false);
   expect(generatedPicture({ ...asset, provenance: {} }, generation)).toBe(false);
+});
+
+it("suppresses the workspace portrait picker when the profile chat has a restricted reader or target", () => {
+  const agent = { id: "ag_leena", workspace_id: "workspace", state: "active", hidden: false } as Agent;
+  const action = createElement(ChatAssetPortrait, { asset });
+  const render = (target?: Agent | null) =>
+    renderToStaticMarkup(createElement(ProfilePortraitTarget.Provider, { value: target }, action));
+  expect(render()).toContain("Use as agent portrait");
+  expect(render(agent)).toContain("Use as agent portrait");
+  expect(render(null)).toBe("");
+  expect(render({ ...agent, workspace_id: "other" })).toBe("");
+  expect(render({ ...agent, state: "paused" })).toBe("");
+  try {
+    reader.manage = false;
+    expect(render(agent)).toBe("");
+    reader.owner = false;
+    expect(render()).toBe("");
+  } finally {
+    Object.assign(reader, { owner: true, manage: true });
+  }
 });
 
 /** A synthetic WebP header. The stub stands in for the browser's decoder. */

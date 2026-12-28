@@ -9,7 +9,7 @@ import { dispatch, Document, type Element } from "./fake-dom";
 
 const { call, session } = vi.hoisted(() => ({
   call: vi.fn(),
-  session: { owner: true, manage: true, operation: true, ws: "bindery", server: "" },
+  session: { owner: true, manage: true, manageChat: true, operation: true, ws: "bindery", server: "" },
 }));
 
 vi.mock("@/engine", async (original) => ({
@@ -27,6 +27,13 @@ vi.mock("@/engine", async (original) => ({
 vi.mock("@/shell/role", () => ({
   useOwner: () => session.owner,
   useAgentAccess: () => () => session.manage,
+  useConversationAccess: () => () => session.manageChat,
+}));
+vi.mock("@/features/content/chat-asset-portrait", () => ({
+  ProfilePortraitTarget: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/features/agents/profile-portrait", () => ({
+  ProfilePortrait: () => <button>Generate a portrait</button>,
 }));
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
@@ -94,6 +101,7 @@ beforeEach(() => {
   Object.assign(session, {
     owner: true,
     manage: true,
+    manageChat: true,
     operation: true,
     ws: agent.workspace_id,
     server: crypto.randomUUID(),
@@ -286,6 +294,24 @@ it("requires a current owner, agent access and a host that supports proposal rev
   await render({ ...agent, state: "paused" });
   expect(button("Ask for profile changes")).toBeUndefined();
   expect(call).not.toHaveBeenCalled();
+});
+
+it("keeps the chat draft when the reader can no longer manage portraits from that chat", async () => {
+  await render();
+  await click("Ask for profile changes");
+  await write("Make a fern portrait.");
+  await submit();
+  expect(button("Generate a portrait")).toBeDefined();
+
+  session.manageChat = false;
+  await render();
+  expect(button("Generate a portrait")).toBeUndefined();
+  expect(draftStore(key(chat.id)).get().text).toContain("Make a fern portrait.");
+
+  session.owner = false;
+  await render();
+  expect(button("Open profile chat")).toBeUndefined();
+  expect(call.mock.calls.map(([op]) => op)).toEqual(["agents.get", "agents.get", "conversations.create"]);
 });
 
 it("drafts in Hindi and leaves the prompt in the form if the returned chat is for someone else", async () => {

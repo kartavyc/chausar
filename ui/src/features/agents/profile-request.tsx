@@ -3,10 +3,12 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Agent, Conversation } from "@/contracts";
 import { asError, EngineError, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { draftStore, hasContents, needsOriginalWindow, useDraftKeys } from "@/features/chat/drafts";
+import { ProfilePortraitTarget } from "@/features/content/chat-asset-portrait";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Textarea, Waiting } from "@/kit";
-import { useAgentAccess, useOwner } from "@/shell/role";
+import { useAgentAccess, useConversationAccess, useOwner } from "@/shell/role";
 import { agentName } from "./names";
+import { ProfilePortrait, type ProfilePortraits } from "./profile-portrait";
 import { allowsTool } from "./tool-access";
 
 const Chat = lazy(() =>
@@ -79,6 +81,7 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
   const [review, setReview] = useState<ProfileReview>();
   const [text, write] = useState("");
   const [chatId, setChat] = useState<string>();
+  const [portraits, setPortraits] = useState<string[]>([]);
   const [opening, wait] = useState(false);
   const [error, report] = useState<EngineError>();
   const title = t("Profile changes for {name}", { name: agentName(review?.saved ?? agent) });
@@ -216,7 +219,16 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
           width={chatId ? "lg" : "md"}
         >
           {chatId ? (
-            <ProfileChat agent={agent} id={chatId} />
+            <ProfileChat
+              agent={agent}
+              id={chatId}
+              ids={portraits}
+              onMade={(id) => {
+                const active = current.current;
+                if (active?.call === call && sameAgent(active.agent, agent))
+                  setPortraits((ids) => (ids.includes(id) ? ids : [id, ...ids]));
+              }}
+            />
           ) : (
             <form
               className="space-y-3"
@@ -248,18 +260,25 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
   );
 }
 
-function ProfileChat({ agent, id }: { agent: Agent; id: string }) {
+function ProfileChat({ agent, id, ids, onMade }: { agent: Agent; id: string } & ProfilePortraits) {
   const chat = useOp("conversations.get", { id }, { topics: ["messages", "runs", "agents", "devices"] });
+  const access = useConversationAccess(chat.data);
   if (chat.error) return <ErrorNote error={chat.error} onRetry={() => void chat.refetch()} />;
   if (chat.data && (chat.data.id !== id || !isProfileChat(chat.data, agent))) {
     return <ErrorNote error={changed()} />;
   }
   if (!chat.data) return <Waiting />;
+  const canReview = access("manage");
   return (
-    <div className="h-[min(55dvh,32rem)] min-h-0">
-      <Suspense fallback={<Waiting />}>
-        <Chat conversation={chat.data} beside />
-      </Suspense>
-    </div>
+    <ProfilePortraitTarget value={canReview ? agent : null}>
+      <div className="space-y-2">
+        {canReview && <ProfilePortrait agent={agent} ids={ids} onMade={onMade} />}
+        <div className="h-[min(55dvh,32rem)] min-h-0">
+          <Suspense fallback={<Waiting />}>
+            <Chat conversation={chat.data} beside />
+          </Suspense>
+        </div>
+      </div>
+    </ProfilePortraitTarget>
   );
 }

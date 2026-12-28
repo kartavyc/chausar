@@ -7,12 +7,16 @@ import { Button, Waiting } from "@/kit";
 import { useAgentAccess, useOwner } from "@/shell/role";
 
 const Form = lazy(() => import("@/features/content/generate").then(({ Form }) => ({ default: Form })));
-const operations = ["content.providers", "content.generate_quote", "content.generate"] as const;
+export const portraitGenerationOperations = [
+  "content.providers",
+  "content.generate_quote",
+  "content.generate",
+] as const;
 
-export function PortraitGeneration({ agent }: { agent: Agent }) {
+export function PortraitGeneration({ agent, onMade }: { agent: Agent; onMade?: (id: string) => void }) {
   const workspace = useWorkspace();
   const owner = useOwner();
-  const supported = useHasAll(operations);
+  const supported = useHasAll(portraitGenerationOperations);
   const access = useAgentAccess();
   if (
     !owner ||
@@ -23,10 +27,10 @@ export function PortraitGeneration({ agent }: { agent: Agent }) {
     !access([agent.id], "manage")
   )
     return null;
-  return <GeneratePicture key={workspace.id + "/" + agent.id} />;
+  return <GeneratePicture key={workspace.id + "/" + agent.id} onMade={onMade} />;
 }
 
-function GeneratePicture() {
+function GeneratePicture({ onMade }: { onMade?: (id: string) => void }) {
   const [open, show] = useState(false);
   return (
     <>
@@ -37,8 +41,10 @@ function GeneratePicture() {
         <Suspense fallback={<Waiting rows={1} />}>
           <Form
             initialKind="image"
+            fixedKind={onMade ? "image" : undefined}
             initialAspect="1:1"
             initialPrompt={t("A square illustrated portrait for an agent, with a simple background.")}
+            onMade={onMade && ((generation) => onMade(generation.id))}
             onClose={() => show(false)}
           />
         </Suspense>

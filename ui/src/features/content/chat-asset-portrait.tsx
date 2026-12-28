@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createContext, use, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Agent, Asset, Generation } from "@/contracts";
 import { asError, EngineError, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { agentName } from "@/features/agents/names";
@@ -8,14 +8,18 @@ import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Select, Waiting } from "@/kit";
 import { useAgentAccess, useOwner } from "@/shell/role";
 
-const operations = [
+export const portraitReviewOperations = [
   "content.asset_get",
   "content.generation_get",
   "content.thumbnail",
-  "agents.list",
   "agents.get",
   "agents.set_portrait",
 ] as const;
+const pickerOperations = [...portraitReviewOperations, "agents.list"] as const;
+
+// Outside a profile chat the owner still chooses a recipient. A restricted profile
+// chat cannot fall back to the workspace-wide picker.
+export const ProfilePortraitTarget = createContext<Agent | null | undefined>(undefined);
 
 function isPicture(asset: Asset) {
   return asset.state === "active" && asset.kind === "image" && /^image\/(png|jpeg|webp)$/.test(asset.mime);
@@ -45,9 +49,21 @@ function samePicture(shown: Asset, current: Asset) {
 export function ChatAssetPortrait({ asset }: { asset: Asset }) {
   const workspace = useWorkspace();
   const owner = useOwner();
-  const supported = useHasAll(operations);
+  const target = use(ProfilePortraitTarget);
+  const supported = useHasAll(target ? portraitReviewOperations : pickerOperations);
+  const access = useAgentAccess();
   const generation = asset.provenance.generation_id;
-  const allowed = owner === true && supported && workspace.state === "active" && isPicture(asset);
+  const allowed =
+    owner === true &&
+    supported &&
+    workspace.state === "active" &&
+    target !== null &&
+    isPicture(asset) &&
+    (!target ||
+      (target.workspace_id === workspace.id &&
+        target.state === "active" &&
+        !target.hidden &&
+        access([target.id], "manage")));
   const made = useOp(
     "content.generation_get",
     { id: generation ?? "" },
@@ -56,14 +72,15 @@ export function ChatAssetPortrait({ asset }: { asset: Asset }) {
   if (!allowed || made.error || !generatedPicture(asset, made.data)) return null;
   return (
     <PortraitAction
-      key={JSON.stringify([workspace.id, asset.id, asset.sha256, asset.meta.thumb, generation])}
+      key={JSON.stringify([workspace.id, asset.id, asset.sha256, asset.meta.thumb, generation, target?.id])}
       asset={asset}
       workspace={workspace.id}
+      target={target ?? undefined}
     />
   );
 }
 
-function PortraitAction({ asset, workspace }: { asset: Asset; workspace: string }) {
+function PortraitAction({ asset, workspace, target }: { asset: Asset; workspace: string; target?: Agent }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, show] = useState(false);
   return (
@@ -78,7 +95,13 @@ function PortraitAction({ asset, workspace }: { asset: Asset; workspace: string 
         {t("Use as agent portrait")}
       </Button>
       {open && (
-        <PortraitReview asset={asset} workspace={workspace} returnTo={button} close={() => show(false)} />
+        <PortraitReview
+          asset={asset}
+          workspace={workspace}
+          target={target}
+          returnTo={button}
+          close={() => show(false)}
+        />
       )}
     </>
   );
@@ -89,17 +112,19 @@ type Choice = { id: string; previous: string; bitmap: ImageBitmap };
 function PortraitReview({
   asset,
   workspace,
+  target: profileTarget,
   returnTo,
   close,
 }: {
   asset: Asset;
   workspace: string;
+  target?: Agent;
   returnTo: RefObject<HTMLButtonElement | null>;
   close: () => void;
 }) {
   const call = useCall();
   const access = useAgentAccess();
-  const agents = useOp("agents.list", {});
+  const agents = useOp("agents.list", {}, { enabled: !profileTarget });
   const [id, choose] = useState("");
   const [choice, review] = useState<Choice>();
   const [busy, loading] = useState(false);
@@ -107,9 +132,13 @@ function PortraitReview({
   const reading = useRef<AbortController>(undefined);
   const advanced = useRef(false);
   const eligible = (a: Agent) =>
-    a.workspace_id === workspace && a.state !== "archived" && !a.hidden && access([a.id], "manage");
-  const options = agents.error ? [] : (agents.data ?? []).filter(eligible);
-  const selected = options.find((a) => a.id === id);
+    a.workspace_id === workspace &&
+    (profileTarget ? a.state === "active" : a.state !== "archived") &&
+    !a.hidden &&
+    access([a.id], "manage");
+  const options = profileTarget || agents.error ? [] : (agents.data ?? []).filter(eligible);
+  const selected =
+    profileTarget && eligible(profileTarget) ? profileTarget : options.find((a) => a.id === id);
   useLayoutEffect(() => () => reading.current?.abort(), [call]);
   useLayoutEffect(() => () => choice?.bitmap.close(), [choice]);
 
@@ -126,7 +155,9 @@ function PortraitReview({
     if (agent.id !== target.id || !eligible(agent) || (agent.portrait ?? "") !== target.previous)
       throw new EngineError({
         code: "conflict",
-        message: t("The agent or portrait changed. Choose the agent again."),
+        message: profileTarget
+          ? t("The agent or portrait changed. Close this review and open it again.")
+          : t("The agent or portrait changed. Choose the agent again."),
       });
   }
 
@@ -178,7 +209,13 @@ function PortraitReview({
     <Dialog
       open
       title={t("Use as agent portrait")}
-      about={t("Choose an agent in this workspace to crop the Content picture preview for their portrait.")}
+      about={
+        profileTarget
+          ? t("Review the crop for {name} before saving it as their portrait.", {
+              name: agentName(profileTarget, { always: true }),
+            })
+          : t("Choose an agent in this workspace to crop the Content picture preview for their portrait.")
+      }
       returnTo={returnTo}
       onCloseAutoFocus={(event) => {
         if (!advanced.current) return;
@@ -196,11 +233,11 @@ function PortraitReview({
       }
     >
       <div className="space-y-3">
-        {agents.error ? (
+        {!profileTarget && agents.error ? (
           <ErrorNote error={agents.error} />
         ) : choice ? (
           <p role="alert">{t("The agent or portrait changed. Choose the agent again.")}</p>
-        ) : agents.isPending ? (
+        ) : profileTarget ? null : agents.isPending ? (
           <Waiting rows={1} />
         ) : options.length ? (
           <Field label={t("Choose an agent")}>

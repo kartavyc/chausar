@@ -5,8 +5,8 @@ import { SpokenText } from "@/features/chat/spoken-text";
  * ones that are connected are offered here.
  */
 import { useLayoutEffect, useRef, useState } from "react";
-import type { GenKind, GenerateInput, GenerationProvider, Quote } from "@/contracts";
-import { useAction, useOp, useHas, useCall, asError } from "@/engine";
+import type { GenKind, GenerateInput, Generation, GenerationProvider, Quote } from "@/contracts";
+import { useAction, useOp, useHas, useCall, asError, EngineError } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, money, toast } from "@/kit";
@@ -102,19 +102,21 @@ export function Form({
   initialAspect,
   initialProvider,
   initialPicture,
+  fixedKind,
   onMade,
 }: {
   onClose: () => void;
-  onMade?: () => void;
+  onMade?: (generation: Generation) => void;
   original?: GenerateInput;
   initialKind?: GenKind;
   initialPrompt?: string;
   initialAspect?: string;
   initialProvider?: string;
   initialPicture?: string;
+  fixedKind?: GenKind;
 }) {
   const providers = useOp("content.providers", {}, { topics: [...TOPICS, "connections"] });
-  const [kind, setKind] = useState<GenKind>(original?.kind ?? initialKind ?? "image");
+  const [kind, setKind] = useState<GenKind>(fixedKind ?? original?.kind ?? initialKind ?? "image");
   const [prompt, setPrompt] = useState(original?.prompt ?? initialPrompt ?? "");
   const [provider, setProvider] = useState(original?.provider ?? initialProvider ?? "");
   const [aspect, setAspect] = useState(original ? (original.aspect ?? "") : (initialAspect ?? "1:1"));
@@ -191,9 +193,11 @@ export function Form({
         });
         return;
       }
+      if (!r.generation?.id || r.generation.kind !== submitted.kind)
+        throw new EngineError({ code: "unavailable", message: t("The generation could not be found.") });
       toast({ title: t("It is being made. It goes to the library when done."), tone: "done" });
       onClose();
-      onMade?.();
+      onMade?.(r.generation);
     },
   });
   // Any change to what is asked for needs a new price.
@@ -250,7 +254,7 @@ export function Form({
               {t("Edit a copy. The original stays in your library. Check the new price before you decide.")}
             </p>
           </div>
-        ) : (
+        ) : !fixedKind ? (
           <Segmented
             label={t("What to make")}
             value={kind}
@@ -260,7 +264,7 @@ export function Form({
             })}
             options={(Object.keys(KIND) as GenKind[]).map((k) => ({ value: k, label: t(KIND[k]) }))}
           />
-        )}
+        ) : null}
         {providers.error ? (
           <ErrorNote error={providers.error} onRetry={() => void providers.refetch()} />
         ) : providers.isPending ? (
