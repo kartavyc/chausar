@@ -80,8 +80,8 @@ test("allow one recipient, stop the first email in chat and deliver the next exa
     await expect.poll(last.cards, { timeout: 20_000 }).toMatchObject([{ state: "sent" }]);
     await expect(last.card.getByText("Sent", { exact: true })).toBeVisible();
     expect(box.sent).toHaveLength(1);
-    expect(box.sent[0].to).toEqual([to]);
-    expect(box.sent[0].data).toMatch(/^Auto-Submitted: auto-generated/im);
+    expect(box.sent[0]!.to).toEqual([to]);
+    expect(box.sent[0]!.data).toMatch(/^Auto-Submitted: auto-generated/im);
     await page.reload();
     await expect(first.card.getByText("Email stopped", { exact: true })).toBeVisible();
     await expect(last.card.getByText("Sent", { exact: true })).toBeVisible();
