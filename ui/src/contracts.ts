@@ -11124,6 +11124,25 @@ export type PageItem = {
   choices: Choice3[];
 };
 
+export type PageListChoice = {
+  widget: string;
+  table: string;
+  record_type: string;
+  field: string;
+  label: string;
+  schema: number;
+};
+
+export type PageListGrant = {
+  id: string;
+  page: string;
+  version: number;
+  widget: string;
+  field: string;
+  schema: number;
+  revision: string;
+};
+
 export type PageMeasure = {
   path: string;
   title?: string | null;
@@ -11179,11 +11198,19 @@ export type PageQuestionTarget = {
   version: number;
 };
 
+export type PageRecordChange = {
+  grant: PageListGrant;
+  record_id: string;
+  record_version: number;
+  value: unknown;
+};
+
 export type PageReview = {
   page: Page;
   version: number;
   first_version: number;
   current: number;
+  edit?: PageListGrant | null;
 };
 
 export type PageReviewIn = {
@@ -11197,6 +11224,7 @@ export type PageReviewer = {
   name: string;
   role: Role;
   first_version?: number | null;
+  edit_widget?: string | null;
 };
 
 export type PageReviewers = {
@@ -11204,6 +11232,7 @@ export type PageReviewers = {
   revision: string;
   devices: PageReviewer[];
   versions: number[];
+  lists: PageListChoice[];
 };
 
 export type PageReviewersIn = {
@@ -16776,6 +16805,8 @@ export type SetPageReviewer = {
   device_id: string;
   /** Explicit null removes this grant. An omitted choice is not a revocation. */
   first_version?: number | null;
+  /** Only for an existing member reviewer. Omission keeps page access read-only. */
+  edit_widget?: string | null;
 };
 
 export type SetPortrait = {
@@ -22905,6 +22936,8 @@ export interface Ops {
   "dashboards.page_routine_remove": { input: PageRoutineRef; output: Done };
   /** Routines on a dashboard's pages (read) */
   "dashboards.page_routines": { input: Id3; output: PageRoutineList[] };
+  /** Change a record on a shared page (write) */
+  "dashboards.page_update_record": { input: PageRecordChange; output: Done };
   /** Publish a snapshot (publish) */
   "dashboards.publish": { input: Publish; output: Published };
   /** See what publishing would share (read) */

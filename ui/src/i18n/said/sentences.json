@@ -2825,6 +2825,10 @@
       "crate": "business"
     },
     {
+      "text": "Change a record on a shared page",
+      "crate": "dashboards"
+    },
+    {
       "text": "Change a setting",
       "crate": "kernel"
     },
@@ -23843,6 +23847,10 @@
     {
       "text": "This record changed since you opened it.",
       "crate": "business"
+    },
+    {
+      "text": "This record or table changed. Close this review and choose again.",
+      "crate": "dashboards"
     },
     {
       "text": "This record was merged into another one.",
