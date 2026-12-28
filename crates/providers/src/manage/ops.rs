@@ -211,7 +211,8 @@ impl Desk {
         };
         let mut reach = Reach { base_url: base, manual_model: manual.clone(), ..p.reach.clone() };
         let old_url = p.base_url.as_deref().unwrap_or(api.address());
-        let new_url = if reach.base_url.is_empty() { api.address() } else { &reach.base_url };
+        let new_url =
+            if reach.base_url.is_empty() { api.address().to_owned() } else { reach.base_url.clone() };
         let new_key = match &key {
             Some(key) => {
                 c.k.vault()
@@ -230,7 +231,7 @@ impl Desk {
         let active_workspace = (p.connected && !new_client).then_some(workspace.as_str());
         let exact_test = test_model.is_some();
         let candidate: std::sync::Arc<dyn Backend> = if exact_test {
-            std::sync::Arc::new(models::Api::new(&p.id, &p.name, api, new_url, source)?.verify_model())
+            std::sync::Arc::new(models::Api::new(&p.id, &p.name, api, &new_url, source)?.verify_model())
         } else {
             listed.build_candidate(&c.k, &reach, source, active_workspace)?
         };
