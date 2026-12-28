@@ -2,6 +2,8 @@ export const recordHi = {
   "Preparing conversation": "बातचीत तैयार हो रही है",
   "Download conversation": "बातचीत डाउनलोड करें",
   "Messages and file names as Markdown": "संदेश और फ़ाइलों के नाम मार्कडाउन में",
+  "Card content omitted": "कार्ड की सामग्री छोड़ी गई",
+  "Chart · {label}": "चार्ट · {label}",
   "Attached card · {kind}": "जुड़ा कार्ड · {kind}",
   "Only part of this view is shown.": "इस दृश्य का कुछ हिस्सा ही दिखाया गया है।",
   "Form · {label}": "फ़ॉर्म · {label}",

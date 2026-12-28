@@ -5,6 +5,7 @@ import { said } from "@/i18n/said";
 import { cardWords } from "./card-words";
 import { recordView } from "./record-view";
 import { recordCard } from "./record-cards";
+import { isChartLanguage } from "./chart-data";
 import { historyLabel } from "./history-label";
 import { excerpt, messageQuotes, type CheckedQuote } from "./message-quote-range";
 import { paidWords } from "./paid-media";
@@ -62,13 +63,15 @@ const appFences = new Set([
 /** Preview payloads can contain prompts, preview form internals or destinations hidden by the card. */
 function replyText(text: string) {
   let open: { mark: string; omit: boolean; kind: string; lines: string[] } | undefined;
-  return text
+  const lines = text
     .split(/\r\n?|\n/)
     .flatMap((line) => {
       const fence = /^\s*(?:(?:>|[-+*]|\d+[.)])\s*)*(`{3,}|~{3,})(.*)$/.exec(line);
       if (open) {
         if (fence?.[1]?.startsWith(open.mark) && !fence[2]?.trim()) {
-          const card = open.omit ? recordCard(open.kind, open.lines.join("\n")) : "";
+          const card = open.omit
+            ? recordCard(open.kind, open.lines.join("\n")) || t("Card content omitted")
+            : "";
           const shown = open.omit ? (card ? [card] : []) : [line];
           open = undefined;
           return shown;
@@ -84,10 +87,11 @@ function replyText(text: string) {
       const info = fence[2] ?? "";
       if (mark[0] === "`" && info.includes("`")) return [line];
       const kind = info.trim().toLowerCase().split(/\s/, 1)[0] ?? "";
-      open = { mark, omit: appFences.has(kind), kind, lines: [] };
+      open = { mark, omit: appFences.has(kind) || isChartLanguage(kind), kind, lines: [] };
       return open.omit ? [] : [line];
     })
     .join("\n");
+  return open?.omit ? lines + "\n" + t("Card content omitted") : lines;
 }
 
 function attachment(name: string) {
@@ -194,6 +198,8 @@ export function recordSection(m: Message, names: RecordNames, source: string) {
       case "card":
         if (typeof p.id === "string" && p.id && Object.hasOwn(cardWords, p.kind)) {
           words.push(`_${inline(t("Attached card · {kind}", { kind: t(cardWords[p.kind]) }))}_`);
+        } else {
+          words.push(`_${inline(t("Card content omitted"))}_`);
         }
         break;
       case "view":

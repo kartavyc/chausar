@@ -108,7 +108,7 @@ describe("chat Markdown", () => {
     const text =
       'Before\n```table\n{"title":"private-hidden","columns":[]}\n```\nAfter\n```form\nprivate-unclosed';
     const body = recordSection(message(1, [{ type: "text", text }], { sender: agent }), names, "")!.body;
-    expect(body).toContain("Before\nAfter");
+    expect(body).toContain("Before\nCard content omitted\nAfter\nCard content omitted");
     expect(body).not.toContain("private");
   });
 
@@ -120,6 +120,7 @@ describe("chat Markdown", () => {
         type: "stack",
         items: [
           { type: "text", text: "Week one\n~~~\n<img src='test'>" },
+          { type: "text", text: "https://fixture.invalid/?signature=hidden" },
           { type: "stat", label: "Guests", value: "24", delta: "+2" },
           {
             type: "row",
@@ -165,7 +166,7 @@ describe("chat Markdown", () => {
       sender: agent,
     });
     const body = recordSection(item, names, "")!.body;
-    expect(body).toContain("~~~~\nWeek one\n~~~\n<img src='test'>");
+    expect(body).toContain("~~~~\nWeek one\n~~~\n<img src='test'>\n–");
     expect(body).toContain("Guests · 24 · +2\nOpen\nImage · Floor plan\nPrepared · 75%");
     expect(body).toContain("Count | Area\n6 | West\n– | East");
     expect(body).toContain("Chart | Attendance\nMonday | 14\nTuesday | –");
@@ -201,8 +202,46 @@ describe("chat Markdown", () => {
         ]),
         names,
         "",
-      ),
-    ).toBeUndefined();
+      )?.body,
+    ).toContain("Card content omitted");
+  });
+
+  it("exports visible chart and poster data and marks unsupported previews without their payload", () => {
+    const text = [
+      "```bar",
+      "title: Attendance",
+      "Day,Guests",
+      "Monday,12",
+      "Tuesday,15",
+      "```",
+      "```poster",
+      JSON.stringify([{ headline: "Open day", subline: "Visit the workshop" }]),
+      "```",
+      "```line",
+      "title: secret token",
+      "Day,Count",
+      "https://fixture.invalid/?signature=hidden,2",
+      "```",
+      "```offer",
+      '{"title":"hidden-default"}',
+      "```",
+      "```html",
+      '<a href="https://fixture.invalid/?signature=hidden">private</a>',
+      "```",
+      "```products",
+      "hidden-product-payload",
+      "```",
+    ].join("\n");
+    const body = recordSection(message(1, [{ type: "text", text }], { sender: agent }), names, "")!.body;
+    expect(body).toContain("Chart · Attendance\nDay | Guests\nMonday | 12\nTuesday | 15");
+    expect(body).toContain("Post designs\nOpen day · Visit the workshop");
+    expect(body).toContain("Chart · –\nDay | Count\n– | 2");
+    expect(body.match(/Card content omitted/g)).toHaveLength(3);
+    expect(body).not.toMatch(/hidden|signature|https:/);
+    prefs.set((p) => ({ ...p, language: "hi" }));
+    const hindi = recordSection(message(2, [{ type: "text", text }], { sender: agent }), names, "")!.body;
+    expect(hindi).toContain("चार्ट · Attendance");
+    expect(hindi).toContain("कार्ड की सामग्री छोड़ी गई");
   });
 
   it("renders human and agent correspondence, pins, named files and question states", () => {
@@ -308,6 +347,7 @@ describe("chat Markdown", () => {
       ~~~
       Seats are ready.
       ![tracking](https://fixture.invalid/image)
+      Card content omitted
       All set.
       ~~~
 

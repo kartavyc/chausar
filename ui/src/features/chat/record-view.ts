@@ -2,14 +2,19 @@ import { cleanText } from "@/features/agents/names";
 import { t } from "@/i18n";
 import { percent } from "@/kit/format";
 import { show } from "@/kit/view/cells";
+import { safeRecordCardText } from "./record-cards";
 import { isMoney, readView, type Point, type View } from "@/kit/view/spec";
 
 // Never stringify the spec. Only named columns are visible, and a form or
 // button can carry arguments and initial values that have no place in a record.
+const visible = (text: string) => (safeRecordCardText(text) ? text : "–");
+
 function cell(row: Point, key: string, numeric: boolean) {
   const value = Object.hasOwn(row, key) ? row[key] : undefined;
   if (isMoney(value) || typeof value === "number") return show(value);
-  return !numeric && (typeof value === "string" || typeof value === "boolean") ? cleanText(show(value)) : "–";
+  return !numeric && (typeof value === "string" || typeof value === "boolean")
+    ? visible(cleanText(show(value)))
+    : "–";
 }
 
 export function recordView(spec: unknown): string {
@@ -29,34 +34,48 @@ export function recordView(spec: unknown): string {
       case "row":
         return v.items.every(add);
       case "text":
-        return line(v.text);
+        return line(visible(v.text));
       case "stat":
-        return line([v.label, v.value, v.delta, v.hint].filter(Boolean).join(" · "));
+        return line(
+          [v.label, v.value, v.delta, v.hint]
+            .filter(Boolean)
+            .map((value) => visible(String(value)))
+            .join(" · "),
+        );
       case "list":
         return v.items.every((item, index) =>
           line(
             (v.ordered ? `${index + 1}. ` : "- ") +
-              [item.title, item.text, item.badge].filter(Boolean).join(" · "),
+              [item.title, item.text, item.badge]
+                .filter(Boolean)
+                .map((value) => visible(String(value)))
+                .join(" · "),
           ),
         );
       case "badge":
-        return line(v.label);
+        return line(visible(v.label));
       case "button":
-        return line(t("Button · {label}", { label: v.label }));
+        return line(t("Button · {label}", { label: visible(v.label) }));
       case "form":
-        return line(t("Form · {label}", { label: v.label }));
+        return line(t("Form · {label}", { label: visible(v.label) }));
       case "image":
-        return !v.alt || line(t("Image · {label}", { label: v.alt }));
+        return !v.alt || line(t("Image · {label}", { label: visible(v.alt) }));
       case "progress":
         return line(
-          v.max > 0 ? `${v.label} · ${percent(Math.min(1, Math.max(0, v.value / v.max)))}` : v.label,
+          v.max > 0
+            ? `${visible(v.label)} · ${percent(Math.min(1, Math.max(0, v.value / v.max)))}`
+            : visible(v.label),
         );
       case "table":
       case "chart": {
         const chart = v.type === "chart";
         const columns = chart ? v.series.slice(0, 5) : v.columns;
         const rows = chart ? v.data : v.rows;
-        if (!line([...(chart ? [t("Chart")] : []), ...columns.map((c) => cleanText(c.label))].join(" | ")))
+        if (
+          !line(
+            [...(chart ? [t("Chart")] : []), ...columns.map((c) => visible(cleanText(c.label)))].join(" | "),
+          )
+        )
           return false;
         for (const [index, row] of rows.entries()) {
           const parts = chart ? [cell(row, v.x, false)] : [];
