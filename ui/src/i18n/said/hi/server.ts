@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "There are no eligible agents or settings to export.": "निर्यात के लिए कोई योग्य एजेंट या सेटिंग नहीं है।",
   "This server transfer exceeds the limit of 8 MB, 500 agents or 500 skills.":
     "इस ट्रांसफ़र में 8 MB, 500 एजेंट या 500 कौशल की सीमा पार हो गई है।",
   "Choose a complete Chausar server transfer ZIP without private or unsupported data.":
