@@ -3,10 +3,15 @@ import type { Skill } from "@/contracts";
 import { asError, useCall, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Waiting } from "@/kit";
+import { openPanel } from "@/shell/panel";
 import { agentName } from "../agents/names";
 import { hasSkill } from "../agents/skill-access";
 import { SkillWindow } from "../agents/skills";
 import { useAgents } from "../agents/use-agents";
+import { previous } from "../connections/plugin-folder";
+import { installRepositorySelection, type RepositoryReview } from "./repository-plugin";
+import { RepositoryToolResult, RepositoryTools } from "./repository-tool-review";
+import type { ToolResult } from "./repository-tools";
 import { safeName, type ImportPlan } from "./skill-file";
 import {
   compareFiles,
@@ -27,15 +32,27 @@ import {
   type PackWrite,
 } from "./skill-pack";
 
-type PackProps = { entries: PackEntry[]; authorized: boolean; close: () => void; reset: () => void };
+type PackProps = {
+  entries: PackEntry[];
+  authorized: boolean;
+  close: () => void;
+  reset: () => void;
+  repository?: RepositoryReview;
+};
+
+const folderLabel = (folder: string) => (folder === "." ? t("Repository root") : folder);
 
 export function PackReview(props: PackProps) {
   const list = useOp("skills.list", {}, { topics: ["skills", "skill_versions"] });
   if (list.data)
     return <Review {...props} skills={list.data} error={list.error} refresh={() => void list.refetch()} />;
   return (
-    <Dialog open title={t("Review skill pack")} onOpenChange={(o) => !o && props.close()}>
-      {list.error ? <ErrorNote error={list.error} /> : <Waiting />}
+    <Dialog
+      open
+      title={props.repository ? t("Review repository plugin") : t("Review skill pack")}
+      onOpenChange={(o) => !o && props.close()}
+    >
+      {list.error ? <ErrorNote error={list.error} onRetry={() => void list.refetch()} /> : <Waiting />}
     </Dialog>
   );
 }
@@ -51,14 +68,17 @@ function Review({
   skills,
   error,
   refresh,
+  repository,
 }: PackProps & { skills: Skill[]; error: ReturnType<typeof asError> | null; refresh: () => void }) {
   const ws = useWorkspace();
   const call = useCall();
   const { team, query } = useAgents();
   const live = new Map(skills.filter((s) => s.workspace_id === ws.id).map((s) => [s.name, s]));
   const [reviewed] = useState(live);
-  const [choices, setChoices] = useState<Record<string, Choice>>({});
-  const [results, setResults] = useState<PackResult[]>();
+  const [choices, setChoices] = useState(new Map<string, Choice>());
+  const [tools, setTools] = useState(new Set<string>());
+  const [results, setResults] = useState<{ skills: PackResult[]; tools: ToolResult[] }>();
+  const servers = useOp("mcp.list", {}, { enabled: !!repository?.tools.length, topics: ["mcp_servers"] });
   const [busy, setBusy] = useState(false);
   const [opened, open] = useState<string | null>(null);
   const lock = useRef(false);
@@ -73,20 +93,27 @@ function Review({
 
   const rows = entries.map((entry) => {
     if ("error" in entry) return entry;
-    const choice = choices[entry.folder] ?? initial(entry.plan.name);
+    const choice = choices.get(entry.folder) ?? initial(entry.plan.name);
     const name = safeName(choice.name);
     const target = packTarget(name, entry.plan, reviewed.get(name), live.get(name));
-    return { ...entry, name, target, choice };
+    return {
+      ...entry,
+      name,
+      target: repository && target.kind === "update" ? ({ kind: "collision" } as const) : target,
+      choice,
+    };
   });
   const selected = rows.flatMap((row) => ("choice" in row && row.choice.selected ? [row] : []));
+  const selectedTools = (repository?.tools ?? []).filter(
+    (plan) => tools.has(plan.url) && (!servers.data || !previous(servers.data, plan)),
+  );
   const names = new Set(selected.map((row) => row.name));
   const duplicates = names.size !== selected.length;
   const ready =
     authorized &&
-    !error &&
-    !!query.data &&
-    !query.error &&
-    !!selected.length &&
+    (!selected.length || (!error && !!query.data && !query.error)) &&
+    (!selectedTools.length || (!!servers.data && !servers.error)) &&
+    selected.length + selectedTools.length > 0 &&
     !duplicates &&
     selected.every(({ name, target, plan, choice }) => {
       if (!name || (target.kind !== "install" && target.kind !== "update")) return false;
@@ -108,14 +135,20 @@ function Review({
     lock.current = true;
     setBusy(true);
     try {
+      const canContinue = () => scope.current === pendingScope;
       setResults(
-        await savePack(
-          writes,
-          (input) => call("skills.save", input),
-          () => scope.current === pendingScope,
-        ),
+        repository
+          ? await installRepositorySelection(
+              { skills: writes, tools: selectedTools },
+              ws.id,
+              (input) => call("skills.save", input),
+              (input) => call("mcp.add", input),
+              canContinue,
+            )
+          : { skills: await savePack(writes, (input) => call("skills.save", input), canContinue), tools: [] },
       );
       refresh();
+      if (selectedTools.length) void servers.refetch();
     } finally {
       lock.current = false;
       setBusy(false);
@@ -128,12 +161,20 @@ function Review({
     <Dialog
       open
       width="lg"
-      title={results ? t("Skill pack results") : t("Review skill pack")}
+      title={
+        repository
+          ? results
+            ? t("Repository installation results")
+            : t("Review repository plugin")
+          : results
+            ? t("Skill pack results")
+            : t("Review skill pack")
+      }
       onOpenChange={(o) => !o && !lock.current && close()}
       actions={
         <>
           <Button kind="ghost" disabled={busy} onClick={reset}>
-            {t("Back to skill folders")}
+            {repository ? t("Back to repository") : t("Back to skill folders")}
           </Button>
           {results ? (
             <Button kind="primary" onClick={close}>
@@ -141,22 +182,39 @@ function Review({
             </Button>
           ) : (
             <Button kind="primary" busy={busy} disabled={!ready} onClick={() => void apply()}>
-              {t("Apply selected skills")}
+              {repository ? t("Install selected parts") : t("Apply selected skills")}
             </Button>
           )}
         </>
       }
     >
+      {repository && (
+        <div className="mb-4 space-y-1 rounded-lg bg-wash p-3 text-sm">
+          <p className="font-medium">{t("Workspace · {name}", { name: ws.name })}</p>
+          <p className="break-all" dir="ltr">
+            {repository.repository}
+          </p>
+          <p className="break-all">{t("Commit · {revision}", { revision: repository.revision })}</p>
+          <p className="break-all">
+            {t("Folder · {folder}", { folder: repository.folder || t("Repository root") })}
+          </p>
+        </div>
+      )}
       {results ? (
         <div className="space-y-2">
           <p role="status">
-            {t("Saved {count} of {total} selected skills.", {
-              count: results.filter((r) => r.kind === "saved").length,
-              total: results.length,
-            })}
+            {t(
+              repository
+                ? "Saved {count} of {total} selected parts."
+                : "Saved {count} of {total} selected skills.",
+              {
+                count: [...results.skills, ...results.tools].filter((r) => r.kind === "saved").length,
+                total: results.skills.length + results.tools.length,
+              },
+            )}
           </p>
           <ul className="divide-y divide-line">
-            {results.map((result) => (
+            {results.skills.map((result) => (
               <ResultRow
                 key={result.folder}
                 result={result}
@@ -168,26 +226,62 @@ function Review({
                 }}
               />
             ))}
+            {results.tools.map((result) => (
+              <RepositoryToolResult
+                key={result.plan.url}
+                result={result}
+                open={(id) => {
+                  close();
+                  openPanel("mcp", id);
+                }}
+              />
+            ))}
           </ul>
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="space-y-1 rounded-lg bg-wash p-3 text-sm">
-            <p>
-              {t("Open each skill to review its instructions and choose whether to install or update it.")}
-            </p>
-            <p>
-              {t("Everyone in {workspace} can read these files after installation.", { workspace: ws.name })}
-            </p>
-            <p>{t("New skills are available to current and future agents with default skill access.")}</p>
-            <p>{t("Agents use their existing tools and accounts to follow these instructions.")}</p>
-          </div>
+          {repository && (
+            <div className="space-y-1 text-sm">
+              <p>
+                {t("Choose the parts to install. Web tools are saved without starting them or signing in.")}
+              </p>
+              <p>{t("Local programs, hooks and credentials are left out.")}</p>
+              {!!repository.omitted && (
+                <p>
+                  {t("Skipped files or unsupported definitions · {count}", { count: repository.omitted })}
+                </p>
+              )}
+              {!rows.length && !repository.tools.length && (
+                <p role="status">
+                  {t("No supported skills or web tools in this folder. Choose another revision or folder.")}
+                </p>
+              )}
+            </div>
+          )}
+          {!!rows.length && (
+            <div className="space-y-1 rounded-lg bg-wash p-3 text-sm">
+              <p>
+                {t(
+                  repository
+                    ? "Open each skill to review its instructions before selecting it."
+                    : "Open each skill to review its instructions and choose whether to install or update it.",
+                )}
+              </p>
+              <p>
+                {t("Everyone in {workspace} can read these files after installation.", {
+                  workspace: ws.name,
+                })}
+              </p>
+              <p>{t("New skills are available to current and future agents with default skill access.")}</p>
+              <p>{t("Agents use their existing tools and accounts to follow these instructions.")}</p>
+            </div>
+          )}
           <ul className="divide-y divide-line">
             {rows.map((row) => {
               if ("error" in row)
                 return (
                   <li key={row.folder} className="py-3">
-                    <p className="font-medium wrap-anywhere">{row.folder}</p>
+                    <p className="font-medium wrap-anywhere">{folderLabel(row.folder)}</p>
                     <p className="text-sm text-fail">{row.error}</p>
                   </li>
                 );
@@ -201,13 +295,35 @@ function Review({
                     {...row}
                     agents={names}
                     disabled={busy || !authorized}
-                    change={(choice) => setChoices((previous) => ({ ...previous, [row.folder]: choice }))}
+                    change={(choice) => setChoices((previous) => new Map(previous).set(row.folder, choice))}
                   />
                 </li>
               );
             })}
           </ul>
-          <p role="status">{t("Selected skills · {count}", { count: selected.length })}</p>
+          {(!repository || !!rows.length) && (
+            <p role="status">{t("Selected skills · {count}", { count: selected.length })}</p>
+          )}
+          {!!repository?.tools.length && (
+            <>
+              <RepositoryTools
+                tools={repository.tools}
+                servers={servers.data}
+                selected={tools}
+                disabled={busy || !authorized || !!servers.error}
+                choose={(url, on) =>
+                  setTools((old) => {
+                    const next = new Set(old);
+                    if (on) next.add(url);
+                    else next.delete(url);
+                    return next;
+                  })
+                }
+              />
+              <p role="status">{t("Selected web tools · {count}", { count: selectedTools.length })}</p>
+              {servers.error && <ErrorNote error={servers.error} onRetry={() => void servers.refetch()} />}
+            </>
+          )}
           {duplicates && (
             <p role="alert" className="text-fail">
               {t("Each selected skill needs a different name.")}
@@ -252,7 +368,7 @@ function PackRow({
   return (
     <details onToggle={(e) => expand(e.currentTarget.open)}>
       <summary className="cursor-pointer font-medium wrap-anywhere">
-        {folder}
+        {folderLabel(folder)}
         <span className="ms-2 text-sm text-fg2">
           ·{" "}
           {choice.selected
@@ -391,7 +507,7 @@ function ResultRow({
   return (
     <li className="space-y-1.5 py-3">
       <p className="font-medium wrap-anywhere">
-        {result.name} · {result.folder}
+        {result.name} · {folderLabel(result.folder)}
       </p>
       {result.kind === "saved" && (
         <>

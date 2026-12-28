@@ -19,6 +19,7 @@ pub mod ops;
 pub mod package;
 pub mod powers;
 pub mod preview;
+mod repository;
 pub mod share;
 pub mod shipped;
 pub mod sign;
@@ -41,6 +42,7 @@ pub fn register(s: &mut Setup) {
     s.machine::<store::PackageMachine>();
     community::register(s);
     ops::register(s);
+    repository::register(s);
     suggest::register(s);
 }
 

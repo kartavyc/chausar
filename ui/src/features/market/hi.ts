@@ -1,9 +1,11 @@
 import { appHi } from "./app-hi";
+import { repositoryHi } from "./repository-hi";
 import { fileSkillHi } from "./skill-file-hi";
 /** The marketplace, in Hindi. */
 export const hi = {
   ...fileSkillHi,
   ...appHi,
+  ...repositoryHi,
   "Include a paused routine": "एक रुका हुआ नियमित काम भी जोड़ें",
   "Fridays at 5 pm": "हर शुक्रवार शाम 5 बजे",
   "Weekdays at 9 am": "सोमवार से शुक्रवार सुबह 9 बजे",

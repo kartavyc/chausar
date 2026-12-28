@@ -12,6 +12,7 @@ import { Link } from "@/shell/router";
 import { guides, matchesApp, type AppGuide } from "./app-catalog";
 import { ServiceLink } from "./app-directory";
 import { serviceMcpGuides } from "./app-service-routes";
+import { ImportRepository } from "./import-repository";
 import { searchServices, type Service } from "./app-services-index";
 import type { Listing } from "./words";
 
@@ -94,6 +95,7 @@ function Choices({ list, query, services = [] }: ChoicesProps) {
           <ChevronRight size={14} aria-hidden />
         </Button>
         <ImportPlugin />
+        <ImportRepository />
       </div>
       {list.length > 0 && (
         <>

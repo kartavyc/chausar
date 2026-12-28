@@ -2,6 +2,22 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Preview a pinned repository plugin": "चुने हुए कमिट का रिपॉज़िटरी प्लगइन देखें",
+  "Enter a public GitHub repository URL.": "सार्वजनिक GitHub रिपॉज़िटरी का URL डालें।",
+  "Enter the full 40-character commit SHA.": "कमिट का पूरा 40 वर्ण वाला SHA डालें।",
+  "Enter a folder path inside the repository.": "रिपॉज़िटरी के अंदर के फ़ोल्डर का पथ डालें।",
+  "GitHub did not return the requested repository snapshot.":
+    "GitHub से रिपॉज़िटरी का माँगा गया संस्करण नहीं मिला।",
+  "This repository snapshot is too large to review.": "रिपॉज़िटरी का यह संस्करण समीक्षा के लिए बहुत बड़ा है।",
+  "Choose a smaller plugin subfolder or a smaller repository.": "प्लगइन का छोटा सबफ़ोल्डर या छोटी रिपॉज़िटरी चुनें।",
+  "That subfolder is not in the pinned revision.": "वह सबफ़ोल्डर चुने हुए कमिट में नहीं है।",
+  "Only the owner can review a repository plugin.": "केवल मालिक रिपॉज़िटरी प्लगइन की समीक्षा कर सकता है।",
+  "Could not read this repository from GitHub.": "GitHub से यह रिपॉज़िटरी पढ़ी नहीं जा सकी।",
+  "Check that it is public and try again.": "देखें कि यह सार्वजनिक है और दोबारा कोशिश करें।",
+  "GitHub could not find this public repository or revision.":
+    "GitHub पर यह सार्वजनिक रिपॉज़िटरी या कमिट नहीं मिला।",
+  "GitHub is limiting repository previews.": "GitHub ने अभी रिपॉज़िटरी के पूर्वावलोकन सीमित कर दिए हैं।",
+  "Wait a few minutes and try again.": "कुछ मिनट रुककर दोबारा कोशिश करें।",
   "Check the agent, its assigned text skills and its paused routines before sharing.":
     "शेयर करने से पहले एजेंट, उसे दिए गए टेक्स्ट कौशल और रोकी गई दिनचर्याएँ जाँचें।",
   "Choose an agent to share skills or routines with it.": "कौशल या दिनचर्याएँ साथ में शेयर करने के लिए एजेंट चुनें।",

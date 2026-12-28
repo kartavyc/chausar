@@ -1,4 +1,5 @@
 import { ImportSkill } from "./import-skill";
+import { ImportRepository } from "./import-repository";
 import { useRef, useState } from "react";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
@@ -140,6 +141,7 @@ export function Sources() {
         </p>
       )}
       <ImportSkill explain />
+      <ImportRepository />
       {can("market.import") && <Bring />}
       {can("market.export") && <Share />}
       {adding && <AddSource onClose={() => setAdding(false)} />}

@@ -16,7 +16,7 @@ export function sameAddress(a: string, b: string) {
     return false;
   }
 }
-export function previous(servers: McpServer[], plan: PluginPlan) {
+export function previous(servers: McpServer[], plan: Pick<PluginPlan, "url">) {
   return servers.find((s) => {
     if (s.state === "removed" || s.account_of || s.transport.kind !== "http") return false;
     return sameAddress(s.transport.url, plan.url);

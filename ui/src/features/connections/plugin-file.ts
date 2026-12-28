@@ -76,7 +76,7 @@ function keyField(f: unknown): KeyField | undefined {
 
 // JSON.parse keeps only the final duplicate. Reject ambiguous manifests rather
 // than silently saving a different address than another reader might see.
-function parseFile(raw: string): unknown {
+export function parsePluginJson(raw: string): unknown {
   const parsed: unknown = JSON.parse(raw);
   let n = 0;
   const visit = (value: unknown, depth: number): boolean => {
@@ -96,7 +96,7 @@ export function pluginPlan(raw: string): PluginPlan | PluginProblem {
   if (raw.length > maxPluginBytes) return "size";
   let doc: unknown;
   try {
-    doc = parseFile(raw);
+    doc = parsePluginJson(raw);
   } catch {
     return "format";
   }
