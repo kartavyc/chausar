@@ -147,7 +147,7 @@ fn abandon_input(review: &Value) -> Value {
 
 #[tokio::test]
 async fn failed_verification_allows_abandonment_after_the_original_call_window() {
-    for failure in ["not_found", "mismatch", "claimed"] {
+    for failure in ["not_found", "malformed", "mismatch", "claimed"] {
         let f = Fixture::with_recovery(Default::default(), true).await;
         let c = &f.owner;
         let previous_posts = if failure == "claimed" {
@@ -175,6 +175,7 @@ async fn failed_verification_allows_abandonment_after_the_original_call_window()
             assert_eq!(c.call("phone.recovery", json!({})).await.unwrap()[0]["verification_failed"], false);
             f.sim.lock().unwrap().recovery_status = Some("404 Not Found");
         }
+        f.sim.lock().unwrap().malformed_lookup = failure == "malformed";
         f.sim.lock().unwrap().wrong_recovery_read = failure == "mismatch";
         let review_after = before["review_after"].as_i64().unwrap();
         c.k.clock().advance(review_after - c.k.now() - 1);

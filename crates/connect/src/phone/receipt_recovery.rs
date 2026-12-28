@@ -1,6 +1,11 @@
 //! Twilio's per-call callback proves which create request owns a SID. The receipt
 //! keeps that evidence across restarts. Only an explicit check can confirm it.
-use super::{PhoneLine, calls::PhoneCall, changed, lock, number, owner, sid, token_name, twilio::Api};
+use super::{
+    PhoneLine,
+    calls::PhoneCall,
+    changed, lock, number, owner, sid, token_name,
+    twilio::{Api, CallLookup},
+};
 use crate::{Hub, content_hash};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
@@ -266,6 +271,7 @@ fn no_proof() -> Error {
 #[serde(rename_all = "snake_case")]
 enum VerificationFailure {
     NotFound,
+    Malformed,
     Mismatch,
     Claimed,
 }
@@ -294,10 +300,11 @@ pub(super) async fn reconcile(c: &Ctx, l: &PhoneLine, api: &Api, id: &str) -> Re
         return Err(changed());
     }
     let call = match api.find_call(call_sid).await? {
-        Some(row) => PhoneCall::parse(l, &row)
+        CallLookup::Found(row) => PhoneCall::parse(l, &row)
             .filter(|v| !v.incoming && v.parties.sid == call_sid && v.parties.to == to)
             .ok_or(VerificationFailure::Mismatch),
-        None => Err(VerificationFailure::NotFound),
+        CallLookup::NotFound => Err(VerificationFailure::NotFound),
+        CallLookup::Malformed => Err(VerificationFailure::Malformed),
     };
     if c.k.is_forgotten(ws, &[to.to_owned()], None)?[0] || super::line(c)?.as_ref() != Some(l) {
         return Err(changed());

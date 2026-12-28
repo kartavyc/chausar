@@ -11,6 +11,12 @@ use std::time::Duration;
 
 pub(super) use post::Submission;
 
+pub(super) enum CallLookup {
+    Found(Value),
+    NotFound,
+    Malformed,
+}
+
 pub(super) struct Api {
     http: Client,
     base: String,
@@ -127,18 +133,31 @@ impl Api {
     }
 
     pub async fn fetch(&self, id: &str) -> Result<Value> {
-        self.find_call(id).await?.ok_or_else(|| refused(404))
+        match self.find_call(id).await? {
+            CallLookup::Found(row) => Ok(row),
+            CallLookup::NotFound => Err(refused(404)),
+            CallLookup::Malformed => Err(unreadable()),
+        }
     }
 
-    pub async fn find_call(&self, id: &str) -> Result<Option<Value>> {
+    pub async fn find_call(&self, id: &str) -> Result<CallLookup> {
         if !sid(id, "CA") {
             return Err(changed());
         }
         let r = self.get_response(self.http.get(format!("{}/Calls/{id}.json", self.base))).await?;
         if r.status() == StatusCode::NOT_FOUND {
-            return Ok(None);
+            return Ok(CallLookup::NotFound);
         }
-        read_json(r).await.map(Some)
+        if !r.status().is_success() {
+            return Err(refused(r.status().as_u16()));
+        }
+        // A transport interruption may be temporary. Only a complete successful
+        // response can be evidence that the provider returned unusable proof.
+        let body = r.bytes().await.map_err(|_| unreadable())?;
+        Ok(match serde_json::from_slice(&body) {
+            Ok(row) => CallLookup::Found(row),
+            Err(_) => CallLookup::Malformed,
+        })
     }
 
     pub fn post(&self, id: Option<&str>, form: &[(&str, &str)]) -> Result<reqwest::Request> {
