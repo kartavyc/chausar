@@ -1,0 +1,431 @@
+{
+  "id": "queue-introductions",
+  "title": "Review permissioned mobile QA inquiries",
+  "summary": "Stage a release inquiry and prepare one permissioned reply for the owner to approve.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start with the release inquiry queue",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "inbox",
+        "kind": "tool",
+        "title": "Read up to ten staged inquiries in date order",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mat_introduction",
+            "limit": 10,
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "queued"
+              }
+            ],
+            "sort": [
+              {
+                "field": "created_at",
+                "dir": "asc"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Inspect the queued inquiries",
+        "config": {
+          "items": "{{ nodes.inbox.output.rows }}"
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "permission",
+        "kind": "condition",
+        "title": "Is written permission recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.permission_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Confirm the release inquiry and permitted reply route",
+        "config": {
+          "question": "Confirm the request about {{ item.fields.app_label }} and the private address {{ item.fields.reply_email }} before preparing one reply.",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Prepare the requested reply"
+            },
+            {
+              "id": "pass",
+              "label": "Leave in queue"
+            }
+          ],
+          "details": "{{ item.fields.permission_ref }}"
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "find",
+        "kind": "tool",
+        "title": "Find previous inquiries with this release key",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mat_round",
+            "limit": 1,
+            "where": [
+              {
+                "field": "request_key",
+                "op": "eq",
+                "value": "{{ item.fields.request_key }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "already",
+        "kind": "condition",
+        "title": "Does this release already have a QA record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.find.output.total }}",
+              "op": "gt",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "retry_original",
+        "kind": "condition",
+        "title": "Does this inquiry own the existing release round?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.find.output.rows.0.fields.introduction | default('none') }}",
+              "op": "eq",
+              "to": "{{ item.id }}"
+            },
+            {
+              "value": "{{ nodes.find.output.rows.0.state }}",
+              "op": "eq",
+              "to": "inquiry"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Create the release inquiry review record",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "mat_round",
+            "fields": {
+              "app_label": "{{ item.fields.app_label }}",
+              "via": "{{ item.fields.via }}",
+              "request_key": "{{ item.fields.request_key }}",
+              "reply_email": "{{ item.fields.reply_email | lower }}",
+              "introduction": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "engagement",
+        "kind": "tool",
+        "title": "Read rounds that use the inquiry key",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mat_round",
+            "limit": 2,
+            "where": [
+              {
+                "field": "request_key",
+                "op": "eq",
+                "value": "{{ item.fields.request_key }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "unique",
+        "kind": "condition",
+        "title": "Does one round own the reply route?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.engagement.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.engagement.output.rows.0.fields.introduction }}",
+              "op": "eq",
+              "to": "{{ item.id }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Render the requested QA reply",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.engagement.output.rows.0.id }}",
+            "message": "first-reply"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Prepare the single owner-approved reply",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.engagement.output.rows.0.fields.reply_email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "mat_round",
+              "id": "{{ nodes.engagement.output.rows.0.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.note.output.subject }}",
+                "text": "{{ nodes.note.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_ref",
+                    "is": "{{ item.fields.permission_ref }}",
+                    "words": "Written permission for the original inquiry still matches."
+                  },
+                  {
+                    "id": "{{ nodes.engagement.output.rows.0.id }}",
+                    "field": "state",
+                    "is": "inquiry",
+                    "words": "The release is still in its inquiry stage."
+                  },
+                  {
+                    "id": "{{ nodes.engagement.output.rows.0.id }}",
+                    "field": "reply_email",
+                    "is": "{{ nodes.engagement.output.rows.0.fields.reply_email }}",
+                    "words": "The agreed reply address still matches."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "processed",
+        "kind": "tool",
+        "title": "Mark the inquiry handled",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "process"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "Leave this recipient out of the outbox",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "End the permissioned inquiry review",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 350
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "inbox"
+      },
+      {
+        "from": "inbox",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "permission",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "permission",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "permission",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "find",
+        "port": "prepare"
+      },
+      {
+        "from": "review",
+        "to": "leave",
+        "port": "pass"
+      },
+      {
+        "from": "find",
+        "to": "already"
+      },
+      {
+        "from": "already",
+        "to": "retry_original",
+        "port": "yes"
+      },
+      {
+        "from": "already",
+        "to": "create",
+        "port": "no"
+      },
+      {
+        "from": "retry_original",
+        "to": "engagement",
+        "port": "yes"
+      },
+      {
+        "from": "retry_original",
+        "to": "processed",
+        "port": "no"
+      },
+      {
+        "from": "create",
+        "to": "engagement"
+      },
+      {
+        "from": "engagement",
+        "to": "unique"
+      },
+      {
+        "from": "unique",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "unique",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "prepare"
+      },
+      {
+        "from": "prepare",
+        "to": "processed"
+      }
+    ]
+  }
+}

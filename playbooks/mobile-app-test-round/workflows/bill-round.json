@@ -1,0 +1,440 @@
+{
+  "id": "bill-round",
+  "title": "Review and issue the one-off QA invoice",
+  "summary": "Draft once after acknowledged delivery and ask the owner to approve issue separately in Money.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the release desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "round",
+        "kind": "tool",
+        "title": "Read the selected release round",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.round_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "delivered",
+        "kind": "condition",
+        "title": "Is there an acknowledged baseline with observed QA?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round.output.type }}",
+              "op": "eq",
+              "to": "mat_round"
+            },
+            {
+              "value": "{{ nodes.round.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.round.output.fields.receipt.revision | default('') }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.round.output.fields.receipt.revision | default('') }}",
+              "op": "eq",
+              "to": "{{ nodes.round.output.fields.baseline.revision | default('none') }}"
+            },
+            {
+              "value": "{{ nodes.round.output.fields.receipt.received | default('') }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.round.output.fields.observed_cells | default(0) }}",
+              "op": "gt",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "period",
+        "kind": "code",
+        "title": "Check that the receipt month has closed",
+        "config": {
+          "code": "const month = input.received.slice(0, 7);\nconst current = new Date(input.now).toISOString().slice(0, 7);\nreturn /^\\d{4}-\\d\\d$/.test(month) && month < current;",
+          "input": {
+            "received": "{{ nodes.round.output.fields.receipt.received }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "closed_month",
+        "kind": "condition",
+        "title": "Is the receipt month closed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.period.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Prepare the one-off invoice in Money",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "rule": "acknowledged-release"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "problems",
+        "kind": "condition",
+        "title": "Does billing have the necessary details?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.draft.output.installations.0.problems }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "details",
+        "kind": "human",
+        "title": "Collect missing billing details",
+        "config": {
+          "question": "Review the business and customer details before billing.",
+          "details": "{{ nodes.draft.output.installations.0.problems }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to billing"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 180
+        }
+      },
+      {
+        "id": "candidate",
+        "kind": "condition",
+        "title": "Is there a draft or an issued invoice?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.draft.output.installations.0.to_go_on }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 180
+        }
+      },
+      {
+        "id": "invoice",
+        "kind": "tool",
+        "title": "Read the actual document for review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.draft.output.installations.0.to_go_on.0.invoice }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 180
+        }
+      },
+      {
+        "id": "needs_issue",
+        "kind": "condition",
+        "title": "Is the invoice still a draft?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.invoice.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 180
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Compare the fixed quote and invoice",
+        "config": {
+          "question": "Check the customer, fixed fee and tax against the agreed quote before requesting issue.",
+          "details": "{{ nodes.invoice.output.fields }}",
+          "choices": [
+            {
+              "id": "issue",
+              "label": "Request issue in Money"
+            },
+            {
+              "id": "hold",
+              "label": "Keep the draft"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 180
+        }
+      },
+      {
+        "id": "issue",
+        "kind": "tool",
+        "title": "Ask Money to issue this invoice",
+        "config": {
+          "tool": "money.invoice_issue",
+          "input": {
+            "id": "{{ nodes.invoice.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 360
+        }
+      },
+      {
+        "id": "issued_doc",
+        "kind": "tool",
+        "title": "Read the issued invoice",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.invoice.output.id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 360
+        }
+      },
+      {
+        "id": "issued",
+        "kind": "condition",
+        "title": "Has Money issued an invoice?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.issued_doc.output.state }}",
+              "op": "eq",
+              "to": "issued"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 360
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Prepare a private note for the issued invoice",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "message": "invoice-note",
+            "with": {
+              "invoice": "{{ nodes.issued_doc.output }}"
+            }
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 360
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Leave billing pending for receipt, month close or approval",
+        "config": {},
+        "position": {
+          "x": 1120,
+          "y": 360
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish billing review for the selected round",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 360
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "round"
+      },
+      {
+        "from": "round",
+        "to": "delivered"
+      },
+      {
+        "from": "delivered",
+        "to": "period",
+        "port": "yes"
+      },
+      {
+        "from": "delivered",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "period",
+        "to": "closed_month"
+      },
+      {
+        "from": "closed_month",
+        "to": "draft",
+        "port": "yes"
+      },
+      {
+        "from": "closed_month",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "draft",
+        "to": "problems"
+      },
+      {
+        "from": "problems",
+        "to": "candidate",
+        "port": "yes"
+      },
+      {
+        "from": "problems",
+        "to": "details",
+        "port": "no"
+      },
+      {
+        "from": "details",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "candidate",
+        "to": "invoice",
+        "port": "yes"
+      },
+      {
+        "from": "candidate",
+        "to": "done",
+        "port": "no"
+      },
+      {
+        "from": "invoice",
+        "to": "needs_issue"
+      },
+      {
+        "from": "needs_issue",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "needs_issue",
+        "to": "issued_doc",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "issue",
+        "port": "issue"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "issue",
+        "to": "issued_doc"
+      },
+      {
+        "from": "issued_doc",
+        "to": "issued"
+      },
+      {
+        "from": "issued",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "issued",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "round_id",
+        "label": "Release round record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

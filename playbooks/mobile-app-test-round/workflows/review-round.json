@@ -1,0 +1,735 @@
+{
+  "id": "review-round",
+  "title": "Review a baseline or a targeted fix check",
+  "summary": "Validate reviewed observations against the agreed matrix and save only the exact report the owner approves.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the release desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "round",
+        "kind": "tool",
+        "title": "Read the selected release round",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.round_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "phase",
+        "kind": "switch",
+        "title": "Choose the requested report",
+        "config": {
+          "value": "{{ trigger.phase }}",
+          "cases": [
+            {
+              "id": "baseline",
+              "label": "Baseline",
+              "op": "eq",
+              "to": "baseline"
+            },
+            {
+              "id": "retest",
+              "label": "Retest",
+              "op": "eq",
+              "to": "retest"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "baseline_ready",
+        "kind": "condition",
+        "title": "Is the baseline still collecting?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round.output.type }}",
+              "op": "eq",
+              "to": "mat_round"
+            },
+            {
+              "value": "{{ nodes.round.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.round.output.state }}",
+              "op": "eq",
+              "to": "collecting"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "retest_ready",
+        "kind": "condition",
+        "title": "Is the baseline acknowledged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round.output.type }}",
+              "op": "eq",
+              "to": "mat_round"
+            },
+            {
+              "value": "{{ nodes.round.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.round.output.state }}",
+              "op": "eq",
+              "to": "acknowledged"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope_gate",
+        "kind": "tool",
+        "title": "Check authorization, synthetic access and payment boundary",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "check": "safe_scope"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "safe",
+        "kind": "condition",
+        "title": "Does the round meet the functional boundary?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope_gate.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "baseline_path",
+        "kind": "condition",
+        "title": "Is this the baseline review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ trigger.phase }}",
+              "op": "eq",
+              "to": "baseline"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 180
+        }
+      },
+      {
+        "id": "baseline_stored",
+        "kind": "condition",
+        "title": "Did a prior run already save the approved revision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round.output.fields.baseline | default('') }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 180
+        }
+      },
+      {
+        "id": "advance_baseline",
+        "kind": "tool",
+        "title": "Advance the saved baseline revision",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "event": "prepare"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 180
+        }
+      },
+      {
+        "id": "retest_stored",
+        "kind": "condition",
+        "title": "Did a prior run already save the approved revision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round.output.fields.retest_result | default('') }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 180
+        }
+      },
+      {
+        "id": "advance_retest",
+        "kind": "tool",
+        "title": "Advance the saved retest revision",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "event": "verify_fixes"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 180
+        }
+      },
+      {
+        "id": "inspect",
+        "kind": "code",
+        "title": "Match builds, pair results and reviewed evidence",
+        "config": {
+          "code": "function requireValue(condition, message) {\n  if (!condition) throw new Error(message);\n}\nfunction object(value, label) {\n  requireValue(value && typeof value === \"object\" && !Array.isArray(value), label + \" must be a JSON object.\");\n  return value;\n}\nfunction list(value, max, label, min = 0) {\n  requireValue(Array.isArray(value) && value.length >= min && value.length <= max,\n    label + \" must have between \" + min + \" and \" + max + \" entries.\");\n  return value;\n}\nfunction token(value, label) {\n  requireValue(typeof value === \"string\" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(value),\n    label + \" needs a short opaque identifier.\");\n  return value;\n}\nfunction prose(value, label, max = 240) {\n  requireValue(typeof value === \"string\" && value.trim().length > 0 && value.length <= max &&\n    !/[\\x00-\\x1f\\x7f<>@|{}`*_]/.test(value) &&\n    !/https?:|www\\.|(?:password|secret|token|otp|card)\\s*[:=]|(?:\\d[ -]?){10,}/i.test(value),\n    label + \" needs short, reviewed plain text without private details or markup.\");\n  return value.trim();\n}\nfunction validDay(value) {\n  return typeof value === \"string\" && /^\\d{4}-\\d\\d-\\d\\d$/.test(value) &&\n    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;\n}\nfunction day(value) {\n  return new Date(value).toISOString().slice(0, 10);\n}\nfunction fresh(set, key, message) {\n  requireValue(!set.has(key), message);\n  set.add(key);\n  return key;\n}\nfunction run(task) {\n  try {\n    return {ok: true, ...task()};\n  } catch (error) {\n    return {ok: false, message: error.message};\n  }\n}\nconst {round, phase, now} = input;\nreturn run(() => {\n  const fix = phase === \"retest\";\n  const fields = round.fields;\n  const plan = object(fields.agreed_plan, \"Approved matrix\");\n  requireValue(fields.environment === plan.environment && fields.payment_mode === plan.payment &&\n    fields.scope_ref === plan.authority && fields.customer === plan.customer && fields.app_label.trim() === plan.app,\n    \"Scope, environment, app or customer changed after commissioning. Confirm a new round before proceeding.\");\n  const baseline = fix ? object(fields.baseline, \"Approved baseline\") : null;\n  const ledger = object(fix ? fields.retest_ledger : fields.attempt_ledger, fix ? \"Fix ledger\" : \"Observation ledger\");\n  requireValue(ledger.scope === plan.scope, \"The ledger does not name the agreed baseline scope.\");\n  const baselineFailures = fix ? baseline.rows.filter(row => row.status === \"fail\") : [];\n  const pairIds = new Set(fix ? baselineFailures.map(row => row.cell) : plan.cells.map(cell => cell.id));\n  const selected = new Set();\n  const buildsByPlatform = new Map(plan.builds.map(build => [build.platform, build]));\n  let builds = plan.builds;\n  let fixScope;\n  let approvedOn = plan.approved_on;\n  if (fix) {\n    requireValue(fields.receipt && fields.receipt.revision === baseline.revision &&\n      ledger.baseline_revision === baseline.revision, \"The fix ledger must name the acknowledged baseline revision.\");\n    fixScope = token(ledger.fix_scope, \"Written fix scope code\");\n    approvedOn = ledger.approved_on;\n    requireValue(validDay(approvedOn) && approvedOn >= fields.receipt.received && approvedOn <= day(now),\n      \"Use the actual date of the fix agreement, on or after receipt of the baseline.\");\n    requireValue(fixScope !== plan.scope, \"Record the separate written agreement for the fix scope.\");\n    for (const id of list(ledger.targets, 48, \"Selected failed pairs\", 1)) {\n      requireValue(pairIds.has(id), \"A selected fix target is not an original failed pair.\");\n      fresh(selected, id, \"A selected fix target is repeated.\");\n    }\n    const needed = new Set(plan.cells.filter(cell => selected.has(cell.id))\n      .map(cell => plan.devices.find(device => device.id === cell.device).platform));\n    const used = new Set();\n    const artifacts = new Set(plan.builds.map(build => build.artifact));\n    builds = list(ledger.builds, 2, \"Replacement builds\", 1).map(entry => {\n      const build = object(entry, \"Replacement build\");\n      requireValue(needed.has(build.platform), \"A replacement build names an unselected platform.\");\n      fresh(used, build.platform, \"Use one replacement build per selected platform.\");\n      const number = token(build.build, \"Replacement build number\");\n      requireValue(number !== buildsByPlatform.get(build.platform).build, \"A replacement needs a new build number.\");\n      return {platform: build.platform, build: number, version: token(build.version, \"Replacement version\"),\n        artifact: fresh(artifacts, token(build.artifact, \"Replacement artifact\"), \"A replacement must have a new artifact code.\")};\n    });\n    requireValue(used.size === needed.size, \"A selected platform has no replacement build.\");\n    buildsByPlatform.clear();\n    for (const build of builds) buildsByPlatform.set(build.platform, build);\n  }\n  const issues = new Map();\n  const symptoms = new Set();\n  const severity = {release_stop: \"Blocker\", core_flow_lost: \"Major\", workaround: \"Minor\", appearance: \"Cosmetic\"};\n  if (!fix) {\n    for (const entry of list(ledger.issues, 80, \"Findings\")) {\n      const issue = object(entry, \"Finding\");\n      const key = token(issue.key, \"Finding key\");\n      requireValue(!issues.has(key), \"A finding key is repeated.\");\n      requireValue(plan.flows.some(flow => flow.id === issue.flow), \"A finding names a flow outside the agreement.\");\n      const symptom = token(issue.symptom, \"Symptom code\").toLowerCase();\n      fresh(symptoms, issue.flow + \"|\" + symptom, \"Competing findings have the same flow and symptom. Reconcile them before review.\");\n      requireValue(Object.hasOwn(severity, issue.impact_code), \"Select a supported severity impact for the finding.\");\n      const steps = list(issue.steps, 8, \"Reproduction steps\", 1)\n        .map((step, index) => ({number: index + 1, text: prose(step, \"Reproduction step\")}));\n      issues.set(key, {key, flow: issue.flow, summary: prose(issue.summary, \"Finding summary\", 100),\n        impact: prose(issue.impact, \"Observed impact\"), severity: severity[issue.impact_code],\n        steps, actual: prose(issue.actual, \"Actual result\")});\n    }\n  }\n  const runIds = new Set(fix ? baseline.run_ids : []);\n  const evidenceIds = new Set(fix ? baseline.evidence_ids : []);\n  const digests = new Set(fix ? baseline.evidence_digests : []);\n  const rows = new Map();\n  let lastAt = 0;\n  for (const entry of list(ledger.rows, 48, \"Observation rows\", 1)) {\n    const row = object(entry, \"Observation row\");\n    requireValue(pairIds.has(row.cell) && (!fix || selected.has(row.cell)), \"An observation is outside the agreed pairs for this report.\");\n    requireValue(!rows.has(row.cell), \"The same pair was submitted twice. Reconcile its observations first.\");\n    const pair = plan.cells.find(cell => cell.id === row.cell);\n    const device = plan.devices.find(target => target.id === pair.device);\n    const build = buildsByPlatform.get(device.platform);\n    requireValue(row.device === pair.device && row.build === build.build && row.artifact === build.artifact,\n      \"An observation cites a different device, build or artifact from the agreement.\");\n    requireValue([\"pass\", \"fail\", \"blocked\", \"not_run\"].includes(row.status), \"Use pass, fail, blocked or not_run for each row.\");\n    const observed = [\"pass\", \"fail\"].includes(row.status);\n    const attempts = list(row.attempts, 5, \"Independent observations for a pair\", observed ? 1 : 0);\n    requireValue(row.status !== \"not_run\" || attempts.length === 0, \"An unrun pair cannot carry an observation.\");\n    const matches = list(row.findings || [], 8, \"Findings for a pair\");\n    const matchesFlow = fix ? key => Object.hasOwn(baselineFailures.find(failure => failure.cell === row.cell).repeat, key) :\n      key => issues.has(key) && issues.get(key).flow === pair.flow;\n    requireValue(row.status === \"fail\" ? matches.length > 0 && new Set(matches).size === matches.length &&\n      matches.every(matchesFlow) : matches.length === 0,\n      \"Every failed pair must link distinct findings on that flow. Other results cannot link defects.\");\n    const repeat = Object.fromEntries(matches.map(key => [key, 0]));\n    const times = new Set();\n    const captures = attempts.map(entry => {\n      const attempt = object(entry, \"Observation evidence\");\n      const runId = fresh(runIds, token(attempt.run, \"Run ID\"), \"A run ID is reused. Supply an independent observation.\");\n      const tester = token(attempt.tester, \"Authorized tester code\");\n      requireValue(attempt.review === \"redacted_reviewed\", \"Hold evidence until its redacted copy is opened and reviewed.\");\n      requireValue([\"screenshot\", \"recording\"].includes(attempt.kind), \"Each run needs a reviewed screenshot or recording.\");\n      const evidence = fresh(evidenceIds, token(attempt.ref, \"Evidence code\"), \"An evidence code was already used. Supply a fresh capture.\");\n      requireValue(typeof attempt.digest === \"string\" && /^[a-f0-9]{64}$/.test(attempt.digest),\n        \"Record the SHA-256 of the reviewed redacted capture.\");\n      fresh(digests, attempt.digest, \"The same capture digest appeared twice. Supply a distinct reviewed capture.\");\n      const log = attempt.log == null ? \"\" :\n        fresh(evidenceIds, token(attempt.log, \"Sanitized log code\"), \"A log code was already used. Supply a fresh excerpt.\");\n      const utc = typeof attempt.at === \"string\" && /^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$/.test(attempt.at) ? Date.parse(attempt.at) : NaN;\n      requireValue(Number.isFinite(utc) && new Date(utc).toISOString().replace(\".000Z\", \"Z\") === attempt.at &&\n        attempt.at.slice(0, 10) >= approvedOn && utc <= new Date(now).getTime() && (!fix || utc > baseline.last_at),\n        \"Capture times must fall inside the approved dates. A fix observation must follow the baseline evidence.\");\n      fresh(times, utc, \"Repeat observations on a pair need different capture times.\");\n      lastAt = Math.max(lastAt, utc);\n      if (row.status === \"fail\") {\n        const witnessed = list(attempt.findings, matches.length, \"Findings visible in this run\", 1);\n        requireValue(new Set(witnessed).size === witnessed.length && witnessed.every(key => matches.includes(key)),\n          \"A failed capture cites an unknown or repeated finding.\");\n        for (const key of witnessed) repeat[key]++;\n      }\n      return {run: runId, tester, ref: evidence, digest: attempt.digest, kind: attempt.kind, at: attempt.at, log};\n    });\n    requireValue(Object.values(repeat).every(count => count > 0), \"Every finding on a failed pair needs at least one matching capture.\");\n    const reason = observed ? \"\" : prose(row.reason, \"Reason for blocked or unrun pair\");\n    rows.set(row.cell, {cell: row.cell, status: row.status, reason, captures, repeat});\n  }\n  const statuses = {pass: \"Passed\", fail: \"Failed\", blocked: \"Blocked\", not_run: \"Not run\"};\n  const labelDevice = device => device.model + \" · \" + device.os + \" · \" + device.kind;\n  const evidenceNote = row => row.captures.length ? \"Evidence: \" + row.captures.map(capture =>\n    capture.ref + \" (\" + capture.kind + \", \" + capture.at + \")\" + (capture.log ? \" with log \" + capture.log : \"\")\n  ).join(\" / \") + \".\" : \"\";\n  const baseBuild = device => plan.builds.find(build => build.platform === device.platform);\n  const revision = (fix ? \"FIX-\" : \"BASE-\") + round.version;\n  const report = {app: plan.app, scope: fix ? fixScope : plan.scope, environment: plan.environment,\n    revision, approved_on: approvedOn, baseline: baseline ? baseline.revision : \"\", builds};\n  if (fix) {\n    requireValue([...rows.values()].some(row => row.status !== \"not_run\"), \"Supply an actual fix attempt or record why it was blocked.\");\n    report.issues = baseline.issues.map(issue => {\n      const affected = baselineFailures.filter(row => Object.hasOwn(row.repeat, issue.key));\n      const result = affected.map(original => {\n        const cell = plan.cells.find(cell => cell.id === original.cell);\n        const device = plan.devices.find(device => device.id === cell.device);\n        const row = rows.get(cell.id);\n        const full = row && row.status === \"pass\" && row.captures.length >= 2 && original.repeat[issue.key] >= 2;\n        return {cell: cell.id, device: labelDevice(device), status: full ? \"Pass with repeat evidence\" :\n          row ? statuses[row.status] : \"Not checked\", stillPresent: row?.status === \"fail\" && Object.hasOwn(row.repeat, issue.key), verified: !!full,\n          detail: row ? [row.reason, evidenceNote(row), row.status === \"fail\" ? \"Observed findings: \" + Object.keys(row.repeat).join(\", \") + \".\" : \"\",\n            row.status === \"pass\" && !full ? \"Repeat evidence is incomplete.\" : \"\"].filter(Boolean).join(\" \") :\n            selected.has(cell.id) ? \"No observation was supplied for this selected pair.\" : \"This failed pair was outside the agreed fix batch.\"};\n      });\n      const status = result.some(row => row.stillPresent) ? \"Still present\" :\n        result.every(row => row.verified) ? \"Verified on replacement build\" : \"Not verified\";\n      return {key: issue.key, summary: issue.summary, status, rows: result};\n    });\n    report.verified = report.issues.filter(issue => issue.status === \"Verified on replacement build\").length;\n    report.open = report.issues.length - report.verified;\n    return {report, snapshot: {...report, observations: [...rows.values()]}};\n  }\n  requireValue([...rows.values()].some(row => row.status !== \"not_run\"), \"Provide an actual baseline attempt or a documented access blocker.\");\n  const allRows = plan.cells.map(cell => rows.get(cell.id) || {cell: cell.id, status: \"not_run\",\n    reason: \"No observation was supplied for this agreed pair.\", captures: [], repeat: {}});\n  const count = status => allRows.filter(row => row.status === status).length;\n  report.planned = allRows.length;\n  report.passed = count(\"pass\");\n  report.failed = count(\"fail\");\n  report.blocked = count(\"blocked\");\n  report.unrun = count(\"not_run\");\n  report.cells = allRows.map(row => {\n    const cell = plan.cells.find(pair => pair.id === row.cell);\n    const device = plan.devices.find(target => target.id === cell.device);\n    const flow = plan.flows.find(target => target.id === cell.flow);\n    const findingKeys = Object.keys(row.repeat);\n    const detail = [\"Build \" + baseBuild(device).build + \".\", row.reason, evidenceNote(row),\n      findingKeys.length ? \"Findings: \" + findingKeys.join(\", \") + \".\" : \"\"].filter(Boolean).join(\" \");\n    return {cell: row.cell, flow: flow.name, device: labelDevice(device), criterion: flow.criterion,\n      status: statuses[row.status], detail};\n  });\n  report.issues = [...issues.values()].map(issue => {\n    const affected = allRows.filter(row => Object.hasOwn(row.repeat, issue.key));\n    requireValue(affected.length > 0, \"A finding has no matching failed observation.\");\n    return {...issue, affected: affected.map(row =>\n      row.cell + (row.repeat[issue.key] >= 2 ? \" (reproduced in \" + row.repeat[issue.key] + \" runs)\" :\n        \" (observed once)\")).join(\", \")};\n  });\n  return {report, snapshot: {revision, rows: allRows, issues: report.issues, last_at: lastAt,\n    run_ids: [...runIds], evidence_ids: [...evidenceIds], evidence_digests: [...digests]},\n    observed: report.passed + report.failed, gaps: report.blocked + report.unrun, open: report.issues.length};\n});\n",
+          "input": {
+            "round": "{{ nodes.round.output }}",
+            "phase": "{{ trigger.phase }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 360
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Are all cited observations usable?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.inspect.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 360
+        }
+      },
+      {
+        "id": "needs_evidence",
+        "kind": "human",
+        "title": "Put inconsistent observations on hold",
+        "config": {
+          "question": "Correct the ledger before reviewing any report.",
+          "details": "{{ nodes.inspect.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to evidence"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 360
+        }
+      },
+      {
+        "id": "render_path",
+        "kind": "condition",
+        "title": "Is this baseline correspondence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ trigger.phase }}",
+              "op": "eq",
+              "to": "baseline"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 360
+        }
+      },
+      {
+        "id": "render_baseline",
+        "kind": "tool",
+        "title": "Render the private baseline report",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "message": "baseline-report",
+            "with": {
+              "qa": "{{ nodes.inspect.output.result.report }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 360
+        }
+      },
+      {
+        "id": "check_baseline",
+        "kind": "tool",
+        "title": "Check the report states its coverage boundary",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "check": "coverage_note",
+            "text": "{{ nodes.render_baseline.output.body }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 360
+        }
+      },
+      {
+        "id": "ready_baseline",
+        "kind": "condition",
+        "title": "Does the text make the scope and omissions visible?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.check_baseline.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 540
+        }
+      },
+      {
+        "id": "review_baseline",
+        "kind": "human",
+        "title": "Review the exact baseline text",
+        "config": {
+          "question": "Open the reviewed evidence copies privately and confirm the wording, provenance and coverage before approving this text.",
+          "details": "{{ nodes.render_baseline.output.body }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve this revision"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for correction"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 540
+        }
+      },
+      {
+        "id": "render_retest",
+        "kind": "tool",
+        "title": "Render the private retest report",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "message": "fix-report",
+            "with": {
+              "qa": "{{ nodes.inspect.output.result.report }}"
+            }
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 540
+        }
+      },
+      {
+        "id": "check_retest",
+        "kind": "tool",
+        "title": "Check the report states its coverage boundary",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "check": "retest_note",
+            "text": "{{ nodes.render_retest.output.body }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 540
+        }
+      },
+      {
+        "id": "ready_retest",
+        "kind": "condition",
+        "title": "Does the text make the scope and omissions visible?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.check_retest.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 540
+        }
+      },
+      {
+        "id": "review_retest",
+        "kind": "human",
+        "title": "Review the exact retest text",
+        "config": {
+          "question": "Open the reviewed evidence copies privately and confirm the wording, provenance and coverage before approving this text.",
+          "details": "{{ nodes.render_retest.output.body }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve this revision"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for correction"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 540
+        }
+      },
+      {
+        "id": "save_baseline",
+        "kind": "tool",
+        "title": "Save the approved baseline, counts and exact report",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.round.output.id }}",
+            "version": "{{ nodes.round.output.version }}",
+            "fields": {
+              "baseline": "{{ nodes.inspect.output.result.snapshot }}",
+              "baseline_report": "{{ nodes.render_baseline.output.body }}",
+              "planned_cells": "{{ nodes.inspect.output.result.report.planned }}",
+              "observed_cells": "{{ nodes.inspect.output.result.observed }}",
+              "gap_cells": "{{ nodes.inspect.output.result.gaps }}",
+              "open_findings": "{{ nodes.inspect.output.result.open }}",
+              "verified_fixes": 0
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 720
+        }
+      },
+      {
+        "id": "save_retest",
+        "kind": "tool",
+        "title": "Preserve the baseline and store the approved fix report",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.round.output.id }}",
+            "version": "{{ nodes.round.output.version }}",
+            "fields": {
+              "retest_result": "{{ nodes.inspect.output.result.snapshot }}",
+              "retest_report": "{{ nodes.render_retest.output.body }}",
+              "open_findings": "{{ nodes.inspect.output.result.report.open }}",
+              "verified_fixes": "{{ nodes.inspect.output.result.report.verified }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 720
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "No report was approved or replaced",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 720
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Reviewed revision is ready for private handover",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 720
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "round"
+      },
+      {
+        "from": "round",
+        "to": "phase"
+      },
+      {
+        "from": "phase",
+        "to": "baseline_ready",
+        "port": "baseline"
+      },
+      {
+        "from": "phase",
+        "to": "retest_ready",
+        "port": "retest"
+      },
+      {
+        "from": "phase",
+        "to": "hold",
+        "port": "other"
+      },
+      {
+        "from": "baseline_ready",
+        "to": "scope_gate",
+        "port": "yes"
+      },
+      {
+        "from": "baseline_ready",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "retest_ready",
+        "to": "scope_gate",
+        "port": "yes"
+      },
+      {
+        "from": "retest_ready",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "scope_gate",
+        "to": "safe"
+      },
+      {
+        "from": "safe",
+        "to": "baseline_path",
+        "port": "yes"
+      },
+      {
+        "from": "safe",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "baseline_path",
+        "to": "baseline_stored",
+        "port": "yes"
+      },
+      {
+        "from": "baseline_path",
+        "to": "retest_stored",
+        "port": "no"
+      },
+      {
+        "from": "baseline_stored",
+        "to": "advance_baseline",
+        "port": "yes"
+      },
+      {
+        "from": "baseline_stored",
+        "to": "inspect",
+        "port": "no"
+      },
+      {
+        "from": "advance_baseline",
+        "to": "done"
+      },
+      {
+        "from": "retest_stored",
+        "to": "advance_retest",
+        "port": "yes"
+      },
+      {
+        "from": "retest_stored",
+        "to": "inspect",
+        "port": "no"
+      },
+      {
+        "from": "advance_retest",
+        "to": "done"
+      },
+      {
+        "from": "inspect",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "render_path",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "needs_evidence",
+        "port": "no"
+      },
+      {
+        "from": "needs_evidence",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "render_path",
+        "to": "render_baseline",
+        "port": "yes"
+      },
+      {
+        "from": "render_path",
+        "to": "render_retest",
+        "port": "no"
+      },
+      {
+        "from": "render_baseline",
+        "to": "check_baseline"
+      },
+      {
+        "from": "check_baseline",
+        "to": "ready_baseline"
+      },
+      {
+        "from": "ready_baseline",
+        "to": "review_baseline",
+        "port": "yes"
+      },
+      {
+        "from": "ready_baseline",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "review_baseline",
+        "to": "save_baseline",
+        "port": "approve"
+      },
+      {
+        "from": "review_baseline",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "save_baseline",
+        "to": "advance_baseline"
+      },
+      {
+        "from": "render_retest",
+        "to": "check_retest"
+      },
+      {
+        "from": "check_retest",
+        "to": "ready_retest"
+      },
+      {
+        "from": "ready_retest",
+        "to": "review_retest",
+        "port": "yes"
+      },
+      {
+        "from": "ready_retest",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "review_retest",
+        "to": "save_retest",
+        "port": "approve"
+      },
+      {
+        "from": "review_retest",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "save_retest",
+        "to": "advance_retest"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "round_id",
+        "label": "Release round record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "phase",
+        "label": "Phase (baseline or retest)",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

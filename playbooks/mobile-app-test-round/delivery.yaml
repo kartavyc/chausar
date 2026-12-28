@@ -1,0 +1,127 @@
+steps:
+  - id: agree-scope
+    title: Approve exact builds, devices and safe functional scope
+    owner: owner
+    consumes: [mat_round.round_plan, mat_round.scope_ref]
+    produces: [mat_round.agreed_plan, mat_round.customer]
+    workflow: agree-scope#review
+    checks: [safe_scope]
+    approval: true
+    how: Compare the written quote and release authorization with the artifact identifiers, staging access, explicit device-flow pairs and acceptance criteria. Record only a reference to the authorization and handoff route.
+    if_fails: Hold missing access, build identity or private custody in scoping. Decline requests outside functional sandbox testing.
+  - id: capture
+    title: Supply dated tester observations and reviewed media references
+    owner: owner
+    consumes: [mat_round.agreed_plan]
+    produces: [mat_round.attempt_ledger, mat_round.retest_ledger]
+    checks: [evidence_review]
+    how: Receive observations from the authorized tester. Open the redacted originals locally, check exact build and device identity and review every frame or log excerpt. Put only scrubbed descriptions and opaque evidence identifiers in the ledger.
+    if_fails: Ask for a fresh capture or accurate reason for a blocked pair. Leave absent results as unrun and withhold any media you cannot verify.
+  - id: baseline-report
+    title: Reconcile coverage, issue identity and evidence
+    owner: owner
+    workflow: review-round#review_baseline
+    consumes: [mat_round.agreed_plan, mat_round.attempt_ledger]
+    produces: [mat_round.baseline, mat_round.baseline_report, mat_round.planned_cells, mat_round.observed_cells, mat_round.gap_cells, mat_round.open_findings]
+    checks: [safe_scope, coverage_note, evidence_review]
+    approval: true
+    how: Compare the computed statuses with the reviewed captures, acceptance criteria and release impact. Review the complete private text before accepting the exact baseline revision.
+    if_fails: Keep the report private. Reconcile exact duplicates and competing entries, correct any provenance or redaction hold and run the review again.
+  - id: private-receipt
+    title: Record acknowledgement of the approved baseline
+    owner: owner
+    workflow: record-receipt#verify
+    consumes: [mat_round.baseline_report, mat_round.baseline]
+    produces: [mat_round.receipt]
+    approval: true
+    how: Use the named private route. Ask the authorized recipient to acknowledge the stated revision, then compare their dated reply with that exact report and record its private reference.
+    if_fails: Leave the baseline awaiting receipt and keep billing on hold until the reply matches the revision and authorized recipient.
+  - id: fix-evidence
+    title: Review the targeted replacement-build check
+    owner: owner
+    workflow: review-round#review_retest
+    consumes: [mat_round.baseline, mat_round.receipt, mat_round.retest_ledger]
+    produces: [mat_round.retest_result, mat_round.retest_report, mat_round.verified_fixes, mat_round.open_findings]
+    checks: [evidence_review, retest_note]
+    approval: true
+    how: Confirm written fix scope and exact new artifacts. Match fresh observations to the original failed pairs. Compare repeat evidence before treating a finding as verified.
+    if_fails: Leave blocked, omitted and insufficiently repeated pairs outstanding. Request comparable runs or agree a separate round for new scope.
+  - id: billing-review
+    title: Review and approve issue of the one-off invoice
+    owner: owner
+    workflow: bill-round#review
+    consumes: [mat_round.receipt, mat_round.observed_cells, mat_round.customer]
+    produces: []
+    approval: true
+    how: After the receipt month closes, compare the invoice draft, billing identity, fixed fee and tax with the agreed quote. Approve issue separately in Money and share the issued invoice privately.
+    if_fails: Keep the draft on hold for any discrepancy. An unacknowledged report or a round without observed pass or fail stays unbilled.
+checks:
+  - id: safe_scope
+    title: Functional testing stays inside the approved synthetic environment
+    applies_to: mat_round
+    kind: rule
+    rule: "fields.request_kind == 'functional' and in(fields.environment, ['staging', 'sandbox']) and fields.synthetic_only == true and in(fields.payment_mode, ['out_of_scope', 'provider_test_mode']) and fields.access_ready == true and not empty(fields.scope_ref) and not empty(fields.customer)"
+    severity: block
+    fail: Confirm functional scope, synthetic access, payment boundary, approved agreement and customer before proceeding.
+  - id: coverage_note
+    title: Baseline shows its denominator and each coverage status
+    applies_to: message
+    kind: rule
+    rule: "contains(text, 'Agreed pairs:') and contains(text, 'Passed:') and contains(text, 'Failed:') and contains(text, 'Blocked:') and contains(text, 'Not run:')"
+    severity: block
+    fail: Show the agreed denominator and all four coverage outcomes in the baseline.
+  - id: retest_note
+    title: Fix report states its baseline and narrower scope
+    applies_to: message
+    kind: rule
+    rule: "contains(text, 'Baseline revision:') and contains(text, 'Only the failed pairs listed below') and contains(text, 'Findings still open:')"
+    severity: block
+    fail: State the baseline and show which findings remain open after the targeted check.
+  - id: evidence_review
+    title: A human confirms the evidence can be shared and supports the claim
+    applies_to: mat_round
+    kind: judge
+    rubric:
+      - Open each approved copy through the private route and confirm the evidence identifier matches the cited time, build, device and step. Check each frame and log excerpt for private data.
+      - Read the reproduction and severity against the observed behavior. Confirm the report preserves omissions, conflicting observations, repeat counts and unresolved fix pairs.
+    severity: block
+    fail: Keep the report private and ask the tester for a comparable sanitized copy or narrower wording.
+evidence:
+  - {id: scope-record, what: Reviewed build and device matrix with written authority, proves: "Which specific builds, environments and device-flow pairs were agreed.", kind: record, required_for: [agree-scope, baseline-report]}
+  - {id: redacted-capture, what: Privately held reviewed screenshot or recording with optional sanitized log, proves: What the tester observed at the cited step on a named build and target., kind: file, required_for: [capture, baseline-report, fix-evidence]}
+  - {id: private-reply, what: Acknowledgement naming the reviewed baseline, proves: The named recipient received the exact revision and the fixed fee can be considered., kind: reply, required_for: [private-receipt, billing-review]}
+exceptions:
+  - id: missing-access
+    when: The staging build or synthetic account cannot be used.
+    handled_by: owner
+    action: Wait for new private access. Record any attempted install or OTP blocker against the affected pairs and distinguish all unattempted pairs.
+    raise_after_hours: 24
+    detect: {type: mat_round, state: scoping, if: "fields.access_ready != true"}
+  - id: outside-request
+    when: Someone asks for store enrollment manipulation, real payments, live data or a security assessment.
+    handled_by: owner
+    action: Record a decline. For a legitimate functional request, obtain a new agreement with safe test access.
+  - id: evidence-hold
+    when: An observation cites a wrong artifact, reused capture identifier, or missing redaction review.
+    handled_by: owner
+    action: Hold the report. Ask for exact build and target evidence or record a precise coverage gap when a comparable run is impossible.
+  - id: contested-severity
+    when: A developer disputes a defect or its severity.
+    handled_by: owner
+    action: Compare the private evidence and exact build with the developer. Record their release priority separately and retain the observed impact classification.
+  - id: stale-fix
+    when: A fix is claimed on an older build, another device or without independent matching reruns.
+    handled_by: owner
+    action: Keep the finding open. Ask for the replacement artifact and a comparable observation on the original affected pair.
+  - id: receipt-missing
+    when: The baseline is ready but has not been acknowledged.
+    handled_by: owner
+    action: Verify the private recipient and ask for acknowledgement of the exact revision. Keep the invoice unissued.
+    raise_after_hours: 48
+    detect: {type: mat_round, state: report_ready, if: "empty(fields.receipt)"}
+first_delivery:
+  - Start in a private workspace with a fictional staging plan. Preview the permissions, agent scope and paused inquiry routine.
+  - Enter the client's synthetic access confirmation, written scope and exact matrix. Approve the saved copy before accepting observations.
+  - Open and review every candidate media copy privately. Reconcile all four status buckets and compare failure steps with the agreed criteria.
+  - Approve the baseline, deliver it through the agreed private route and record the receipt for that revision.
+  - Run the included fix check against new agreed artifacts when supplied. Decide whether to issue the one-off invoice in Money only after comparing it with the quote.

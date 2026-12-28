@@ -1,0 +1,43 @@
+note: "All apps, people, reports, observations and evidence codes in this fixture are invented."
+records:
+  - ref: "dup"
+    type: "mat_round"
+    state: "scoping"
+    fields:
+      app_label: "Juniper Lists"
+      request_kind: "functional"
+      environment: "staging"
+      synthetic_only: true
+      payment_mode: "out_of_scope"
+      access_ready: true
+      scope_ref: "PRIVATE-AGREEMENT-01"
+      round_plan:
+        scope: "BRACKEN-SCOPE-01"
+        approved_on: "2026-12-15"
+        builds:
+          - {platform: "Android", version: "2.4.0", build: "410", artifact: "BR-AND-410"}
+          - {platform: "iOS", version: "2.4.0", build: "307", artifact: "BR-IOS-307"}
+        devices:
+          - {id: "A1", platform: "Android", model: "Pixel 7", os: "Android 14", kind: "physical"}
+          - {id: "I1", platform: "iOS", model: "iPhone 13", os: "iOS 17.6", kind: "physical"}
+        flows:
+          - {id: "start", name: "Open the fixture workspace", criterion: "The example workspace opens and displays its seeded notebook.", payment: false}
+          - {id: "save", name: "Save a fixture note", criterion: "The saved note is still listed after restarting the app.", payment: false}
+          - {id: "share", name: "Preview an export", criterion: "A preview opens for the selected notebook and returns to the notebook when dismissed.", payment: false}
+          - {id: "permission", name: "Decline the notification prompt", criterion: "Declining the prompt leaves the example workspace usable.", payment: false}
+          - {id: "offline", name: "Open a cached note offline", criterion: "The seeded title and text are readable without a connection.", payment: false}
+        cells:
+          - {id: "A-start", flow: "start", device: "A1"}
+          - {id: "I-start", flow: "start", device: "I1"}
+          - {id: "A-save", flow: "save", device: "A1"}
+          - {id: "I-save", flow: "save", device: "I1"}
+          - {id: "A-share", flow: "share", device: "A1"}
+          - {id: "I-permission", flow: "permission", device: "I1"}
+          - {id: "A-offline", flow: "offline", device: "A1"}
+          - {id: "A-start-copy", flow: "start", device: "A1"}
+  - ref: "duplicate-a"
+    type: "mat_introduction"
+    fields: {app_label: "Coast Notes", reply_email: "qa@coast-notes.example", request_key: "COAST-RC", via: "introduction", permission_ref: "REFERRAL-02"}
+  - ref: "duplicate-b"
+    type: "mat_introduction"
+    fields: {app_label: "Coast Notes", reply_email: "qa@coast-notes.example", request_key: "COAST-RC", via: "introduction", permission_ref: "REFERRAL-01"}

@@ -1,0 +1,73 @@
+id: "access-held"
+title: "Hold missing test access, decline enrollment manipulation and keep a blocked-only report unbilled"
+kind: "missing_information"
+fixtures:
+  - "fixtures/access-held.yaml"
+steps:
+  - workflow: {id: "queue-introductions", input: {}, choices: {}, expect: {output: {state: "done", steps: [{node_id: "leave", state: "done"}]}}}
+  - {approve: {expect: 0}}
+  - {sent: {expect: 0}}
+  - {qualify: {record: "otp", expect: {tier: "clarify", points: 4}}}
+  - workflow:
+      id: "agree-scope"
+      input: {round_id: "$fixture:otp"}
+      choices: {review: "approve", needs_matrix: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "held", state: "done"}]}}
+  - {call: {op: "objects.move", input: {id: "$fixture:decline", event: "decline"}, expect: {output: {state: "declined"}}}}
+  - render: {message: "decline-note", record: "decline", expect: {contains: ["outside the engagement", "independent functional round"]}}
+  - call:
+      op: "objects.create"
+      input: {type: "customer", fields: {name: "Mallow Studio", address: "44 Fictional Lane, Pune 411045", region: "Maharashtra"}}
+      expect: {output: {title: "Mallow Studio"}}
+  - call:
+      op: "objects.update"
+      input: {id: "$fixture:blocked", fields: {customer: "$record:customer:Mallow Studio"}}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "agree-scope"
+      input: {round_id: "$fixture:blocked"}
+      choices: {review: "approve", needs_matrix: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "commission", state: "done", output: {state: "collecting"}}]}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:blocked"
+        fields:
+          attempt_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            issues: []
+            rows:
+              - cell: "A-start"
+                status: "blocked"
+                device: "A1"
+                build: "410"
+                artifact: "BR-AND-410"
+                attempts: []
+                reason: "The authorized staging login OTP was unavailable."
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "baseline", round_id: "$fixture:blocked"}
+      choices: {review_baseline: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "advance_baseline", state: "done"}
+            - {node_id: "inspect", state: "done", output: {result: {ok: true, observed: 0, gaps: 7}}}
+  - call:
+      op: "objects.get"
+      input: {id: "$fixture:blocked"}
+      expect: {output: {state: "report_ready", fields: {planned_cells: 7, observed_cells: 0, gap_cells: 7, baseline: {revision: "BASE-6"}}}}
+  - workflow:
+      id: "record-receipt"
+      input: {revision: "BASE-6", receipt_ref: "RECEIPT-01", received_on: "2027-01-01", round_id: "$fixture:blocked"}
+      choices: {verify: "record", mismatch: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "acknowledge", state: "done", output: {state: "acknowledged"}}]}}
+  - workflow:
+      id: "bill-round"
+      input: {round_id: "$fixture:blocked"}
+      choices: {}
+      expect: {output: {state: "done", steps: [{node_id: "hold", state: "done"}]}}
+  - {call: {op: "objects.query", input: {type: "invoice"}, expect: {output: {total: 1}}}}
+  - {sent: {expect: 0}}

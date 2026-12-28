@@ -1,0 +1,6 @@
+routines:
+  - id: introduction-review
+    title: Review requested release QA introductions
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: queue-introductions}
+    why: Release inquiries may be time sensitive. Review a small batch with fresh permission and let the owner approve any reply.

@@ -1,0 +1,33 @@
+metrics:
+  - {id: planned_cells, title: Agreed pairs, definition: Device-flow pairs in reviewed baseline reports., query: {type: mat_round, measures: [{fn: sum, field: planned_cells, as: total}]}, unit: count, good: up}
+  - {id: observed_cells, title: Pairs observed, definition: Agreed pairs with an evidenced functional pass or fail., query: {type: mat_round, measures: [{fn: sum, field: observed_cells, as: total}]}, unit: count, good: up}
+  - {id: gaps, title: Coverage gaps, definition: Blocked plus unrun pairs in reviewed baseline reports., query: {type: mat_round, measures: [{fn: sum, field: gap_cells, as: total}]}, unit: count, good: down}
+  - {id: open_findings, title: Unverified findings, definition: Distinct findings without a verified fix on all their affected pairs., query: {type: mat_round, measures: [{fn: sum, field: open_findings, as: total}]}, unit: count, good: down}
+  - {id: verified_fixes, title: Verified fixes, definition: Findings with complete comparable repeat evidence on the selected replacement builds., query: {type: mat_round, measures: [{fn: sum, field: verified_fixes, as: total}]}, unit: count, good: up}
+  - {id: receipt_queue, title: Reports awaiting receipt, definition: Reviewed baseline reports still waiting for exact revision acknowledgement., query: {type: mat_round, where: [{field: state, op: eq, value: report_ready}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+dashboards:
+  - id: release-qa
+    title: Release QA desk
+    pages:
+      - id: evidence
+        title: Coverage and fix evidence
+        widgets:
+          - {id: plan, kind: stat, title: Agreed pairs, metric: planned_cells, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: observed, kind: stat, title: Observed pairs, metric: observed_cells, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: gaps, kind: stat, title: Coverage gaps, metric: gaps, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: open, kind: stat, title: Findings open, metric: open_findings, layout: {x: 0, y: 2, w: 4, h: 2}}
+          - {id: verified, kind: stat, title: Fixes verified, metric: verified_fixes, layout: {x: 4, y: 2, w: 4, h: 2}}
+          - {id: receipt, kind: stat, title: Awaiting receipt, metric: receipt_queue, layout: {x: 8, y: 2, w: 4, h: 2}}
+improvement:
+  - id: omissions
+    cadence: monthly
+    reads: [planned_cells, observed_cells, gaps]
+    question: Which access or device problems account for the blocked and unrun pairs?
+    who: owner
+    may_change: [Move questions about unavailable devices and OTP readiness earlier in intake while preserving old matrices.]
+  - id: verify-and-price
+    cadence: monthly
+    reads: [open_findings, verified_fixes, receipt_queue]
+    question: Which missing repeat observations and late acknowledgements use the most tester and owner time?
+    who: owner
+    may_change: [Measure tester and review time before changing future pricing or fix allowance.]

@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Owner release inquiry mailbox
+    why: Prepares one reply to a team that requested QA or gave dated permission to an agency referral.
+    tools: []
+    optional: true
+    manual: Leave the inquiry routine paused without a mailbox. Read the staged request and use its verified private reply route after reviewing consent.

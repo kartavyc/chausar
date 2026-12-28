@@ -1,0 +1,69 @@
+types:
+  - name: mat_introduction
+    title: Permissioned QA introduction
+    plural: Permissioned QA introductions
+    description: An inbound release QA inquiry or a consented one-time referral.
+    title_field: app_label
+    fields:
+      - {name: app_label, title: App or release label, kind: text, required: true, sensitive: true}
+      - {name: reply_email, title: Private reply address, kind: email, required: true, sensitive: true}
+      - {name: request_key, title: Stable inquiry key per app and release, kind: text, required: true}
+      - {name: via, title: How the contact asked, kind: select, options: [inquiry, introduction], required: true}
+      - {name: permission_ref, title: Dated permission for this reply, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: queued, explain: A request awaits contact and permission review.}
+        - {name: processed, explain: The original reply was prepared or the inquiry was already logged., final: true}
+        - {name: withdrawn, explain: Further outreach is closed., final: true}
+      transitions:
+        - {from: queued, event: process, to: processed, by: [system, owner]}
+        - {from: queued, event: withdraw, to: withdrawn, by: [owner]}
+  - name: mat_round
+    title: Mobile release test round
+    plural: Mobile release test rounds
+    description: One client-approved matrix, reviewed tester evidence, private receipt and optional targeted fix check.
+    title_field: app_label
+    fields:
+      - {name: app_label, title: App or release label, kind: text, required: true, sensitive: true}
+      - {name: request_key, title: Stable inquiry key per app and release, kind: text}
+      - {name: reply_email, title: Private reply address, kind: email, sensitive: true}
+      - {name: via, title: How the contact asked, kind: select, options: [inquiry, introduction]}
+      - {name: introduction, title: Original introduction, kind: relation, to: mat_introduction}
+      - {name: customer, title: Contracted customer, kind: relation, to: customer}
+      - {name: request_kind, title: Work requested, kind: select, options: [functional, fake_testers, security, live_data]}
+      - {name: environment, title: Authorized backend, kind: select, options: [staging, sandbox, production]}
+      - {name: synthetic_only, title: Synthetic accounts and fixture data confirmed, kind: boolean}
+      - {name: payment_mode, title: Payment boundary, kind: select, options: [out_of_scope, provider_test_mode, live]}
+      - {name: access_ready, title: Authorized install route and test access ready, kind: boolean}
+      - {name: scope_ref, title: Dated client-approved scope and private custody reference, kind: text, sensitive: true}
+      - {name: round_plan, title: Proposed matrix and builds JSON, kind: json, sensitive: true}
+      - {name: agreed_plan, title: Reviewed scope snapshot, kind: json, sensitive: true}
+      - {name: attempt_ledger, title: Redacted baseline observations JSON, kind: json, sensitive: true}
+      - {name: baseline, title: Reviewed baseline snapshot, kind: json, sensitive: true}
+      - {name: baseline_report, title: Approved baseline report, kind: long_text, sensitive: true}
+      - {name: receipt, title: Verified private receipt of baseline revision, kind: json, sensitive: true}
+      - {name: retest_ledger, title: Redacted fix verification JSON, kind: json, sensitive: true}
+      - {name: retest_result, title: Reviewed fix verification snapshot, kind: json, sensitive: true}
+      - {name: retest_report, title: Approved fix verification report, kind: long_text, sensitive: true}
+      - {name: planned_cells, title: Agreed device-flow pairs, kind: integer}
+      - {name: observed_cells, title: Device-flow pairs with observed pass or fail, kind: integer}
+      - {name: gap_cells, title: Blocked or unrun pairs, kind: integer}
+      - {name: open_findings, title: Findings without verified fixes, kind: integer}
+      - {name: verified_fixes, title: Findings verified on the replacement builds, kind: integer}
+    states:
+      states:
+        - {name: inquiry, explain: Understand why the release owner is asking now.}
+        - {name: scoping, explain: Collect the authorized test access and written scope.}
+        - {name: collecting, explain: The approved matrix is frozen. Wait for reviewed tester evidence.}
+        - {name: report_ready, explain: The baseline text and evidence snapshot have been reviewed for private handover.}
+        - {name: acknowledged, explain: The client acknowledged that exact baseline revision. One scoped fix check can follow.}
+        - {name: retested, explain: The one included fix batch has an approved report. Carry remaining findings forward separately., final: true}
+        - {name: declined, explain: The request is outside the functional service or cancelled., final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoping, by: [owner]}
+        - {from: inquiry, event: decline, to: declined, by: [owner]}
+        - {from: scoping, event: decline, to: declined, by: [owner]}
+        - {from: scoping, event: commission, to: collecting, guard: "not empty(fields.agreed_plan)", by: [system, owner]}
+        - {from: collecting, event: prepare, to: report_ready, guard: "not empty(fields.baseline) and not empty(fields.baseline_report)", by: [system, owner]}
+        - {from: report_ready, event: acknowledge, to: acknowledged, guard: "not empty(fields.receipt)", by: [system, owner]}
+        - {from: acknowledged, event: verify_fixes, to: retested, guard: "not empty(fields.retest_result) and not empty(fields.retest_report)", by: [system, owner]}

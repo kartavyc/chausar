@@ -1,0 +1,69 @@
+customer:
+  who: Independent mobile developers, product teams and app agencies shipping a specific Android or iOS build.
+  size: One app and one baseline release per round, with one optional targeted fix check.
+  where: Start with product teams able to provide authorized staging builds and synthetic accounts through their own private channel.
+  buyer: The release lead or agency delivery owner who needs evidence for a go or hold decision.
+  signals:
+    - A release candidate is ready but core flows have only been exercised on the developer's usual device.
+    - A client acceptance review or a recurring crash complaint needs an exact build, device and reproduction record.
+  not_for:
+    - Requests for security testing, tester-count manipulation, paid reviews, live payment attempts or use of real customer data.
+problem:
+  statement: A release owner cannot distinguish a tested flow from a guess when device details, results and evidence are scattered across chats.
+  cost: Engineers spend time reproducing vague bugs and may discover skipped combinations during release or handover.
+  alternatives:
+    - A developer runs a local smoke test and maintains their own matrix and ticket evidence.
+    - A freelance QA package or commercial device service covers some devices. Compare named coverage and report detail using the supplied market references.
+outcome:
+  statement: A dated functional QA report reconciles every agreed device-flow pair, traces observed defects to reviewed evidence and records fix verification against a replacement build.
+  measured_by: [planned_cells, observed_cells, gaps, open_findings, verified_fixes]
+offer:
+  name: Mobile app test round with evidence
+  summary: A bounded functional QA round with a private, build-specific report and one targeted fix verification using reviewed tester observations.
+  deliverables:
+    - {what: Exact staging builds, devices, OS versions, acceptance criteria and planned combinations., by: [agree-scope]}
+    - {what: One private baseline coverage and defect report with repeat observations and explicit gaps., by: [review-round]}
+    - {what: One targeted fix verification report against a separately agreed replacement build., by: [review-round]}
+  includes:
+    - {what: Private handover and a record of which approved baseline revision the client acknowledged., by: [record-receipt]}
+  excludes:
+    - Store submission or approval, tester recruitment, ratings, real payments, live data, security testing and release certification.
+    - Device execution and media redaction are performed by a person outside the playbook. Extra platforms, flows or fix batches are scoped separately.
+  cycle: Agree scope, collect baseline observations, review and hand over the report, then verify the selected fixes when new builds and evidence arrive.
+  pilot: Start with a critical journey on a small agreed matrix and record actual tester, evidence review and fix review time before widening the offer.
+pricing:
+  model: One agreed fixed fee for the acknowledged baseline with observed functional results. One targeted fix check is included.
+  components:
+    - {id: release-round, label: Mobile QA round and included targeted fix check, kind: fixed, price: round_fee, when: After private acknowledgement of the baseline with at least one observed result.}
+  guidance:
+    - Quote named device-flow pairs and the allowed fix check. Agree any device cost inside the fixed fee before commissioning.
+    - Hold billing when install or access prevented all functional observations. Agree scope changes in writing before any additional round.
+economics:
+  assumptions:
+    - {id: testing_hours, label: Baseline tester hours, value: 4, unit: hours, source: estimate, note: "Track installation, execution and reruns against the agreed matrix."}
+    - {id: review_hours, label: Evidence and report review hours, value: 2, unit: hours, source: estimate, note: "Time redaction, provenance review and handover separately."}
+    - {id: fix_hours, label: Included fix verification reserve, value: 2, unit: hours, source: estimate, note: Replace with average tester and desk time across the first five fix batches.}
+    - {id: hour_cost, label: Blended labor cost, value: 650, unit: rupees, source: estimate, note: Replace with owner and contracted tester labor allocations.}
+    - {id: environment_cost, label: Allocated device and model cost, value: 900, unit: rupees, source: estimate, note: Allocate actual device access and model receipts across delivered rounds.}
+  formulas:
+    - {id: labor_hours, label: Labor hours reserved, expr: a.testing_hours + a.review_hours + a.fix_hours, unit: hours}
+    - {id: delivery_cost, label: Estimated contribution cost, expr: f.labor_hours * a.hour_cost + a.environment_cost, unit: rupees}
+    - {id: margin, label: Estimated contribution before tax, expr: params.round_fee - f.delivery_cost, unit: rupees}
+  sensitivity:
+    - Log access delays, device substitutions and retest time separately. Review the allowance with this evidence before quoting the next release.
+limits:
+  - id: functional-only
+    kind: professional
+    rule: Use only the client's authorized test environment, synthetic identities and provider test mode when a payment flow is in scope.
+    handling: Hold commissioning for missing access or scope. Decline a request for live payments, real data or a security assessment.
+    sources: [maestro, appium]
+    enforced_by: [safe_scope, evidence_review]
+  - id: store-boundary
+    kind: platform
+    rule: A functional report is evidence about the agreed matrix. The developer owns store enrolment, store testing requirements and release decisions.
+    handling: Decline enrolment manipulation or reviews. Keep store claims out of client reports and refer store questions to the developer's own console.
+    sources: [play-testing, apple-review]
+    enforced_by: [safe_scope, coverage_note]
+check_before_relying:
+  - Confirm current store enrollment and review requirements in the developer's own console before discussing any submission plan. The supplied research is a dated snapshot.
+  - Market listings and device-cloud prices are indicative. Confirm actual device availability, terms and prices when preparing a quote.

@@ -1,0 +1,224 @@
+id: "misbound-evidence"
+title: "Deduplicate outreach and refuse reused captures, the wrong artifact, missing redaction and competing issue keys"
+kind: "duplicate"
+fixtures:
+  - "fixtures/misbound-evidence.yaml"
+steps:
+  - workflow:
+      id: "queue-introductions"
+      input: {}
+      choices: {review: "prepare"}
+      expect: {output: {state: "done", steps: [{node_id: "processed", state: "done"}]}}
+  - {approve: {expect: 1}}
+  - {sent: {expect: 1}}
+  - workflow: {id: "queue-introductions", input: {}, choices: {}, expect: {output: {state: "done", steps: [{node_id: "done", state: "done"}]}}}
+  - {approve: {expect: 0}}
+  - {sent: {expect: 1}}
+  - call:
+      op: "objects.query"
+      input: {type: "mat_round", where: [{field: "request_key", op: "eq", value: "COAST-RC"}]}
+      expect: {output: {total: 1}}
+  - call:
+      op: "objects.create"
+      input: {type: "customer", fields: {name: "Juniper Example Studio", address: "44 Fictional Lane, Pune 411045", region: "Maharashtra"}}
+      expect: {output: {title: "Juniper Example Studio"}}
+  - call:
+      op: "objects.update"
+      input: {id: "$fixture:dup", fields: {customer: "$record:customer:Juniper Example Studio"}}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "agree-scope"
+      input: {round_id: "$fixture:dup"}
+      choices: {review: "approve", needs_matrix: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "held", state: "done"}
+            - {node_id: "matrix", state: "done", output: {result: {ok: false, message: "The same device-flow pair is planned twice."}}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:dup"
+        fields:
+          round_plan:
+            scope: "BRACKEN-SCOPE-01"
+            approved_on: "2026-12-15"
+            builds:
+              - {platform: "Android", version: "2.4.0", build: "410", artifact: "BR-AND-410"}
+              - {platform: "iOS", version: "2.4.0", build: "307", artifact: "BR-IOS-307"}
+            devices:
+              - {id: "A1", platform: "Android", model: "Pixel 7", os: "Android 14", kind: "physical"}
+              - {id: "I1", platform: "iOS", model: "iPhone 13", os: "iOS 17.6", kind: "physical"}
+            flows:
+              - {id: "start", name: "Open the fixture workspace", criterion: "The example workspace opens and displays its seeded notebook.", payment: false}
+              - {id: "save", name: "Save a fixture note", criterion: "The saved note is still listed after restarting the app.", payment: false}
+              - {id: "share", name: "Preview an export", criterion: "A preview opens for the selected notebook and returns to the notebook when dismissed.", payment: false}
+              - {id: "permission", name: "Decline the notification prompt", criterion: "Declining the prompt leaves the example workspace usable.", payment: false}
+              - {id: "offline", name: "Open a cached note offline", criterion: "The seeded title and text are readable without a connection.", payment: false}
+            cells:
+              - {id: "A-start", flow: "start", device: "A1"}
+              - {id: "I-start", flow: "start", device: "I1"}
+              - {id: "A-save", flow: "save", device: "A1"}
+              - {id: "I-save", flow: "save", device: "I1"}
+              - {id: "A-share", flow: "share", device: "A1"}
+              - {id: "I-permission", flow: "permission", device: "I1"}
+              - {id: "A-offline", flow: "offline", device: "A1"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "agree-scope"
+      input: {round_id: "$fixture:dup"}
+      choices: {review: "approve", needs_matrix: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "commission", state: "done", output: {state: "collecting"}}]}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:dup"
+        fields:
+          attempt_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            issues: []
+            rows:
+              - cell: "A-start"
+                status: "pass"
+                device: "A1"
+                build: "410"
+                artifact: "BR-AND-410"
+                attempts:
+                  - {run: "RUN-01", ref: "EV-01", at: "2026-12-15T03:01:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "c8ea973ac9717734bed359529685d72bb9344d5666ca861c6c8ec1fb5b314c98", review: "redacted_reviewed"}
+              - cell: "I-start"
+                status: "pass"
+                device: "I1"
+                build: "307"
+                artifact: "BR-IOS-307"
+                attempts:
+                  - {run: "RUN-02", ref: "EV-01", at: "2026-12-15T03:02:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "ff626befdfcba5c3f435f17bed74bc186bdcf101e10071ea5dc6c0c333720605", review: "redacted_reviewed"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "baseline", round_id: "$fixture:dup"}
+      choices: {review_baseline: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "hold", state: "done"}
+            - node_id: "inspect"
+              state: "done"
+              output: {result: {ok: false, message: "An evidence code was already used. Supply a fresh capture."}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:dup"
+        fields:
+          attempt_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            issues: []
+            rows:
+              - cell: "I-start"
+                status: "pass"
+                device: "I1"
+                build: "307"
+                artifact: "BR-IOS-306"
+                attempts:
+                  - {run: "RUN-02", ref: "EV-02", at: "2026-12-15T03:02:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "ff626befdfcba5c3f435f17bed74bc186bdcf101e10071ea5dc6c0c333720605", review: "redacted_reviewed"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "baseline", round_id: "$fixture:dup"}
+      choices: {review_baseline: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "hold", state: "done"}
+            - node_id: "inspect"
+              state: "done"
+              output: {result: {ok: false, message: "An observation cites a different device, build or artifact from the agreement."}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:dup"
+        fields:
+          attempt_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            issues: []
+            rows:
+              - cell: "I-start"
+                status: "pass"
+                device: "I1"
+                build: "307"
+                artifact: "BR-IOS-307"
+                attempts:
+                  - {run: "RUN-02", ref: "EV-02", at: "2026-12-15T03:02:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "ff626befdfcba5c3f435f17bed74bc186bdcf101e10071ea5dc6c0c333720605", review: "needs_redaction"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "baseline", round_id: "$fixture:dup"}
+      choices: {review_baseline: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "hold", state: "done"}
+            - node_id: "inspect"
+              state: "done"
+              output: {result: {ok: false, message: "Hold evidence until its redacted copy is opened and reviewed."}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:dup"
+        fields:
+          attempt_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            issues:
+              - key: "QA-01"
+                flow: "save"
+                symptom: "draft-drops"
+                summary: "Saved note disappears after restart"
+                impact_code: "core_flow_lost"
+                impact: "The tester could not reopen the saved example note after restarting."
+                steps:
+                  - "Open the seeded notebook and create a note."
+                  - "Save and confirm the note appears in the list."
+                  - "Restart the app and reopen the notebook."
+                actual: "The note was absent from the notebook after restart."
+              - key: "QA-03"
+                flow: "save"
+                symptom: "draft-drops"
+                summary: "Saved note disappears after restart"
+                impact_code: "core_flow_lost"
+                impact: "The tester could not reopen the saved example note after restarting."
+                steps:
+                  - "Open the seeded notebook and create a note."
+                  - "Save and confirm the note appears in the list."
+                  - "Restart the app and reopen the notebook."
+                actual: "The note was absent from the notebook after restart."
+            rows:
+              - cell: "A-start"
+                status: "pass"
+                device: "A1"
+                build: "410"
+                artifact: "BR-AND-410"
+                attempts:
+                  - {run: "RUN-01", ref: "EV-01", at: "2026-12-15T03:01:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "c8ea973ac9717734bed359529685d72bb9344d5666ca861c6c8ec1fb5b314c98", review: "redacted_reviewed"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "baseline", round_id: "$fixture:dup"}
+      choices: {review_baseline: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "hold", state: "done"}
+            - node_id: "inspect"
+              state: "done"
+              output: {result: {ok: false, message: "Competing findings have the same flow and symptom. Reconcile them before review."}}
+  - {call: {op: "objects.get", input: {id: "$fixture:dup"}, expect: {output: {state: "collecting"}}}}
+  - workflow:
+      id: "bill-round"
+      input: {round_id: "$fixture:dup"}
+      choices: {}
+      expect: {output: {state: "done", steps: [{node_id: "hold", state: "done"}]}}
+  - {sent: {expect: 1}}

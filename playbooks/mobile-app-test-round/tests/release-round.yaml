@@ -1,0 +1,503 @@
+id: "release-round"
+title: "Review baseline, acknowledge the exact revision, verify selected fixes and approve billing"
+kind: "normal"
+fixtures:
+  - "fixtures/release-round.yaml"
+steps:
+  - {economics: {expect: {labor_hours: 8, delivery_cost: 6100, margin: 2400}}}
+  - workflow:
+      id: "queue-introductions"
+      input: {}
+      choices: {review: "prepare"}
+      expect: {output: {state: "done", steps: [{node_id: "processed", state: "done"}]}}
+  - {approve: {expect: 1}}
+  - {sent: {expect: 1}}
+  - {qualify: {record: "bracken", expect: {tier: "ready", points: 6}}}
+  - render:
+      message: "scope-offer"
+      record: "bracken"
+      expect: {contains: ["8,500", "One targeted fix check", "If access prevents every functional observation"]}
+  - render: {message: "intake-note", record: "bracken", expect: {contains: ["model, OS version", "private route and custody period"]}}
+  - call:
+      op: "objects.create"
+      input: {type: "customer", fields: {name: "Bracken Studio", address: "44 Fictional Lane, Pune 411045", region: "Maharashtra"}}
+      expect: {output: {title: "Bracken Studio"}}
+  - call:
+      op: "objects.update"
+      input: {id: "$fixture:bracken", fields: {customer: "$record:customer:Bracken Studio"}}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "bill-round"
+      input: {round_id: "$fixture:bracken"}
+      choices: {}
+      expect: {output: {state: "done", steps: [{node_id: "hold", state: "done"}]}}
+  - workflow:
+      id: "agree-scope"
+      input: {round_id: "$fixture:bracken"}
+      choices: {review: "approve", needs_matrix: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "commission", state: "done", output: {state: "collecting"}}]}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:bracken"
+        fields:
+          attempt_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            rows:
+              - cell: "A-start"
+                status: "pass"
+                device: "A1"
+                build: "410"
+                artifact: "BR-AND-410"
+                attempts:
+                  - {run: "RUN-01", ref: "EV-01", at: "2026-12-15T03:01:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "c8ea973ac9717734bed359529685d72bb9344d5666ca861c6c8ec1fb5b314c98", review: "redacted_reviewed"}
+              - cell: "I-start"
+                status: "pass"
+                device: "I1"
+                build: "307"
+                artifact: "BR-IOS-307"
+                attempts:
+                  - {run: "RUN-02", ref: "EV-02", at: "2026-12-15T03:02:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "ff626befdfcba5c3f435f17bed74bc186bdcf101e10071ea5dc6c0c333720605", review: "redacted_reviewed"}
+              - cell: "A-save"
+                status: "fail"
+                device: "A1"
+                build: "410"
+                artifact: "BR-AND-410"
+                attempts:
+                  - run: "RUN-03"
+                    ref: "EV-03"
+                    at: "2026-12-15T03:03:00Z"
+                    kind: "recording"
+                    tester: "TESTER-DEMO"
+                    digest: "898e68b336c281688a89e2ee3ef5216364695233f65a5b8c149633d950608a11"
+                    review: "redacted_reviewed"
+                    findings: ["QA-01"]
+                    log: "LOG-03"
+                  - run: "RUN-04"
+                    ref: "EV-04"
+                    at: "2026-12-15T03:04:00Z"
+                    kind: "recording"
+                    tester: "TESTER-DEMO"
+                    digest: "7f6d17cf7ea11190f48738060a5430acc3a1ec755ba3e708a7994e894113dc55"
+                    review: "redacted_reviewed"
+                    findings: ["QA-01"]
+                findings: ["QA-01"]
+              - cell: "I-save"
+                status: "fail"
+                device: "I1"
+                build: "307"
+                artifact: "BR-IOS-307"
+                attempts:
+                  - run: "RUN-05"
+                    ref: "EV-05"
+                    at: "2026-12-15T03:05:00Z"
+                    kind: "recording"
+                    tester: "TESTER-DEMO"
+                    digest: "2d4442acbf82404e4c44bfe20e0b0d85449d88551c0d69e5883d03dcc6060a4a"
+                    review: "redacted_reviewed"
+                    findings: ["QA-01"]
+                  - run: "RUN-06"
+                    ref: "EV-06"
+                    at: "2026-12-15T03:06:00Z"
+                    kind: "recording"
+                    tester: "TESTER-DEMO"
+                    digest: "b821a415b9ba91eb196d062d2c4dcdd1a7f44f4762128379c035cbf4ae8c40e1"
+                    review: "redacted_reviewed"
+                    findings: ["QA-01"]
+                findings: ["QA-01"]
+              - cell: "A-share"
+                status: "fail"
+                device: "A1"
+                build: "410"
+                artifact: "BR-AND-410"
+                attempts:
+                  - run: "RUN-07"
+                    ref: "EV-07"
+                    at: "2026-12-15T03:07:00Z"
+                    kind: "recording"
+                    tester: "TESTER-DEMO"
+                    digest: "6b1713678f43cce28ab8e57c120669198d321cc2d72e196dceba5870ae969e5e"
+                    review: "redacted_reviewed"
+                    findings: ["QA-02"]
+                findings: ["QA-02"]
+              - cell: "I-permission"
+                status: "blocked"
+                device: "I1"
+                build: "307"
+                artifact: "BR-IOS-307"
+                attempts: []
+                reason: "The staged fixture account already had a notification decision recorded."
+            issues:
+              - key: "QA-01"
+                flow: "save"
+                symptom: "draft-drops"
+                summary: "Saved note disappears after restart"
+                impact_code: "core_flow_lost"
+                impact: "The tester could not reopen the saved example note after restarting."
+                steps:
+                  - "Open the seeded notebook and create a note."
+                  - "Save and confirm the note appears in the list."
+                  - "Restart the app and reopen the notebook."
+                actual: "The note was absent from the notebook after restart."
+              - key: "QA-02"
+                flow: "share"
+                symptom: "blank-preview"
+                summary: "Export preview opens blank"
+                impact_code: "workaround"
+                impact: "The tester could reopen the notebook and continue editing without exporting."
+                steps: ["Open the seeded notebook.", "Choose the export preview."]
+                actual: "The preview opened but showed no pages."
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "baseline", round_id: "$fixture:bracken"}
+      choices: {review_baseline: "hold", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "hold", state: "done"}
+            - node_id: "inspect"
+              state: "done"
+              output:
+                result:
+                  ok: true
+                  report:
+                    planned: 7
+                    passed: 2
+                    failed: 3
+                    blocked: 1
+                    unrun: 1
+                    cells:
+                      - {cell: "I-permission", status: "Blocked", detail: "Build 307. The staged fixture account already had a notification decision recorded."}
+                      - {cell: "A-offline", status: "Not run", detail: "Build 410. No observation was supplied for this agreed pair."}
+  - {call: {op: "objects.get", input: {id: "$fixture:bracken"}, expect: {output: {state: "collecting"}}}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "baseline", round_id: "$fixture:bracken"}
+      choices: {review_baseline: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "advance_baseline", state: "done"}
+            - node_id: "inspect"
+              state: "done"
+              output:
+                result:
+                  ok: true
+                  report:
+                    planned: 7
+                    passed: 2
+                    failed: 3
+                    blocked: 1
+                    unrun: 1
+                    cells:
+                      - {cell: "I-permission", status: "Blocked", detail: "Build 307. The staged fixture account already had a notification decision recorded."}
+                      - {cell: "A-offline", status: "Not run", detail: "Build 410. No observation was supplied for this agreed pair."}
+                  observed: 5
+                  gaps: 2
+                  open: 2
+  - call:
+      op: "objects.get"
+      input: {id: "$fixture:bracken"}
+      expect:
+        output:
+          state: "report_ready"
+          fields: {planned_cells: 7, observed_cells: 5, gap_cells: 2, open_findings: 2, verified_fixes: 0, baseline: {revision: "BASE-6"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "baseline", round_id: "$fixture:bracken"}
+      choices: {review_baseline: "approve", needs_evidence: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "hold", state: "done"}]}}
+  - workflow:
+      id: "bill-round"
+      input: {round_id: "$fixture:bracken"}
+      choices: {}
+      expect: {output: {state: "done", steps: [{node_id: "hold", state: "done"}]}}
+  - workflow:
+      id: "record-receipt"
+      input: {revision: "BASE-1", receipt_ref: "RECEIPT-01", received_on: "2026-12-16", round_id: "$fixture:bracken"}
+      choices: {verify: "record", mismatch: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "mismatch", state: "done"}]}}
+  - workflow:
+      id: "record-receipt"
+      input: {revision: "BASE-6", receipt_ref: "RECEIPT-01", received_on: "2026-12-16", round_id: "$fixture:bracken"}
+      choices: {verify: "record", mismatch: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "acknowledge", state: "done", output: {state: "acknowledged"}}]}}
+  - workflow:
+      id: "bill-round"
+      input: {round_id: "$fixture:bracken"}
+      choices: {}
+      expect: {output: {state: "done", steps: [{node_id: "hold", state: "done"}]}}
+  - {next_day: {days: 1}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "baseline", round_id: "$fixture:bracken"}
+      choices: {review_baseline: "approve", needs_evidence: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "hold", state: "done"}]}}
+  - {sent: {expect: 1}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:bracken"
+        fields:
+          retest_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            fix_scope: "BRACKEN-FIX-01"
+            approved_on: "2026-12-17"
+            baseline_revision: "BASE-1"
+            targets: ["A-save", "I-save"]
+            builds:
+              - {platform: "Android", version: "2.4.1", build: "411", artifact: "BR-AND-411"}
+              - {platform: "iOS", version: "2.4.1", build: "308", artifact: "BR-IOS-308"}
+            rows:
+              - cell: "A-save"
+                status: "pass"
+                device: "A1"
+                build: "411"
+                artifact: "BR-AND-411"
+                attempts:
+                  - {run: "RUN-F01", ref: "EV-F01", at: "2026-12-17T03:01:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "2cd4879f0251e4d5c079a6a48eca91631dfcbe539e482018d847dadccaa8d652", review: "redacted_reviewed"}
+                  - {run: "RUN-F02", ref: "EV-F02", at: "2026-12-17T03:02:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "af7d0b686da50fd269ee46ccead30b2cedaae1da658d2487c2cc30017e18df0c", review: "redacted_reviewed"}
+              - cell: "I-save"
+                status: "pass"
+                device: "I1"
+                build: "308"
+                artifact: "BR-IOS-308"
+                attempts:
+                  - {run: "RUN-F03", ref: "EV-F03", at: "2026-12-17T03:03:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "b6c767a5c0402b389c175f1c7c87c56346b6e74fb13095c7efdf407a0d013955", review: "redacted_reviewed"}
+                  - {run: "RUN-F04", ref: "EV-F04", at: "2026-12-17T03:04:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "4392dae029ef73c5f09185245dc9f8b20876b5ef12ad3db05e079b79cf40c4dc", review: "redacted_reviewed"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "retest", round_id: "$fixture:bracken"}
+      choices: {review_retest: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "hold", state: "done"}
+            - node_id: "inspect"
+              state: "done"
+              output: {result: {ok: false, message: "The fix ledger must name the acknowledged baseline revision."}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:bracken"
+        fields:
+          retest_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            fix_scope: "BRACKEN-FIX-01"
+            approved_on: "2026-12-17"
+            baseline_revision: "BASE-6"
+            targets: ["A-save", "I-save"]
+            builds:
+              - {platform: "Android", version: "2.4.1", build: "411", artifact: "BR-AND-411"}
+              - {platform: "iOS", version: "2.4.1", build: "308", artifact: "BR-IOS-308"}
+            rows:
+              - cell: "A-save"
+                status: "pass"
+                device: "A1"
+                build: "411"
+                artifact: "BR-AND-411"
+                attempts:
+                  - {run: "RUN-F01", ref: "EV-F01", at: "2026-12-15T04:01:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "2cd4879f0251e4d5c079a6a48eca91631dfcbe539e482018d847dadccaa8d652", review: "redacted_reviewed"}
+                  - {run: "RUN-F02", ref: "EV-F02", at: "2026-12-17T03:02:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "af7d0b686da50fd269ee46ccead30b2cedaae1da658d2487c2cc30017e18df0c", review: "redacted_reviewed"}
+              - cell: "I-save"
+                status: "pass"
+                device: "I1"
+                build: "308"
+                artifact: "BR-IOS-308"
+                attempts:
+                  - {run: "RUN-F03", ref: "EV-F03", at: "2026-12-17T03:03:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "b6c767a5c0402b389c175f1c7c87c56346b6e74fb13095c7efdf407a0d013955", review: "redacted_reviewed"}
+                  - {run: "RUN-F04", ref: "EV-F04", at: "2026-12-17T03:04:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "4392dae029ef73c5f09185245dc9f8b20876b5ef12ad3db05e079b79cf40c4dc", review: "redacted_reviewed"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "retest", round_id: "$fixture:bracken"}
+      choices: {review_retest: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "hold", state: "done"}
+            - node_id: "inspect"
+              state: "done"
+              output:
+                result: {ok: false, message: "Capture times must fall inside the approved dates. A fix observation must follow the baseline evidence."}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:bracken"
+        fields:
+          retest_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            fix_scope: "BRACKEN-FIX-01"
+            approved_on: "2026-12-17"
+            baseline_revision: "BASE-6"
+            targets: ["A-save", "I-save"]
+            builds:
+              - {platform: "Android", version: "2.4.1", build: "411", artifact: "BR-AND-411"}
+              - {platform: "iOS", version: "2.4.1", build: "308", artifact: "BR-IOS-308"}
+            rows:
+              - cell: "A-save"
+                status: "pass"
+                device: "A1"
+                build: "411"
+                artifact: "BR-AND-411"
+                attempts:
+                  - {run: "RUN-F01", ref: "EV-F01", at: "2026-12-17T03:01:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "c8ea973ac9717734bed359529685d72bb9344d5666ca861c6c8ec1fb5b314c98", review: "redacted_reviewed"}
+                  - {run: "RUN-F02", ref: "EV-F02", at: "2026-12-17T03:02:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "af7d0b686da50fd269ee46ccead30b2cedaae1da658d2487c2cc30017e18df0c", review: "redacted_reviewed"}
+              - cell: "I-save"
+                status: "pass"
+                device: "I1"
+                build: "308"
+                artifact: "BR-IOS-308"
+                attempts:
+                  - {run: "RUN-F03", ref: "EV-F03", at: "2026-12-17T03:03:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "b6c767a5c0402b389c175f1c7c87c56346b6e74fb13095c7efdf407a0d013955", review: "redacted_reviewed"}
+                  - {run: "RUN-F04", ref: "EV-F04", at: "2026-12-17T03:04:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "4392dae029ef73c5f09185245dc9f8b20876b5ef12ad3db05e079b79cf40c4dc", review: "redacted_reviewed"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "retest", round_id: "$fixture:bracken"}
+      choices: {review_retest: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "hold", state: "done"}
+            - node_id: "inspect"
+              state: "done"
+              output: {result: {ok: false, message: "The same capture digest appeared twice. Supply a distinct reviewed capture."}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:bracken"
+        fields:
+          retest_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            fix_scope: "BRACKEN-FIX-01"
+            approved_on: "2026-12-17"
+            baseline_revision: "BASE-6"
+            targets: ["A-save", "I-save"]
+            builds:
+              - {platform: "Android", version: "2.4.1", build: "411", artifact: "BR-AND-411"}
+              - {platform: "iOS", version: "2.4.1", build: "308", artifact: "BR-IOS-308"}
+            rows:
+              - cell: "A-save"
+                status: "pass"
+                device: "A1"
+                build: "411"
+                artifact: "BR-AND-411"
+                attempts:
+                  - {run: "RUN-F01", ref: "EV-F01", at: "2026-12-17T03:01:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "2cd4879f0251e4d5c079a6a48eca91631dfcbe539e482018d847dadccaa8d652", review: "redacted_reviewed"}
+                  - {run: "RUN-F02", ref: "EV-F02", at: "2026-12-17T03:02:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "af7d0b686da50fd269ee46ccead30b2cedaae1da658d2487c2cc30017e18df0c", review: "redacted_reviewed"}
+              - cell: "I-save"
+                status: "pass"
+                device: "I1"
+                build: "308"
+                artifact: "BR-IOS-308"
+                attempts:
+                  - {run: "RUN-F03", ref: "EV-F03", at: "2026-12-17T03:03:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "b6c767a5c0402b389c175f1c7c87c56346b6e74fb13095c7efdf407a0d013955", review: "redacted_reviewed"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "retest", round_id: "$fixture:bracken"}
+      choices: {review_retest: "hold", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "hold", state: "done"}
+            - {node_id: "inspect", state: "done", output: {result: {ok: true, report: {verified: 0, open: 2}}}}
+  - call:
+      op: "objects.get"
+      input: {id: "$fixture:bracken"}
+      expect: {output: {state: "acknowledged", fields: {open_findings: 2, verified_fixes: 0}}}
+  - call:
+      op: "objects.update"
+      input:
+        id: "$fixture:bracken"
+        fields:
+          retest_ledger:
+            scope: "BRACKEN-SCOPE-01"
+            fix_scope: "BRACKEN-FIX-01"
+            approved_on: "2026-12-17"
+            baseline_revision: "BASE-6"
+            targets: ["A-save", "I-save"]
+            builds:
+              - {platform: "Android", version: "2.4.1", build: "411", artifact: "BR-AND-411"}
+              - {platform: "iOS", version: "2.4.1", build: "308", artifact: "BR-IOS-308"}
+            rows:
+              - cell: "A-save"
+                status: "pass"
+                device: "A1"
+                build: "411"
+                artifact: "BR-AND-411"
+                attempts:
+                  - {run: "RUN-F01", ref: "EV-F01", at: "2026-12-17T03:01:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "2cd4879f0251e4d5c079a6a48eca91631dfcbe539e482018d847dadccaa8d652", review: "redacted_reviewed"}
+                  - {run: "RUN-F02", ref: "EV-F02", at: "2026-12-17T03:02:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "af7d0b686da50fd269ee46ccead30b2cedaae1da658d2487c2cc30017e18df0c", review: "redacted_reviewed"}
+              - cell: "I-save"
+                status: "pass"
+                device: "I1"
+                build: "308"
+                artifact: "BR-IOS-308"
+                attempts:
+                  - {run: "RUN-F03", ref: "EV-F03", at: "2026-12-17T03:03:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "b6c767a5c0402b389c175f1c7c87c56346b6e74fb13095c7efdf407a0d013955", review: "redacted_reviewed"}
+                  - {run: "RUN-F04", ref: "EV-F04", at: "2026-12-17T03:04:00Z", kind: "recording", tester: "TESTER-DEMO", digest: "4392dae029ef73c5f09185245dc9f8b20876b5ef12ad3db05e079b79cf40c4dc", review: "redacted_reviewed"}
+      expect: {output: {type: "mat_round"}}
+  - workflow:
+      id: "review-round"
+      input: {phase: "retest", round_id: "$fixture:bracken"}
+      choices: {review_retest: "approve", needs_evidence: "noted"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "advance_retest", state: "done"}
+            - {node_id: "inspect", state: "done", output: {result: {ok: true, report: {verified: 1, open: 1}}}}
+  - call:
+      op: "objects.get"
+      input: {id: "$fixture:bracken"}
+      expect:
+        output:
+          state: "retested"
+          fields:
+            planned_cells: 7
+            observed_cells: 5
+            gap_cells: 2
+            open_findings: 1
+            verified_fixes: 1
+            baseline: {revision: "BASE-6"}
+            retest_result: {baseline: "BASE-6", verified: 1, open: 1}
+  - workflow:
+      id: "review-round"
+      input: {phase: "retest", round_id: "$fixture:bracken"}
+      choices: {review_retest: "approve", needs_evidence: "noted"}
+      expect: {output: {state: "done", steps: [{node_id: "hold", state: "done"}]}}
+  - {next_day: {days: 15}}
+  - workflow:
+      id: "bill-round"
+      input: {round_id: "$fixture:bracken"}
+      choices: {review: "hold"}
+      expect:
+        output: {state: "done", steps: [{node_id: "invoice", state: "done", output: {state: "draft"}}, {node_id: "hold", state: "done"}]}
+  - workflow:
+      id: "bill-round"
+      input: {round_id: "$fixture:bracken"}
+      choices: {review: "issue", issue: "approve"}
+      expect:
+        output:
+          state: "done"
+          steps:
+            - {node_id: "issued_doc", state: "done", output: {state: "issued", fields: {total: {minor: 850000, currency: "INR"}}}}
+            - {node_id: "note", state: "done"}
+  - workflow:
+      id: "bill-round"
+      input: {round_id: "$fixture:bracken"}
+      choices: {}
+      expect:
+        output: {state: "done", steps: [{node_id: "issued_doc", state: "done", output: {state: "issued"}}, {node_id: "note", state: "done"}]}
+  - {call: {op: "objects.query", input: {type: "invoice"}, expect: {output: {total: 1}}}}
+  - {sent: {expect: 1}}

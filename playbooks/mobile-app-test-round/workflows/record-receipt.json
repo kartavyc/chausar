@@ -1,0 +1,309 @@
+{
+  "id": "record-receipt",
+  "title": "Record the private baseline acknowledgement",
+  "summary": "Confirm that the authorized client acknowledged the exact approved baseline revision.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the release desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "round",
+        "kind": "tool",
+        "title": "Read the selected release round",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.round_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Is an approved baseline awaiting receipt?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round.output.type }}",
+              "op": "eq",
+              "to": "mat_round"
+            },
+            {
+              "value": "{{ nodes.round.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.round.output.state }}",
+              "op": "eq",
+              "to": "report_ready"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "saved",
+        "kind": "condition",
+        "title": "Was the owner-verified receipt already saved?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round.output.fields.receipt | default('') }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "match",
+        "kind": "code",
+        "title": "Match revision and receipt date",
+        "config": {
+          "code": "function requireValue(condition, message) {\n  if (!condition) throw new Error(message);\n}\nfunction object(value, label) {\n  requireValue(value && typeof value === \"object\" && !Array.isArray(value), label + \" must be a JSON object.\");\n  return value;\n}\nfunction list(value, max, label, min = 0) {\n  requireValue(Array.isArray(value) && value.length >= min && value.length <= max,\n    label + \" must have between \" + min + \" and \" + max + \" entries.\");\n  return value;\n}\nfunction token(value, label) {\n  requireValue(typeof value === \"string\" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(value),\n    label + \" needs a short opaque identifier.\");\n  return value;\n}\nfunction prose(value, label, max = 240) {\n  requireValue(typeof value === \"string\" && value.trim().length > 0 && value.length <= max &&\n    !/[\\x00-\\x1f\\x7f<>@|{}`*_]/.test(value) &&\n    !/https?:|www\\.|(?:password|secret|token|otp|card)\\s*[:=]|(?:\\d[ -]?){10,}/i.test(value),\n    label + \" needs short, reviewed plain text without private details or markup.\");\n  return value.trim();\n}\nfunction validDay(value) {\n  return typeof value === \"string\" && /^\\d{4}-\\d\\d-\\d\\d$/.test(value) &&\n    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;\n}\nfunction day(value) {\n  return new Date(value).toISOString().slice(0, 10);\n}\nfunction fresh(set, key, message) {\n  requireValue(!set.has(key), message);\n  set.add(key);\n  return key;\n}\nfunction run(task) {\n  try {\n    return {ok: true, ...task()};\n  } catch (error) {\n    return {ok: false, message: error.message};\n  }\n}\nreturn run(() => {\n  const {round, receipt, now} = input;\n  const baseline = object(round.fields.baseline, \"Approved baseline\");\n  requireValue(round.fields.baseline_report && receipt.revision === baseline.revision,\n    \"The receipt must name the exact approved report revision.\");\n  const ref = token(receipt.ref, \"Private acknowledgement reference\");\n  requireValue(validDay(receipt.received) && receipt.received <= day(now) &&\n    (!baseline.last_at || receipt.received >= new Date(baseline.last_at).toISOString().slice(0, 10)),\n    \"Use the actual acknowledgement date after the last baseline capture and no later than today.\");\n  return {receipt: {revision: baseline.revision, ref, received: receipt.received}};\n});\n",
+          "input": {
+            "round": "{{ nodes.round.output }}",
+            "now": "{{ now }}",
+            "receipt": {
+              "revision": "{{ trigger.revision }}",
+              "ref": "{{ trigger.receipt_ref }}",
+              "received": "{{ trigger.received_on }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "matched",
+        "kind": "condition",
+        "title": "Does the acknowledgement match the approved baseline?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "verify",
+        "kind": "human",
+        "title": "Verify client and receipt",
+        "config": {
+          "question": "Confirm the authorized recipient acknowledged this exact report through the agreed private route.",
+          "details": "{{ nodes.match.output.result.receipt }}",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record acknowledgement"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for recipient confirmation"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the verified receipt",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.round.output.id }}",
+            "version": "{{ nodes.round.output.version }}",
+            "fields": {
+              "receipt": "{{ nodes.match.output.result.receipt }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 180
+        }
+      },
+      {
+        "id": "acknowledge",
+        "kind": "tool",
+        "title": "Record baseline acknowledgement",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "event": "acknowledge"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 180
+        }
+      },
+      {
+        "id": "mismatch",
+        "kind": "human",
+        "title": "Resolve the receipt mismatch",
+        "config": {
+          "question": "Keep the approved report awaiting acknowledgement.",
+          "details": "{{ nodes.match.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to handover"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 180
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep the current delivery state",
+        "config": {},
+        "position": {
+          "x": 1120,
+          "y": 180
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Baseline handover is acknowledged",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 180
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "round"
+      },
+      {
+        "from": "round",
+        "to": "ready"
+      },
+      {
+        "from": "ready",
+        "to": "saved",
+        "port": "yes"
+      },
+      {
+        "from": "ready",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "saved",
+        "to": "acknowledge",
+        "port": "yes"
+      },
+      {
+        "from": "saved",
+        "to": "match",
+        "port": "no"
+      },
+      {
+        "from": "match",
+        "to": "matched"
+      },
+      {
+        "from": "matched",
+        "to": "verify",
+        "port": "yes"
+      },
+      {
+        "from": "matched",
+        "to": "mismatch",
+        "port": "no"
+      },
+      {
+        "from": "verify",
+        "to": "save",
+        "port": "record"
+      },
+      {
+        "from": "verify",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "mismatch",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "save",
+        "to": "acknowledge"
+      },
+      {
+        "from": "acknowledge",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "round_id",
+        "label": "Release round record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "revision",
+        "label": "Acknowledged revision",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "receipt_ref",
+        "label": "Private acknowledgement reference",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "received_on",
+        "label": "Receipt date (YYYY-MM-DD)",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

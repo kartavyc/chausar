@@ -1,0 +1,334 @@
+{
+  "id": "agree-scope",
+  "title": "Approve the release matrix",
+  "summary": "Freeze the exact staging scope, artifacts and device-flow pairs the client has agreed.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the release desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "round",
+        "kind": "tool",
+        "title": "Read the selected release round",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.round_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "scoping",
+        "kind": "condition",
+        "title": "Is this an active round awaiting scope?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round.output.type }}",
+              "op": "eq",
+              "to": "mat_round"
+            },
+            {
+              "value": "{{ nodes.round.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.round.output.state }}",
+              "op": "eq",
+              "to": "scoping"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "saved",
+        "kind": "condition",
+        "title": "Was the approved snapshot already saved?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.round.output.fields.agreed_plan | default('') }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope_gate",
+        "kind": "tool",
+        "title": "Check authorization, synthetic access and payment boundary",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "check": "safe_scope"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "safe",
+        "kind": "condition",
+        "title": "Does the round meet the functional boundary?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope_gate.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "matrix",
+        "kind": "code",
+        "title": "Validate builds, devices and explicit pairs",
+        "config": {
+          "code": "function requireValue(condition, message) {\n  if (!condition) throw new Error(message);\n}\nfunction object(value, label) {\n  requireValue(value && typeof value === \"object\" && !Array.isArray(value), label + \" must be a JSON object.\");\n  return value;\n}\nfunction list(value, max, label, min = 0) {\n  requireValue(Array.isArray(value) && value.length >= min && value.length <= max,\n    label + \" must have between \" + min + \" and \" + max + \" entries.\");\n  return value;\n}\nfunction token(value, label) {\n  requireValue(typeof value === \"string\" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/.test(value),\n    label + \" needs a short opaque identifier.\");\n  return value;\n}\nfunction prose(value, label, max = 240) {\n  requireValue(typeof value === \"string\" && value.trim().length > 0 && value.length <= max &&\n    !/[\\x00-\\x1f\\x7f<>@|{}`*_]/.test(value) &&\n    !/https?:|www\\.|(?:password|secret|token|otp|card)\\s*[:=]|(?:\\d[ -]?){10,}/i.test(value),\n    label + \" needs short, reviewed plain text without private details or markup.\");\n  return value.trim();\n}\nfunction validDay(value) {\n  return typeof value === \"string\" && /^\\d{4}-\\d\\d-\\d\\d$/.test(value) &&\n    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;\n}\nfunction day(value) {\n  return new Date(value).toISOString().slice(0, 10);\n}\nfunction fresh(set, key, message) {\n  requireValue(!set.has(key), message);\n  set.add(key);\n  return key;\n}\nfunction run(task) {\n  try {\n    return {ok: true, ...task()};\n  } catch (error) {\n    return {ok: false, message: error.message};\n  }\n}\nreturn run(() => {\n  const fields = input.round.fields;\n  const raw = object(fields.round_plan, \"Proposed matrix\");\n  const scope = token(raw.scope, \"Scope code\");\n  requireValue(validDay(raw.approved_on) && raw.approved_on <= day(input.now), \"Use the actual agreement date and confirm it is not in the future.\");\n  const app = prose(fields.app_label, \"App label\", 80);\n  const platforms = new Set();\n  const artifacts = new Set();\n  const builds = list(raw.builds, 2, \"Builds\", 1).map(entry => {\n    const build = object(entry, \"Build\");\n    requireValue([\"Android\", \"iOS\"].includes(build.platform), \"Choose Android or iOS for each build.\");\n    fresh(platforms, build.platform, \"Agree one baseline build per platform.\");\n    return {\n      platform: build.platform,\n      version: token(build.version, \"Release version\"),\n      build: token(build.build, \"Build number\"),\n      artifact: fresh(artifacts, token(build.artifact, \"Artifact code\"), \"Use a distinct artifact for each platform.\")\n    };\n  });\n  const deviceIds = new Set();\n  const physicalTargets = new Set();\n  const devices = list(raw.devices, 12, \"Devices\", 1).map(entry => {\n    const device = object(entry, \"Device\");\n    const id = fresh(deviceIds, token(device.id, \"Device ID\"), \"The device ID is repeated.\");\n    requireValue(platforms.has(device.platform), \"An agreed device has no build for its platform.\");\n    requireValue([\"physical\", \"emulator\", \"simulator\"].includes(device.kind) &&\n      !(device.platform === \"iOS\" && device.kind === \"emulator\") &&\n      !(device.platform === \"Android\" && device.kind === \"simulator\"),\n      \"Record physical, Android emulator or iOS simulator for the agreed platform.\");\n    const model = prose(device.model, \"Device model\", 60);\n    const os = prose(device.os, \"OS version\", 40);\n    fresh(physicalTargets, [device.platform, model.toLowerCase(), os.toLowerCase(), device.kind].join(\"|\"),\n      \"An identical target is listed under two device IDs.\");\n    return {id, platform: device.platform, model, os, kind: device.kind};\n  });\n  const flowIds = new Set();\n  const flows = list(raw.flows, 20, \"Flows\", 1).map(entry => {\n    const flow = object(entry, \"Flow\");\n    const id = fresh(flowIds, token(flow.id, \"Flow ID\"), \"The flow ID is repeated.\");\n    requireValue(typeof flow.payment === \"boolean\", \"Say whether each flow includes a payment attempt.\");\n    requireValue(!flow.payment || fields.payment_mode === \"provider_test_mode\",\n      \"A payment flow requires documented provider test mode.\");\n    return {id, name: prose(flow.name, \"Flow name\", 90), criterion: prose(flow.criterion, \"Expected result\"), payment: flow.payment};\n  });\n  const cellIds = new Set();\n  const pairs = new Set();\n  const cells = list(raw.cells, 48, \"Agreed pairs\", 1).map(entry => {\n    const cell = object(entry, \"Device-flow pair\");\n    const id = fresh(cellIds, token(cell.id, \"Pair ID\"), \"The pair ID is repeated.\");\n    requireValue(deviceIds.has(cell.device) && flowIds.has(cell.flow), \"A pair names an unagreed device or flow.\");\n    fresh(pairs, cell.device + \"|\" + cell.flow, \"The same device-flow pair is planned twice.\");\n    return {id, device: cell.device, flow: cell.flow};\n  });\n  requireValue(devices.every(device => cells.some(cell => cell.device === device.id)) &&\n    flows.every(flow => cells.some(cell => cell.flow === flow.id)) &&\n    builds.every(build => devices.some(device => device.platform === build.platform)),\n    \"Every named build, device and flow must be used by the agreed matrix.\");\n  return {plan: {scope, approved_on: raw.approved_on, app, builds, devices, flows, cells, environment: fields.environment,\n    payment: fields.payment_mode, authority: fields.scope_ref, customer: fields.customer}};\n});\n",
+          "input": {
+            "round": "{{ nodes.round.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 180
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Is the matrix complete?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.matrix.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 180
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the agreed matrix",
+        "config": {
+          "question": "Compare this matrix with the dated agreement, exact artifacts, agreed fee and private recipient.",
+          "details": "{{ nodes.matrix.output.result.plan }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve this revision"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for correction"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 180
+        }
+      },
+      {
+        "id": "needs_matrix",
+        "kind": "human",
+        "title": "Return an incomplete matrix",
+        "config": {
+          "question": "Resolve the matrix issue before commissioning.",
+          "details": "{{ nodes.matrix.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to scope"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 180
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save exactly the reviewed scope",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.round.output.id }}",
+            "version": "{{ nodes.round.output.version }}",
+            "fields": {
+              "agreed_plan": "{{ nodes.matrix.output.result.plan }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 180
+        }
+      },
+      {
+        "id": "commission",
+        "kind": "tool",
+        "title": "Start accepting scoped evidence",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.round.output.id }}",
+            "event": "commission"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 180
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Leave the round awaiting scope or approval",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 360
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Keep one reviewed matrix for this release",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 360
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "round"
+      },
+      {
+        "from": "round",
+        "to": "scoping"
+      },
+      {
+        "from": "scoping",
+        "to": "scope_gate",
+        "port": "yes"
+      },
+      {
+        "from": "scoping",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "scope_gate",
+        "to": "safe"
+      },
+      {
+        "from": "safe",
+        "to": "saved",
+        "port": "yes"
+      },
+      {
+        "from": "safe",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "saved",
+        "to": "commission",
+        "port": "yes"
+      },
+      {
+        "from": "saved",
+        "to": "matrix",
+        "port": "no"
+      },
+      {
+        "from": "matrix",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "needs_matrix",
+        "port": "no"
+      },
+      {
+        "from": "needs_matrix",
+        "to": "held",
+        "port": "noted"
+      },
+      {
+        "from": "review",
+        "to": "save",
+        "port": "approve"
+      },
+      {
+        "from": "review",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "save",
+        "to": "commission"
+      },
+      {
+        "from": "commission",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "round_id",
+        "label": "Release round record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

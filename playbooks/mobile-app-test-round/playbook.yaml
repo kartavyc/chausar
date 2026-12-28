@@ -1,0 +1,57 @@
+format: 1
+id: mobile-app-test-round
+version: 0.1.0
+title: Mobile app test round with evidence
+summary: Reconcile reviewed Android and iOS observations to the agreed release matrix, prepare a private bug report and verify named fixes on later builds.
+category: software
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: smartphone
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, kind: text, question: What name goes on QA reports and notes?, sample: Lantern Release Desk, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which owner mailbox handles permissioned QA inquiries?, sample: con_desk, shareable: false}
+  - {id: round_fee, kind: money, question: What fixed fee do you quote for a baseline and one targeted fix check?, sample: "8500"}
+  - {id: due_days, kind: integer, question: How many days after issue is payment due?, default: 7}
+  - {id: tax_treatment, kind: select, question: Which invoicing treatment did your accountant confirm?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What rate applies if GST is added?, sample: "18", required: false}
+  - {id: service_code, kind: text, question: Which service code did your accountant confirm?, sample: "998399", required: false}
+  - {id: reverse_charge, kind: boolean, question: Does reverse charge apply to this service?, default: false}
+permissions:
+  - {id: approve-inquiry, title: Review one reply to a release inquiry, why: The owner verifies the source and recipient before an introductory note leaves., rule: ask, tools: [outreach.start]}
+  - {id: approve-invoice, title: Approve issue of the QA invoice, why: Issue only after the owner compares the draft with the agreed scope and quote., rule: ask, tools: [money.invoice_issue]}
+sources:
+  - id: play-testing
+    title: App testing requirements for new personal accounts
+    publisher: Google Play Console Help
+    url: https://support.google.com/googleplay/android-developer/answer/14151465
+    review_by: "2027-06-30"
+    supports: The supplied research distinguishes Play's closed testing enrollment from a functional service report.
+  - id: apple-review
+    title: App Review Guidelines
+    publisher: Apple
+    url: https://developer.apple.com/app-store/review/guidelines/
+    review_by: "2027-06-30"
+    supports: App completeness and store review are assessed under Apple's own process.
+  - id: qa-market
+    title: Mobile app tester listings
+    publisher: Upwork
+    url: https://www.upwork.com/hire/mobile-app-testers/us/
+    review_by: "2027-06-30"
+    supports: The supplied research identifies fixed-scope freelancer rounds as a practical alternative. Posted packages vary in coverage.
+  - id: maestro
+    title: Maestro project
+    publisher: Maestro
+    url: https://github.com/mobile-dev-inc/maestro
+    review_by: "2027-06-30"
+    supports: The supplied research identifies the Apache-licensed harness for repeatable mobile UI flows under the tester's control.
+  - id: appium
+    title: Appium project
+    publisher: Appium
+    url: https://github.com/appium/appium
+    review_by: "2027-06-30"
+    supports: The supplied research identifies Appium as a separate open-source harness a tester can use to run functional checks.
+changes:
+  - "0.1.0: reviewed build matrix, evidence reconciliation, private handover and targeted fix verification."

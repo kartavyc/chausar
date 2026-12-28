@@ -1,0 +1,84 @@
+channels:
+  - id: release-inquiry
+    title: Product teams asking for release QA
+    why: A request with a release date makes it possible to quote a concrete round.
+    steps:
+      - Share the fictional report in response to a request in an indie developer group or your own inquiry channel.
+      - Record the address supplied for one reply and a stable key for the app and planned release.
+    limits:
+      - Reply through the permitted channel once. Leave nonresponses alone and honor stop requests.
+    messages: [first-reply, scope-offer]
+  - id: agency-referral
+    title: Permissioned referrals from app agencies
+    why: Small agencies sometimes need independent coverage before handing a build to a client.
+    steps:
+      - Ask an agency to let its client decide whether to share their private reply address.
+      - Stage the introduction with the client's dated permission and reuse the key if the same release is already in the queue.
+    limits:
+      - Keep client lists and prior test reports private. Use the synthetic sample in agency discussions.
+    messages: [first-reply]
+research:
+  - id: contact-ground
+    step: Identify who asked and why the release needs a second look. Check the declared request kind before offering scope.
+    source: Inbound request or permissioned written agency introduction.
+    fills: [mat_introduction.app_label, mat_introduction.request_key, mat_introduction.reply_email, mat_introduction.via, mat_introduction.permission_ref, mat_round.request_kind]
+    rule: Record the requested scope in the prospect's words without copying credentials or actual customer records.
+  - id: release-identity
+    step: Ask which install route the client controls and which Android or iOS build and target OS combinations they expect.
+    source: Developer's private release notes and platform access confirmation.
+    fills: [mat_round.round_plan, mat_round.access_ready]
+    rule: Match version, build number and artifact reference. Treat every substitute device or build as a scope question.
+  - id: safe-data
+    step: Ask how the test account is seeded, which backend the build points to and whether provider test mode is needed.
+    source: Release owner's written scope and synthetic environment confirmation.
+    fills: [mat_round.environment, mat_round.synthetic_only, mat_round.payment_mode, mat_round.scope_ref]
+    rule: Accept only staging or sandbox with synthetic identities and authorized test access. Keep credentials outside the record.
+qualification:
+  type: mat_round
+  rules:
+    - {id: build-known, when: "not empty(fields.round_plan)", points: 2, reason: The release owner has described the builds and target matrix.}
+    - {id: authorized-access, when: "fields.access_ready == true and in(fields.environment, ['staging', 'sandbox'])", points: 2, reason: A permitted test environment is ready.}
+    - {id: synthetic-plan, when: "fields.synthetic_only == true and in(fields.payment_mode, ['out_of_scope', 'provider_test_mode'])", points: 2, reason: Synthetic test data and the payment boundary are understood.}
+  disqualify:
+    - {id: unsafe-or-unrelated, when: "in(fields.request_kind, ['fake_testers', 'security', 'live_data']) or fields.environment == 'production' or fields.payment_mode == 'live'", reason: "Decline tester manipulation, security assessments, production data and live payments."}
+  tiers:
+    - {id: ready, min: 6, action: "Agree authorization, artifact identifiers, acceptance criteria and custody before commissioning."}
+    - {id: clarify, min: 0, action: "Ask for exact builds, available targets or access details and hold the round."}
+process:
+  - id: inquiry
+    state: mat_round.inquiry
+    goal: Confirm the release and why it needs a functional test round.
+    actions: [Verify contact consent and check for requests outside the offer.]
+    owner: owner
+    messages: [first-reply, decline-note]
+    exit: Move to scope for functional work only. Record a decline for excluded work.
+  - id: scope
+    state: mat_round.scoping
+    goal: Agree the exact build and scope, named devices, test identities, acceptance criteria and fixed fee.
+    actions: [Check access and approve the agreed matrix and custody reference.]
+    owner: owner
+    messages: [scope-offer, intake-note]
+    exit: Commission after the release owner has agreed in writing and the desk has reviewed that matrix.
+  - id: review
+    state: mat_round.collecting
+    goal: Reconcile supplied tester observations and prepare a private report.
+    actions: [Approve the report text and hand over only through the named route.]
+    owner: owner
+    messages: [baseline-report]
+    exit: Record the client's receipt for that revision and agree the fix batch if needed.
+onboarding:
+  type: mat_round
+  message: intake-note
+  form:
+    - {field: environment, label: Which backend will this build use?, sample: staging, missing: Tell us the name and class of the authorized test backend.}
+    - {field: access_ready, label: Are the authorized install route and synthetic test access ready?, sample: true, missing: Confirm how the tester can install the build and reach the scoped flows.}
+    - {field: synthetic_only, label: Can every scoped flow use synthetic accounts and data?, sample: true, missing: Confirm that the round uses only synthetic identities and data.}
+    - {field: payment_mode, label: Are payments excluded or in provider test mode?, sample: out_of_scope, missing: Select the correct payment boundary.}
+    - {field: scope_ref, label: Where can the owner find the dated agreement and named private handoff route?, sample: Scope QA-LANTERN-01 in the client folder, missing: Provide the agreement reference through the private route., sensitive: true}
+  required:
+    - {id: exact-matrix, what: Build identity for each platform and a list of exact device-flow pairs and acceptance criteria., why: An absent result must stay visible against the denominator., how: Enter the agreed round plan JSON and review the private scope against it., until: Hold commissioning.}
+    - {id: test-access, what: "Safe install, login and synthetic data arrangements.", why: "Real identities, OTPs and payment data do not belong in the workflow.", how: Arrange credentials privately outside Chausar and record access readiness only., until: Keep the round in scope review.}
+retention:
+  - {id: next-release, type: mat_round, when: "in(state, ['acknowledged', 'retested'])", every: once, action: Ask whether the next release needs a fresh matrix and which unrun combinations matter most.}
+upsell:
+  - {id: new-matrix, type: mat_round, when: "state == 'retested' and coalesce(fields.open_findings, 0) > 0", every: once, action: Quote a new scope on request for further fixes or newly named devices. Keep prior observations in their original round.}

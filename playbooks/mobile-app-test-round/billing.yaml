@@ -1,0 +1,22 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: acknowledged-release
+    title: One fee for the receipted baseline round
+    every: once
+    for:
+      type: mat_round
+      bill_to: customer
+      if: "in(state, ['acknowledged', 'retested']) and not empty(fields.receipt.revision) and fields.receipt.revision == fields.baseline.revision and coalesce(fields.observed_cells, 0) > 0"
+    components: [release-round]
+    message: invoice-note
+    approval: true
+terms: After the handover month closes, review the fixed fee against the agreed scope. The included verification check does not add a line. A round blocked before any functional observation stays unbilled.
+late:
+  - Confirm issue, due date and payments before discussing a late balance through the client's private route.
+  - Set collection aside while the client disputes which report, scope or fee was accepted.
+disputes: Compare the dated quote, reviewed report revision and private receipt before the owner makes any correction in Money.
+tax: Ask the accountant to confirm treatment and service code before approving issue.
