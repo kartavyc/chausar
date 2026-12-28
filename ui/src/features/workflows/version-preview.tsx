@@ -17,6 +17,7 @@ import type { View } from "./view";
 export function VersionPreview({
   id,
   version,
+  hash,
   draft,
   editing,
   canRestore,
@@ -26,6 +27,7 @@ export function VersionPreview({
 }: {
   id: string;
   version: number;
+  hash: string;
   draft: Def;
   editing: Editing;
   canRestore: boolean;
@@ -34,19 +36,21 @@ export function VersionPreview({
   onClose: () => void;
 }) {
   const history = useVersionHistory(id);
-  const listed = history.error ? undefined : history.data?.some((v) => v.version === version);
-  const query = useOp("workflows.get", { id, version }, { enabled: listed === true });
+  const entry = history.error ? undefined : history.data?.find((v) => v.version === version);
+  const listed = entry !== undefined;
+  const query = useOp("workflows.get", { id, version }, { enabled: listed });
   const [busy, setBusy] = useState(false);
   const [rejected, setRejected] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const current = query.error ? undefined : query.data;
   const restorable = canRestore && listed && current && current.version !== version;
-  const changed = rejected || editing.def !== draft || editing.saving === "clash";
+  const versionChanged = (entry && entry.hash !== hash) || (current && current.hash !== hash);
+  const changed = rejected || editing.def !== draft || editing.saving === "clash" || versionChanged;
   const alreadyCurrent = editing.saving === "saved" && current?.hash === editing.hash();
-  const restore = async (target: WorkflowView) => {
+  const restore = async () => {
     setBusy(true);
     try {
-      if (await editing.restore(version, { hash: target.hash, draft })) {
+      if (await editing.restore(version, { hash, draft })) {
         toast(t("Version {n} is back as the newest one.", { n: version }));
         onClose();
       } else setBlocked(true);
@@ -75,7 +79,7 @@ export function VersionPreview({
             kind="primary"
             disabled={changed || history.isFetching || query.isFetching}
             busy={busy}
-            onClick={() => void restore(current)}
+            onClick={() => void restore()}
           >
             {t("Bring this one back")}
           </Button>
@@ -84,7 +88,7 @@ export function VersionPreview({
     >
       {history.error ? (
         <ErrorNote error={history.error} onRetry={() => void history.refetch()} />
-      ) : listed === false ? (
+      ) : history.data && !listed ? (
         <p role="alert" className="mb-3 text-mute">
           {t("This version is no longer among the latest 50. Choose a newer version.")}
         </p>
@@ -101,6 +105,7 @@ export function VersionPreview({
       ) : null}
       {!history.error && !history.data && <Load query={history}>{() => null}</Load>}
       {listed &&
+        !versionChanged &&
         (query.error ? (
           <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
         ) : (

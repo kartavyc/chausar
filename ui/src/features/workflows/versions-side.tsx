@@ -38,7 +38,7 @@ export function VersionsSide({
   workflow: WorkflowView;
   editing: Editing;
   canRestore: boolean;
-  onPreview: (version: number) => void;
+  onPreview: (version: number, hash: string) => void;
   onClose: () => void;
   onPick: (node: string) => void;
 }) {
@@ -120,7 +120,7 @@ export function VersionsSide({
                         />
                       }
                       items={[
-                        { label: t("Preview version"), onSelect: () => onPreview(v.version) },
+                        { label: t("Preview version"), onSelect: () => onPreview(v.version, v.hash) },
                         canRestore &&
                           v.version !== w.version && {
                             label: t("Bring this one back"),

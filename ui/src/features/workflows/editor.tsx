@@ -88,7 +88,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const [issue, setIssue] = useState<{ problem: WorkflowProblem; config: Step["config"] }>();
   const selected = useMemo(() => picked.filter((id) => find(def, id)), [picked, def]);
   const [side, setSide] = useState<SideName | null>(null);
-  const [preview, setPreview] = useState<{ version: number; draft: Def } | null>(null);
+  const [preview, setPreview] = useState<{ version: number; hash: string; draft: Def } | null>(null);
   const workspace = useWorkspace();
   const canBrowse = useMay("workflows.versions") && w.workspace_id === workspace.id;
   const canRestore = useMay("workflows.restore") && w.state !== "archived";
@@ -270,7 +270,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
       workflow={w}
       editing={e}
       canRestore={canRestore}
-      onPreview={(version) => setPreview({ version, draft: def })}
+      onPreview={(version, hash) => setPreview({ version, hash, draft: def })}
       onClose={() => setSide(null)}
       onPick={(id) => select([id])}
     />
@@ -479,6 +479,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
         <VersionPreview
           id={w.id}
           version={preview.version}
+          hash={preview.hash}
           draft={preview.draft}
           editing={e}
           canRestore={canRestore}

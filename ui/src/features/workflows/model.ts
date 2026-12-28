@@ -293,7 +293,7 @@ export function addStep(
   return { def: { ...def, nodes: [...def.nodes, make(spot)] }, id };
 }
 
-/** Take steps out. A step between two others leaves them joined. */
+/** Take steps out. A single continuing path can be joined across a removed step. */
 export function remove(def: Def, ids: Iterable<string>): Def {
   let next = def;
   for (const id of ids) {
@@ -305,7 +305,8 @@ export function remove(def: Def, ids: Iterable<string>): Def {
       edges: next.edges.filter((e) => e.from !== id && e.to !== id),
     };
     const onward = out.length === 1 ? out[0] : undefined;
-    if (onward)
+    // Removing a step must not turn a selected outcome into an unconditional path.
+    if (onward && portOf(onward) === OUT)
       for (const e of into)
         if ((e.type ?? null) === (onward.type ?? null))
           next = connect(next, e.from, portOf(e), onward.to, undefined, e.type);

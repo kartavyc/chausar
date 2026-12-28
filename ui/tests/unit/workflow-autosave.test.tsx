@@ -3,8 +3,9 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowView } from "@/contracts";
 import { EngineError, asError } from "@/engine/client";
+import { connect } from "@/features/workflows/connections";
 import { judge, listDrafts, readDraft, scopeOf } from "@/features/workflows/drafts";
-import { type Def, defOf } from "@/features/workflows/model";
+import { type Def, defOf, remove } from "@/features/workflows/model";
 import { type Editing, useEditing } from "@/features/workflows/use-editing";
 
 /** A definition whose one visible difference is the trigger's title. */
@@ -361,6 +362,63 @@ describe("autosave", () => {
     expect(screen.get().saving).toBe("saved");
     expect(titleOf(engine.def)).toBe("Arrived");
     expect(copies()).toEqual([]);
+  });
+
+  it.each([false, true])(
+    "gives newer edits their full pause after reconnecting (flushed: %s)",
+    async (flush) => {
+      engine.refuse = "unavailable";
+      const screen = await open();
+      await screen.type("While disconnected");
+      await screen.wait();
+      status.state = "connecting";
+      await screen.render();
+      await screen.type("Latest edit");
+      if (flush) await act(async () => expect(await screen.get().flush()).toBe(false));
+      await screen.wait(100);
+      const before = saves();
+      engine.refuse = null;
+      status.state = "online";
+      await screen.render();
+      await screen.wait(299);
+      expect(saves()).toBe(before);
+      expect(titleOf(engine.def)).toBe("Saved");
+      await screen.wait(1);
+      expect(saves()).toBe(before + 1);
+      expect(titleOf(engine.def)).toBe("Latest edit");
+    },
+  );
+
+  it("keeps a lone condition branch from becoming an ordinary path when removing the condition", async () => {
+    const graph = defOf({
+      nodes: [
+        ...def("Start").nodes,
+        { id: "check", kind: "condition", config: { expression: "true" } },
+        { id: "finish", kind: "end", config: { result: "Ready" } },
+      ],
+      edges: [{ from: "start", to: "check" }],
+    });
+    engine.write(graph);
+    const screen = await open();
+    const change = (f: (d: Def) => Def) => act(() => screen.get().change(f));
+    await change((d) => connect(d, "start", "yes", "finish"));
+    await change((d) => connect(d, "check", "yes", "finish", undefined, "text"));
+    await screen.wait();
+    expect(saves()).toBe(0);
+
+    await change((d) => connect(d, "check", "yes", "finish"));
+    await screen.wait();
+    const joined = engine.def.edges;
+    expect(joined).toEqual([...graph.edges, { from: "check", port: "yes", to: "finish" }]);
+    await change((d) => remove(d, ["check"]));
+    await screen.wait();
+    expect(engine.def.edges).toEqual([]);
+    await act(() => screen.get().undo());
+    await screen.wait();
+    expect(engine.def.edges).toEqual(joined);
+    await act(() => screen.get().redo());
+    await screen.wait();
+    expect(engine.def.edges).toEqual([]);
   });
 });
 

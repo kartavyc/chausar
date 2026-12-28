@@ -318,7 +318,14 @@ export function useEditing(view: WorkflowView): Editing {
 
   const online = useStatus().state === "online";
   const reconnect = useEffectEvent(() => {
-    if (retryOnConnection.current) void save();
+    if (!retryOnConnection.current) return;
+    const remaining = saveAfter.current - Date.now();
+    if (remaining <= 0) {
+      void save();
+    } else {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => void save(true), remaining);
+    }
   });
   useEffect(() => {
     if (online) reconnect();

@@ -9,7 +9,14 @@ import { VersionsSide } from "@/features/workflows/versions-side";
 import type { MenuItem } from "@/kit";
 import { prefs } from "@/kit/prefs";
 
-const env = vi.hoisted(() => ({ owner: true, latest: 50, revoked: false, read: vi.fn() }));
+const env = vi.hoisted(() => ({
+  owner: true,
+  latest: 50,
+  revoked: false,
+  listedHash: "hash-1",
+  graphHash: "hash-1",
+  read: vi.fn(),
+}));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useAction: () => ({ mutate: vi.fn() }),
@@ -59,13 +66,14 @@ const workflow = () =>
   }) as unknown as WorkflowView;
 
 env.read.mockImplementation((op, input, options) => {
-  if (op === "workflows.get") return { data: { ...workflow(), shown_version: input.version, hash: "old" } };
+  if (op === "workflows.get")
+    return { data: { ...workflow(), shown_version: input.version, hash: env.graphHash } };
   if (op !== "workflows.versions") throw new Error(op);
   // Even a server that ignores limits and sends the full history must never offer a 51st choice.
   const all: WorkflowVersion[] = Array.from({ length: env.latest }, (_, i) => ({
     version: env.latest - i,
     workflow_id: id,
-    hash: "hash-" + (env.latest - i),
+    hash: i === env.latest - 1 ? env.listedHash : "hash-" + (env.latest - i),
     by: "owner",
     hands: [],
     live: i === env.latest - 1,
@@ -80,6 +88,8 @@ afterEach(() => {
   env.latest = 50;
   env.revoked = false;
   env.owner = true;
+  env.listedHash = "hash-1";
+  env.graphHash = "hash-1";
   env.read.mockClear();
 });
 
@@ -94,11 +104,12 @@ const panel = () =>
       onClose={vi.fn()}
     />,
   );
-const preview = () =>
+const preview = (hash = "hash-1") =>
   renderToStaticMarkup(
     <VersionPreview
       id={id}
       version={1}
+      hash={hash}
       editing={editing}
       draft={editing.def}
       canRestore={env.owner}
@@ -148,6 +159,21 @@ it("withdraws restore when review access changes or a new save displaces the pre
   prefs.set({ ...initial, language: "hi" });
   expect(preview()).toContain("यह संस्करण अब सबसे नए 50 संस्करणों में नहीं है।");
   expect(editing.restore).not.toHaveBeenCalled();
+});
+
+it.each(["listedHash", "graphHash"] as const)("requires a fresh preview when %s changes", (arrival) => {
+  expect(preview()).toContain("This version has no steps.");
+  env[arrival] = "revised";
+  const changed = preview();
+  expect(changed).toContain("The workflow changed during review.");
+  expect(changed).toContain(' disabled=""');
+  expect(changed).not.toContain("This version has no steps.");
+
+  env.listedHash = env.graphHash = "revised";
+  expect(preview()).toContain("The workflow changed during review.");
+  const reopened = preview("revised");
+  expect(reopened).toContain("Bring this one back");
+  expect(reopened).not.toContain(' disabled=""');
 });
 
 it("hides cached rows and the open graph if the workspace refuses a refresh", () => {
