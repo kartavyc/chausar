@@ -2,6 +2,15 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Remove addresses and private details from the public title and summary.":
+    "सार्वजनिक शीर्षक और सारांश से पते और निजी जानकारी हटाएँ।",
+  "Make a public marketplace preview": "मार्केटप्लेस का सार्वजनिक पूर्वावलोकन बनाएँ",
+  "Revoke a marketplace preview link": "मार्केटप्लेस के पूर्वावलोकन का लिंक बंद करें",
+  "Find the exact package for local review": "स्थानीय समीक्षा के लिए वही पैकेज ढूँढें",
+  "Too many preview links. Revoke one or wait an hour.":
+    "पूर्वावलोकन के बहुत ज़्यादा लिंक हैं। कोई लिंक बंद करें या एक घंटा इंतज़ार करें।",
+  "Share a marketplace preview with anyone with the link for one hour":
+    "एक घंटे के लिए लिंक वाले सभी लोगों को मार्केटप्लेस का पूर्वावलोकन दिखाएँ",
   "Preview a pinned repository plugin": "चुने हुए कमिट का रिपॉज़िटरी प्लगइन देखें",
   "Enter a public GitHub repository URL.": "सार्वजनिक GitHub रिपॉज़िटरी का URL डालें।",
   "Enter the full 40-character commit SHA.": "कमिट का पूरा 40 वर्ण वाला SHA डालें।",

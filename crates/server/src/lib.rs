@@ -19,6 +19,7 @@ pub use devices::connections::ConnectionGuard;
 mod follow_ups;
 pub mod guard;
 pub mod headers;
+pub mod market_preview;
 mod mcp_client;
 pub use mcp_client::{MCP_REQUEST_PREFIX, McpTaskWork, mcp_run_current};
 pub mod moving;

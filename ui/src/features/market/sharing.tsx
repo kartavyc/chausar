@@ -21,6 +21,7 @@ import {
 } from "@/kit";
 import { useCan, useOwner } from "@/shell/role";
 import { AgentTemplateParts, useAgentTemplateParts, type TemplateSelection } from "./agent-template-parts";
+import { PreviewLinks } from "./public-preview";
 import { Rows } from "./rows";
 import { useOwnItems } from "./sources";
 import { kindName } from "./words";
@@ -209,6 +210,9 @@ function Submissions() {
           }
           return (
             <>
+              {data.can_review && !!data.preview_links?.length && (
+                <PreviewLinks links={data.preview_links} refresh={() => void own.refetch()} />
+              )}
               {data.can_review && can("market.review") && (
                 <ReviewQueue
                   items={queue}

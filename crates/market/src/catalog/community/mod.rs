@@ -1,6 +1,7 @@
 //! Packages shared with the workspaces on one engine. Approval never grants install or
 //! execution rights. Pending and retired revisions are never catalogue entries.
 mod edition;
+pub mod links;
 
 use super::package::{self, Package, PackageKind};
 use super::sources::{Entry, SourceRef};
@@ -100,6 +101,9 @@ pub struct MarketSubmission {
 pub struct MarketSubmissions {
     pub can_review: bool,
     pub items: Vec<MarketSubmission>,
+    /// Local management handles, never the secret URLs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_links: Option<Vec<links::MarketPreviewLink>>,
     /// The pending submissions across this service, visible only on the host.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_queue: Option<Vec<QueuedSubmission>>,
@@ -192,7 +196,8 @@ fn revisions(c: &Ctx) -> Result<MarketSubmissions> {
         } else {
             None
         };
-        Ok(MarketSubmissions { can_review, items, review_queue })
+        let preview_links = can_review.then(|| links::list(c, db, ws)).transpose()?;
+        Ok(MarketSubmissions { can_review, items, review_queue, preview_links })
     })
 }
 
@@ -417,6 +422,7 @@ pub fn current(db: &Connection, source: &str, p: &Package) -> Result<()> {
 
 pub fn register(s: &mut Setup) {
     s.machine::<SubmissionMachine>();
+    links::register(s);
     let o = &mut s.ops;
     o.add(
         Op::read("market.submissions", "Review sharing history").ui_only().owner_only(),

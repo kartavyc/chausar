@@ -38,6 +38,9 @@ pub fn routes() -> Vec<Box<dyn Routes>> {
         Box::new(chausar_agents::Mcp),
         Box::new(chausar_dashboards::Dashboards),
         Box::new(chausar_files::FileRoutes),
+        Box::new(chausar_server::market_preview::MarketPreview(
+            chausar_market::catalog::community::links::page,
+        )),
         Box::new(chausar_careers::Pages),
         Box::new(chausar_content::site::SiteRoutes),
     ]

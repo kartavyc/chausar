@@ -1,4 +1,5 @@
 mod agents;
+mod links;
 
 use super::common::Desk;
 use chausar_kernel::{Actor, Autonomy, Code, Ctx, Effect, Reach, Role, machine::describe};

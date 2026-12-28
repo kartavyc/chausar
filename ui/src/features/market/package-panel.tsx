@@ -11,6 +11,7 @@ import { Panel, closePanel, openPanel } from "@/shell/panel";
 import { useCan, useMay } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { effectWords } from "@/features/connections/words";
+import { PreviewButton, ReviewFromPreview } from "./public-preview";
 import { Launch } from "./launch";
 import { Assignment } from "./assignment";
 import { SkillText } from "./skill-sets";
@@ -35,6 +36,17 @@ import {
 
 /** One package: what it is, who made it, what it may do worst first, what it needs, and what an update changes. */
 export default function PackagePanel({ id }: PanelProps) {
+  if (id.startsWith("preview/")) {
+    return (
+      <Panel title={t("Marketplace")}>
+        <ReviewFromPreview id={id.slice(8)}>{(d) => <Page key={id} d={d} fromPreview />}</ReviewFromPreview>
+      </Panel>
+    );
+  }
+  return <CatalogPackage id={id} />;
+}
+
+function CatalogPackage({ id }: PanelProps) {
   const pinned = parseSuggestion(id);
   const ref = pinned ?? parseRef(id);
   const page = useOp(
@@ -94,7 +106,7 @@ function PinnedPage({
   );
 }
 
-function Page({ d, pinned }: { d: Detail; pinned?: boolean }) {
+function Page({ d, pinned, fromPreview }: { d: Detail; pinned?: boolean; fromPreview?: boolean }) {
   const can = useCan();
   const installKey = useDraftKey(["install", d.kind, d.id, d.source.id].join("/"));
   const [making, make] = useState(false);
@@ -102,8 +114,10 @@ function Page({ d, pinned }: { d: Detail; pinned?: boolean }) {
   const missingField = d.needs.find((n) => n.kind === "records" && !n.ready);
   // In the address, so the dialog stays open when the panel turns into a sheet on a narrow window.
   const [asked, setAsked] = useQueryValue("install");
-  const installing = asked === "1";
-  const setInstalling = (on: boolean) => setAsked(on ? "1" : null);
+  // A preview link can never request an installation dialog through its query string.
+  const [requested, request] = useState(false);
+  const installing = fromPreview ? requested : asked === "1";
+  const setInstalling = (on: boolean) => (fromPreview ? request(on) : setAsked(on ? "1" : null));
   const installed = d.installed;
   // Installation is exclusive by kind and id, but the catalogue deliberately
   // keeps a different publisher's copy separate. Never treat one as the other.
@@ -139,6 +153,7 @@ function Page({ d, pinned }: { d: Detail; pinned?: boolean }) {
         </p>
       </div>
 
+      {!fromPreview && <PreviewButton key={d.content} d={d} />}
       {!installed && matches(d) && (
         <div className="space-y-2 rounded-xl bg-wash p-3">
           <p className="text-sm font-medium">

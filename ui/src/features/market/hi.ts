@@ -4,6 +4,19 @@ import { fileSkillHi } from "./skill-file-hi";
 /** The marketplace, in Hindi. */
 export const hi = {
   ...fileSkillHi,
+  "Share a public preview": "सार्वजनिक पूर्वावलोकन शेयर करें",
+  "This preview is unavailable. Ask for a new link.": "यह पूर्वावलोकन उपलब्ध नहीं है। नया लिंक माँगें।",
+  "Create one-hour link": "एक घंटे का लिंक बनाएँ",
+  "Preview link": "पूर्वावलोकन का लिंक",
+  "Copy this link now. Revoke it in Marketplace under Shared.":
+    "यह लिंक अभी कॉपी करें। इसे बंद करने के लिए मार्केटप्लेस के साझा किए गए भाग में जाएँ।",
+  "Anyone with the link can read the details above. Review them for private information. Installation requires a separate decision in Chausar.":
+    "लिंक वाला कोई भी व्यक्ति ऊपर की जानकारी पढ़ सकता है। जाँचें कि इसमें निजी जानकारी न हो। इंस्टॉल करने का फ़ैसला चौसर में अलग से लेना होगा।",
+  "This replaces your previous link for this package. Access ends in one hour or when the service restarts.":
+    "यह लिंक इस पैकेज के आपके पिछले लिंक की जगह लेगा। एक घंटे बाद या सेवा दोबारा शुरू होने पर लिंक बंद हो जाएगा।",
+  "This link works only on this computer.": "यह लिंक सिर्फ़ इसी कंप्यूटर पर काम करता है।",
+  "Public preview links": "सार्वजनिक पूर्वावलोकन के लिंक",
+  "Revoke link": "लिंक बंद करें",
   ...appHi,
   ...repositoryHi,
   "Include a paused routine": "एक रुका हुआ नियमित काम भी जोड़ें",
