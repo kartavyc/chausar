@@ -5,7 +5,7 @@ import { type Provider, useAction, useCurrentServer, useHas, useOp } from "@/eng
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, Progress, confirm, toast } from "@/kit";
 import { CodexReleaseChecks, releaseCheck } from "./codex-copies-check";
-import { CodexDownloadRecovery, downloadRecovery } from "./codex-copies-recovery";
+import { CodexDownloadRecovery } from "./codex-copies-recovery";
 
 const mb = (n: number) => (n / 1000000).toFixed(1);
 
@@ -51,7 +51,7 @@ export function CodexCopies({ p }: { p: Provider }) {
   const latest = checkAgain || checks?.outcome === "checking" ? null : data.available;
   const installed = latest && data.copies.some((c) => c.sha256 === latest.sha256);
   const progress = data.download;
-  const recovery = progress ? undefined : downloadRecovery(data);
+  const recovery = progress ? undefined : data.download_recovery;
   const retry =
     latest && recovery?.release.sha256 === latest.sha256 && recovery.release.version === latest.version;
   const cancelling =

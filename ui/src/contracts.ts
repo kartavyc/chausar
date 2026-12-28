@@ -2871,6 +2871,7 @@ export type CodexProgram = {
   copies: CodexRelease[];
   available?: CodexRelease | null;
   download?: CodexDownload | null;
+  download_recovery?: DownloadRecovery | null;
   release_check: CheckStatus;
   system_found: boolean;
 };
@@ -4488,6 +4489,13 @@ export type Download = {
 export type DownloadIn = {
   site_id: string;
   handover_id: string;
+};
+
+export type DownloadOutcome = "cancelled" | "failed" | "interrupted";
+
+export type DownloadRecovery = {
+  release: CodexRelease;
+  outcome: DownloadOutcome;
 };
 
 export type DownloadedMailAttachment = {
