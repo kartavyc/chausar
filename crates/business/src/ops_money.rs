@@ -11,7 +11,7 @@ use crate::money::{calc, render};
 use crate::objects::{self, Object};
 use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::{
-    Actor, Ctx, Dispatch, Effect, Error, Facts, Machine, Money, Ms, Op, Receipt, Result, Setup, Tx,
+    Actor, Ctx, Dispatch, Effect, Error, Facts, Machine, Ms, Op, Receipt, Result, Setup, Tx,
 };
 use rusqlite::Connection;
 use schemars::JsonSchema;

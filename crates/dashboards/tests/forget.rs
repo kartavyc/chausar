@@ -88,10 +88,26 @@ async fn forgetting_removes_a_person_from_every_table() {
     // The agent asks; the approval carries the summary. Then the owner issues it.
     assert!(bot.call("money.invoice_issue", json!({"id": inv["id"]})).await.is_err());
     ok(&me, "money.invoice_issue", json!({"id": inv["id"]})).await;
-    let imported = ok(&me, "money.bank_import", json!({
-        "csv": "Txn Date,Narration,Ref No,Debit,Credit\n06/01/2026,Synthetic transfer,TEST1,,1000.00\n",
-    })).await;
-    let payment = bot.call("money.payment_record", json!({"invoice": inv["id"], "amount_minor": 100_000, "bank_line": imported["lines"][0]["id"], "reference": format!("UPI from {PHONE}")})).await.unwrap_err();
+    let imported = ok(
+        &me,
+        "money.bank_import",
+        json!({
+            "csv": "Txn Date,Narration,Ref No,Debit,Credit\n06/01/2026,Synthetic transfer,TEST1,,1000.00\n",
+        }),
+    )
+    .await;
+    let payment = bot
+        .call(
+            "money.payment_record",
+            json!({
+                "invoice": inv["id"],
+                "amount_minor": 100_000,
+                "bank_line": imported["lines"][0]["id"],
+                "reference": format!("UPI from {PHONE}"),
+            }),
+        )
+        .await
+        .unwrap_err();
     assert_eq!(payment.code, Code::ApprovalRequired);
     let data = payment.data.unwrap();
     let approval_id = data["approval_id"].as_str().unwrap();
@@ -99,7 +115,8 @@ async fn forgetting_removes_a_person_from_every_table() {
     ok(&me, "approvals.answer", json!({"id": approval_id, "approve": true, "seen": get().facts.bound})).await;
     testkit::eventually("payment review to finish", || {
         matches!(get().state, ApprovalState::Done | ApprovalState::Failed)
-    }).await;
+    })
+    .await;
     assert_eq!(get().state, ApprovalState::Done, "{:?}", get());
     let draft = ok(
         &me,
