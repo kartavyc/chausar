@@ -311,6 +311,15 @@ export const hi = {
   "Request queued. Your messages stay here.": "अनुरोध कतार में है। आपके संदेश यहीं रहेंगे।",
   "There is no more history to shorten.": "छोटा करने के लिए कोई और पुरानी बातचीत नहीं है।",
   "Could not shorten this chat.": "इस चैट का इतिहास छोटा नहीं हो सका।",
+  "{n} selected across all results": "सभी नतीजों में {n} चुने गए",
+  "Select visible rows": "दिख रही पंक्तियाँ चुनें",
+  "Deselect visible rows": "दिख रही पंक्तियों का चयन हटाएँ",
+  "Review selected rows": "चुनी हुई पंक्तियाँ जाँचें",
+  "Check these external results before adding them to your draft.":
+    "इन बाहरी नतीजों को ड्राफ़्ट में जोड़ने से पहले जाँचें।",
+  "Add reviewed rows to draft": "जाँची हुई पंक्तियाँ ड्राफ़्ट में जोड़ें",
+  "Select fewer rows to keep the quote under 4,000 characters.":
+    "उद्धरण को 4,000 अक्षरों से कम रखने के लिए कम पंक्तियाँ चुनें।",
   "External data from {tool}": "{tool} से मिले बाहरी आँकड़े",
   "Saved results from this tool call. Check them before using them.":
     "इस टूल से मिले सहेजे गए नतीजे। इस्तेमाल करने से पहले इन्हें जाँच लें।",
