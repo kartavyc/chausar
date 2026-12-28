@@ -28,32 +28,77 @@ fn display_name(wire: &str) -> Option<String> {
     Some(display)
 }
 
-fn entry(line: &str, literal: Option<Vec<u8>>, configured_sent: Option<&str>) -> Option<MailFolder> {
+struct Listed {
+    id: String,
+    delimiter: Option<char>,
+    flags: Vec<String>,
+}
+
+impl Listed {
+    fn has(&self, flag: &str) -> bool {
+        self.flags.iter().any(|found| found == flag)
+    }
+
+    fn selectable(&self) -> bool {
+        !self.has("\\NOSELECT") && !self.has("\\NONEXISTENT")
+    }
+
+    fn move_destination(&self) -> bool {
+        self.selectable() && !self.id.eq_ignore_ascii_case("INBOX") && !self.has("\\INBOX")
+    }
+
+    fn folder(self) -> MailFolder {
+        let path: Vec<_> = self
+            .delimiter
+            .map_or_else(|| vec![self.id.as_str()], |d| self.id.split(d).collect())
+            .into_iter()
+            .map(|part| display_name(part).unwrap_or_else(|| part.into()))
+            .collect();
+        let name = path.last().cloned().unwrap_or_default();
+        MailFolder { id: self.id, name, path }
+    }
+}
+
+pub(super) fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.trim() == id && id.len() <= 512 && id.is_ascii() && !id.chars().any(char::is_control)
+}
+
+pub(super) fn source_key(binding: &str, id: &str) -> String {
+    crate::content_hash(&json!([binding, id]))
+}
+
+fn entry(line: &str, literal: Option<Vec<u8>>) -> Option<Listed> {
     let upper = line.to_ascii_uppercase();
     let (flags, _) = upper.strip_prefix("* LIST (")?.split_once(')')?;
     let rest = line[8 + flags.len() + 1..].trim_start();
-    if flags.split_ascii_whitespace().any(|flag| {
-        matches!(
-            flag,
-            "\\NOSELECT"
-                | "\\NONEXISTENT"
-                | "\\SENT"
-                | "\\DRAFTS"
-                | "\\TRASH"
-                | "\\JUNK"
-                | "\\ALL"
-                | "\\INBOX"
-        )
-    }) {
-        return None;
-    }
     let id = mailbox_name(rest, literal)?;
-    if id.trim() != id
-        || id.is_empty()
-        || id.len() > 512
-        || id.chars().any(char::is_control)
-        || configured_sent == Some(id.as_str())
-        || matches!(
+    let delimiter = match rest.split_once(' ')?.0 {
+        nil if nil.eq_ignore_ascii_case("NIL") => None,
+        token => {
+            let mut chars = token.strip_prefix('"')?.strip_suffix('"')?.chars();
+            let delimiter = chars.next()?;
+            let delimiter = if delimiter == '\\' { chars.next()? } else { delimiter };
+            if chars.next().is_some() {
+                return None;
+            }
+            Some(delimiter)
+        }
+    };
+    Some(Listed { id, delimiter, flags: flags.split_ascii_whitespace().map(str::to_string).collect() })
+}
+
+fn eligible_for_poll(folder: &Listed, configured_sent: Option<&str>) -> bool {
+    let id = &folder.id;
+    folder.selectable()
+        && !["\\SENT", "\\DRAFTS", "\\TRASH", "\\JUNK", "\\ALL", "\\INBOX"]
+            .iter()
+            .any(|flag| folder.has(flag))
+        && id.trim() == id
+        && !id.is_empty()
+        && id.len() <= 512
+        && !id.chars().any(char::is_control)
+        && configured_sent != Some(id.as_str())
+        && !matches!(
             id.to_ascii_lowercase().as_str(),
             "inbox"
                 | "sent"
@@ -66,20 +111,39 @@ fn entry(line: &str, literal: Option<Vec<u8>>, configured_sent: Option<&str>) ->
                 | "trash"
                 | "deleted items"
         )
-    {
-        return None;
+}
+
+async fn listed(m: &mut Imap, pattern: &str) -> Result<Vec<Listed>> {
+    Ok(inbound::list(m, pattern).await?.into_iter().filter_map(|(line, data)| entry(&line, data)).collect())
+}
+
+/// Verify the exact wire name. LIST patterns may also return other folders.
+pub(super) async fn destination(m: &mut Imap, id: &str) -> Result<bool> {
+    let folders = listed(m, id).await?;
+    let mut named = folders.iter().filter(|folder| folder.id == id);
+    let Some(found) = named.next().filter(|folder| folder.move_destination()) else {
+        return Err(Error::not_found("selectable mail folder", id));
+    };
+    if named.next().is_some() {
+        return Err(Error::conflict("The mail server listed this folder more than once."));
     }
-    let delimiter = rest.split_once(' ').and_then(|(d, _)| {
-        let mut chars = d.strip_prefix('"')?.strip_suffix('"')?.chars();
-        let delimiter = chars.next()?;
-        let delimiter = if delimiter == '\\' { chars.next()? } else { delimiter };
-        chars.next().is_none().then_some(delimiter)
-    });
-    let wire_path = delimiter.map_or_else(|| vec![id.as_str()], |d| id.split(d).collect());
-    let path: Vec<_> =
-        wire_path.into_iter().map(|part| display_name(part).unwrap_or_else(|| part.into())).collect();
-    let name = path.last()?.to_owned();
-    Some(MailFolder { id, name, path })
+    Ok(["\\ALL", "\\FLAGGED", "\\IMPORTANT"].iter().any(|flag| found.has(flag)))
+}
+
+pub(super) async fn destinations(c: &Conn, k: Cfg) -> Result<Value> {
+    super::organize::current_account(c)?;
+    let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await?;
+    let mut by_id = std::collections::BTreeMap::new();
+    for folder in listed(&mut m, "*").await? {
+        if valid_id(&folder.id) {
+            let id = folder.id.clone();
+            let available = folder.move_destination().then(|| folder.folder());
+            by_id.entry(id).and_modify(|f| *f = None).or_insert(available);
+        }
+    }
+    m.logout().await;
+    super::organize::current_account(c)?;
+    Ok(json!({"connection_id":c.row.id, "folders":by_id.into_values().flatten().collect::<Vec<_>>()}))
 }
 
 async fn connect(c: &Conn) -> Result<(Cfg, Imap)> {
@@ -91,10 +155,11 @@ async fn connect(c: &Conn) -> Result<(Cfg, Imap)> {
 
 async fn eligible(c: &Conn, m: &mut Imap) -> Result<Vec<MailFolder>> {
     let sent = c.config_str("sent_folder");
-    let mut found: Vec<_> = inbound::list(m)
+    let mut found: Vec<_> = listed(m, "*")
         .await?
         .into_iter()
-        .filter_map(|(line, data)| entry(&line, data, sent.as_deref()))
+        .filter(|folder| eligible_for_poll(folder, sent.as_deref()))
+        .map(Listed::folder)
         .collect();
     found.sort_by(|a, b| a.path.cmp(&b.path).then(a.id.cmp(&b.id)));
     found.dedup_by(|a, b| a.id == b.id);
@@ -114,7 +179,7 @@ pub(crate) struct Cursor {
     last: u32,
 }
 
-fn examined(rows: &Lines, completion: &str, key: &str) -> Result<u32> {
+pub(super) fn examined(rows: &Lines, completion: &str, key: &str) -> Result<u32> {
     let prefix = format!("OK [{key} ");
     let invalid = || net("IMAP", false, "the folder did not provide a usable UID checkpoint");
     let mut values = rows
@@ -124,9 +189,9 @@ fn examined(rows: &Lines, completion: &str, key: &str) -> Result<u32> {
         .map(str::to_ascii_uppercase)
         .filter_map(|line| {
             line.strip_prefix(&prefix)
-                .map(|tail| tail.split_once(']').and_then(|(n, _)| n.parse::<u32>().ok()))
+                .map(|tail| tail.split_once(']').and_then(|(n, _)| super::organize::number(n)))
         })
-        .map(|n| n.filter(|n| *n > 0).ok_or_else(invalid));
+        .map(|n| n.ok_or_else(invalid));
     let value = values.next().ok_or_else(invalid)??;
     for n in values {
         if n? != value {
@@ -155,7 +220,7 @@ pub(crate) async fn poll(
     let mut messages = vec![];
     if last < latest {
         let end = last.saturating_add(50).min(latest);
-        let key = crate::content_hash(&json!([binding, id]));
+        let key = source_key(binding, id);
         let folder = inbound::SelectedFolder { key: &key, enrolled_at };
         messages = inbound::read_range(
             &mut m,

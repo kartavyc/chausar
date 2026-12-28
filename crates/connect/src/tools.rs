@@ -1,6 +1,6 @@
 //! Connected services as tools: `<connector>.<verb>` and `mcp.<server>.<tool>`.
 
-use crate::adapters::{email, mail::move_inbox};
+use crate::adapters::{email, mail::organize};
 use crate::connection::{self, Connection, ConnectionState};
 use crate::hub::Hub;
 use crate::manifest::{Manifest, SignInKind, Verb};
@@ -100,7 +100,7 @@ pub fn pick(ctx: &Ctx, m: &Manifest, wanted: Option<&str>) -> Result<Connection>
 }
 
 /// Something leaving for the outside world never picks between accounts by itself.
-fn choose_one(ctx: &Ctx, m: &Manifest) -> Result<()> {
+fn choose_one(ctx: &Ctx, m: &Manifest, mailbox_organization: bool) -> Result<()> {
     let ws = ctx.workspace()?;
     let ok: Vec<_> = ctx
         .read(|db| connection::list(db, ws, Some(&m.id)))?
@@ -112,8 +112,16 @@ fn choose_one(ctx: &Ctx, m: &Manifest) -> Result<()> {
             .iter()
             .map(|c| json!({ "connection_id": c.id, "account": crate::who::account_name(c) }))
             .collect();
-        return Err(Error::invalid(format!("More than one {} account could send this.", m.name))
-            .recovery("Say which one with connection_id. Nothing was sent.")
+        let (message, recovery) = if mailbox_organization {
+            ("More than one IMAP account is connected.".into(), "Choose the mailbox with connection_id.")
+        } else {
+            (
+                format!("More than one {} account could send this.", m.name),
+                "Say which one with connection_id. Nothing was sent.",
+            )
+        };
+        return Err(Error::invalid(message)
+            .recovery(recovery)
             .data(json!({ "field": "connection_id", "choices": choices })));
     }
     Ok(())
@@ -587,8 +595,8 @@ impl ToolSource for Tools {
     }
     async fn facts_in(&self, ctx: &Ctx, name: &str, input: &Value) -> Facts {
         let mut f = self.verb_facts(ctx, name, input).await;
-        if name == "mail.move" {
-            match move_inbox::review(ctx, input) {
+        if let Some(review) = organize::review(ctx, name, input) {
+            match review {
                 Ok(facts) => return facts,
                 Err(e) => {
                     f.unread = Some(e);
@@ -656,12 +664,13 @@ impl ToolSource for Tools {
         let (_, m) = self.0.connector(c)?;
         let Some(verb) = m.verbs.iter().find(|x| x.name == v) else { return Ok(()) };
         let wanted = input.get("connection_id").and_then(Value::as_str);
-        if wanted.is_none() && (verb.effect >= Effect::Send || name == "mail.move") && m.needs_account() {
-            choose_one(ctx, &m)?;
+        let mailbox_organization = organize::needs_one_account(name);
+        if wanted.is_none() && (verb.effect >= Effect::Send || mailbox_organization) && m.needs_account() {
+            choose_one(ctx, &m, mailbox_organization)?;
         }
         let row = pick(ctx, &m, wanted)?;
-        if name == "mail.move" {
-            return move_inbox::review(ctx, input).map(|_| ());
+        if let Some(review) = organize::review(ctx, name, input) {
+            return review.map(|_| ());
         }
         if email::direct(&m.id, &verb.name) {
             email::sender(&row)?;
@@ -679,8 +688,9 @@ impl ToolSource for Tools {
         let (_, m) = self.0.connector(c)?;
         let wanted = input.get("connection_id").and_then(Value::as_str).map(str::to_string);
         let verb = m.verbs.iter().find(|x| x.name == v).ok_or_else(|| Error::not_found("tool", name))?;
-        if wanted.is_none() && (verb.effect >= Effect::Send || name == "mail.move") && m.needs_account() {
-            choose_one(ctx, &m)?;
+        let mailbox_organization = organize::needs_one_account(name);
+        if wanted.is_none() && (verb.effect >= Effect::Send || mailbox_organization) && m.needs_account() {
+            choose_one(ctx, &m, mailbox_organization)?;
         }
         let row = pick(ctx, &m, wanted.as_deref())?;
         if email::direct(c, v)

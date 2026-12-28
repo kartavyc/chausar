@@ -10,7 +10,7 @@ pub fn recipient_hash(email: &str) -> Option<String> {
     Address::parse(email, Some("email")).ok().map(|a| crate::content_hash(&json!(a.key())))
 }
 
-pub(super) fn mailbox_hash(row: &crate::connection::Connection) -> Option<String> {
+pub(crate) fn mailbox_hash(row: &crate::connection::Connection) -> Option<String> {
     if !super::send::EMAIL.contains(&row.connector.as_str()) {
         return None;
     }

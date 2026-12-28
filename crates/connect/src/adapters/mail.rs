@@ -9,7 +9,9 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 
 pub(crate) mod folders;
 mod inbound;
-pub(crate) mod move_inbox;
+mod mark;
+mod move_inbox;
+pub(crate) mod organize;
 mod structure;
 
 pub struct Mail(Manifest);
@@ -51,6 +53,8 @@ impl Mail {
             base_url: String::new(),
             verbs: vec![
                 verb::<email::Send>("send", "Send an email", Effect::Send, "Send an email through the SMTP server.").recipient("to").words("text").subject("subject"),
+                verb::<organize::Folders>("folders", "List mail folders", Effect::Fetch, "List selectable move destinations for one connected IMAP account. Use a returned folder ID exactly as written."),
+                verb::<mark::Mark>("mark_read", "Change an email's read status", Effect::Act, "Mark one received IMAP email read or unread by its Chausar message ID. This changes the message in the mailbox."),
                 verb::<move_inbox::Move>("move", "Move emails from Inbox", Effect::Delete, "Move received messages from the connected Inbox to an existing folder. Requires IMAP MOVE. Check both folders if the result is uncertain."),
                 verb::<FindSent>("find_sent", "Find a sent email", Effect::Fetch, "Look in the Sent folder for a message by its Message-ID."),
             ],
@@ -427,76 +431,72 @@ fn one_uid(rows: Lines) -> Option<u32> {
 }
 
 // Read full attributes, never a substring of a flag or another ID.
-fn sent_attributes(attrs: &str, expected: u32) -> bool {
+fn seen_flag(attrs: &str, expected: u32) -> Option<bool> {
     let mut rest = attrs.trim();
-    let (mut uid, mut flags) = (false, false);
+    let (mut uid, mut seen) = (false, None);
     while !rest.is_empty() {
         if let Some(value) = rest.strip_prefix("UID ") {
             let (n, tail) = value.split_once(' ').unwrap_or((value, ""));
             if uid || n.parse::<u32>().ok() != Some(expected) {
-                return false;
+                return None;
             }
             uid = true;
             rest = tail.trim_start();
         } else if let Some(value) = rest.strip_prefix("FLAGS (") {
-            let Some((list, tail)) = value.split_once(')') else {
-                return false;
-            };
-            if flags
+            let (list, tail) = value.split_once(')')?;
+            if seen.is_some()
                 || (!tail.is_empty() && !tail.starts_with(' '))
                 || list.split_ascii_whitespace().any(|f| matches!(f, "\\DRAFT" | "\\DELETED"))
             {
-                return false;
+                return None;
             }
-            flags = true;
+            seen = Some(list.split_ascii_whitespace().any(|flag| flag == "\\SEEN"));
             rest = tail.trim_start();
         } else {
-            return false;
+            return None;
         }
     }
-    uid && flags
+    seen.filter(|_| uid)
 }
 
 // A UID may occur before or after the literal. Require it on that very
 // FETCH reply. HEADER search by itself is only a substring match.
 fn exact_header(rows: &Lines, uid: u32, rfc: &str) -> bool {
-    let mut matched = false;
+    exact_seen(rows, uid, rfc).is_some()
+}
+
+fn exact_seen(rows: &Lines, uid: u32, rfc: &str) -> Option<bool> {
+    let mut matched = None;
     for (index, (start, bytes)) in rows.iter().enumerate() {
         let Some(bytes) = bytes else {
             continue;
         };
         let Some((end, None)) = rows.get(index + 1) else {
-            return false;
+            return None;
         };
         let Some((prefix, _)) = start.rsplit_once('{') else {
-            return false;
+            return None;
         };
         let prefix = prefix.to_ascii_uppercase();
         let Some((num, before)) = prefix.strip_prefix("* ").and_then(|s| s.split_once(" FETCH (")) else {
-            return false;
+            return None;
         };
         let Some(before) = before.trim_end().strip_suffix("BODY[HEADER.FIELDS (MESSAGE-ID)]") else {
-            return false;
+            return None;
         };
         let Some(after) = end.strip_suffix(')') else {
-            return false;
+            return None;
         };
-        if matched
-            || num.parse::<u32>().ok().is_none_or(|n| n == 0)
-            || !sent_attributes(&format!("{before} {after}").to_ascii_uppercase(), uid)
-        {
-            return false;
+        if matched.is_some() || num.parse::<u32>().ok().is_none_or(|n| n == 0) {
+            return None;
         }
-        let Ok(header) = std::str::from_utf8(bytes) else {
-            return false;
-        };
-        let Some((name, value)) = header.trim_end_matches(['\n', '\r']).split_once(':') else {
-            return false;
-        };
+        let seen = seen_flag(&format!("{before} {after}").to_ascii_uppercase(), uid)?;
+        let header = std::str::from_utf8(bytes).ok()?;
+        let (name, value) = header.trim_end_matches(['\n', '\r']).split_once(':')?;
         if !name.eq_ignore_ascii_case("Message-ID") || value.trim() != rfc {
-            return false;
+            return None;
         }
-        matched = true;
+        matched = Some(seen);
     }
     matched
 }
@@ -551,6 +551,8 @@ impl Connector for Mail {
     async fn call(&self, c: &Conn, verb: &str, input: Value) -> Result<Value> {
         let k = cfg(c)?;
         match verb {
+            "folders" => folders::destinations(c, k).await,
+            "mark_read" => mark::run(c, k, parse(input)?).await,
             "move" => move_inbox::run(c, k, parse(input)?).await,
             "send" => {
                 let mut s: email::Send = parse(input)?;

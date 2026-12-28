@@ -3,10 +3,6 @@
 use super::*;
 use std::collections::BTreeSet;
 
-/// RFC 6154 and 8457 folders that show messages also filed elsewhere, so a message in Inbox may
-/// already be in one and nothing new arrives when it is moved there.
-const VIEWS: [&str; 3] = ["\\All", "\\Flagged", "\\Important"];
-
 pub(super) struct Prepared {
     imap: Imap,
     dest_validity: u32,
@@ -22,20 +18,6 @@ impl Prepared {
     }
 }
 
-fn code(rows: &Lines, name: &str) -> Option<u32> {
-    let mut result = None;
-    for (line, _) in rows {
-        let upper = line.to_ascii_uppercase();
-        if let Some(rest) = upper.strip_prefix(&format!("* OK [{name} ")) {
-            if result.is_some() {
-                return None;
-            }
-            result = Some(number(rest.split_once(']')?.0)?);
-        }
-    }
-    result
-}
-
 async fn matches(m: &mut Imap, uid: u32, item: &Item) -> bool {
     m.cmd(&format!("UID FETCH {uid} (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"))
         .await
@@ -47,32 +29,6 @@ async fn find(m: &mut Imap, item: &Item) -> Option<u32> {
     let rows = m.cmd(&format!("UID SEARCH HEADER Message-ID {}", quote(&item.rfc))).await.ok()?;
     let id = one_uid(rows)?;
     matches(m, id, item).await.then_some(id)
-}
-
-// Only a folder the server itself marks as a view. A name such as "All Mail" proves nothing.
-async fn is_view(m: &mut Imap, folder: &str) -> bool {
-    let Ok(rows) = m.cmd(&format!("LIST \"\" {}", quote(folder))).await else {
-        return false;
-    };
-    let mut found = None;
-    for (line, literal) in rows {
-        if !line.to_ascii_uppercase().starts_with("* LIST (") {
-            continue;
-        }
-        let Some((flags, rest)) = line.split_once(')') else { return false };
-        if mailbox_name(rest, literal).as_deref() != Some(folder) {
-            continue;
-        }
-        if found.is_some() {
-            return false;
-        }
-        found = Some(
-            flags[8..]
-                .split_ascii_whitespace()
-                .any(|f| VIEWS.iter().any(|view| f.eq_ignore_ascii_case(view))),
-        );
-    }
-    found == Some(true)
 }
 
 // Size and arrival time, which stay the same for one message shown in two folders. Two different
@@ -128,11 +84,12 @@ pub(super) async fn prepare(k: &Cfg, p: &Plan) -> Result<Prepared> {
         return Err(Error::new(Code::NotAllowedNow, "This mail server cannot move emails safely."));
     }
     // An ordinary destination already holding a copy is not proof of this move.
-    let dest = m.cmd(&format!("EXAMINE {}", quote(&p.destination))).await?;
-    let dest_validity = code(&dest, "UIDVALIDITY").ok_or_else(changed)?;
-    let next = code(&dest, "UIDNEXT");
+    let is_view = folders::destination(&mut m, &p.destination).await?;
+    let (dest, status) = m.command(&format!("EXAMINE {}", quote(&p.destination))).await?;
+    let dest_validity = folders::examined(&dest, &status, "UIDVALIDITY").map_err(|_| changed())?;
+    let next = folders::examined(&dest, &status, "UIDNEXT").ok();
     let mut shown = BTreeMap::new();
-    if is_view(&mut m, &p.destination).await {
+    if is_view {
         for (&uid, item) in &p.items {
             // Two selected messages with one Message-ID cannot be told apart here.
             if p.items.values().filter(|other| other.rfc == item.rfc).count() == 1
@@ -143,12 +100,7 @@ pub(super) async fn prepare(k: &Cfg, p: &Plan) -> Result<Prepared> {
             }
         }
     }
-    let (source, status) = m.command("SELECT INBOX").await?;
-    if code(&source, "UIDVALIDITY") != Some(p.validity)
-        || status.to_ascii_uppercase().starts_with("OK [READ-ONLY]")
-    {
-        return Err(changed());
-    }
+    organize::select(&mut m, "INBOX", p.validity).await?;
     for (&uid, item) in &p.items {
         if !matches(&mut m, uid, item).await {
             return Err(changed());
@@ -232,8 +184,8 @@ async fn still_there(m: &mut Imap, p: &Plan, uids: &str) -> Option<BTreeSet<u32>
 // After a refusal or a lost answer, a fresh read-only session says what is left in Inbox.
 async fn look_again(k: &Cfg, p: &Plan, uids: &str) -> Option<BTreeSet<u32>> {
     let mut m = Imap::connect(&k.imap.0, k.imap.1, k.plain, &k.user, &k.pass).await.ok()?;
-    let rows = m.cmd("EXAMINE INBOX").await.ok()?;
-    if code(&rows, "UIDVALIDITY") != Some(p.validity) {
+    let (rows, status) = m.command("EXAMINE INBOX").await.ok()?;
+    if folders::examined(&rows, &status, "UIDVALIDITY").ok() != Some(p.validity) {
         return None;
     }
     still_there(&mut m, p, uids).await
@@ -242,8 +194,8 @@ async fn look_again(k: &Cfg, p: &Plan, uids: &str) -> Option<BTreeSet<u32>> {
 // For a message the server did not map. Call only once it has positively left Inbox: a vanished
 // source alone cannot distinguish a move from another client's deletion.
 async fn locate(m: &mut Prepared, p: &Plan, uid: u32, item: &Item) -> Option<u32> {
-    let rows = m.imap.cmd(&format!("EXAMINE {}", quote(&p.destination))).await.ok()?;
-    if code(&rows, "UIDVALIDITY") != Some(m.dest_validity) {
+    let (rows, status) = m.imap.command(&format!("EXAMINE {}", quote(&p.destination))).await.ok()?;
+    if folders::examined(&rows, &status, "UIDVALIDITY").ok() != Some(m.dest_validity) {
         return None;
     }
     let id = find(&mut m.imap, item).await?;

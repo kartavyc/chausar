@@ -10,6 +10,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 #[path = "mail_move/mailbox.rs"]
 mod mailbox;
+#[path = "mail_move/organize.rs"]
+mod organize;
 
 type Commands = Arc<Mutex<Vec<String>>>;
 
@@ -48,6 +50,15 @@ async fn server(mode: &'static str) -> (u16, Commands) {
                     }
                     "SELECT INBOX" if mode == "stale" => "* OK [UIDVALIDITY 22] changed\r\n".into(),
                     "SELECT INBOX" | "EXAMINE INBOX" => "* OK [UIDVALIDITY 7] current\r\n".into(),
+                    "LIST \"\" \"Filed orders\"" if mode == "wrong-list-name" => {
+                        "* LIST () \"/\" \"Filed orders 2\"\r\n".into()
+                    }
+                    "LIST \"\" \"Filed orders\"" if mode == "unselectable" => {
+                        "* LIST (\\NoSelect) \"/\" \"Filed orders\"\r\n".into()
+                    }
+                    "LIST \"\" \"Filed orders\"" if mode == "ambiguous-list" => {
+                        "* LIST () \"/\" \"Filed orders\"\r\n* LIST () \"/\" \"Filed orders\"\r\n".into()
+                    }
                     "LIST \"\" \"Filed orders\"" => {
                         "* LIST (\\HasNoChildren) \"/\" \"Filed orders\"\r\n".into()
                     }
@@ -232,6 +243,22 @@ async fn missing_stale_or_mismatched_sources_stop_the_whole_batch_before_move() 
             "{mode}: {err:?}"
         );
         assert!(!commands.lock().unwrap().iter().any(|s| s.contains("MOVE ")));
+        k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_move_needs_one_exact_selectable_list_result_before_opening_the_destination() {
+    for (mode, code) in [
+        ("wrong-list-name", Code::NotFound),
+        ("unselectable", Code::NotFound),
+        ("ambiguous-list", Code::Conflict),
+    ] {
+        let (k, input, commands) = setup(mode, Autonomy::Prepare).await;
+        let err = testkit::owner(&k).call("mail.move", input).await.unwrap_err();
+        assert_eq!(err.code, code, "{mode}: {err:?}");
+        let log = commands.lock().unwrap().clone();
+        assert_eq!(log, ["CAPABILITY", "LIST \"\" \"Filed orders\""], "{mode}");
         k.shutdown().await;
     }
 }

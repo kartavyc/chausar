@@ -1,7 +1,8 @@
 //! Only move mail filed from this account's INBOX. A UID is meaningful only
 //! within that mailbox and UIDVALIDITY. Never emulate MOVE with EXPUNGE.
+use super::organize::{self, Item, number};
 use super::*;
-use crate::{connection::Connection, inbox, who};
+use crate::{connection::Connection, who};
 use chausar_kernel::{
     Ctx, Dispatch, Facts,
     rusqlite::{OptionalExtension, params},
@@ -23,13 +24,6 @@ pub struct Move {
 const LIMIT: usize = 25;
 
 #[derive(serde::Serialize)]
-struct Item {
-    id: String,
-    rfc: String,
-    subject: Option<String>,
-}
-
-#[derive(serde::Serialize)]
 struct Plan {
     mailbox: String,
     destination: String,
@@ -41,23 +35,9 @@ fn changed() -> Error {
     Error::conflict("The account or the messages in Inbox changed. Check them before moving anything.")
 }
 
-fn number(s: &str) -> Option<u32> {
-    if s.starts_with('0') || !s.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    s.parse().ok()
-}
-
 fn plan(ctx: &Ctx, row: &Connection, input: &Move) -> Result<Plan> {
-    email::sender(row)?;
     let dest = &input.destination;
-    if dest.is_empty()
-        || dest.trim() != dest
-        || dest.eq_ignore_ascii_case("INBOX")
-        || dest.len() > 512
-        || !dest.is_ascii()
-        || dest.chars().any(char::is_control)
-    {
+    if !folders::valid_id(dest) || dest.eq_ignore_ascii_case("INBOX") {
         return Err(Error::invalid("Choose an existing mail folder other than Inbox."));
     }
     if !(1..=LIMIT).contains(&input.message_ids.len()) {
@@ -72,25 +52,16 @@ fn plan(ctx: &Ctx, row: &Connection, input: &Move) -> Result<Plan> {
             items: BTreeMap::new(),
         };
         for id in &input.message_ids {
-            let msg = inbox::message(db, ws, id)?;
-            let thread = inbox::thread(db, ws, &msg.thread_id)?;
-            if row.connector != "mail"
-                || thread.channel != "mail"
-                || row.orphaned
-                || !crate::connection::works(row)
-                || msg.direction != inbox::Direction::In
-                || thread.connection_id.as_deref() != Some(&row.id)
+            let source = organize::source(db, ws, row, id)?;
+            if source.folder.is_some() {
+                return Err(changed());
+            }
+            if (p.validity != 0 && p.validity != source.validity)
+                || p.items.insert(source.uid, source.item).is_some()
             {
                 return Err(changed());
             }
-            let (v, uid) = msg.external_id.as_deref().and_then(|s| s.split_once(':')).ok_or_else(changed)?;
-            let (v, uid) = (number(v).ok_or_else(changed)?, number(uid).ok_or_else(changed)?);
-            let rfc = email::search_id(msg.meta["message_id"].as_str().ok_or_else(changed)?)?;
-            let item = Item { id: id.clone(), rfc, subject: msg.subject };
-            if (p.validity != 0 && p.validity != v) || p.items.insert(uid, item).is_some() {
-                return Err(changed());
-            }
-            p.validity = v;
+            p.validity = source.validity;
         }
         Ok(p)
     })
@@ -105,12 +76,7 @@ impl Plan {
         let account = who::account_name(row);
         let folder = &self.destination;
         let mut shown = vec![Shown::new("Account", &account), Shown::new("Destination folder", folder)];
-        for item in self.items.values() {
-            shown.push(Shown::new(
-                "Email in Inbox",
-                [&item.id, &item.rfc, item.subject.as_deref().unwrap_or_default()].join("\n"),
-            ));
-        }
+        shown.extend(self.items.values().map(|item| item.shown("Email in Inbox")));
         Facts {
             summary: Some(format!("Move emails from Inbox to {folder} in {account}")),
             account: Some(account),
@@ -123,18 +89,14 @@ impl Plan {
 }
 
 pub(crate) fn review(ctx: &Ctx, input: &Value) -> Result<Facts> {
-    let row = match input.get("connection_id").and_then(Value::as_str) {
-        Some(id) => who::account(ctx, id),
-        None => who::only_account(ctx, "mail"),
-    }
-    .ok_or_else(changed)?;
+    let row = organize::account(ctx, input)?;
     let p = plan(ctx, &row, &parse(input.clone())?)?;
     Ok(p.facts(&row))
 }
 
 // Verify that the source and the reviewed account still match after any network waits.
 fn verify(c: &Conn, input: &Move, p: &Plan) -> Result<()> {
-    let row = who::account(&c.ctx, &c.row.id).ok_or_else(changed)?;
+    let row = organize::current_account(c)?;
     if plan(&c.ctx, &row, input)?.digest() != p.digest() {
         return Err(changed());
     }
