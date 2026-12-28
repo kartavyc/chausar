@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "See your channel alert settings": "अपने चैनल की सूचना सेटिंग देखें",
+  "Save your channel alert settings": "अपने चैनल की सूचना सेटिंग सहेजें",
+  "Your channel alert settings changed. Review them and try again.":
+    "आपके चैनल की सूचना सेटिंग बदल गई हैं। उन्हें जाँचकर फिर कोशिश करें।",
   "Choose an idle direct chat with this agent and review the excerpt again.":
     "इस एजेंट के साथ ऐसी सीधी चैट चुनें जिसमें अभी काम न चल रहा हो और अंश फिर जाँचें।",
   "The site share expired or changed. Review it again on this computer.":

@@ -3,6 +3,11 @@ import { Fragment, useMemo, useState } from "react";
 import type { ChannelSettings, Conversation } from "@/contracts";
 import { useAction, useHasAll, useOp } from "@/engine";
 import { centre, localPicture, pictureUrl, saveCrop } from "@/features/agents/portrait-pixels";
+import {
+  ChannelAlertDefault,
+  ChannelAlertDefaultState,
+  ChannelAlerts,
+} from "@/features/channel-alerts/control";
 import { Button, Checkbox, Dialog, ErrorNote, Field, IconButton, Input, List, Row, Waiting } from "@/kit";
 import { t } from "@/i18n";
 import { useCan } from "@/shell/role";
@@ -83,6 +88,7 @@ function Channel({ chat }: { chat: Conversation }) {
       )}
       <div className="ml-auto flex shrink-0 items-center">
         <RoomDigestButton chat={chat} />
+        {available && <ChannelAlerts id={id} />}
         {folder && can("files.list") && (
           <IconButton
             icon={FolderOpen}
@@ -119,7 +125,11 @@ function Channel({ chat }: { chat: Conversation }) {
               )}
             </div>
             {settings?.purpose && <p className="text-sm wrap-anywhere">{settings.purpose}</p>}
-            {settings?.quiet && <p className="text-sm text-mute">{t("Finished reply alerts are muted.")}</p>}
+            {settings?.quiet && (
+              <p className="text-sm text-mute">
+                <ChannelAlertDefaultState quiet />
+              </p>
+            )}
             {available && can("conversations.discuss") && (
               <form
                 className="flex flex-wrap items-end gap-2"
@@ -387,11 +397,7 @@ function Edit({ initial, close }: { initial: TeamChatSettings; close: () => void
             )}
           </section>
         )}
-        <Checkbox
-          label={t("Mute alerts for finished replies")}
-          checked={value.quiet}
-          onChange={(quiet) => change({ ...value, quiet })}
-        />
+        <ChannelAlertDefault quiet={value.quiet} change={(quiet) => change({ ...value, quiet })} />
         {save.error && <ErrorNote error={save.error} />}
       </div>
     </Dialog>

@@ -46,7 +46,7 @@ test("start empty, review a changed lead and return to a separate draft after ar
     .setInputFiles({ name: "sample.png", mimeType: "image/png", buffer: Buffer.from(image, "base64") });
   await expect(button("Remove picture")).toBeVisible();
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(dialog).toContainText("Finished reply alerts are muted.");
+  await expect(dialog).toContainText("The channel default mutes finished reply alerts.");
   expect(await app.call("conversations.channel", { id }, ws)).toMatchObject({ active_limit: 2 });
   await dialog.getByLabel("Discussion name").fill("Invitations");
   await button("Start discussion").click();
