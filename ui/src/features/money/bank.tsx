@@ -1,6 +1,6 @@
 /** The bank statement: bring a file in, see what matched what, and settle the rest by hand. */
 import { type ChangeEvent, useState } from "react";
-import type { BankLine, ImportResult, Mapping } from "@/contracts";
+import type { ImportResult, Mapping } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import {
@@ -19,9 +19,10 @@ import {
   date,
   money,
 } from "@/kit";
-import { useMay } from "@/shell/role";
+import { useOwner } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
-import { CATEGORIES } from "./expense-dialog";
+import { BankMatch, statementSource } from "./bank-match";
+import type { StatementLine } from "./bank-contract";
 import { WORDS } from "./words";
 
 const day = (v: string) => date(Date.parse(`${v}T00:00:00`));
@@ -38,8 +39,8 @@ const FIELDS: [keyof Mapping, () => string][] = [
 export function Bank() {
   const [state, setState] = useState<"unmatched" | "matched" | "ignored" | "all">("unmatched");
   const [importing, setImporting] = useState(false);
-  const [matching, setMatching] = useState<BankLine | null>(null);
-  const may = useMay("money.bank_import");
+  const [matching, setMatching] = useState<StatementLine | null>(null);
+  const owner = useOwner();
   const lines = useOp("money.bank_lines", state === "all" ? {} : { state }, {
     keep: true,
     topics: ["money", "objects"],
@@ -62,7 +63,7 @@ export function Bank() {
         <Button
           kind="primary"
           size="sm"
-          why={!may && t("Only people who manage money can do this")}
+          why={!owner && t("Only the owner can import a statement.")}
           onClick={() => setImporting(true)}
         >
           {t("Bring in a statement")}
@@ -73,9 +74,7 @@ export function Bank() {
         isEmpty={(l) => l.length === 0}
         empty={
           <Empty title={t("No statement lines here")}>
-            {t(
-              "Bring in the file your bank gives you, as a CSV. Lines are matched to invoices for you to confirm; nothing is recorded until you do.",
-            )}
+            {t("Import a CSV to review receipts and match payments to invoices.")}
           </Empty>
         }
       >
@@ -85,10 +84,13 @@ export function Bank() {
             rows={rows}
             id={(r) => r.id}
             className="max-h-[32rem]"
-            onOpen={(r) => (r.payment_id ? openPanel("doc", r.payment_id) : setMatching(r))}
+            onOpen={(r) =>
+              r.payment_id ? openPanel("doc", r.payment_id) : r.state === "unmatched" && setMatching(r)
+            }
             columns={[
               { id: "date", title: t("Date"), cell: (r) => day(r.on_date), sort: (r) => r.on_date },
               { id: "what", title: t("What it says"), cell: (r) => r.description },
+              { id: "source", title: t("Statement source"), cell: statementSource, hide: "narrow" },
               {
                 id: "state",
                 title: t("State"),
@@ -126,7 +128,7 @@ export function Bank() {
         )}
       </Load>
       {importing && <Import close={() => setImporting(false)} />}
-      {matching && <Match line={matching} close={() => setMatching(null)} />}
+      {matching && <BankMatch line={matching} close={() => setMatching(null)} />}
     </Section>
   );
 }
@@ -183,7 +185,7 @@ function Import({ close }: { close: () => void }) {
       <div className="flex flex-col gap-4">
         {!done && (
           <>
-            <Field label={t("The statement file")} hint={t("A CSV, as your bank gives it.")}>
+            <Field label={t("The statement file")} hint={t("Owner-supplied CSV")}>
               <input
                 type="file"
                 accept=".csv,text/csv"
@@ -271,85 +273,6 @@ function Import({ close }: { close: () => void }) {
           </>
         )}
       </div>
-    </Dialog>
-  );
-}
-
-/** One line: the invoices it may be paying, or what the cost was, for the person to confirm. */
-function Match({ line, close }: { line: BankLine; close: () => void }) {
-  const incoming = line.amount_minor > 0;
-  const suggest = useOp("money.bank_suggest", { line: line.id }, { enabled: incoming });
-  const confirmIt = useAction("money.bank_confirm", { quiet: true, onSuccess: close });
-  const setAside = useAction("money.bank_ignore", { onSuccess: close });
-  const [category, setCategory] = useState("other");
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && close()}
-      title={incoming ? t("Which invoice is this for?") : t("Record this as a cost")}
-      about={`${day(line.on_date)} · ${line.description} · ${money({ minor: line.amount_minor, currency: line.currency })}`}
-      width="md"
-      actions={
-        <>
-          <Button busy={setAside.isPending} onClick={() => setAside.mutate({ line: line.id })}>
-            {t("Set this line aside")}
-          </Button>
-          <Button onClick={close}>{t("Not now")}</Button>
-        </>
-      }
-    >
-      {incoming ? (
-        <Load
-          query={suggest}
-          isEmpty={(s) => s.length === 0}
-          empty={
-            <Empty title={t("No invoice looks like this")}>
-              {t("Record the payment from the invoice itself, then set this line aside.")}
-            </Empty>
-          }
-        >
-          {(list) => (
-            <ul className="divide-y divide-line border-y border-line">
-              {list.map((s) => (
-                <li key={s.invoice} className="flex items-center justify-between gap-3 py-2">
-                  <span className="min-w-0">
-                    {s.number ?? t("An invoice")}
-                    <span className="block text-sm text-mute">
-                      {t("Left to pay {left}", {
-                        left: money({ minor: s.balance_minor, currency: line.currency }),
-                      })}
-                      {" · "}
-                      {s.reasons.join(" ")}
-                    </span>
-                  </span>
-                  <Button
-                    size="sm"
-                    busy={confirmIt.isPending}
-                    onClick={() => confirmIt.mutate({ line: line.id, invoice: s.invoice })}
-                  >
-                    {t("This one")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Load>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <Field label={t("Kind of cost")}>
-            <Select value={category} onChange={setCategory} options={CATEGORIES()} />
-          </Field>
-          <Button
-            kind="primary"
-            className="self-start"
-            busy={confirmIt.isPending}
-            onClick={() => confirmIt.mutate({ line: line.id, category })}
-          >
-            {t("Record the cost")}
-          </Button>
-        </div>
-      )}
-      {confirmIt.error && <ErrorNote error={confirmIt.error} className="mt-3" />}
     </Dialog>
   );
 }

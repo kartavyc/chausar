@@ -188,7 +188,7 @@ impl Policy {
         }
     }
     fn covers(&self, q: &Question, calling_code: Option<&str>) -> bool {
-        self.scope.matches(q)
+        self.scope.matches(q, self.rule)
             && self.scope.is_for(q, self.rule)
             && self.scope.reaches(q, self.rule, calling_code)
     }
@@ -239,14 +239,24 @@ impl Scope {
         agents && opt(&self.workflow_ids, q.workflow_id)
     }
     /// What it is about, apart from who calls and who it goes to.
-    fn matches(&self, q: &Question) -> bool {
-        let opt = |list: &[String], v: Option<&str>| {
-            list.is_empty() || v.is_some_and(|v| list.iter().any(|x| x == v))
-        };
+    fn matches(&self, q: &Question, rule: Rule) -> bool {
         (self.tools.is_empty() || self.tools.iter().any(|p| matches_tool(p, q.tool)))
             && (self.effects.is_empty() || self.effects.contains(&q.effect))
-            && opt(&self.connectors, q.facts.connector.as_deref())
-            && opt(&self.object_ids, q.facts.object_id.as_deref())
+            && (self.connectors.is_empty()
+                || q.facts.connector.as_ref().is_some_and(|c| self.connectors.contains(c)))
+            && self.covers_objects(q.facts, rule)
+    }
+
+    fn covers_objects(&self, facts: &Facts, rule: Rule) -> bool {
+        if self.object_ids.is_empty() {
+            return true;
+        }
+        let mut objects = facts.object_id.iter().chain(&facts.object_ids).peekable();
+        let named = |id: &String| self.object_ids.contains(id);
+        match rule {
+            Rule::Allow => objects.peek().is_some() && objects.all(named),
+            Rule::Ask | Rule::Deny => objects.any(named),
+        }
     }
 }
 
@@ -583,7 +593,7 @@ fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, check_quota: bool) -> 
         let about_people = |p: &&Policy| {
             p.rule != Rule::Allow
                 && !p.scope.recipients.is_empty()
-                && p.scope.matches(q)
+                && p.scope.matches(q, p.rule)
                 && p.scope.is_for(q, p.rule)
         };
         if let Some(p) = live.iter().find(about_people) {
@@ -621,7 +631,7 @@ fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, check_quota: bool) -> 
         p.rule == Rule::Allow
             && q.authors.len() > 1
             && p.scope.agent_ids.iter().any(|a| q.authors.contains(a))
-            && p.scope.matches(q)
+            && p.scope.matches(q, p.rule)
             && p.scope.reaches(q, p.rule, cc)
             && p.may_judge(q)
     };

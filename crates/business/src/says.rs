@@ -35,6 +35,13 @@ pub fn cut(s: &str) -> String {
 fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     v.get(k).and_then(Value::as_str).filter(|x| !x.is_empty())
 }
+
+fn payment_invoices(v: &Value) -> impl Iterator<Item = &str> {
+    s(v, "invoice").into_iter().chain(
+        v.get("allocations").and_then(Value::as_array).into_iter().flatten().filter_map(|a| s(a, "invoice")),
+    )
+}
+
 fn words(k: &str) -> String {
     k.replace('_', " ")
 }
@@ -266,6 +273,7 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
     let l = Look { c, ws: ws.clone() };
     let id = s(v, "id");
     let mut object_id = id.map(str::to_string);
+    let mut object_ids = Vec::new();
     let mut amount = None;
     let mut content = None;
     let ty = |k: &str| l.noun(s(v, k).unwrap_or("record"));
@@ -409,7 +417,9 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         }
         "money.recurring_run" => "Draft the recurring invoices that are due".into(),
         "money.payment_record" => {
-            let invoice = s(v, "invoice").or_else(|| s(v.get("allocations")?.get(0)?, "invoice"));
+            let mut invoices = payment_invoices(v);
+            let invoice = invoices.next();
+            object_ids.extend(invoices.map(str::to_owned));
             let invoice_row = invoice.and_then(|id| l.db(|db| docs::load_typed(db, &ws, id, "invoice")));
             let cur = s(v, "currency")
                 .map(str::to_owned)
@@ -475,10 +485,9 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         "money.bank_suggest" => "Suggest matches for bank lines".into(),
         "money.bank_confirm" | "money.bank_ignore" => {
             if name == "money.bank_confirm" {
-                object_id = s(v, "invoice")
-                    .or_else(|| s(v.get("allocations")?.get(0)?, "invoice"))
-                    .or_else(|| s(v, "line"))
-                    .map(str::to_owned);
+                let mut invoices = payment_invoices(v);
+                object_id = invoices.next().or_else(|| s(v, "line")).map(str::to_owned);
+                object_ids.extend(invoices.map(str::to_owned));
             }
             let line: Option<(i64, String, String)> = s(v, "line").and_then(|id| {
                 l.db(|db| {
@@ -504,7 +513,7 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         }
         _ => return Facts::default(),
     };
-    Facts { summary: Some(cut(&summary)), object_id, amount, content, ..Default::default() }
+    Facts { summary: Some(cut(&summary)), object_id, object_ids, amount, content, ..Default::default() }
 }
 
 #[cfg(test)]

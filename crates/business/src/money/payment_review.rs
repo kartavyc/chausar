@@ -1,6 +1,7 @@
 //! Proof of receipt and the owner review that covers a payment change.
 
-use super::reconcile::{self, BankLine};
+use super::payments::Allocation;
+use super::reconcile::{self, BankLine, StatementSource};
 use crate::util::sha256_hex;
 use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::shown::Shown;
@@ -82,13 +83,22 @@ impl Evidence {
         }
     }
 
-    pub(super) fn check_payment(&self, amount: i64, currency: &str, date: &str) -> Result<()> {
-        if let Self::Bank(line) = self
-            && (line.amount_minor != amount || line.currency != currency || line.on_date != date)
-        {
-            return Err(Error::invalid(
-                "The bank statement line must show the same amount received, currency and date.",
-            ));
+    pub(super) fn check_payment(
+        &self,
+        db: &Connection,
+        ws: &str,
+        amount: i64,
+        currency: &str,
+        date: &str,
+        allocations: &[Allocation],
+    ) -> Result<()> {
+        if let Self::Bank(line) = self {
+            if line.amount_minor != amount || line.currency != currency || line.on_date != date {
+                return Err(Error::invalid(
+                    "The bank statement line must show the same amount received, currency and date.",
+                ));
+            }
+            reconcile::check_new_payment(db, ws, line, allocations)?;
         }
         Ok(())
     }
@@ -104,6 +114,11 @@ impl Evidence {
 
 pub(super) fn bank_shown(line: &BankLine) -> Vec<Shown> {
     let mut shown = vec![Shown::new("Bank statement line", format!("{} · {}", line.id, line.description))];
+    let source = match line.source {
+        StatementSource::OwnerCsv => Shown::new("Statement source", "Owner-supplied CSV"),
+        StatementSource::ImportedCsv => Shown::new("Statement source", "Imported CSV"),
+    };
+    shown.push(source);
     shown.extend(line.reference.as_deref().map(|reference| Shown::new("Bank reference", reference)));
     shown
 }
@@ -189,11 +204,22 @@ pub(crate) fn approved(
     tool: &str,
     shown: Option<&[Shown]>,
 ) -> Result<Option<String>> {
+    approved_with_allocations(c, tx, ws, tool, shown, &[])
+}
+
+pub(super) fn approved_with_allocations(
+    c: &Ctx,
+    tx: &Tx,
+    ws: &str,
+    tool: &str,
+    shown: Option<&[Shown]>,
+    allocations: &[Allocation],
+) -> Result<Option<String>> {
     if !needs_review(c) {
         return Ok(None);
     }
     let a = c.approval().map(|id| approval::get(tx, id)).transpose()?;
-    let Some(a) = a.filter(|a| {
+    let Some(mut a) = a.filter(|a| {
         a.workspace_id == ws
             && a.tool == tool
             && a.state == ApprovalState::Approved
@@ -201,6 +227,12 @@ pub(crate) fn approved(
     }) else {
         return Err(Error::new(Code::Denied, "This payment change needs its own approval."));
     };
+    // Use the invoices about to be written, including for approvals saved before policy
+    // recorded every allocation.
+    if let Some((first, rest)) = allocations.split_first() {
+        a.facts.object_id = Some(first.invoice.clone());
+        a.facts.object_ids = rest.iter().map(|a| a.invoice.clone()).collect();
+    }
     if let Some(refusal) = approval::policy_denial(c, tx, tool, &a.facts, &a.agents)? {
         return Err(refusal);
     }

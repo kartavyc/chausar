@@ -7,6 +7,7 @@ import type { PanelProps } from "@/shell/feature";
 import { Panel, openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { KINDS, amountOf, showAmount, useCustomers } from "./parts";
+import { ClearedPaymentActions } from "./payment-refund";
 import { WORDS } from "./words";
 
 type Line = { description: string; qty: number; unit_minor: number; total: number };
@@ -201,23 +202,7 @@ function Actions({ o }: { o: Obj }) {
           </Button>
         </>
       )}
-      {o.type === "payment" && s === "cleared" && (
-        <Button
-          busy={payStep.isPending}
-          onClick={async () => {
-            if (
-              await ask(
-                t("Take this payment back?"),
-                t("Use this when it was recorded by mistake. The invoice is left to pay again."),
-                t("Take it back"),
-              )
-            )
-              payStep.mutate({ id: o.id, event: "reverse" });
-          }}
-        >
-          {t("Recorded by mistake")}
-        </Button>
-      )}
+      {o.type === "payment" && s === "cleared" && <ClearedPaymentActions key={o.id} payment={o} />}
       {o.type === "recurring_plan" && s === "active" && (
         <Button
           busy={planStep.isPending}

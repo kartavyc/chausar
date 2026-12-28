@@ -726,9 +726,9 @@ pub fn register(st: &mut Setup) {
         c.read(|db| reports::forecast(db, &ws, now, i.months.unwrap_or(3)))
     });
 
-    o.add(Op::write("money.bank_import", "Import a bank statement").facts_in(crate::says::of("money.bank_import")).describe("Reads a CSV statement. With preview it only shows the lines and the column mapping it guessed. Importing the same lines again adds nothing."), |c: Ctx, i: ImportInput| async move {
+    o.add(Op::write("money.bank_import", "Import a bank statement").facts_in(crate::says::of("money.bank_import")).describe("Previews the lines and column mapping of a CSV statement. Only the owner can import the CSV. Importing the same lines again adds nothing."), |c: Ctx, i: ImportInput| async move {
         let ws = c.workspace()?.to_string();
-        c.write(|tx| reconcile::import(tx, &ws, i))
+        c.write(|tx| reconcile::import(&c, tx, &ws, i))
     });
     o.add(
         Op::read("money.bank_lines", "Bank statement lines").facts_in(crate::says::of("money.bank_lines")),
@@ -758,14 +758,33 @@ pub fn register(st: &mut Setup) {
         ),
         |c: Ctx, i: LineId| async move {
             let ws = c.workspace()?.to_string();
-            c.read(|db| reconcile::suggest(db, &ws, i.line.as_deref()))
+            c.read(|db| reconcile::suggest(&db.unchecked_transaction()?, &ws, i.line.as_deref()))
+        },
+    );
+    o.add(
+        Op::read("money.bank_review", "Review a statement line")
+            .describe("Shows possible receipts and open invoices for a statement line, and returns a proof for this review."),
+        |c: Ctx, i: LineId| async move {
+            let ws = c.workspace()?;
+            let id = i.line.ok_or_else(|| Error::invalid("Choose a statement line to review."))?;
+            c.read(|db| reconcile::review(db, ws, &id))
+        },
+    );
+    o.add(
+        payment_review::once(Op::write("money.bank_link", "Link a statement line to an existing receipt"))
+            .facts(|v| Facts { object_id: v["line"].as_str().map(str::to_owned), ..Default::default() })
+            .shows_or(reconcile::link_shown)
+            .describe("Links a credit to an existing receipt after review. Does not post a payment or change invoice balances."),
+        |c: Ctx, i: reconcile::LinkInput| async move {
+            let ws = c.workspace()?;
+            c.write(|tx| reconcile::link(&c, tx, ws, i))
         },
     );
     o.add(
         payment_review::once(Op::write("money.bank_confirm", "Confirm a bank line"))
             .facts_in(crate::says::of("money.bank_confirm"))
             .shows_or(reconcile::confirm_shown)
-            .describe("Records the payment (or the expense, for money out) for a statement line and marks it matched."),
+            .describe("Records a new payment or expense for a statement line after review. Possible duplicate payments must be linked to their receipt instead."),
         |c: Ctx, i: ConfirmInput| async move {
             let ws = c.workspace()?.to_string();
             let out: Object = c.write(|tx| reconcile::confirm(&c, tx, &ws, i))?;

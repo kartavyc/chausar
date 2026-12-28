@@ -75,6 +75,10 @@ pub struct Facts {
     /// Customer or other business object the call is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object_id: Option<String>,
+    /// Other business records named by the exact input. The approval already binds that input.
+    /// Use `content` to bind any record choices resolved from mutable data.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object_ids: Vec<String>,
     /// For a press on a page or in an app, where nobody can be named: the control and where it is,
     /// in words (`"Send" on web.whatsapp.com`), with its key in `object_id`. The owner may allow it
     /// from then on, for whoever it reaches, so it is only ever worked out from the page itself.
@@ -114,6 +118,10 @@ impl Facts {
     /// people. `None` when `now` is the same call.
     pub(crate) fn changed(&self, now: &Facts) -> Option<(&'static str, &'static str)> {
         let all = |f: &Facts| f.everyone().map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+        // Older approvals name only the first invoice. Accept the added identifiers only for
+        // the exact same bound input, display and record versions. Policy checks use the full list.
+        let legacy_subject = self.object_ids.is_empty() && self.bound.is_some() && self.bound == now.bound;
+        let different_objects = !legacy_subject && self.object_ids != now.object_ids;
         let dearer = match (&self.amount, &now.amount) {
             (Some(a), Some(b)) => a.currency != b.currency || b.minor > a.minor,
             (None, Some(b)) => b.minor > 0,
@@ -125,7 +133,7 @@ impl Facts {
             () if self.account != now.account || self.connector != now.connector => {
                 Some(("account", "the account"))
             }
-            () if self.object_id != now.object_id || self.place != now.place => {
+            () if self.object_id != now.object_id || different_objects || self.place != now.place => {
                 Some(("subject", "what it is about"))
             }
             () if dearer => Some(("price", "the price")),
@@ -614,4 +622,25 @@ pub trait ToolSource: Send + Sync {
         Ok(())
     }
     async fn call(&self, ctx: &Ctx, name: &str, input: Value) -> Result<Value>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Facts;
+
+    #[test]
+    fn the_reviewed_subject_includes_every_additional_record() {
+        let first = Facts { object_id: Some("invoice-a".into()), ..Facts::default() };
+        let both = Facts { object_ids: vec!["invoice-b".into()], ..first.clone() };
+        let other = Facts { object_ids: vec!["invoice-c".into()], ..first.clone() };
+        assert!(first.changed(&both).is_some());
+        assert!(both.changed(&first).is_some());
+        assert!(both.changed(&other).is_some());
+        assert!(both.changed(&both).is_none());
+
+        let old = Facts { bound: Some("same-input".into()), ..first };
+        let refreshed = Facts { bound: old.bound.clone(), ..both };
+        assert!(old.changed(&refreshed).is_none());
+        assert!(old.changed(&Facts { bound: Some("edited".into()), ..refreshed }).is_some());
+    }
 }

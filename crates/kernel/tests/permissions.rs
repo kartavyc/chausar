@@ -71,6 +71,60 @@ async fn permission_needs_everyone_to_be_named() {
     assert_eq!(w.send(&[]), Rule::Ask);
 }
 
+#[tokio::test]
+async fn object_rules_cover_every_record_for_an_allow_and_any_record_for_a_restriction() {
+    let w = World::new().await;
+    let save = |rule, objects: &[&str]| {
+        let scope = Scope {
+            tools: vec!["records.update".into()],
+            object_ids: objects.iter().map(|id| (*id).into()).collect(),
+            ..Default::default()
+        };
+        let p = PolicyInput {
+            title: format!("{rule:?}"),
+            rule,
+            scope,
+            limits: Default::default(),
+            enabled: true,
+        };
+        w.k.db().write(|tx| policy::save(tx, &w.ws, None, p, "owner")).unwrap();
+    };
+    let decide = |primary: &str, secondary: &str| {
+        let facts = Facts {
+            object_id: Some(primary.into()),
+            object_ids: vec![secondary.into()],
+            ..Default::default()
+        };
+        let q = Question {
+            workspace_id: &w.ws,
+            agent_id: Some("agt_1"),
+            workflow_id: None,
+            authors: &[],
+            tool: "records.update",
+            usual: Effect::Write,
+            effect: Effect::Write,
+            facts: &facts,
+            autonomy: Autonomy::Suggest,
+            timezone: "Asia/Kolkata",
+        };
+        w.k.db().write(|tx| policy::decide(tx, &q)).unwrap().rule
+    };
+
+    save(Rule::Allow, &["a"]);
+    assert_eq!(decide("a", "b"), Rule::Ask);
+    assert_eq!(decide("b", "a"), Rule::Ask);
+    save(Rule::Allow, &["a", "b"]);
+    assert_eq!(decide("a", "b"), Rule::Allow);
+    save(Rule::Allow, &[]);
+    save(Rule::Ask, &["b"]);
+    assert_eq!(decide("c", "d"), Rule::Allow);
+    assert_eq!(decide("c", "b"), Rule::Ask);
+    assert_eq!(decide("b", "c"), Rule::Ask);
+    save(Rule::Deny, &["b"]);
+    assert_eq!(decide("a", "b"), Rule::Deny);
+    assert_eq!(decide("b", "a"), Rule::Deny);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn asking_about_someone_beats_a_wider_yes() {
     let w = World::new().await;

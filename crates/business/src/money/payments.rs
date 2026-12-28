@@ -123,7 +123,12 @@ pub(super) fn prepare(
             Money::new(settles, &cur)?.display()
         )));
     }
-    let mut customer = inv0.as_ref().and_then(|inv| text(&inv.fields, "customer"));
+    let from_statement = evidence.bank_id().is_some();
+    let invoice_buyer = |inv: &Object| super::reconcile::current_buyer(db, ws, text(&inv.fields, "customer"));
+    let mut customer = inv0.as_ref().and_then(|inv| text(&inv.fields, "customer")).map(str::to_owned);
+    if from_statement {
+        customer = inv0.as_ref().map(invoice_buyer).transpose()?.flatten().map(|buyer| buyer.id);
+    }
     let mut seen = Vec::new();
     let mut invoices = Vec::new();
     for a in &allocs {
@@ -164,16 +169,23 @@ pub(super) fn prepare(
             return Err(Error::invalid("Each invoice can appear once in a split."));
         }
         seen.push(a.invoice.clone());
-        invoices.push(Shown::new(
-            "Invoice",
-            format!(
-                "{} · {} · {}",
-                inv.title,
-                crate::yes::customer(db, ws, &inv.fields),
-                Money::new(a.minor, &cur)?.display()
-            ),
-        ));
-        if customer != text(&inv.fields, "customer") {
+        let amount = Money::new(a.minor, &cur)?.display();
+        let invoice_customer = if from_statement {
+            let buyer = invoice_buyer(&inv)?;
+            let mut words = vec![text(&inv.fields, "number").unwrap_or(&inv.id), &amount];
+            words.extend(buyer.as_ref().map(|b| b.title.as_str()));
+            let mut shown = Shown::new("Invoice", words.join(" · "));
+            shown.digest = buyer.as_ref().map(|b| util::sha256_hex(b.id.as_bytes()));
+            invoices.push(shown);
+            buyer.map(|b| b.id)
+        } else {
+            invoices.push(Shown::new(
+                "Invoice",
+                format!("{} · {} · {amount}", inv.title, crate::yes::customer(db, ws, &inv.fields)),
+            ));
+            text(&inv.fields, "customer").map(str::to_owned)
+        };
+        if customer != invoice_customer {
             customer = None;
         }
     }
@@ -181,18 +193,18 @@ pub(super) fn prepare(
     let payer = if allocs.is_empty() {
         i.customer.as_deref().map(|id| billing_party(db, ws, id)).transpose()?
     } else {
-        if i.customer.as_deref().is_some_and(|id| Some(id) != customer) {
+        if i.customer.as_deref().is_some_and(|id| Some(id) != customer.as_deref()) {
             return Err(Error::invalid("The payment customer must match every invoice it pays."));
         }
         None
     };
-    let customer = payer.as_ref().map(|o| o.id.as_str()).or(customer);
+    let customer = payer.as_ref().map(|o| o.id.as_str()).or(customer.as_deref());
     let method = i.method.clone().unwrap_or_else(|| "bank_transfer".into());
     let day = util::fmt_date(match i.received_on.as_deref().or(evidence.bank_date()) {
         Some(d) => util::parse_date(d)?,
         None => place.day(now),
     });
-    evidence.check_payment(amount, &cur, &day)?;
+    evidence.check_payment(db, ws, amount, &cur, &day, &allocs)?;
     let mut shown = vec![
         Shown::money("Amount received", &Money::new(amount, &cur)?),
         Shown::new("Received", &day),
@@ -236,13 +248,14 @@ pub(super) fn prepare(
 
 pub(super) fn save(c: &Ctx, tx: &Tx, ws: &str, prepared: PreparedPayment, tool: &str) -> Result<Object> {
     let PreparedPayment { fields, payer, allocations, evidence, shown } = prepared;
-    let origin = payment_review::approved(c, tx, ws, tool, Some(&shown))?.or_else(|| {
-        evidence.is_manual().then(|| match &c.actor {
-            Actor::Owner => "owner_attestation".into(),
-            Actor::Person { .. } => "member_attestation".into(),
-            _ => "system_attestation".into(),
-        })
-    });
+    let origin = payment_review::approved_with_allocations(c, tx, ws, tool, Some(&shown), &allocations)?
+        .or_else(|| {
+            evidence.is_manual().then(|| match &c.actor {
+                Actor::Owner => "owner_attestation".into(),
+                Actor::Person { .. } => "member_attestation".into(),
+                _ => "system_attestation".into(),
+            })
+        });
     let cheque = text(&fields, "method") == Some("cheque");
     let amount = minor(&fields, "amount");
     let cur = fields["amount"]["currency"].as_str().unwrap_or_default().to_owned();
@@ -288,11 +301,24 @@ pub(crate) fn record(c: &Ctx, tx: &Tx, ws: &str, i: PaymentInput) -> Result<Obje
 /// Clear, bounce or reverse a payment, then settle every invoice it touched.
 pub fn payment_step(tx: &Tx, ws: &str, id: &str, ev: PaymentEvent, reason: Option<&str>) -> Result<Object> {
     let p = load_typed(tx, ws, id, "payment")?;
+    if matches!(ev, PaymentEvent::Reverse) {
+        ensure_reversible(tx, ws, id)?;
+    }
     step::<PaymentMachine>(tx, ws, id, ev, reason)?;
     for inv in allocations(&p) {
         settle(tx, ws, &inv.0)?;
     }
     objects::load(tx, ws, id)
+}
+
+pub(crate) fn ensure_reversible(db: &Connection, ws: &str, payment: &str) -> Result<()> {
+    if refund_totals(db, ws, payment, None)?.0 > 0 {
+        return Err(Error::new(
+            Code::NotAllowedNow,
+            "This payment already has a refund and cannot be reversed.",
+        ));
+    }
+    Ok(())
 }
 
 pub fn allocations(p: &Object) -> Vec<(String, i64)> {
@@ -364,7 +390,7 @@ pub struct RefundInput {
     pub payment: String,
     #[serde(flatten)]
     pub amount: Amount,
-    /// The invoice it goes against; the payment's only invoice if left out.
+    /// Required for a split payment. A single-invoice payment defaults to its invoice.
     #[serde(default)]
     pub invoice: Option<String>,
     #[serde(default)]
@@ -377,6 +403,18 @@ pub struct RefundInput {
     pub reference: Option<String>,
 }
 
+/// Cash already returned from this payment, and the part recorded against the chosen invoice.
+fn refund_totals(db: &Connection, ws: &str, payment: &str, invoice: Option<&str>) -> Result<(i64, i64)> {
+    Ok(db.query_row(
+        "SELECT coalesce(sum(minor), 0), coalesce(sum(CASE WHEN invoice=?3 THEN minor END), 0)
+         FROM (SELECT json_extract(fields,'$.amount.minor') AS minor, json_extract(fields,'$.invoice') AS invoice
+               FROM objects WHERE workspace_id=?1 AND type='refund' AND json_extract(fields,'$.payment')=?2)
+         WHERE minor > 0",
+        params![ws, payment, invoice],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
+}
+
 fn prepare_refund(db: &Connection, ws: &str, now: Ms, i: RefundInput) -> Result<(Fields, Vec<Shown>)> {
     let p = load_typed(db, ws, &i.payment, "payment")?;
     if p.state.as_deref() != Some("cleared") {
@@ -384,24 +422,36 @@ fn prepare_refund(db: &Connection, ws: &str, now: Ms, i: RefundInput) -> Result<
     }
     let cur = currency_of_payment(&p);
     let amount = i.amount.get(&cur, "amount refunded")?;
-    let before: i64 = db.query_row(
-        "SELECT coalesce(sum(json_extract(fields,'$.amount.minor')),0) FROM objects WHERE workspace_id=? AND type='refund' AND json_extract(fields,'$.payment')=?",
-        params![ws, p.id],
-        |r| r.get(0),
-    )?;
+    let allocs = allocations(&p);
+    let allocation = match (i.invoice.as_deref(), allocs.as_slice()) {
+        (Some(id), _) => Some(
+            allocs
+                .iter()
+                .find(|(invoice, _)| invoice == id)
+                .ok_or_else(|| Error::invalid("That payment did not go to that invoice."))?,
+        ),
+        (None, []) => None,
+        (None, [only]) => Some(only),
+        (None, _) => return Err(Error::invalid("Choose an invoice for this split payment.")),
+    };
+    let invoice = allocation.map(|(id, _)| id.as_str());
+    let (refunded, refunded_to_invoice) = refund_totals(db, ws, &p.id, invoice)?;
     let received = minor(&p.fields, "amount");
-    if amount <= 0 || before + amount > received {
+    let cash_left = (received - refunded).max(0);
+    if amount <= 0 || amount > cash_left {
         return Err(Error::invalid(format!(
             "At most {} of this payment can still be refunded.",
-            Money::new(received - before, &cur)?.display()
+            Money::new(cash_left, &cur)?.display()
         )));
     }
-    let allocs = allocations(&p);
-    let invoice = i.invoice.or_else(|| (allocs.len() == 1).then(|| allocs[0].0.clone()));
-    if let Some(inv) = &invoice
-        && !allocs.iter().any(|a| &a.0 == inv)
-    {
-        return Err(Error::invalid("That payment did not go to that invoice."));
+    if let Some((_, allocated)) = allocation {
+        let invoice_left = (allocated - refunded_to_invoice).max(0);
+        if amount > invoice_left {
+            return Err(Error::invalid(format!(
+                "At most {} can still be refunded to this invoice.",
+                Money::new(invoice_left, &cur)?.display()
+            )));
+        }
     }
     let place = util::place(db, ws)?;
     let day = util::fmt_date(match &i.refunded_on {
@@ -421,7 +471,7 @@ fn prepare_refund(db: &Connection, ws: &str, now: Ms, i: RefundInput) -> Result<
         Shown::money("Paid back", &Money::new(amount, &cur)?),
         Shown::new("Refunded", &day),
     ];
-    if let Some(id) = &invoice {
+    if let Some(id) = invoice {
         shown.push(Shown::new("Invoice", load_typed(db, ws, id, "invoice")?.title));
     }
     if let Some(id) = &i.credit_note {
@@ -450,8 +500,8 @@ pub(crate) async fn refund_shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
 
 pub(crate) fn refund(c: &Ctx, tx: &Tx, ws: &str, i: RefundInput) -> Result<Object> {
     let tool = "money.refund_record";
-    let (fields, shown) = prepare_refund(tx, ws, tx.now, i)?;
-    let origin = payment_review::approved(c, tx, ws, tool, Some(&shown))?;
+    // A retry of a committed approval has already consumed its share of the payment.
+    let origin = payment_review::approved(c, tx, ws, tool, None)?;
     if let Some(origin) = &origin
         && let Some(id) = tx
             .query_row(
@@ -463,6 +513,8 @@ pub(crate) fn refund(c: &Ctx, tx: &Tx, ws: &str, i: RefundInput) -> Result<Objec
     {
         return objects::load(tx, ws, &id);
     }
+    let (fields, shown) = prepare_refund(tx, ws, tx.now, i)?;
+    payment_review::approved(c, tx, ws, tool, Some(&shown))?;
     let r = objects::create(
         tx,
         ws,

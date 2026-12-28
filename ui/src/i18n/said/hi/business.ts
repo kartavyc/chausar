@@ -152,9 +152,12 @@ export const hi: Words = {
   "Archive a record": "रिकॉर्ड संग्रह में रखें",
   "At most 20,000 lines at a time.": "एक बार में ज़्यादा से ज़्यादा 20,000 पंक्तियाँ।",
   "At most 50,000 rows at a time.": "एक बार में ज़्यादा से ज़्यादा 50,000 पंक्तियाँ।",
+  "At most {value} can still be refunded to this invoice.":
+    "इस बिल के लिए अभी ज़्यादा से ज़्यादा {value} लौटाए जा सकते हैं।",
   "At most {value} of this payment can still be refunded.":
     "इस भुगतान का ज़्यादा से ज़्यादा {value} अभी लौटाया जा सकता है।",
   "Bank statement lines": "बैंक स्टेटमेंट की पंक्तियाँ",
+  "Choose an invoice for this split payment.": "इस बँटे हुए भुगतान के लिए एक बिल चुनें।",
   "Bring back an archived record": "संग्रह का रिकॉर्ड वापस लाएँ",
   CGST: "CGST",
   "Cancel an invoice": "बिल रद्द करें",
@@ -327,6 +330,8 @@ export const hi: Words = {
   "This insight has no suggested step.": "इस इनसाइट के लिए कोई सुझाया हुआ कदम नहीं है।",
   "This invoice changed since you looked at it.": "आपके देखने के बाद यह बिल बदल गया।",
   "This invoice is already fully credited.": "इस बिल का पूरा क्रेडिट पहले ही दिया जा चुका है।",
+  "This payment already has a refund and cannot be reversed.":
+    "इस भुगतान पर रिफ़ंड दर्ज है, इसलिए भुगतान वापस नहीं लिया जा सकता।",
   "This is final.": "यह अंतिम है।",
   "This order has issued invoices.": "इस ऑर्डर के बिल जारी हो चुके हैं।",
   "This order has nothing to invoice.": "इस ऑर्डर में बिल बनाने को कुछ नहीं है।",
@@ -684,6 +689,29 @@ export const hi: Words = {
   "Amount spent": "खर्च हुई रकम",
   "Bank reference": "बैंक का संदर्भ नंबर",
   "Bank statement line": "बैंक स्टेटमेंट की प्रविष्टि",
+  "Statement source": "स्टेटमेंट का स्रोत",
+  "Owner-supplied CSV": "मालिक की दी हुई CSV फ़ाइल",
+  "Imported CSV": "आयात की गई CSV फ़ाइल",
+  "Only the owner can import a statement.": "सिर्फ़ मालिक स्टेटमेंट आयात कर सकते हैं।",
+  "Ask the owner to check and import the CSV.": "मालिक से CSV फ़ाइल जाँचकर आयात करने को कहें।",
+  "Choose a statement line to review.": "समीक्षा के लिए स्टेटमेंट की एक प्रविष्टि चुनें।",
+  "Review a statement line": "स्टेटमेंट की प्रविष्टि की समीक्षा करें",
+  "Link a statement line to an existing receipt": "स्टेटमेंट की प्रविष्टि को मौजूदा रसीद से जोड़ें",
+  "A recorded payment may already cover this statement line.": "इस प्रविष्टि के लिए भुगतान पहले से दर्ज हो सकता है।",
+  "Review the existing payments and link the receipt for this transfer, or set the line aside.":
+    "दर्ज भुगतानों की समीक्षा करके इस लेनदेन की रसीद जोड़ें या इस प्रविष्टि को अलग रखें।",
+  "The statement or payment details changed since review.": "समीक्षा के बाद स्टेटमेंट या भुगतान का विवरण बदल गया।",
+  "Open the statement line again and review the latest details.":
+    "स्टेटमेंट की प्रविष्टि फिर से खोलें और नई जानकारी की समीक्षा करें।",
+  "This receipt cannot be linked to the statement line.": "इस रसीद को स्टेटमेंट की प्रविष्टि से नहीं जोड़ा जा सकता।",
+  "A person must review the receipt link.": "रसीद जोड़ने की समीक्षा किसी व्यक्ति को करनी होगी।",
+  "Statement date": "स्टेटमेंट की तारीख",
+  "Matching details": "मिलान का विवरण",
+  "The amounts match. Verify the transfer before linking.": "रकम मेल खाती है। जोड़ने से पहले लेनदेन की पुष्टि करें।",
+  "The recorded reference differs from the statement reference.": "दर्ज संदर्भ स्टेटमेंट के संदर्भ से अलग है।",
+  "Existing receipt": "मौजूदा रसीद",
+  "Link the statement line to this receipt and keep the recorded amount and invoice balances.":
+    "स्टेटमेंट की प्रविष्टि इस रसीद से जोड़ें। दर्ज रकम और बिलों की बकाया रकम उतनी ही रहेगी।",
   "Choose either a bank statement line or other payment evidence.":
     "बैंक स्टेटमेंट की प्रविष्टि या भुगतान का कोई और सबूत चुनें।",
   "Credit note": "क्रेडिट नोट",

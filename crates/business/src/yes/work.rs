@@ -74,10 +74,13 @@ pub async fn payment_step(c: Ctx, v: Value) -> Result<Vec<Shown>> {
         out.push(match i.event.as_str() {
             "clear" => Shown::new("After your yes", "It counts as received, and settles its invoices."),
             "bounce" => Shown::new("After your yes", "It counts as not received. Its invoices stay unpaid."),
-            "reverse" => Shown::new(
-                "After your yes",
-                "It counts as recorded by mistake, and its invoices are open again. Chausar moves no money.",
-            ),
+            "reverse" => {
+                payments::ensure_reversible(db, &ws, &i.id)?;
+                Shown::new(
+                    "After your yes",
+                    "It counts as recorded by mistake, and its invoices are open again. Chausar moves no money.",
+                )
+            }
             other => return Err(Error::invalid(format!("A payment has no step \"{other}\"."))),
         });
         out.extend(reason(&i));

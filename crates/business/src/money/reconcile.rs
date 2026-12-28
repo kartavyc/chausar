@@ -1,6 +1,9 @@
-//! Bank statement reconciliation: import a CSV (preview first), suggest which invoice each credit
-//! settles, and record the payment only when the owner confirms. Lines are deduplicated, so the
-//! same statement can be imported twice.
+//! Import and review CSV statement lines before recording or linking payments.
+
+mod receipts;
+
+pub(crate) use receipts::{LinkInput, link, link_shown, review};
+pub(super) use receipts::{check_new_payment, current_buyer};
 
 use super::docs::{minor, text};
 use super::machines::{BankLineEvent, BankLineMachine};
@@ -10,7 +13,7 @@ use super::reports::of_type;
 use crate::objects::Object;
 use crate::util;
 use chausar_kernel::shown::Shown;
-use chausar_kernel::{Code, Ctx, Error, Money, Result, Tx, new_id};
+use chausar_kernel::{Actor, Code, Ctx, Error, Money, Result, Tx, new_id};
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -62,7 +65,17 @@ pub struct BankLine {
     pub reference: Option<String>,
     pub state: String,
     pub payment_id: Option<String>,
+    pub source: StatementSource,
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StatementSource {
+    OwnerCsv,
+    ImportedCsv,
+}
+
+const OWNER_CSV: &str = "owner_csv:";
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ImportResult {
@@ -149,11 +162,20 @@ fn to_line(r: &rusqlite::Row) -> rusqlite::Result<BankLine> {
         reference: r.get(5)?,
         state: r.get(6)?,
         payment_id: r.get(7)?,
+        source: if r.get::<_, String>(8)?.starts_with(OWNER_CSV) {
+            StatementSource::OwnerCsv
+        } else {
+            StatementSource::ImportedCsv
+        },
     })
 }
 const LINE_COLS: &str = "id, on_date, amount_minor, currency, description, reference, state, payment_id";
 
-pub fn import(tx: &Tx, ws: &str, i: ImportInput) -> Result<ImportResult> {
+pub(crate) fn import(c: &Ctx, tx: &Tx, ws: &str, i: ImportInput) -> Result<ImportResult> {
+    if !i.preview && !matches!(c.actor, Actor::Owner) {
+        return Err(Error::new(Code::Denied, "Only the owner can import a statement.")
+            .recovery("Ask the owner to check and import the CSV."));
+    }
     let place = util::place(tx, ws)?;
     let cur = i.currency.unwrap_or(place.currency.clone()).to_uppercase();
     let rows = util::csv_parse(&i.csv)?;
@@ -209,8 +231,8 @@ pub fn import(tx: &Tx, ws: &str, i: ImportInput) -> Result<ImportResult> {
         let digest = util::sha256_hex(format!("{base}|{k}").as_bytes());
         let existing: Option<BankLine> = tx
             .query_row(
-                &format!("SELECT {LINE_COLS} FROM bank_lines WHERE workspace_id=? AND digest=?"),
-                params![ws, digest],
+                &format!("SELECT {LINE_COLS}, digest FROM bank_lines WHERE workspace_id=?1 AND digest IN (?2, ?3) ORDER BY digest LIMIT 1"),
+                params![ws, digest, format!("{OWNER_CSV}{digest}")],
                 to_line,
             )
             .optional()?;
@@ -228,11 +250,12 @@ pub fn import(tx: &Tx, ws: &str, i: ImportInput) -> Result<ImportResult> {
             reference,
             state: "unmatched".into(),
             payment_id: None,
+            source: if i.preview { StatementSource::ImportedCsv } else { StatementSource::OwnerCsv },
         };
         if !i.preview {
             tx.execute(
                 &format!("INSERT INTO bank_lines(workspace_id, digest, created_at, updated_at, {LINE_COLS}) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)"),
-                params![ws, digest, tx.now, tx.now, line.id, line.on_date, line.amount_minor, line.currency, line.description, line.reference, line.state],
+                params![ws, format!("{OWNER_CSV}{digest}"), tx.now, tx.now, line.id, line.on_date, line.amount_minor, line.currency, line.description, line.reference, line.state],
             )?;
             added += 1;
         }
@@ -260,7 +283,7 @@ pub fn import(tx: &Tx, ws: &str, i: ImportInput) -> Result<ImportResult> {
 
 pub fn line(c: &Connection, ws: &str, id: &str) -> Result<BankLine> {
     c.query_row(
-        &format!("SELECT {LINE_COLS} FROM bank_lines WHERE workspace_id=? AND id=?"),
+        &format!("SELECT {LINE_COLS}, digest FROM bank_lines WHERE workspace_id=? AND id=?"),
         params![ws, id],
         to_line,
     )
@@ -269,7 +292,7 @@ pub fn line(c: &Connection, ws: &str, id: &str) -> Result<BankLine> {
 }
 
 pub fn list(c: &Connection, ws: &str, state: Option<&str>) -> Result<Vec<BankLine>> {
-    let mut q = c.prepare(&format!("SELECT {LINE_COLS} FROM bank_lines WHERE workspace_id=?1 AND (?2 IS NULL OR state=?2) ORDER BY on_date DESC, id LIMIT 2000"))?;
+    let mut q = c.prepare(&format!("SELECT {LINE_COLS}, digest FROM bank_lines WHERE workspace_id=?1 AND (?2 IS NULL OR state=?2) ORDER BY on_date DESC, id LIMIT 2000"))?;
     Ok(q.query_map(params![ws, state], to_line)?.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -279,6 +302,9 @@ pub struct Suggestion {
     pub invoice: String,
     pub number: Option<String>,
     pub balance_minor: i64,
+    pub buyer_id: Option<String>,
+    pub buyer_title: Option<String>,
+    pub invoice_version: u32,
     /// 0 to 100.
     pub score: u32,
     pub reasons: Vec<String>,
@@ -321,41 +347,59 @@ fn score(l: &BankLine, inv: &Object, customer: Option<&str>) -> (u32, Vec<String
 
 /// Up to three likely invoices for each unmatched money-in line. Nothing is recorded.
 pub fn suggest(c: &Connection, ws: &str, only: Option<&str>) -> Result<Vec<Suggestion>> {
+    let invoices = suggestion_invoices(c, ws)?;
+    let lines = match only {
+        Some(id) => vec![line(c, ws, id)?],
+        None => list(c, ws, Some("unmatched"))?,
+    };
+    Ok(lines.iter().flat_map(|line| suggestions_for(line, &invoices)).collect())
+}
+
+fn suggestion_invoices(c: &Connection, ws: &str) -> Result<Vec<(Object, Option<Object>)>> {
     let open = of_type(c, ws, "invoice", &["issued", "part_paid"], None)?;
     let mut names = std::collections::HashMap::new();
-    for i in &open {
-        if let Some(cu) = text(&i.fields, "customer")
-            && !names.contains_key(cu)
-        {
-            let t = crate::objects::load_visible(c, ws, cu).map(|o| o.title).ok();
-            names.insert(cu.to_string(), t);
-        }
+    open.into_iter()
+        .filter(|i| i.merged_into.is_none())
+        .map(|i| {
+            let buyer = match text(&i.fields, "customer") {
+                Some(id) => {
+                    if !names.contains_key(id) {
+                        names.insert(id.to_string(), current_buyer(c, ws, Some(id))?);
+                    }
+                    names.get(id).cloned().flatten()
+                }
+                None => None,
+            };
+            Ok((i, buyer))
+        })
+        .collect()
+}
+
+fn suggestions_for(l: &BankLine, invoices: &[(Object, Option<Object>)]) -> Vec<Suggestion> {
+    if l.state != "unmatched" || l.amount_minor <= 0 {
+        return Vec::new();
     }
-    let mut out = Vec::new();
-    for l in list(c, ws, Some("unmatched"))? {
-        if l.amount_minor <= 0 || only.is_some_and(|o| o != l.id) {
-            continue;
-        }
-        let mut cands: Vec<Suggestion> = open
-            .iter()
-            .filter(|i| text(&i.fields, "currency") == Some(l.currency.as_str()))
-            .filter_map(|i| {
-                let cu = text(&i.fields, "customer").and_then(|c| names.get(c).cloned().flatten());
-                let (s, reasons) = score(&l, i, cu.as_deref());
-                (s >= 30).then(|| Suggestion {
-                    line: l.id.clone(),
-                    invoice: i.id.clone(),
-                    number: text(&i.fields, "number").map(str::to_string),
-                    balance_minor: minor(&i.fields, "balance"),
-                    score: s,
-                    reasons,
-                })
+    let mut cands: Vec<_> = invoices
+        .iter()
+        .filter(|(i, _)| text(&i.fields, "currency") == Some(l.currency.as_str()))
+        .filter_map(|(i, buyer)| {
+            let (s, reasons) = score(l, i, buyer.as_ref().map(|b| b.title.as_str()));
+            (s >= 30).then(|| Suggestion {
+                line: l.id.clone(),
+                invoice: i.id.clone(),
+                number: text(&i.fields, "number").map(str::to_string),
+                balance_minor: minor(&i.fields, "balance"),
+                buyer_id: buyer.as_ref().map(|b| b.id.clone()),
+                buyer_title: buyer.as_ref().map(|b| b.title.clone()),
+                invoice_version: i.version,
+                score: s,
+                reasons,
             })
-            .collect();
-        cands.sort_by(|a, b| b.score.cmp(&a.score).then(a.invoice.cmp(&b.invoice)));
-        out.extend(cands.into_iter().take(3));
-    }
-    Ok(out)
+        })
+        .collect();
+    cands.sort_by(|a, b| b.score.cmp(&a.score).then(a.invoice.cmp(&b.invoice)));
+    cands.truncate(3);
+    cands
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -371,6 +415,9 @@ pub struct ConfirmInput {
     pub category: Option<String>,
     #[serde(default)]
     pub about: Option<String>,
+    /// The current review returned by money.bank_review, for an explicitly reviewed credit.
+    #[serde(default)]
+    pub review: Option<String>,
 }
 
 pub(super) fn open_line(db: &Connection, ws: &str, id: &str) -> Result<BankLine> {
@@ -410,8 +457,11 @@ pub(crate) async fn confirm_shown(c: Ctx, v: serde_json::Value) -> Result<Vec<Sh
     let i: ConfirmInput = chausar_kernel::op::parse(v)?;
     let ws = c.workspace()?;
     c.read(|db| {
+        let snapshot = db.unchecked_transaction()?;
+        let db = &snapshot;
         let line = open_line(db, ws, &i.line)?;
         if line.amount_minor > 0 {
+            receipts::check_review(db, ws, &line, i.review.as_deref())?;
             return Ok(payments::prepare(&c, db, ws, c.k.now(), payment_input(&line, i))?.shown);
         }
         expense_shown(&line, &i)
@@ -423,6 +473,7 @@ pub(crate) fn confirm(c: &Ctx, tx: &Tx, ws: &str, i: ConfirmInput) -> Result<Obj
     let line = open_line(tx, ws, &i.line)?;
     let tool = "money.bank_confirm";
     if line.amount_minor > 0 {
+        receipts::check_review(tx, ws, &line, i.review.as_deref())?;
         return payments::save(
             c,
             tx,
