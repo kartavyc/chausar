@@ -4666,6 +4666,9 @@ export type Edit = {
   kind: "rename";
   folder: string;
   name: string;
+} | {
+  kind: "delete";
+  folder: string;
 };
 
 /** An edit a person makes with the mouse or keyboard, or an agent makes by name. */
@@ -5562,11 +5565,12 @@ export type FolderChoice = {
   path: string[];
   can_create_inside: boolean;
   can_rename: boolean;
+  can_delete: boolean;
 };
 
 export type FolderResult = {
   source?: string | null;
-  destination: string;
+  destination?: string | null;
   receipt_id: string;
 };
 
@@ -14212,7 +14216,7 @@ export type Review2 = {
 
 export type Review3 = {
   source?: string | null;
-  destination: string;
+  destination?: string | null;
   seen: string;
 };
 

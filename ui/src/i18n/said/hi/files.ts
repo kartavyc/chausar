@@ -236,7 +236,7 @@ export const hi: Words = {
     'शीट "{name}" में कॉलम {number} में कुछ है, जो किसी तालिका के {cols} कॉलम से आगे है।',
   "The file has more than {lines} lines.": "फ़ाइल में {lines} से ज़्यादा पंक्तियाँ हैं।",
   "The file has no table in it.": "फ़ाइल में कोई तालिका नहीं है।",
-  "The file is larger than {value} MB.": "फ़ाइल {value} MB से बड़ी है।",
+  "The file is larger than {mib} MB.": "फ़ाइल {mib} MB से बड़ी है।",
   "The file is saved in an encoding that cannot be told for certain.":
     "फ़ाइल ऐसी एन्कोडिंग में सहेजी गई है जिसे पक्के तौर पर नहीं पहचाना जा सकता।",
   "The file looks like UTF-16 text but ends half way through a letter.":

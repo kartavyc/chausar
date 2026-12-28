@@ -4089,6 +4089,10 @@
       "crate": "files"
     },
     {
+      "text": "Choose a regular mail folder with no subfolders to delete.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose a regular mail folder with no subfolders to rename.",
       "crate": "connect"
     },
@@ -5621,6 +5625,10 @@
       "crate": "content"
     },
     {
+      "text": "Delete mail folder {source} in {account_name}",
+      "crate": "connect"
+    },
+    {
       "text": "Delete something in an app",
       "crate": "computer"
     },
@@ -6075,6 +6083,10 @@
     {
       "text": "Empty the trash, remove old files, or raise the limit in Settings.",
       "crate": "files"
+    },
+    {
+      "text": "Empty this mail folder before deleting it.",
+      "crate": "connect"
     },
     {
       "text": "End a link",
@@ -16293,6 +16305,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Stop checking this folder for new mail before deleting it.",
+      "crate": "connect"
+    },
+    {
       "text": "Stop checking this folder for new mail before renaming it.",
       "crate": "connect"
     },
@@ -18889,7 +18905,7 @@
       "crate": "business"
     },
     {
-      "text": "The file is larger than {value} MB.",
+      "text": "The file is larger than {mib} MB.",
       "crate": "files"
     },
     {
@@ -21638,7 +21654,7 @@
     },
     {
       "text": "This file is larger than Chausar takes.",
-      "crate": "server"
+      "crate": "files"
     },
     {
       "text": "This file is not a table of text.",
