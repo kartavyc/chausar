@@ -18,6 +18,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "providers", version: 1, sql: include_str!("schema.sql") },
     Migration { module: "providers", version: 2, sql: include_str!("answers.sql") },
     Migration { module: "providers", version: 3, sql: include_str!("allowed.sql") },
+    Migration { module: "providers", version: 4, sql: include_str!("prompt_cache.sql") },
 ];
 
 machine! {
@@ -132,6 +133,8 @@ pub struct Provider {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approval_review_models: Vec<String>,
     pub capabilities: Option<Capabilities>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) prompt_cache: Option<super::prompt_cache::PromptCache>,
     /// How much of the plan is used, where the provider tells.
     pub limits: Vec<Limit>,
     /// Why it is not ready, or what to expect, in plain words.
@@ -198,6 +201,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Provider> {
         models: json_col(r, "models")?,
         approval_review_models: vec![],
         capabilities: json("capabilities")?.and_then(|v| serde_json::from_value(v).ok()),
+        prompt_cache: None,
         limits: json_col(r, "limits")?,
         reason: r.get("reason")?,
         fix: json("fix")?.and_then(|v| serde_json::from_value(v).ok()),
@@ -484,6 +488,7 @@ pub fn connect(tx: &Tx, id: &str) -> Result<Provider> {
 /// The owner says it may not be used any more.
 pub fn disconnect(tx: &Tx, id: &str) -> Result<Provider> {
     let p = get(tx, id)?;
+    super::prompt_cache::reset_account(tx, id, None)?;
     clear_review_plan(tx, id)?;
     if p.connected {
         review_account_changed(tx, id)?;
@@ -536,8 +541,11 @@ pub fn allow(tx: &Tx, id: &str, workspace: &str, allowed: bool) -> Result<()> {
             params![id, workspace, tx.now],
         )?;
         wake(tx, &p)?;
-    } else {
-        tx.execute("DELETE FROM provider_allowed WHERE provider_id=? AND workspace_id=?", [id, workspace])?;
+    } else if tx
+        .execute("DELETE FROM provider_allowed WHERE provider_id=? AND workspace_id=?", [id, workspace])?
+        > 0
+    {
+        super::prompt_cache::revoke(tx, &p, workspace)?;
     }
     told(tx, id)
 }

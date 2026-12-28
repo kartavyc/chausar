@@ -2,6 +2,7 @@
 
 use super::stream::SERVER;
 use crate::jail;
+use crate::manage::prompt_cache::CacheMode;
 use crate::private::Private;
 use crate::process::Launch;
 use crate::runtime::*;
@@ -78,6 +79,12 @@ fn may_run_commands(cwd: &Path) -> bool {
     !cfg!(windows) && !cwd.to_string_lossy().contains(['*', '?', '[', ']'])
 }
 
+pub(super) fn prompt_cache(program: &mut Launch, mode: CacheMode) {
+    if mode == CacheMode::OneHour {
+        program.env.push(("ENABLE_PROMPT_CACHING_1H".into(), "1".into()));
+    }
+}
+
 pub fn launch(
     mut l: Launch,
     req: &TurnRequest,
@@ -147,4 +154,20 @@ pub fn launch(
         l.env.push((k.into(), v.into()));
     }
     Ok(l)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_hour_choice_adds_a_cache_override_to_the_child() {
+        let mut next = Launch::new("fixture", &[]);
+        prompt_cache(&mut next, CacheMode::Default);
+        assert!(next.env.is_empty());
+        let mut longer = next.clone();
+        prompt_cache(&mut longer, CacheMode::OneHour);
+        assert_eq!(longer.env, [("ENABLE_PROMPT_CACHING_1H".to_string(), "1".to_string())]);
+        assert!(next.env.is_empty());
+    }
 }

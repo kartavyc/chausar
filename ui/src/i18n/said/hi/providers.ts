@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Change a provider's prompt cache settings": "AI सेवा की प्रॉम्प्ट कैश सेटिंग बदलें",
+  "Only the host owner can change prompt cache settings.": "सिर्फ़ होस्ट का मालिक प्रॉम्प्ट कैश सेटिंग बदल सकता है।",
+  "This connection does not support that prompt cache setting.":
+    "इस कनेक्शन पर प्रॉम्प्ट कैश की यह सेटिंग उपलब्ध नहीं है।",
+  "Prompt cache settings changed. Review the current setting and try again.":
+    "प्रॉम्प्ट कैश सेटिंग बदल गई है। मौजूदा सेटिंग देखें और फिर कोशिश करें।",
   "Workspace instructions need owned folders and regular files without links.":
     "कार्यस्थान के निर्देशों के लिए मालिक के अपने फ़ोल्डर और बिना लिंक वाली सामान्य फ़ाइलें चाहिए।",
   "The workspace instruction file must be private to its owner.":

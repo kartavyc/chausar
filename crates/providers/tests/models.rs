@@ -185,6 +185,11 @@ async fn each_request_follows_its_providers_rules() {
         let seen = s.seen.lock().unwrap().clone();
         let (h, b, b2) = (&seen[0].headers, &seen[0].body, &seen[1].body);
         assert_eq!(b["stream"], true);
+        if k != Kind::Anthropic {
+            assert!(b.get("cache_control").is_none());
+            assert!(b.get("prompt_cache_retention").is_none());
+            assert!(b.get("cachedContent").is_none());
+        }
         match k {
             Kind::OpenAi => {
                 assert_eq!(seen[0].path, "/responses");

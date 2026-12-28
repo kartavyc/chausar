@@ -3,6 +3,7 @@
 //! reject a history that was edited around it.
 
 pub use crate::attach::Part;
+use crate::manage::prompt_cache::CacheMode;
 use crate::prices::{Seller, Tokens};
 use crate::runtime::{Effort, ModelInfo};
 use chausar_kernel::Secret;
@@ -48,6 +49,7 @@ pub struct Ask {
     pub without: Vec<Extra>,
     /// Talking to the provider's own address rather than something compatible with it.
     pub official: bool,
+    pub cache: CacheMode,
     pub review_output_limit: Option<u32>,
 }
 /// Optional request fields that not every compatible server or account takes.

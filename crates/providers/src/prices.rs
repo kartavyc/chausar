@@ -118,7 +118,7 @@ pub(crate) fn same_model(listed: &str, asked: &str) -> bool {
 }
 
 /// List price of one request in millionths of a dollar, rounded up. `None` when it is not known.
-pub fn cost(seller: Seller, model: &str, t: &Tokens, now: Ms) -> Option<u64> {
+pub(crate) fn cost(seller: Seller, model: &str, t: &Tokens, now: Ms, one_hour: bool) -> Option<u64> {
     let price = PRICES
         .iter()
         .find(|p| p.seller == seller && same_model(p.model, model) && p.until.is_none_or(|u| now < u))?;
@@ -129,7 +129,9 @@ pub fn cost(seller: Seller, model: &str, t: &Tokens, now: Ms) -> Option<u64> {
     if (t.cached > 0 && rate[1] == 0) || (t.written > 0 && rate[2] == 0) {
         return None;
     }
-    let sum = t.fresh * rate[0] + t.cached * rate[1] + t.written * rate[2] + t.output * rate[3];
+    // All Anthropic breakpoints in one request use the same TTL.
+    let write = if seller == Seller::Anthropic && one_hour { rate[0] * 2 } else { rate[2] };
+    let sum = t.fresh * rate[0] + t.cached * rate[1] + t.written * write + t.output * rate[3];
     Some(sum.div_ceil(1000))
 }
 
@@ -147,6 +149,9 @@ pub(crate) fn maximum(seller: Seller, model: &str, input: u64, output: u64, now:
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn cost(seller: Seller, model: &str, t: &Tokens, now: Ms) -> Option<u64> {
+        super::cost(seller, model, t, now, false)
+    }
     #[test]
     fn documented_prices_only() {
         // The worked example on Anthropic's page: 10k fresh, 40k cached, 15k out is $0.348.

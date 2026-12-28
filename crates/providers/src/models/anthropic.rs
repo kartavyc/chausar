@@ -1,6 +1,7 @@
 //! Anthropic Messages API, version 2026-10-21.
 
 use super::wire::*;
+use crate::manage::prompt_cache::CacheMode;
 use crate::prices::{Seller, Tokens};
 use crate::runtime::{Capabilities, Effort, ModelInfo};
 use chausar_kernel::Secret;
@@ -61,11 +62,20 @@ impl Wire for Anthropic {
             "max_tokens": room,
             "stream": true,
             "messages": a.talk,
-            "cache_control": { "type": "ephemeral" },
         });
         if !a.system.is_empty() {
-            b["system"] =
-                json!([{ "type": "text", "text": a.system, "cache_control": { "type": "ephemeral" } }]);
+            b["system"] = json!([{ "type": "text", "text": a.system }]);
+        }
+        let cache = match a.cache {
+            CacheMode::Default => Some(json!({ "type": "ephemeral" })),
+            CacheMode::OneHour => Some(json!({ "type": "ephemeral", "ttl": "1h" })),
+            CacheMode::NoRequest => None,
+        };
+        if let Some(cache) = cache {
+            if !a.system.is_empty() {
+                b["system"][0]["cache_control"] = cache.clone();
+            }
+            b["cache_control"] = cache;
         }
         if !a.tools.is_empty() {
             b["tools"] = a

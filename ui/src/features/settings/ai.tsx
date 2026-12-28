@@ -51,6 +51,7 @@ export function Ai() {
             <ProviderRow
               key={p.id}
               p={p}
+              promptCache
               plain={plain}
               renew={!!may && p.connected && p.id === renew}
               focus={!!may && p.kind === "program" && p.id === program}

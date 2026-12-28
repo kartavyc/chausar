@@ -27,6 +27,7 @@ import { useAsk, useAsking, works } from "./ask";
 import { CodexCopies } from "./codex-copies";
 import { LocalModels, isModelServer } from "./local-models";
 import { ModelList } from "./model-list";
+import { ProviderPromptCache } from "./prompt-cache";
 import { ConnectDialog, agreeTo, asksFor } from "./connect";
 import { type Next, costWords, nextFor, nextWords } from "./next";
 import { useMayConnectAI, useComputer } from "./where";
@@ -48,6 +49,7 @@ export function ProviderRow({
   plain,
   renew,
   focus,
+  promptCache,
   onReady,
 }: {
   p: Provider;
@@ -57,6 +59,7 @@ export function ProviderRow({
   main?: boolean;
   renew?: boolean;
   focus?: boolean;
+  promptCache?: boolean;
   onReady?: (p: Provider) => void;
 }) {
   const may = useMayConnectAI();
@@ -308,6 +311,7 @@ export function ProviderRow({
         }
       >
         {p.connected && <Plan p={p} />}
+        {promptCache && <ProviderPromptCache p={p} />}
         {p.connected && p.manual_model && (
           <p className="pb-2 pl-11 text-sm text-mute wrap-anywhere narrow:pl-0">
             {t("Model set by you · {model}", { model: p.manual_model })}

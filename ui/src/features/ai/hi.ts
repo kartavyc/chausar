@@ -1,6 +1,22 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "Prompt caching is managed by the provider.": "प्रॉम्प्ट कैशिंग का प्रबंधन AI सेवा करती है।",
+  "Prompt cache controls are unavailable for this connection.":
+    "इस कनेक्शन के लिए प्रॉम्प्ट कैश की सेटिंग उपलब्ध नहीं है।",
+  "Connect this account and make it available in this workspace to change its prompt cache.":
+    "प्रॉम्प्ट कैश बदलने के लिए इस खाते को कनेक्ट करें और इस कार्यस्थान में उसका इस्तेमाल चालू करें।",
+  "Claude Code default": "Claude Code की डिफ़ॉल्ट सेटिंग",
+  "5 minutes (default)": "5 मिनट (डिफ़ॉल्ट)",
+  "Request 1 hour": "1 घंटे का अनुरोध करें",
+  "Do not request caching": "कैशिंग का अनुरोध न करें",
+  "Applies to all workspaces on this host when Claude Code starts again. Claude Code can apply its own cache rules.":
+    "Claude Code के दोबारा शुरू होने पर इस होस्ट के सभी कार्यस्थानों पर लागू होता है। Claude Code अपने कैश नियम भी लागू कर सकता है।",
+  "Applies to new turns for this account in {workspace}. One-hour cache writes can cost more.":
+    "{workspace} में इस खाते से भेजे जाने वाले नए संदेशों पर लागू होता है। 1 घंटे के लिए कैश में रखने का शुल्क ज़्यादा हो सकता है।",
+  "Prompt cache for {name}": "{name} का प्रॉम्प्ट कैश",
+  "The host owner can change this setting.": "होस्ट का मालिक यह सेटिंग बदल सकता है।",
+  "Saving prompt cache setting…": "प्रॉम्प्ट कैश की सेटिंग सहेज रहे हैं…",
   "Check an installed AI": "इंस्टॉल किया हुआ AI जाँचें",
   "AI program": "AI प्रोग्राम",
   "Checks one program without sending a message.": "बिना संदेश भेजे एक प्रोग्राम की जाँच होती है।",

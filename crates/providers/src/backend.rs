@@ -172,6 +172,10 @@ pub enum SignIn {
 
 #[async_trait]
 pub trait Backend: Runtime {
+    /// Bind account preferences to the workspace already checked by the provider hub.
+    fn in_workspace(&self, _workspace: &str) -> Option<std::sync::Arc<dyn Backend>> {
+        None
+    }
     /// The installed Codex runtime, if this backend owns it.
     fn codex(&self) -> Option<&crate::codex::Codex> {
         None

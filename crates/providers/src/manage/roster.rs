@@ -1,6 +1,9 @@
 //! Which providers exist, and how to build each one.
 
-use super::store::{ProviderKind, Reach};
+use super::{
+    prompt_cache,
+    store::{ProviderKind, Reach},
+};
 use crate::acp::{
     Acp,
     catalog::{self, Program},
@@ -49,26 +52,59 @@ impl Listed {
             _ => None,
         }
     }
-    /// `home` is Chausar's own.
-    pub fn build(&self, home: &Home, reach: &Reach, key: KeySource) -> Result<Arc<dyn Backend>> {
+    pub(super) fn native_api(&self, reach: &Reach) -> Option<Kind> {
+        let base = api_base(reach);
+        self.api().filter(|k| base.is_empty() || base == k.address())
+    }
+    pub fn build_saved(&self, k: &Kernel, reach: &Reach) -> Result<Arc<dyn Backend>> {
+        self.build_with_cache(k.home(), reach, saved_key(k, self, reach), Some(k))
+    }
+    /// A check of the same connected account uses that workspace's current cache choice.
+    pub fn build_candidate(
+        &self,
+        k: &Kernel,
+        reach: &Reach,
+        key: KeySource,
+        workspace: Option<&str>,
+    ) -> Result<Arc<dyn Backend>> {
+        let backend = self.build_with_cache(k.home(), reach, key, workspace.map(|_| k))?;
+        Ok(workspace.and_then(|w| backend.in_workspace(w)).unwrap_or(backend))
+    }
+    fn build_with_cache(
+        &self,
+        home: &Home,
+        reach: &Reach,
+        key: KeySource,
+        saved: Option<&Kernel>,
+    ) -> Result<Arc<dyn Backend>> {
         Ok(match &self.make {
             Make::Codex => Arc::new(Codex::standard(home.dir("programs")?)),
-            Make::Claude => Arc::new(Claude::at(None, home.dir("programs")?.join(claude::ID).join("home"))),
+            Make::Claude => Arc::new(
+                Claude::at(None, home.dir("programs")?.join(claude::ID).join("home"))
+                    .with_prompt_cache(saved.map(prompt_cache::host_mode)),
+            ),
             Make::Acp(p) => {
                 let mut p = p.clone();
                 p.hosts.extend(reach.hosts.iter().cloned());
                 Arc::new(Acp::new(p, None, home.dir("programs")?.join(&self.id)))
             }
             Make::Api(kind) => {
-                let base = if reach.service.is_some() { "" } else { &reach.base_url };
+                let cache = saved.filter(|_| self.native_api(reach) == Some(Kind::Anthropic));
                 Arc::new(
-                    Api::new(&self.id, &self.name, *kind, base, key)?
+                    Api::new(&self.id, &self.name, *kind, api_base(reach), key)?
+                        .with_prompt_cache(
+                            cache.map(|k| prompt_cache::workspace_mode(k, &self.id, &reach.client_id)),
+                        )
                         .with_manual_model(reach.manual_model.clone()),
                 )
             }
             Make::Ready(b) => b.clone(),
         })
     }
+}
+
+fn api_base(reach: &Reach) -> &str {
+    if reach.service.is_some() { "" } else { &reach.base_url }
 }
 
 pub fn standard() -> Vec<Listed> {

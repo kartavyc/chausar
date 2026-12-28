@@ -10,6 +10,7 @@ mod run;
 mod wire;
 
 use crate::backend::*;
+use crate::manage::prompt_cache::{CacheMode, WorkspaceMode};
 use crate::runtime::*;
 use crate::{fault, paths};
 use async_trait::async_trait;
@@ -84,6 +85,7 @@ impl Kind {
 pub type KeySource = Arc<dyn Fn() -> Result<Option<Secret>> + Send + Sync>;
 const FRESH: Duration = Duration::from_secs(600);
 
+#[derive(Clone)]
 pub struct Api {
     id: String,
     name: String,
@@ -92,10 +94,12 @@ pub struct Api {
     /// Talking to the provider itself rather than something compatible with it.
     official: bool,
     key: KeySource,
-    wire: Box<dyn Wire>,
-    models: Mutex<Option<(Instant, Vec<ModelInfo>)>>,
+    wire: Arc<dyn Wire>,
+    models: Arc<Mutex<Option<(Instant, Vec<ModelInfo>)>>>,
     manual: Option<String>,
     verify_model: bool,
+    cache: Option<WorkspaceMode>,
+    workspace: Option<String>,
 }
 
 impl Api {
@@ -110,10 +114,12 @@ impl Api {
             official: base == kind.address(),
             base,
             key,
-            wire: kind.wire(),
-            models: Mutex::default(),
+            wire: Arc::from(kind.wire()),
+            models: Arc::default(),
             manual: None,
             verify_model: false,
+            cache: None,
+            workspace: None,
         })
     }
     pub(crate) fn verify_model(mut self) -> Self {
@@ -123,6 +129,16 @@ impl Api {
     pub(crate) fn with_manual_model(mut self, id: Option<String>) -> Self {
         self.manual = id;
         self
+    }
+    pub(crate) fn with_prompt_cache(mut self, source: Option<WorkspaceMode>) -> Self {
+        self.cache = source;
+        self
+    }
+    fn prompt_cache(&self) -> Result<CacheMode> {
+        match (&self.cache, &self.workspace) {
+            (Some(get), Some(workspace)) => get(workspace),
+            _ => Ok(CacheMode::Default),
+        }
     }
     fn id(&self) -> &str {
         &self.id
@@ -368,6 +384,10 @@ impl Runtime for Api {
 
 #[async_trait]
 impl Backend for Api {
+    fn in_workspace(&self, workspace: &str) -> Option<Arc<dyn Backend>> {
+        self.cache.as_ref()?;
+        Some(Arc::new(Self { workspace: Some(workspace.into()), ..self.clone() }))
+    }
     async fn temporary_answer(
         &self,
         req: TurnRequest,

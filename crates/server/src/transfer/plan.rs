@@ -389,6 +389,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("profile_removed", Data),
     ("provider_allowed", THIS_COMPUTER),
     ("provider_choices", THIS_COMPUTER),
+    ("provider_prompt_cache", THIS_COMPUTER),
     (
         "providers",
         Stays { why: "AI services are connected on each computer; connect them there.", shown: true },

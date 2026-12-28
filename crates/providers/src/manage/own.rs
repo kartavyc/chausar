@@ -90,7 +90,7 @@ impl Desk {
         };
         let id = new_id("provider");
         let listed = roster::Listed::custom(&id, &name, &reach);
-        let backend = listed.build(c.k.home(), &reach, roster::saved_key(&c.k, &listed, &reach))?;
+        let backend = listed.build_saved(&c.k, &reach)?;
         if let Some(what) = backend.before().filter(|_| !i.agreed) {
             return Err(fault::not_agreed(&id, &name, &what));
         }
@@ -144,7 +144,7 @@ impl Desk {
         if changed {
             reach.replace_client(p.connected);
         }
-        let backend = listed.build(c.k.home(), &reach, roster::saved_key(&c.k, &listed, &reach))?;
+        let backend = listed.build_saved(&c.k, &reach)?;
         let needs_test = c.write(|tx| {
             let current = store::get(tx, &p.id)?;
             if current.reach != p.reach || current.connected != p.connected {

@@ -6,6 +6,7 @@ mod codex_program;
 mod local;
 mod ops;
 mod own;
+pub(crate) mod prompt_cache;
 mod rediscover;
 pub(crate) mod roster;
 mod selection;
@@ -89,6 +90,7 @@ impl Module for Providers {
         s.provide(Arc::new(chausar_kernel::kernel::AiSignIn(Box::new(move || hub.signing_in()))));
         let desk = Desk { hub: self.hub.clone(), roster: self.roster.clone() };
         codex_program::register(s, desk.clone());
+        prompt_cache::register(s, desk.clone());
         ops::register(s, desk);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
@@ -105,7 +107,7 @@ impl Module for Providers {
         })?;
         for p in k.db().read(store::list)? {
             let Some(l) = desk.listed(&p) else { continue }; // known to a newer version only
-            match l.build(k.home(), &p.reach, roster::saved_key(k, &l, &p.reach)) {
+            match l.build_saved(k, &p.reach) {
                 Ok(b) => self.hub.add_backend(&p.id, &p.name, &p.reach.client_id, b),
                 Err(e) => tracing::warn!(provider = p.id, error = ?e, "could not set up"),
             }
@@ -301,6 +303,7 @@ impl Desk {
         let model = model.or(chosen.filter(|c| c.provider_id.as_deref() == Some(id)).and_then(|c| c.model));
         let entry = self.hub.entry(id).ok_or_else(|| Error::not_found("provider", id))?;
         let runtime = entry.backend.ok_or_else(|| Error::not_found("provider", id))?;
+        let runtime = runtime.in_workspace(workspace).unwrap_or(runtime);
         let usage = Self::probe(k, workspace, id, model, runtime).await;
         k.db().write(|tx| store::outcome(tx, id, Some(&entry.client_id), usage.as_ref().err()))?;
         self.hub.record(k, usage?)?;

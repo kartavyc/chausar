@@ -5,6 +5,7 @@ use super::http::{self, Events, Gap, Trouble};
 use super::wire::*;
 use super::{Api, now};
 use crate::attach::{Part, read};
+use crate::manage::prompt_cache::CacheMode;
 use crate::runtime::*;
 use crate::{fault, schema};
 use chausar_kernel::Result;
@@ -44,6 +45,7 @@ pub(super) async fn turn(
     mode: Mode,
     receipts: &mut Steering,
 ) -> Result<Ended> {
+    let cache = api.prompt_cache()?;
     let wire = api.wire();
     let model = match &req.model {
         Some(m) => m.clone(),
@@ -82,6 +84,7 @@ pub(super) async fn turn(
         format,
         without: vec![],
         official: api.official(),
+        cache,
         review_output_limit: None,
         info,
     };
@@ -232,6 +235,7 @@ pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<Tur
         format: req.output_schema,
         without: vec![Extra::Summary],
         official: true,
+        cache: CacheMode::Default,
         review_output_limit: Some(REVIEW_OUTPUT),
     };
     let mut turn = Turn {
@@ -428,7 +432,13 @@ impl Turn<'_> {
         self.usage.context_tokens = Some(t.input() + t.output);
         let cost = r.charged.or_else(|| {
             let seller = self.wire.seller().filter(|_| ask.official && !r.other_tier)?;
-            crate::prices::cost(seller, r.model.as_deref().unwrap_or(&ask.model), t, now())
+            crate::prices::cost(
+                seller,
+                r.model.as_deref().unwrap_or(&ask.model),
+                t,
+                now(),
+                ask.cache == CacheMode::OneHour,
+            )
         });
         // One unknown part makes the whole unknown: a partial sum would look like the real cost.
         self.costed &= cost.is_some();
@@ -592,6 +602,7 @@ mod review_tests {
             format: None,
             without: vec![Extra::Summary],
             official: true,
+            cache: CacheMode::Default,
             review_output_limit: Some(REVIEW_OUTPUT),
         };
         let body = Responses.body(&ask);

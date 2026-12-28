@@ -72,6 +72,7 @@ fn rank(p: &Provider) -> u8 {
 
 impl Desk {
     fn show(&self, c: &Ctx, mut p: Provider) -> Provider {
+        p.prompt_cache = super::prompt_cache::show(self, c, &p).ok();
         if let Some(b) = self.hub.entry(&p.id).and_then(|e| e.backend) {
             p.note = b.caution();
             p.before_connect = b.before().filter(|_| !p.connected);
@@ -216,7 +217,8 @@ impl Desk {
         if p.custom && (key.is_some() || moved) {
             reach.key_id = key.as_ref().map(|_| chausar_kernel::new_id("slot"));
         }
-        let candidate = listed.build(c.k.home(), &reach, source)?;
+        let active_workspace = (p.connected && !new_client).then_some(workspace.as_str());
+        let candidate = listed.build_candidate(&c.k, &reach, source, active_workspace)?;
         let health = candidate.check().await;
         if health.found == Found::NeedsSignIn && (key.is_some() || moved || !p.connected) {
             // Nothing is saved, so a typo does not replace a key that works.
@@ -263,6 +265,11 @@ impl Desk {
             if replacing {
                 store::start_over(tx, &p.id)?;
             }
+            if new_client {
+                super::prompt_cache::reset_account(tx, &p.id, None)?;
+            } else if p.reach.scoped && key.is_some() {
+                super::prompt_cache::reset_account(tx, &p.id, Some(&workspace))?;
+            }
             if let Some(key) = &key {
                 c.k.vault().put(tx, &roster::credential_name(&p.id, &reach), key)?;
             }
@@ -284,7 +291,7 @@ impl Desk {
             }
             Ok(())
         })?;
-        let backend = listed.build(c.k.home(), &reach, roster::saved_key(&c.k, &listed, &reach))?;
+        let backend = listed.build_saved(&c.k, &reach)?;
         self.install(&c.k, &p, &reach, backend)?;
         // Connecting a model server discloses its list, not consent to load a
         // possibly paid model. Wait for a choice and a separate, explicit test.

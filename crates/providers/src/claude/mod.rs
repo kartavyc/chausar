@@ -61,6 +61,7 @@ pub struct Claude {
     age: Mutex<Option<(SystemTime, bool)>>,
     /// The file the last check found too old, so a mere look does not forget it.
     old: Mutex<Option<(health::Installed, String)>>,
+    prompt_cache: Option<crate::manage::prompt_cache::HostMode>,
 }
 enum Home {
     /// Inside Chausar's own home.
@@ -115,7 +116,14 @@ impl Claude {
             Ok(p) => Home::Passing(p),
             Err(_) => Home::Kept(std::env::temp_dir().join(new_id("claude"))),
         };
-        Self { program, home, busy: Arc::default(), age: Mutex::default(), old: Mutex::default() }
+        Self {
+            program,
+            home,
+            busy: Arc::default(),
+            age: Mutex::default(),
+            old: Mutex::default(),
+            prompt_cache: None,
+        }
     }
     /// With its folder at `home`, made when first needed and closed to other users of this computer.
     pub fn at(program: Option<Launch>, home: PathBuf) -> Self {
@@ -125,7 +133,18 @@ impl Claude {
             busy: Arc::default(),
             age: Mutex::default(),
             old: Mutex::default(),
+            prompt_cache: None,
         }
+    }
+    pub(crate) fn with_prompt_cache(mut self, source: Option<crate::manage::prompt_cache::HostMode>) -> Self {
+        self.prompt_cache = source;
+        self
+    }
+    fn turn_launch(&self, mut program: Launch) -> Result<Launch> {
+        if let Some(get) = &self.prompt_cache {
+            start::prompt_cache(&mut program, get()?);
+        }
+        Ok(program)
     }
     /// Its folder: `CLAUDE_CONFIG_DIR`, with its sign-in, settings and conversations.
     pub fn home(&self) -> &Path {
@@ -394,7 +413,8 @@ impl Runtime for Claude {
         loop {
             let private = Private::new()?;
             let id = resume.as_deref().map(|s| split(s).0);
-            let launch = start::launch(program.clone(), &req, id, attached.path(), &private)?;
+            let launch =
+                start::launch(self.turn_launch(program.clone())?, &req, id, attached.path(), &private)?;
             let mut first = input.clone();
             if resume.is_none()
                 && let Some(t) = attach::retell(&req.history)
@@ -503,7 +523,7 @@ impl Runtime for Claude {
         };
         let private = Private::new()?;
         let attached = Private::new()?;
-        let launch = start::launch(program, &req, Some(id), attached.path(), &private)?;
+        let launch = start::launch(self.turn_launch(program)?, &req, Some(id), attached.path(), &private)?;
         let (events, mut ignored) = mpsc::channel(64);
         tokio::spawn(async move { while ignored.recv().await.is_some() {} });
         let mut story = Story::default();

@@ -29,6 +29,8 @@ pub struct Resolved {
     pub model: Option<String>,
     pub effort: Option<Effort>,
     pub runtime: Arc<dyn Runtime>,
+    base_runtime: Arc<dyn Runtime>,
+    workspace: String,
     /// The client doing the work, including while a replacement is being tested.
     pub client_id: String,
 }
@@ -62,6 +64,25 @@ pub(crate) struct Entry {
     pub trying: Arc<tokio::sync::Mutex<()>>,
     /// The workspace from which the owner started to sign in, until that is finished.
     pub signing_in: Arc<std::sync::Mutex<Option<String>>>,
+}
+impl Entry {
+    fn resolve(self, id: String, workspace: &str, choice: Choice) -> Resolved {
+        let runtime = self
+            .backend
+            .as_ref()
+            .and_then(|b| b.in_workspace(workspace))
+            .map_or_else(|| self.runtime.clone(), |b| b as Arc<dyn Runtime>);
+        Resolved {
+            provider_id: id,
+            provider_name: self.name,
+            model: choice.model,
+            effort: choice.effort,
+            runtime,
+            base_runtime: self.runtime,
+            workspace: workspace.into(),
+            client_id: self.client_id,
+        }
+    }
 }
 pub struct ProviderHub {
     entries: RwLock<BTreeMap<String, Entry>>,
@@ -271,14 +292,7 @@ impl ProviderHub {
             None => self.all().into_iter().next(),
         }
         .ok_or_else(|| nothing_chosen(&[]))?;
-        Ok(Resolved {
-            provider_id: id,
-            provider_name: e.name,
-            model: want.model,
-            effort: want.effort,
-            runtime: e.runtime,
-            client_id: e.client_id,
-        })
+        Ok(e.resolve(id, workspace, want))
     }
     /// One with tools Chausar cannot control works for a business only where the owner allowed it.
     fn may_work(&self, db: &Connection, p: &Provider, workspace: &str) -> Result<bool> {
@@ -432,12 +446,14 @@ impl ProviderHub {
             return None;
         }
         let entry = self.entry(&r.provider_id)?;
-        if !Arc::ptr_eq(&entry.runtime, &r.runtime) {
+        if !Arc::ptr_eq(&entry.runtime, &r.base_runtime) {
             return None;
         }
         let events = tokio::sync::mpsc::channel(1).0;
         match entry.backend {
-            Some(backend) => backend.temporary_answer(req, events).await,
+            Some(backend) => {
+                backend.in_workspace(&r.workspace).unwrap_or(backend).temporary_answer(req, events).await
+            }
             None if !self.managed => Some(r.runtime.turn(req, events).await),
             _ => None,
         }
@@ -462,14 +478,7 @@ impl ProviderHub {
                 && k.db().read(|db| self.may_work(db, p, workspace)).unwrap_or(false)
                 && k.db().read(|db| self.check_pick(db, workspace, &c)).is_ok();
             let e = self.entry(&id).filter(|_| may)?;
-            Some(Resolved {
-                provider_id: id,
-                provider_name: e.name,
-                model: c.model,
-                effort: c.effort,
-                runtime: e.runtime,
-                client_id: e.client_id,
-            })
+            Some(e.resolve(id, workspace, c))
         });
         Ok(next)
     }
