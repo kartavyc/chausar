@@ -84,6 +84,17 @@ async function fixture(app: Stage, title: string) {
           answer: "Friday",
           answered_by: { kind: "person", device_id: person! },
         },
+        {
+          type: "view",
+          spec: {
+            type: "table",
+            columns: [
+              { key: "room", label: "Hall" },
+              { key: "count", label: "Seats" },
+            ],
+            rows: [{ room: "Main hall", count: 36, extra: "hidden layout data" }],
+          },
+        },
         { type: "thinking", text: "synthetic hidden reasoning" },
       ],
       undefined,
@@ -142,6 +153,8 @@ for (const language of [
     expect(transcript).toContain(`## Sana · 2026-06-01 13:02 UTC · ${language.pinned}`);
     expect(transcript).toContain("## Jai · 2026-06-01 13:01 UTC");
     expect(transcript).toContain(language.answered);
+    expect(transcript).toContain("Hall | Seats\nMain hall | 36");
+    expect(transcript).not.toContain("hidden layout data");
     expect(transcript).toContain("- [x] A. Friday\n- [ ] B. Monday");
     expect(transcript).toContain("- `plan.pdf`");
     expect(transcript).not.toMatch(/unused-file-id|unused-hash|synthetic hidden reasoning|\.\.\/plan\.pdf/);

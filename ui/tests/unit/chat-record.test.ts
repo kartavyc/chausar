@@ -59,6 +59,99 @@ afterEach(() => {
 });
 
 describe("chat Markdown", () => {
+  it("records inert view text and selected data without control inputs, hidden columns or file ids", () => {
+    const press = { op: "hidden.operation", input: { email: "hidden@example.test" } };
+    const view: Part = {
+      type: "view",
+      spec: {
+        type: "stack",
+        items: [
+          { type: "text", text: "Week one\n~~~\n<img src='test'>" },
+          { type: "stat", label: "Guests", value: "24", delta: "+2" },
+          {
+            type: "row",
+            items: [
+              { type: "badge", label: "Open" },
+              { type: "image", file_id: "hidden-image", alt: "Floor plan" },
+              { type: "progress", label: "Prepared", value: 3, max: 4 },
+            ],
+          },
+          {
+            type: "table",
+            columns: [
+              { key: "n", label: "Count" },
+              { key: "a", label: "Area" },
+            ],
+            rows: [
+              { n: 6, a: "West", other: "hidden-other" },
+              { n: { value: "hidden-nested" }, a: "East" },
+            ],
+          },
+          {
+            type: "chart",
+            kind: "line",
+            x: "hidden-axis",
+            series: [{ key: "hidden-key", label: "Attendance" }],
+            data: [
+              { "hidden-axis": "Monday", "hidden-key": 14, extra: "hidden-extra" },
+              { "hidden-axis": "Tuesday", "hidden-key": "hidden-invalid" },
+            ],
+          },
+          { type: "list", ordered: true, items: [{ title: "Seats", text: "Booked", press }] },
+          { type: "button", label: "Show more", press },
+          {
+            type: "form",
+            label: "Save details",
+            fields: [{ name: "contact", label: "Name", kind: "text", value: "hidden-value" }],
+            submit: press,
+          },
+        ],
+      },
+    };
+    const item = message(2, [view, { type: "card", kind: "receipt", id: "hidden-receipt" }], {
+      sender: agent,
+    });
+    const body = recordSection(item, names, "")!.body;
+    expect(body).toContain("~~~~\nWeek one\n~~~\n<img src='test'>");
+    expect(body).toContain("Guests · 24 · +2\nOpen\nImage · Floor plan\nPrepared · 75%");
+    expect(body).toContain("Count | Area\n6 | West\n– | East");
+    expect(body).toContain("Chart | Attendance\nMonday | 14\nTuesday | –");
+    expect(body).toContain("1. Seats · Booked\nButton · Show more\nForm · Save details\n~~~~");
+    expect(body).toContain("_Attached card · Receipt_");
+    expect(body).not.toContain("hidden");
+    prefs.set((p) => ({ ...p, language: "hi" }));
+    const hindi = recordSection(item, names, "")!.body;
+    expect(hindi).toContain("फ़ॉर्म · Save details");
+    expect(hindi).toContain("जुड़ा कार्ड · ");
+    expect(hindi).not.toContain("hidden");
+  });
+
+  it("skips unknown data and stops before repeating a large cell into an incomplete row", () => {
+    const data: Part = {
+      type: "view",
+      spec: {
+        type: "table",
+        columns: Array.from({ length: 64 }, () => ({ key: "x", label: "Seats" })),
+        rows: [{ x: "daily" }, { x: "partial".repeat(3000) }],
+      },
+    };
+    const body = recordSection(message(1, [data]), names, "")!.body;
+    expect(body).toContain("daily | daily");
+    expect(body).not.toContain("partial");
+    expect(body).toContain("Only part of this view is shown.");
+    expect(
+      recordSection(
+        message(2, [
+          { type: "view", spec: { type: "unknown", text: "hidden" } } as unknown as Part,
+          { type: "card", kind: "constructor", id: "hidden" } as unknown as Part,
+          { type: "card", kind: "approval", id: "" },
+        ]),
+        names,
+        "",
+      ),
+    ).toBeUndefined();
+  });
+
   it("renders human and agent correspondence, pins, named files and question states", () => {
     const rows = [
       message(1, [{ type: "text", text: "Ask the workshop team." }]),
@@ -164,6 +257,8 @@ describe("chat Markdown", () => {
       ![tracking](https://fixture.invalid/image)
       All set.
       ~~~
+
+      _Attached card · Request_
 
       **Waiting for an answer**
 

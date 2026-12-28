@@ -2,6 +2,8 @@ import type { Agent, Message, Part } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
+import { cardWords } from "./card-words";
+import { recordView } from "./record-view";
 import { historyLabel } from "./history-label";
 import { paidWords } from "./paid-media";
 
@@ -165,6 +167,14 @@ export function recordSection(m: Message, names: RecordNames, source: string) {
         break;
       case "file":
         files.push(attachment(p.name));
+        break;
+      case "card":
+        if (typeof p.id === "string" && p.id && Object.hasOwn(cardWords, p.kind)) {
+          words.push(`_${inline(t("Attached card · {kind}", { kind: t(cardWords[p.kind]) }))}_`);
+        }
+        break;
+      case "view":
+        words.push(literal(recordView(p.spec)));
         break;
       case "question":
         words.push(question(p, names));

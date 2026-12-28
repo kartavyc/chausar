@@ -38,6 +38,7 @@ import { go } from "@/shell/router";
 import { ChartOrigin, VisualReply } from "./visual-reply";
 import { ApprovalById } from "@/features/approvals/by-id";
 import { Attached, drawn } from "./attached";
+import { cardWords } from "./card-words";
 import { RoutineCard } from "./routine-card";
 import { SideResult, isSideResult } from "./side-result";
 import { Plan, type Step, Steps } from "./steps";
@@ -268,22 +269,6 @@ function One({
   }
 }
 
-const cardWords: Record<CardKind | "side_result", string> = {
-  approval: "Request",
-  object: "Record",
-  workflow: "Workflow",
-  dashboard: "Dashboard",
-  asset: "Image or video",
-  receipt: "Receipt",
-  task: "Task",
-  connection: "Connection",
-  package: "Marketplace",
-  playbook: "Playbook",
-  agent: "Agent",
-  skill: "Skill",
-  routine: "Routine",
-  side_result: "Result from a side chat",
-};
 function Card({ kind, id }: { kind: CardKind; id: string }) {
   if (kind === "connection") return <RequiredConnection target={id} />;
   if (kind === "routine") return <RoutineCard id={id} />;
