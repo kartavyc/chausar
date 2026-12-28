@@ -233,8 +233,21 @@ export const hi = {
   "Rotate every 20 seconds": "हर 20 सेकंड में पेज बदलें",
   "End presentation": "प्रस्तुति समाप्त करें",
   "Ask about this page": "इस पेज के बारे में पूछें",
-  "Your AI gets the question, titles and figures shown below. It cannot change the dashboard.":
-    "आपके एआई को सवाल, शीर्षक और नीचे दिए आँकड़े मिलेंगे। वह डैशबोर्ड बदल नहीं सकता।",
+  "Access or the chat changed. Reopen the page before asking.":
+    "पहुँच या चैट बदल गई है। सवाल पूछने से पहले पेज फिर से खोलें।",
+  "{agent} will use the history of the group chat “{chat}”. Everyone there may see your question, any figures you include and the reply.":
+    "{agent} ग्रुप चैट “{chat}” की पिछली बातचीत का इस्तेमाल करेगा। वहाँ सभी लोग आपका सवाल, साथ भेजे गए आँकड़े और जवाब देख सकते हैं।",
+  "{agent} will use the history of the original private chat “{chat}” and reply there.":
+    "{agent} मूल निजी चैट “{chat}” की पिछली बातचीत का इस्तेमाल करके वहीं जवाब देगा।",
+  "{agent} will answer separately, without chat history.": "{agent} पिछली बातचीत के बिना अलग से जवाब देगा।",
+  "The agent gets your question and the page title. It cannot use tools.":
+    "एजेंट को आपका सवाल और पेज का शीर्षक मिलेगा। वह टूल इस्तेमाल नहीं कर सकता।",
+  "Open original chat": "मूल चैट खोलें",
+  "Include the figures shown above": "ऊपर दिखाए गए आँकड़े साथ भेजें",
+  "If you allow questions, {agent} will use the group chat “{chat}”. Everyone there may see your question and the reply.":
+    "सवाल पूछने की अनुमति देने पर {agent} ग्रुप चैट “{chat}” का इस्तेमाल करेगा। वहाँ सभी लोग आपका सवाल और जवाब देख सकते हैं।",
+  "If you allow questions, {agent} will use the private chat “{chat}” and reply there.":
+    "सवाल पूछने की अनुमति देने पर {agent} निजी चैट “{chat}” का इस्तेमाल करके वहीं जवाब देगा।",
   Ask: "पूछें",
   "Figures for this question": "इस सवाल के लिए आँकड़े",
   "No figures to ask about on this page.": "इस पेज पर पूछने के लिए कोई आँकड़े नहीं हैं।",

@@ -89,6 +89,15 @@ function Launchers({
   const [note, setNote] = useState("");
   const [picked, pick] = useState<Copy>();
   const { id, page, version } = selection?.target ?? {};
+  const audience = useOp(
+    "dashboards.page_question",
+    { id: id ?? "", page: page ?? "", version: version ?? 0 },
+    {
+      enabled: !!selection,
+      topics: ["agents", "conversations", "account"],
+    },
+  );
+  const review = !audience.error && audience.data;
   const request = useCallback(
     <T,>(fields: { kind: "list" } | Change) =>
       native()!<T>("desktop_page_manage", {
@@ -171,7 +180,7 @@ function Launchers({
               <Button
                 kind="primary"
                 busy={busy}
-                disabled={!copies}
+                disabled={!copies || audience.isFetching}
                 onClick={() => void change({ kind: "install", hindi: language() === "hi" })}
               >
                 {t("Install desktop launcher")}
@@ -181,6 +190,19 @@ function Launchers({
         )
       }
     >
+      {selection && !picked && review && review.conversation_id && (
+        <p className="text-sm text-fg2 wrap-anywhere">
+          {review.group
+            ? t(
+                "If you allow questions, {agent} will use the group chat “{chat}”. Everyone there may see your question and the reply.",
+                { agent: review.agent, chat: review.chat ?? "" },
+              )
+            : t("If you allow questions, {agent} will use the private chat “{chat}” and reply there.", {
+                agent: review.agent,
+                chat: review.chat ?? "",
+              })}
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-danger">
           {error}

@@ -3,6 +3,11 @@ import type { Words } from "../../said-match";
 /** What the dashboards crate says to the owner, in Hindi. */
 export const hi: Words = {
   Dashboard: "डैशबोर्ड",
+  "This page’s original chat is unavailable.": "इस पेज की मूल चैट उपलब्ध नहीं है।",
+  "Check your access and reopen the page.": "अपनी पहुँच जाँचें और पेज फिर से खोलें।",
+  "Ask without the figures.": "आँकड़ों के बिना पूछें।",
+  "Review where a page question will go": "देखें कि पेज का सवाल कहाँ भेजा जाएगा",
+  "Ask about a dashboard page": "डैशबोर्ड के पेज के बारे में पूछें",
   "A draft can change a card's title, size, place, chart type or note text, and add notes. Nothing else.":
     "मसौदा सिर्फ़ कार्ड का शीर्षक, आकार, जगह, चार्ट का प्रकार या नोट का पाठ बदल सकता है और नोट जोड़ सकता है। और कुछ नहीं।",
   "Discard a draft revision": "बदलाव का मसौदा हटाएँ",

@@ -98,9 +98,6 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
   const [presenting, present] = useState(false);
   const [history, showHistory] = useState(false);
   const dynamic = tracksFigures(d);
-  const canAsk = page?.widgets?.some(
-    (w) => !isPin(w) && w.kind !== "records" && w.kind !== "text" && w.kind !== "report",
-  );
   const data = useBoardData(d, page);
   const pageOptions = d.pages.map((p) => ({ value: p.id ?? "", label: t(p.title) }));
   const arrange = (
@@ -130,9 +127,9 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
               void data.refetch();
             }}
           />
-          {page && canAsk && (
+          {page && (
             <Question
-              key={page.id}
+              key={JSON.stringify([page.id, d.version])}
               d={d}
               page={page}
               data={data.error ? undefined : data.data}

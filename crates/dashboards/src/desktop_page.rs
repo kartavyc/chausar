@@ -2,7 +2,7 @@
 //! launcher and isolated window hold neither an engine credential nor a general API.
 mod questions;
 
-use crate::{data, doc::Doc, hash, render, store};
+use crate::{data, doc::Doc, hash, question, render, store};
 use chausar_kernel::{Code, Ctx, Error, Kernel, Ms, Op, Result, Setup, base, new_id};
 use chausar_server::desktop_questions as desktop;
 use rusqlite::Connection;
@@ -70,12 +70,14 @@ fn host(c: &Ctx) -> Result<&str> {
     c.workspace()
 }
 
-fn checked(
-    k: &Kernel,
-    db: &Connection,
-    ws: &str,
-    target: &Page,
-) -> Result<(String, String, crate::doc::Page)> {
+struct CheckedPage {
+    scope: String,
+    workspace: String,
+    page: crate::doc::Page,
+    source: Result<Option<question::Source>>,
+}
+
+fn checked(k: &Kernel, db: &Connection, ws: &str, target: &Page) -> Result<CheckedPage> {
     PageAccess::read(db, k.now())?.check(db, ws, target)
 }
 
@@ -91,7 +93,7 @@ impl PageAccess {
         Ok(Self { now, account: hash(&account.to_string()), session })
     }
 
-    fn check(&self, db: &Connection, ws: &str, target: &Page) -> Result<(String, String, crate::doc::Page)> {
+    fn check(&self, db: &Connection, ws: &str, target: &Page) -> Result<CheckedPage> {
         let workspace = base::workspace(db, ws).map_err(|_| unavailable())?;
         let mut dashboard = store::get(db, self.now, ws, &target.id).map_err(|_| unavailable())?;
         if workspace.state != base::WorkspaceState::Active
@@ -113,6 +115,17 @@ impl PageAccess {
             &dashboard.title,
             &page,
         ))?);
+        // An older installation only approved a standalone question. It must
+        // never acquire a chat audience. Bind new installations to that audience,
+        // including the source run, for every subsequent grant check.
+        let source =
+            question::source(db, ws, &target.id, &target.page, target.version, &chausar_kernel::Actor::Owner)
+                .map_err(|_| unavailable());
+        let page_scope = match &source {
+            Ok(None) => page_scope,
+            Ok(Some(source)) => hash(&json!([page_scope, source]).to_string()),
+            Err(_) => hash(&json!([page_scope, "no questions"]).to_string()),
+        };
         let scope = format!("{}:{page_scope}", self.account);
         let scope = match &target.scope {
             // Older installations stored only the page and login fingerprint.
@@ -120,7 +133,7 @@ impl PageAccess {
             Some(_) => return Err(unavailable()),
             None => scope,
         };
-        Ok((scope, workspace.name, page))
+        Ok(CheckedPage { scope, workspace: workspace.name, page, source })
     }
 }
 
@@ -155,7 +168,7 @@ async fn view(c: Ctx, i: View) -> Result<ViewResult> {
             checked(&c.k, &snapshot, ws, &i.target)
         })
     };
-    let (scope, workspace, mut page) = read()?;
+    let CheckedPage { scope, workspace, mut page, .. } = read()?;
     if i.render && i.target.scope.is_none() {
         return Err(unavailable());
     }
@@ -215,24 +228,24 @@ pub(super) fn register(s: &mut Setup) {
             }
             let (launcher, request) = desktop::request_parts(&i.key).ok_or_else(unavailable)?;
             let scope = i.target.scope.as_deref().ok_or_else(unavailable)?;
-            let page = c.read(|db| questions::authorized(&c.k, db, &ws, launcher, &i.target))?;
+            let mut input = c.read(|db| {
+                let snapshot = db.unchecked_transaction()?;
+                let (page, source) = questions::authorized(&c.k, &snapshot, &ws, launcher, &i.target)?;
+                let mut input = json!({
+                    "prompt": question,
+                    "context": {"page": page.title},
+                    "tools": [],
+                    "background": true,
+                });
+                question::address_launcher(&mut input, &i.target.id, source.as_ref());
+                Ok(input)
+            })?;
             let key = desktop::key(launcher, scope, request);
             let k = c.k.clone();
-            let id = i.target.id;
-            let binding = key.clone();
-            c.with_desktop_question(binding.clone())
-                .with_write_check(move |db| questions::check_run(&k, db, &ws, &binding))
-                .call(
-                    "agents.ask",
-                    json!({
-                        "about": {"type": "dashboard", "id": id},
-                        "prompt": question,
-                        "key": key,
-                        "context": {"page": page.title},
-                        "tools": [],
-                        "background": true,
-                    }),
-                )
+            input["key"] = json!(key);
+            c.with_desktop_question(key.clone())
+                .with_write_check(move |db| questions::check_run(&k, db, &ws, &key))
+                .call("agents.ask", input)
                 .await
         },
     );

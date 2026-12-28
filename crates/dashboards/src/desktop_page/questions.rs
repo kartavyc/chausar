@@ -34,7 +34,7 @@ pub(super) fn authorized(
     ws: &str,
     launcher: &str,
     page: &Page,
-) -> Result<crate::doc::Page> {
+) -> Result<(crate::doc::Page, Option<crate::question::Source>)> {
     let grant = Grant::read(k, launcher)?;
     if grant.workspace != ws
         || grant.target.id != page.id
@@ -44,7 +44,8 @@ pub(super) fn authorized(
     {
         return Err(unavailable());
     }
-    checked(k, db, ws, page).map(|(_, _, page)| page)
+    let current = checked(k, db, ws, page)?;
+    Ok((current.page, current.source?))
 }
 
 pub(super) fn check_run(k: &Kernel, db: &Connection, ws: &str, key: &str) -> Result<()> {
@@ -53,13 +54,14 @@ pub(super) fn check_run(k: &Kernel, db: &Connection, ws: &str, key: &str) -> Res
     if grant.workspace != ws || grant.scope != scope {
         return Err(unavailable());
     }
-    checked(k, db, ws, &target(&grant)).map(drop)
+    checked(k, db, ws, &target(&grant))?.source.map(drop)
 }
 
 pub(super) async fn status(c: Ctx, i: QuestionStatus) -> Result<Option<DesktopQuestion>> {
     let ws = host(&c)?;
     c.read(|db| {
-        authorized(&c.k, db, ws, &i.launcher, &i.target)?;
+        let db = db.unchecked_transaction()?;
+        authorized(&c.k, &db, ws, &i.launcher, &i.target)?;
         let (first, last) =
             desktop::key_range(&i.launcher, i.target.scope.as_deref().ok_or_else(unavailable)?);
         Ok(db

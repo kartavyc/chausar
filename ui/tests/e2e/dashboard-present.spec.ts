@@ -46,21 +46,33 @@ test("ask about displayed figures without sending underlying records or editing 
   const ws = await app.workspace("Monthly figures");
   await app.call("objects.create", { type: "lead", fields: { name: "Should stay private" } }, ws);
   const d = (await app.call("dashboards.from_template", { template: "sales" }, ws)) as Dashboard;
+  app.ai.asked = [];
   let request = "";
   page.on("websocket", (ws) =>
     ws.on("framesent", ({ payload }) => {
-      if (String(payload).includes('"op":"agents.ask"')) request = String(payload);
+      if (String(payload).includes('"op":"dashboards.page_ask"')) request = String(payload);
     }),
   );
   await app.open(page, "/dashboards/" + d.id, ws);
   await page.getByRole("button", { name: "Ask about this page" }).click();
   const ask = page.getByRole("dialog", { name: "Ask about this page" });
+  await expect(ask).toContainText("without chat history");
+  const share = ask.getByRole("checkbox", { name: "Include the figures shown above" });
+  await expect(share).not.toBeChecked();
+  await expect(ask).toContainText("New leads by week");
+  await share.check();
   await ask.getByLabel("Your question").fill("What do these numbers show?");
   await ask.getByRole("button", { name: "Ask", exact: true }).click();
   await expect(ask.getByRole("status")).toContainText("Here is a short answer.", { timeout: 12000 });
   expect(request).toContain("New leads by week");
   expect(request).not.toContain("Should stay private");
-  expect(request).toContain('"tools":[]');
+  const prompt = app.ai.asked.find((r) => JSON.stringify(r.input).includes("What do these numbers show?"));
+  expect(prompt).toBeDefined();
+  expect(prompt?.tools ?? []).toEqual([]);
+  expect(JSON.stringify(prompt?.input)).toContain("New leads by week");
+  expect(JSON.stringify(prompt?.input)).not.toContain("Should stay private");
+  expect(request).not.toContain("agent_id");
+  expect(request).not.toContain("conversation_id");
   expect(await app.call("dashboards.get", { id: d.id }, ws)).toMatchObject({ version: d.version });
 });
 

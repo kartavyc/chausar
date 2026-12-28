@@ -12,10 +12,11 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Dashboard, Page, Widget as Card } from "@/contracts";
-import { useAction, useHas } from "@/engine";
+import type { Dashboard, Page, PageQuestionReview, PageQuestionTarget, Widget as Card } from "@/contracts";
+import { useAction, useHasAll, useEvents, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, IconButton, Textarea, Time, cx, money } from "@/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, IconButton, Textarea, Time, cx, money } from "@/kit";
+import { Link } from "@/shell/router";
 import { useMay } from "@/shell/role";
 import { useNarrow } from "@/shell/layout";
 import { shapeWidget } from "./shape";
@@ -286,7 +287,8 @@ function figures(w: Card, input: unknown) {
   }
 }
 
-type Context = { title: string; page: string; checked: string; figures: { title: string; value: unknown }[] };
+type Context = { review: PageQuestionReview; checked: number; figures: string };
+
 export function Question({
   d,
   page,
@@ -299,96 +301,166 @@ export function Question({
   at: number;
 }) {
   const [context, set] = useState<Context | null>(null);
-  const may = useMay("agents.ask");
-  const available = useHas("agents.ask");
-  if (!may || !available) return null;
+  const may = useMay("dashboards.page_ask");
+  const available = useHasAll(["dashboards.page_question", "dashboards.page_ask", "agents.ask"]);
+  const target = { id: d.id, page: page.id ?? "", version: d.version };
+  const enabled = may && available && !!page.id;
+  const route = useOp("dashboards.page_question", target, {
+    enabled,
+    topics: ["devices", "agents", "conversations", "account", "account_sessions"],
+  });
+  useEvents((event) => {
+    if (["account", "account_sessions", "devices"].includes(event.topic)) set(null);
+  });
+  if (!enabled) return null;
+  const review = route.error ? undefined : route.data;
+  const hasFigures = page.widgets?.some((w) => !isPin(w) && !["text", "records", "report"].includes(w.kind));
+  if (!hasFigures && !review?.conversation_id && !context) return null;
   const open = () => {
+    if (!review) return;
     const items = (page.widgets ?? [])
-      .map((w) => ({ title: w.title, value: figures(w, data?.[w.id ?? ""]) }))
+      .map((w) => ({ title: t(w.title), value: figures(w, data?.[w.id ?? ""]) }))
       .filter((row) => row.value != null);
-    set({ title: d.title, page: page.title, checked: new Date(at).toISOString(), figures: items });
+    set({ review, checked: at, figures: items.length ? JSON.stringify(items, null, 2) : "" });
   };
   return (
     <>
       <IconButton
         icon={MessageCircleQuestion}
-        label={t("Ask about this page")}
-        disabled={!data}
+        label={
+          route.error
+            ? t("Access or the chat changed. Reopen the page before asking.")
+            : t("Ask about this page")
+        }
+        disabled={!data || !review}
         onClick={open}
       />
-      {context && <Ask id={d.id} context={context} close={() => set(null)} />}
+      {context && (
+        <Ask
+          target={target}
+          context={context}
+          stale={review?.binding !== context.review.binding}
+          close={() => set(null)}
+        />
+      )}
     </>
   );
 }
 
-function Ask({ id, context, close }: { id: string; context: Context; close: () => void }) {
+function Ask({
+  target,
+  context,
+  stale,
+  close,
+}: {
+  target: PageQuestionTarget;
+  context: Context;
+  stale: boolean;
+  close: () => void;
+}) {
   const [text, set] = useState("");
-  const ask = useAction("agents.ask", { quiet: true });
+  const [include, share] = useState(false);
+  const ask = useAction("dashboards.page_ask", { quiet: true });
   const [key, rekey] = useState(() => crypto.randomUUID());
-  const available = context.figures.length > 0;
+  const { review, figures, checked } = context;
+  const changed = () => {
+    ask.reset();
+    rekey(crypto.randomUUID());
+  };
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && close()}
       title={t("Ask about this page")}
-      about={t("Your AI gets the question, titles and figures shown below. It cannot change the dashboard.")}
       actions={
         <>
           <Button onClick={close}>{t("Close")}</Button>
           <Button
             kind="primary"
             busy={ask.isPending}
-            disabled={!available || !text.trim() || ask.isSuccess}
-            onClick={() => {
+            disabled={stale || !text.trim() || ask.isSuccess}
+            onClick={() =>
               ask.mutate({
+                target,
+                binding: review.binding,
                 key,
-                about: { type: "dashboard", id },
-                prompt: text.trim(),
-                title: t("Ask about this page"),
-                context,
-                tools: [],
-              });
-            }}
+                question: text.trim(),
+                figures: include ? figures : null,
+              })
+            }
           >
             {t("Ask")}
           </Button>
         </>
       }
     >
-      <div className="space-y-3">
-        <p className="text-sm text-fg2">
-          {context.page} · <Time clock at={Date.parse(context.checked)} />
-        </p>
-        {available ? (
-          <details>
-            <summary className="cursor-pointer">{t("Figures for this question")}</summary>
-            <pre className="max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-md bg-wash p-2 text-sm">
-              {JSON.stringify(context.figures, null, 2)}
-            </pre>
-          </details>
-        ) : (
-          <p>{t("No figures to ask about on this page.")}</p>
-        )}
-        <Field label={t("Your question")}>
-          <Textarea
-            rows={2}
-            autoFocus
-            value={text}
-            readOnly={ask.isPending}
-            onChange={(e) => {
-              set(e.target.value);
-              ask.reset();
-              rekey(crypto.randomUUID());
-            }}
-          />
-        </Field>
-        {ask.error && <ErrorNote error={ask.error} />}
-        {ask.data && (
-          <p role="status" className="whitespace-pre-wrap wrap-anywhere">
-            {ask.data.text || t("No answer was returned.")}
+      {stale ? (
+        <p role="alert">{t("Access or the chat changed. Reopen the page before asking.")}</p>
+      ) : (
+        <div className="space-y-3 wrap-anywhere">
+          <p className="font-medium">{review.page_title}</p>
+          <p className="text-sm text-fg2">
+            {review.conversation_id
+              ? review.group
+                ? t(
+                    "{agent} will use the history of the group chat “{chat}”. Everyone there may see your question, any figures you include and the reply.",
+                    { agent: review.agent, chat: review.chat ?? "" },
+                  )
+                : t("{agent} will use the history of the original private chat “{chat}” and reply there.", {
+                    agent: review.agent,
+                    chat: review.chat ?? "",
+                  })
+              : t("{agent} will answer separately, without chat history.", { agent: review.agent })}{" "}
+            {t("The agent gets your question and the page title. It cannot use tools.")}
           </p>
-        )}
-      </div>
+          {review.conversation_id && (
+            <Link
+              className="text-sm text-link hover:underline"
+              to={"/chat/" + encodeURIComponent(review.conversation_id)}
+            >
+              {t("Open original chat")}
+            </Link>
+          )}
+          {figures && (
+            <div className="space-y-2">
+              <p className="text-sm text-fg2">
+                {t("Figures for this question")} · <Time clock at={checked} />
+              </p>
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-wash p-2 text-sm">
+                {figures}
+              </pre>
+              <Checkbox
+                checked={include}
+                disabled={ask.isPending}
+                label={t("Include the figures shown above")}
+                onChange={(on) => {
+                  share(on);
+                  changed();
+                }}
+              />
+            </div>
+          )}
+          <Field label={t("Your question")}>
+            <Textarea
+              rows={2}
+              autoFocus
+              maxLength={2000}
+              value={text}
+              readOnly={ask.isPending}
+              onChange={(e) => {
+                set(e.target.value);
+                changed();
+              }}
+            />
+          </Field>
+          {ask.error && <ErrorNote error={ask.error} />}
+          {ask.data && (
+            <p role="status" className="whitespace-pre-wrap">
+              {ask.data.text || t("No answer was returned.")}
+            </p>
+          )}
+        </div>
+      )}
     </Dialog>
   );
 }

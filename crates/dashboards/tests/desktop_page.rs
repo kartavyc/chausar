@@ -18,7 +18,21 @@ impl Module for Questions {
         s.ops.add(Op::write("agents.ask", "Fixture question"), |c: Ctx, i: Value| async move {
             assert_eq!(i["tools"], json!([]));
             assert_eq!(i["context"], json!({"page": "First page"}));
-            assert_eq!(i["background"], true);
+            if i["prompt"] == "Ask the author" || i["prompt"] == "Leave before writing" {
+                assert_eq!(i["conversation_id"], "cnv_paper");
+                assert_eq!(i["agent_id"], "agt_ira");
+                assert!(i.get("about").is_none());
+                assert_eq!(i["background"] == true, c.desktop_question().is_some());
+            } else {
+                assert_eq!(i["background"], true);
+                assert!(i.get("conversation_id").is_none());
+            }
+            if i["prompt"] == "Leave before writing" {
+                c.k.db().write(|tx| {
+                    tx.execute("DELETE FROM conversation_agents", [])?;
+                    Ok(())
+                })?;
+            }
             if i["prompt"] == "change the scope before writing" {
                 // This is a write from another caller while the outer operation is in flight.
                 c.k.db().write(|tx| base::set_setting(tx, "account:desktop_revision", &json!("changed")))?;
@@ -235,4 +249,135 @@ async fn checks_the_account_scope_inside_the_question_write() {
         .await
         .unwrap();
     assert_eq!(answer["run_id"], "fixture");
+}
+
+// The real agent and its transcript are exercised by dashboard-question.spec.ts.
+// Here a minimal chat fixture lets a real grant change between review and write.
+async fn authored(group: bool) -> (Kernel, Ctx, Value) {
+    let (k, c, target) = start().await;
+    let ws = c.workspace().unwrap();
+    let kind = if group { "group" } else { "direct" };
+    let room = if group { "cnv_room" } else { "cnv_paper" };
+    k.db().write(|tx| {
+        tx.execute_batch(
+            "CREATE TABLE agents(id,name,workspace_id,state,hidden,lead);
+             CREATE TABLE conversations(id,title,workspace_id,kind,state,origin,channel_id,
+                 channel_revision DEFAULT '',parent_id,about,routine_run_id);
+             CREATE TABLE conversation_agents(conversation_id,agent_id);
+             CREATE TABLE runs(id,agent_id,workspace_id,conversation_id,state,people,actor);"
+        )?;
+        tx.execute("INSERT INTO agents VALUES('agt_ira','Ira',?,'active',0,0)", [ws])?;
+        tx.execute(
+            "INSERT INTO conversations(id,title,workspace_id,kind,state,origin,channel_id)
+             VALUES('cnv_paper','Paper',?1,?2,'open','owner',?3),
+                   ('cnv_room','Room',?1,'group','open','owner',NULL)",
+            rusqlite::params![ws, kind, group.then_some(room)],
+        )?;
+        tx.execute("INSERT INTO conversation_agents VALUES(?,'agt_ira')", [room])?;
+        tx.execute(
+            "INSERT INTO runs VALUES('run_made','agt_ira',?,'cnv_paper','done','[]',json_object('kind','owner'))",
+            [ws],
+        )?;
+        tx.emit(chausar_kernel::NewEvent::new(
+            ws, "runs", "created", "run_made",
+            json!({"conversation_id":"cnv_paper","agent_id":"agt_ira"}),
+        ))?;
+        let id = target["id"].as_str().unwrap();
+        tx.execute("UPDATE dashboard_versions SET actor='agent:agt_ira' WHERE dashboard_id=?", [id])?;
+        tx.execute(
+            "INSERT INTO dashboard_page_origins VALUES(?,?,'first',1,'agt_ira','run_made')",
+            [id,ws],
+        )?;
+        tx.execute(
+            "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces)
+             VALUES('member','Sample','member','test',?,?)",
+            (tx.now,json!([ws]).to_string()),
+        )?;
+        Ok(())
+    }).unwrap();
+    (k, c, target)
+}
+
+#[tokio::test]
+async fn review_belongs_to_the_reader_and_exact_source_and_version() {
+    for group in [false, true] {
+        let (k, c, target) = authored(group).await;
+        assert!(agent(&k, "agt_ira").call("dashboards.page_question", target.clone()).await.is_err());
+        assert!(
+            c.clone()
+                .with_remote_origin(true)
+                .call("dashboards.page_question", target.clone())
+                .await
+                .is_err()
+        );
+        let review = c.call("dashboards.page_question", target.clone()).await.unwrap();
+        assert_eq!(review["group"], group);
+        assert_eq!(review["conversation_id"], "cnv_paper");
+        let input =
+            json!({"target":target,"binding":review["binding"],"question":"Ask the author","key":"one"});
+        let member = k
+            .ctx(
+                chausar_kernel::Actor::Person {
+                    device_id: "member".into(),
+                    role: chausar_kernel::Role::Member,
+                },
+                Some(c.workspace().unwrap()),
+            )
+            .with_device(Some("member"), true);
+        assert!(member.call("dashboards.page_ask", input.clone()).await.is_err());
+        let theirs = member.call("dashboards.page_question", target.clone()).await;
+        if group {
+            let mut own = input.clone();
+            own["binding"] = theirs.unwrap()["binding"].clone();
+            member.call("dashboards.page_ask", own.clone()).await.unwrap();
+            k.db()
+                .write(|tx| Ok(tx.execute("UPDATE devices SET revoked_at=? WHERE id='member'", [tx.now])?))
+                .unwrap();
+            assert!(member.call("dashboards.page_ask", own).await.is_err());
+        } else {
+            assert!(theirs.is_err());
+        }
+        let mut forged = input.clone();
+        forged["agent_id"] = json!("agt_other");
+        assert!(c.call("dashboards.page_ask", forged).await.is_err());
+        c.call("dashboards.page_ask", input.clone()).await.unwrap();
+        host_login(&k, "next", "changed");
+        assert!(c.call("dashboards.page_ask", input.clone()).await.is_err());
+        let now = c.call("dashboards.page_question", target.clone()).await.unwrap();
+        let mut fresh = input;
+        fresh["binding"] = now["binding"].clone();
+        let board = c.call("dashboards.get", json!({"id":target["id"]})).await.unwrap();
+        c.call(
+            "dashboards.save",
+            json!({"id":target["id"],"version":1,"pages":board["pages"],"title":"New"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(c.call("dashboards.page_ask", fresh).await.unwrap_err().code, Code::Conflict);
+    }
+}
+
+#[tokio::test]
+async fn launchers_bind_the_author_and_room_and_reject_missing_origins() {
+    let (k, c, mut target) = authored(true).await;
+    grant(&c, &mut target).await;
+    install_question_grant(&c, &target);
+    let ask = json!({"target":target,"question":"Ask the author","key":"pageapp_00000000000000000000000000000001:00000000000000000000000000000003"});
+    c.call("dashboards.desktop_ask", ask.clone()).await.unwrap();
+    let mut race = ask.clone();
+    race["question"] = json!("Leave before writing");
+    assert_eq!(c.call("dashboards.desktop_ask", race).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(
+        k.db().read(|db| base::setting(db, "desktop_test_question")).unwrap(),
+        Some(json!("Ask the author"))
+    );
+    assert_eq!(c.call("dashboards.desktop_ask", ask.clone()).await.unwrap_err().code, Code::NotFound);
+    k.db().write(|tx| Ok(tx.execute("DELETE FROM dashboard_page_origins", [])?)).unwrap();
+    target.as_object_mut().unwrap().remove("scope");
+    assert!(c.call("dashboards.page_question", target.clone()).await.is_err());
+    grant(&c, &mut target).await;
+    install_question_grant(&c, &target);
+    let mut after = ask;
+    after["target"] = target;
+    assert_eq!(c.call("dashboards.desktop_ask", after).await.unwrap_err().code, Code::NotFound);
 }

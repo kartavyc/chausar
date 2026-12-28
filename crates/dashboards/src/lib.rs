@@ -11,6 +11,7 @@ pub mod draft;
 mod history;
 pub mod measures;
 mod page_routine;
+mod question;
 mod reader_state;
 mod records;
 pub mod render;
@@ -377,6 +378,7 @@ impl Module for Dashboards {
         let o = &mut s.ops;
         measures::register(o);
         chat::register(o);
+        question::register(o);
         reports::register(o);
         reader_state::register(o);
         discussion::register(o);
