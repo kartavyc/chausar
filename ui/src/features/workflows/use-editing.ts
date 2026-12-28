@@ -23,6 +23,7 @@ import {
 import { type Def, defOf } from "./model";
 
 type History = { past: Def[]; now: Def; future: Def[]; merge: string | null; at: number };
+type RestoreReview = { hash: string; draft: Def };
 const DEPTH = 200;
 const PAUSE = 400;
 const SITTING = 1500;
@@ -47,7 +48,7 @@ export type Editing = {
   offered: Offered[];
   bringBack: (key: string) => Promise<boolean>;
   discard: (key: string) => Promise<boolean>;
-  restore: (version: number) => Promise<boolean>;
+  restore: (version: number, reviewed?: RestoreReview) => Promise<boolean>;
 };
 
 const step = (x: History, now: Def): History => ({
@@ -85,7 +86,7 @@ export function useEditing(view: WorkflowView): Editing {
   const going = useRef<Promise<boolean> | null>(null);
   const choosing = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const touched = useRef(false);
+  const saveAfter = useRef(0);
   const retryOnConnection = useRef(false);
   const safe = useRef(true);
   const id = view.id;
@@ -148,100 +149,109 @@ export function useEditing(view: WorkflowView): Editing {
   );
 
   const dirty = useCallback(() => history.current.now !== kept.current.def || !!sent.current, []);
-  const save = useCallback(async (): Promise<boolean> => {
-    while (going.current) if (!(await going.current)) return false;
-    if (choosing.current || clash.current) return false;
-    if (!dirty()) return true;
-    const def = history.current.now;
-    if (hasInlineCredential(def)) {
-      setSaving("failed");
-      return false;
-    }
-    setSaving("saving");
-    retryOnConnection.current = false;
-    const why = note.current;
-    const run = (async () => {
-      // Metadata edits can change the revision without touching the graph. Retry once, after
-      // checking it, and keep the next CAS even after the user has chosen to keep their copy.
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const base = kept.current;
-        const previous = sent.current;
-        const request = { def, revision: base.revision + 1 };
-        sent.current = request;
-        persist();
-        try {
-          const w = await call("workflows.save", { id, definition: def, revision: base.revision, note: why });
-          return { def, revision: w.revision, hash: w.hash, problems: w.problems };
-        } catch (e) {
-          const error = asError(e);
-          if (error.code !== "conflict") {
-            if (!interrupted(error.code)) sent.current = previous;
-            throw error;
-          }
-          sent.current = previous;
-          const v = await call("workflows.get", { id });
-          const current = baseOf(v);
-          const stands = judge({ ...record(), def, sent: previous }, current);
-          if (stands === "same") return { ...current, def, problems: v.problems };
-          if (stands === "clash") {
-            markClash(v);
-            throw error;
-          }
-          kept.current = current;
-          sent.current = undefined;
-        }
+  const save = useCallback(
+    async (afterPause = false) => {
+      while (going.current) if (!(await going.current)) return false;
+      if (choosing.current || clash.current) return false;
+      if (afterPause && Date.now() < saveAfter.current) return false;
+      if (!dirty()) return true;
+      const def = history.current.now;
+      if (hasInlineCredential(def)) {
+        setSaving("failed");
+        return false;
       }
-      throw new Error("Workflow changed again during save");
-    })()
-      .then(({ problems, ...base }) => {
-        kept.current = base;
-        setSaved(base.def);
-        sent.current = undefined;
-        if (note.current === why) note.current = undefined;
-        setProblems(problems);
-        setDataConnection(undefined);
-        setSaving(dirty() ? "unsaved" : "saved");
-        return true;
-      })
-      .catch((e: unknown) => {
-        const error = asError(e);
-        retryOnConnection.current = interrupted(error.code);
-        const rejectedConnection = error.get("kind") === "workflow_data_connection";
-        if (rejectedConnection && history.current.now !== def && !clash.current) {
-          // The pending autosave or flush can now check the newer draft.
+      setSaving("saving");
+      retryOnConnection.current = false;
+      const why = note.current;
+      const run = (async () => {
+        // Metadata edits can change the revision without touching the graph. Retry once, after
+        // checking it, and keep the next CAS even after the user has chosen to keep their copy.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const base = kept.current;
+          const previous = sent.current;
+          const request = { def, revision: base.revision + 1 };
+          sent.current = request;
+          persist();
+          try {
+            const w = await call("workflows.save", {
+              id,
+              definition: def,
+              revision: base.revision,
+              note: why,
+            });
+            return { def, revision: w.revision, hash: w.hash, problems: w.problems };
+          } catch (e) {
+            const error = asError(e);
+            if (error.code !== "conflict") {
+              if (!interrupted(error.code)) sent.current = previous;
+              throw error;
+            }
+            sent.current = previous;
+            const v = await call("workflows.get", { id });
+            const current = baseOf(v);
+            const stands = judge({ ...record(), def, sent: previous }, current);
+            if (stands === "same") return { ...current, def, problems: v.problems };
+            if (stands === "clash") {
+              markClash(v);
+              throw error;
+            }
+            kept.current = current;
+            sent.current = undefined;
+          }
+        }
+        throw new Error("Workflow changed again during save");
+      })()
+        .then(({ problems, ...base }) => {
+          kept.current = base;
+          setSaved(base.def);
+          sent.current = undefined;
+          if (note.current === why) note.current = undefined;
+          setProblems(problems);
+          setDataConnection(undefined);
           setSaving(dirty() ? "unsaved" : "saved");
           return true;
-        }
-        setDataConnection(
-          rejectedConnection
-            ? {
-                node: error.get("node"),
-                from: error.get("from"),
-                to: error.get("to"),
-                port: error.get("port"),
-                type: error.get("type"),
-                reason: error.get("reason"),
-              }
-            : undefined,
-        );
-        setSaving(clash.current ? "clash" : "failed");
-        return false;
-      })
-      .finally(() => {
-        going.current = null;
-        persist();
-      });
-    going.current = run;
-    return run;
-  }, [call, dirty, id, markClash, persist, record]);
+        })
+        .catch((e: unknown) => {
+          const error = asError(e);
+          retryOnConnection.current = interrupted(error.code);
+          const rejectedConnection = error.get("kind") === "workflow_data_connection";
+          if (error.code === "invalid_input" && history.current.now !== def && !clash.current) {
+            // The pending autosave or flush can now check the newer draft.
+            setSaving(dirty() ? "unsaved" : "saved");
+            return true;
+          }
+          setDataConnection(
+            rejectedConnection
+              ? {
+                  node: error.get("node"),
+                  from: error.get("from"),
+                  to: error.get("to"),
+                  port: error.get("port"),
+                  type: error.get("type"),
+                  reason: error.get("reason"),
+                }
+              : undefined,
+          );
+          setSaving(clash.current ? "clash" : "failed");
+          return false;
+        })
+        .finally(() => {
+          going.current = null;
+          persist();
+        });
+      going.current = run;
+      return run;
+    },
+    [call, dirty, id, markClash, persist, record],
+  );
 
   const schedule = useCallback(() => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => void save(), PAUSE);
+    saveAfter.current = Date.now() + PAUSE;
+    timer.current = setTimeout(() => void save(true), PAUSE);
   }, [save]);
   const changed = useCallback(
     (next: History) => {
-      touched.current = true;
       setDataConnection(undefined);
       replace(next);
       if (clash.current && !dirty()) markClash(null);
@@ -270,7 +280,7 @@ export function useEditing(view: WorkflowView): Editing {
       kept.current = { ...base, def: history.current.now };
       return;
     }
-    if (touched.current) note.current = "Edited after a change made elsewhere";
+    note.current = "Edited after a change made elsewhere";
     show(view);
   }, [view, dirty, show, saving]);
 
@@ -372,6 +382,10 @@ export function useEditing(view: WorkflowView): Editing {
         const v = await call("workflows.get", { id });
         if (clash.current !== reviewed) return false;
         const current = baseOf(v);
+        if (!sameValue(current.def, defOf(reviewed.definition))) {
+          markClash(v);
+          return false;
+        }
         if (keep === "theirs") {
           // Never replace the work on screen if the device couldn't keep it.
           if (!scope || !keepDraft(scope + writerId(), record())) return false;
@@ -379,10 +393,6 @@ export function useEditing(view: WorkflowView): Editing {
           show(v);
           refreshCopies();
           return true;
-        }
-        if (!sameValue(current.def, defOf(reviewed.definition))) {
-          markClash(v);
-          return false;
         }
         kept.current = current;
         note.current = "Kept my version over another change";
@@ -438,20 +448,40 @@ export function useEditing(view: WorkflowView): Editing {
   );
 
   const restore = useCallback(
-    async (version: number) => {
-      if (!(await flush())) return false;
+    async (version: number, reviewed?: RestoreReview) => {
+      const draft = reviewed?.draft ?? history.current.now;
+      if (history.current.now !== draft || !(await flush())) return false;
       return choose(async () => {
-        if (dirty()) return false;
-        // Restore appends a version in the engine transaction. Even a racing save stays in history.
-        await call("workflows.restore", { id, version });
+        if (dirty() || history.current.now !== draft) return false;
+        const hash = reviewed?.hash ?? (await call("workflows.get", { id, version })).hash;
+        if (dirty() || history.current.now !== draft) return false;
+        const request = { id, version, revision: kept.current.revision, hash };
+        // The engine compares both the draft revision and the version's reviewed content before writing.
+        try {
+          await call("workflows.restore", request);
+        } catch (error) {
+          if (asError(error).code === "conflict") {
+            const v = await call("workflows.get", { id });
+            const current = baseOf(v);
+            if (sameValue(current.def, kept.current.def)) {
+              kept.current = { ...current, def: kept.current.def };
+            } else {
+              if (dirty()) markClash(v);
+              else {
+                note.current = "Edited after a change made elsewhere";
+                show(v);
+              }
+            }
+          }
+          throw error;
+        }
         const v = await call("workflows.get", { id });
         if (!dirty()) show(v);
         else if (!sameValue(baseOf(v).def, kept.current.def)) markClash(v);
-        else schedule();
         return true;
       });
     },
-    [call, choose, dirty, flush, id, markClash, schedule, show],
+    [call, choose, dirty, flush, id, markClash, show],
   );
 
   const comparedWith = other ? defOf(other.definition) : saved;

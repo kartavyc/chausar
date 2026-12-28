@@ -61,12 +61,12 @@ function useDifferences(saved: Def, draft: Def) {
 export function Clash({ editing: e }: { editing: Editing }) {
   const changes = useDifferences(e.saved, e.def);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<"storage" | "retry">();
+  const [message, setMessage] = useState<"review" | "retry">();
   const settle = async (keep: "mine" | "theirs") => {
     setBusy(true);
     setMessage(undefined);
     try {
-      if (!(await e.settle(keep)) && keep === "theirs") setMessage("storage");
+      if (!(await e.settle(keep))) setMessage("review");
     } catch {
       setMessage("retry");
     } finally {
@@ -82,9 +82,11 @@ export function Clash({ editing: e }: { editing: Editing }) {
           <p className="text-sm text-mute">
             {message === "retry"
               ? t("Could not check the saved workflow. Try again.")
-              : message === "storage" || !e.stored
+              : !e.stored
                 ? t("This device could not set aside your changes. Keep this page open.")
-                : t("Keeping yours adds a version after theirs. Taking theirs keeps yours on this device.")}
+                : message === "review"
+                  ? t("Review the latest saved changes before choosing again.")
+                  : t("Keeping yours adds a version after theirs. Taking theirs keeps yours on this device.")}
           </p>
         </div>
         {changes.toggle}

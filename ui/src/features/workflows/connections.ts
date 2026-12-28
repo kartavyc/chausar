@@ -16,6 +16,8 @@ export const edge = (from: string, port: string, to: string, type?: DataPortType
   ...(type == null ? {} : { type }),
 });
 export const same = (a: WorkflowEdge, b: WorkflowEdge) => edgeId(a) === edgeId(b);
+const sameConnection = (a: WorkflowEdge, b: WorkflowEdge) =>
+  same(a, b) && (a.type ?? null) === (b.type ?? null);
 const list = <T>(v: unknown) => (Array.isArray(v) ? (v as T[]) : []);
 
 /** The ways out of a step, including the ordinary approval path accepted by the engine. */
@@ -77,6 +79,7 @@ export function endpointIssue(
 }
 
 export function connectionIssue(def: Def, next: WorkflowEdge, old?: WorkflowEdge) {
+  if (old && !def.edges.some((e) => sameConnection(e, old))) return "changed";
   const from = def.nodes.find((n) => n.id === next.from);
   const to = def.nodes.find((n) => n.id === next.to);
   const issue = endpointIssue(from, to, next, def.inputs);
@@ -154,9 +157,9 @@ export function connect(
   type = old?.type,
 ): Def {
   const next = edge(from, port, to, type);
-  const at = old ? def.edges.findIndex((e) => same(e, old)) : -1;
-  if (old && (at < 0 || (same(next, old) && (next.type ?? null) === (old.type ?? null)))) return def;
+  if (old && sameConnection(next, old)) return def;
   if (connectionIssue(def, next, old)) return def;
+  const at = old ? def.edges.findIndex((e) => sameConnection(e, old)) : -1;
   const edges = old
     ? def.edges.flatMap((e, i) => (i === at ? [next] : same(e, old) ? [] : [e]))
     : [...def.edges, next];

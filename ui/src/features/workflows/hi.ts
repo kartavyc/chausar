@@ -846,4 +846,14 @@ export const hi = {
   "Unsaved changes are still in this window.": "बिना सहेजे बदलाव अभी इस विंडो में हैं।",
   "Newer versions": "नए संस्करण",
   "Older versions": "पुराने संस्करण",
+  "Preview version": "संस्करण की झलक देखें",
+  "Preview version {n}": "संस्करण {n} की झलक",
+  "Preview view": "झलक दिखाने का तरीका",
+  "This version has no steps.": "इस संस्करण में कोई कदम नहीं है।",
+  "This version matches the saved draft.": "यह संस्करण सहेजे गए ड्राफ़्ट जैसा ही है।",
+  "Bring this version back as a draft. Publish it separately to make it live.":
+    "इस संस्करण को ड्राफ़्ट के तौर पर वापस लाएँ। इसे चालू करने के लिए अलग से प्रकाशित करें।",
+  "The workflow changed during review. Close this preview and open it again before restoring.":
+    "देखते समय वर्कफ़्लो बदल गया। वापस लाने से पहले यह झलक बंद करके फिर खोलें।",
+  "Review the latest saved changes before choosing again.": "फिर से चुनने से पहले हाल में सहेजे गए बदलाव देखें।",
 };

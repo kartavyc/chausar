@@ -55,6 +55,7 @@ import { TestsSide } from "./tests-side";
 import { problemWords } from "./tool-input-words";
 import type { ToolDrafts } from "./typed-tool-input";
 import { useEditing } from "./use-editing";
+import { VersionPreview } from "./version-preview";
 import { VersionsSide } from "./versions-side";
 import { type View, viewing } from "./view";
 import { workflowWords } from "./words";
@@ -87,6 +88,8 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const [issue, setIssue] = useState<{ problem: WorkflowProblem; config: Step["config"] }>();
   const selected = useMemo(() => picked.filter((id) => find(def, id)), [picked, def]);
   const [side, setSide] = useState<SideName | null>(null);
+  const [preview, setPreview] = useState<{ version: number; draft: Def } | null>(null);
+  const canRestore = useMay("workflows.restore") && w.state !== "archived";
   const [palette, setPalette] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const localDraft = useHostDraft();
@@ -189,7 +192,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
   };
 
   // --- keyboard ---
-  const editable = mayEdit && !route && !help;
+  const editable = mayEdit && !route && !help && !preview;
   const only = editable && (as === "canvas" || selected.length > 0);
   useShortcut("mod+z", (ev) => (typing(ev.target) ? document.execCommand("undo") : e.undo()), editable);
   useShortcut("mod+shift+z", (ev) => (typing(ev.target) ? document.execCommand("redo") : e.redo()), editable);
@@ -198,7 +201,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
   useShortcut(
     "escape",
     () => (selected.length ? setPicked([]) : setSide(null)),
-    !help && !route && (selected.length > 0 || side !== null),
+    !help && !route && !preview && (selected.length > 0 || side !== null),
   );
   useSteps({ def, selected, only, again, drop, change, select });
 
@@ -260,7 +263,14 @@ function Editor({ view: w }: { view: WorkflowView }) {
       onClose={() => setSide(null)}
     />
   ) : side === "versions" ? (
-    <VersionsSide workflow={w} editing={e} onClose={() => setSide(null)} onPick={(id) => select([id])} />
+    <VersionsSide
+      workflow={w}
+      editing={e}
+      canRestore={canRestore}
+      onPreview={(version) => setPreview({ version, draft: def })}
+      onClose={() => setSide(null)}
+      onPick={(id) => select([id])}
+    />
   ) : side === "tests" ? (
     <TestsSide
       workflow={w.id}
@@ -462,6 +472,18 @@ function Editor({ view: w }: { view: WorkflowView }) {
           if (adding?.def === def) add(s, place);
         }}
       />
+      {preview && (
+        <VersionPreview
+          id={w.id}
+          version={preview.version}
+          draft={preview.draft}
+          editing={e}
+          canRestore={canRestore}
+          names={names}
+          view={as}
+          onClose={() => setPreview(null)}
+        />
+      )}
       {help && <EditingHelp close={() => showHelp(false)} />}
       {route && (
         <ChooseWay

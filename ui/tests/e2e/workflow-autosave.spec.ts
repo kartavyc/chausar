@@ -261,6 +261,44 @@ test("the versions panel pages history in groups of 50 and can still restore the
   await quiet();
 });
 
+test("a read-only version preview requires a fresh review when the draft changes elsewhere", async ({
+  app,
+  page,
+}) => {
+  const { ws, w, title, history, elsewhere, quiet } = await setup(app);
+  await app.call("workflows.save", { id: w.id, definition: steps("Second proof"), note: "Second" }, ws);
+  const gate = await between(page);
+  await app.open(page, "/workflows/" + w.id, ws);
+  await page.getByRole("button", { name: "More", exact: true }).last().click();
+  await page.getByRole("menuitem", { name: "Versions" }).click();
+  const dialog = page.getByRole("dialog", { name: "Preview version 1" });
+  const preview = async () => {
+    await page.getByRole("button", { name: "Version 1", exact: true }).hover();
+    await page.getByRole("button", { name: "More for version 1" }).click();
+    await page.getByRole("menuitem", { name: "Preview version" }).click();
+    await expect(dialog.getByText("Show proof", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Second proof", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Add a step" })).toHaveCount(0);
+  };
+
+  await preview();
+  await dialog.getByRole("radio", { name: "Show as a list" }).click();
+  await expect(dialog.getByRole("button", { name: /Show proof/ })).toBeVisible();
+  expect(await title()).toBe("Second proof");
+  await elsewhere("Changed while reviewing");
+  await expect(dialog.getByRole("alert")).toContainText("The workflow changed during review");
+  await expect(dialog.getByRole("button", { name: "Bring this one back" })).toBeDisabled();
+  expect(gate.operations).not.toContain("workflows.restore");
+  expect(gate.operations).not.toContain("workflows.save");
+
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await preview();
+  await dialog.getByRole("button", { name: "Bring this one back" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(history).toEqual(["Show proof", "Second proof", "Changed while reviewing", "Show proof"]);
+  await quiet();
+});
+
 test("work typed while the engine is away is saved once it is back", async ({ fresh, page }) => {
   test.setTimeout(60_000);
   await fresh.call("providers.connect", { id: "openai", key: KEYS.good });

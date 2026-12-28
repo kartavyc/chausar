@@ -18,11 +18,15 @@ const VERSIONS_PER_PAGE = 50;
 export function VersionsSide({
   workflow: w,
   editing,
+  canRestore,
+  onPreview,
   onClose,
   onPick,
 }: {
   workflow: WorkflowView;
   editing: Editing;
+  canRestore: boolean;
+  onPreview: (version: number) => void;
   onClose: () => void;
   onPick: (node: string) => void;
 }) {
@@ -31,9 +35,9 @@ export function VersionsSide({
   const [shown, setShown] = useState<number | null>(null);
   const [page, setPage] = useState(0);
   const first = page * VERSIONS_PER_PAGE;
-  const restore = (n: number) =>
+  const restore = (n: number, hash: string) =>
     void editing
-      .restore(n)
+      .restore(n, { hash, draft: editing.def })
       .then(
         (done) =>
           toast(
@@ -89,10 +93,13 @@ export function VersionsSide({
                         />
                       }
                       items={[
-                        v.version !== w.version && {
-                          label: t("Bring this one back"),
-                          onSelect: () => restore(v.version),
-                        },
+                        { label: t("Preview version"), onSelect: () => onPreview(v.version) },
+                        canRestore &&
+                          v.version !== w.version &&
+                          (editing.saving !== "saved" || v.hash !== editing.hash()) && {
+                            label: t("Bring this one back"),
+                            onSelect: () => restore(v.version, v.hash),
+                          },
                         !v.live && {
                           label: notOwners(v.hands)
                             ? t("Make this one live and yours")

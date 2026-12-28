@@ -53,6 +53,22 @@ it("preserves a selected type through reconnect, copying and explicit repair", (
   });
 });
 
+it("refuses a reconnect or insertion started before another edit changed the line's data type", () => {
+  const earlier = edge("write", "out", "read", "file");
+  const current = edge("write", "out", "read");
+  const graph = { ...def, edges: [...def.edges, current] };
+  expect(connectionIssue(graph, edge("write", "out", "finish", "file"), earlier)).toBe("changed");
+  expect(connect(graph, "write", "out", "finish", earlier)).toBe(graph);
+  expect(addStep(graph, { kind: "wait", title: "Pause", config: {} }, { on: earlier })).toMatchObject({
+    def: graph,
+    id: "",
+  });
+  expect(connect(graph, "picture", "yes", "finish", current)).toBe(graph);
+  expect(connect(graph, "check", "yes", "finish", current).edges).toContainEqual(
+    edge("check", "yes", "finish"),
+  );
+});
+
 it("does not let a typed line pull the step after a Repeat into its body", () => {
   const loop: Def = {
     nodes: [

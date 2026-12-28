@@ -319,17 +319,19 @@ function Board({
       return;
     }
     const title =
-      fault === "circle"
-        ? t("That line would make a circle. Use a Repeat step to repeat work.")
-        : fault === "crosses_loop"
-          ? t("Connect a Repeat through For each or After all.")
-          : fault === "duplicate"
-            ? t("These steps already have this line.")
-            : fault === "no_input" || (card && !canEnter(card) && start?.type === "source")
-              ? t("Start steps only lead out. Choose another step.")
-              : fault === "no_output" || (card && start?.type === "target" && !waysOut(card).length)
-                ? t("That step has no matching path out. Choose another path.")
-                : t("Drop the line on a connection point at the edge of a step.");
+      fault === "changed"
+        ? t("This line changed. Choose it again.")
+        : fault === "circle"
+          ? t("That line would make a circle. Use a Repeat step to repeat work.")
+          : fault === "crosses_loop"
+            ? t("Connect a Repeat through For each or After all.")
+            : fault === "duplicate"
+              ? t("These steps already have this line.")
+              : fault === "no_input" || (card && !canEnter(card) && start?.type === "source")
+                ? t("Start steps only lead out. Choose another step.")
+                : fault === "no_output" || (card && start?.type === "target" && !waysOut(card).length)
+                  ? t("That step has no matching path out. Choose another path.")
+                  : t("Drop the line on a connection point at the edge of a step.");
     toast({ title, tone: "trouble", about_key: "workflow-connection" });
   };
   const dropPoint = (e: MouseEvent | TouchEvent) => ("changedTouches" in e ? e.changedTouches[0] : e);
@@ -417,8 +419,8 @@ function Board({
           onReconnectStart={(_, line) => {
             reconnecting.current = byId(line.id);
           }}
-          onReconnect={(line, c) => {
-            const old = byId(line.id);
+          onReconnect={(_, c) => {
+            const old = reconnecting.current;
             if (old) saveLine(c, old);
           }}
           onReconnectEnd={(e, _, __, state) => {

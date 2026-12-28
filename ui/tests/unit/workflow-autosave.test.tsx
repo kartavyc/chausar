@@ -185,6 +185,28 @@ describe("autosave", () => {
     expect(new Set(engine.asked)).toEqual(new Set(["workflows.save"]));
   });
 
+  it("still waits 400 ms from the latest edit if a save was queued behind another write", async () => {
+    const screen = await open();
+    const pending = Promise.withResolvers<void>();
+    engine.beforeWrite = () => pending.promise;
+    await screen.type("In flight");
+    await screen.wait();
+    await screen.type("Queued");
+    await screen.wait();
+    await screen.type("Latest edit");
+    engine.beforeWrite = undefined;
+    await act(() => pending.resolve());
+
+    await screen.wait(399);
+    expect(saves()).toBe(1);
+    expect(titleOf(engine.def)).toBe("In flight");
+    expect(copies().map((c) => titleOf(c.def))).toEqual(["Latest edit"]);
+    await screen.wait(1);
+    expect(saves()).toBe(2);
+    expect(titleOf(engine.def)).toBe("Latest edit");
+    expect(copies()).toEqual([]);
+  });
+
   it.each(["unavailable", "invalid_input"] as const)(
     "keeps work a save could not take (%s) and offers it after the screen is opened again",
     async (code) => {
@@ -397,6 +419,22 @@ describe("somebody else changed it", () => {
     expect(engine.versions.map((v) => titleOf(v.def))).toEqual(["Changed again", "Mine"]);
   });
 
+  it("keeps the draft on screen when Take theirs would choose an unreviewed version", async () => {
+    const screen = await clashing();
+    engine.write(def("Changed again"));
+    await act(async () => {
+      expect(await screen.get().settle("theirs")).toBe(false);
+    });
+    expect(screen.get().saving).toBe("clash");
+    expect(titleOf(screen.get().saved)).toBe("Changed again");
+    expect(titleOf(screen.get().def)).toBe("Mine");
+    expect(screen.get().offered).toEqual([]);
+
+    await act(() => screen.get().settle("theirs"));
+    expect(titleOf(screen.get().def)).toBe("Changed again");
+    expect(screen.get().offered.map((copy) => titleOf(copy.def))).toEqual(["Mine"]);
+  });
+
   it("keeps the choice open when the screen is left without making one", async () => {
     const screen = await clashing();
     await screen.close();
@@ -417,9 +455,48 @@ describe("somebody else changed it", () => {
     expect(titleOf(engine.def)).toBe("Mine");
     expect(engine.versions.map((v) => titleOf(v.def))).toEqual(["Theirs", "Mine"]);
   });
+
+  it("keeps an incoming version even when it arrived before the first local edit", async () => {
+    const screen = await open();
+    engine.write(def("Theirs"));
+    await screen.refresh();
+    await screen.type("My edit of theirs");
+    await screen.wait();
+    expect(engine.versions.map((v) => titleOf(v.def))).toEqual(["Theirs", "My edit of theirs"]);
+  });
 });
 
 describe("going back to a version", () => {
+  it("sends the reviewed hash with the flushed revision and requires a fresh review after a race", async () => {
+    engine.write(def("Second"), "Named");
+    const screen = await open();
+    await screen.type("Pending draft");
+    const review = { hash: "reviewed-version-1", draft: screen.get().def };
+    const callEngine = engine.call;
+    const written: Record<string, unknown>[] = [];
+    vi.spyOn(engine, "call").mockImplementation(async (op, input) => {
+      if (op !== "workflows.restore") return callEngine(op, input);
+      written.push(input);
+      engine.write(def("Elsewhere while restoring"), "Remote");
+      throw new EngineError({ code: "conflict", message: "The reviewed workflow changed." });
+    });
+    await act(async () => {
+      await expect(screen.get().restore(1, review)).rejects.toMatchObject({ code: "conflict" });
+    });
+    expect(written).toEqual([{ id: "wfl_one", version: 1, revision: 3, hash: review.hash }]);
+    expect(titleOf(screen.get().def)).toBe("Elsewhere while restoring");
+    expect(engine.versions.map((v) => titleOf(v.def))).toEqual([
+      "Saved",
+      "Second",
+      "Pending draft",
+      "Elsewhere while restoring",
+    ]);
+    await act(async () => {
+      expect(await screen.get().restore(1, review)).toBe(false);
+    });
+    expect(written).toHaveLength(1);
+  });
+
   it("saves what is on screen first, and undo returns to it", async () => {
     engine.write(def("Second"), "Named");
     const screen = await open();
