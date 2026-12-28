@@ -2573,6 +2573,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change team chat folders",
+      "crate": "agents"
+    },
+    {
       "text": "Change team chat settings",
       "crate": "agents"
     },
@@ -3933,6 +3937,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose an existing project folder outside private settings and workspace links.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose an idle direct chat with this agent and review the excerpt again.",
       "crate": "agents"
     },
@@ -3946,6 +3954,10 @@
     },
     {
       "text": "Choose an open chat to wait in.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose an open main team chat.",
       "crate": "agents"
     },
     {
@@ -4038,6 +4050,10 @@
     },
     {
       "text": "Choose either no skills or a list of skills.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose folders that do not overlap.",
       "crate": "agents"
     },
     {
@@ -4234,6 +4250,10 @@
     },
     {
       "text": "Choose up to 200 conversations.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose up to eight folders for this team chat.",
       "crate": "agents"
     },
     {
@@ -10533,6 +10553,10 @@
       "crate": "browser"
     },
     {
+      "text": "Only the owner on this computer can manage team folders.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner on this computer can set up email sign-in.",
       "crate": "server"
     },
@@ -12497,6 +12521,10 @@
       "crate": "connect"
     },
     {
+      "text": "Remove unavailable folders before saving.",
+      "crate": "agents"
+    },
+    {
       "text": "Remove unreadable characters from the report.",
       "crate": "dashboards"
     },
@@ -12875,6 +12903,10 @@
     {
       "text": "Review site data to clear",
       "crate": "browser"
+    },
+    {
+      "text": "Review team chat folders",
+      "crate": "agents"
     },
     {
       "text": "Review text and destination for memory sharing",
@@ -13826,6 +13858,10 @@
     },
     {
       "text": "See shared agent instructions and style",
+      "crate": "agents"
+    },
+    {
+      "text": "See team chat folders",
       "crate": "agents"
     },
     {
@@ -18729,6 +18765,10 @@
       "crate": "agents"
     },
     {
+      "text": "The team or its folders changed. Review them and try again.",
+      "crate": "agents"
+    },
+    {
       "text": "The template \"{name}\" filled in reads \"{out}\", but the text that was approved reads \"{text}\". What leaves must be what was approved.",
       "crate": "market"
     },
@@ -20346,6 +20386,10 @@
     },
     {
       "text": "This product is out of stock.",
+      "crate": "agents"
+    },
+    {
+      "text": "This project folder or file is unavailable in this chat.",
       "crate": "agents"
     },
     {

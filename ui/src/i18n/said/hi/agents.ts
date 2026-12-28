@@ -233,6 +233,24 @@ export const hi: Words = {
   "See a suggested follow-up question": "अगले सवाल का सुझाव देखें",
   "Only the owner can use follow-up suggestions.": "सिर्फ़ मालिक ही अगले सवाल के सुझाव इस्तेमाल कर सकते हैं।",
   "Start a team discussion": "टीम में चर्चा शुरू करें",
+  "Review team chat folders": "टीम की बातचीत के फ़ोल्डर जाँचें",
+  "See team chat folders": "टीम की बातचीत के फ़ोल्डर देखें",
+  "Change team chat folders": "टीम की बातचीत के फ़ोल्डर बदलें",
+  "Only the owner on this computer can manage team folders.":
+    "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक टीम के फ़ोल्डर बदल सकता है।",
+  "Choose an open main team chat.": "टीम की कोई खुली मुख्य बातचीत चुनें।",
+  "The team or its folders changed. Review them and try again.":
+    "टीम या उसके फ़ोल्डर बदल गए हैं। उन्हें जाँचकर फिर कोशिश करें।",
+  "Choose an existing project folder outside private settings and workspace links.":
+    "प्रोजेक्ट का ऐसा मौजूदा फ़ोल्डर चुनें जो निजी सेटिंग और कार्यक्षेत्र से जुड़े फ़ोल्डरों से अलग हो।",
+  "Choose up to eight folders for this team chat.": "टीम की इस बातचीत के लिए ज़्यादा से ज़्यादा आठ फ़ोल्डर चुनें।",
+  "Remove unavailable folders before saving.": "सहेजने से पहले अनुपलब्ध फ़ोल्डर हटाएँ।",
+  "Choose folders that do not overlap.": "ऐसे फ़ोल्डर चुनें जो एक-दूसरे के अंदर न हों।",
+  "Find project folders for this chat": "इस बातचीत के प्रोजेक्ट फ़ोल्डर खोजें",
+  "List a project folder for this chat": "इस बातचीत के प्रोजेक्ट फ़ोल्डर की सूची देखें",
+  "Read a project file for this chat": "इस बातचीत के प्रोजेक्ट की एक फ़ाइल पढ़ें",
+  "This project folder or file is unavailable in this chat.":
+    "प्रोजेक्ट का यह फ़ोल्डर या फ़ाइल इस बातचीत में उपलब्ध नहीं है।",
   "See team chat settings": "टीम की बातचीत की सेटिंग देखें",
   "Change team chat settings": "टीम की बातचीत की सेटिंग बदलें",
   "Choose 1 to 16 active assignments and 0 to 32 automatic handoffs.":

@@ -2158,6 +2158,16 @@ export type ChannelClearPreview = {
   cleanup: Cleanup[];
 };
 
+export type ChannelFolderReview = {
+  review: string;
+  folders: OwnerFolder[];
+};
+
+export type ChannelFolders = {
+  revision: string;
+  folders: OwnerFolder[];
+};
+
 export type ChannelSettings = {
   id: string;
   revision: string;
@@ -4046,6 +4056,8 @@ export type DirectoryToken = {
   directory: string;
   token: string;
 };
+
+export type DiscoverProjectFolders = Record<string, unknown>;
 
 export type Dismiss = {
   id: string;
@@ -7111,6 +7123,11 @@ export type ListItem = {
   press?: Press | null;
 };
 
+export type ListProjectFolder = {
+  folder_id: string;
+  path?: string;
+};
+
 export type Listed = {
   id: string;
   name: string;
@@ -9886,6 +9903,13 @@ export type OwnTool = {
   act: OwnAct;
 };
 
+export type OwnerFolder = {
+  id: string;
+  name: string;
+  path: string;
+  available: boolean;
+};
+
 /** One week of the whole service, for the owner. */
 export type OwnerWeek = {
   /** Such as `2026-W51`. */
@@ -12195,11 +12219,39 @@ export type ProjectAt = {
   version?: number | null;
 };
 
+export type ProjectEntry = {
+  name: string;
+  kind: ProjectEntryKind;
+};
+
+export type ProjectEntryKind = "directory" | "file";
+
+export type ProjectFileText = {
+  text: string;
+  untrusted: boolean;
+};
+
+export type ProjectFolder = {
+  id: string;
+  name: string;
+};
+
+export type ProjectFolders = {
+  folders: ProjectFolder[];
+  untrusted: boolean;
+};
+
 export type ProjectKind = "image" | "design" | "video" | "campaign" | "walkthrough";
 
 export type ProjectLink = {
   rel: string;
   to: string;
+};
+
+export type ProjectListing = {
+  entries: ProjectEntry[];
+  truncated: boolean;
+  untrusted: boolean;
 };
 
 export type ProjectPatch = {
@@ -12647,6 +12699,11 @@ export type ReadOut = {
   text?: string | null;
   base64?: string | null;
   note?: string | null;
+};
+
+export type ReadProjectFile = {
+  folder_id: string;
+  path: string;
 };
 
 export type ReadReviews = {
@@ -13429,6 +13486,12 @@ export type ReviewAudit = {
   attempts: Verdict[];
   outcome: ReviewOutcome;
   configuration_revision?: number | null;
+};
+
+export type ReviewChannelFolders = {
+  id: string;
+  revision: string;
+  paths: string[];
 };
 
 export type ReviewChat = {
@@ -14661,6 +14724,14 @@ export type SetBrowserDefault = {
   choice: string;
   /** The last selection this person saw. */
   expected: string;
+};
+
+export type SetChannelFolders = {
+  id: string;
+  revision: string;
+  paths: string[];
+  /** Required for a nonempty list. Use the token from conversations.review_channel_folders. */
+  review?: string | null;
 };
 
 export type SetContextPolicy = {
@@ -20175,6 +20246,8 @@ export interface Ops {
   "conversations.channel": { input: ById; output: ChannelSettings };
   /** See your channel alert settings (read) */
   "conversations.channel_alerts": { input: ById; output: ChannelAlertPreference };
+  /** See team chat folders (read) */
+  "conversations.channel_folders": { input: ById; output: ChannelFolders };
   /** Choose the AI for this chat (write) */
   "conversations.choose_ai": { input: ChooseAi; output: Conversation };
   /** Clear a conversation (delete) */
@@ -20201,10 +20274,16 @@ export interface Ops {
   "conversations.import": { input: ImportConversation; output: Conversation };
   /** List conversations (read) */
   "conversations.list": { input: ConversationsList; output: Conversation[] };
+  /** List a project folder for this chat (read) */
+  "conversations.list_project_folder": { input: ListProjectFolder; output: ProjectListing };
   /** Pause a conversation (write) */
   "conversations.pause": { input: ById; output: Conversation };
+  /** Find project folders for this chat (read) */
+  "conversations.project_folders": { input: DiscoverProjectFolders; output: ProjectFolders };
   /** Mark a conversation read (write) */
   "conversations.read": { input: ConversationRead; output: Conversation };
+  /** Read a project file for this chat (read) */
+  "conversations.read_project_file": { input: ReadProjectFile; output: ProjectFileText };
   /** Delete a conversation (delete) */
   "conversations.remove": { input: ById; output: Done };
   /** Start fresh in a conversation (write) */
@@ -20213,12 +20292,16 @@ export interface Ops {
   "conversations.restore": { input: ById; output: Conversation };
   /** Resume a conversation (write) */
   "conversations.resume": { input: ById; output: Conversation };
+  /** Review team chat folders (read) */
+  "conversations.review_channel_folders": { input: ReviewChannelFolders; output: ChannelFolderReview };
   /** Change AI after this chat finishes its work (write) */
   "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
   /** Change team chat settings (write) */
   "conversations.set_channel": { input: ChannelSettings; output: ChannelSettings };
   /** Save your channel alert settings (write) */
   "conversations.set_channel_alerts": { input: ChannelAlertChange; output: ChannelAlertPreference };
+  /** Change team chat folders (admin) */
+  "conversations.set_channel_folders": { input: SetChannelFolders; output: ChannelFolders };
   /** Set when long chats are shortened (admin) */
   "conversations.set_context_policy": { input: SetContextPolicy; output: ContextPolicy };
   /** Change how a room groups automated updates (write) */
