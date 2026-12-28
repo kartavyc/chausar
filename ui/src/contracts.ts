@@ -2975,13 +2975,44 @@ export type Comment = {
   text: string;
   actor: string;
   at: number;
+  /** The version it was written on. Older comments do not have one. */
+  version?: number | null;
+  /** The card's title in that version. */
+  section?: string | null;
+  /** What it speaks of is still as it was in that version. */
+  current: boolean;
+  state: CommentState;
+  /** Goes up when it is resolved or opened again. Send it back with a change. */
+  stamp: number;
+  resolved_by?: string | null;
+  /** Whether the person asking may resolve it or open it again. */
+  may_resolve: boolean;
+  /** A draft made from it that waits to be published. Only the owner is told. */
+  draft?: string | null;
+  /** The version a draft made from it became. */
+  published_version?: number | null;
 };
 
 export type CommentIn = {
   id: string;
   widget?: string | null;
   text: string;
+  /** The version that was read. Refused if it is no longer the newest. */
+  version?: number | null;
 };
+
+export type CommentResolve = {
+  id: string;
+  comment: string;
+  /** True to resolve, false to open it again. */
+  resolved: boolean;
+  /** `stamp` of the comment as it was on screen. */
+  stamp: number;
+  /** For the owner: the waiting draft that was on screen, which resolving discards. */
+  draft?: string | null;
+};
+
+export type CommentState = "open" | "resolved";
 
 export type Compact = {
   id: string;
@@ -3981,6 +4012,18 @@ export type Dashboard = {
   created_by: string;
   created_at: number;
   updated_at: number;
+};
+
+export type DashboardRevision = {
+  id: string;
+  comment_id: string;
+  base_version: number;
+  state: RevisionState;
+  at: number;
+  /** Everything publishing would change. */
+  changes: RevisionChange[];
+  /** It can still be published: the dashboard and the comment are as they were. */
+  current: boolean;
 };
 
 export type DataIn = {
@@ -14382,6 +14425,36 @@ export type ReviewedTask = {
   revision: string;
 };
 
+/** One difference between the dashboard and the draft, worked out from the two documents. */
+export type RevisionChange = {
+  widget_id: string;
+  /** The card's title before the draft, or the title of the note it adds. */
+  card: string;
+  field: RevisionField;
+  before: string;
+  after: string;
+};
+
+export type RevisionDraft = {
+  id: string;
+  /** The open comment it answers. */
+  comment: string;
+  /** `stamp` of that comment as it was on screen. */
+  stamp: number;
+  /** The version the pages were made from. */
+  version: number;
+  pages: Page[];
+};
+
+export type RevisionField = "title" | "chart" | "width" | "height" | "note" | "add_note" | "place";
+
+export type RevisionRef = {
+  id: string;
+  revision: string;
+};
+
+export type RevisionState = "ready" | "published" | "discarded";
+
 export type Revoke = {
   id: string;
   /** Desktop Settings revokes only within its open workspace. */
@@ -21543,6 +21616,8 @@ export interface Ops {
   "dashboards.chat_data": { input: ChatSource; output: ChatData };
   /** Comment on a dashboard (write) */
   "dashboards.comment": { input: CommentIn; output: Comment };
+  /** Resolve or reopen a comment (write) */
+  "dashboards.comment_resolve": { input: CommentResolve; output: Comment };
   /** Comments on a dashboard (read) */
   "dashboards.comments": { input: Id3; output: Comment[] };
   /** How leads become customers (read) */
@@ -21587,6 +21662,14 @@ export interface Ops {
   "dashboards.report_save": { input: ReportSave; output: Dashboard };
   /** Restore an earlier dashboard version (write) */
   "dashboards.restore": { input: Restore; output: Dashboard };
+  /** Look at a draft revision (read) */
+  "dashboards.revision": { input: RevisionRef; output: DashboardRevision };
+  /** Discard a draft revision (write) */
+  "dashboards.revision_discard": { input: RevisionRef; output: Done };
+  /** Draft a revision from a comment (write) */
+  "dashboards.revision_draft": { input: RevisionDraft; output: DashboardRevision };
+  /** Publish a draft revision to the dashboard (write) */
+  "dashboards.revision_publish": { input: RevisionRef; output: Dashboard };
   /** Save a dashboard (write) */
   "dashboards.save": { input: Save2; output: Dashboard };
   /** Take snapshots on a schedule (write) */

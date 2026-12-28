@@ -1138,6 +1138,41 @@ stateDiagram-v2
 | purged | yes | The service confirmed removal. |
 | purge_uncertain | yes | The service did not confirm removal. |
 
+## dashboard comment
+
+Stored in `dashboard_comments`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> open
+    open --> resolved: resolve
+    resolved --> open: reopen
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| open |  | It waits for an answer. |
+| resolved |  | It was dealt with. |
+
+## dashboard draft
+
+Stored in `dashboard_revisions`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> ready
+    ready --> published: publish
+    ready --> discarded: discard
+    published --> [*]
+    discarded --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| ready |  | The draft waits for the owner. |
+| published | yes | The draft became the dashboard. |
+| discarded | yes | The draft was put aside. |
+
 ## directory_member
 
 Stored in `scim_users`.

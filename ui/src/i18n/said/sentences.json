@@ -529,6 +529,10 @@
       "crate": "computer"
     },
     {
+      "text": "A draft can change a card's title, size, place, chart type or note text, and add notes. Nothing else.",
+      "crate": "dashboards"
+    },
+    {
       "text": "A draft invoice is made each time. Nobody gets it until it is issued and sent.",
       "crate": "business"
     },
@@ -5725,6 +5729,10 @@
       "crate": "server"
     },
     {
+      "text": "Discard a draft revision",
+      "crate": "dashboards"
+    },
+    {
       "text": "Disconnect a company directory",
       "crate": "server"
     },
@@ -5897,12 +5905,20 @@
       "crate": "connect"
     },
     {
+      "text": "Draft a new revision from the comment.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Draft a payment reminder",
       "crate": "business"
     },
     {
       "text": "Draft a private meeting summary",
       "crate": "connect"
+    },
+    {
+      "text": "Draft a revision from a comment",
+      "crate": "dashboards"
     },
     {
       "text": "Draft a short holding reply",
@@ -7511,6 +7527,10 @@
     {
       "text": "Go back to an earlier version of a skill",
       "crate": "agents"
+    },
+    {
+      "text": "Go back to an earlier version to undo it.",
+      "crate": "dashboards"
     },
     {
       "text": "Go back to an earlier website version",
@@ -9197,6 +9217,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Look at a draft revision",
+      "crate": "dashboards"
+    },
+    {
       "text": "Look at a file's details",
       "crate": "files"
     },
@@ -9327,6 +9351,10 @@
     {
       "text": "Look at the current state first. If it did not happen, call it again.",
       "crate": "agents"
+    },
+    {
+      "text": "Look at the discussion again, then choose.",
+      "crate": "dashboards"
     },
     {
       "text": "Look at the list again before saving.",
@@ -9535,6 +9563,10 @@
     {
       "text": "Make one at {page} and enter it here.",
       "crate": "providers"
+    },
+    {
+      "text": "Make other changes on the dashboard itself.",
+      "crate": "dashboards"
     },
     {
       "text": "Make room in a long conversation",
@@ -11405,6 +11437,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Only the owner or the person who wrote this comment can resolve it or open it again.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Only the owner's own devices send speech to OpenAI.",
       "crate": "content"
     },
@@ -11607,6 +11643,10 @@
     {
       "text": "Open it again first, if they want to go on.",
       "crate": "careers"
+    },
+    {
+      "text": "Open it again to draft a revision from it.",
+      "crate": "dashboards"
     },
     {
       "text": "Open it again to see the latest values, then make your change.",
@@ -12439,6 +12479,10 @@
     {
       "text": "Provider history may still be available.",
       "crate": "agents"
+    },
+    {
+      "text": "Publish a draft revision to the dashboard",
+      "crate": "dashboards"
     },
     {
       "text": "Publish a read-only copy of a module's record",
@@ -13683,6 +13727,10 @@
     {
       "text": "Resize a terminal",
       "crate": "files"
+    },
+    {
+      "text": "Resolve or reopen a comment",
+      "crate": "dashboards"
     },
     {
       "text": "Resources",
@@ -17103,6 +17151,14 @@
     {
       "text": "That correction is already in the skill.",
       "crate": "agents"
+    },
+    {
+      "text": "That dashboard comment no longer exists.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "That dashboard draft no longer exists.",
+      "crate": "dashboards"
     },
     {
       "text": "That dashboard no longer exists.",
@@ -21509,6 +21565,14 @@
       "crate": "server"
     },
     {
+      "text": "This comment changed since you opened it.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "This comment is resolved.",
+      "crate": "dashboards"
+    },
+    {
       "text": "This comparison is over.",
       "crate": "careers"
     },
@@ -21659,6 +21723,18 @@
     {
       "text": "This download link is no longer valid.",
       "crate": "server"
+    },
+    {
+      "text": "This draft changes nothing yet.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "This draft is already part of the dashboard.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "This draft was already put aside.",
+      "crate": "dashboards"
     },
     {
       "text": "This edit is too large for quick playback. Check individual frames or export the video.",
@@ -24177,6 +24253,10 @@
       "crate": "computer"
     },
     {
+      "text": "What this comment speaks of has changed since it was written.",
+      "crate": "dashboards"
+    },
+    {
       "text": "What this device may do",
       "crate": "kernel"
     },
@@ -24571,6 +24651,10 @@
     {
       "text": "Write a message or choose a template.",
       "crate": "connect"
+    },
+    {
+      "text": "Write a new comment on the dashboard as it is now.",
+      "crate": "dashboards"
     },
     {
       "text": "Write a new post instead.",

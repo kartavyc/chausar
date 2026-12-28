@@ -3555,6 +3555,75 @@
     ]
   },
   {
+    "name": "dashboard comment",
+    "table": "dashboard_comments",
+    "states": [
+      {
+        "name": "open",
+        "terminal": false,
+        "explain": "It waits for an answer."
+      },
+      {
+        "name": "resolved",
+        "terminal": false,
+        "explain": "It was dealt with."
+      }
+    ],
+    "events": [
+      "resolve",
+      "reopen"
+    ],
+    "transitions": [
+      [
+        "open",
+        "resolve",
+        "resolved"
+      ],
+      [
+        "resolved",
+        "reopen",
+        "open"
+      ]
+    ]
+  },
+  {
+    "name": "dashboard draft",
+    "table": "dashboard_revisions",
+    "states": [
+      {
+        "name": "ready",
+        "terminal": false,
+        "explain": "The draft waits for the owner."
+      },
+      {
+        "name": "published",
+        "terminal": true,
+        "explain": "The draft became the dashboard."
+      },
+      {
+        "name": "discarded",
+        "terminal": true,
+        "explain": "The draft was put aside."
+      }
+    ],
+    "events": [
+      "publish",
+      "discard"
+    ],
+    "transitions": [
+      [
+        "ready",
+        "publish",
+        "published"
+      ],
+      [
+        "ready",
+        "discard",
+        "discarded"
+      ]
+    ]
+  },
+  {
     "name": "directory_member",
     "table": "scim_users",
     "states": [
