@@ -106,7 +106,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Dashboards → Present figures | Show zero and a long negative figure. Switch to the saved grid and preserve manual positions. | dashboard-presentation | 3 | zero.png positioned.png pair.png grid.png |
 | Dashboards → Read a report | Return newer figures before the page. Preserve the reader’s selection and scroll on identical content. Hide unverified changes. | dashboard-reports | 6 | review-report.png report-1280.png report-390.png |
 | Inbox → Uncertain email | Try a rewritten Outlook identifier and an IMAP header match. Require exact evidence or an explicit owner decision. | inbox-sent | 2 | outlook-unknown.png outlook-confirmed-hi.png imap-review.png |
-| Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 4 | team-post.png team-change.png team-post-hi.png |
+| Chat → Post to teammates | Change the readers of a draft while offline. Review who can read it and send a team post without starting a reply, even during another task. Reply with files and reject stale versions. | chat-team-post | 5 | team-post.png team-change.png team-post-hi.png |
 | Chat → Download conversation | Preserve team posts and authors across pages in English and Hindi. Block export if an earlier message changes or disappears while preparing the file. | chat-record | 4 | |
 | Chat → Review interrupted requests | After a restart, distinguish identical requests by their delivered and cancelled answers. Continue only with a review note and check that the replies were sent once. | chat-permission-recovery | 2 | |
 | Agents → Request a portrait | Review the price and crop for the intended agent without losing a draft. Save the portrait explicitly. | agent-profile-portrait | 1 | |
@@ -196,7 +196,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Reply on the line, drop a forgotten caller and reject stale approval. Test delayed hangup status and missing references. | phone | 3 | |
 | Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 4 | |
 | Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. Check the warning and two opposing drafts with 66 linked commitments. | customer-brief | 3 | customer-brief.png |
-| Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 4 | review.png local.png |
+| Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 5 | review.png local.png |
 | Start → Local counts | Try setup without consent. Enable counting, revoke it from another window, try a paired reader and inspect the diagnostics file for private data. | optional-usage | 5 | |
 | Start → First offer | Upload a fictional résumé, inspect which facts reached the provider, challenge the research, revise and activate one plan, then recover its first offer after restarting. | resume-business | 1 | cv-source.png review-plan.png first-offer.png |
 | Sidebar → Personal folders | Move people, channels and agents by keyboard or drag. Refuse cycles and a fourth level. Restore personal folder names after reload. Keep drafts separate and reject labels copied from another workspace. Submit a reviewed agent, edit the original and install the submitted version in another workspace. | sidebar-folders | 8 | |
@@ -227,10 +227,10 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Careers → Customer payment | Return to a candidate, recheck an unpaid link and reopen the confirmation after restart. Reject a short payment, a different currency and a replacement account. | careers-payments | 5 | provider-confirmed.png |
 | Settings → Customer export | Save a named customer’s data, check the contents and exercise the same path in Hindi. | privacy-export | 2 | |
 | Settings → Billing access | Delay an answer past expiry or disconnect. Remove an owner or reduce access and verify restored privileges do not revive old replies. | billing | 3 | |
-| Settings → Experiments | Check that background reviews require a supported account and owner consent. Exclude a member from both the control and search results. | server-experiments | 2 | |
+| Settings → Experiments | Check that background reviews require a supported account and owner consent. Exclude a member from both the control and search results. | server-experiments | 4 | |
 | Desktop → Mac menu | Check the active window, fixed menu entries, view-only restrictions and manual update policy using a simulated native menu. | mac-menu | 2 | |
 | Settings → Verification email | Save from two windows. Refuse a delayed setup and a confirmation based on an old revision. | account-email | 1 | |
-| Chat → Shared desktop window | Switch agents with drafts intact. Stop all work only after checking the active workspace and pending list. | agent-window | 9 | |
+| Chat → Shared desktop window | Switch agents with drafts intact. Stop all work only after checking the active workspace and pending list. | agent-window | 10 | |
 | Careers → Employer outreach | Check a candidate’s earlier approaches and record the exact reply code before approving an email, including when one mailbox serves both roles. Check the exact approved drafts, including a later step or a complete sequence. Reject stale wording and attachments on the selected drafts. | careers-employer-emails | 6 | |
 | Meetings → Draft answers and notes | Review one addressed question and a summary from the local AI service. Keep the answer unsent and notes unchanged until the owner chooses to use them. | chat-meeting-drafts | 1 | |
 | Chat → Microphone | Recover from silence and unrecognised speech, change the input and check that a cancelled recording stays private. | voice-hold | 10 | |
@@ -259,9 +259,9 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Presentation and links | Change how steps and actions appear, choose where links open, and regain control when private tabs are unavailable. Use the keyboard in English and Hindi at two widths. | chat-preferences | 8 | |
 | Chat → Send key | Change the shortcut in another window. Reload settings and send two multiline drafts without sending a partial line. | chat-send-key | 1 | |
 | Chat → Order | Reorder discussions across windows and bring an older unread conversation to the front without losing pinned items. | chat-order | 2 | |
-| Inbox → Organize mail | Check the original account and folder before creating, renaming, moving or marking mail. Keep a lost response unconfirmed. | inbox-mail-organization | 3 | |
+| Inbox → Organize mail | Check the original account and folder before creating, renaming, moving or marking mail. Keep a lost response unconfirmed. | inbox-mail-organization | 5 | |
 | Workflows → Edit tool input | Navigate to the nested input with the wrong type and correct it in the editor. | workflow-typed-tool-input | 1 | |
-| Marketplace → Import skills | Review installed versions and proposed replacements. Keep agent access intact across selective pack imports, conflicts and recovery. | market-import-skill | 10 | |
+| Marketplace → Import skills | Review installed versions and proposed replacements. Keep agent access intact across selective pack imports, conflicts and recovery. | market-import-skill | 11 | |
 | Workflows → Retry a failed step | Review changed inputs, block another attempt while a tool is active, and keep completed work when retrying nested loops after restart. | workflow-current-retry | 6 | |
 | Workflows → Pause a branch | Publish a pause, check the skipped branch and completed sibling, then resume the branch without changing the earlier run. | workflow-branch-pause | 2 | |
 | Sidebar → Copy an agent | Copy the selected ID from the keyboard menu. Review a duplicate in place and discard the review if the original was archived. | sidebar-agent-identity | 3 | |
@@ -273,6 +273,14 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → AI accounts | Compare usage windows, enter a model by name, clear a key when switching services and control backup order. | ai-accounts | 4 | |
 | Settings → Custom AI server | Discover models and test the saved protocol, replace a key, and refuse a failed request without trying a different protocol. | ai-protocol | 4 | |
 | Start → Local model | Check the selected model before sending the first chat. | local-model | 1 | |
+| Settings → Appearance | Change font and motion settings in English and Hindi and reload. Respect the computer’s motion preference. | appearance | 2 | |
+| Account → Export | Review workspace and diagnostic exports without downloading them. Try opening the same controls as a remote member or viewer. | account-menu-exports | 5 | |
+| Chat → Archive task | Archive a chat task, find it and restore it in English and Hindi. | task-archive | 2 | |
+| Dashboard → Board | Cancel a change, move a record by keyboard, undo it and reload. Check that hidden fields stay private. | dashboard-board | 2 | |
+| Agents → One AI for every agent | Set a required model, check it inside a chat and remove the rule. | required-ai | 1 | |
+| Dashboard → Discussion | Comment on a card, draft a revision, publish it separately and reject a change made against an older version. | dashboard-discussion | 2 | |
+| Account → Year in review | Choose an anonymous card, preview a silent video, cancel export and verify a downloaded video in English and Hindi. Check the static fallback. | year-review | 4 | |
+| Marketplace → Services | Review the address, sign-in site and required fields. Recover from a failed tool check and enforce the team policy before entering a key. | market-app-directory | 8 | |
 
 ## Repeat locally
 
