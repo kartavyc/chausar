@@ -167,15 +167,13 @@ for (const scenario of ["ask", "exhausted"] as const) {
         state: string;
         input: { path?: string };
       }[];
-    await expect
-      .poll(pending)
-      .toEqual([
-        expect.objectContaining({
-          tool: "files.mkdir",
-          state: "pending",
-          input: expect.objectContaining({ path: folder }),
-        }),
-      ]);
+    await expect.poll(pending).toEqual([
+      expect.objectContaining({
+        tool: "files.mkdir",
+        state: "pending",
+        input: expect.objectContaining({ path: folder }),
+      }),
+    ]);
     const names = (await app.call("files.list", {}, ws)) as { name: string }[];
     expect(names.map((entry) => entry.name)).not.toContain(folder);
     const reviewerRequests = (app.ai.asked ?? []).filter((req) =>
