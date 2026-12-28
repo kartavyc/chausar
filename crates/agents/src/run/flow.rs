@@ -379,16 +379,43 @@ fn halt(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
     if hold_queue {
         crate::queue::after_stop(tx, &run.workspace_id, &run.conversation_id)?;
     }
-    // Classify the open turn before ending it. After this transaction, the provider can no
-    // longer report a result for it, even if a native action already ran.
+    // Classify the work before ending it. A dispatch can have left without its answer.
     if let Some(failed) = super::native::fail_if_dispatched(tx, &run, None)? {
         out.push(failed);
-    } else {
-        super::native::discard_session(tx, &run)?;
+        return Ok(out);
+    }
+    super::native::discard_session(tx, &run)?;
+    let mut unresolved = super::outside::unresolved_turns(tx, &run)?;
+    if unresolved.is_empty() && !crate::task::recovery::resumed(tx, &run)? {
         out.push(end(tx, id, RunEvent::Stop, Some(reason))?);
+        return Ok(out);
+    }
+    let error = action_review();
+    // Keep the same attempt resumable, even if Stop arrived before the reviewed turn opened.
+    if run.turn_open {
+        super::write::close_broken(tx, id, reason)?;
+        if !unresolved.contains(&run.turn) {
+            unresolved.push(run.turn);
+        }
+        super::drive::turn_interrupted(tx, &run)?;
+    }
+    for turn in unresolved {
+        crate::toolbox::lose_turn(tx, id, turn)?;
+    }
+    if run.state == RunState::Failed {
+        set_json(tx, id, "error", &error)?;
+    } else {
+        out.push(super::drive::fail(tx, &run, &error)?);
     }
     Ok(out)
 }
+
+fn action_review() -> Error {
+    Error::new(Code::Uncertain, "This work was stopped.").recovery(
+        "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
+    )
+}
+
 pub fn stop_conversation(tx: &Tx, conversation: &str, reason: &str) -> Result<()> {
     let runs = many(tx, &format!("conversation_id=?1 AND state IN {OPEN}"), [conversation])?;
     stop_all(tx, runs, reason, false).map(drop)
@@ -436,16 +463,29 @@ pub fn resume(tx: &Tx, ws: &str, c: &Ctx, i: RunResume) -> Result<Run> {
         }
     };
     let note = i.note.filter(|n| !n.trim().is_empty());
-    if super::native::review_required(tx, &run)? {
-        if note.is_none() {
-            return Err(super::native::uncertain());
+    crate::task::recovery::review_resume(tx, &run, &c.actor, note.as_deref())?;
+    if run.error.as_ref().is_some_and(|error| error.code == Code::Uncertain) {
+        if note.is_none() || !matches!(c.actor, Actor::Owner | Actor::Person { .. }) {
+            return Err(action_review());
         }
+        // An interrupted turn can return its original instructions to the queue. Keep
+        // the records and any receipt findings, but continue from what the reviewer asked.
+        tx.execute(
+            "UPDATE run_inputs SET turn=?1 WHERE run_id=?2 AND turn IS NULL AND kind IN (?3,?4,?5,?6)
+             AND (ref IS NULL OR ref NOT GLOB 'receipt:*')",
+            params![run.turn, run.id, kind::MESSAGE, kind::NEWS, kind::CHECK, kind::RESUME],
+        )?;
+        tx.execute("UPDATE runs SET choice=json_remove(choice,'$.reopen') WHERE id=?", [&run.id])?;
         tx.execute(
             "INSERT INTO run_inputs(run_id,kind,text,at) VALUES(?,?,?,?)",
             params![run.id, kind::RESUME,
                 "An approved action was interrupted and its outcome is uncertain. Follow the review note for what remains. Do not repeat the action while its outcome is uncertain.",
                 tx.now],
         )?;
+    }
+    // A failed ask released its place. A waiting or blocked one still holds it.
+    if run.kind == RunKind::Ask && event == RunEvent::Retry {
+        crate::ask::incoming::admit(&c.k, tx, ws, &run.agent_id, &run.actor)?;
     }
     if let Some(b) = i.budget {
         set_json(tx, &run.id, "budget", &b.or(&run.budget))?;

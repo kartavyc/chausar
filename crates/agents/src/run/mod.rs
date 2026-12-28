@@ -68,8 +68,8 @@ chausar_kernel::machine! {
     Working: Wait => Waiting, Check => Checking, Finish => Done, Block => Blocked, Exhaust => OverBudget, Fail => Failed, Stop => Stopped;
     Waiting: Resume => Working, Fail => Failed, Stop => Stopped;
     Checking: SendBack => Working, Finish => Done, Block => Blocked, Exhaust => OverBudget, Fail => Failed, Stop => Stopped;
-    Blocked: Resume => Working, Stop => Stopped;
-    OverBudget: Retry => Queued, Stop => Stopped;
+    Blocked: Resume => Working, Fail => Failed, Stop => Stopped;
+    OverBudget: Retry => Queued, Fail => Failed, Stop => Stopped;
     Failed: Retry => Queued, Stop => Stopped;
 }
 impl RunState {
@@ -531,18 +531,7 @@ pub(crate) fn register(s: &mut Setup) {
                 return Err(Error::new(Code::Denied, "Only the owner can change what this work may use.")
                     .recovery("Continue it without new limits, or ask the owner."));
             }
-            let run = c.write(|tx| {
-                // A failed ask released its place. Continuing a waiting or
-                // blocked one keeps the place it already holds.
-                let before = in_workspace(tx, &ws, &i.id)?;
-                crate::task::recovery::review_resume(tx, &before, &c.actor, i.note.as_deref())?;
-                if before.kind == RunKind::Ask
-                    && matches!(before.state, RunState::Failed | RunState::OverBudget)
-                {
-                    crate::ask::incoming::admit(&c.k, tx, &ws, &before.agent_id, &before.actor)?;
-                }
-                flow::resume(tx, &ws, &c, i)
-            })?;
+            let run = c.write(|tx| flow::resume(tx, &ws, &c, i))?;
             live::signal(&c.k, &run, None);
             Ok(run)
         },

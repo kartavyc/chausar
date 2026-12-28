@@ -141,3 +141,108 @@ async fn ordinary_failed_task_can_be_delegated_again_with_its_brief() {
     assert!(brain.last().unwrap().text().contains(ORIGINAL));
     d.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_a_queued_review_keeps_the_same_task_attempt_after_restart() {
+    let brain = Scripted::new([
+        call("fixture.note", json!({"text": ORIGINAL})),
+        fail(Code::Uncertain, "The sample action lost its acknowledgement."),
+    ]);
+    let d = Desk::new(brain.clone()).await;
+    let worker = d.agent(WORKER).await;
+    let replacement = d.agent("Leela").await;
+    let task =
+        d.ok("tasks.delegate", json!({"agent": worker, "title": "Sample task", "brief": ORIGINAL})).await;
+    let task_id = id(&task);
+    let run = text(&task, "run_id");
+    d.until(&run, "failed").await;
+
+    d.ok("agents.pause", json!({"id": worker})).await;
+    assert_eq!(d.ok("runs.resume", json!({"id": run, "note": REVIEW})).await["state"], "queued");
+    assert_eq!(d.ok("runs.stop", json!({"id": run})).await["stopped"], 1);
+    assert_eq!(d.run(&run).await["error"]["code"], "uncertain");
+
+    let d = d.restart().await;
+    let kept = d.ok("tasks.get", json!({"id": task_id})).await;
+    assert_eq!(kept["run_id"], run);
+    assert_eq!(kept["attempts"], 1);
+    assert_eq!(kept["review_required"], true);
+    for (op, input) in [
+        ("tasks.delegate", json!({"id": task_id, "agent": replacement})),
+        ("tasks.handoff_options", json!({"id": task_id, "agent_id": replacement})),
+    ] {
+        assert_eq!(d.call(op, input).await.unwrap_err().code, Code::Uncertain);
+    }
+    assert_eq!(d.call("runs.resume", json!({"id": run})).await.unwrap_err().code, Code::Uncertain);
+    assert_eq!(brain.seen().len(), 1, "the stopped review never reached the model");
+
+    brain.then([answer(RESULT)]);
+    d.ok("agents.resume", json!({"id": worker})).await;
+    d.ok("runs.resume", json!({"id": run, "note": "Summarize the existing sample record."})).await;
+    assert_eq!(d.until(&run, "done").await["result"], RESULT);
+    assert!(!d.heard().contains(ORIGINAL));
+    assert!(!d.heard().contains(REVIEW), "the stopped continuation's note was retired");
+    assert_eq!(d.world.noted.load(Ordering::SeqCst), 1);
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_a_task_with_a_sending_receipt_keeps_review_required_after_restart() {
+    let brain = Scripted::new([call("fixture.post", json!({"to": "asha", "text": "Sample post"}))]);
+    let d = Desk::new(brain.clone()).await;
+    let worker = d.agent(WORKER).await;
+    let replacement = d.agent("Leela").await;
+    d.ok("agents.update", json!({"id": worker, "autonomy": "autonomous"})).await;
+    let task =
+        d.ok("tasks.delegate", json!({"agent": worker, "title": "Sample task", "brief": ORIGINAL})).await;
+    let task_id = id(&task);
+    let run = text(&task, "run_id");
+    eventually("the post reached the fixture", || d.world.posted.load(Ordering::SeqCst) == 1).await;
+    let receipt = d.ok("receipts.list", json!({})).await[0].clone();
+    let receipt_id = id(&receipt);
+    assert_eq!(receipt["state"], "sending");
+
+    let delegate = json!({"id": task_id, "agent": replacement});
+    assert_eq!(d.call("tasks.delegate", delegate.clone()).await.unwrap_err().code, Code::Uncertain);
+    assert_eq!(d.run(&run).await["state"], "working", "the refused handoff rolls back");
+    assert_eq!(d.ok("runs.stop", json!({"id": run})).await["stopped"], 1);
+    assert_eq!(d.run(&run).await["error"]["code"], "uncertain");
+    assert_eq!(d.ok("runs.stop", json!({"id": run})).await["stopped"], 0);
+
+    let d = d.restart().await;
+    let stopped = d.ok("tasks.get", json!({"id": task_id})).await;
+    assert_eq!(stopped["agent_id"], worker);
+    assert_eq!(stopped["run_id"], run);
+    assert_eq!(stopped["attempts"], 1);
+    assert_eq!(stopped["review_required"], true);
+    assert_eq!(d.ok("receipts.list", json!({})).await[0]["state"], "uncertain");
+    assert_eq!(d.call("tasks.delegate", delegate).await.unwrap_err().code, Code::Uncertain);
+    assert_eq!(
+        d.call("runs.resume", json!({"id": run, "note": "  "})).await.unwrap_err().code,
+        Code::Uncertain
+    );
+
+    brain.then([answer(RESULT)]);
+    d.ok("receipts.settle", json!({"id": receipt_id, "happened": true, "attempt": 1})).await;
+    assert_eq!(d.run(&run).await["state"], "failed");
+    d.ok("runs.resume", json!({"id": run, "note": REVIEW})).await;
+    assert_eq!(d.until(&run, "done").await["result"], RESULT);
+    assert!(!d.heard().contains(ORIGINAL));
+    assert!(d.heard().contains(REVIEW));
+    assert_eq!(d.world.posted.load(Ordering::SeqCst), 1);
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_ask_with_no_uncertainty_can_resume_without_a_note() {
+    let brain = Scripted::new([fail(Code::InvalidInput, "The fixture refused before doing anything.")]);
+    brain.then([answer(RESULT)]);
+    let d = Desk::new(brain.clone()).await;
+    let ask = d.ok("agents.ask", json!({"prompt": ORIGINAL, "background": true})).await;
+    let run = text(&ask, "run_id");
+    assert_eq!(d.until(&run, "failed").await["error"]["code"], "invalid_input");
+    d.ok("runs.resume", json!({"id": run})).await;
+    assert_eq!(d.until(&run, "done").await["result"], RESULT);
+    assert!(d.heard().contains(ORIGINAL));
+    d.k.shutdown().await;
+}

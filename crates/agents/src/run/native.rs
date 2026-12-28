@@ -60,10 +60,6 @@ pub(super) fn uncertain() -> Error {
     )
 }
 
-pub(super) fn review_required(tx: &Tx, run: &Run) -> Result<bool> {
-    Ok(run.error.as_ref().is_some_and(|error| error.code == Code::Uncertain) && dispatched(tx, run)?)
-}
-
 /// Keep the original inputs marked as delivered. Only a reviewed continuation may proceed.
 pub(super) fn fail_if_dispatched(tx: &Tx, run: &Run, taken: Option<&str>) -> Result<Option<Run>> {
     if !run.turn_open || !dispatched(tx, run)? {

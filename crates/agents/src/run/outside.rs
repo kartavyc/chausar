@@ -52,6 +52,22 @@ pub fn ending(c: &Connection, run: &Run, call: &RunCall) -> Result<Ending> {
     })
 }
 
+/// Turns with attempts that might have left. Include running calls before Stop marks them lost.
+pub(super) fn unresolved_turns(c: &Connection, run: &Run) -> Result<Vec<u32>> {
+    let mut q = c.prepare_cached("SELECT id, turn FROM run_calls WHERE run_id=? ORDER BY turn")?;
+    let calls = q.query_map([&run.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?)))?;
+    let mut turns = Vec::new();
+    for call in calls {
+        let (id, turn) = call?;
+        if turns.last() != Some(&turn)
+            && external::of_call(c, &run.workspace_id, &run.id, &id)?.iter().any(open)
+        {
+            turns.push(turn);
+        }
+    }
+    Ok(turns)
+}
+
 /// What the agent reads when it makes a call again that did happen, as far as it may see it.
 pub fn answer(ctx: &Ctx, c: &Connection, run: &Run, call: &RunCall) -> Result<Value> {
     let all = attempts(c, run, call)?;
@@ -138,9 +154,8 @@ fn settled(tx: &Tx, run: &Run, call: &RunCall, a: &Attempt) -> Result<()> {
             "It was checked, and this did not happen: {what}. It was not tried again. If it is still wanted, make the same call again."
         )
     };
-    if waits::met(tx, &key, kind::NEWS, &text)? > 0
-        || waits::tell(tx, &run.id, kind::NEWS, Some(&key), &text)?
-    {
+    waits::met(tx, &key, kind::NEWS, &text)?;
+    if waits::heard(tx, &run.id, &key)? || waits::tell(tx, &run.id, kind::NEWS, Some(&key), &text)? {
         return Ok(());
     }
     // Stopped by an error or a limit: it reads this first if the owner lets it go on.

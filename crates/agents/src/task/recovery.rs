@@ -18,7 +18,7 @@ pub(super) fn required(db: &Connection, ws: &str, task: &str, run: Option<&str>)
     Ok(db
         .prepare_cached(
             "SELECT 1 FROM runs r WHERE r.id=?1 AND r.workspace_id=?2 AND r.task_id=?3
-         AND (json_extract(r.error,'$.code')='uncertain' OR (r.state NOT IN ('done','stopped')
+         AND (json_extract(r.error,'$.code')='uncertain' OR (r.state<>'done'
             AND EXISTS(SELECT 1 FROM run_inputs i WHERE i.run_id=r.id AND i.kind=?4)))",
         )?
         .exists(params![run, ws, task, REVIEW])?)
@@ -62,14 +62,6 @@ pub(crate) fn review_resume(tx: &Tx, run: &Run, actor: &Actor, note: Option<&str
     }
     if !matches!(actor, Actor::Owner | Actor::Person { .. }) || note.is_none_or(|n| n.trim().is_empty()) {
         return Err(problem());
-    }
-    if run.error.as_ref().is_some_and(|error| error.code == Code::Uncertain) {
-        // A provider interruption can put earlier instructions back in the delivery queue.
-        // Keep the records, but use the review note as the instruction for this continuation.
-        tx.execute(
-            "UPDATE run_inputs SET turn=?1 WHERE run_id=?2 AND turn IS NULL AND kind IN (?3,?4,?5,?6)",
-            params![run.turn, run.id, kind::MESSAGE, kind::NEWS, kind::CHECK, kind::RESUME],
-        )?;
     }
     if !resumed(tx, run)? {
         tx.execute(
