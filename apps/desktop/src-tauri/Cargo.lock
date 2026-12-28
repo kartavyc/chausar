@@ -479,6 +479,7 @@ name = "chausar-desktop"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "futures-util",
  "hex",
  "http-body-util",
  "hyper",
@@ -487,6 +488,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "reqwest",
  "ring",
  "serde",
  "serde_json",

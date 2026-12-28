@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, State, Url};
 
 mod automatic;
+#[cfg(desktop)]
+mod background;
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -30,6 +32,7 @@ pub struct Status {
     prepared: Option<u64>,
     restart_later: bool,
     automatic_checks: Option<automatic::Consent>,
+    downloading: bool,
 }
 
 #[cfg(desktop)]
@@ -65,6 +68,10 @@ pub struct Updates {
     busy: AtomicBool,
     #[cfg(desktop)]
     checked: AtomicBool,
+    #[cfg(desktop)]
+    downloading: AtomicBool,
+    #[cfg(desktop)]
+    stop_download: tokio::sync::Notify,
 }
 
 #[cfg(desktop)]
@@ -93,6 +100,13 @@ impl Updates {
             version: package.version,
             signature: package.signature,
         }));
+        Ok(())
+    }
+
+    fn stage(&self, package: tauri_plugin_updater::Update, bytes: Vec<u8>) -> Result<(), &'static str> {
+        let id = self.next_id();
+        *self.pending.lock().map_err(|_| "busy")? =
+            Some(Pending::Downloaded(Download { id, package, bytes }));
         Ok(())
     }
 
@@ -264,14 +278,40 @@ async fn launch_check(app: &AppHandle, revision: u64) -> Result<(), &'static str
     }
     updates.checked.store(true, Ordering::Relaxed);
     let Some(package) = release(app, std::time::Duration::from_secs(20)).await? else { return Ok(()) };
-    let consent = automatic::Local::open(app, config)?;
-    if consent.allows(revision) {
-        updates.remember(package)?;
-        drop(consent);
-        drop(guard);
-        changed(app);
+    // Subscribe before checking the revision so a change between reading the
+    // preference and the first network poll cancels the request as well.
+    let stop = updates.stop_download.notified();
+    let consent = automatic::Local::open(app, config)?.consent();
+    if !consent.on || consent.revision != revision {
+        return Ok(());
     }
-    Ok(())
+    let bytes = if consent.download {
+        updates.downloading.store(true, Ordering::Release);
+        let active = Checking(&updates.downloading);
+        changed(app);
+        let bytes = background::download(&package, stop).await;
+        drop(active);
+        bytes
+    } else {
+        None
+    };
+    let result: Result<(), &'static str> = (|| {
+        let consent = automatic::Local::open(app, config)?;
+        if !consent.allows(revision) {
+            return Ok(());
+        }
+        if let Some(bytes) = bytes {
+            updates.stage(package, bytes)?;
+        } else {
+            // A missing length, oversized build or unavailable transfer leaves
+            // the same manual review path. Installation still requires a click.
+            updates.remember(package)?;
+        }
+        Ok(())
+    })();
+    drop(guard);
+    changed(app);
+    result
 }
 
 #[cfg(desktop)]
@@ -292,6 +332,7 @@ fn status(app: &AppHandle, updates: &Updates) -> Result<Status, &'static str> {
         prepared,
         restart_later: updates.installed.load(Ordering::Acquire),
         automatic_checks,
+        downloading: updates.downloading.load(Ordering::Acquire),
     })
 }
 
@@ -317,7 +358,12 @@ pub async fn desktop_update(
             if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
                 return Err("settings");
             }
-            automatic::Local::open(app, config)?.change(consent.ok_or("settings")?)?;
+            let local = automatic::Local::open(app, config)?;
+            let previous = local.consent();
+            let current = local.change(consent.ok_or("settings")?)?;
+            if previous.revision != current {
+                updates.stop_download.notify_waiters();
+            }
             changed(app);
             return status(app, &updates);
         }
@@ -347,6 +393,7 @@ pub async fn desktop_update(
             prepared: None,
             restart_later: false,
             automatic_checks: None,
+            downloading: false,
         })
     }
 }
@@ -418,8 +465,7 @@ async fn manual(
         return Err("changed");
     }
     let bytes = package.download(|_, _| {}, || {}).await.map_err(|_| "install")?;
-    let id = updates.next_id();
-    *updates.pending.lock().map_err(|_| "busy")? = Some(Pending::Downloaded(Download { id, package, bytes }));
+    updates.stage(package, bytes)?;
     Ok(false)
 }
 

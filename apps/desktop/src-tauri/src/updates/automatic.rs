@@ -20,6 +20,8 @@ struct Channel {
 #[serde(deny_unknown_fields)]
 struct Preferences {
     on: bool,
+    #[serde(default)]
+    download: bool,
     revision: u64,
     channel: Option<Channel>,
     last_attempt: Option<u64>,
@@ -28,12 +30,15 @@ struct Preferences {
 #[derive(Debug, Serialize)]
 pub(super) struct Consent {
     pub on: bool,
+    pub download: bool,
     pub revision: u64,
 }
 
 #[derive(Deserialize)]
 pub struct Change {
     on: bool,
+    #[serde(default)]
+    download: bool,
     revision: u64,
 }
 
@@ -47,7 +52,9 @@ impl Preferences {
             return Err("preference_changed");
         }
         let same_channel = self.channel.as_ref() == Some(&channel);
-        if same_channel && self.on == change.on {
+        // Check-only consent from an older client cannot authorise a download.
+        let download = change.on && change.download;
+        if same_channel && self.on == change.on && self.download == download {
             return Ok(());
         }
         let revision = self.revision.checked_add(1).ok_or("settings")?;
@@ -56,6 +63,7 @@ impl Preferences {
             self.last_attempt = None;
         }
         self.on = change.on;
+        self.download = download;
         self.revision = revision;
         Ok(())
     }
@@ -90,16 +98,18 @@ impl Local {
 
     pub fn consent(&self) -> Consent {
         let revision = self.prefs.revision;
-        Consent { on: self.allows(revision), revision }
+        let on = self.allows(revision);
+        Consent { on, download: on && self.prefs.download, revision }
     }
 
     pub fn allows(&self, revision: u64) -> bool {
         self.prefs.allows(&self.channel, revision)
     }
 
-    pub fn change(mut self, change: Change) -> Result<(), &'static str> {
+    pub fn change(mut self, change: Change) -> Result<u64, &'static str> {
         self.prefs.change(self.channel, change)?;
-        save(&self.path, &self.prefs)
+        save(&self.path, &self.prefs)?;
+        Ok(self.prefs.revision)
     }
 
     pub fn reserve(&mut self, revision: u64) -> Result<bool, &'static str> {
@@ -143,30 +153,50 @@ mod tests {
     fn consent_is_explicit_and_bound_to_the_current_channel_and_revision() {
         let mut prefs = Preferences::default();
         assert!(!prefs.allows(&channel("stable"), 0));
-        prefs.change(channel("stable"), Change { on: true, revision: 0 }).unwrap();
+        prefs.change(channel("stable"), Change { download: false, on: true, revision: 0 }).unwrap();
         assert!(prefs.allows(&channel("stable"), 1));
-        prefs.change(channel("stable"), Change { on: true, revision: 1 }).unwrap();
+        prefs.change(channel("stable"), Change { download: false, on: true, revision: 1 }).unwrap();
         assert!(prefs.allows(&channel("stable"), 1));
         assert!(!prefs.allows(&channel("beta"), 1));
-        prefs.change(channel("stable"), Change { on: false, revision: 1 }).unwrap();
+        prefs.change(channel("stable"), Change { download: false, on: false, revision: 1 }).unwrap();
         assert_eq!(
-            prefs.change(channel("stable"), Change { on: true, revision: 1 }),
+            prefs.change(channel("stable"), Change { download: false, on: true, revision: 1 }),
             Err("preference_changed")
         );
         assert!(!prefs.allows(&channel("stable"), 2));
-        prefs.change(channel("stable"), Change { on: true, revision: 2 }).unwrap();
+        prefs.change(channel("stable"), Change { download: false, on: true, revision: 2 }).unwrap();
         assert!(!prefs.allows(&channel("stable"), 1));
         assert!(prefs.allows(&channel("stable"), 3));
     }
 
     #[test]
+    fn legacy_checks_never_imply_a_download_and_switching_off_clears_both() {
+        let mut prefs: Preferences = serde_json::from_str(
+            r#"{"on":true,"channel":{"endpoint":"stable","public_key":"key"},"revision":7,"last_attempt":2}"#,
+        )
+        .unwrap();
+        assert!(!prefs.download);
+        let signed = || Channel { endpoint: "stable".into(), public_key: "key".into() };
+        let download = |revision| Change { on: true, download: true, revision };
+        prefs.change(signed(), download(7)).unwrap();
+        assert!(prefs.download && prefs.allows(&signed(), 8));
+        assert!(!prefs.allows(&channel("other"), 8));
+        assert!(!prefs.reserve(3));
+        prefs.change(signed(), Change { on: false, download: true, revision: 8 }).unwrap();
+        assert!(!prefs.on && !prefs.download);
+        assert_eq!(prefs.change(signed(), download(8)), Err("preference_changed"));
+        prefs.change(signed(), serde_json::from_str(r#"{"on":true,"revision":9}"#).unwrap()).unwrap();
+        assert!(prefs.on && !prefs.download);
+    }
+
+    #[test]
     fn pacing_survives_relaunch_and_consent_changes() {
         let mut prefs = Preferences::default();
-        prefs.change(channel("stable"), Change { on: true, revision: 0 }).unwrap();
+        prefs.change(channel("stable"), Change { download: false, on: true, revision: 0 }).unwrap();
         assert!(prefs.reserve(10));
         let mut next: Preferences = serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
-        next.change(channel("stable"), Change { on: false, revision: 1 }).unwrap();
-        next.change(channel("stable"), Change { on: true, revision: 2 }).unwrap();
+        next.change(channel("stable"), Change { download: false, on: false, revision: 1 }).unwrap();
+        next.change(channel("stable"), Change { download: false, on: true, revision: 2 }).unwrap();
         assert!(!next.reserve(10));
         assert!(!next.reserve(10 + INTERVAL.as_secs() - 1));
         assert!(next.reserve(10 + INTERVAL.as_secs()));

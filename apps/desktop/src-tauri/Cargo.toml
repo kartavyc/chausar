@@ -41,6 +41,9 @@ tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-autostart = "2.7"
 tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
 tauri-plugin-updater = "2.14"
+# The updater's client and stream dependencies, with bounded unattended reads.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-notification-sys = "0.6"
