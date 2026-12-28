@@ -129,6 +129,27 @@ export type AccountView = {
   works: boolean;
 };
 
+export type AcpBinary = {
+  archive: string;
+  sha256: string;
+  command: string;
+  args: string[];
+};
+
+export type AcpCatalog = Record<string, unknown>;
+
+export type AcpEntry = {
+  id: string;
+  name: string;
+  version: string;
+  target: string;
+  packages: string[];
+  download?: AcpBinary | null;
+  provider_id?: string | null;
+  installed: boolean;
+  revision: string;
+};
+
 export type Act = {
   id: string;
   action: string;
@@ -7090,6 +7111,12 @@ export type Inspection = {
   sandbox: RecordType;
   runtime_state?: RuntimeState | null;
   runtime_error?: Error | null;
+};
+
+export type InstallAcp = {
+  id: string;
+  revision: string;
+  agreed: boolean;
 };
 
 export type InstallInput = {
@@ -16507,6 +16534,11 @@ export type SetTeamIntegrationPolicy = {
   allow_personal_integrations: boolean;
 };
 
+export type SetWorkspacePaused = {
+  revision: string;
+  paused: boolean;
+};
+
 /** What the owner chose for a device. */
 export type SetWorkspaces = {
   id: string;
@@ -20075,7 +20107,7 @@ export type Whose2 = {
 };
 
 /** Why a workspace is held. */
-export type Why = "arrived" | "leaving" | "left" | "put_back";
+export type Why = "arrived" | "leaving" | "left" | "put_back" | "operator";
 
 /** Why a database was taken as put back. */
 export type Why2 = "behind" | "other" | "no_mark" | "elsewhere";
@@ -21129,11 +21161,22 @@ export type WorkspaceGuidance = {
   personality: string;
 };
 
+export type WorkspaceInbound = "as_configured" | "refused";
+
 export type WorkspaceInput = {
   workspace_id: string;
 };
 
 export type WorkspaceKind = "personal" | "business";
+
+export type WorkspacePause = {
+  workspace_id: string;
+  revision: string;
+  hold?: Hold | null;
+  inbound: WorkspaceInbound;
+  running_jobs: number;
+  stopped_runs: number;
+};
 
 /** Public attribution only. Never expose another person's access list or login information. */
 export type WorkspacePerson = {
@@ -22362,6 +22405,8 @@ export interface Ops {
   "conversations.discuss": { input: StartDiscussion; output: Conversation };
   /** Forget a team chat memory (delete) */
   "conversations.forget_channel_memory": { input: ForgetChannelMemory; output: ChannelMemories };
+  /** Forget a private chat memory (delete) */
+  "conversations.forget_member_memory": { input: ForgetChannelMemory; output: ChannelMemories };
   /** Look at one conversation (read) */
   "conversations.get": { input: ById; output: Conversation };
   /** Import a chat (write) */
@@ -22370,8 +22415,12 @@ export interface Ops {
   "conversations.list": { input: ConversationsList; output: Conversation[] };
   /** List a project folder for this chat (read) */
   "conversations.list_project_folder": { input: ListProjectFolder; output: ProjectListing };
+  /** See my private chat memories (read) */
+  "conversations.member_memories": { input: ById; output: ChannelMemories };
   /** Find private side chats for a conversation (read) */
   "conversations.message_sides": { input: ById; output: MessageSide[] };
+  /** Open a private chat with an agent (write) */
+  "conversations.open_member_chat": { input: ById; output: ById };
   /** Start a private side chat from a message (write) */
   "conversations.open_message_side": { input: OpenMessageSide; output: MessageSide };
   /** Pause a conversation (write) */
@@ -22396,6 +22445,8 @@ export interface Ops {
   "conversations.review_channel_folders": { input: ReviewChannelFolders; output: ChannelFolderReview };
   /** Save a team chat memory (write) */
   "conversations.save_channel_memory": { input: SaveChannelMemory; output: ChannelMemories };
+  /** Save a private chat memory (write) */
+  "conversations.save_member_memory": { input: SaveChannelMemory; output: ChannelMemories };
   /** Change AI after this chat finishes its work (write) */
   "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
   /** Change your alert pause for this chat (write) */
@@ -23526,6 +23577,8 @@ export interface Ops {
   "profile.learn": { input: Learn; output: Learnt };
   /** Forget a fact about you (write) */
   "profile.remove": { input: FactRemove; output: Done };
+  /** Browse the public ACP registry (fetch) */
+  "providers.acp_catalog": { input: AcpCatalog; output: AcpEntry[] };
   /** Add your own AI provider (admin) */
   "providers.add": { input: Add; output: Provider };
   /** Let an AI provider work for this business (admin) */
@@ -23546,6 +23599,8 @@ export interface Ops {
   "providers.disconnect": { input: ById; output: Provider };
   /** Find local model servers (fetch) */
   "providers.find_local_servers": { input: Scan; output: LocalServer[] };
+  /** Install a reviewed ACP program (admin) */
+  "providers.install_acp": { input: InstallAcp; output: Provider };
   /** List AI providers (read) */
   "providers.list": { input: Empty; output: Provider[] };
   /** Check for newly installed AI programs (fetch) */
@@ -24122,8 +24177,12 @@ export interface Ops {
   "workspaces.create": { input: WorkspaceCreate; output: Workspace };
   /** List workspaces (read) */
   "workspaces.list": { input: Empty; output: Workspace[] };
+  /** Check the workspace pause (read) */
+  "workspaces.pause_status": { input: Empty; output: WorkspacePause };
   /** Bring back a workspace (write) */
   "workspaces.restore": { input: ById; output: Workspace };
+  /** Pause or resume this workspace (admin) */
+  "workspaces.set_paused": { input: SetWorkspacePaused; output: WorkspacePause };
   /** Change a workspace (write) */
   "workspaces.update": { input: WorkspaceUpdate; output: Workspace };
 }

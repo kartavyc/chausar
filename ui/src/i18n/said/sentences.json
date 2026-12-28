@@ -669,6 +669,10 @@
       "crate": "social"
     },
     {
+      "text": "A move or restore needs a separate review in Settings, Data.",
+      "crate": "kernel"
+    },
+    {
       "text": "A named account uses its provider’s own address.",
       "crate": "providers"
     },
@@ -2473,6 +2477,10 @@
       "crate": "agents"
     },
     {
+      "text": "Browse the public ACP registry",
+      "crate": "providers"
+    },
+    {
       "text": "Browser downloads",
       "crate": "browser"
     },
@@ -3143,6 +3151,10 @@
     {
       "text": "Chausar could not reach this computer's secure storage.",
       "crate": "cli"
+    },
+    {
+      "text": "Chausar could not verify this ACP catalog or download.",
+      "crate": "providers"
     },
     {
       "text": "Chausar could not verify who sent this reply. By approving, you confirm that you contacted the candidate through a separate trusted channel and verified they sent this exact reply, agreed to this fee and gave this invoice address and state.",
@@ -3903,6 +3915,10 @@
     {
       "text": "Check the web secret for this address.",
       "crate": "workflows"
+    },
+    {
+      "text": "Check the workspace pause",
+      "crate": "kernel"
     },
     {
       "text": "Check the workspace time zone before opening your recap.",
@@ -7229,6 +7245,10 @@
       "crate": "business"
     },
     {
+      "text": "Forget a private chat memory",
+      "crate": "agents"
+    },
+    {
       "text": "Forget a supervised browser profile and its sign-ins",
       "crate": "browser"
     },
@@ -8227,6 +8247,10 @@
     {
       "text": "Install a playbook",
       "crate": "market"
+    },
+    {
+      "text": "Install a reviewed ACP program",
+      "crate": "providers"
     },
     {
       "text": "Install from the marketplace",
@@ -11361,6 +11385,10 @@
       "crate": "providers"
     },
     {
+      "text": "Only the host owner can manage ACP registry programs.",
+      "crate": "providers"
+    },
+    {
       "text": "Only the owner can access automatic review settings.",
       "crate": "kernel"
     },
@@ -12053,6 +12081,10 @@
       "crate": "files"
     },
     {
+      "text": "Open a private chat with an agent",
+      "crate": "agents"
+    },
+    {
       "text": "Open a private tab",
       "crate": "browser"
     },
@@ -12595,6 +12627,10 @@
     {
       "text": "Pause it in Routines, then read it and switch it on yourself.",
       "crate": "workflows"
+    },
+    {
+      "text": "Pause or resume this workspace",
+      "crate": "kernel"
     },
     {
       "text": "Pause the other workflow or choose a different address.",
@@ -13941,6 +13977,10 @@
       "crate": "connect"
     },
     {
+      "text": "Refresh the catalog or add a trusted local command.",
+      "crate": "providers"
+    },
+    {
       "text": "Refund method",
       "crate": "business"
     },
@@ -15049,6 +15089,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Save a private chat memory",
+      "crate": "agents"
+    },
+    {
       "text": "Save a project version",
       "crate": "agents"
     },
@@ -15762,6 +15806,10 @@
     },
     {
       "text": "See memory service copies",
+      "crate": "agents"
+    },
+    {
+      "text": "See my private chat memories",
       "crate": "agents"
     },
     {
@@ -18961,6 +19009,10 @@
       "crate": "careers"
     },
     {
+      "text": "The ACP registry or download is unavailable. Try again later.",
+      "crate": "providers"
+    },
+    {
       "text": "The AI account or address changed. Choose the AI again.",
       "crate": "agents"
     },
@@ -20517,6 +20569,10 @@
       "crate": "careers"
     },
     {
+      "text": "The owner can resume it in Settings, Data.",
+      "crate": "kernel"
+    },
+    {
       "text": "The owner can review the offer and the team's choices in Connections.",
       "crate": "connect"
     },
@@ -21577,6 +21633,10 @@
       "crate": "workflows"
     },
     {
+      "text": "The workspace changed. Check its status again.",
+      "crate": "kernel"
+    },
+    {
       "text": "The workspace instruction file changed. Reload it to review the latest version.",
       "crate": "agents"
     },
@@ -22191,6 +22251,10 @@
     {
       "text": "Things worth your attention",
       "crate": "business"
+    },
+    {
+      "text": "This ACP entry changed or is already set up. Refresh the catalog and review it again.",
+      "crate": "providers"
     },
     {
       "text": "This AI cannot answer without a local session or its own tools.",
@@ -23878,6 +23942,10 @@
     },
     {
       "text": "This workspace is asleep, so nothing acts in it by itself.",
+      "crate": "kernel"
+    },
+    {
+      "text": "This workspace is paused. No new work was accepted.",
       "crate": "kernel"
     },
     {
