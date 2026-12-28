@@ -9,6 +9,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod instance;
+
 pub const FORMAT: &str = "chausar.agents/1";
 /// Old readers silently drop unrecognized skill names. Refuse downgrade
 /// rather than let that turn an off selection into access to everything.
@@ -426,6 +428,7 @@ async fn draft(c: Ctx, i: AgentDraft) -> Result<AgentCreate> {
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    instance::register(s);
     let o = &mut s.ops;
     o.add(
         Op::read("agents.templates", "Agent templates").describe("Ready-made agent profiles to start from."),

@@ -10,6 +10,7 @@
 
 pub mod bytes;
 pub mod http;
+pub mod instance;
 pub mod pack;
 pub mod plan;
 pub mod unpack;
@@ -377,6 +378,7 @@ pub(crate) fn wake(tx: &Tx, ws: &str, keep: &Keep) -> Result<()> {
 }
 
 pub fn register(s: &mut Setup) {
+    instance::register(s);
     s.ops.add(
         Op::read("transfer.plan", "What travels with a workspace").describe("Which records travel with a workspace, as data or as something that acts, and what stays with each engine.").ui_only(),
         |c: Ctx, _: chausar_kernel::Empty| async move {

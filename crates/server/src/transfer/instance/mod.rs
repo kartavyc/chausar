@@ -1,0 +1,314 @@
+//! Copy selected profiles from a server into one existing workspace. Unlike workspace
+//! restoration this never imports database rows, identities, permissions or running work.
+
+mod archive;
+mod collect;
+
+use archive::{LANGUAGE, MAX_BYTES, Manifest};
+pub use archive::{Profile, Skill, TextFile};
+use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
+use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Op, Result, Setup, Tx, base, hold, new_id};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Write};
+use std::sync::Arc;
+
+/// Supplied by agents, which depends on server. Everything here runs inside the caller's transaction.
+pub struct InstanceAgents {
+    pub safe: fn(&str) -> bool,
+    pub add_agent: fn(&Tx, &str, &Profile, Vec<String>) -> Result<String>,
+    pub add_skill: fn(&Tx, &str, &Skill) -> Result<(String, String)>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct InstanceExport {
+    include_settings: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct InstanceExported {
+    name: String,
+    url: String,
+    size: usize,
+    agents: usize,
+    skills: usize,
+    settings: Vec<String>,
+    skipped: u32,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct InstanceAgent {
+    key: String,
+    name: String,
+    role: String,
+    skills: Vec<String>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct InstancePreview {
+    seen: String,
+    agents: Vec<InstanceAgent>,
+    skills: Vec<String>,
+    settings: Vec<String>,
+    skipped: u32,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct InstanceApply {
+    file_id: String,
+    seen: String,
+    keys: Vec<String>,
+    include_settings: bool,
+}
+
+#[derive(Serialize, JsonSchema, Default)]
+struct InstanceApplied {
+    agents: Vec<String>,
+    skills: Vec<String>,
+    settings: Vec<String>,
+}
+
+fn bad_file() -> Error {
+    Error::invalid("Choose a complete Chausar server transfer ZIP without private or unsupported data.")
+}
+
+fn stale() -> Error {
+    Error::conflict("This transfer changed or expired. Open the ZIP again.")
+}
+
+pub(super) fn current_owner(db: &Connection, device: &str) -> Result<bool> {
+    Ok(device.is_empty()
+        || db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM devices WHERE id=? AND role='owner' AND revoked_at IS NULL)",
+            [device],
+            |r| r.get::<_, bool>(0),
+        )?)
+}
+
+fn owner(c: &Ctx, db: &Connection) -> Result<()> {
+    if c.actor != Actor::Owner
+        || c.approval().is_some()
+        || c.is_local_script()
+        || c.model_request().is_some()
+        || c.desktop_question().is_some()
+        || (c.is_paired() && c.authenticated_device().is_none())
+        || !current_owner(db, c.authenticated_device().unwrap_or_default())?
+    {
+        return Err(Error::new(Code::Denied, "Only the server owner can transfer agents and settings."));
+    }
+    Ok(())
+}
+
+fn bridge(c: &Ctx) -> Result<Arc<InstanceAgents>> {
+    c.read(|db| owner(c, db))?;
+    c.k.ext::<InstanceAgents>().ok_or_else(|| Error::unavailable("This server cannot transfer agents."))
+}
+
+fn export(c: Ctx, input: InstanceExport) -> Result<InstanceExported> {
+    let bridge = bridge(&c)?;
+    super::tidy(&c.k)?;
+    let manifest = c.read(|db| {
+        let snapshot = db.unchecked_transaction()?;
+        owner(&c, &snapshot)?;
+        collect::collect(&snapshot, &bridge, input.include_settings)
+    })?;
+    let bytes = manifest.encode()?;
+    let id = new_id("xfr");
+    let path = super::path_of(&c.k, &id)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path)?;
+    let publish = || -> Result<String> {
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        c.write(|tx| {
+            owner(&c, tx)?;
+            let tag = format!("instance:{}", c.authenticated_device().unwrap_or_default());
+            tx.execute(
+                "INSERT INTO transfer_files(id,direction,name,size,done,created_at,expires_at)
+                 VALUES(?,'out',?,?,1,?,?)",
+                params![id, tag, bytes.len() as i64, tx.now, tx.now + 300_000],
+            )?;
+            super::out_token(tx, &id)
+        })
+    };
+    let token = publish().inspect_err(|_| {
+        let _ = std::fs::remove_file(&path);
+    })?;
+    Ok(InstanceExported {
+        name: "chausar-transfer.zip".into(),
+        url: format!("/transfer/out/{token}"),
+        size: bytes.len(),
+        agents: manifest.agents.len(),
+        skills: manifest.skills.len(),
+        settings: manifest.settings(),
+        skipped: manifest.skipped,
+    })
+}
+
+fn upload(c: &Ctx, db: &Connection, id: &str) -> Result<usize> {
+    owner(c, db)?;
+    let ws = c.workspace()?;
+    if base::workspace(db, ws)?.state != base::WorkspaceState::Active || hold::is_held(db, ws)? {
+        return Err(stale());
+    }
+    let tag = super::http::upload_name(c.authenticated_device());
+    let size: Option<i64> = db
+        .query_row(
+            "SELECT size FROM transfer_files WHERE id=? AND direction='in' AND done=1 AND expires_at>?
+         AND (name=? OR name='file')",
+            params![id, c.k.now(), tag],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match size {
+        Some(n) if (1..=MAX_BYTES as i64).contains(&n) => Ok(n as usize),
+        Some(_) => Err(archive::too_large()),
+        None => Err(stale()),
+    }
+}
+
+struct Received {
+    doc: Manifest,
+    hash: String,
+    size: usize,
+}
+
+impl Received {
+    fn load(c: &Ctx, bridge: &InstanceAgents, id: &str) -> Result<Self> {
+        let size = c.read(|db| upload(c, db, id))?;
+        let path = super::path_of(&c.k, id)?;
+        if !path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == size as u64) {
+            return Err(stale());
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)?.take(size as u64 + 1).read_to_end(&mut bytes)?;
+        if bytes.len() != size {
+            return Err(stale());
+        }
+        let doc = Manifest::decode(&bytes, bridge)?;
+        let hash = hex::encode(Sha256::digest(&bytes));
+        Ok(Self { doc, hash, size })
+    }
+
+    // Re-evaluate the destination under the write lock. Never use a cached list of grants,
+    // imported IDs or a previously empty setting as authority to write.
+    fn review(&self, c: &Ctx, db: &Connection, id: &str) -> Result<InstancePreview> {
+        if upload(c, db, id)? != self.size {
+            return Err(stale());
+        }
+        let skip = self.doc.browser_language.is_some() && base::setting(db, LANGUAGE)?.is_some();
+        let bound = serde_json::to_vec(&(id, &self.hash, c.workspace()?, c.authenticated_device(), skip))?;
+        let agents = self
+            .doc
+            .agents
+            .iter()
+            .enumerate()
+            .map(|(i, a)| InstanceAgent {
+                key: i.to_string(),
+                name: a.name.clone(),
+                role: a.role.clone(),
+                skills: a.skills.iter().map(|&j| self.doc.skills[usize::from(j)].name.clone()).collect(),
+            })
+            .collect();
+        Ok(InstancePreview {
+            seen: hex::encode(Sha256::digest(bound)),
+            agents,
+            skills: self.doc.skills.iter().map(|s| s.name.clone()).collect(),
+            settings: if skip { vec![] } else { self.doc.settings() },
+            skipped: self.doc.skipped + u32::from(skip),
+        })
+    }
+}
+
+fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
+    let bridge = bridge(&c)?;
+    let ws = c.workspace()?;
+    let id = &input.file_id;
+    let received = Received::load(&c, &bridge, id)?;
+    let keys: BTreeSet<_> = input.keys.iter().collect();
+    if keys.len() != input.keys.len() || keys.len() > received.doc.agents.len() {
+        return Err(stale());
+    }
+    let result = c.write(|tx| {
+        let preview = received.review(&c, tx, id)?;
+        if input.seen != preview.seen || keys.iter().any(|k| !preview.agents.iter().any(|a| &a.key == *k)) {
+            return Err(stale());
+        }
+        let mut result = InstanceApplied::default();
+        let mut made = BTreeMap::new();
+        for (agent, item) in received.doc.agents.iter().zip(&preview.agents) {
+            if !keys.contains(&item.key) {
+                continue;
+            }
+            let mut assigned = Vec::new();
+            for &i in &agent.skills {
+                let skill = match made.entry(i) {
+                    std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        let (id, name) = (bridge.add_skill)(tx, ws, &received.doc.skills[usize::from(i)])?;
+                        result.skills.push(name);
+                        e.insert(id)
+                    }
+                };
+                assigned.push(skill.clone());
+            }
+            result.agents.push((bridge.add_agent)(tx, ws, agent, assigned)?);
+        }
+        if input.include_settings && !preview.settings.is_empty() {
+            base::set_setting(tx, LANGUAGE, &json!(received.doc.browser_language))?;
+            result.settings = preview.settings;
+        }
+        if result.agents.is_empty() && result.settings.is_empty() {
+            return Err(Error::invalid("Select an agent or a new setting to import."));
+        }
+        tx.execute("DELETE FROM transfer_files WHERE id=?", [id])?;
+        Ok(result)
+    })?;
+    if let Ok(path) = super::path_of(&c.k, id) {
+        let _ = std::fs::remove_file(path);
+    }
+    Ok(result)
+}
+
+pub(super) fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::new(Effect::Admin, "transfer.instance_export", "Export server agents and settings")
+            .ui_only()
+            .owner_only(),
+        |c: Ctx, i: InstanceExport| async move {
+            tokio::task::spawn_blocking(move || export(c, i)).await.map_err(Error::internal)?
+        },
+    );
+    s.ops.add(
+        Op::read("transfer.instance_preview", "Review a server transfer").ui_only().owner_only(),
+        |c: Ctx, i: super::FileInput| async move {
+            tokio::task::spawn_blocking(move || {
+                let bridge = bridge(&c)?;
+                let received = Received::load(&c, &bridge, &i.file_id)?;
+                c.read(|db| received.review(&c, db, &i.file_id))
+            })
+            .await
+            .map_err(Error::internal)?
+        },
+    );
+    s.ops.add(
+        Op::new(Effect::Admin, "transfer.instance_apply", "Import paused agents and new settings")
+            .ui_only()
+            .owner_only(),
+        |c: Ctx, i: InstanceApply| async move {
+            tokio::task::spawn_blocking(move || apply(c, i)).await.map_err(Error::internal)?
+        },
+    );
+}

@@ -33,11 +33,16 @@ pub fn routes(app: App) -> axum::Router {
         .with_state(app)
 }
 
-fn only_owner(app: &App, headers: &HeaderMap) -> Result<(), ApiError> {
-    match app.who(headers)? {
-        Actor::Owner => Ok(()),
+fn only_owner(app: &App, headers: &HeaderMap) -> Result<Option<String>, ApiError> {
+    let admission = app.admitted(headers)?;
+    match admission.actor {
+        Actor::Owner => Ok(admission.device),
         _ => Err(ApiError(Error::new(Code::Denied, "Only the owner can bring a workspace in."))),
     }
+}
+
+pub(super) fn upload_name(device: Option<&str>) -> String {
+    device.map_or_else(|| "upload".into(), |id| format!("upload:{id}"))
 }
 
 async fn download(
@@ -47,21 +52,47 @@ async fn download(
 ) -> Result<Response, ApiError> {
     let hash = hex::encode(Sha256::digest(token.as_bytes()));
     let now = app.k.now();
-    let found: Option<(String, i64)> = app.k.db().read(|c| {
+    let found: Option<(String, i64, String)> = app.k.db().read(|c| {
         Ok(c.query_row(
-            "SELECT id, size FROM transfer_files WHERE token_hash=? AND direction='out' AND done=1 AND expires_at>?",
+            "SELECT id, size, name FROM transfer_files WHERE token_hash=? AND direction='out' AND done=1 AND expires_at>?",
             params![hash, now],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?)
     })?;
-    let Some((id, size)) = found else {
+    let Some((id, size, name)) = found else {
         return Err(ApiError(
             Error::new(Code::NotFound, "This download link is no longer valid.")
                 .recovery("Export the workspace again."),
         ));
     };
     let mut f = tokio::fs::File::open(super::path_of(&app.k, &id)?).await.map_err(Error::from)?;
+    if let Some(device) = name.strip_prefix("instance:") {
+        // A small ZIP has no resume protocol. Consume the link once, after rechecking a
+        // joined owner's device in the same transaction. Workspace downloads still resume.
+        app.k.db().write(|tx| {
+            if !super::instance::current_owner(tx, device)?
+                || tx.execute(
+                    "UPDATE transfer_files SET token_hash=NULL WHERE id=? AND token_hash=? AND expires_at>?",
+                    params![id, hash, tx.now],
+                )? != 1
+            {
+                return Err(Error::new(Code::NotFound, "This download link is no longer valid."));
+            }
+            Ok(())
+        })?;
+        let body = Body::from_stream(tokio_util::io::ReaderStream::new(f));
+        return Ok((
+            [
+                (header::CONTENT_TYPE, "application/zip".to_string()),
+                (header::CONTENT_LENGTH, size.to_string()),
+                (header::CACHE_CONTROL, "private, no-store".to_string()),
+                (header::CONTENT_DISPOSITION, "attachment; filename=\"chausar-transfer.zip\"".to_string()),
+            ],
+            body,
+        )
+            .into_response());
+    }
     // `Range: bytes=<from>-` goes on from where a broken download stopped.
     let from = headers
         .get(header::RANGE)
@@ -104,7 +135,7 @@ async fn start(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    only_owner(&app, &headers)?;
+    let device = only_owner(&app, &headers)?;
     let size: u64 = headers
         .get("x-chausar-size")
         .and_then(|h| h.to_str().ok())
@@ -122,8 +153,8 @@ async fn start(
     let id = new_id("xfr");
     app.k.db().write(|tx| {
         tx.execute(
-            "INSERT INTO transfer_files(id,direction,name,size,done,created_at,expires_at) VALUES(?,'in','upload',?,0,?,?)",
-            params![id, size as i64, tx.now, tx.now + super::KEEP_FILES],
+            "INSERT INTO transfer_files(id,direction,name,size,done,created_at,expires_at) VALUES(?,'in',?,?,0,?,?)",
+            params![id, upload_name(device.as_deref()), size as i64, tx.now, tx.now + super::KEEP_FILES],
         )?;
         Ok(())
     })?;
@@ -144,7 +175,7 @@ async fn more(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    only_owner(&app, &headers)?;
+    let _ = only_owner(&app, &headers)?;
     let got = append(&app, &id, o.offset, body).await?;
     Ok(Json(json!({ "ok": { "id": id, "received": got } })))
 }
@@ -153,7 +184,7 @@ async fn status(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    only_owner(&app, &headers)?;
+    let _ = only_owner(&app, &headers)?;
     let (size, done) = expected(&app, &id)?;
     let p = super::path_of(&app.k, &id)?;
     let received =
