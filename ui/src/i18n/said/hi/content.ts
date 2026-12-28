@@ -339,7 +339,6 @@ export const hi: Words = {
   "Start a video": "वीडियो शुरू करें",
   "Stop a generation": "कोई जनरेशन रोकें",
   "Stop a render": "कोई रेंडर रोकें",
-  "Stopped.": "रोक दिया गया।",
   "Submit it for review, then approve it.": "इसे समीक्षा के लिए भेजें, फिर मंज़ूर करें।",
   "Submit it for review; the owner approves it.": "इसे समीक्षा के लिए भेजें; मालिक इसे मंज़ूर करते हैं।",
   "That asset no longer exists.": "वह एसेट अब नहीं है।",

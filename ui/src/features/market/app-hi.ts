@@ -1,4 +1,5 @@
 export const appHi = {
+  "Datadog US1": "Datadog यूएस1",
   "Browse app directory": "ऐप सूची देखें",
   "Browse services by name or category. Open a service to see its setup and account options.":
     "सेवाएँ नाम या श्रेणी से खोजें। सेटअप और खाते के विकल्प देखने के लिए सेवा खोलें।",

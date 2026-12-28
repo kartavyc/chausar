@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Stopped.": "रोक दिया गया।",
   "An earlier read status change for this email still needs checking.":
     "इस ईमेल को पहले पढ़ा या अपठित चिह्नित किया गया था। उसका नतीजा अभी जाँचना बाकी है।",
   "Check the email in the mailbox before settling the receipt.":
