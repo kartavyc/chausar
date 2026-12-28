@@ -42,6 +42,7 @@ import { Place } from "./place";
 import { ChangedList } from "./shown";
 import { EmailReview, emailKind } from "./email";
 import { mcpBatch } from "./mcp-batch";
+import { ExecutorReview, executorPaths } from "./executor";
 import { connectedSend, EditMessage, messageFields, sameMessageReview } from "./message-fields";
 import { OwnPermissionOutcome, ownPermissionStanding } from "./own-permission";
 import { hasRemainingProfileChanges, RemainingProfileChanges } from "./profile-review";
@@ -116,6 +117,8 @@ const toPerson: Partial<Record<Effect, string>> = {
 
 /** The verb on the button says what pressing it does. */
 export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string {
+  const paths = executorPaths(a);
+  if (paths) return paths.length > 1 ? t("Approve all {n} once", { n: paths.length }) : t("Allow once");
   const batch = mcpBatch(a);
   if (batch) {
     if (batch.actions.length > 1) return t("Approve all {n} once", { n: batch.actions.length });
@@ -234,7 +237,8 @@ export function ApprovalCard({
   // What will be sent is what is on the card, whichever step the answer is at.
   const was = asRecord(a.input);
   const batch = mcpBatch(a);
-  const connected = connectedSend(a) || Boolean(batch);
+  const executor = executorPaths(a);
+  const connected = connectedSend(a) || Boolean(batch || executor);
   const canPreview = useHas("approvals.preview");
   const message = canAnswer && canPreview && a.workspace_id === workspace ? messageFields(a, was) : undefined;
   // A refreshed permission proposal is the call on the card, even when its policy has a new object identity.
@@ -395,6 +399,7 @@ export function ApprovalCard({
       </header>
       <div className={cx("mt-3 empty:hidden narrow:pl-0", !said && "pl-11")}>
         {open && <Place approval={now} />}
+        {open && canAnswer && executor && a.state === "pending" && <ExecutorReview approval={a} />}
         {open && isPaidGeneration(now) && (!edited || fresh) && (
           <p className="mb-2 text-sm font-medium">
             {facts.amount
@@ -433,7 +438,7 @@ export function ApprovalCard({
         {/* The engine's reason it asks: what the owner weighs the answer against. */}
         {a.state === "pending" &&
           a.because &&
-          (!batch || a.because !== "Changing what Chausar may do always needs you.") && (
+          (!(batch || executor) || a.because !== "Changing what Chausar may do always needs you.") && (
             <p className="mt-3 text-sm wrap-anywhere text-mute">{engine(a.because)}</p>
           )}
         {a.state !== "pending" ? (

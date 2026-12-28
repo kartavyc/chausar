@@ -1,4 +1,15 @@
 export const batchHi = {
+  "To look up actions, check that describe is available and set to read or fetch in Connections.":
+    "कार्रवाइयाँ देखने के लिए कनेक्शन में जाँचें कि describe उपलब्ध है और उसे पढ़ने या जानकारी लाने की अनुमति है।",
+  "Executor actions": "Executor की कार्रवाइयाँ",
+  "Look up only the action paths with Executor. This leaves the request waiting for your decision.":
+    "Executor को सिर्फ़ कार्रवाइयों के पाथ भेजकर ब्योरा देखें। अनुरोध आपके फ़ैसले का इंतज़ार करता रहेगा।",
+  "Look up Executor actions": "Executor की कार्रवाइयाँ देखें",
+  "Could not check every path. Check the connection and review the original request.":
+    "हर पाथ की जाँच नहीं हो सकी। कनेक्शन जाँचें और मूल अनुरोध देखें।",
+  "Descriptions from Executor may be inaccurate. Check the original details below.":
+    "Executor का ब्योरा गलत हो सकता है। नीचे मूल जानकारी जाँचें।",
+  "Path listed without a description.": "पाथ मिला पर ब्योरा नहीं मिला।",
   "Check the account before publishing this post.": "यह पोस्ट प्रकाशित करने से पहले खाता जाँचें।",
   "Connected tool actions": "जुड़े हुए टूल की कार्रवाइयाँ",
   "Send email through Gmail": "Gmail से ईमेल भेजें",

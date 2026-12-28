@@ -4949,6 +4949,10 @@
       "crate": "market"
     },
     {
+      "text": "Choose the full path to a trusted standalone MCP executable for this computer.",
+      "crate": "connect"
+    },
+    {
       "text": "Choose the interview calendar",
       "crate": "careers"
     },
@@ -8301,6 +8305,10 @@
       "crate": "providers"
     },
     {
+      "text": "Install and check a reviewed local MCP program",
+      "crate": "connect"
+    },
+    {
       "text": "Install from the marketplace",
       "crate": "market"
     },
@@ -9915,6 +9923,10 @@
     {
       "text": "Look now",
       "crate": "business"
+    },
+    {
+      "text": "Look up Executor actions",
+      "crate": "connect"
     },
     {
       "text": "Looked at",
@@ -11975,6 +11987,10 @@
     {
       "text": "Only the owner on this computer can manage team folders.",
       "crate": "agents"
+    },
+    {
+      "text": "Only the owner on this computer can replace a tool server program.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner on this computer can review caller replies.",
@@ -14577,6 +14593,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review a local replacement for a failed MCP server",
+      "crate": "connect"
+    },
+    {
       "text": "Review a managed server order",
       "crate": "billing"
     },
@@ -14871,6 +14891,10 @@
     {
       "text": "Review the teaching proposal before changing this skill.",
       "crate": "agents"
+    },
+    {
+      "text": "Review the tool server and its replacement program again.",
+      "crate": "connect"
     },
     {
       "text": "Review this MCP event routine before switching it on.",
@@ -20195,6 +20219,10 @@
     {
       "text": "The installed skill no longer matches this template.",
       "crate": "market"
+    },
+    {
+      "text": "The installed tool server program is missing or has changed.",
+      "crate": "connect"
     },
     {
       "text": "The interview or its calendar changed. Check the interview before trying again.",
@@ -26387,6 +26415,10 @@
     {
       "text": "busy",
       "crate": "agents"
+    },
+    {
+      "text": "call",
+      "crate": "connect"
     },
     {
       "text": "closing a message",

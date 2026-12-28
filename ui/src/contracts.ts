@@ -5325,6 +5325,16 @@ export type Exclusions = {
   domains: string[];
 };
 
+export type ExecutorDescription = {
+  path: string;
+  description?: string | null;
+};
+
+export type ExecutorReview = {
+  id: string;
+  seen: string;
+};
+
 /** A workspace file as it has to be when it leaves. */
 export type ExpectFile = {
   /** Exact current revision selected for a direct mail reply. Never advances silently. */
@@ -9000,6 +9010,12 @@ export type McpImport = {
   names?: string[];
 };
 
+export type McpInstallProgram = {
+  id: string;
+  review: string;
+  agreed: boolean;
+};
+
 export type McpOffer = {
   id: string;
   title: string;
@@ -9120,6 +9136,11 @@ export type McpPlace = {
   launch?: Record<string, string>;
 };
 
+export type McpProgramReview = {
+  review: string;
+  sha256: string;
+};
+
 export type McpPromptGet = {
   id: string;
   name: string;
@@ -9129,6 +9150,11 @@ export type McpPromptGet = {
 export type McpResourceRead = {
   id: string;
   uri: string;
+};
+
+export type McpReviewProgram = {
+  id: string;
+  path: string;
 };
 
 export type McpRunner = {
@@ -23114,6 +23140,8 @@ export interface Ops {
   "mcp.event_types": { input: ById; output: EventType[] };
   /** Read events for a due routine (fetch) */
   "mcp.events_poll": { input: PollAt; output: unknown };
+  /** Look up Executor actions (fetch) */
+  "mcp.executor_describe": { input: ExecutorReview; output: ExecutorDescription[] };
   /** Review pending tool questions (read) */
   "mcp.forms": { input: Empty; output: McpForm[] };
   /** Get an MCP prompt (act) */
@@ -23122,6 +23150,8 @@ export interface Ops {
   "mcp.hand_over": { input: McpHandOver; output: McpServer };
   /** Import MCP servers from another app (admin) */
   "mcp.import": { input: McpImport; output: Found[] };
+  /** Install and check a reviewed local MCP program (admin) */
+  "mcp.install_program": { input: McpInstallProgram; output: McpServer };
   /** List MCP servers (read) */
   "mcp.list": { input: Empty; output: McpServer[] };
   /** Search an outside memory service (fetch) */
@@ -23150,6 +23180,8 @@ export interface Ops {
   "mcp.remove": { input: ById; output: Done };
   /** List an MCP server's resources (act) */
   "mcp.resources": { input: ById; output: unknown };
+  /** Review a local replacement for a failed MCP server (read) */
+  "mcp.review_program": { input: McpReviewProgram; output: McpProgramReview };
   /** Choose which tools an MCP server offers (admin) */
   "mcp.select_tools": { input: McpSelectTools; output: McpServer };
   /** Switch an MCP server on or off (admin) */
