@@ -121,6 +121,8 @@ fn append_bytes(tar: &mut tar::Builder<impl Write>, name: &str, data: &[u8]) -> 
 
 // These conversations belong to credentials and reader grants on this engine. Exclude their
 // transcript, replies, runs, dependent rows and search text from workspace archives and moves.
+// Local usage and job history can outlive the transcript. Created events retain the parent
+// of a deleted message or run, just as they do when filtering replay for a reader.
 fn portable_rows(plan: &Plan, t: &Travels, has_model_chats: bool) -> (String, Vec<String>) {
     let local = format!(
         "WITH RECURSIVE model_chats(id) AS (
@@ -131,8 +133,12 @@ fn portable_rows(plan: &Plan, t: &Travels, has_model_chats: bool) -> (String, Ve
            WHERE c.workspace_id=?1
          ), model_messages(id) AS (
            SELECT id FROM messages WHERE conversation_id IN model_chats
+           UNION SELECT entity_id FROM events WHERE workspace_id=?1 AND topic='messages'
+             AND kind='created' AND data->>'$.conversation_id' IN model_chats
          ), model_runs(id) AS (
            SELECT id FROM runs WHERE conversation_id IN model_chats
+           UNION SELECT entity_id FROM events WHERE workspace_id=?1 AND topic='runs'
+             AND kind='created' AND data->>'$.conversation_id' IN model_chats
          )",
         crate::MODEL_CHAT_PREFIX,
     );

@@ -222,3 +222,47 @@ async fn rejects_a_stale_or_foreign_anchor_and_erases_only_the_linked_side_chats
     assert_eq!(d.call("conversations.get", json!({"id":c})).await.unwrap_err().code, Code::NotFound);
     d.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn private_usage_stays_local_after_removing_the_source_message() {
+    use chausar_server::transfer::pack;
+    let d = common::metered_desk(None).await;
+    let ws = testkit::first_workspace(&d.k);
+    let parent = d.ok("conversations.create", json!({"title": "Portable discussion"})).await;
+    let cid = id(&parent);
+    let anchor = source(&d, &cid, "Original for a private question").await;
+    let side = id(&d.ok(OPEN, request(&parent, &anchor, "Private billing question")).await);
+    let shared_run = text(&d.say(&cid, "Visible follow-up").await, "run_id");
+    d.until(&shared_run, "done").await;
+    let private_run = text(&d.say(&side, "Only in the private transcript").await, "run_id");
+    d.until(&private_run, "done").await;
+    let count = || {
+        d.k.db()
+            .read(|db| {
+                Ok(db.query_row("SELECT count(*) FROM usage_records WHERE workspace_id=?1", [&ws], |r| {
+                    r.get::<_, u64>(0)
+                })?)
+            })
+            .unwrap()
+    };
+    let local = count();
+    assert!(local >= 2);
+    for state in ["before", "after"] {
+        if state == "after" {
+            d.ok("messages.remove", json!({"id":anchor["id"]})).await;
+            assert!(d.call("conversations.get", json!({"id":side})).await.is_err());
+        }
+        for (kind, ticket) in [("export", None), ("move", Some("synthetic-ticket"))] {
+            let file = d.home.root().join(format!("{state}-{kind}.chausar"));
+            let packed = pack::export(&d.k, &ws, ticket, &file).unwrap();
+            assert_eq!(packed.rows["usage_records"], local - 1, "{state} {kind}");
+            let bytes = std::fs::read(file).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(text.contains(&shared_run));
+            assert!(!text.contains(&private_run), "{state} {kind}");
+            assert!(!text.contains("Private billing question"));
+        }
+        assert_eq!(count(), local);
+    }
+    d.k.shutdown().await;
+}

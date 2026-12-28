@@ -45,51 +45,6 @@ async fn runs(d: &Desk, chat: &str) -> Vec<Value> {
     d.ok("runs.list", json!({"conversation_id":chat})).await.as_array().unwrap().clone()
 }
 
-// The default scripted desk intentionally has no usage store. Use the real
-// account and metering module for both sides of this restart.
-async fn metered_desk(previous: Option<Desk>) -> Desk {
-    use chausar_agents::Agents;
-    use chausar_kernel::Clock;
-    use chausar_providers::{
-        backend::{Found, Health},
-        manage::{ProviderKind, Providers},
-        runtime::Runtime,
-        testkit::{Account, PROVIDER},
-    };
-    use std::sync::Arc;
-
-    let fresh = previous.is_none();
-    let (home, clock, brain, world) = match previous {
-        Some(Desk { k, home, clock, brain, world }) => {
-            k.shutdown().await;
-            (home, clock, brain, world)
-        }
-        None => (
-            testkit::temp_home(),
-            Clock::manual(testkit::START),
-            Scripted::echo(),
-            Arc::new(World::default()),
-        ),
-    };
-    let health = Health { models: brain.models().await.unwrap(), ..Health::new(Found::Proven) };
-    let account = Account::with_one_request(brain.clone(), health);
-    let k = testkit::open(
-        home.clone(),
-        clock.clone(),
-        vec![
-            Box::new(Providers::only(vec![(PROVIDER, "Channel test", ProviderKind::Api, account)])),
-            Box::new(Fixture(world.clone())),
-            Box::new(Agents),
-        ],
-    );
-    k.start().await.unwrap();
-    let desk = Desk { k, home, clock, brain, world };
-    if fresh {
-        assert_eq!(desk.ok("providers.connect", json!({"id":PROVIDER})).await["state"], "ready");
-    }
-    desk
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_replayed_send_reuses_one_selection_and_two_independent_tasks_in_the_discussion() {
     let d = metered_desk(None).await;
