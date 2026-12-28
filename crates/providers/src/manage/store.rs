@@ -562,6 +562,8 @@ pub fn allow(tx: &Tx, id: &str, workspace: &str, allowed: bool) -> Result<()> {
         > 0
     {
         super::prompt_cache::revoke(tx, &p, workspace)?;
+        // Re-granting in the same clock tick must still retire earlier private chats.
+        tx.emit(NewEvent::new(workspace, "providers", "access_revoked", id, json!({})))?;
     }
     told(tx, id)
 }

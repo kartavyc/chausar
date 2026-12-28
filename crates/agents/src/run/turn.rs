@@ -714,10 +714,17 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     }
     let now = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
     let private_memory = crate::memory::allows_private(tx, run)?;
-    let facts = conversation::channel_memory::recall(tx, run)?;
+    let member_route = tx
+        .prepare_cached("SELECT 1 FROM conversations WHERE id=? AND origin GLOB ?")?
+        .exists(params![run.conversation_id, format!("{}*", crate::queue::openai::member::PREFIX)])?
+        .then(|| compact::reading_route(r));
+    let facts = conversation::channel_memory::recall(ctx, tx, run, member_route.as_deref())?;
     let search = provider::prepare(ctx, tx, run);
     let s = if now.id.is_some()
-        && (search.is_some() || !facts.is_empty() || !private_memory && !now.shared_memory_only)
+        && (member_route.is_some()
+            || search.is_some()
+            || !facts.is_empty()
+            || !private_memory && !now.shared_memory_only)
     {
         // This binding may include private results from before the scope changed
         // or from a turn that ran before we began tracking its memory scope.
@@ -759,8 +766,15 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     }
     let mut prompt_guard = waits::private_results(ctx, tx, &run, &mut inputs)?;
     let voice = crate::queue::voice::take(ctx, tx, &run, r, &inputs, &mut prompt_guard)?;
-    let told = context::assemble_turn(tx, &run, &a, &s, &inputs, &facts)?;
-    conversation::channel_memory::guard(ctx, &run, facts, &mut prompt_guard)?;
+    let room_facts = if member_route.is_none() { facts.as_slice() } else { &[] };
+    let mut told = context::assemble_turn(tx, &run, &a, &s, &inputs, room_facts)?;
+    if member_route.is_some() {
+        told.transient_memory = true;
+        if !facts.is_empty() {
+            told.input.insert(0, Input::Text { text: facts.join("\n\n") });
+        }
+    }
+    conversation::channel_memory::guard(ctx, &run, facts, member_route, &mut prompt_guard)?;
     if private_memory && s.id.is_some() && now.shared_memory_only {
         // Mark the reused session before dispatch, even if the provider does not finish.
         tx.execute(

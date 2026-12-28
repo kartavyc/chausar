@@ -414,3 +414,6 @@ async fn annual_totals_only_count_activity_visible_to_the_reader() {
     assert_eq!(op(&d.owner, "conversations.year", json!({})).await, baseline);
     d.k.shutdown().await;
 }
+
+#[path = "model_chat_readers/member_memory.rs"]
+mod member_memory;

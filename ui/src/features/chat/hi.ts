@@ -35,6 +35,20 @@ import { messageQuotesHi } from "./message-quotes-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "Private chat": "निजी चैट",
+  "Open private chat": "निजी चैट खोलें",
+  "Keep your own memories with this agent": "इस एजेंट के साथ अपनी निजी यादें रखें",
+  "Private chat memories": "निजी चैट की यादें",
+  "This private chat accepts text only. Add memories below for this agent to use in your replies.":
+    "इस निजी चैट में सिर्फ़ टेक्स्ट भेज सकते हैं। नीचे यादें जोड़ें ताकि एजेंट जवाब देते समय उनका इस्तेमाल कर सके।",
+  "Only for this chat": "सिर्फ़ इस चैट के लिए",
+  "Only you and your linked devices can open this chat. Its AI receives up to eight recent memories with each reply and may keep a copy.":
+    "सिर्फ़ आप अपने जुड़े हुए डिवाइसों पर यह चैट खोल सकते हैं। हर जवाब के लिए इस चैट के AI को हाल की आठ तक यादें मिलती हैं और वह उनकी कॉपी रख सकता है।",
+  "Forget this private memory? Earlier replies will stay in this chat.":
+    "यह निजी याद मिटाएँ? पुराने जवाब इस चैट में रहेंगे।",
+  "No private memories yet.": "अभी कोई निजी याद नहीं है।",
+  "Your memories changed. Review the latest list and try again.":
+    "आपकी यादें बदल गई हैं। नई सूची जाँचकर फिर से कोशिश करें।",
   "This tool server needs access again.": "इस टूल सर्वर को फिर से ऐक्सेस चाहिए।",
   "Review connection for {name}": "{name} का कनेक्शन जाँचें",
   "Search the web": "वेब पर खोजें",

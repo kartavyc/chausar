@@ -2,9 +2,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { asError, opQuery, useCall, useEngine, useHasAll, useWorkspace, type Conversation } from "@/engine";
 import { t } from "@/i18n";
-import { Button, ErrorNote, Field, Textarea, Waiting } from "@/kit";
-import { useOwner } from "@/shell/role";
+import { Button, Dialog, ErrorNote, Field, Textarea, Waiting } from "@/kit";
+import { useCan, useConversationAccess, useOwner, useRole } from "@/shell/role";
 import { channelMemoryTarget, useChannelMemoryAccess } from "./channel-settings-entry";
+
+import { isMemberChat, memberMemoryOps } from "./member-memory";
 
 const read = "conversations.channel_memories";
 const save = "conversations.save_channel_memory";
@@ -33,12 +35,59 @@ export function ChannelMemory({ chat }: { chat: Conversation }) {
   );
 }
 
-function MemorySection({ id, editable, owner }: { id: string; editable: boolean; owner: boolean }) {
+export function MemberMemory({ chat }: { chat: Conversation }) {
+  const [open, setOpen] = useState(false);
+  const supported = useHasAll(memberMemoryOps);
+  const can = useCan();
+  const access = useConversationAccess(chat);
+  const workspace = useWorkspace().id;
+  const member = useRole() === "member";
+  if (
+    !member ||
+    !isMemberChat(chat) ||
+    chat.workspace_id !== workspace ||
+    chat.state !== "open" ||
+    !access("chat") ||
+    !supported ||
+    !memberMemoryOps.every(can)
+  )
+    return null;
+  return (
+    <>
+      <Button size="sm" kind="ghost" onClick={() => setOpen(true)}>
+        {t("Private chat memories")}
+      </Button>
+      {open && (
+        <Dialog open title={t("Private chat memories")} onOpenChange={setOpen} width="sm">
+          <MemorySection key={chat.id} id={chat.id} editable owner={false} personal />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function MemorySection({
+  id,
+  editable,
+  owner,
+  personal = false,
+}: {
+  id: string;
+  editable: boolean;
+  owner: boolean;
+  personal?: boolean;
+}) {
   const heading = useId();
   const client = useQueryClient();
   const call = useCall();
-  const options = opQuery(useEngine(), useWorkspace().id, read, { id }, ["devices", "workspaces", "agents"]);
-  const query = useQuery({ ...options, refetchOnMount: "always" });
+  const [listNotes, saveNote, forgetNote] = personal ? memberMemoryOps : ([read, save, forget] as const);
+  const options = opQuery(useEngine(), useWorkspace().id, listNotes, { id }, [
+    "devices",
+    "workspaces",
+    "agents",
+    "providers",
+  ]);
+  const query = useQuery({ ...options, refetchOnMount: "always", ...(personal && { gcTime: 0 }) });
   const [draft, setDraft] = useState<Draft>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ReturnType<typeof asError>>();
@@ -61,8 +110,8 @@ function MemorySection({ id, editable, owner }: { id: string; editable: boolean;
     try {
       const latest =
         draft.kind === "save"
-          ? await call(save, { id, revision, text, ...(draft.id ? { memory_id: draft.id } : {}) })
-          : await call(forget, { id, revision, memory_id: draft.id });
+          ? await call(saveNote, { id, revision, text, ...(draft.id ? { memory_id: draft.id } : {}) })
+          : await call(forgetNote, { id, revision, memory_id: draft.id });
       client.setQueryData<typeof latest>(options.queryKey, (cached) =>
         cached?.revision === revision ? latest : cached,
       );
@@ -98,7 +147,11 @@ function MemorySection({ id, editable, owner }: { id: string; editable: boolean;
           />
         </Field>
       ) : (
-        <p className="text-sm">{t("Remove this memory from the team chat?")}</p>
+        <p className="text-sm">
+          {personal
+            ? t("Forget this private memory? Earlier replies will stay in this chat.")
+            : t("Remove this memory from the team chat?")}
+        </p>
       )}
       {error && <ErrorNote error={error} />}
       <div className="flex flex-wrap gap-2">
@@ -131,12 +184,16 @@ function MemorySection({ id, editable, owner }: { id: string; editable: boolean;
   return (
     <section aria-labelledby={heading} className="mt-5 space-y-3 border-t border-line pt-4">
       <h3 id={heading} className="font-semibold">
-        {t("Shared channel memory")}
+        {personal ? t("Only for this chat") : t("Shared channel memory")}
       </h3>
       <p className="text-sm text-fg2">
-        {t(
-          "People with access to this chat can read its shared memories. Agents can use them in replies here.",
-        )}
+        {personal
+          ? t(
+              "Only you and your linked devices can open this chat. Its AI receives up to eight recent memories with each reply and may keep a copy.",
+            )
+          : t(
+              "People with access to this chat can read its shared memories. Agents can use them in replies here.",
+            )}
       </p>
       {query.error ? (
         <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
@@ -146,7 +203,11 @@ function MemorySection({ id, editable, owner }: { id: string; editable: boolean;
         <>
           {stale && (
             <ErrorNote
-              error={{ message: t("Shared memories changed. Review the latest list and try again.") }}
+              error={{
+                message: personal
+                  ? t("Your memories changed. Review the latest list and try again.")
+                  : t("Shared memories changed. Review the latest list and try again."),
+              }}
               action={
                 <Button
                   size="sm"
@@ -161,7 +222,11 @@ function MemorySection({ id, editable, owner }: { id: string; editable: boolean;
               }
             />
           )}
-          {current.entries.length === 0 && <p className="text-sm text-fg2">{t("No shared memories yet.")}</p>}
+          {current.entries.length === 0 && (
+            <p className="text-sm text-fg2">
+              {personal ? t("No private memories yet.") : t("No shared memories yet.")}
+            </p>
+          )}
           {current.entries.length > 0 && (
             <ul className="divide-y divide-line">
               {current.entries

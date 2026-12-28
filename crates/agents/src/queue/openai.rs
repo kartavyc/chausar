@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 pub(crate) mod mcp;
+pub(crate) mod member;
 mod privacy;
 
 pub(crate) fn private(origin: &str) -> bool {
@@ -68,14 +69,16 @@ pub(crate) fn accepts_run(
     // The same reader and bot own either kind of private transcript. MCP runs
     // additionally require the issuing key on creation and while working.
     let binding = origin(ws, &reader, agent);
+    let member_chat =
+        matches!(actor, Actor::Person { .. }).then(|| format!("{}*", member::prefix(ws, &reader, agent)));
     Ok(tx
         .prepare_cached(
             "SELECT 1 FROM conversations c JOIN conversation_agents a ON a.conversation_id=c.id
-         WHERE c.id=?1 AND c.workspace_id=?2 AND c.origin IN (?3, ?5)
+         WHERE c.id=?1 AND c.workspace_id=?2 AND (c.origin IN (?3, ?5) OR c.origin GLOB ?6)
          AND c.kind='direct' AND c.parent_id IS NULL AND c.channel_id IS NULL AND c.about IS NULL
          GROUP BY c.id HAVING count(*)=1 AND max(a.agent_id)=?4",
         )?
-        .exists(params![chat, ws, binding, agent, format!("{binding}{}", mcp::ORIGIN_SUFFIX)])?)
+        .exists(params![chat, ws, binding, agent, format!("{binding}{}", mcp::ORIGIN_SUFFIX), member_chat])?)
 }
 
 fn origin(ws: &str, reader: &str, agent: &str) -> String {
@@ -89,6 +92,7 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(ModelClientWork { stop, owns_event }));
     s.provide(Arc::new(ReaderAccess(privacy::record_visible)));
     mcp::register(s);
+    member::register(s);
 }
 
 const CLIENT_TITLE: &str = "Model client";
@@ -190,6 +194,9 @@ pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result
         let side = selected.as_ref().filter(|chat| chat.origin.starts_with(message_sides::PREFIX));
         let (origin, existing): (_, Option<String>) = if mcp {
             (format!("{origin}{}", mcp::ORIGIN_SUFFIX), None)
+        } else if let Some(chat) = selected.as_ref().filter(|chat| chat.origin.starts_with(member::PREFIX)) {
+            member::audience(c, tx, chat)?;
+            (origin, Some(chat.id.clone()))
         } else if let Some(side) = side {
             let [assigned] = side.agent_ids.as_slice() else { return Err(nothing_here()) };
             if !accepts_run(tx, ws, &side.id, assigned, RunKind::Chat, &c.actor)? {

@@ -214,7 +214,7 @@ pub enum Actor {
 pub enum Role {
     /// Looks only: reads Chausar's data.
     Viewer,
-    /// Works alongside the owner and can delete their own chat messages. Changes to settings,
+    /// Works alongside the owner and can delete their own chat messages and notes. Changes to settings,
     /// permissions, devices and connections, and answering requests, stay with the owner.
     Member,
     /// Everything.
@@ -244,13 +244,13 @@ impl Role {
                 && !op.spec.agent
                 && op.spec.effect == Effect::Write
                 && effect == Effect::Write;
-        // The message handler checks the authenticated author and current chat access.
-        let own_message = self == Role::Member
-            && op.spec.name == "messages.remove"
+        // These handlers check the author or private reader grant and current chat access.
+        let own_chat_record = self == Role::Member
+            && matches!(op.spec.name.as_str(), "messages.remove" | "conversations.forget_member_memory")
             && !op.spec.agent
             && op.spec.effect == Effect::Delete
             && effect == Effect::Delete;
-        (self.allows(effect) || sign_out || reader_state || own_message)
+        (self.allows(effect) || sign_out || reader_state || own_chat_record)
             && (self == Role::Owner || !op.owners_only())
     }
 }

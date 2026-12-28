@@ -71,8 +71,9 @@ pub(super) fn visible_for(
             "SELECT agent_id FROM conversation_agents WHERE conversation_id=? GROUP BY conversation_id HAVING count(*)=1",
         )?.query_row([id], |r| r.get(0)).optional()?;
         if !agent.is_some_and(|agent| {
-            binding.strip_suffix(super::mcp::ORIGIN_SUFFIX).unwrap_or(&binding)
-                == origin(&ws, &reader, &agent)
+            super::member::matches(&binding, &ws, &reader, &agent)
+                || binding.strip_suffix(super::mcp::ORIGIN_SUFFIX).unwrap_or(&binding)
+                    == origin(&ws, &reader, &agent)
         }) {
             return Ok(false);
         }
@@ -86,6 +87,7 @@ fn conversation_id(db: &Connection, id: &str) -> Result<Option<String>> {
             "SELECT conversation_id FROM messages WHERE id=?1
              UNION ALL SELECT conversation_id FROM queued_messages WHERE id=?1 LIMIT 1"
         }
+        Some("cmem") => "SELECT conversation_id FROM channel_memories WHERE id=?1",
         Some("run") => "SELECT conversation_id FROM runs WHERE id=?1",
         Some("call") => {
             "SELECT r.conversation_id FROM run_calls c JOIN runs r ON r.id=c.run_id WHERE c.id=?1"

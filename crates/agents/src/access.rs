@@ -200,6 +200,7 @@ pub(crate) fn contributor_work(
 /// They may do less than before: what they had going ends. A message still in line is looked at
 /// again when its turn comes (`queue::deliver_next`).
 fn narrowed(tx: &Tx, device: &str, ws: &str) -> Result<()> {
+    openai::member::narrow(tx, device, ws)?;
     end_runs(tx, device, Some(ws), false)
 }
 

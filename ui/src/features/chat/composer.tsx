@@ -46,6 +46,8 @@ import { ElementPicker, ElementPreview, quoteElement } from "./element-picker";
 import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
 import { sideNotice, useSideQuestion } from "./side-question";
+import { MemberMemory } from "./channel-memory";
+import { isMemberChat } from "./member-memory";
 import { isMessageSide } from "./message-side";
 
 import { AttachmentTray, useAttachments } from "./attachments";
@@ -148,7 +150,7 @@ export function Composer({
   const queries = useQueryClient();
   const draftKey = useDraftKey(draftArea);
   const areaKey = draftArea.startsWith("new:") ? "new" : draftArea;
-  const privateSide = isMessageSide(conversation);
+  const privateSide = isMessageSide(conversation) || isMemberChat(conversation);
   const sideStatusId = useId();
   // A screen question opens its own draft. Never merge it with an existing draft,
   // or copy the question to shared storage before the owner decides to send.
@@ -803,11 +805,17 @@ export function Composer({
       <div
         className={conversation ? "@container flex min-w-0 flex-wrap items-center gap-x-1 pb-1" : "contents"}
       >
-        {conversation && !onModeBusy && <Audience />}
+        {conversation &&
+          !onModeBusy &&
+          (isMemberChat(conversation) ? (
+            <MemberMemory key={conversation.id} chat={conversation} />
+          ) : (
+            <Audience />
+          ))}
         <ChatModel
           key={"model" + draftKey}
           conversation={conversation}
-          readOnly={!!conversation?.channel_id}
+          readOnly={isMemberChat(conversation) || !!conversation?.channel_id}
           team={conversationId ? team : (recipients ?? team.filter((a) => a.lead))}
           choice={choice}
           disabled={sending || !!voice.mode}

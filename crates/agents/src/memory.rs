@@ -499,6 +499,14 @@ fn find(c: &Connection, ws: &str, access: Access<'_>, i: &MemorySearch, now: Ms)
     hits.sort_by(|a, b| b.0.total_cmp(&a.0));
     Ok(hits.into_iter().take(limit).map(|(_, m)| m).collect())
 }
+pub(crate) fn check_member_text(db: &Connection, ws: &str, text: &str, previous: Option<&str>) -> Result<()> {
+    budget::check_text(db, ws, text, previous)
+}
+
+pub(crate) fn member_recall_chars(db: &Connection, ws: &str) -> Result<usize> {
+    Ok(budget::lengths(db, ws)?.recall_chars as usize)
+}
+
 /// What fits this moment. At the start of work, also how the owner likes things done.
 pub fn recall(
     c: &Connection,

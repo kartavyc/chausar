@@ -1,6 +1,7 @@
 //! Facts reviewed for one room and one audience. A new reader or agent
 //! needs a fresh owner review before seeing an older fact, even via AI.
 use super::{Conversation, ConversationState, clear_channel, in_workspace};
+use crate::queue::openai::member;
 use crate::run::{Run, RunKind};
 use chausar_kernel::people::{agents::AgentLevel, nothing_here};
 use chausar_kernel::{
@@ -87,7 +88,13 @@ fn audience(db: &Connection, chat: &Conversation, now: Ms) -> Result<String> {
     digest((ws, &chat.id, &chat.agent_ids, access, epoch))
 }
 
-fn current(c: &Ctx, db: &Connection, id: &str, now: Ms) -> Result<ChannelMemories> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Channel,
+    Member,
+}
+
+fn current(c: &Ctx, db: &Connection, id: &str, now: Ms, scope: Scope) -> Result<ChannelMemories> {
     match &c.actor {
         Actor::Owner if c.is_host_owner() || c.authenticated_device().is_some() => {}
         Actor::Person { device_id, .. } if c.authenticated_device().is_none_or(|id| id == device_id) => {}
@@ -100,7 +107,10 @@ fn current(c: &Ctx, db: &Connection, id: &str, now: Ms) -> Result<ChannelMemorie
     let grant = workspace_reader(c, db, ws)?;
     c.k.check_agent_access(db, &c.actor, ws, id, AgentLevel::View)?;
     let chat = in_workspace(db, ws, id)?;
-    let audience = audience(db, &chat, now)?;
+    let audience = match scope {
+        Scope::Channel => audience(db, &chat, now)?,
+        Scope::Member => member::audience(c, db, &chat)?,
+    };
     let mut q = db.prepare_cached(
         "SELECT id,text,audience=?1,revision FROM channel_memories
          WHERE workspace_id=?2 AND conversation_id=?3 AND (?4 OR audience=?1)
@@ -121,8 +131,16 @@ fn current(c: &Ctx, db: &Connection, id: &str, now: Ms) -> Result<ChannelMemorie
         [id],
         |r| r.get(0),
     )?;
-    let revision =
-        digest((&audience, chat.title, &c.actor, c.authenticated_device(), grant, versions, last_change))?;
+    let revision = digest((
+        id,
+        &audience,
+        chat.title,
+        &c.actor,
+        c.authenticated_device(),
+        grant,
+        versions,
+        last_change,
+    ))?;
     Ok(ChannelMemories { entries, revision, audience })
 }
 
@@ -132,14 +150,15 @@ fn change(
     revision: String,
     target: Option<String>,
     text: Option<String>,
+    scope: Scope,
 ) -> Result<ChannelMemories> {
-    if c.actor != Actor::Owner {
+    if scope == Scope::Channel && c.actor != Actor::Owner {
         return Err(nothing_here());
     }
     let ws = c.workspace()?;
     c.write(|tx| {
-        let before = current(&c, tx, &id, tx.now)?;
-        if revision != before.revision {
+        let before = current(&c, tx, &id, tx.now, scope)?;
+        if revision != before.revision || target.as_ref().is_some_and(|id| !before.entries.iter().any(|e| &e.id == id)) {
             return Err(changed());
         }
         if !crate::session::open_turns(tx, &id, None)?.is_empty() {
@@ -167,6 +186,10 @@ fn change(
             if target.is_none() && before.entries.len() >= LIMIT {
                 return Err(Error::conflict("This chat has 32 memories. Forget one before adding another."));
             }
+            if scope == Scope::Member {
+                let previous = before.entries.iter().find(|e| Some(&e.id) == target.as_ref());
+                crate::memory::check_member_text(tx, ws, text, previous.map(|e| e.text.as_str()))?;
+            }
             let memory = target.unwrap_or_else(|| new_id("cmem"));
             tx.execute(
                 "INSERT INTO channel_memories(id,workspace_id,conversation_id,text,audience,revision,updated_at)
@@ -176,7 +199,7 @@ fn change(
         }
         crate::session::drop_all(tx, &id, None, None)?;
         notify(tx, ws, &id)?;
-        current(&c, tx, &id, tx.now)
+        current(&c, tx, &id, tx.now, scope)
     })
 }
 
@@ -186,7 +209,28 @@ pub(crate) fn notify(tx: &Tx, ws: &str, id: &str) -> Result<()> {
 }
 
 /// Only a human's chat turn, never a workflow, side chat, delegated job or agent lookup.
-pub(crate) fn recall(db: &Tx, run: &Run) -> Result<Vec<String>> {
+pub(crate) fn recall(ctx: &Ctx, db: &Tx, run: &Run, route: Option<&str>) -> Result<Vec<String>> {
+    if let Some(route) = route {
+        let audience = member::for_turn(ctx, db, run, route)?;
+        let agent = crate::agent::in_workspace(db, &run.workspace_id, &run.agent_id)?;
+        if !crate::toolbox::profile_allows(&agent.profile.tools, "memory.search") {
+            return Ok(vec![]);
+        }
+        let mut notes = recent(db, run, &audience)?
+            .into_iter()
+            .map(|text| crate::mark::untrusted("private memory for this member only", &text))
+            .collect::<Vec<_>>();
+        let mut left = crate::memory::member_recall_chars(db, &run.workspace_id)?;
+        notes.retain(|text| {
+            let size = text.chars().count() + 2;
+            if size > left {
+                return false;
+            }
+            left -= size;
+            true
+        });
+        return Ok(notes);
+    }
     if run.kind != RunKind::Chat
         || run.parent_run_id.is_some()
         || !matches!(run.actor, Actor::Owner | Actor::Person { role: Role::Member, .. })
@@ -205,7 +249,10 @@ pub(crate) fn recall(db: &Tx, run: &Run) -> Result<Vec<String>> {
     if !clear_channel::eligible(&chat) || chat.state != ConversationState::Open {
         return Ok(Vec::new());
     }
-    let audience = audience(db, &chat, db.now)?;
+    recent(db, run, &audience(db, &chat, db.now)?)
+}
+
+fn recent(db: &Connection, run: &Run, audience: &str) -> Result<Vec<String>> {
     let mut q = db.prepare_cached(
         "SELECT text FROM channel_memories WHERE workspace_id=? AND conversation_id=? AND audience=?
          ORDER BY updated_at DESC,revision DESC LIMIT 8",
@@ -216,10 +263,17 @@ pub(crate) fn recall(db: &Tx, run: &Run) -> Result<Vec<String>> {
 
 /// A slow attachment or provider setup can outlive the grants used to assemble
 /// this turn. Recheck at dispatch, including retries and streamed uploads.
-pub(crate) fn guard(ctx: &Ctx, run: &Run, facts: Vec<String>, guard: &mut Option<PromptGuard>) -> Result<()> {
-    if facts.is_empty() {
+pub(crate) fn guard(
+    ctx: &Ctx,
+    run: &Run,
+    facts: Vec<String>,
+    route: Option<String>,
+    guard: &mut Option<PromptGuard>,
+) -> Result<()> {
+    if facts.is_empty() && route.is_none() {
         return Ok(());
     }
+    let reader = ctx.clone();
     let prior = guard.take();
     let observer = Mutex::new((ctx.k.db().observe_commits()?, None));
     let (k, cancel, id, turn) = (ctx.k.clone(), ctx.cancel.clone(), run.id.clone(), run.turn);
@@ -238,7 +292,9 @@ pub(crate) fn guard(ctx: &Ctx, run: &Run, facts: Vec<String>, guard: &mut Option
                     return Err(changed());
                 }
                 let live = crate::run::get(tx, &id)?;
-                if !crate::access::run_is_allowed(tx, &live)? || recall(tx, &live)? != facts {
+                if !crate::access::run_is_allowed(tx, &live)?
+                    || recall(&reader, tx, &live, route.as_deref())? != facts
+                {
                     return Err(changed());
                 }
                 Ok(())
@@ -256,18 +312,45 @@ pub(super) fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move {
             c.read(|db| {
                 let snapshot = db.unchecked_transaction()?;
-                current(&c, &snapshot, &i.id, c.k.now())
+                current(&c, &snapshot, &i.id, c.k.now(), Scope::Channel)
             })
         },
     );
     s.ops.add(
         Op::write("conversations.save_channel_memory", "Save a team chat memory").ui_only().owner_only(),
-        |c: Ctx, i: SaveChannelMemory| async move { change(c, i.id, i.revision, i.memory_id, Some(i.text)) },
+        |c: Ctx, i: SaveChannelMemory| async move {
+            change(c, i.id, i.revision, i.memory_id, Some(i.text), Scope::Channel)
+        },
     );
     s.ops.add(
         Op::new(Effect::Delete, "conversations.forget_channel_memory", "Forget a team chat memory")
             .ui_only()
             .owner_only(),
-        |c: Ctx, i: ForgetChannelMemory| async move { change(c, i.id, i.revision, Some(i.memory_id), None) },
+        |c: Ctx, i: ForgetChannelMemory| async move {
+            change(c, i.id, i.revision, Some(i.memory_id), None, Scope::Channel)
+        },
+    );
+    s.ops.add(
+        Op::read("conversations.member_memories", "See my private chat memories").ui_only(),
+        |c: Ctx, i: ById| async move {
+            c.read(|db| {
+                let snapshot = db.unchecked_transaction()?;
+                current(&c, &snapshot, &i.id, c.k.now(), Scope::Member)
+            })
+        },
+    );
+    s.ops.add(
+        Op::write("conversations.save_member_memory", "Save a private chat memory").ui_only().for_team(),
+        |c: Ctx, i: SaveChannelMemory| async move {
+            change(c, i.id, i.revision, i.memory_id, Some(i.text), Scope::Member)
+        },
+    );
+    s.ops.add(
+        Op::new(Effect::Delete, "conversations.forget_member_memory", "Forget a private chat memory")
+            .ui_only()
+            .for_team(),
+        |c: Ctx, i: ForgetChannelMemory| async move {
+            change(c, i.id, i.revision, Some(i.memory_id), None, Scope::Member)
+        },
     );
 }

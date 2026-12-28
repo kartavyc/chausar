@@ -58,6 +58,9 @@ fn authorize(c: &Ctx, tx: &Tx, i: &SideQuestion) -> Result<(Conversation, Agent,
         _ => return Err(Error::new(Code::Denied, "Only a current member or owner can ask here.")),
     }
     let chat = conversation::in_workspace(tx, ws, &i.conversation_id)?;
+    if chat.origin.starts_with(crate::queue::openai::member::PREFIX) {
+        return Err(chausar_kernel::people::nothing_here());
+    }
     if !chat.agent_ids.contains(&i.agent_id) {
         return Err(Error::not_found("agent", &i.agent_id));
     }

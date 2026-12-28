@@ -26,7 +26,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { asError, type Conversation, useAction, useCall, useHas, useWorkspace } from "@/engine";
+import { asError, type Conversation, useAction, useCall, useHas, useHasAll, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -49,7 +49,7 @@ import { useChatDownload } from "./record-download";
 import { NewSideChat } from "./side-chats";
 import { useSideQuestion } from "./side-question";
 import { go, usePath } from "@/shell/router";
-import { useCan, useConversationAccess, useOwner } from "@/shell/role";
+import { useCan, useConversationAccess, useOwner, useRole } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
 import { useAgentWindow } from "./dock-target";
 import { ResultsPicker } from "./results-picker";
@@ -60,6 +60,7 @@ import { NewTask } from "@/features/work/new-task";
 import { useBackdropPreference } from "./backdrop";
 import { MemoryService } from "./memory-service";
 import { canClearChannel, channelClearPreview, ClearChannel, type ChannelClearReview } from "./clear-channel";
+import { isMemberChat, memberMemoryOps } from "./member-memory";
 import { useConversationLink } from "./copy-chat-link";
 
 /** Everything that can be done to a conversation. */
@@ -75,6 +76,9 @@ export function ConversationMenu({
   const [resultsFor, setResultsFor] = useState<string>();
   const [reviewFor, setReviewFor] = useState<string>();
   const review = useMayReview(c);
+  const member = useRole() === "member";
+  const openPrivate = useAction("conversations.open_member_chat");
+  const privateSupported = useHasAll(["conversations.open_member_chat", ...memberMemoryOps]);
   const memoryService = useHas("memory.service_review");
   const clearHistory = useHas("conversations.clear");
   const resetContext = "conversations.reset_context";
@@ -207,12 +211,34 @@ export function ConversationMenu({
       onSelect: download.busy ? download.cancel : () => void download.start(),
     },
     "separator",
-    mayStart && {
-      label: t("New task"),
-      icon: ListPlus,
-      hint: t("Choose an agent to work in a separate chat"),
-      onSelect: () => setNewTaskFor(id),
-    },
+    privateSupported &&
+      member &&
+      !asleep &&
+      chats &&
+      c.state === "open" &&
+      c.kind === "direct" &&
+      !c.parent_id &&
+      !c.channel_id &&
+      !c.origin?.startsWith("model-client:") &&
+      !!agent &&
+      agent.state === "active" &&
+      !agent.hidden &&
+      can("conversations.open_member_chat") &&
+      can("messages.send") &&
+      memberMemoryOps.every(can) && {
+        label: t("Open private chat"),
+        hint: t("Keep your own memories with this agent"),
+        icon: Database,
+        disabled: openPrivate.isPending,
+        onSelect: () => openPrivate.mutate({ id: agent.id }, { onSuccess: (chat) => go(`/chat/${chat.id}`) }),
+      },
+    mayStart &&
+      !isMemberChat(c) && {
+        label: t("New task"),
+        icon: ListPlus,
+        hint: t("Choose an agent to work in a separate chat"),
+        onSelect: () => setNewTaskFor(id),
+      },
     can("routines.save") &&
       can("routines.list") &&
       can("routines.get") && {
@@ -227,6 +253,7 @@ export function ConversationMenu({
       onSelect: () => setWaitFor(id),
     },
     hasReset &&
+      !isMemberChat(c) &&
       can(resetContext) &&
       chats &&
       c.kind === "direct" &&
@@ -241,17 +268,20 @@ export function ConversationMenu({
             action: t("New chat"),
           }).then((yes) => yes && reset.mutate({ id })),
       },
-    side.enabled && {
-      label: t("Ask something on the side"),
-      icon: MessageSquareDashed,
-      onSelect: () => side.open(),
-    },
-    mayStartSide && {
-      label: t("New side chat"),
-      icon: MessageSquarePlus,
-      onSelect: () => startSide(id),
-    },
+    side.enabled &&
+      !isMemberChat(c) && {
+        label: t("Ask something on the side"),
+        icon: MessageSquareDashed,
+        onSelect: () => side.open(),
+      },
+    mayStartSide &&
+      !isMemberChat(c) && {
+        label: t("New side chat"),
+        icon: MessageSquarePlus,
+        onSelect: () => startSide(id),
+      },
     chats &&
+      !isMemberChat(c) &&
       can("conversations.branch") && {
         label: t("Continue separately from here"),
         icon: GitBranch,

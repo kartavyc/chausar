@@ -27,6 +27,7 @@ import { openPanel } from "@/shell/panel";
 import { EditRoutine } from "@/features/routines/edit";
 import { ChatHelpers } from "./helpers";
 import { SideChats } from "./side-chats";
+import { isMemberChat } from "./member-memory";
 import { isMessageSide, MessageSideSource } from "./message-side";
 import { ChatJobs } from "./jobs";
 import { WorkingLine } from "./working-line";
@@ -67,7 +68,7 @@ export function ConversationView({
   const mayWrite = useMay("messages.send");
   const chats = access("chat");
   const writable = mayWrite && chats;
-  const privateSide = isMessageSide(c);
+  const privateSide = isMessageSide(c) || isMemberChat(c);
   const writer = useDraftWriter(c.id, writable && c.state !== "archived");
   const writes = writer.owns;
   const mayStop = useMay("runs.stop");
@@ -145,19 +146,29 @@ export function ConversationView({
       className="relative flex h-full min-h-0 flex-col"
       {...(dropHere ? drop.on : {})}
     >
-      {!beside && !docked && c.kind !== "work" && <SideChats chat={c} />}
-      {privateSide && <MessageSideSource chat={c} />}
+      {!beside && !docked && !isMemberChat(c) && c.kind !== "work" && <SideChats chat={c} />}
+      {isMessageSide(c) && <MessageSideSource chat={c} />}
       <Discussions chat={c} />
       <ThreadCartButton />
       {find?.open && <FindHere find={find} />}
-      {!beside && !asleep && c.state !== "archived" && (c.kind === "group" || c.kind === "direct") && (
-        <ChatJobs
-          key={"jobs:" + c.id}
-          chat={c}
-          quote={ask && c.state === "open" ? (text) => composer.current?.quote(text) : undefined}
-        />
-      )}
-      {last || !data.latest.data || goTo ? (
+      {!beside &&
+        !asleep &&
+        !isMemberChat(c) &&
+        c.state !== "archived" &&
+        (c.kind === "group" || c.kind === "direct") && (
+          <ChatJobs
+            key={"jobs:" + c.id}
+            chat={c}
+            quote={ask && c.state === "open" ? (text) => composer.current?.quote(text) : undefined}
+          />
+        )}
+      {isMemberChat(c) && !last && data.latest.data && !goTo ? (
+        <p className="m-auto max-w-sm px-6 text-center text-sm text-fg2">
+          {t(
+            "This private chat accepts text only. Add memories below for this agent to use in your replies.",
+          )}
+        </p>
+      ) : last || !data.latest.data || goTo ? (
         <MessageReader value={speech.owned}>
           <SkillTarget
             value={
@@ -246,7 +257,7 @@ export function ConversationView({
         )}
         {(!writes || c.state === "archived") && (
           <div className="@container flex min-w-0 flex-wrap items-center gap-x-1 pb-1">
-            <Audience />
+            {isMemberChat(c) ? t("Private chat") : <Audience />}
             <ChatModel conversation={c} team={here} readOnly />
             {recent}
           </div>
@@ -472,7 +483,7 @@ function Standing({ conversation: c }: { conversation: Conversation }) {
           ? t("Open the main chat again first.")
           : away
             ? t("This conversation is archived.")
-            : isMessageSide(c)
+            : isMessageSide(c) || isMemberChat(c)
               ? t("This chat is paused. Resume it before sending.")
               : t("Paused. What you write waits in line.")}
         {away && queue.data?.some((m) => m.state === "waiting") && (
