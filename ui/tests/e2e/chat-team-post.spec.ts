@@ -214,6 +214,7 @@ test("Team replies and prepared files stay out of the agent draft and reject sta
   fresh: app,
   page,
 }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
   const { ws, id, messages, runs } = await group(app);
   await connect(app, ws, "Mina");
   const calls: string[] = [];

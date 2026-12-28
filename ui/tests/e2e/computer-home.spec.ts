@@ -202,6 +202,7 @@ test("the host can see another workspace's handover and stop all from Home witho
   fresh: app,
   page,
 }, info) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
   await desktop(page);
   const first = await app.workspace("Designs");
   const second = await app.workspace("Field notes");
