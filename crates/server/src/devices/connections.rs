@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 // An HTTP request can still be waiting for its answer when access ends.
 // Register before the final check, so a concurrent revoke cannot miss it.
-pub(crate) struct ConnectionGuard {
+pub struct ConnectionGuard {
     sessions: Arc<Sessions>,
     device: String,
     id: u64,
@@ -12,7 +12,22 @@ pub(crate) struct ConnectionGuard {
 }
 
 impl ConnectionGuard {
-    pub(crate) async fn cancelled(&self) {
+    /// Register before rechecking the grant so a concurrent disconnect cannot miss this request.
+    pub fn track(k: &Kernel, device: &str, actor: Option<&Actor>) -> Result<Self> {
+        let guard = watch(k, device)?;
+        guard.check(k, actor)?;
+        Ok(guard)
+    }
+
+    /// Recheck the device, and the admitted role when the request depends on it.
+    pub fn check(&self, k: &Kernel, actor: Option<&Actor>) -> Result<()> {
+        if !current(k, &self.device, actor)? || self.is_cancelled() {
+            return Err(Error::new(Code::AuthRequired, "This device was disconnected by the owner."));
+        }
+        Ok(())
+    }
+
+    pub async fn cancelled(&self) {
         self.stop.cancelled().await;
     }
 
@@ -58,15 +73,7 @@ pub(crate) fn watch(k: &Kernel, id: &str) -> Result<ConnectionGuard> {
 }
 
 pub(crate) fn track(k: &Kernel, device: &str) -> Result<ConnectionGuard> {
-    track_actor(k, device, None)
-}
-
-fn track_actor(k: &Kernel, device: &str, actor: Option<&Actor>) -> Result<ConnectionGuard> {
-    let guard = watch(k, device)?;
-    if !current(k, device, actor)? {
-        return Err(Error::new(Code::AuthRequired, "This device was disconnected by the owner."));
-    }
-    Ok(guard)
+    ConnectionGuard::track(k, device, None)
 }
 
 pub(crate) fn attach(
@@ -75,7 +82,7 @@ pub(crate) fn attach(
     device: Option<&str>,
     panel: bool,
 ) -> Result<Option<ConnectionGuard>> {
-    let connection = device.map(|id| track_actor(k, id, Some(actor))).transpose()?;
+    let connection = device.map(|id| ConnectionGuard::track(k, id, Some(actor))).transpose()?;
     if panel {
         chrome::check_connection(k, actor)?;
     }

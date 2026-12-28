@@ -24,6 +24,9 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 
+mod download_access;
+use download_access::DownloadAccess;
+
 /// A link that was made and is still open. It remembers who made it: at every opening the person,
 /// device, agent or workflow is asked again whether they could read this file now.
 #[derive(Debug, Clone, Serialize)]
@@ -126,6 +129,9 @@ impl Links {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         if open.get(id).is_some_and(|l| l.workspace_id == ws) { open.remove(id).is_some() } else { false }
     }
+    fn still_open(&self, i: &Issued, now: Ms) -> bool {
+        i.expires_at > now && self.open.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&i.id)
+    }
     /// The link, if this is one this process made, signed as shown, not ended and not out of time.
     fn find(&self, ws: &str, file: &str, link: &str, sig: &str, now: Ms) -> Option<Issued> {
         let i = self.open.lock().unwrap_or_else(|e| e.into_inner()).get(link)?.clone();
@@ -194,10 +200,7 @@ fn file_served(store: &Store, ws: &str, id: &str, version: Option<u32>) -> Resul
 
 /// Whether the one who made the link could read this at this moment. Anything else is answered
 /// as if the link had never existed. Every source goes through here.
-fn may_still_read(k: &Kernel, i: &Issued, f: &Served) -> bool {
-    if !f.live || f.workspace_id != i.workspace_id {
-        return false;
-    }
+fn may_still_read(k: &Kernel, i: &Issued) -> bool {
     let ws = i.workspace_id.as_str();
     let exists = |sql: &str, id: &str| {
         k.db()
@@ -286,59 +289,45 @@ async fn serve(k: Kernel, id: String, q: DownloadQ, req: Request) -> Result<Resp
     let store = Store::new(k.clone());
     let nothing = no_such_file;
     // A link says which of Chausar's links it is. Without one, only a connected device may read.
-    let (issued, actor) = match (&q.link, &q.exp, &q.sig) {
+    let (issued, access) = match (&q.link, &q.exp, &q.sig) {
         (Some(link), Some(exp), Some(sig)) => {
             let links = k.ext::<Links>().ok_or_else(|| Error::internal("links not set up"))?;
             if exp <= &k.now() {
                 return Err(Error::new(Code::AuthRequired, "This link has expired.")
                     .recovery("Open the file again from Chausar."));
             }
-            (Some(links.find(&ws, &id, link, sig, k.now()).ok_or_else(nothing)?), None)
+            let issued = links.find(&ws, &id, link, sig, k.now()).ok_or_else(nothing)?;
+            let access = DownloadAccess::link(&k, links, issued.clone())?;
+            (Some(issued), access)
         }
         _ => {
             let auth = bearer(&k, req.headers())
                 .ok_or_else(|| Error::new(Code::AuthRequired, "This device is not connected to Chausar."))?;
-            // Someone who is not the owner reaches only their own workspaces' files.
-            k.ctx(auth.actor.clone(), Some(&ws)).admit(false)?;
-            (None, Some(auth.actor))
+            (None, DownloadAccess::bearer(&k, &ws, auth)?)
         }
     };
-    let f = {
-        let (ws, id, issued, v) = (ws.clone(), id.clone(), issued.clone(), q.v);
-        let k = k.clone();
-        crate::blocking(move || {
-            // A link is to the version that was there when it was made (signed in the link, not
-            // taken from the address), and lasts only as long as its maker could still read it.
-            let by = actor.as_ref().or_else(|| issued.as_ref().map(|link| &link.who));
-            if let Some(by) = by
-                && !k.agent_scope(by, Some(&ws)).is_ok_and(|scope| scope.is_none())
-            {
-                return Err(nothing());
-            }
-            let v = issued.as_ref().map_or(v, |i| i.version);
-            let source = k.ext::<Sources>().and_then(|s| s.find(&id));
-            let found = match &source {
-                Some(s) => s.open(&k, &ws, &id, v),
-                None => file_served(&store, &ws, &id, v),
-            };
-            let f = found
-                .map_err(|e| if issued.is_some() || e.code == Code::NotFound { nothing() } else { e })?;
-            // Without a link the device was admitted to this workspace above; the thing must be in it.
-            if f.workspace_id != ws {
-                return Err(nothing());
-            }
-            if let Some(i) = &issued
-                && !may_still_read(&k, i, &f)
-            {
-                return Err(nothing());
-            }
-            Ok(f)
-        })
-        .await?
-    };
-    let path = f.path.clone();
+    access.check()?;
+    let via_link = issued.is_some();
+    // The issued record determines a signed link's version.
+    let version = issued.as_ref().map_or(q.v, |i| i.version);
+    let f = crate::blocking(move || {
+        let source = k.ext::<Sources>().and_then(|s| s.find(&id));
+        let found = match &source {
+            Some(s) => s.open(&k, &ws, &id, version),
+            None => file_served(&store, &ws, &id, version),
+        };
+        let f = found.map_err(|e| if via_link || e.code == Code::NotFound { nothing() } else { e })?;
+        if f.workspace_id != ws || (via_link && !f.live) {
+            return Err(nothing());
+        }
+        Ok(f)
+    })
+    .await;
+    access.check()?;
+    let f = f?;
     let mime: mime_type::Mime = f.mime.parse().unwrap_or(mime_type::APPLICATION_OCTET_STREAM);
-    let mut res = tower_http::services::ServeFile::new_with_mime(&path, &mime)
+    let get = req.method() == axum::http::Method::GET;
+    let mut res = tower_http::services::ServeFile::new_with_mime(&f.path, &mime)
         .oneshot(req)
         .await
         .map_err(Error::internal)?
@@ -360,6 +349,10 @@ async fn serve(k: Kernel, id: String, q: DownloadQ, req: Request) -> Result<Resp
         ),
     );
     res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    access.check()?;
+    if get && res.status().is_success() {
+        res = res.map(|body| access.bind(body));
+    }
     Ok(res)
 }
 

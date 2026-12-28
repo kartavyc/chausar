@@ -13,6 +13,7 @@ mod audit_forwarding;
 pub use account::{clear_restored_account_credentials, desktop_scope as desktop_account_scope};
 pub mod desktop_questions;
 pub mod devices;
+pub use devices::connections::ConnectionGuard;
 mod follow_ups;
 pub mod guard;
 pub mod headers;
