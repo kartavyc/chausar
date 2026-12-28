@@ -18,16 +18,15 @@ async function setup(app: Stage) {
   )) as Conversation;
   await app.call("conversations.archive", { id: shared.id }, ws);
   await app.call("conversations.create", { title: "Other chat" }, ws);
-  const note = () => {
+  const note = (sender: "owner" | "agent" = "agent", text = "Unshared reply extract") => {
     const id = "msg_" + crypto.randomUUID().replaceAll("-", "");
     const db = new DatabaseSync(app.home + "/chausar.sqlite");
     try {
       db.exec("PRAGMA busy_timeout=5000;BEGIN");
       const now = Date.now();
-      const text = "Unshared reply extract";
       db.prepare(
-        "INSERT INTO messages(id,workspace_id,conversation_id,sender,agent_id,state,text,created_at,updated_at) VALUES(?,?,?,'agent',?,'complete',?,?,?)",
-      ).run(id, ws, single.id, agent.id, text, now, now);
+        "INSERT INTO messages(id,workspace_id,conversation_id,sender,agent_id,state,text,created_at,updated_at) VALUES(?,?,?,?,?,'complete',?,?,?)",
+      ).run(id, ws, single.id, sender, sender === "agent" ? agent.id : null, text, now, now);
       db.prepare("INSERT INTO message_parts(message_id,idx,body) VALUES(?,0,?)").run(
         id,
         JSON.stringify({ type: "text", text }),
@@ -107,7 +106,11 @@ test("agent history shows a saved summary, queues compaction, and opens the lear
   app,
   page,
 }) => {
-  const { ws, agent, single, first } = await setup(app);
+  const { ws, agent, single, first, note } = await setup(app);
+  // A stateless connection needs a completed exchange beyond the saved summary.
+  note("owner", "List the launch tasks.");
+  note("agent", "Review the audience, timing and budget.");
+  note("owner", "Keep the budget in a separate section.");
   const db = new DatabaseSync(app.home + "/chausar.sqlite");
   try {
     db.exec("PRAGMA busy_timeout=5000");
@@ -115,7 +118,7 @@ test("agent history shows a saved summary, queues compaction, and opens the lear
       "UPDATE conversations SET summary=?, summary_upto=(SELECT seq FROM messages WHERE id=?) WHERE id=?",
     ).run("The sample campaign needs a checklist.", first, single.id);
     db.prepare(
-      "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,usage,updated_at) VALUES(?,?,?,'sample-session',0,'{}',?)",
+      "INSERT INTO agent_sessions(conversation_id,agent_id,provider_id,session,seen_upto,usage,updated_at) VALUES(?,?,?,NULL,0,'{}',?)",
     ).run(single.id, agent.id, "openai", Date.now());
   } finally {
     db.close();
