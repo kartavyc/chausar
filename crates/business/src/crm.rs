@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 const EDIT: &str = "objects.customer_edit";
 
 #[derive(Deserialize, Serialize, JsonSchema)]
-struct Edit {
+struct CustomerEdit {
     id: String,
     /// The version returned by objects.get or objects.query.
     version: u32,
@@ -40,7 +40,7 @@ pub fn register(s: &mut Setup) {
                 ..Default::default()
             })
             .shows_or(shown),
-        |c: Ctx, i: Edit| async move {
+        |c: Ctx, i: CustomerEdit| async move {
             let ws = c.workspace()?;
             c.write(|tx| {
                 let (o, _, fields) = checked(&c, tx, ws, &i)?;
@@ -138,7 +138,7 @@ pub fn check_version(o: &Object, version: u32) -> Result<()> {
         .data(json!({"version": o.version})))
 }
 
-fn checked(c: &Ctx, db: &Connection, ws: &str, i: &Edit) -> Result<(Object, Option<String>, Fields)> {
+fn checked(c: &Ctx, db: &Connection, ws: &str, i: &CustomerEdit) -> Result<(Object, Option<String>, Fields)> {
     let o = objects::load(db, ws, &i.id)?;
     if !is_customer(&o) || o.archived || o.merged_into.is_some() {
         return Err(Error::not_found("record", &i.id));
@@ -176,7 +176,7 @@ fn checked(c: &Ctx, db: &Connection, ws: &str, i: &Edit) -> Result<(Object, Opti
 }
 
 async fn shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
-    let i: Edit = parse(v)?;
+    let i: CustomerEdit = parse(v)?;
     let ws = c.workspace()?;
     c.read(|db| {
         let (o, stage, fields) = checked(&c, db, ws, &i)?;

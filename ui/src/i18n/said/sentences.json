@@ -741,6 +741,10 @@
       "crate": "agents"
     },
     {
+      "text": "A reason belongs to a lifecycle step.",
+      "crate": "business"
+    },
+    {
       "text": "A record in Chausar shows it",
       "crate": "agents"
     },
@@ -1418,6 +1422,10 @@
     },
     {
       "text": "An earlier move of these emails still needs checking.",
+      "crate": "connect"
+    },
+    {
+      "text": "An earlier read status change for this email still needs checking.",
       "crate": "connect"
     },
     {
@@ -3235,6 +3243,10 @@
     {
       "text": "Check the earlier run. Use a new key only for a new request.",
       "crate": "agents"
+    },
+    {
+      "text": "Check the email in the mailbox before settling the receipt.",
+      "crate": "connect"
     },
     {
       "text": "Check the engine",
@@ -5553,10 +5565,6 @@
       "crate": "connect"
     },
     {
-      "text": "Email in Inbox",
-      "crate": "connect"
-    },
-    {
       "text": "Email sign-in is unavailable. Try again later.",
       "crate": "server"
     },
@@ -6190,7 +6198,7 @@
     },
     {
       "text": "Folder",
-      "crate": "files"
+      "crate": "connect"
     },
     {
       "text": "Folder contents",
@@ -8905,6 +8913,14 @@
       "crate": "careers"
     },
     {
+      "text": "Mark an email read in {folder} in {account}",
+      "crate": "connect"
+    },
+    {
+      "text": "Mark an email unread in {folder} in {account}",
+      "crate": "connect"
+    },
+    {
       "text": "Mark an inbox conversation read",
       "crate": "connect"
     },
@@ -9067,10 +9083,6 @@
     {
       "text": "More than one account could send this.",
       "crate": "outreach"
-    },
-    {
-      "text": "More than one {name} account could send this.",
-      "crate": "connect"
     },
     {
       "text": "More than one {name} account could send this. Say which one.",
@@ -10897,6 +10909,10 @@
       "crate": "business"
     },
     {
+      "text": "Open the recurring plan again and use its current version.",
+      "crate": "business"
+    },
+    {
       "text": "Open the task",
       "crate": "business"
     },
@@ -11918,6 +11934,10 @@
     },
     {
       "text": "Read selected Outlook folders",
+      "crate": "connect"
+    },
+    {
+      "text": "Read status",
       "crate": "connect"
     },
     {
@@ -13579,10 +13599,6 @@
     {
       "text": "Say which messages to approve.",
       "crate": "outreach"
-    },
-    {
-      "text": "Say which one with connection_id. Nothing was sent.",
-      "crate": "connect"
     },
     {
       "text": "Say which part to change.",
@@ -16457,6 +16473,10 @@
       "crate": "workflows"
     },
     {
+      "text": "That selectable mail folder no longer exists.",
+      "crate": "connect"
+    },
+    {
       "text": "That sequence no longer exists.",
       "crate": "outreach"
     },
@@ -17777,6 +17797,10 @@
       "crate": "computer"
     },
     {
+      "text": "The mail account or the selected email changed. Check them and try again.",
+      "crate": "connect"
+    },
+    {
       "text": "The mail server confirmed {count} of {count2} moves.",
       "crate": "connect"
     },
@@ -17790,6 +17814,10 @@
     },
     {
       "text": "The mail server is busy: {msg}",
+      "crate": "connect"
+    },
+    {
+      "text": "The mail server listed this folder more than once.",
       "crate": "connect"
     },
     {
@@ -18115,6 +18143,10 @@
     {
       "text": "The owner review for this request has already ended.",
       "crate": "kernel"
+    },
+    {
+      "text": "The owner reviews changes to recurring billing.",
+      "crate": "business"
     },
     {
       "text": "The owner reviews each change to a customer or lead.",
@@ -18499,6 +18531,10 @@
     {
       "text": "The record that {value} belonged to is gone, so nothing is sent from it until a person says whose it is.",
       "crate": "connect"
+    },
+    {
+      "text": "The recurring billing terms changed. Ask for approval again.",
+      "crate": "business"
     },
     {
       "text": "The region must lie inside the app's window.",
@@ -20178,6 +20214,10 @@
     },
     {
       "text": "This key was used for a different email or account.",
+      "crate": "connect"
+    },
+    {
+      "text": "This key was used for a different mail change.",
       "crate": "connect"
     },
     {

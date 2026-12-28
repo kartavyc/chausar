@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Choose fields or a lifecycle step to change.": "बदलने के लिए फ़ील्ड या चरण चुनें।",
+  "A reason belongs to a lifecycle step.": "कारण के साथ वह चरण भी चुनें जिसके लिए आप इसे बता रहे हैं।",
+  "Edit a customer or lead": "ग्राहक या संभावित ग्राहक की जानकारी बदलें",
+  Stage: "चरण",
+  "The owner reviews each change to a customer or lead.":
+    "ग्राहक या संभावित ग्राहक की जानकारी में हर बदलाव की समीक्षा मालिक करते हैं।",
+  "Open the recurring plan again and use its current version.":
+    "नियमित बिल की योजना दोबारा खोलें और उसके मौजूदा संस्करण का इस्तेमाल करें।",
+  "The owner reviews changes to recurring billing.": "नियमित बिल में बदलावों की समीक्षा मालिक करते हैं।",
+  "The recurring billing terms changed. Ask for approval again.":
+    "नियमित बिल की शर्तें बदल गई हैं। दोबारा मंज़ूरी माँगें।",
   "Claim an AI sign-in notice": "AI के साइन-इन की सूचना दिखाने के लिए लें",
   "This step needs a separate approval.": "इस कदम के लिए अलग से मंज़ूरी चाहिए।",
   "Check the request and its outcome before settling this finding.":

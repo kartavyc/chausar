@@ -2,6 +2,18 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "An earlier read status change for this email still needs checking.":
+    "इस ईमेल को पहले पढ़ा या अपठित चिह्नित किया गया था। उसका नतीजा अभी जाँचना बाकी है।",
+  "Check the email in the mailbox before settling the receipt.":
+    "रसीद का निपटारा करने से पहले मेलबॉक्स में ईमेल जाँचें।",
+  "Mark an email read in {folder} in {account}": "{account} के {folder} में एक ईमेल को पढ़ा हुआ चिह्नित करें",
+  "Mark an email unread in {folder} in {account}": "{account} के {folder} में एक ईमेल को अपठित चिह्नित करें",
+  "Read status": "पढ़ने की स्थिति",
+  "That selectable mail folder no longer exists.": "चुना हुआ मेल फ़ोल्डर अब मौजूद नहीं है।",
+  "The mail account or the selected email changed. Check them and try again.":
+    "मेल खाता या चुना गया ईमेल बदल गया है। दोनों जाँचकर दोबारा कोशिश करें।",
+  "The mail server listed this folder more than once.": "मेल सर्वर की सूची में यह फ़ोल्डर एक से ज़्यादा बार है।",
+  "This key was used for a different mail change.": "इस कुंजी का इस्तेमाल मेल में किसी दूसरे बदलाव के लिए हुआ था।",
   "The original email, recipient or account is unavailable. Review the conversation again.":
     "पहले वाला ईमेल, पाने वाला या खाता उपलब्ध नहीं है। बातचीत दोबारा जाँचें।",
   "Choose the conversation with the original email.": "वह बातचीत चुनें जिसमें पहला ईमेल है।",
