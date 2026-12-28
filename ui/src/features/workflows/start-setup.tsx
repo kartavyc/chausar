@@ -83,7 +83,7 @@ export function StartSetup({ step, def, workflow, names, set, change, problems }
         <HookSetup key={workflow + ":" + step.id} step={step} workflow={workflow} set={set} />
       )}
       {on === "object" && <ObjectStart config={c} set={set} error={wrong(problems, "type")} />}
-      {on === "message" && <MessageStart config={c} set={set} />}
+      {on === "message" && <MessageStart config={c} set={set} def={def} node={step.id} />}
       {on === "event" && (
         <>
           <EventPick

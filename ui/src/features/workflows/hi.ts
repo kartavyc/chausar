@@ -213,6 +213,29 @@ export const hi = {
   "Exact sender or domain": "भेजने वाले का पूरा पता या डोमेन",
   "Use a full email, phone number or chat ID. For one email domain, enter @example.com.":
     "पूरा ईमेल पता, फ़ोन नंबर या चैट आईडी लिखें। किसी एक ईमेल डोमेन के लिए @example.com लिखें।",
+  "Add bot address": "बॉट का ईमेल पता जोड़ें",
+  "Bot address": "बॉट का ईमेल पता",
+  "Remove bot address": "बॉट का ईमेल पता हटाएँ",
+  "Only the workspace owner can set a bot address.": "केवल कार्यक्षेत्र का मालिक बॉट का ईमेल पता सेट कर सकता है।",
+  "This server does not support bot email.": "इस सर्वर पर बॉट के लिए ईमेल की सुविधा उपलब्ध नहीं है।",
+  "Choose one supported receiving email account to use this bot address.":
+    "बॉट के इस पते के लिए ईमेल पाने वाला एक समर्थित खाता चुनें।",
+  "Could not check whether this mailbox supports bot email.":
+    "यह जाँच नहीं हो सकी कि इस मेलबॉक्स में बॉट के लिए ईमेल की सुविधा है या नहीं।",
+  "Checking whether bot email is available.": "बॉट के लिए ईमेल की सुविधा की उपलब्धता जाँची जा रही है।",
+  "This mailbox cannot verify email senders. Bot email is disabled for this draft.":
+    "यह मेलबॉक्स ईमेल भेजने वालों की पुष्टि नहीं कर सकता। इस ड्राफ़्ट में बॉट के लिए ईमेल की सुविधा बंद है।",
+  "Use an address that already receives mail in this account.":
+    "ऐसा पता लिखें जिस पर इस खाते में पहले से ईमेल आती है।",
+  "Enter the full bot address, such as bot+alias@example.com.":
+    "बॉट का पूरा ईमेल पता लिखें, जैसे bot+alias@example.com।",
+  "The mailbox must verify the sender. Chausar checks the delivery address when the mailbox can confirm it. Otherwise, the bot address must appear in To or Cc. Only one live trigger can use a bot address in this account.":
+    "मेलबॉक्स को भेजने वाले की पुष्टि करनी होगी। अगर मेलबॉक्स बता सकता है कि ईमेल किस पते पर पहुँची, तो चौसर उस पते की जाँच करता है। वरना बॉट का पता To या Cc में होना चाहिए। इस खाते में बॉट के किसी पते का इस्तेमाल एक ही लाइव ट्रिगर कर सकता है।",
+  "Use one active Agent step in this workflow. Connect it directly to this trigger and choose a specific agent.":
+    "इस वर्कफ़्लो में एक ही सक्रिय एजेंट चरण रखें। इसे सीधे इस ट्रिगर से जोड़ें और उस चरण में एक एजेंट चुनें।",
+  "Use a full email address or @example.com. The mailbox must verify the sender.":
+    "पूरा ईमेल पता या @example.com लिखें। मेलबॉक्स को भेजने वाले की पुष्टि करनी होगी।",
+  "Enter an email address or @example.com for the sender.": "भेजने वाले का ईमेल पता या @example.com लिखें।",
   "Sender contains": "भेजने वाले के पते में ये शब्द हों",
   "Matches part of an address or chat ID.": "पते या चैट आईडी के किसी हिस्से से मेल खाता है।",
   "Subject contains": "विषय में ये शब्द हों",

@@ -1,8 +1,9 @@
-import type { Connection } from "@/contracts";
+import type { Connection, Mailbox } from "@/contracts";
 import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Field, Input, Select } from "@/kit";
-import type { Config } from "./model";
+import { BotAddress } from "./bot-address";
+import type { Config, Def } from "./model";
 import type { SetupProps } from "./setup";
 import { openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
@@ -12,12 +13,23 @@ const channels = new Set([...email, "telegram", "whatsapp", "slack", "discord"])
 
 /** Pick the actual connector that reports each message. A missing or changed
  * account is never silently replaced with the first account or with all. */
-export function MessageStart({ config: c, set }: { config: Config; set: SetupProps["set"] }) {
+export function MessageStart({
+  config: c,
+  set,
+  def,
+  node,
+}: {
+  config: Config;
+  set: SetupProps["set"];
+  def: Def;
+  node: string;
+}) {
   const q = useOp("connections.list", {}, { topics: ["connections"] });
   const channel = (c.channel as string) ?? "any";
   const exact = typeof c.sender === "string" ? c.sender.trim() : "";
-  const needsEmail =
-    !!exact && (channel === "any_email" || email.has(channel)) && !/^[^@\s]*@[^@\s]+$/.test(exact);
+  const botMail = c.bot_address !== undefined;
+  const emailSender = /^[^@\s]*@[^@\s]+$/.test(exact);
+  const needsEmail = !botMail && !!exact && (channel === "any_email" || email.has(channel)) && !emailSender;
   const options = [
     { value: "any", label: t("Anywhere") },
     { value: "any_email", label: t("Any email account") },
@@ -31,7 +43,7 @@ export function MessageStart({ config: c, set }: { config: Config; set: SetupPro
   ];
   if (!options.some((o) => o.value === channel))
     options.push({ value: channel, label: channel === "email" ? t("Email (older setting)") : channel });
-  const mailbox = c.mailbox as { connection_id: string; account_id: string } | undefined;
+  const mailbox = c.mailbox as Mailbox | undefined;
   const accounts = (q.data ?? []).filter(
     (a) =>
       a.state === "ready" &&
@@ -108,13 +120,30 @@ export function MessageStart({ config: c, set }: { config: Config; set: SetupPro
           {t("Choose one email account to filter by folder or Gmail label.")}
         </p>
       ) : null}
+      <BotAddress
+        mailbox={chosen && email.has(chosen.connector) ? mailbox : undefined}
+        value={c.bot_address}
+        def={def}
+        node={node}
+        set={set}
+      />
       <Field
         label={t("Exact sender or domain")}
-        optional
-        hint={t("Use a full email, phone number or chat ID. For one email domain, enter @example.com.")}
+        optional={!botMail}
+        hint={
+          botMail
+            ? t("Use a full email address or @example.com. The mailbox must verify the sender.")
+            : t("Use a full email, phone number or chat ID. For one email domain, enter @example.com.")
+        }
+        error={
+          botMail && !/^[^@\s]*@[^@\s.]+(?:\.[^@\s.]+)+$/.test(exact)
+            ? t("Enter an email address or @example.com for the sender.")
+            : undefined
+        }
       >
         <Input
           value={(c.sender as string) ?? ""}
+          aria-required={botMail || undefined}
           onChange={(e) => set({ sender: e.target.value || undefined }, "sender")}
         />
       </Field>

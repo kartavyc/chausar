@@ -4,7 +4,7 @@ import type { CheckRule, WorkflowField, HumanChoice, NodeKind, WorkflowProblem }
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Choices, Field, Input, Segmented, Select, Switch } from "@/kit";
-import type { Config, Def, Step } from "./model";
+import { type Config, type Def, type Step, OUT, portOf } from "./model";
 import type { Names } from "./names";
 import { FieldsEditor, Labels, Named, Part, Rules, Span } from "./rows";
 import { StartSetup } from "./start-setup";
@@ -58,17 +58,31 @@ export function Setup(p: SetupProps): ReactNode {
     case "trigger":
       return <StartSetup {...p} />;
     case "agent":
-    case "model":
+    case "model": {
+      const forBotMail =
+        p.step.kind === "agent" &&
+        p.def.nodes.some(
+          (node) =>
+            node.kind === "trigger" &&
+            node.config?.on === "message" &&
+            node.config.bot_address !== undefined &&
+            p.def.edges.some(
+              (edge) => edge.from === node.id && edge.to === p.step.id && portOf(edge) === OUT,
+            ),
+        );
       return (
         <>
           {p.step.kind === "agent" && (
             <Field label={t("Who")}>
               <Select
-                value={(c.agent_id as string) ?? "lead"}
+                value={(c.agent_id as string) ?? (forBotMail ? "" : "lead")}
+                placeholder={forBotMail ? t("Choose an agent") : undefined}
                 onChange={(v) => set({ agent_id: v === "lead" ? undefined : v })}
                 options={[
-                  { value: "lead", label: t("Your lead agent") },
-                  ...p.names.team.filter((a) => !a.lead).map((a) => ({ value: a.id, label: a.name })),
+                  ...(forBotMail ? [] : [{ value: "lead", label: t("Your lead agent") }]),
+                  ...p.names.team
+                    .filter((a) => forBotMail || !a.lead)
+                    .map((a) => ({ value: a.id, label: a.name })),
                 ]}
               />
             </Field>
@@ -107,6 +121,7 @@ export function Setup(p: SetupProps): ReactNode {
           </Part>
         </>
       );
+    }
     case "tool":
     case "browser":
     case "computer":

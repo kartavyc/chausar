@@ -2,7 +2,7 @@
  * Changing a workflow, without any screen: every function takes a definition and gives a new one.
  * The engine decides whether the result is right; this only keeps the drawing in one piece.
  */
-import type { NodeKind, WorkflowDefinition, WorkflowNode } from "@/contracts";
+import type { Mailbox, NodeKind, WorkflowDefinition, WorkflowNode } from "@/contracts";
 import { t } from "@/i18n";
 import {
   type Port,
@@ -323,15 +323,19 @@ export const configure = (def: Def, id: string, change: Config): Def => {
   const n = find(def, id);
   if (!n) return def;
   const config = { ...(n.config as Config), ...change };
-  // A different mailbox can have the same label ID. Preserve the requirement for
-  // a folder until the owner explicitly chooses a new one or removes the filter.
-  if (
-    config.on === "message" &&
-    "mailbox" in change &&
-    !("folder_id" in change) &&
-    config.folder_id !== undefined
-  )
-    config.folder_id = "";
+  if (config.on === "message" && "mailbox" in change) {
+    // A different mailbox can have the same label ID.
+    if (!("folder_id" in change) && config.folder_id !== undefined) config.folder_id = "";
+    const before = n.config?.mailbox as Mailbox | undefined;
+    const after = config.mailbox as Mailbox | undefined;
+    // Keep the bot address required until it is entered for the new mailbox or removed.
+    if (
+      !("bot_address" in change) &&
+      config.bot_address !== undefined &&
+      (before?.connection_id !== after?.connection_id || before?.account_id !== after?.account_id)
+    )
+      config.bot_address = "";
+  }
   for (const k of Object.keys(config)) if (config[k] === undefined) delete config[k];
   return patch(def, id, { config: config as Step["config"] });
 };
