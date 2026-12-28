@@ -80,6 +80,31 @@ impl ConsentPause {
 }
 
 #[tokio::test]
+async fn close_while_dial_waits_to_reserve_the_reply_grant_blocks_the_post() {
+    let mut f = Fixture::with_recovery(Default::default(), true).await;
+    let control = Arc::new(ConsentPause::default());
+    let connect = Connect::default();
+    connect.hub().set_base("twilio", &f.url);
+    connect.hub().set_base("phone_callback_origin", "https://fixture.invalid");
+    let k = testkit::kernel(vec![Box::new(connect), Box::new(PausedConsent(control.clone()))]).await;
+    f.owner = testkit::owner(&k);
+    let c = &f.owner;
+    f.line = c.call("phone.connect", setup()).await.unwrap();
+    let review = c.call("phone.review", offered(&f)).await.unwrap();
+    let key = json!({"line_id":f.line["id"],"review_id":review["review_id"]});
+    *control.at.lock().unwrap() = Some(PauseAt::Dispatch("phone.speak"));
+    let close = async {
+        tokio::time::timeout(Duration::from_secs(5), control.paused.notified()).await.unwrap();
+        c.call("phone.conversation_close", key.clone()).await.unwrap();
+        control.resume.notify_one();
+    };
+    let (result, ()) = tokio::join!(c.call("phone.speak", review), close);
+    assert_eq!(result.unwrap_err().code, Code::Conflict);
+    assert!(c.call("phone.conversation_status", key).await.unwrap().is_null());
+    assert!(f.sim.lock().unwrap().posts.is_empty());
+}
+
+#[tokio::test]
 async fn concurrent_do_not_contact_blocks_gather_transitions_and_phone_dispatches() {
     for stage in ["dial", "opt-in", "speech", "answer"] {
         let mut f = Fixture::with_recovery(Default::default(), true).await;

@@ -167,6 +167,24 @@ async fn terminal_callback_before_ack_does_not_leave_conversation_authority() {
     assert_eq!(gather, "<Response><Hangup/></Response>");
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn close_before_the_dial_ack_revokes_even_a_proved_call() {
+    let f = Fixture::with_recovery(Default::default(), true).await;
+    let c = &f.owner;
+    f.record(true).await;
+    let review = c.call("phone.review", offered(&f)).await.unwrap();
+    let mut dial = pin!(c.call("phone.speak", review.clone()));
+    wait_for_create_post(&f, dial.as_mut()).await;
+    let call = Call::from_post(&f, &review, Value::Null).await;
+    assert_eq!(call.event(&call.completion, OUT, &[("CallStatus", "initiated")]).await.status(), 204);
+    c.call("phone.conversation_close", call.key.clone()).await.unwrap();
+    let gather = call.event(&call.press, OUT, &[("Digits", "1")]).await.text().await.unwrap();
+    assert_eq!(gather, "<Response><Hangup/></Response>");
+    assert_eq!(dial.await.unwrap()["parties"]["sid"], OUT);
+    assert!(call.status(c).await.is_null());
+    assert_eq!(f.sim.lock().unwrap().posts.len(), 1);
+}
+
 #[tokio::test]
 async fn exact_gather_retries_preserve_one_reply_and_its_original_deadline() {
     let f = Fixture::with_recovery(Default::default(), true).await;

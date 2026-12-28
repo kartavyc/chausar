@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { PhoneCall, PhoneLanguage, PhoneReview } from "@/contracts";
-import { type OpName, asError, useCall, useOp, useOperations } from "@/engine";
+import { useEffect, useRef, useState } from "react";
+import type { ConversationKey, ConversationStatus, PhoneCall, PhoneReview, ReplyReview } from "@/contracts";
+import { asError, useCall, useOp, useOperations } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Input } from "@/kit";
 import type { EngineError } from "@/engine";
@@ -13,33 +13,29 @@ const ops = {
   close: "phone.conversation_close",
 } as const;
 
-export type ConversationReview = PhoneReview & {
-  callback_origin?: string | null;
-  conversation_prompts?: { disclosure: string; opt_in: string; listen: string } | null;
-};
-
-export type ConversationKey = { line_id: string; review_id: string };
-type Status =
-  | { state: "waiting_for_consent" }
-  | { state: "waiting_for_reply" }
-  | { state: "reply_ready"; text: string; remaining_ms: number };
-
-type ReplyReview = {
-  id: string;
-  call_id: string;
-  recipient: string;
-  language: PhoneLanguage;
-  request: { key: ConversationKey; message: string };
-};
+export function ownPhoneConversation(key: ConversationKey, close: (key: ConversationKey) => void) {
+  let active = true;
+  return {
+    key,
+    owns(reviewId: string) {
+      return active && key.review_id === reviewId;
+    },
+    close() {
+      if (!active) return;
+      active = false;
+      close(key);
+    },
+  };
+}
 
 export function usePhoneConversationAvailable() {
   const { data } = useOperations();
   const supported = Object.values(ops).every((op) => data?.has(op));
-  const check = useOp(ops.available as OpName, {}, { enabled: supported });
+  const check = useOp(ops.available, {}, { enabled: supported });
   return supported && !check.error && check.data === true;
 }
 
-export function ConversationDisclosure({ review }: { review: ConversationReview }) {
+export function ConversationDisclosure({ review }: { review: PhoneReview }) {
   const prompts = review.conversation_prompts;
   if (!prompts) return null;
   return (
@@ -62,26 +58,22 @@ export function ConversationDisclosure({ review }: { review: ConversationReview 
   );
 }
 
-type View = Status | "loading" | "closed" | "sending" | "sent";
+type View = ConversationStatus | "loading" | "closed" | "sending" | "sent";
 
 export function PhoneConversation({
   target,
   callEnded = false,
   close,
+  revoke,
   updated,
 }: {
   target: ConversationKey;
   callEnded?: boolean;
   close: () => void;
+  revoke: (key: ConversationKey) => void;
   updated: (call: PhoneCall) => void;
 }) {
   const call = useCall();
-  // These operations are typed locally until the shared contracts are regenerated.
-  const invoke = useCallback(
-    <T,>(operation: (typeof ops)[keyof typeof ops], input: object, signal?: AbortSignal) =>
-      call(operation as OpName, input as never, signal) as Promise<T>,
-    [call],
-  );
   const { line_id, review_id } = target;
   const [view, setView] = useState<View>("loading");
   const [draft, setDraft] = useState("");
@@ -91,9 +83,6 @@ export function PhoneConversation({
   const [ended, setEnded] = useState(callEnded);
   const polling = useRef<AbortController | null>(null);
   const action = useRef<AbortController | null>(null);
-  const teardown = useRef<
-    { invoke: typeof invoke; key: ConversationKey; timer: ReturnType<typeof setTimeout> } | undefined
-  >(undefined);
 
   // A later history response can lag behind the terminal observation.
   if (callEnded && !ended) {
@@ -107,17 +96,8 @@ export function PhoneConversation({
 
   useEffect(() => {
     const key = { line_id, review_id };
-    const pending = teardown.current;
-    if (
-      pending?.invoke === invoke &&
-      pending.key.line_id === line_id &&
-      pending.key.review_id === review_id
-    ) {
-      clearTimeout(pending.timer);
-    }
-    teardown.current = undefined;
     if (ended) {
-      void invoke(ops.close, key).catch(() => {});
+      revoke(key);
       return;
     }
     const controller = new AbortController();
@@ -134,14 +114,14 @@ export function PhoneConversation({
       setDraft("");
       setView("closed");
       setError(failure);
-      void invoke(ops.close, key).catch(() => {});
+      revoke(key);
     }
 
     async function poll() {
       if (controller.signal.aborted) return;
       const before = performance.now();
       try {
-        const status = await invoke<Status | null>(ops.status, key, controller.signal);
+        const status = await call(ops.status, key, controller.signal);
         if (controller.signal.aborted) return;
         if (!status) {
           end();
@@ -169,12 +149,8 @@ export function PhoneConversation({
       action.current?.abort();
       clearTimeout(timer);
       clearTimeout(expiry);
-      // React can immediately remount effects in development. Revoke only
-      // after a real unmount, or when the engine or call binding changes.
-      const cleanup = setTimeout(() => void invoke(ops.close, key).catch(() => {}), 0);
-      teardown.current = { invoke, key, timer: cleanup };
     };
-  }, [ended, invoke, line_id, review_id]);
+  }, [ended, call, line_id, review_id, revoke]);
 
   async function reviewResponse() {
     if (ended || action.current || typeof view === "string" || view.state !== "reply_ready") return;
@@ -183,7 +159,7 @@ export function PhoneConversation({
     setReviewing(true);
     setError(undefined);
     try {
-      const exact = await invoke<ReplyReview>(
+      const exact = await call(
         ops.review,
         { key: { line_id, review_id }, message: draft },
         controller.signal,
@@ -208,8 +184,9 @@ export function PhoneConversation({
     setDraft("");
     setError(undefined);
     try {
-      const result = await invoke<PhoneCall>(ops.answer, review, controller.signal);
+      const result = await call(ops.answer, review, controller.signal);
       if (!controller.signal.aborted) {
+        revoke({ line_id, review_id });
         setView("sent");
         updated(result);
       }
@@ -217,7 +194,7 @@ export function PhoneConversation({
       if (!controller.signal.aborted) {
         setView("closed");
         setError(asError(reason));
-        void invoke(ops.close, { line_id, review_id }).catch(() => {});
+        revoke({ line_id, review_id });
       }
     } finally {
       action.current = null;
@@ -265,7 +242,7 @@ export function ConversationTurn({
   reviewResponse,
   speakResponse,
 }: {
-  view: Status;
+  view: ConversationStatus;
   draft: string;
   write: (draft: string) => void;
   review?: ReplyReview;

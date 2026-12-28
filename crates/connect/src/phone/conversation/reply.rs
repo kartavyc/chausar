@@ -121,27 +121,28 @@ async fn answer(c: Ctx, review: ReplyReview) -> Result<PhoneCall> {
             "One reviewed response on a live phone call",
             json!({"parties":grant.parties, "content":content_hash(&json!(review.request.message))}),
             || async {
-                let result = review::dispatch(
-                    &c,
-                    &grant.message,
-                    |id| {
+                let result =
+                    review::dispatch(&c, &grant.message, request, &line, &grant.parties, |tx, id, post| {
                         if id != grant.consent_id {
                             return Err(stale());
                         }
                         sessions.change(&c, key, |s| {
-                            if !matches_review(&s.phase) {
+                            if !matches_review(&s.phase) || !s.proves_call(tx, ws, &grant.parties.sid)? {
                                 return Err(stale());
                             }
-                            s.phase = Phase::Finished;
+                            post.try_send()?;
+                            if post.complete() {
+                                s.phase = Phase::Finished;
+                            }
                             Ok(())
                         })?;
-                        sessions.forget(ws, key);
+                        if post.complete() {
+                            sessions.forget(ws, key);
+                        }
                         Ok(())
-                    },
-                    calls::submit(request, &line, &grant.parties, false),
-                )
-                .await;
-                if matches!(result, Dispatch::Rejected(_)) && !c.cancel.is_cancelled() {
+                    })
+                    .await;
+                if !matches!(result, Dispatch::Rejected(_)) || !c.cancel.is_cancelled() {
                     sessions.forget(ws, key);
                 }
                 result

@@ -1,7 +1,7 @@
 //! Only the owner can mint or redeem a review. What the owner saw must match
 //! again, including the exact voice, spoken disclosure, price and consent row.
 use super::calls::{self, PhoneCall, PhoneParties};
-use super::{Api, PhoneLine, changed, load, lock, number, owner};
+use super::{Api, PhoneLine, changed, load, lock, media, number, owner, twilio};
 use super::{conversation, receipt_recovery};
 use crate::{content_hash, inbox};
 use chausar_kernel::rusqlite::{Connection, params};
@@ -11,9 +11,6 @@ use chausar_kernel::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::future::{Future, poll_fn};
-use std::pin::pin;
-use std::task::{Context, Poll};
 
 pub(super) const OUTGOING_REVIEW_TTL: Ms = 5 * MINUTE;
 
@@ -161,7 +158,7 @@ pub(super) async fn with_consent<T>(
     for _ in 0..5 {
         let version = observer.version()?;
         let proof = consent(c, m).await;
-        match c.k.db().write_as(&c.actor.to_string(), |tx| {
+        match c.write(|tx| {
             if observer.version()? != version {
                 return Ok(Err(action));
             }
@@ -186,26 +183,15 @@ pub(super) async fn with_consent<T>(
 pub(super) async fn dispatch(
     c: &Ctx,
     m: &PhoneMessage,
-    ready: impl FnOnce(&str) -> Result<()>,
-    send: impl Future<Output = Dispatch>,
+    request: reqwest::Request,
+    line: &PhoneLine,
+    parties: &PhoneParties,
+    mut send: impl FnMut(&Tx, &str, &mut twilio::Submission) -> Result<()>,
 ) -> Dispatch {
-    let mut send = pin!(send);
-    let waker = poll_fn(|cx| Poll::Ready(cx.waker().clone())).await;
-    // Admit and start the request while the consent check still holds the
-    // database writer. Await the provider response with the writer released.
-    let mut started = None;
-    let gate = with_consent(c, m, |_, id| {
-        ready(id)?;
-        started = Some(send.as_mut().poll(&mut Context::from_waker(&waker)));
-        Ok(())
+    calls::submit(c, twilio::Submission::connect(request), line, parties, Some(m), |tx, id, post| {
+        send(tx, id.ok_or_else(stale)?, post)
     })
-    .await;
-    // Once polled, a local transaction error cannot prove the request stayed here.
-    match started {
-        Some(Poll::Pending) => send.await,
-        Some(Poll::Ready(result)) => result,
-        None => Dispatch::Rejected(gate.err().unwrap_or_else(stale)),
-    }
+    .await
 }
 
 fn available(c: &Ctx, consent_id: &str, m: &PhoneMessage) -> Result<()> {
@@ -325,13 +311,32 @@ pub(super) async fn review(c: Ctx, m: PhoneMessage) -> Result<PhoneReview> {
     c.write(|tx| {
         if tx.execute(
             "UPDATE phone_lines SET review_hash=? WHERE workspace_id=? AND id=?",
-            params![content_hash(&json!(q)), ws, l.id],
+            params![review_hash(&q), ws, l.id],
         )? != 1
         {
             return Err(changed());
         }
         Ok(q)
     })
+}
+
+fn listen_prefix(review: &str) -> String {
+    format!("listen:{review}:")
+}
+
+fn review_hash(q: &PhoneReview) -> String {
+    let hash = content_hash(&json!(q));
+    if q.request.listen { format!("{}{hash}", listen_prefix(&q.review_id)) } else { hash }
+}
+
+pub(super) fn revoke(tx: &Tx, ws: &str, line: &str, review: &str) -> Result<()> {
+    let prefix = listen_prefix(review);
+    tx.execute(
+        "UPDATE phone_lines SET review_hash=NULL WHERE workspace_id=?1 AND id=?2
+         AND substr(review_hash,1,length(?3))=?3",
+        params![ws, line, prefix],
+    )?;
+    Ok(())
 }
 
 pub(super) fn facts(v: &Value) -> Facts {
@@ -354,11 +359,13 @@ pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
     let _guard = lock(&c).await?;
     let ws = owner(&c)?;
     let (l, api) = load(&c, &q.request.line_id)?;
+    let revision = media::workspace_revision(&c, ws)?;
+    let claim = q.request.listen.then(|| listen_prefix(&q.review_id));
     c.write(|tx| {
         if tx.now >= q.expires_at
             || tx.execute(
-                "UPDATE phone_lines SET review_hash=NULL WHERE workspace_id=? AND id=? AND review_hash=?",
-                params![ws, l.id, content_hash(&json!(q))],
+                "UPDATE phone_lines SET review_hash=? WHERE workspace_id=? AND id=? AND review_hash=?",
+                params![claim, ws, l.id, review_hash(&q)],
             )? != 1
         {
             return Err(stale());
@@ -366,6 +373,7 @@ pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
         Ok(())
     })?;
     let m = &q.request;
+    let mut dial = m.listen.then(|| conversation::Dial::new(&c, &q)).transpose()?;
     if quote(&c, &l, &api, m.clone(), q.review_id.clone(), q.expires_at).await? != q {
         return Err(stale());
     }
@@ -419,28 +427,37 @@ pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
             "One automated service message by phone",
             request,
             || {
-                dispatch(
-                    &c,
-                    m,
-                    |id| {
-                        if id != q.consent_id || c.k.now() >= q.expires_at {
+                dispatch(&c, m, req, &l, &p, |tx, id, post| {
+                    if id != q.consent_id
+                        || c.k.now() >= q.expires_at
+                        || media::workspace_revision(&c, ws)? != revision
+                        || super::line(&c)?.as_ref() != Some(&l)
+                    {
+                        return Err(stale());
+                    }
+                    if let Some(dial) = &dial {
+                        let claimed: bool = tx.query_row(
+                            "SELECT EXISTS(SELECT 1 FROM phone_lines
+                                 WHERE workspace_id=? AND id=? AND review_hash=?)",
+                            params![ws, l.id, claim],
+                            |row| row.get(0),
+                        )?;
+                        if !claimed {
                             return Err(stale());
                         }
-                        if m.listen {
-                            conversation::reserve(&c, &l, &q)?;
-                        }
-                        Ok(())
-                    },
-                    calls::submit(req, &l, &p, false),
-                )
+                        dial.send(&c, &l, &q, revision, post)
+                    } else {
+                        post.try_send()
+                    }
+                })
             },
         )
         .await;
     let result = receipt.and_then(|r| {
         serde_json::from_value::<PhoneCall>(r.response.ok_or_else(changed)?).map_err(|_| changed())
     });
-    if m.listen {
-        conversation::dial_result(&c, &q, result.as_ref().ok());
+    if let (Some(dial), Ok(call)) = (&mut dial, &result) {
+        dial.accepted(&c, call);
     }
     result
 }

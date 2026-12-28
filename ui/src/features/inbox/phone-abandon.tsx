@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type EngineError,
+  type Input,
   type OpName,
+  type Output,
   asError,
   useCall,
   useOp,
@@ -18,23 +20,7 @@ const ops = {
   abandon: "phone.abandon",
 } as const;
 
-type Proof = "waiting" | "ambiguous" | "ready";
-
-type Offer = {
-  id: string;
-  created_at: number;
-  proof: Proof;
-  original_line_connected: boolean;
-  review_after: number;
-  can_review: boolean;
-  abandoned_at: number | null;
-};
-
-type Review = Pick<Offer, "id" | "created_at" | "proof" | "original_line_connected"> & {
-  from: string | null;
-  to: string | null;
-  version: string;
-};
+type Offer = Output<typeof ops.list>[number];
 
 export function usePhoneAbandonAvailable() {
   const operations = useOperations();
@@ -48,18 +34,29 @@ export function usePhoneAbandonAvailable() {
   );
 }
 
-function evidence(proof: Proof) {
-  if (proof === "ambiguous") return t("Twilio reported conflicting call references.");
-  if (proof === "ready") return t("Twilio reported a call reference for this receipt.");
-  return t("Waiting for Twilio to identify this call.");
+function evidence(offer: Offer) {
+  switch (offer.proof) {
+    case "ambiguous":
+      return t("Twilio reported conflicting call references.");
+    case "ready":
+      return offer.verification_failed
+        ? t("Chausar could not verify this call reference.")
+        : t("Twilio reported a call reference for this receipt.");
+    case "waiting":
+      return t("Waiting for Twilio to identify this call.");
+    case "unavailable":
+      return t(
+        "Review the call in Twilio and the receipt in Activity. This check needs a call reference from Twilio.",
+      );
+  }
 }
 
 export function PhoneAbandon() {
   const call = useCall();
   const client = useQueryClient();
   const workspace = useWorkspace().id;
-  function invoke<T>(op: (typeof ops)[keyof typeof ops], input: object, signal?: AbortSignal) {
-    return (call(op as OpName, input as never, signal) as Promise<T>).catch((error) => {
+  function invoke<N extends OpName>(op: N, input: Input<N>, signal?: AbortSignal) {
+    return call(op, input, signal).catch((error) => {
       throw asError(error);
     });
   }
@@ -71,11 +68,11 @@ export function PhoneAbandon() {
     gcTime: 0,
     refetchInterval: 5000,
   });
-  const review = useMutation<Review, EngineError, string>({
+  const review = useMutation<Output<typeof ops.review>, EngineError, string>({
     mutationFn: (id) => invoke(ops.review, { id }),
     gcTime: 0,
   });
-  const abandon = useMutation<unknown, EngineError, Pick<Review, "id" | "version">>({
+  const abandon = useMutation<Output<typeof ops.abandon>, EngineError, Input<typeof ops.abandon>>({
     mutationFn: (input) => invoke(ops.abandon, input),
     onSettled: () => {
       review.reset();
@@ -89,6 +86,7 @@ export function PhoneAbandon() {
       offer.can_review ||
       offer.abandoned_at != null ||
       !offer.original_line_connected ||
+      offer.verification_failed ||
       offer.proof !== "ready",
   );
   if (recovery.error) return <ErrorNote error={recovery.error} />;
@@ -108,7 +106,7 @@ export function PhoneAbandon() {
               {offer.abandoned_at != null ? (
                 <>
                   <p role="status">{t("Attempt abandoned. The outcome remains uncertain.")}</p>
-                  {offer.proof !== "waiting" && <p className="text-fg2">{evidence(offer.proof)}</p>}
+                  {offer.proof !== "waiting" && <p className="text-fg2">{evidence(offer)}</p>}
                 </>
               ) : (
                 <>
@@ -116,7 +114,7 @@ export function PhoneAbandon() {
                     <p className="text-fg2">{t("The original phone line is disconnected.")}</p>
                   )}
                   {(offer.original_line_connected || offer.proof !== "waiting") && (
-                    <p className="text-fg2">{evidence(offer.proof)}</p>
+                    <p className="text-fg2">{evidence(offer)}</p>
                   )}
                   {!offer.can_review ? (
                     <p role="status">{t("Wait for the call window to end before reviewing this attempt.")}</p>

@@ -33,6 +33,7 @@ struct Simulator {
     uncertain: bool,
     drop_outbound_ack: bool,
     wrong_recovery_read: bool,
+    recovery_status: Option<&'static str>,
     ended: bool,
     ringing: bool,
 }
@@ -187,18 +188,23 @@ impl Fixture {
                             owner.call("consent.record", input).await.unwrap();
                         }
                     }
-                    let v = state.lock().unwrap().answer(
-                        method,
-                        path,
-                        std::str::from_utf8(&raw[at + 4..]).unwrap(),
-                    );
+                    let (status, v) = {
+                        let mut sim = state.lock().unwrap();
+                        let status = if method == "GET" && path.ends_with(&format!("/Calls/{OUT}.json")) {
+                            sim.recovery_status.unwrap_or("200 OK")
+                        } else {
+                            "200 OK"
+                        };
+                        let v = sim.answer(method, path, std::str::from_utf8(&raw[at + 4..]).unwrap());
+                        (status, v)
+                    };
                     if v.is_null() {
                         // The provider has already accepted the POST. Close before acknowledging it.
                         break;
                     }
-                    let body = v.to_string();
+                    let body = if status == "200 OK" { v.to_string() } else { "{}".into() };
                     let response = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     );
                     stream.write_all(response.as_bytes()).await.unwrap();

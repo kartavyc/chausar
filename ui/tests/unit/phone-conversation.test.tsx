@@ -1,23 +1,66 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
+import type { PhoneReview } from "@/contracts";
 import {
   ConversationDisclosure,
   ConversationTurn,
-  type ConversationReview,
+  ownPhoneConversation,
 } from "@/features/inbox/phone-conversation";
 import { prefs } from "@/kit/prefs";
 
 const original = prefs.get();
 afterEach(() => prefs.set(original));
 
-const review = {
-  request: { language: "hindi" },
+const review: PhoneReview = {
+  request: { line_id: "line-1", peer: "+12025550102", language: "hindi", message: "Fictional words" },
+  account: "fictional account",
+  from: "+12025550101",
+  to: "+12025550102",
+  spoken: "Fictional words",
+  rate: "0.02",
+  estimate: { currency: "USD", minor: 2 },
+  consent_id: "consent-1",
+  review_id: "review-1",
+  expires_at: 2000,
   conversation_prompts: {
     disclosure: "Fictional disclosure",
     opt_in: "Press 1 to agree",
     listen: "Fictional speech prompt",
   },
-} as const as ConversationReview;
+};
+
+it("revokes the approved grant when the panel closes before the dial acknowledgement", async () => {
+  const close = vi.fn();
+  const key = { line_id: review.request.line_id, review_id: review.review_id };
+  const grant = ownPhoneConversation(key, close);
+  const accept = vi.fn();
+  const dial = Promise.withResolvers<void>();
+  const completion = dial.promise.then(() => {
+    if (grant.owns(review.review_id)) accept();
+  });
+  expect(grant.owns(review.review_id)).toBe(true);
+  grant.close();
+  expect(close).toHaveBeenCalledExactlyOnceWith(key);
+  dial.resolve();
+  await completion;
+  grant.close();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(accept).not.toHaveBeenCalled();
+});
+
+it("closes the grant through its original workspace binding when the panel changes workspace", () => {
+  const close = vi.fn();
+  const key = { line_id: review.request.line_id, review_id: review.review_id };
+  const previous = ownPhoneConversation(key, (target) => close("previous workspace", target));
+  previous.close();
+  const next = ownPhoneConversation({ line_id: "line-2", review_id: "review-2" }, (target) =>
+    close("next workspace", target),
+  );
+  expect(close).toHaveBeenCalledExactlyOnceWith("previous workspace", key);
+  expect(previous.owns(review.review_id)).toBe(false);
+  expect(next.owns(review.review_id)).toBe(false);
+  expect(next.owns("review-2")).toBe(true);
+});
 
 it("renders the exact reviewed consent prompts only when a reply was requested", () => {
   const optional = renderToStaticMarkup(<ConversationDisclosure review={review} />);

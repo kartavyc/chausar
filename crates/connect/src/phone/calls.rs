@@ -1,11 +1,13 @@
 //! Live observations belong to Twilio. Accept only this account, line, direction,
 //! party and call reference. An outgoing call must also have our own receipt.
-use super::{PhoneLine, changed, load, lock, number, owner, receipt_recovery, sid, twilio};
+use super::{PhoneLine, changed, load, lock, number, owner, receipt_recovery, review, sid, twilio};
 use chausar_kernel::rusqlite::{OptionalExtension, params};
-use chausar_kernel::{Code, Ctx, Dispatch, Error, Facts, Ms, Result};
+use chausar_kernel::{Code, Ctx, Dispatch, Error, Facts, Ms, Result, Tx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::future::Future;
+use std::time::Duration;
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -250,26 +252,56 @@ pub(super) async fn checked(
 /// A successful HTTP code alone says nothing about which call was changed.
 /// A malformed, redirected, timed-out or server-error response stays uncertain.
 pub(super) async fn submit(
-    req: reqwest::RequestBuilder,
+    c: &Ctx,
+    connect: impl Future<Output = Result<twilio::Submission>>,
     l: &PhoneLine,
     p: &PhoneParties,
-    ending: bool,
+    consent: Option<&review::PhoneMessage>,
+    mut authorize: impl FnMut(&Tx, Option<&str>, &mut twilio::Submission) -> Result<()>,
 ) -> Dispatch {
     let unknown = || Dispatch::Unknown(uncertain().message);
-    let Ok(r) = req.send().await else { return unknown() };
-    if matches!(r.status().as_u16(), 400 | 401 | 403 | 404 | 422 | 429) {
-        return Dispatch::Rejected(twilio::refused(r.status().as_u16()));
+    let mut started = false;
+    let stop = c.k.stopping();
+    let response = tokio::select! {
+        biased;
+        _ = c.cancel.cancelled() => Err(Error::new(Code::Cancelled, "Stopped.")),
+        _ = stop.cancelled() => Err(Error::new(Code::Cancelled, "Stopped.")),
+        response = tokio::time::timeout(Duration::from_secs(10), async {
+            let mut post = connect.await?;
+            while !post.complete() {
+                post.writable().await?;
+                let result = if let Some(message) = consent {
+                    review::with_consent(c, message, |tx, id| authorize(tx, Some(id), &mut post)).await
+                } else {
+                    c.write(|tx| authorize(tx, None, &mut post))
+                };
+                // A local commit error after the write leaves a possible send.
+                started = post.started();
+                result?;
+            }
+            post.response().await
+        }) => response.unwrap_or_else(|_| Err(Error::unavailable(
+            "Twilio did not return the expected call details."
+        ))),
+    };
+    let r = match response {
+        Ok(reply) => reply,
+        Err(_) if started => return unknown(),
+        Err(e) => return Dispatch::Rejected(e),
+    };
+    if matches!(r.status, 400 | 401 | 403 | 404 | 422 | 429) {
+        return Dispatch::Rejected(twilio::refused(r.status));
     }
-    if !r.status().is_success() {
+    if !(200..300).contains(&r.status) {
         return unknown();
     }
-    let Ok(row) = r.json::<Value>().await else { return unknown() };
+    let Ok(row) = serde_json::from_slice::<Value>(&r.body) else { return unknown() };
     let Some(call) = PhoneCall::parse(l, &row) else { return unknown() };
     if call.parties.from != p.from
         || call.parties.to != p.to
         || (p.sid.is_empty() && call.incoming)
         || (!p.sid.is_empty() && call.parties.sid != p.sid)
-        || (ending && matches!(call.status.as_str(), "queued" | "ringing" | "in-progress"))
+        || (consent.is_none() && matches!(call.status.as_str(), "queued" | "ringing" | "in-progress"))
     {
         return unknown();
     }
@@ -297,15 +329,22 @@ pub(super) async fn end(c: Ctx, p: PhoneParties) -> Result<PhoneCall> {
     let req = api.post(Some(&p.sid), &[("Status", status)])?;
     super::conversation::hangup(&c, &p);
     let receipt = c
-        .external("phone.end", &format!("phone.end:{}", p.sid), "End this phone call", json!(p), || async {
-            // The receipt is written before the request leaves. A forget can
-            // remove this call's local ownership while that write is in progress.
-            match current.belongs(&c) {
-                Ok(true) => submit(req, &l, &p, true).await,
-                Ok(false) => Dispatch::Rejected(changed()),
-                Err(e) => Dispatch::Rejected(e),
-            }
+        .external("phone.end", &format!("phone.end:{}", p.sid), "End this phone call", json!(p), || {
+            submit(&c, twilio::Submission::connect(req), &l, &p, None, |_, _, post| {
+                if c.cancel.is_cancelled()
+                    || c.k.stopping().is_cancelled()
+                    || super::line(&c)?.as_ref() != Some(&l)
+                    || !current.belongs(&c)?
+                {
+                    return Err(changed());
+                }
+                post.try_send()
+            })
         })
         .await?;
     serde_json::from_value(receipt.response.ok_or_else(changed)?).map_err(|_| changed())
 }
+
+#[cfg(test)]
+#[path = "calls/dispatch_tests.rs"]
+mod dispatch_tests;

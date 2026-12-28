@@ -262,6 +262,29 @@ fn no_proof() -> Error {
     Error::new(Code::Uncertain, "Twilio has not proved which call belongs to this receipt.")
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum VerificationFailure {
+    NotFound,
+    Mismatch,
+    Claimed,
+}
+
+fn has_failed_verification(response: &Value) -> bool {
+    response["verification_failure"].is_string()
+}
+
+fn claimed_sid(db: &Connection, ws: &str, id: &str, call_sid: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak' AND id!=?
+          AND ((state='confirmed' AND json_extract(response,'$.parties.sid')=?)
+            OR (state IN ('sending','uncertain') AND
+                (json_extract(response,'$.callback_sid')=?3 OR json_extract(response,'$.conflicting_callback_sid')=?3))))",
+        params![ws, id, call_sid],
+        |r| r.get(0),
+    )?)
+}
+
 pub(super) async fn reconcile(c: &Ctx, l: &PhoneLine, api: &Api, id: &str) -> Result<PhoneCall> {
     let ws = owner(c)?;
     let r = c.read(|db| pending(db, ws, l, id))?;
@@ -270,10 +293,12 @@ pub(super) async fn reconcile(c: &Ctx, l: &PhoneLine, api: &Api, id: &str) -> Re
     if c.k.is_forgotten(ws, &[to.to_owned()], None)?[0] {
         return Err(changed());
     }
-    let row = api.fetch(call_sid).await?;
-    let call = PhoneCall::parse(l, &row)
-        .filter(|v| !v.incoming && v.parties.sid == call_sid && v.parties.to == to)
-        .ok_or_else(no_proof)?;
+    let call = match api.find_call(call_sid).await? {
+        Some(row) => PhoneCall::parse(l, &row)
+            .filter(|v| !v.incoming && v.parties.sid == call_sid && v.parties.to == to)
+            .ok_or(VerificationFailure::Mismatch),
+        None => Err(VerificationFailure::NotFound),
+    };
     if c.k.is_forgotten(ws, &[to.to_owned()], None)?[0] || super::line(c)?.as_ref() != Some(l) {
         return Err(changed());
     }
@@ -282,24 +307,30 @@ pub(super) async fn reconcile(c: &Ctx, l: &PhoneLine, api: &Api, id: &str) -> Re
         if r.request != current.request || r.response != current.response || r.attempts != current.attempts {
             return Err(no_proof());
         }
-        let claimed: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak' AND id!=?
-              AND ((state='confirmed' AND json_extract(response,'$.parties.sid')=?)
-                OR (state IN ('sending','uncertain') AND
-                    (json_extract(response,'$.callback_sid')=?3 OR json_extract(response,'$.conflicting_callback_sid')=?3))))",
-            params![ws, id, call_sid],
-            |r| r.get(0),
-        )?;
-        if claimed {
-            return Err(no_proof());
+        let failure = match call {
+            Ok(call) if !claimed_sid(tx, ws, id, call_sid)? => {
+                tx.execute(
+                    "UPDATE receipts SET response=?,error=NULL WHERE id=?",
+                    params![json!(call).to_string(), id],
+                )?;
+                external::settle(tx, id, true, None)?;
+                return Ok(Some(call));
+            }
+            Ok(_) => VerificationFailure::Claimed,
+            Err(failure) => failure,
+        };
+        // Keep the first failed check as evidence without settling the receipt.
+        // A later check may still confirm this SID until the owner abandons it.
+        if !current.response.as_ref().is_some_and(has_failed_verification) {
+            tx.execute(
+                "UPDATE receipts SET response=json_set(response,'$.verification_failure',json(?)) WHERE id=?",
+                params![json!(failure).to_string(), id],
+            )?;
+            tx.emit(NewEvent::new(ws, "receipts", "phone_verification_failed", id, json!({})))?;
         }
-        tx.execute(
-            "UPDATE receipts SET response=?,error=NULL WHERE id=?",
-            params![json!(call).to_string(), id],
-        )?;
-        external::settle(tx, id, true, None)?;
-        Ok(call)
-    })
+        Ok(None)
+    })?
+    .ok_or_else(no_proof)
 }
 
 fn abandoned_at(r: &external::Receipt) -> Option<Ms> {
@@ -322,6 +353,7 @@ struct AbandonOffer {
     id: String,
     created_at: Ms,
     proof: Proof,
+    verification_failed: bool,
     original_line_connected: bool,
     review_after: Ms,
     can_review: bool,
@@ -330,7 +362,9 @@ struct AbandonOffer {
 
 impl AbandonOffer {
     fn for_receipt(r: &external::Receipt, current_line: Option<&str>, now: Ms) -> Self {
-        let proof = Proof::of(&r.request, r.response.as_ref().unwrap_or(&Value::Null));
+        let response = r.response.as_ref().unwrap_or(&Value::Null);
+        let proof = Proof::of(&r.request, response);
+        let verification_failed = has_failed_verification(response);
         let original_line_connected = current_line == r.request["line_id"].as_str();
         let can_verify = proof == Proof::Ready
             && original_line_connected
@@ -338,11 +372,13 @@ impl AbandonOffer {
             && r.request["to"].as_str().is_some_and(number);
         let abandoned_at = abandoned_at(r);
         let review_after = r.updated_at.saturating_add(CALL_WINDOW);
-        let can_review = abandoned_at.is_none() && now >= review_after && !can_verify;
+        let can_review =
+            abandoned_at.is_none() && now >= review_after && (!can_verify || verification_failed);
         Self {
             id: r.id.clone(),
             created_at: r.created_at,
             proof,
+            verification_failed,
             original_line_connected,
             review_after,
             can_review,

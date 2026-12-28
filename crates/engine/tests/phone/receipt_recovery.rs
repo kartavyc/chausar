@@ -3,14 +3,15 @@ use chausar_server::{App, Config, OwnerToken};
 
 async fn lose_ack(f: &Fixture) -> (Value, reqwest::Url) {
     f.record(true).await;
+    let previous_posts = f.sim.lock().unwrap().posts.len();
     f.sim.lock().unwrap().drop_outbound_ack = true;
     let quote = f.quote().await;
     let err = f.owner.call("phone.speak", quote.clone()).await.unwrap_err();
     assert_eq!(err.code, Code::Uncertain);
     assert!(f.owner.call("phone.speak", quote).await.is_err());
     let sim = f.sim.lock().unwrap();
-    assert_eq!(sim.posts.len(), 1);
-    let url = reqwest::Url::parse(&sim.posts[0].1["StatusCallback"]).unwrap();
+    assert_eq!(sim.posts.len(), previous_posts + 1);
+    let url = reqwest::Url::parse(&sim.posts[previous_posts].1["StatusCallback"]).unwrap();
     assert_eq!(url.host_str(), Some("fixture.invalid"));
     (err.data.unwrap()["receipt_id"].clone(), url)
 }
@@ -95,6 +96,8 @@ async fn a_lost_ack_recovers_after_restart_and_stop_targets_only_the_proved_call
     assert!(testkit::agent(&k, "fiction").call("phone.recent", input.clone()).await.is_err());
     f.sim.lock().unwrap().wrong_recovery_read = true;
     assert_eq!(owner.call("phone.recent", input.clone()).await.unwrap_err().code, Code::Uncertain);
+    owner.k.clock().advance(2 * MINUTE);
+    let review = review_abandon(&owner, &receipt).await;
     f.sim.lock().unwrap().wrong_recovery_read = false;
     let recovered = owner.call("phone.recent", input).await.unwrap();
     assert_eq!(recovered["calls"][0]["parties"], parties(&f, OUT));
@@ -104,6 +107,7 @@ async fn a_lost_ack_recovers_after_restart_and_stop_targets_only_the_proved_call
     assert_eq!(saved["state"], "confirmed");
     assert_eq!(saved["attempts"], 1);
     assert_eq!(saved["response"]["parties"]["sid"], OUT);
+    assert!(owner.call("phone.abandon", abandon_input(&review)).await.is_err());
     assert!(!saved.to_string().contains(proof.query().unwrap()));
     assert!(owner.call("phone.review", f.message()).await.is_err());
     assert!(owner.call("phone.end", parties(&f, OTHER_OUT)).await.is_err());
@@ -139,6 +143,75 @@ async fn review_abandon(c: &Ctx, receipt: &Value) -> Value {
 
 fn abandon_input(review: &Value) -> Value {
     json!({"id":review["id"],"version":review["version"]})
+}
+
+#[tokio::test]
+async fn failed_verification_allows_abandonment_after_the_original_call_window() {
+    for failure in ["not_found", "mismatch", "claimed"] {
+        let f = Fixture::with_recovery(Default::default(), true).await;
+        let c = &f.owner;
+        let previous_posts = if failure == "claimed" {
+            f.record(true).await;
+            let first = c.call("phone.speak", f.quote().await).await.unwrap();
+            assert_eq!(first["parties"]["sid"], OUT);
+            c.k.clock().advance(1);
+            1
+        } else {
+            0
+        };
+        let (receipt, proof) = lose_ack(&f).await;
+        let id = json!({"id":receipt});
+        let original = c.call("receipts.get", id.clone()).await.unwrap();
+        let (url, callback) = callback_server(c, &proof).await;
+        assert_eq!(report(url, OUT).await, 204);
+        let input = json!({"id":f.line["id"],"recover_receipt":receipt});
+        let before = c.call("phone.recovery", json!({})).await.unwrap()[0].clone();
+        assert_eq!(before["proof"], "ready");
+        assert_eq!(before["verification_failed"], false);
+
+        if failure == "not_found" {
+            f.sim.lock().unwrap().recovery_status = Some("503 Service Unavailable");
+            assert_eq!(c.call("phone.recent", input.clone()).await.unwrap_err().code, Code::Unavailable);
+            assert_eq!(c.call("phone.recovery", json!({})).await.unwrap()[0]["verification_failed"], false);
+            f.sim.lock().unwrap().recovery_status = Some("404 Not Found");
+        }
+        f.sim.lock().unwrap().wrong_recovery_read = failure == "mismatch";
+        let review_after = before["review_after"].as_i64().unwrap();
+        c.k.clock().advance(review_after - c.k.now() - 1);
+        assert_eq!(c.call("phone.recent", input.clone()).await.unwrap_err().code, Code::Uncertain);
+        let failed = c.call("phone.recovery", json!({})).await.unwrap()[0].clone();
+        assert_eq!(failed["verification_failed"], true);
+        assert_eq!(failed["review_after"], review_after);
+        assert_eq!(failed["can_review"], false);
+        assert!(c.call("phone.abandon_review", id.clone()).await.is_err());
+        assert_eq!(f.recent().await["unresolved"], true);
+
+        c.k.clock().advance(1);
+        let review = review_abandon(c, &receipt).await;
+        assert_eq!(review["proof"], "ready");
+        assert_eq!(c.call("phone.recent", input.clone()).await.unwrap_err().code, Code::Uncertain);
+        assert!(c.call("phone.abandon", json!({"id":receipt,"version":"stale"})).await.is_err());
+        let requests = f.sim.lock().unwrap().requests;
+        c.call("phone.abandon", abandon_input(&review)).await.unwrap();
+        assert!(c.call("phone.recent", input).await.is_err());
+        assert_eq!(f.sim.lock().unwrap().requests, requests);
+        assert_eq!(f.recent().await["unresolved"], false);
+        assert_eq!(c.call("phone.review", f.message()).await.unwrap_err().code, Code::Conflict);
+        let saved = c.call("receipts.get", id).await.unwrap();
+        assert_eq!(saved["state"], "uncertain");
+        assert_eq!(saved["attempts"], 1);
+        assert_eq!(saved["key"], original["key"]);
+        assert_eq!(saved["error"], original["error"]);
+        assert_eq!(saved["response"]["callback_sid"], OUT);
+        assert_eq!(saved["response"]["verification_failure"], failure);
+        assert!(saved["response"]["abandoned_at"].is_i64());
+        c.k.clock().advance(1);
+        f.record(true).await;
+        assert!(c.call("phone.review", f.message()).await.is_ok());
+        assert_eq!(f.sim.lock().unwrap().posts.len(), previous_posts + 1);
+        c.k.shutdown().await;
+        callback.await.unwrap();
+    }
 }
 
 #[tokio::test]
@@ -235,8 +308,15 @@ async fn proof_arriving_after_review_requires_a_fresh_owner_decision() {
     assert!(f.owner.call("phone.abandon_review", json!({"id":receipt})).await.is_err());
     assert_eq!(f.recent().await["unresolved"], true);
 
-    assert_eq!(report(url, OTHER_OUT).await, 204);
+    f.sim.lock().unwrap().recovery_status = Some("404 Not Found");
+    let input = json!({"id":f.line["id"],"recover_receipt":receipt});
+    assert_eq!(f.owner.call("phone.recent", input).await.unwrap_err().code, Code::Uncertain);
+    let failed = review_abandon(&f.owner, &receipt).await;
+    assert_ne!(failed["version"], review["version"]);
     assert!(f.owner.call("phone.abandon", abandon_input(&review)).await.is_err());
+
+    assert_eq!(report(url, OTHER_OUT).await, 204);
+    assert!(f.owner.call("phone.abandon", abandon_input(&failed)).await.is_err());
     let review = review_abandon(&f.owner, &receipt).await;
     assert_eq!(review["proof"], "ambiguous");
     f.owner.call("phone.abandon", abandon_input(&review)).await.unwrap();

@@ -6,7 +6,7 @@ mod webhook;
 use super::calls::{PhoneCall, PhoneParties};
 use super::receipt_recovery::{self, Callback};
 use super::review::{self, PhoneLanguage, PhoneMessage, PhoneReview};
-use super::{PhoneLine, changed, line, media, token_name};
+use super::{PhoneLine, changed, line, media, token_name, twilio};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{Code, Ctx, DONE, Done, Empty, Error, Kernel, Ms, Op, Result, SECOND, Setup, Tx};
 use schemars::JsonSchema;
@@ -245,54 +245,89 @@ pub(super) fn no_callback() -> Error {
     Error::unavailable("Set up the public HTTPS phone callback before asking for a reply.")
 }
 
-pub(super) fn reserve(c: &Ctx, line: &PhoneLine, review: &PhoneReview) -> Result<()> {
-    let ws = access(c)?;
-    let revision = media::workspace_revision(c, ws)?;
-    let origin = review.callback_origin.clone().ok_or_else(no_callback)?;
-    let sessions = Sessions::find(&c.k)?;
-    let deadline = Instant::now() + Duration::from_millis(CALL_TIME as u64);
-    let pending = Session {
-        grant: Grant {
-            line: line.clone(),
-            message: review.request.clone(),
-            consent_id: review.consent_id.clone(),
-            origin,
-            parties: PhoneParties {
-                line_id: line.id.clone(),
-                sid: String::new(),
-                from: line.number.clone(),
-                to: review.request.peer.clone(),
-            },
-        },
-        review_id: review.review_id.clone(),
-        revision,
-        deadline,
-        expires_at: c.k.now() + CALL_TIME,
-        phase: Phase::Dialing,
-    };
-    if !pending.valid(c, ws) {
-        return Err(changed());
-    }
-    let mut entries = sessions.lock()?;
-    entries.retain(|_, s| !s.expired(&c.k));
-    if entries.get(ws).is_some_and(|s| s.valid(c, ws)) || entries.len() >= MAX_SESSIONS {
-        return Err(Error::conflict("A phone conversation is already open. Wait for it to end."));
-    }
-    entries.insert(ws.into(), pending);
-    drop(entries);
-    sessions.expire(deadline);
-    Ok(())
+pub(super) struct Dial {
+    sessions: Arc<Sessions>,
+    workspace: String,
+    key: ConversationKey,
+    accepted: bool,
 }
 
-pub(super) fn dial_result(c: &Ctx, review: &PhoneReview, call: Option<&PhoneCall>) {
-    let (Ok(ws), Ok(sessions)) = (access(c), Sessions::find(&c.k)) else { return };
-    let key =
-        ConversationKey { line_id: review.request.line_id.clone(), review_id: review.review_id.clone() };
-    if let Some(call) = call
-        && !call.incoming
-        && matches!(call.status.as_str(), "queued" | "ringing" | "in-progress")
-        && sessions
-            .change(c, &key, |session| {
+impl Dial {
+    pub fn new(c: &Ctx, review: &PhoneReview) -> Result<Self> {
+        Ok(Self {
+            sessions: Sessions::find(&c.k)?,
+            workspace: access(c)?.into(),
+            key: ConversationKey {
+                line_id: review.request.line_id.clone(),
+                review_id: review.review_id.clone(),
+            },
+            accepted: false,
+        })
+    }
+
+    pub fn send(
+        &self,
+        c: &Ctx,
+        line: &PhoneLine,
+        review: &PhoneReview,
+        revision: i64,
+        post: &mut twilio::Submission,
+    ) -> Result<()> {
+        let mut entries = self.sessions.lock()?;
+        let ws = &self.workspace;
+        entries.retain(|_, s| !s.expired(&c.k));
+        if let Some(session) = entries.get(ws).filter(|s| s.valid(c, ws)) {
+            if !session.matches(&self.key) {
+                return Err(Error::conflict("A phone conversation is already open. Wait for it to end."));
+            }
+            return post.try_send();
+        }
+        // Once bytes left, an expired or removed grant must never reappear.
+        if post.started() {
+            return Err(stale());
+        }
+        if entries.len() >= MAX_SESSIONS {
+            return Err(Error::conflict("A phone conversation is already open. Wait for it to end."));
+        }
+        let origin = review.callback_origin.clone().ok_or_else(no_callback)?;
+        let deadline = Instant::now() + Duration::from_millis(CALL_TIME as u64);
+        let pending = Session {
+            grant: Grant {
+                line: line.clone(),
+                message: review.request.clone(),
+                consent_id: review.consent_id.clone(),
+                origin,
+                parties: PhoneParties {
+                    line_id: line.id.clone(),
+                    sid: String::new(),
+                    from: line.number.clone(),
+                    to: review.request.peer.clone(),
+                },
+            },
+            review_id: self.key.review_id.clone(),
+            revision,
+            deadline,
+            expires_at: c.k.now() + CALL_TIME,
+            phase: Phase::Dialing,
+        };
+        if !pending.valid(c, ws) {
+            return Err(changed());
+        }
+        post.try_send()?;
+        if post.started() {
+            entries.insert(ws.clone(), pending);
+            self.sessions.expire(deadline);
+        }
+        Ok(())
+    }
+
+    pub fn accepted(&mut self, c: &Ctx, call: &PhoneCall) {
+        if call.incoming || !matches!(call.status.as_str(), "queued" | "ringing" | "in-progress") {
+            return;
+        }
+        self.accepted = self
+            .sessions
+            .change(c, &self.key, |session| {
                 let sid = &session.grant.parties.sid;
                 if !session.grant.same_parties(&call.parties) || (!sid.is_empty() && sid != &call.parties.sid)
                 {
@@ -304,11 +339,16 @@ pub(super) fn dial_result(c: &Ctx, review: &PhoneReview, call: Option<&PhoneCall
                 }
                 Ok(())
             })
-            .is_ok()
-    {
-        return;
+            .is_ok();
     }
-    sessions.forget(ws, &key);
+}
+
+impl Drop for Dial {
+    fn drop(&mut self) {
+        if !self.accepted {
+            self.sessions.forget(&self.workspace, &self.key);
+        }
+    }
 }
 
 pub(super) fn completed(k: &Kernel, line: &str, review: &str, event: &Callback) {
@@ -349,8 +389,12 @@ pub(super) fn disconnect(c: &Ctx, line: &str) {
 
 async fn close(c: Ctx, key: ConversationKey) -> Result<Done> {
     let ws = access(&c)?;
-    Sessions::find(&c.k)?.forget(ws, &key);
-    Ok(DONE)
+    let sessions = Sessions::find(&c.k)?;
+    c.write(|tx| {
+        review::revoke(tx, ws, &key.line_id, &key.review_id)?;
+        sessions.forget(ws, &key);
+        Ok(DONE)
+    })
 }
 
 pub(super) fn register(s: &mut Setup) {

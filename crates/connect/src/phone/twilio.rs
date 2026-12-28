@@ -1,11 +1,15 @@
 //! Only fixed Twilio origins. Never follow redirects, retry a POST, or retain raw
 //! replies (which may contain account details, URLs or untrusted error text).
+mod post;
+
 use super::{PhoneLine, changed, sid};
 use crate::Hub;
 use chausar_kernel::{Code, Ctx, Error, Money, Result, Secret, money::exponent};
-use reqwest::{Client, RequestBuilder};
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde_json::Value;
 use std::time::Duration;
+
+pub(super) use post::Submission;
 
 pub(super) struct Api {
     http: Client,
@@ -17,6 +21,13 @@ pub(super) struct Api {
 
 fn unreadable() -> Error {
     Error::unavailable("Twilio did not return the expected call details.")
+}
+
+async fn read_json(r: Response) -> Result<Value> {
+    if !r.status().is_success() {
+        return Err(refused(r.status().as_u16()));
+    }
+    r.json().await.map_err(|_| unreadable())
 }
 
 impl Api {
@@ -57,12 +68,12 @@ impl Api {
         Ok(req.basic_auth(&self.account, Some(self.token.expose())))
     }
 
+    async fn get_response(&self, req: RequestBuilder) -> Result<Response> {
+        self.auth(req)?.send().await.map_err(|_| unreadable())
+    }
+
     async fn get(&self, req: RequestBuilder) -> Result<Value> {
-        let r = self.auth(req)?.send().await.map_err(|_| unreadable())?;
-        if !r.status().is_success() {
-            return Err(refused(r.status().as_u16()));
-        }
-        r.json().await.map_err(|_| unreadable())
+        read_json(self.get_response(req).await?).await
     }
 
     pub async fn verify(&self, number: &str, incoming: bool) -> Result<String> {
@@ -116,19 +127,29 @@ impl Api {
     }
 
     pub async fn fetch(&self, id: &str) -> Result<Value> {
+        self.find_call(id).await?.ok_or_else(|| refused(404))
+    }
+
+    pub async fn find_call(&self, id: &str) -> Result<Option<Value>> {
         if !sid(id, "CA") {
             return Err(changed());
         }
-        self.get(self.http.get(format!("{}/Calls/{id}.json", self.base))).await
+        let r = self.get_response(self.http.get(format!("{}/Calls/{id}.json", self.base))).await?;
+        if r.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        read_json(r).await.map(Some)
     }
 
-    pub fn post(&self, id: Option<&str>, form: &[(&str, &str)]) -> Result<RequestBuilder> {
+    pub fn post(&self, id: Option<&str>, form: &[(&str, &str)]) -> Result<reqwest::Request> {
         let path = match id {
             Some(id) if sid(id, "CA") => format!("Calls/{id}"),
             Some(_) => return Err(changed()),
             None => "Calls".to_string(),
         };
-        self.auth(self.http.post(format!("{}/{path}.json", self.base)).form(form))
+        self.auth(self.http.post(format!("{}/{path}.json", self.base)).form(form))?
+            .build()
+            .map_err(|_| unreadable())
     }
 }
 

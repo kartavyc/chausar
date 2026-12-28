@@ -1,8 +1,15 @@
 import { Phone, PhoneIncoming, PhoneOutgoing } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import type { PhoneCall, PhoneLanguage, PhoneLine, PhoneParties } from "@/contracts";
-import { type EngineError, opQuery, useAction, useEngine, useHasAll, useOp, useWorkspace } from "@/engine";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import type {
+  ConversationKey,
+  PhoneCall,
+  PhoneLanguage,
+  PhoneLine,
+  PhoneParties,
+  PhoneReview,
+} from "@/contracts";
+import { opQuery, useAction, useCall, useEngine, useHasAll, useOp, useWorkspace } from "@/engine";
 import { language, t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Load, Select, Time, money } from "@/kit";
@@ -10,12 +17,11 @@ import { useOwner } from "@/shell/role";
 import { PhoneAbandon, usePhoneAbandonAvailable } from "./phone-abandon";
 import {
   ConversationDisclosure,
-  type ConversationKey,
-  type ConversationReview,
   PhoneConversation,
+  ownPhoneConversation,
   usePhoneConversationAvailable,
 } from "./phone-conversation";
-import { PhoneRecovery, type PhoneReceiptHistory } from "./phone-recovery";
+import { PhoneRecovery } from "./phone-recovery";
 import { fullNumber, PhoneSetup } from "./phone-setup";
 
 export function PhoneEntry() {
@@ -94,11 +100,40 @@ function Desk({ line, refresh, canAbandon }: { line: PhoneLine; refresh: () => v
   const [confirm, setConfirm] = useState(false);
   const [answer, reply] = useState<PhoneParties>();
   const [accepted, show] = useState<PhoneCall>();
-  const [conversation, setConversation] = useState<ConversationKey & { sid: string }>();
+  const [conversation, setConversation] = useState<{ key: ConversationKey; sid?: string }>();
+  const grant = useRef<ReturnType<typeof ownPhoneConversation> | undefined>(undefined);
+  const call = useCall();
+  const revoke = useCallback(() => {
+    grant.current?.close();
+    grant.current = undefined;
+  }, []);
+  const revokeReview = useCallback(
+    (key: ConversationKey) => {
+      if (grant.current?.owns(key.review_id)) revoke();
+    },
+    [revoke],
+  );
+  // The approval belongs to this panel, engine and workspace even while the
+  // dial is awaiting its acknowledgement and the composer is still visible.
+  useLayoutEffect(() => revoke, [call, revoke]);
+  const dismiss = () => {
+    revoke();
+    setConversation(undefined);
+  };
+  const approve = (review: PhoneReview) => {
+    if (!review.conversation_prompts) return true;
+    if (grant.current) return false;
+    const key = { line_id: review.request.line_id, review_id: review.review_id };
+    grant.current = ownPhoneConversation(key, (approved) => {
+      void call("phone.conversation_close", approved).catch(() => {});
+    });
+    setConversation({ key });
+    return true;
+  };
   const watch = accepted && live(accepted) ? accepted.parties : undefined;
   // Phone numbers, watches and live controls should not remain cached when
   // the owner closes the panel or changes which call to follow.
-  const history = useQuery<PhoneReceiptHistory, EngineError>({
+  const history = useQuery({
     ...opQuery(useEngine(), useWorkspace().id, "phone.recent", { id: line.id, watch }),
     refetchInterval: 5000,
     refetchOnMount: "always",
@@ -108,6 +143,20 @@ function Desk({ line, refresh, canAbandon }: { line: PhoneLine; refresh: () => v
     show(call);
     reply(undefined);
     if (!live(call) && !watch) void history.refetch();
+  };
+  const finish = (review: PhoneReview, result?: PhoneCall) => {
+    if (!review.conversation_prompts) {
+      if (result) update(result);
+      return;
+    }
+    const current = grant.current;
+    if (!current?.owns(review.review_id)) return;
+    if (result) update(result);
+    if (result && live(result)) {
+      setConversation({ key: current.key, sid: result.parties.sid });
+    } else {
+      dismiss();
+    }
   };
   const end = useAction("phone.end", { onSuccess: update, quiet: true });
   const disconnect = useAction("phone.disconnect", { onSuccess: refresh });
@@ -198,12 +247,13 @@ function Desk({ line, refresh, canAbandon }: { line: PhoneLine; refresh: () => v
       {answer && !incomingLive && (
         <p role="status">{t("This caller is no longer on the line. No callback will be placed.")}</p>
       )}
-      {conversation ? (
+      {conversation?.sid ? (
         <PhoneConversation
-          key={conversation.review_id}
-          target={{ line_id: conversation.line_id, review_id: conversation.review_id }}
+          key={conversation.key.review_id}
+          target={conversation.key}
           callEnded={callEnded}
-          close={() => setConversation(undefined)}
+          close={dismiss}
+          revoke={revokeReview}
           updated={update}
         />
       ) : (
@@ -213,12 +263,8 @@ function Desk({ line, refresh, canAbandon }: { line: PhoneLine; refresh: () => v
           answer={answer}
           back={() => reply(undefined)}
           blocked={!!history.data?.unresolved || !incomingLive}
-          update={(call, review) => {
-            update(call);
-            if (review.conversation_prompts && live(call)) {
-              setConversation({ line_id: line.id, review_id: review.review_id, sid: call.parties.sid });
-            }
-          }}
+          approve={approve}
+          finish={finish}
         />
       )}
       <div>
@@ -268,18 +314,20 @@ function Compose({
   answer,
   back,
   blocked,
-  update,
+  approve,
+  finish,
 }: {
   line: PhoneLine;
   answer?: PhoneParties;
   back: () => void;
   blocked: boolean;
-  update: (call: PhoneCall, review: ConversationReview) => void;
+  approve: (review: PhoneReview) => boolean;
+  finish: (review: PhoneReview, result?: PhoneCall) => void;
 }) {
   const [peer, setPeer] = useState(answer?.from ?? "");
   const [message, write] = useState("");
   const [voice, choose] = useState<PhoneLanguage>(language() === "hi" ? "hindi" : "english");
-  const [review, setReview] = useState<ConversationReview>();
+  const [review, setReview] = useState<PhoneReview>();
   const [listen, setListen] = useState(false);
   const conversationAvailable = usePhoneConversationAvailable();
   const check = useAction("phone.review", { quiet: true, onSuccess: setReview });
@@ -290,7 +338,7 @@ function Compose({
       setPeer("");
       setReview(undefined);
       setListen(false);
-      update(call, approved);
+      finish(approved, call);
     },
   });
   const pending = check.isPending || speak.isPending;
@@ -337,7 +385,13 @@ function Compose({
               kind="primary"
               busy={pending}
               disabled={blocked}
-              onClick={() => speak.mutate(review, { onError: () => setReview(undefined) })}
+              onClick={() => {
+                if (!approve(review)) return;
+                void speak.mutateAsync(review).catch(() => {
+                  setReview(undefined);
+                  finish(review);
+                });
+              }}
             >
               {answer
                 ? t("Approve and speak on this call")
@@ -370,10 +424,10 @@ function Compose({
               />
             </Field>
             <Field label={t("Spoken language")}>
-              <Select
+              <Select<PhoneLanguage>
                 disabled={pending}
                 value={voice}
-                onChange={(v) => choose(v as PhoneLanguage)}
+                onChange={choose}
                 options={[
                   { value: "english", label: t("English") },
                   { value: "hindi", label: t("Hindi") },
