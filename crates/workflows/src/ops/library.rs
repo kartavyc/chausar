@@ -78,6 +78,13 @@ pub struct WorkflowGet {
     #[serde(default)]
     pub version: Option<u32>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WorkflowVersions {
+    pub id: String,
+    /// To read older versions, pass the last version number from the previous page.
+    #[serde(default)]
+    pub before: Option<u32>,
+}
 /// Either a saved workflow or a definition.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -436,8 +443,7 @@ async fn publish_facts(ctx: Ctx, v: Value) -> Facts {
         let (w, version, hash) = ctx.read(|c| meant(c, &ws, &i))?;
         let def = ctx.read(|c| store::definition(c, &hash))?;
         let cat = Catalog::load(&ctx).await?;
-        let from = ctx.read(|c| library::versions(c, &w))?;
-        let by = from.into_iter().find(|x| x.version == version).map(|x| x.by).unwrap_or_default();
+        let by = ctx.read(|c| library::version_author(c, &w.id, version))?;
         let starts = starts(&def, Some(&cat)).join(", or ");
         let says = format!(
             "Let \"{}\" run by itself, version {version}, last changed by {by}. It starts: {starts}. {}",
@@ -603,10 +609,15 @@ pub fn register(s: &mut Setup) {
         },
     );
     o.add(Op::read("workflows.validate", "Check a workflow").describe("Everything wrong with a definition or a saved workflow, per step, in plain words with a fix. `assume` adds things that will exist by the time it runs."), check);
-    o.add(Op::read("workflows.versions", "List the versions of a workflow"), |c: Ctx, i: ById| async move {
-        let ws = c.workspace()?.to_string();
-        c.read(|db| library::versions(db, &library::get(db, &ws, &i.id)?)) as Result<Vec<Version>>
-    });
+    o.add(
+        Op::read("workflows.versions", "List the versions of a workflow").describe(
+            "Returns up to 50 versions, newest first. Pass before with the last version to see older versions.",
+        ),
+        |c: Ctx, i: WorkflowVersions| async move {
+            let ws = c.workspace()?.to_string();
+            c.read(|db| library::versions(db, &library::get(db, &ws, &i.id)?, i.before)) as Result<Vec<Version>>
+        },
+    );
     o.add(
         Op::write("workflows.restore", "Go back to an earlier version").describe(
             "Puts an earlier version back as a new one. What runs does not change until you publish.",

@@ -68,7 +68,6 @@ export function VersionPreview({
       actions={
         canRestore &&
         current &&
-        !alreadyCurrent &&
         current.version !== version && (
           <Button
             kind="primary"

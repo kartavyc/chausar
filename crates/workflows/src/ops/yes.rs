@@ -185,8 +185,7 @@ pub async fn publish(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
     let ws = ctx.workspace()?.to_string();
     let (w, version, def, by, live) = ctx.read(|c| {
         let (w, version, hash) = meant(c, &ws, &i)?;
-        let by = library::versions(c, &w)?.into_iter().find(|x| x.version == version).map(|x| x.by);
-        let by = by.unwrap_or_default();
+        let by = library::version_author(c, &w.id, version)?;
         // "agent:agt_..." is the agent by its name.
         let by = named(&ctx, c, &json!(by.rsplit(':').next()), by.clone())?;
         let live = w.live_version.filter(|l| *l != version);

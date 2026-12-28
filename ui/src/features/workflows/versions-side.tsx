@@ -30,11 +30,17 @@ export function VersionsSide({
   onClose: () => void;
   onPick: (node: string) => void;
 }) {
-  const versions = useOp("workflows.versions", { id: w.id });
   const names = useNames();
   const [shown, setShown] = useState<number | null>(null);
-  const [page, setPage] = useState(0);
-  const first = page * VERSIONS_PER_PAGE;
+  const [pages, setPages] = useState<number[]>([]);
+  const before = pages.at(-1);
+  const input = { id: w.id, before };
+  const versions = useOp("workflows.versions", input, {
+    // Older engines return the whole list and ignore the cursor.
+    select: (list) =>
+      (before === undefined ? list : list.filter((v) => v.version < before)).slice(0, VERSIONS_PER_PAGE),
+  });
+  const oldest = versions.data?.at(-1)?.version ?? 1;
   const restore = (n: number, hash: string) =>
     void editing
       .restore(n, { hash, draft: editing.def })
@@ -57,7 +63,7 @@ export function VersionsSide({
         {(list) => (
           <>
             <List aria-label={t("Versions")}>
-              {list.slice(first, first + VERSIONS_PER_PAGE).map((v) => (
+              {list.map((v) => (
                 <Row
                   key={v.version}
                   title={t("Version {n}", { n: v.version })}
@@ -95,8 +101,7 @@ export function VersionsSide({
                       items={[
                         { label: t("Preview version"), onSelect: () => onPreview(v.version) },
                         canRestore &&
-                          v.version !== w.version &&
-                          (editing.saving !== "saved" || v.hash !== editing.hash()) && {
+                          v.version !== w.version && {
                             label: t("Bring this one back"),
                             onSelect: () => restore(v.version, v.hash),
                           },
@@ -117,16 +122,12 @@ export function VersionsSide({
                 </Row>
               ))}
             </List>
-            {list.length > VERSIONS_PER_PAGE && (
+            {(oldest > 1 || pages.length > 0) && (
               <nav aria-label={t("Versions")} className="flex justify-between gap-2 pt-3">
-                <Button size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                <Button size="sm" disabled={pages.length === 0} onClick={() => setPages(pages.slice(0, -1))}>
                   {t("Newer versions")}
                 </Button>
-                <Button
-                  size="sm"
-                  disabled={first + VERSIONS_PER_PAGE >= list.length}
-                  onClick={() => setPage(page + 1)}
-                >
+                <Button size="sm" disabled={oldest <= 1} onClick={() => setPages([...pages, oldest])}>
                   {t("Older versions")}
                 </Button>
               </nav>

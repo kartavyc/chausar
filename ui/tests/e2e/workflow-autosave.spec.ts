@@ -234,7 +234,7 @@ test("the versions panel pages history in groups of 50 and can still restore the
   app,
   page,
 }) => {
-  const { ws, w, title, quiet } = await setup(app);
+  const { ws, w, get, title, quiet } = await setup(app);
   for (let version = 2; version <= 51; version++) {
     await app.call(
       "workflows.save",
@@ -246,6 +246,8 @@ test("the versions panel pages history in groups of 50 and can still restore the
       ws,
     );
   }
+  const recent = (await app.call("workflows.versions", { id: w.id }, ws)) as { version: number }[];
+  expect(recent.map((v) => v.version)).toEqual(Array.from({ length: 50 }, (_, index) => 51 - index));
   await app.open(page, "/workflows/" + w.id, ws);
   await page.getByRole("button", { name: "More", exact: true }).last().click();
   await page.getByRole("menuitem", { name: "Versions" }).click();
@@ -253,11 +255,23 @@ test("the versions panel pages history in groups of 50 and can still restore the
   await expect(list.getByRole("button", { name: /^Version \d+$/ })).toHaveCount(50);
   await page.getByRole("button", { name: "Older versions" }).click();
   await expect(list.getByRole("button", { name: /^Version \d+$/ })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Older versions" })).toBeDisabled();
+  await page.getByRole("button", { name: "Newer versions" }).click();
+  await expect(list.getByRole("button", { name: "Version 51", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Older versions" }).click();
   await list.getByRole("button", { name: "Version 1", exact: true }).hover();
   await list.getByRole("button", { name: "More for version 1" }).click();
   await page.getByRole("menuitem", { name: "Bring this one back" }).click();
+  await expect(page.getByText("Version 1 is back as the newest one.", { exact: true })).toBeVisible();
   await expect.poll(() => title()).toBe("Show proof");
   expect(await title(51)).toBe("Proof 51");
+  await list.getByRole("button", { name: "Version 1", exact: true }).hover();
+  await list.getByRole("button", { name: "More for version 1" }).click();
+  await page.getByRole("menuitem", { name: "Preview version" }).click();
+  const preview = page.getByRole("dialog", { name: "Preview version 1" });
+  await expect(preview.getByText("This version matches the saved draft.")).toBeVisible();
+  await preview.getByRole("button", { name: "Bring this one back" }).click();
+  await expect.poll(async () => (await get()).version).toBe(53);
   await quiet();
 });
 

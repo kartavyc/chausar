@@ -98,10 +98,15 @@ pub fn hands_of(c: &Connection, id: &str, version: u32) -> Result<Hands> {
 pub fn definition(c: &Connection, id: &str, version: u32) -> Result<Definition> {
     store::definition(c, &hash_of(c, id, version)?)
 }
-pub fn versions(c: &Connection, w: &Workflow) -> Result<Vec<Version>> {
-    let mut q =
-        c.prepare_cached("SELECT * FROM workflow_versions WHERE workflow_id=? ORDER BY version DESC")?;
-    let rows = q.query_map([&w.id], |r| {
+const VERSION_PAGE_SIZE: u32 = 50;
+
+pub fn versions(c: &Connection, w: &Workflow, before: Option<u32>) -> Result<Vec<Version>> {
+    let mut q = c.prepare_cached(
+        "SELECT * FROM workflow_versions WHERE workflow_id=?1 AND version<?2
+         ORDER BY version DESC LIMIT ?3",
+    )?;
+    let before = before.map_or(i64::from(u32::MAX) + 1, i64::from);
+    let rows = q.query_map(params![w.id, before, VERSION_PAGE_SIZE], |r| {
         let version = r.get("version")?;
         Ok(Version {
             workflow_id: r.get("workflow_id")?,
@@ -116,6 +121,14 @@ pub fn versions(c: &Connection, w: &Workflow) -> Result<Vec<Version>> {
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn version_author(c: &Connection, id: &str, version: u32) -> Result<String> {
+    Ok(c.query_row(
+        "SELECT by FROM workflow_versions WHERE workflow_id=?1 AND version=?2",
+        params![id, version],
+        |r| r.get(0),
+    )?)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
@@ -150,6 +163,17 @@ const SAME_SITTING: Ms = 15 * MINUTE;
 /// `by` is the caller, nobody when that is the owner. `from` is who wrote the definition when it was
 /// not typed here: an earlier version, a file. Without it the owner's save makes it the owner's.
 pub fn save(tx: &Tx, ws: &str, i: WorkflowSave, by: Hands, from: Option<Hands>) -> Result<Workflow> {
+    save_draft(tx, ws, i, by, from, false)
+}
+
+fn save_draft(
+    tx: &Tx,
+    ws: &str,
+    i: WorkflowSave,
+    by: Hands,
+    from: Option<Hands>,
+    restoring: bool,
+) -> Result<Workflow> {
     if i.title.as_ref().is_some_and(|t| t.trim().is_empty()) {
         return Err(Error::invalid("Give the workflow a name."));
     }
@@ -203,7 +227,7 @@ pub fn save(tx: &Tx, ws: &str, i: WorkflowSave, by: Hands, from: Option<Hands>) 
     let mut version = w.version;
     if let Some(def) = &i.definition {
         let hash = store::keep(tx, def)?;
-        if hash != hash_of(tx, &id, w.version)? {
+        if restoring || hash != hash_of(tx, &id, w.version)? {
             let mut hands = match from {
                 Some(h) => h,
                 // The owner's own change is theirs; what a package wrote around it stays the package's.
@@ -212,7 +236,8 @@ pub fn save(tx: &Tx, ws: &str, i: WorkflowSave, by: Hands, from: Option<Hands>) 
             };
             hands::join(&mut hands, package);
             hands::join(&mut hands, by);
-            let same: bool = note.is_none()
+            let same: bool = !restoring
+                && note.is_none()
                 && w.live_version != Some(w.version)
                 && tx.query_row(
                     "SELECT by=?3 AND note IS NULL AND updated_at>?4 AND NOT EXISTS(SELECT 1 FROM workflow_runs r WHERE r.workflow_id=?1 AND r.version=?2) FROM workflow_versions WHERE workflow_id=?1 AND version=?2",
@@ -295,7 +320,7 @@ pub(crate) fn restore_reviewed(
     }
     let def = definition(tx, id, version)?;
     let from = hands_of(tx, id, version)?;
-    save(
+    save_draft(
         tx,
         ws,
         WorkflowSave {
@@ -307,6 +332,7 @@ pub(crate) fn restore_reviewed(
         },
         by,
         Some(from),
+        true,
     )
 }
 

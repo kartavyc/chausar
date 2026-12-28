@@ -207,6 +207,23 @@ describe("autosave", () => {
     expect(copies()).toEqual([]);
   });
 
+  it("saves a queued edit when the previous save committed but its answer was lost", async () => {
+    const screen = await open();
+    const pending = Promise.withResolvers<void>();
+    engine.beforeWrite = () => pending.promise;
+    engine.loseAnswer = true;
+    await screen.type("First write");
+    await screen.wait();
+    await screen.type("Next write");
+    await screen.wait();
+    expect(saves()).toBe(1);
+    await act(() => pending.resolve());
+    expect(titleOf(engine.def)).toBe("Next write");
+    expect(engine.revision).toBe(3);
+    expect(screen.get().saving).toBe("saved");
+    expect(copies()).toEqual([]);
+  });
+
   it.each(["unavailable", "invalid_input"] as const)(
     "keeps work a save could not take (%s) and offers it after the screen is opened again",
     async (code) => {

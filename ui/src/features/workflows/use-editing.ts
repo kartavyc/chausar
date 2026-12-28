@@ -83,7 +83,7 @@ export function useEditing(view: WorkflowView): Editing {
   const clash = useRef<WorkflowView | null>(null);
   const sent = useRef<Kept["sent"]>(undefined);
   const note = useRef<DraftNote>(undefined);
-  const going = useRef<Promise<boolean> | null>(null);
+  const going = useRef<{ def: Def; done: Promise<boolean> } | null>(null);
   const choosing = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const saveAfter = useRef(0);
@@ -151,7 +151,10 @@ export function useEditing(view: WorkflowView): Editing {
   const dirty = useCallback(() => history.current.now !== kept.current.def || !!sent.current, []);
   const save = useCallback(
     async (afterPause = false) => {
-      while (going.current) if (!(await going.current)) return false;
+      while (going.current) {
+        const { def, done } = going.current;
+        if (!(await done) && history.current.now === def) return false;
+      }
       if (choosing.current || clash.current) return false;
       if (afterPause && Date.now() < saveAfter.current) return false;
       if (!dirty()) return true;
@@ -239,7 +242,7 @@ export function useEditing(view: WorkflowView): Editing {
           going.current = null;
           persist();
         });
-      going.current = run;
+      going.current = { def, done: run };
       return run;
     },
     [call, dirty, id, markClash, persist, record],
