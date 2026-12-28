@@ -257,9 +257,9 @@
       },
       {
         "id": "OB-messaging-008",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-composer-tokens.spec.ts",
-        "note": "Mentions bind to agent IDs and protect a changed team. The composer reviews file revisions and connected tool choices. Coverage of the combined skill, file and MCP picker is incomplete."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-composer-combined.spec.ts",
+        "note": "Desktop tests restore agent, installed skill, file and MCP account chips together and send on the reviewed revisions. Changes to the team, file, skill or account require review. A scoped caller cannot reuse owner selections. English and Hindi tested locally."
       },
       {
         "id": "OB-messaging-009",
@@ -281,9 +281,9 @@
       },
       {
         "id": "OB-messaging-012",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-message-menu.spec.ts",
-        "note": "Review the audience, text and exact file revisions before forwarding to a workspace channel. A later change to recipients, permissions or files blocks posting. Device-local backgrounds follow the selected attachment. The full mobile action menu still needs verification."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-touch-actions.spec.ts",
+        "note": "Keyboard and touch checks cover reactions, replies, pinning, copying, branching, unread state, playback, deletion, backgrounds and reviewed forwarding. A touch release keeps the menu open. Phone checks used desktop Chromium touch input."
       },
       {
         "id": "OB-messaging-013",
@@ -431,9 +431,9 @@
       },
       {
         "id": "OB-workspace-005",
-        "status": "partial",
-        "file": "ui/tests/e2e/workspace-panes.spec.ts",
-        "note": "Local tests cover restoring split panels, moving and closing tabs, draft preservation, files, thread lists, agent settings, terminal, tasks and private questions. Pointer and keyboard cancellation work at two and three pane sizes. Channel settings and provider subagent details need verification."
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-detail-tabs.spec.ts",
+        "note": "Local tests cover persistent split, drag, maximize, close and movement controls across browser, task, file, conversation, terminal, question and settings panes. Provider helper tabs recover or clear with the original reply. Team settings reject stale changes."
       },
       {
         "id": "OB-workspace-006",
@@ -444,8 +444,8 @@
       {
         "id": "OB-workspace-007",
         "status": "partial",
-        "file": "ui/tests/e2e/channel-roster.spec.ts",
-        "note": "Local checks cover team creation with one agent, searchable members, lead changes, picture persistence and removal, removal during active work, and separate reader alerts for a chat and its discussions. Host folder review and revocation still need end-to-end checks."
+        "file": "ui/tests/e2e/channel-folders.spec.ts",
+        "note": "Team members, lead, pictures and per-reader alerts passed locally. Nine tests cover host folder review, stale picks, revocation and access after archiving. Further review found risks in approval notes from revoked devices and ambiguous provider events."
       },
       {
         "id": "OB-workspace-008",
@@ -486,8 +486,8 @@
       {
         "id": "OB-workspace-014",
         "status": "partial",
-        "file": "ui/tests/e2e/customer-records.spec.ts",
-        "note": "Owners can follow explicit links to lead sources, tags, contracts, recurring bills and actual payment records. Tests distinguish same-name customers, reversed payments and viewer access. This does not cover every agent edit or subscription lifecycle."
+        "file": "crates/business/tests/crm.rs",
+        "note": "The five direct customer and recurring-plan checks passed. Independent review found gaps in generic record actions, erased customer merges, recurring dates, reports and one-time review. These remain release blockers."
       },
       {
         "id": "OB-workspace-015",
@@ -936,8 +936,8 @@
       {
         "id": "OB-marketplace-002",
         "status": "partial",
-        "file": "ui/tests/e2e/market-app-guide.spec.ts",
-        "note": "Browse 27 included app guides across 11 tasks or inspect local plugin files. Test a connection and draft a request for one selected account. The local test uses a stand-in tool. Other services and account access still require verification."
+        "file": "ui/tests/e2e/market-app-directory.spec.ts",
+        "note": "Search all 267 pinned services offline across eight categories. Keyboard and Hindi tests passed with plugin and web-account review. Most entries require a separately supplied connection. Discovery does not establish connectivity."
       },
       {
         "id": "OB-marketplace-003",
@@ -1050,8 +1050,8 @@
       {
         "id": "OB-communications-009",
         "status": "partial",
-        "file": "crates/connect/tests/mail.rs",
-        "note": "Agents can read conversations and prepare replies. The owner can check for an exact match in Sent or settle a receipt in Activity. A disputed item never resends itself. Live providers and mailbox organisation need more testing."
+        "file": "crates/connect/tests/mail_move.rs",
+        "note": "Local mailbox tests verify selectable IMAP destinations, exact message identity and reviewed read flags. Ambiguous outcomes block duplicate changes. Folder creation, rename and deletion and references after a move remain incomplete."
       },
       {
         "id": "OB-communications-010",
@@ -1248,8 +1248,8 @@
       {
         "id": "OB-workflows-001",
         "status": "partial",
-        "file": "crates/workflows/tests/data_ports.rs",
-        "note": "Five engine checks cover typed connections, images, negative branches, nested repetitions and restored paths. Desktop editing includes connection repairs, autosave and history. Generic tool expressions still lack complete type checks."
+        "file": "crates/workflows/tests/tool_inputs.rs",
+        "note": "Five local checks cover statically known nested tool fields, lists, expressions and missing or null values. Unknown values remain subject to runtime checks. In-place repair of fields in the visual editor is still being checked."
       },
       {
         "id": "OB-workflows-002",
@@ -2353,8 +2353,8 @@
         "area": "Connections",
         "name": "Connected app catalogue",
         "status": "partial",
-        "file": "ui/tests/e2e/market-app-guide.spec.ts",
-        "note": "Search by task, inspect a connection and make a draft for one agent and account. The local test checks only the selected tool runs on Send. Live provider access and wider catalogue coverage remain unverified.",
+        "file": "ui/tests/e2e/market-app-directory.spec.ts",
+        "note": "Search 267 services offline, or follow a guide, review a saved account and make an agent draft. Local checks confirm explicit account choice and scope. Provider setup and live calls for the full directory remain unverified.",
         "upstream": [
           "packages/adapters/src/integrations/installed-catalog.ts"
         ]
