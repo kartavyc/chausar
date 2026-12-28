@@ -15219,6 +15219,8 @@ export type Routine = {
   ends_at?: number | null;
   /** Tell the owner only when there is something to say. */
   quiet?: boolean;
+  /** Offer the local owner a separate review for each final reply. Never sends on its own. */
+  telegram_reply?: RoutineTelegram | null;
   /** Look first, in code. Nothing else runs, and no model is used, unless this finds something. */
   check?: RoutineCheck | null;
   do: RoutineAction;
@@ -15391,6 +15393,8 @@ export type RoutineProvenance = {
   by: string;
   ends_at?: number | null;
   trial?: boolean;
+  /** Only occurrences started with the owner's destination can offer a reply. */
+  reply_hash?: string | null;
   /** For an agent or workflow, the run that asked. Never a delivery key. */
   caller_run_id?: string | null;
   /** The original schedule with the effective time zone, only for a tick. */
@@ -15398,6 +15402,31 @@ export type RoutineProvenance = {
   catch_up?: CatchUp | null;
   /** Times covered by this decision, excluding an on-time start. */
   missed?: number;
+};
+
+export type RoutineReplyDelivery = {
+  state: string;
+  message_id: string;
+};
+
+export type RoutineReplyRequest = {
+  run_id: string;
+  expected: string;
+};
+
+export type RoutineReplyReview = {
+  request: RoutineReplyRequest;
+  target: RoutineReplyTarget;
+  text: string;
+};
+
+export type RoutineReplyTarget = {
+  destination: RoutineTelegram;
+  connection_id: string;
+  account_id: string;
+  handle?: string | null;
+  recipient: string;
+  name?: string | null;
 };
 
 export type RoutineRow = {
@@ -15412,6 +15441,8 @@ export type RoutineRow = {
   ends_at?: number | null;
   /** Tell the owner only when there is something to say. */
   quiet?: boolean;
+  /** Offer the local owner a separate review for each final reply. Never sends on its own. */
+  telegram_reply?: RoutineTelegram | null;
   /** Look first, in code. Nothing else runs, and no model is used, unless this finds something. */
   check?: RoutineCheck | null;
   do: RoutineAction;
@@ -15459,6 +15490,8 @@ export type RoutineSave = {
   ends_at?: number | null;
   /** Tell the owner only when there is something to say. */
   quiet?: boolean;
+  /** Offer the local owner a separate review for each final reply. Never sends on its own. */
+  telegram_reply?: RoutineTelegram | null;
   /** Look first, in code. Nothing else runs, and no model is used, unless this finds something. */
   check?: RoutineCheck | null;
   do: RoutineAction;
@@ -15513,6 +15546,12 @@ export type RoutineSwitchOn = {
   hash?: string | null;
   /** Sent by the routine's own screen once the owner read all it does there (`reads`): then even what a playbook wrote becomes theirs. Counts only with the `hash` of what was read, for the owner themselves, under no other yes. */
   read?: boolean;
+};
+
+export type RoutineTelegram = {
+  thread_id: string;
+  /** Inbox's fingerprint of the workspace, conversation, recipient and sending account. */
+  route: string;
 };
 
 /** A routine as the owner reads it before agreeing. */
@@ -23702,8 +23741,12 @@ export interface Ops {
   "routines.put_on_page": { input: RoutineOnPage; output: Done };
   /** Remove a routine (write) */
   "routines.remove": { input: RoutineChange; output: Routine };
+  /** Check a Telegram destination (read) */
+  "routines.reply_target": { input: ById; output: RoutineReplyTarget };
   /** Switch a routine on (admin) */
   "routines.resume": { input: RoutineSwitchOn; output: Routine };
+  /** Review a final routine reply (read) */
+  "routines.review_reply": { input: RoutineReplyRequest; output: RoutineReplyReview };
   /** Run a routine from a page (act) */
   "routines.run_from_page": { input: RoutineFromPage; output: WorkflowRun };
   /** Run a routine now (write) */
@@ -23718,6 +23761,8 @@ export interface Ops {
   "routines.script_review": { input: ById; output: RoutineScriptReview };
   /** Withdraw approval of a check script (write) */
   "routines.script_withdraw": { input: RoutineScriptWithdraw; output: Routine };
+  /** Send one reviewed routine reply (send) */
+  "routines.send_reply": { input: RoutineReplyReview; output: RoutineReplyDelivery };
   /** Test in a separate conversation (act) */
   "routines.test": { input: RoutineRunNow; output: WorkflowRun };
   /** Review agent access to a routine (read) */

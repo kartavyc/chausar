@@ -3329,6 +3329,10 @@
       "crate": "business"
     },
     {
+      "text": "Check a Telegram destination",
+      "crate": "workflows"
+    },
+    {
       "text": "Check a backup",
       "crate": "cli"
     },
@@ -3419,6 +3423,10 @@
     {
       "text": "Check copies of the old service's records",
       "crate": "careers"
+    },
+    {
+      "text": "Check delivery in Inbox before trying again.",
+      "crate": "workflows"
     },
     {
       "text": "Check desktop launcher access",
@@ -3751,6 +3759,10 @@
     {
       "text": "Check the limit in Content under Generations.",
       "crate": "content"
+    },
+    {
+      "text": "Check the linked Telegram account and choose an open direct conversation again.",
+      "crate": "workflows"
     },
     {
       "text": "Check the mail server sign-in details.",
@@ -4399,6 +4411,10 @@
     {
       "text": "Choose a sandbox lifetime between 1 and 120 minutes.",
       "crate": "computer"
+    },
+    {
+      "text": "Choose a scheduled agent outside a chat to share a final reply.",
+      "crate": "workflows"
     },
     {
       "text": "Choose a shape only for a picture or video.",
@@ -12173,6 +12189,10 @@
       "crate": "server"
     },
     {
+      "text": "Open an active workspace to share a reply.",
+      "crate": "workflows"
+    },
+    {
       "text": "Open an agent result",
       "crate": "agents"
     },
@@ -14537,6 +14557,10 @@
       "crate": "connect"
     },
     {
+      "text": "Review a final routine reply",
+      "crate": "workflows"
+    },
+    {
       "text": "Review a local file request",
       "crate": "agents"
     },
@@ -16175,6 +16199,10 @@
     {
       "text": "Send one reviewed WhatsApp reply",
       "crate": "connect"
+    },
+    {
+      "text": "Send one reviewed routine reply",
+      "crate": "workflows"
     },
     {
       "text": "Send one task update",
@@ -18559,6 +18587,10 @@
     {
       "text": "That point is not inside {name}.",
       "crate": "computer"
+    },
+    {
+      "text": "That position is not valid. Use the previous page’s next_offset or omit offset and limit to start again.",
+      "crate": "agents"
     },
     {
       "text": "That post no longer exists.",
@@ -23578,6 +23610,10 @@
     },
     {
       "text": "This run already has a new attempt.",
+      "crate": "workflows"
+    },
+    {
+      "text": "This run has no final reply available to share.",
       "crate": "workflows"
     },
     {
