@@ -20,6 +20,7 @@ import { workingHi } from "./working-hi";
 import { sidePanelHi } from "./side-panel-hi";
 import { providerHelpHi } from "./provider-help-hi";
 import { resultsHi } from "./results-hi";
+import { recordHi } from "./record-hi";
 import { queueHi } from "./queue-hi";
 import { memoryServiceHi } from "./memory-service-hi";
 import { seriesHi } from "./series-hi";
@@ -661,10 +662,7 @@ export const hi = {
   "Continue editing": "बदलाव जारी रखें",
   "Saving puts your edit back in line. Cancel keeps the original in line.":
     "सहेजने पर बदला हुआ संदेश कतार में लौटेगा। रद्द करने पर पुराना संदेश कतार में रहेगा।",
-  "Preparing conversation": "बातचीत तैयार हो रही है",
-  "Download conversation": "बातचीत डाउनलोड करें",
-  "Messages and file names as Markdown": "संदेश और फ़ाइलों के नाम मार्कडाउन में",
-  "Attached file: {name}": "जोड़ी गई फ़ाइल: {name}",
+  ...recordHi,
   "{name} is paused": "{name} को रोका गया है",
   "{name} needs help to continue": "आगे बढ़ने के लिए {name} को मदद चाहिए",
   "{name} is in line": "{name} कतार में है",

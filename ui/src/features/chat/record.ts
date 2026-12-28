@@ -1,7 +1,6 @@
-import { historyLabel } from "./history-label";
-import type { Conversation, Message, Part, useCall } from "@/engine";
+import { EngineError, type Conversation, type Message, type useCall } from "@/engine";
 import { t } from "@/i18n";
-import { paidWords } from "./paid-media";
+import { recordReply, recordSection, recordTitle, type RecordNames } from "./record-markdown";
 
 /** Only identify the provider and model recorded on this reply. A default can change later. */
 export function replySource(m: Message) {
@@ -10,70 +9,99 @@ export function replySource(m: Message) {
   return [...new Set([p?.provider, p?.model].filter(Boolean))].join(" · ");
 }
 
-function words(p: Part): string {
-  switch (p.type) {
-    case "imported_turn":
-      return historyLabel(p.source, p.speaker) + "\n" + p.text;
-    case "text":
-    case "web_excerpt":
-    case "note":
-      return p.text;
-    case "file":
-      return t("Attached file: {name}", { name: p.name });
-    case "question":
-      return [p.text, p.answer].filter(Boolean).join("\n");
-    case "plan":
-      return p.steps.map((s) => (s.state === "done" ? "[x] " : "[ ] ") + s.text).join("\n");
-    case "paid_media":
-      return paidWords(p.media);
-    case "error":
-      return p.error.message;
-    // The transcript omits internal reasoning, raw tool data and interactive cards.
-    default:
-      return "";
-  }
-}
+const pageSize = 100;
+const maxMessages = 20_000;
+const maxBytes = 16 * 1024 * 1024;
 
-const heading = (s: string) => s.replace(/\s+/g, " ").replace(/[\\`*_{}[\]()<>#!|~]/g, "\\$&");
-type Name = (sender: Message["sender"]) => string;
+type Chat = Pick<Conversation, "id" | "workspace_id" | "title">;
+type Call = ReturnType<typeof useCall>;
 
-function entry(m: Message, name: Name) {
-  const body = m.parts.map(words).filter(Boolean).join("\n\n");
-  if (!body) return "";
-  const line = [name(m.sender), replySource(m), new Date(m.created_at).toISOString()]
-    .filter(Boolean)
-    .join(" · ");
-  // Literal blocks prevent a message from embedding remote images or HTML in a Markdown viewer.
-  const literal = body.replace(/\r\n?/g, "\n").replace(/^/gm, "    ");
-  return "## " + heading(line) + "\n\n" + literal + "\n\n";
-}
-
-/** Read older pages too, stopping at the newest message that existed at the start. */
-export async function downloadChat(c: Conversation, call: ReturnType<typeof useCall>, name: Name) {
-  const pages: string[] = [];
-  const limit = 100;
-  let before: string | undefined;
-  for (;;) {
-    const page = await call("messages.list", { conversation_id: c.id, limit, before });
-    before = page.at(-1)?.id;
-    pages.push(
-      page
-        .reverse()
-        .map((m) => entry(m, name))
-        .join(""),
-    );
-    if (page.length < limit) break;
-  }
-  const title = c.title || t("Conversation");
-  const file = new Blob(["# " + heading(title) + "\n\n", ...pages.reverse()], {
-    type: "text/markdown;charset=utf-8",
+function tooLong(): never {
+  throw new EngineError({
+    code: "budget_exceeded",
+    message: t("This conversation is too long to download."),
   });
+}
+
+function changed(): never {
+  throw new EngineError({
+    code: "conflict",
+    message: t("The conversation changed. Open it again to download it."),
+  });
+}
+
+export function recordFilename(title: string) {
+  const safe = title
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}-]+/gu, " ")
+    .trim();
+  const stem = [...safe].slice(0, 60).join("").trimEnd();
+  return (stem || t("Conversation")) + ".md";
+}
+
+/** Read newest first and page backwards from the opening page's cursor. */
+export async function downloadChat(chat: Chat, call: Call, names: RecordNames, signal: AbortSignal) {
+  const title = recordTitle(chat.title);
+  const encoder = new TextEncoder();
+  let bytes = encoder.encode(title).length;
+  const sections: NonNullable<ReturnType<typeof recordSection>>[] = [];
+  const byId = new Map<string, (typeof sections)[number]>();
+  let before: string | undefined;
+  let previousSeq = Infinity;
+  let count = 0;
+  signal.throwIfAborted();
+  for (;;) {
+    const page = await call("messages.list", { conversation_id: chat.id, limit: pageSize, before }, signal);
+    signal.throwIfAborted();
+    count += page.length;
+    if (count > maxMessages) tooLong();
+    for (const m of page) {
+      if (m.workspace_id !== chat.workspace_id || m.conversation_id !== chat.id || !(m.seq < previousSeq))
+        changed();
+      previousSeq = m.seq;
+      const section = recordSection(m, names, replySource(m));
+      if (!section) continue;
+      bytes += encoder.encode(section.heading).length + encoder.encode(section.body).length;
+      if (bytes > maxBytes) tooLong();
+      sections.push(section);
+      byId.set(m.id, section);
+    }
+    if (page.length < pageSize) break;
+    before = page.at(-1)!.id;
+  }
+  const chunks = [title];
+  for (const section of sections.reverse()) {
+    chunks.push(section.heading);
+    const parent = section.replyTo ? byId.get(section.replyTo) : undefined;
+    if (parent && parent.seq < section.seq) {
+      const reply = recordReply(parent.label);
+      bytes += encoder.encode(reply).length;
+      if (bytes > maxBytes) tooLong();
+      chunks.push(reply);
+    }
+    chunks.push(section.body);
+  }
+
+  // A conversation read rechecks its current audience and effective agent grant. Check the
+  // message operation as well before handing any of the buffered pages to the desktop.
+  const latest = await call("conversations.get", { id: chat.id }, signal);
+  signal.throwIfAborted();
+  if (latest.id !== chat.id || latest.workspace_id !== chat.workspace_id) changed();
+  if (latest.agent_access === "view" || latest.agent_access === "none") {
+    throw new EngineError({
+      code: "denied",
+      message: t("You no longer have access to download this conversation."),
+    });
+  }
+  const lastPage = await call("messages.list", { conversation_id: chat.id, limit: 1 }, signal);
+  signal.throwIfAborted();
+  if (
+    (count && !lastPage.length) ||
+    lastPage.some((m) => m.workspace_id !== chat.workspace_id || m.conversation_id !== chat.id)
+  )
+    changed();
+  const file = new Blob(chunks, { type: "text/markdown;charset=utf-8" });
   const href = URL.createObjectURL(file);
-  const stem = title
-    .replace(/[^\p{L}\p{N}\p{M} -]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 60);
-  Object.assign(document.createElement("a"), { href, download: (stem || t("Conversation")) + ".md" }).click();
   setTimeout(() => URL.revokeObjectURL(href), 10_000);
+  Object.assign(document.createElement("a"), { href, download: recordFilename(chat.title) }).click();
 }

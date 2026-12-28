@@ -1,0 +1,12 @@
+export const recordHi = {
+  "Preparing conversation": "बातचीत तैयार हो रही है",
+  "Download conversation": "बातचीत डाउनलोड करें",
+  "Messages and file names as Markdown": "संदेश और फ़ाइलों के नाम मार्कडाउन में",
+  "Question closed": "सवाल बंद हो गया",
+  "Question answered": "सवाल का जवाब दिया गया",
+  "Answered by {name}": "{name} ने जवाब दिया",
+  "This conversation is too long to download.": "यह बातचीत डाउनलोड करने के लिए बहुत लंबी है।",
+  "The conversation changed. Open it again to download it.": "बातचीत बदल गई है। डाउनलोड करने के लिए इसे फिर खोलें।",
+  "You no longer have access to download this conversation.":
+    "अब आपके पास यह बातचीत डाउनलोड करने की अनुमति नहीं है।",
+};

@@ -1,0 +1,205 @@
+import type { Agent, Message, Part } from "@/engine";
+import { agentName, cleanText } from "@/features/agents/names";
+import { t, tn } from "@/i18n";
+import { said } from "@/i18n/said";
+import { historyLabel } from "./history-label";
+import { paidWords } from "./paid-media";
+
+type Sender = Message["sender"];
+export type RecordNames = (sender: Sender) => string;
+
+export function recordNames(
+  workspace: string,
+  agents: readonly Pick<Agent, "id" | "workspace_id" | "name" | "lead">[],
+  people: readonly { device_id: string; name: string }[],
+): RecordNames {
+  const byAgent = new Map(agents.filter((a) => a.workspace_id === workspace).map((a) => [a.id, a]));
+  const byPerson = new Map(people.map((p) => [p.device_id, cleanText(p.name)]));
+  return (sender) => {
+    switch (sender.kind) {
+      case "owner":
+        return t("Workspace owner");
+      case "person":
+        return byPerson.get(sender.device_id) || t("Teammate");
+      case "agent":
+        return agentName(byAgent.get(sender.agent_id));
+      case "chausar":
+        return "Chausar";
+    }
+  };
+}
+
+const inline = (text: string) => cleanText(text).replace(/[\\`*_{}[\]()<>#!|~&]/g, "\\$&");
+
+// Message text can contain active HTML, image links or custom application blocks.
+// A fence longer than any in the text displays it without evaluating it.
+function literal(text: string) {
+  if (!text.trim()) return "";
+  const normalized = text.replace(/\r\n?/g, "\n");
+  const length = [...normalized.matchAll(/~{3,}/g)].reduce((max, run) => Math.max(max, run[0].length + 1), 3);
+  const fence = "~".repeat(length);
+  return `${fence}\n${normalized.trimEnd()}\n${fence}`;
+}
+
+const appFences = new Set([
+  "teammate",
+  "settings",
+  "poster",
+  "offer",
+  "products",
+  "form",
+  "table",
+  "chart",
+  "mermaid",
+  "mmd",
+  "html",
+]);
+
+/** Preview payloads can contain prompts, preview form internals or destinations hidden by the card. */
+function replyText(text: string) {
+  let open: { mark: string; omit: boolean } | undefined;
+  return text
+    .split(/\r\n?|\n/)
+    .filter((line) => {
+      const fence = /^\s*(?:>\s*)*(`{3,}|~{3,})(.*)$/.exec(line);
+      if (open) {
+        const show = !open.omit;
+        if (fence?.[1]?.startsWith(open.mark) && !fence[2]?.trim()) open = undefined;
+        return show;
+      }
+      if (!fence) return true;
+      const mark = fence[1]!;
+      const info = fence[2] ?? "";
+      if (mark[0] === "`" && info.includes("`")) return true;
+      open = { mark, omit: appFences.has(info.trim().split(/\s/, 1)[0] ?? "") };
+      return !open.omit;
+    })
+    .join("\n");
+}
+
+function attachment(name: string) {
+  const path = /^\w+:\/\//.test(name) ? name.replace(/[?#].*$/s, "") : name;
+  const base = cleanText(path.split(/[/\\]/).at(-1)) || t("File");
+  const length = [...base.matchAll(/`+/g)].reduce((max, run) => Math.max(max, run[0].length + 1), 1);
+  const ticks = "`".repeat(length);
+  const span = base.startsWith("`") || base.endsWith("`") ? ` ${base} ` : base;
+  return `- ${ticks}${span}${ticks}`;
+}
+
+function checklist(items: readonly string[], selected: readonly string[]) {
+  return items
+    .map(
+      (item, i) =>
+        `- [${selected.includes(item) ? "x" : " "}] ${String.fromCharCode(65 + i)}. ${inline(item)}`,
+    )
+    .join("\n");
+}
+
+function question(q: Extract<Part, { type: "question" }>, names: RecordNames) {
+  // A local file review has a separate audience and may name a file on someone else's device.
+  if (q.id.startsWith("lfr_")) return "";
+  const plan = q.id.startsWith("pln");
+  const closed = q.gone;
+  const answer = !closed && q.answered_by && q.answer ? q.answer : undefined;
+  const options = q.options ?? [];
+  const choices: string[] = [];
+  let typed = answer ?? "";
+  if (answer && options.includes(answer)) {
+    choices.push(answer);
+    typed = "";
+  } else if (answer && q.multiple && !options.some((o) => o.includes(","))) {
+    // The question card saves picked options first, followed by the optional typed reply.
+    const tokens = answer.split(", ");
+    for (const option of tokens) {
+      if (!options.includes(option) || choices.includes(option)) break;
+      choices.push(option);
+    }
+    typed = tokens.slice(choices.length).join(", ");
+  }
+  const status = closed
+    ? t("Question closed")
+    : q.answer
+      ? q.answered_by
+        ? t("Answered by {name}", { name: names(q.answered_by) })
+        : t("Question answered")
+      : t("Waiting for an answer");
+  return [
+    `**${inline(status)}**`,
+    literal(plan ? t("Start with this plan?") + "\n" + q.text.split("\n").slice(1).join("\n") : q.text),
+    checklist(plan ? options.map((o) => t(o)) : options, plan ? choices.map((o) => t(o)) : choices),
+    closed ? literal(said(closed)) : literal(plan ? t(typed) : typed),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export const recordTitle = (title: string) => `# ${inline(title) || inline(t("Conversation"))}\n\n`;
+export const recordReply = (label: string) => `_${inline(t("Reply to {name}", { name: label }))}_\n\n`;
+
+export function recordSection(m: Message, names: RecordNames, source: string) {
+  const words: string[] = [];
+  const files: string[] = [];
+  const update = m.parts.find((p) => p.type === "automated_update" || p.type === "room_digest");
+  const author = (m.sender.kind === "chausar" && cleanText(update?.sender_name)) || names(m.sender);
+  for (const p of m.parts) {
+    switch (p.type) {
+      case "imported_turn":
+        words.push(literal(`${historyLabel(p.source, p.speaker)}\n${p.text}`));
+        break;
+      case "text":
+        words.push(literal(m.sender.kind === "agent" ? replyText(p.text) : p.text));
+        break;
+      case "team_post":
+        words.push(literal(p.text));
+        files.push(...(p.attachments ?? []).map((file) => attachment(file.name)));
+        break;
+      case "automated_update":
+      case "web_excerpt":
+        words.push(literal(p.text));
+        break;
+      case "room_digest":
+        words.push(`_${inline(t("Room digest"))} · ${inline(tn(p.count, "1 update", "{n} updates"))}_`);
+        break;
+      case "note":
+        words.push(literal(said(p.text)));
+        break;
+      case "file":
+        files.push(attachment(p.name));
+        break;
+      case "question":
+        words.push(question(p, names));
+        break;
+      case "plan":
+        words.push(p.steps.map((s) => `- [${s.state === "done" ? "x" : " "}] ${inline(s.text)}`).join("\n"));
+        break;
+      case "paid_media":
+        words.push(literal(paidWords({ ...p.media, why: undefined })));
+        break;
+      case "error":
+        words.push(literal(said(p.error.message)));
+        break;
+      case "context_reset":
+        words.push(`_${inline(t("New chat started here"))}_`);
+        break;
+    }
+  }
+  const highlights = words.filter(Boolean);
+  if (files.length) highlights.push(`**${inline(t("Attachments"))}**\n\n${files.join("\n")}`);
+  if (!highlights.length) return;
+  const time = new Date(m.created_at).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  const label = `${cleanText(author)} · ${time}`;
+  const markers = [
+    label,
+    source,
+    m.parts.some((p) => p.type === "team_post") && t("Team post"),
+    update?.type === "automated_update" &&
+      (m.sender.kind === "agent" && update.sender_name === "Follow-up suggestion"
+        ? t("Follow-up suggestion")
+        : t("Automated update")),
+    m.pinned && t("Pinned"),
+    m.state === "stopped" && t("Stopped here"),
+  ];
+  const heading = `## ${inline(markers.filter(Boolean).join(" · "))}\n\n`;
+  const body = highlights.join("\n\n") + "\n\n";
+  return { label, heading, body, replyTo: m.reply_to, seq: m.seq };
+}

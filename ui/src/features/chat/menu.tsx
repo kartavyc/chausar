@@ -44,7 +44,7 @@ import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent
 import { useNarrow } from "@/shell/layout";
 import { openPanel } from "@/shell/panel";
 import { useWho } from "@/features/agents/use-agents";
-import { downloadChat } from "./record";
+import { useChatDownload } from "./record-download";
 import { NewSideChat } from "./side-chats";
 import { useSideQuestion } from "./side-question";
 import { go, usePath } from "@/shell/router";
@@ -86,8 +86,7 @@ export function ConversationMenu({
   const [follows, setFollows] = useState(false);
   const [waitFor, setWaitFor] = useState<string>();
   const routineWait = useHas("conversations.wait_for_routine");
-  const [downloading, setDownloading] = useState(false);
-  const { actor, byId, self } = useWho();
+  const { byId, self } = useWho();
   const openAgent = useAgentWindow();
   const agent = c.agent_ids.length === 1 && c.agent_ids[0] ? byId.get(c.agent_ids[0]) : undefined;
   const ws = useWorkspace().id;
@@ -127,6 +126,8 @@ export function ConversationMenu({
   const chats = access("chat");
   const manages = access("manage");
   const edits = chats && can("conversations.update");
+  const mayDownload = edits && can("messages.list") && can("conversations.get");
+  const download = useChatDownload(c, mayDownload);
   const mayStartSide =
     !asleep &&
     chats &&
@@ -195,19 +196,12 @@ export function ConversationMenu({
         icon: SquareTerminal,
         onSelect: () => openPanel("agent-terminal", agent.id),
       },
-    can("messages.list") &&
-      edits && {
-        label: downloading ? t("Preparing conversation") : t("Download conversation"),
-        hint: t("Messages and file names as Markdown"),
-        disabled: downloading,
-        icon: Download,
-        onSelect: () => {
-          setDownloading(true);
-          void downloadChat(c, call, actor)
-            .catch((e) => toastError(asError(e)))
-            .finally(() => setDownloading(false));
-        },
-      },
+    mayDownload && {
+      label: download.busy ? t("Cancel download") : t("Download conversation"),
+      hint: download.busy ? t("Preparing conversation") : t("Messages and file names as Markdown"),
+      icon: Download,
+      onSelect: download.busy ? download.cancel : () => void download.start(),
+    },
     "separator",
     mayStart && {
       label: t("New task"),
