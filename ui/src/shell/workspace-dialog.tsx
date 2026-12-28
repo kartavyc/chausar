@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { WorkspaceKind } from "@/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { opQuery, useAction, useEngine, type Output } from "@/engine";
 import { t } from "@/i18n";
@@ -16,7 +17,7 @@ export function WorkspaceDialog({
   onCreated: (id: string) => void;
 }) {
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<"business" | "personal">("business");
+  const [kind, setKind] = useState<WorkspaceKind>("business");
   const engine = useEngine();
   const cache = useQueryClient();
   const create = useAction("workspaces.create", {
@@ -62,20 +63,46 @@ export function WorkspaceDialog({
           submit();
         }}
       >
-        <Segmented
-          label={t("Kind")}
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: "business", label: t("Business") },
-            { value: "personal", label: t("Personal") },
-          ]}
-          className="self-start"
-        />
-        <Field label={t("Name")}>
-          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-        </Field>
+        <WorkspaceFields name={name} setName={setName} kind={kind} setKind={setKind} />
       </form>
     </Dialog>
+  );
+}
+
+export function WorkspaceFields({
+  name,
+  setName,
+  kind,
+  setKind,
+  disabled,
+}: {
+  name: string;
+  setName: (name: string) => void;
+  kind: WorkspaceKind;
+  setKind: (kind: WorkspaceKind) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <>
+      <Segmented
+        label={t("Kind")}
+        value={kind}
+        onChange={setKind}
+        options={[
+          { value: "business", label: t("Business"), disabled },
+          { value: "personal", label: t("Personal"), disabled },
+        ]}
+        className="self-start"
+      />
+      <Field label={t("Name")}>
+        <Input
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={80}
+          disabled={disabled}
+        />
+      </Field>
+    </>
   );
 }

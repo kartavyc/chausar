@@ -1,4 +1,6 @@
 import { workspaceName } from "@/engine/workspace-name";
+import { useComputerBindings } from "@/features/agents/computer-keys";
+import { WorkspaceElsewhere } from "@/features/workspaces/elsewhere";
 import { Join } from "./join";
 import {
   ChartNoAxesColumn,
@@ -385,6 +387,8 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
   const [joining, setJoining] = useState(false);
   const [creating, setCreating] = useState(false);
   const makes = useMay("workspaces.create");
+  const computers = useComputerBindings();
+  const [elsewhere, setElsewhere] = useState(false);
   const { remote, actions: exportActions } = accountMenuExportScope({
     online: status.state === "online",
     me: status.state === "online" && !me.error ? me.data : undefined,
@@ -409,6 +413,12 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
     "separator",
     // A teammate sees only the workspaces chosen for them, and makes none.
     makes && { label: t("New workspace"), icon: Plus, onSelect: () => setCreating(true) },
+    // What this device may do differs by computer, so the dialog asks the one chosen.
+    computers.some(({ server }) => server.id !== here.id) && {
+      label: t("New workspace on another computer"),
+      icon: Plus,
+      onSelect: () => setElsewhere(true),
+    },
     ...exportActions.map((action) => ({
       label: action.label,
       hint: action.hint,
@@ -478,6 +488,7 @@ function WorkspaceSwitcher({ rail }: { rail: boolean }) {
       </div>
       {joining && <Join onClose={() => setJoining(false)} />}
       <WorkspaceDialog open={creating} onOpenChange={setCreating} onCreated={switchTo} />
+      {elsewhere && <WorkspaceElsewhere onClose={() => setElsewhere(false)} />}
     </>
   );
 }

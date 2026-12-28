@@ -80,6 +80,11 @@ export function openComputerAgents(from: Place, server: Server) {
   return visit(from, server, "/agents");
 }
 
+/** Open the Home of a workspace just made on a saved computer. */
+export function openComputerWorkspace(from: Place, server: Server, workspace: string) {
+  return recordId.test(workspace) && visit(from, server, "/", { workspace });
+}
+
 function visit(
   from: Place,
   server: Server,
