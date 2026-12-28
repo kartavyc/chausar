@@ -409,6 +409,9 @@ export const hi = {
   "Answer by {time} or the question expires.": "{time} तक जवाब दें। इसके बाद सवाल बंद हो जाएगा।",
   "Decline question": "जवाब न दें",
   "Send these answers": "ये जवाब भेजें",
+  "Send answers and continue": "जवाब भेजें और आगे बढ़ें",
+  "The tool has already received this request. Your answers may change what it does. Declining cannot undo changes it has made.":
+    "टूल को यह अनुरोध पहले ही मिल चुका है। आपके जवाबों से उसकी कार्रवाई बदल सकती है। जवाब न देने से पहले किए गए बदलाव वापस नहीं होंगे।",
   "Review answers": "जवाब जाँचें",
   "Choose {min} to {max}": "{min} से {max} विकल्प चुनें",
   "{min} to {max} characters": "{min} से {max} अक्षर",

@@ -1,10 +1,11 @@
-//! Form answers are ephemeral and can only reach the live lookup requesting them.
+//! Form answers are ephemeral and can only reach the live request that asked for them.
 mod common;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response, Sse, sse::Event};
 use axum::routing::post;
 use axum::{Json, Router, extract::State};
-use chausar_kernel::{Actor, Autonomy, Ctx, Kernel, Reach, Role, testkit};
+use chausar_kernel::approval::{self, ApprovalState};
+use chausar_kernel::{Actor, Autonomy, Code, Ctx, Kernel, Reach, Role, testkit};
 use common::*;
 use serde_json::{Value, json};
 use std::{
@@ -231,12 +232,142 @@ async fn stop_disconnect_overlap_and_reclassification_close_the_question() {
     }
 }
 
+async fn classify(c: &Ctx, id: &Value, effect: &str) {
+    c.call("mcp.classify", json!({"id":id["id"],"tool":"lookup","effect":effect})).await.unwrap();
+}
+
+fn reviewed(f: &Value) -> Value {
+    let mut answer = reply(f);
+    answer["reviewed_write"] = f["write"]["effect"].clone();
+    answer
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn no_forms_on_effectful_calls() {
+async fn writes_require_review_of_the_live_action_and_never_repeat_it() {
+    let (k, c, id) = local().await;
+    for effect in ["write", "send", "publish"] {
+        classify(&c, &id, effect).await;
+        let input = json!({"mode":effect});
+        let work = start_with(c.clone(), input.clone());
+        let f = wait_for(&c, None).await;
+        assert_eq!(f["write"]["effect"], effect);
+        assert_eq!(f["write"]["arguments"]["mode"], input["mode"].to_string());
+        let remote = c.clone().with_remote_origin(true);
+        assert_eq!(remote.call("mcp.forms", json!({})).await.unwrap(), json!([]));
+        assert!(remote.call("mcp.answer_form", reviewed(&f)).await.is_err());
+        assert!(c.call("mcp.answer_form", reply(&f)).await.is_err());
+        let mut wrong = reviewed(&f);
+        wrong["reviewed_write"] = json!("read");
+        assert!(c.call("mcp.answer_form", wrong).await.is_err());
+        assert!(!work.is_finished());
+        c.call("mcp.answer_form", reviewed(&f)).await.unwrap();
+        assert!(c.call("mcp.answer_form", reviewed(&f)).await.is_err());
+        assert_eq!(work.await.unwrap().unwrap()["text"], "accept");
+        assert_eq!(c.call("mcp.forms", json!({})).await.unwrap(), json!([]));
+        if effect != "write" {
+            let replay = tokio::time::timeout(Duration::from_secs(5), c.call(TOOL, input)).await.unwrap();
+            assert_eq!(replay.unwrap()["text"], "accept");
+        }
+    }
+    assert!(!in_db(&k, "sample-note-573"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_write_result_stays_uncertain_after_answering() {
     let (_, c, id) = local().await;
-    c.call("mcp.classify", json!({"id":id["id"],"tool":"lookup","effect":"send"})).await.unwrap();
-    assert_declined(&c, json!({})).await;
-    assert_declined(&c, json!({"mode":"rich"})).await;
+    classify(&c, &id, "send").await;
+    let input = json!({"mode":"lost"});
+    let work = start_with(c.clone(), input.clone());
+    let f = wait_for(&c, None).await;
+    c.call("mcp.answer_form", reviewed(&f)).await.unwrap();
+    let err = tokio::time::timeout(Duration::from_secs(5), work).await.unwrap().unwrap().unwrap_err();
+    assert_eq!(err.code, Code::Uncertain);
+    assert_eq!(c.call(TOOL, input).await.unwrap_err().code, Code::Uncertain);
+    assert!(c.call("mcp.answer_form", reviewed(&f)).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approved_send_still_needs_a_separate_answer_and_obeys_new_denials() {
+    for deny in [false, true] {
+        let (k, c, id) = local().await;
+        classify(&c, &id, "send").await;
+        let agent = testkit::agent(&k, "lookup");
+        let input = json!({"mode":"approved"});
+        let err = agent.call(TOOL, input).await.unwrap_err();
+        assert_eq!(err.code, Code::ApprovalRequired);
+        let data = err.data.unwrap();
+        let aid = data["approval_id"].as_str().unwrap();
+        let request = || c.read(|db| approval::get(db, aid)).unwrap();
+        assert_eq!(request().state, ApprovalState::Pending);
+        assert_eq!(c.call("mcp.forms", json!({})).await.unwrap(), json!([]));
+        c.call("approvals.answer", json!({"id":aid,"approve":true,"seen":request().facts.bound}))
+            .await
+            .unwrap();
+        let f = wait_for(&c, None).await;
+        assert_eq!(f["write"]["effect"], "send");
+        assert!(agent.call("mcp.answer_form", reviewed(&f)).await.is_err());
+        if deny {
+            c.call(
+                "permissions.save",
+                json!({"policy":{"title":"Stop tool","rule":"deny","scope":{"tools":[TOOL]}}}),
+            )
+            .await
+            .unwrap();
+        }
+        assert_eq!(c.call("mcp.answer_form", reviewed(&f)).await.is_err(), deny);
+        testkit::eventually("tool completion", || request().result.is_some()).await;
+        let out = request().result.unwrap();
+        assert_eq!(out["text"], if deny { "cancel" } else { "accept" }, "{out}");
+        assert!(!in_db(&k, "sample-note-573"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ordinary_allowances_never_approve_extra_input_and_a_stopped_write_cannot_resume() {
+    let (k, c, id) = local().await;
+    let server =
+        c.call("mcp.classify", json!({"id":id["id"],"tool":"lookup","effect":"send"})).await.unwrap();
+    c.call("permissions.save", json!({"policy":{
+        "title":"One send","rule":"allow","scope":{"tools":[TOOL],"object_ids":[server["tools"][0]["access_id"]]},
+        "limits":{"count_per_day":1}
+    }})).await.unwrap();
+    let agent = testkit::agent(&k, "lookup");
+    let out = tokio::time::timeout(Duration::from_secs(10), agent.call(TOOL, json!({"mode":"standing"})))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(out["text"], "decline");
+    assert_eq!(c.call("mcp.forms", json!({})).await.unwrap(), json!([]));
+
+    let caller = testkit::owner(&k);
+    let work = start(caller.clone());
+    let f = wait_for(&c, None).await;
+    caller.cancel.cancel();
+    assert!(c.call("mcp.answer_form", reviewed(&f)).await.is_err());
+    let out = tokio::time::timeout(Duration::from_secs(5), work).await.unwrap().unwrap();
+    if let Ok(answer) = out {
+        assert_ne!(answer["text"], "accept");
+    }
+    assert_eq!(c.call("mcp.forms", json!({})).await.unwrap(), json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unsupported_writes_and_private_questions_stay_closed() {
+    let (_, c, id) = local().await;
+    for effect in ["act", "admin", "delete", "spend"] {
+        classify(&c, &id, effect).await;
+        assert_declined(&c, json!({"mode":effect})).await;
+    }
+    classify(&c, &id, "send").await;
+    for mode in ["private", "secret", "session", "https://example.invalid"] {
+        assert_declined(&c, json!({"mode":mode})).await;
+    }
+    let url = c.call(TOOL, json!({"mode":"url"})).await.unwrap();
+    assert!(matches!(url["text"].as_str(), Some("decline" | "rejected")));
+    let work = start(c.clone());
+    let f = wait_for(&c, None).await;
+    c.call("mcp.answer_form", json!({"id":f["id"],"accept":false})).await.unwrap();
+    assert_eq!(work.await.unwrap().unwrap()["text"], "decline");
 }
 
 type Link = Arc<Mutex<std::collections::HashMap<&'static str, oneshot::Sender<Value>>>>;

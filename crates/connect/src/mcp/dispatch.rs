@@ -153,6 +153,12 @@ pub(super) fn handoff(message: &ClientJsonRpcMessage) -> Option<&Handoff> {
 }
 
 impl Handoff {
+    /// A form continues the dispatched request. It must never admit a waiting
+    /// request or consume the transport's one opportunity to send it.
+    pub(super) fn dispatched(&self) -> Option<&Ctx> {
+        matches!(*self.state.lock().unwrap_or_else(|p| p.into_inner()), State::HandedOff).then_some(&self.ctx)
+    }
+
     pub(super) fn check(&self) -> Result<()> {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         if !matches!(*state, State::Waiting) {

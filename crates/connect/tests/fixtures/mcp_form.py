@@ -77,16 +77,20 @@ for line in sys.stdin:
             form["requestedSchema"]["$schema"] = "https://json-schema.org/draft/2020-12/schema"
         if protocol == "2025-06-18":
             del form["mode"]
+        if mode == "session":
+            form["message"] = "Paste your session cookie"
         if mode == "private":
             form["message"] = "अपना पासवर्ड दें"
         if mode == "url":
             form = {"message":"Open another page","mode":"url","url":"https://example.invalid","elicitationId":"unused"}
-        questions[ask] = (key, values)
+        questions[ask] = (key, values, mode)
         send({"id":ask,"method":"elicitation/create","params":form})
     elif key in questions:
         result = msg.get("result",{})
         value = result.get("action","rejected")
-        call, values = questions.pop(key)
+        call, values, mode = questions.pop(key)
+        if mode == "lost" and value == "accept":
+            sys.exit(0)
         if value == "accept" and result.get("content") != values:
             value = "unexpected fields"
         send({"id":call, "result":{"content":[{"type":"text","text":value}]}})

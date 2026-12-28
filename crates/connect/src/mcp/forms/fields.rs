@@ -51,6 +51,11 @@ fn allowed(s: &str) -> bool {
         "apikey",
         "privatekey",
         "bearer",
+        "credential",
+        "authorization",
+        "sessionid",
+        "sessioncookie",
+        "accesskey",
         "verificationcode",
         "onetimecode",
         "creditcard",
@@ -66,12 +71,15 @@ fn allowed(s: &str) -> bool {
     .iter()
     .any(|word| folded.contains(word) || s.contains(word))
         && !s.split(|c: char| !c.is_alphanumeric()).any(|word| {
-            matches!(word.to_ascii_lowercase().as_str(), "otp" | "pin" | "cvv" | "cvc" | "2fa" | "ssn")
+            matches!(
+                word.to_ascii_lowercase().as_str(),
+                "otp" | "pin" | "cvv" | "cvc" | "2fa" | "ssn" | "cookie" | "cookies"
+            )
         })
         && !s.contains("://")
 }
 
-fn label(s: &str, limit: usize) -> bool {
+pub(super) fn label(s: &str, limit: usize) -> bool {
     !s.trim().is_empty() && plain(s, limit) && allowed(s)
 }
 
@@ -111,12 +119,15 @@ pub(super) fn parse(
         .collect()
 }
 
+pub(super) fn safe_name(name: &str) -> bool {
+    label(name, 60)
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        && !matches!(name, "__proto__" | "constructor" | "prototype")
+        && !super::secret_option(name)
+}
+
 fn parse_field(name: &str, spec: &Value, required: bool, modern: bool) -> Option<McpFormField> {
-    if !label(name, 60)
-        || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-        || matches!(name, "__proto__" | "constructor" | "prototype")
-        || spec.get("format").is_some()
-    {
+    if !safe_name(name) || spec.get("format").is_some() {
         return None;
     }
     let title = spec["title"].as_str().unwrap_or(name);

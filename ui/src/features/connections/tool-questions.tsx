@@ -1,13 +1,14 @@
-// A pending question belongs to a live lookup. Closing this window discards any
+// A pending question belongs to a live call. Closing this window discards any
 // unfinished answers. Only the explicit send button passes values to the engine.
 import { MessageSquareText } from "lucide-react";
 import { useRef, useState } from "react";
-import type { McpForm } from "@/contracts";
+import type { Effect, McpForm } from "@/contracts";
 import { asError, type EngineError, useCall, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { locale, t } from "@/i18n";
 import { Button, Dialog, ErrorNote } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { ServerStartNotices } from "./server-start-notices";
+import { effectWords } from "./words";
 import { QuestionInput } from "./tool-question-fields";
 import {
   type Answers,
@@ -17,6 +18,11 @@ import {
   fieldTitle,
   initialDraft,
 } from "./tool-question-values";
+
+// Older engines only return questions for lookups.
+type QuestionForm = McpForm & {
+  write?: { effect: Effect; arguments: Record<string, string> } | null;
+};
 
 export function ToolQuestions() {
   const supported = useHasAll(["mcp.forms", "mcp.answer_form"]);
@@ -29,7 +35,9 @@ export function ToolQuestions() {
     (s) =>
       s.enabled &&
       s.state === "ready" &&
-      s.tools.some((tool) => tool.classified && (tool.effect === "read" || tool.effect === "fetch")),
+      s.tools.some(
+        (tool) => tool.classified && ["read", "fetch", "write", "send", "publish"].includes(tool.effect),
+      ),
   );
   return (
     <>
@@ -69,7 +77,7 @@ function Waiting() {
   );
 }
 
-function Question({ form, close }: { form: McpForm; close: () => void }) {
+function Question({ form, close }: { form: QuestionForm; close: () => void }) {
   const fields: QuestionField[] = form.fields;
   const call = useCall();
   const sent = useRef(false);
@@ -84,7 +92,12 @@ function Question({ form, close }: { form: McpForm; close: () => void }) {
     setPending(true);
     setError(undefined);
     try {
-      await call("mcp.answer_form", { id: form.id, accept, values: accept ? review : null });
+      await call("mcp.answer_form", {
+        id: form.id,
+        accept,
+        values: accept ? review : null,
+        ...(accept && form.write && { reviewed_write: form.write.effect }),
+      });
       close();
     } catch (e) {
       const cause = asError(e);
@@ -120,7 +133,7 @@ function Question({ form, close }: { form: McpForm; close: () => void }) {
                 {t("Edit")}
               </Button>
               <Button kind="primary" disabled={blocked} busy={pending} onClick={() => void respond(true)}>
-                {t("Send these answers")}
+                {form.write ? t("Send answers and continue") : t("Send these answers")}
               </Button>
             </>
           ) : (
@@ -140,6 +153,29 @@ function Question({ form, close }: { form: McpForm; close: () => void }) {
             <bdi>{form.destination}</bdi>
           </p>
         </div>
+        {form.write && (
+          <section className="space-y-2 rounded-md border border-line-strong p-3">
+            <h3 className="font-medium">{t("Original request")}</h3>
+            <p>{effectWords(form.write.effect)}</p>
+            <dl className="space-y-1">
+              {Object.entries(form.write.arguments).map(([key, value]) => (
+                <div key={key}>
+                  <dt className="text-sm text-fg2">
+                    <bdi>{key}</bdi>
+                  </dt>
+                  <dd className="whitespace-pre-wrap">
+                    <bdi>{value}</bdi>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="font-medium">
+              {t(
+                "The tool has already received this request. Your answers may change what it does. Declining cannot undo changes it has made.",
+              )}
+            </p>
+          </section>
+        )}
         <p className="text-fg2">
           {t(
             "This tool receives your answers and may repeat them in chat. Never enter passwords, codes, payment details or other private information.",

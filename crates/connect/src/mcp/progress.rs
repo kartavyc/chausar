@@ -159,7 +159,7 @@ pub(super) async fn call(
     request: CallToolRequest,
 ) -> Result<ServerResult, ServiceError> {
     let clock = Clock::new();
-    let _lease = client.service().lookup(ctx, server, tool, clock.clone());
+    let _lease = client.service().tool_call(ctx, server, tool, &request, clock.clone());
     let response = async {
         let handle = client
             .peer()

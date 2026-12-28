@@ -103,3 +103,30 @@ test("review titled choices, defaults and empty selections in Hindi before sendi
   expect((await work).text).toBe("accept");
   await expect(dialog).toBeHidden();
 });
+
+test("review the original action before answering a write on a server with no lookup tools", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Action questions");
+  const transport = { kind: "stdio", command: "/usr/bin/python3", args: [fixture], env: {} };
+  const { id } = (await app.call("mcp.add", { name: "studio", transport }, ws)) as { id: string };
+  await app.call("mcp.test", { id }, ws);
+  await app.call("mcp.classify", { id, tool: "lookup", effect: "send" }, ws);
+  await app.open(page, "/chat", ws);
+  const work = app.call("mcp.studio.lookup", { mode: "empty" }, ws) as Promise<{ text: string }>;
+  await page.getByRole("button", { name: "Review question from studio" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tool question" });
+  await expect(dialog).toContainText("Original request");
+  await expect(dialog).toContainText('"empty"');
+  await expect(dialog).toContainText("Declining cannot undo changes");
+  const send = dialog.getByRole("button", { name: "Send answers and continue" });
+  await expect(send).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Review answers" }).click();
+  await expect(dialog).toContainText("No answers to send.");
+  expect(await app.call("mcp.forms", {}, ws)).toHaveLength(1);
+  await send.click();
+  expect((await work).text).toBe("accept");
+  await expect(dialog).toBeHidden();
+  expect(await app.call("conversations.list", {}, ws)).toEqual([]);
+});
