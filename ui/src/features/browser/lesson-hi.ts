@@ -51,4 +51,6 @@ export const lessonHi = {
   "Use short, plain instructions without template expressions.": "टेम्पलेट के बिना छोटे और सरल निर्देश लिखें।",
   "One step included": "एक चरण शामिल है",
   "{n} steps included": "{n} चरण शामिल हैं",
+  "Discard this lesson?": "यह पाठ हटाएँ?",
+  "What you typed has not been saved.": "आपका लिखा हुआ सहेजा नहीं गया है।",
 };

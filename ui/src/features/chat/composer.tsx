@@ -1068,6 +1068,17 @@ export function Composer({
                   setText([draftSource.get().text, words].filter(Boolean).join("\n\n"));
                   area.current?.focus();
                 }}
+                teach={
+                  owner && !scratch && !conversation?.channel_id
+                    ? {
+                        returnTo: area,
+                        adapt: (prompt) => {
+                          const now = draftSource.get().text;
+                          if (!now.endsWith(prompt)) setText([now, prompt].filter(Boolean).join("\n\n"));
+                        },
+                      }
+                    : undefined
+                }
               />
               {owner && !scratch && (conversationId || areaKey === "new") && (
                 <>

@@ -4,6 +4,7 @@ import { roomDigestHi } from "./room-digest-hi";
 import { meetingHi } from "./meeting-hi";
 import { catchUpHi } from "./catch-up-hi";
 import { teamPostHi } from "./team-post-hi";
+import { teachTaskHi } from "./teach-task-hi";
 import { jobsHi } from "./jobs-hi";
 import { paidMediaHi } from "./paid-media-hi";
 import { uploadHi } from "./upload-hi";
@@ -277,6 +278,7 @@ export const hi = {
   ...dockHi,
   ...editToolHi,
   ...correctionHi,
+  ...teachTaskHi,
   ...initialHi,
   ...suggestHi,
   ...directHi,
