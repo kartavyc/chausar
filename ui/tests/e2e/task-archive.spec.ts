@@ -52,7 +52,7 @@ for (const hi of [false, true]) {
     await expect(team.getByText("Proofread the headline")).toBeVisible();
     await expect(team.getByText("Choose a paper sample")).toHaveCount(0);
     await team.getByRole("button", { name: hi ? "काम खोजें और छाँटें" : "Search and filter tasks" }).click();
-    await team.getByRole("combobox", { name: hi ? "काम की स्थिति" : "Task status" }).click();
+    await team.getByRole("combobox", { name: hi ? "काम और चैट छाँटें" : "Work filter" }).click();
     await page.getByRole("option", { name: hi ? "संग्रह में रखे काम" : "Archived tasks" }).click();
     await expect(team.getByRole("checkbox")).toHaveCount(0);
     await team.getByRole("button", { name: /Choose a paper sample/ }).click();

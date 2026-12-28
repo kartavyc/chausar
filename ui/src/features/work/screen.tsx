@@ -6,6 +6,7 @@ import {
   Avatar,
   Button,
   Empty,
+  ErrorNote,
   List,
   Load,
   Page,
@@ -31,6 +32,7 @@ import { taskProblem, taskWords } from "./words";
 import { agentName } from "@/features/agents/names";
 import { useMay } from "@/shell/role";
 import { SetAsideSettings } from "./set-aside";
+import { SideChatList, useSideChatReader } from "./side-chat-list";
 
 const groups: { title: string; states: TaskState[]; few?: number }[] = [
   { title: "Needs your help", states: ["stuck", "failed"] },
@@ -48,7 +50,21 @@ function Board() {
   const [who, setWho] = useQueryValue("who");
   const [isNew, setNew] = useQueryValue("new");
   const may = useMay("tasks.create");
-  const { tasks, filtered, controls, pager, overview, setAside, archived } = useTaskSearch(who ?? undefined);
+  const reader = useSideChatReader();
+  const agent = who ?? undefined;
+  const {
+    tasks,
+    filtered,
+    controls,
+    pager,
+    overview,
+    setAside,
+    archived,
+    search,
+    showTasks,
+    showSideChats,
+    sideFilter,
+  } = useTaskSearch(agent, undefined, !!reader);
   return (
     <Page
       title={t("Work")}
@@ -84,56 +100,65 @@ function Board() {
           {t("My notes")}
         </Link>
       </nav>
-      {overview && <WorkOverview page={overview} agent={who ?? undefined} />}
+      {overview && <WorkOverview page={overview} agent={agent} />}
       {controls}
-      {pager}
       {!filtered && (
         <>
           <WorkHelpers />
           <Sessions />
         </>
       )}
-      <Load query={tasks}>
-        {({ tasks: list }) =>
-          list.length === 0 ? (
-            <Empty
-              title={
-                setAside
-                  ? t("No matching set-aside tasks")
-                  : archived
-                    ? t("No matching archived tasks")
-                    : filtered
-                      ? t("No matching tasks")
-                      : t("No tasks yet")
-              }
-              action={
-                !filtered && may && <Button onClick={() => setNew("1")}>{t("Give someone a task")}</Button>
-              }
-            />
-          ) : setAside ? (
-            <Group key="set_aside" title={t("Set-aside tasks")} list={list} byId={byId} />
-          ) : archived ? (
-            <Group key="archived" title={t("Archived tasks")} list={list} byId={byId} />
-          ) : (
-            groups.map((g) => {
-              const here = list.filter((x) => g.states.includes(x.state));
-              return here.length ? (
-                <Group
-                  key={g.title}
+      {reader && showSideChats && (
+        <SideChatList reader={reader} search={search} agent={agent} filter={sideFilter} byId={byId} />
+      )}
+      {pager}
+      {showTasks &&
+        (tasks.error ? (
+          <ErrorNote error={tasks.error} onRetry={() => void tasks.refetch()} />
+        ) : (
+          <Load query={tasks}>
+            {({ tasks: list }) =>
+              list.length === 0 ? (
+                <Empty
                   title={
-                    g.title === "Finished" && here.some((x) => x.state === "cancelled")
-                      ? t("Finished or dropped")
-                      : t(g.title)
+                    setAside
+                      ? t("No matching set-aside tasks")
+                      : archived
+                        ? t("No matching archived tasks")
+                        : filtered
+                          ? t("No matching tasks")
+                          : t("No tasks yet")
                   }
-                  list={here}
-                  few={filtered ? undefined : g.few}
-                  byId={byId}
+                  action={
+                    !filtered &&
+                    may && <Button onClick={() => setNew("1")}>{t("Give someone a task")}</Button>
+                  }
                 />
-              ) : null;
-            })
-          )
-        }
-      </Load>
+              ) : setAside ? (
+                <Group key="set_aside" title={t("Set-aside tasks")} list={list} byId={byId} />
+              ) : archived ? (
+                <Group key="archived" title={t("Archived tasks")} list={list} byId={byId} />
+              ) : (
+                groups.map((g) => {
+                  const here = list.filter((x) => g.states.includes(x.state));
+                  return here.length ? (
+                    <Group
+                      key={g.title}
+                      title={
+                        g.title === "Finished" && here.some((x) => x.state === "cancelled")
+                          ? t("Finished or dropped")
+                          : t(g.title)
+                      }
+                      list={here}
+                      few={filtered ? undefined : g.few}
+                      byId={byId}
+                    />
+                  ) : null;
+                })
+              )
+            }
+          </Load>
+        ))}
       {isNew && may && <NewTask onClose={() => setNew(null)} />}
     </Page>
   );
@@ -186,9 +211,7 @@ function Group({
               sub={details || t("Nobody has it yet")}
               meta={
                 <>
-                  {(x.state === "waiting" || x.state === "failed" || x.state === "cancelled") && (
-                    <StateLabel state={x.state} words={taskWords} />
-                  )}
+                  <StateLabel state={x.state} words={taskWords} />
                   {over ? (
                     <Time at={x.ended_at ?? x.updated_at} />
                   ) : x.due_at ? (

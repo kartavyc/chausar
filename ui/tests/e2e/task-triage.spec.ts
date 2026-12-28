@@ -169,7 +169,7 @@ test("the filtered Work board shows only requests for help and remembers the cho
   await app.call("tasks.create", { title: "Next week" }, ws);
   await app.open(page, "/", ws);
   await page.getByRole("link", { name: "See all tasks needing help" }).click();
-  const status = page.getByRole("combobox", { name: "Task status" });
+  const status = page.getByRole("combobox", { name: "Work filter" });
   await expect(status).toContainText("Needs your help");
   await expect(page.getByText("Old brief", { exact: true })).toBeVisible();
   await expect(page.getByText("Wait for details", { exact: true })).toBeVisible();

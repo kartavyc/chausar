@@ -46,7 +46,7 @@ for (const hi of [false, true]) {
     await expect(page.getByRole("button", { name: /Review sample colours/ })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Review scheduled mock-up/ })).toBeVisible();
 
-    const filter = page.getByRole("combobox", { name: hi ? "काम की स्थिति" : "Task status" });
+    const filter = page.getByRole("combobox", { name: hi ? "काम और चैट छाँटें" : "Work filter" });
     await filter.click();
     await page.getByRole("option", { name: hi ? "अलग रखे गए काम" : "Set-aside tasks" }).click();
     await expect(page.getByRole("button", { name: /Review scheduled mock-up/ })).toHaveCount(0);

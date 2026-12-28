@@ -73,7 +73,7 @@ test("assign to a person on Home, keep private rooms separate and hand off witho
   );
   await ash.goto(fresh.url + "/#token=" + a.token);
   await ash.goto(fresh.url + alert.path);
-  const status = ash.getByRole("combobox", { name: "Task status" });
+  const status = ash.getByRole("combobox", { name: "Work filter" });
   await expect(status).toContainText("Mine");
   await expect(ash.getByText(task!.title, { exact: true })).toBeVisible();
   await expect(ash.getByText("Personal application notes")).toHaveCount(0);

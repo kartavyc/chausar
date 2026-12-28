@@ -74,9 +74,9 @@ test("see exactly what finished, inspect the evidence and open the blocker", asy
   await modal.getByRole("button", { name: "Send an estimate" }).click();
   await expect(page.getByText("Need final sign-off").last()).toBeVisible();
   await page.getByRole("button", { name: "Close panel" }).click();
-  await page.getByPlaceholder("Search tasks, results or agents").fill("quote");
+  await page.getByRole("searchbox", { name: "Search tasks, side chats or agents" }).fill("quote");
   await expect(area).toHaveCount(0);
-  await page.getByPlaceholder("Search tasks, results or agents").fill("");
+  await page.getByRole("searchbox", { name: "Search tasks, side chats or agents" }).fill("");
   await app.call("tasks.update", { id: jobs[0], event: "reopen" }, ws);
   await expect(stat("Marked done 2")).toBeVisible();
   await expect(stat("Typical time 8 h")).toBeVisible();
