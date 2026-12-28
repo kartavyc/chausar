@@ -239,6 +239,12 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Workflows → Retry a failed step | Review changed inputs, block another attempt while a tool is active, and keep completed work when resuming a loop after restart. | workflow-current-retry | 5 | |
 | Sidebar → Copy an agent | Copy the selected ID from the keyboard menu. Review a duplicate in place and discard the review if the original was archived. | sidebar-agent-identity | 3 | |
 | Chat → Discussion tabs | Reopen channel settings from a discussion, restore reports in the right tab and keep owner controls out of a member's copied link. | chat-detail-tabs | 4 | |
+| Sidebar → Agent notifications | Mute one agent from the keyboard, recover a stale change and prevent a paired member from muting the agent. | sidebar-agent-notifications | 4 | |
+| Chat → Private reply | Keep the original agent after changing the main roster. Edit a draft while waiting for a reply. | private-side-composer | 2 | |
+| Agents → Remove an agent | Cancel removal and require a new review when the affected work changes. | agent-removal | 2 | |
+| Tools → MCP servers | Preview a local server, recover from startup failure and review sign-in and saved settings. | mcp-library | 6 | |
+| Settings → AI accounts | Compare usage windows, enter a model by name, clear a key when switching services and control backup order. | ai-accounts | 4 | |
+| Start → Local model | Check the selected model before sending the first chat. | local-model | 1 | |
 
 ## Repeat locally
 
