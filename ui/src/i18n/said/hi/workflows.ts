@@ -222,6 +222,9 @@ export const hi: Words = {
   "Choose another tool for this step.": "इस कदम के लिए कोई और टूल चुनें।",
   "Choose between 1 and 42 days.": "1 से 42 दिन चुनें।",
   "Choose one of the answers.": "जवाबों में से एक चुनें।",
+  "Choose between 1 and 8 recurring times.": "दोहराने के लिए 1 से 8 समय चुनें।",
+  "Each cron expression can be at most 256 bytes long.": "हर क्रॉन एक्सप्रेशन की लंबाई 256 बाइट तक हो सकती है।",
+  "Use the list of recurring times on its own.": "दोहराए जाने वाले समय की सूची के साथ कोई और समय न चुनें।",
   "Choose one: at set times, every so often, or once.": "एक चुनें: तय समयों पर, हर कुछ समय में, या एक बार।",
   'Choose the value again, or add | default("") if it may be missing.':
     'मान फिर चुनें, या अगर वह गायब हो सकता है तो | default("") जोड़ें।',

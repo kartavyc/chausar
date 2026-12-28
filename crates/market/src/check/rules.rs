@@ -1059,15 +1059,15 @@ fn routines(c: &mut Ctx) {
     for (i, r) in list.iter().enumerate() {
         let at = format!("routines.{i}");
         let s = &r.schedule;
-        if !["cron", "every", "at", "weekly", "working_days", "daily", "monthly"]
+        let other = ["cron", "every", "at", "weekly", "working_days", "daily", "monthly"]
             .iter()
-            .any(|k| s.get(*k).is_some())
-        {
+            .any(|k| s.get(*k).is_some());
+        if s.get("crons").is_some() == other {
             c.err(
                 "schedule",
                 f,
                 &format!("{at}.schedule"),
-                "A schedule has cron, weekly, working_days, daily or monthly (with at), or every.",
+                "Choose crons on its own, or use cron, every, at, weekly, working_days, daily or monthly.",
             );
         }
         let d = &r.action;

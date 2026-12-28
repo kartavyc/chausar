@@ -281,7 +281,7 @@ pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::write("routines.save", "Save a routine")
-            .describe("Something to do again and again, or once later: a schedule (cron, every or at, in the owner's time zone), an optional check in plain code that looks first, and one thing to do: ask an agent, run a workflow or call an operation. Use `quiet` when the owner only wants to hear about something new. Set ends_at (Unix milliseconds) only for recurring schedules. Scheduled agents can report complete=true to finish early. Only the owner can extend or remove a deadline. With `paused` it waits for the owner to switch it on.")
+            .describe("Something to do again and again, or once later: a schedule (cron, crons for up to eight independent expressions, every or at, in the owner's time zone), an optional check in plain code that looks first, and one thing to do: ask an agent, run a workflow or call an operation. Use `quiet` when the owner only wants to hear about something new. Set ends_at (Unix milliseconds) only for recurring schedules. Scheduled agents can report complete=true to finish early. Only the owner can extend or remove a deadline. With `paused` it waits for the owner to switch it on.")
             .facts(save_facts)
             .ready(|c, v| async move {
                 let i = chausar_kernel::op::parse(v)?;

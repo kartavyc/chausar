@@ -1,4 +1,4 @@
-//! When something recurs. All three forms are read in the owner's time zone, so "every day at 9"
+//! When something recurs. Schedules are read in the owner's time zone, so "every day at 9"
 //! stays 9 on the wall when clocks change.
 
 use chausar_kernel::{Error, HOUR, MINUTE, Ms, Result};
@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 
-/// Exactly one of `cron`, `every` and `at`.
+/// Exactly one of `cron`, `crons`, `every` and `at`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 #[schemars(rename = "WorkflowSchedule")]
@@ -17,6 +17,10 @@ pub struct Schedule {
     /// Five fields: minute, hour, day of month, month, day of week. `0 9 * * 1-5` is 9:00 on weekdays.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cron: Option<String>,
+    /// One to eight independent cron expressions (up to 256 bytes each) in the same time zone.
+    /// If several match at once, the routine runs once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crons: Option<Vec<String>>,
     /// `15m`, `2h`, `1d` or `1w`, counted from when it was switched on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub every: Option<String>,
@@ -140,11 +144,27 @@ impl Schedule {
         // Intervals keep their rhythm. A one-off with an offset names a fixed moment.
         if same_clock(from, to)
             || !same_clock(self.zone(workspace)?, from)
-            || !(self.cron.is_some() || self.at.as_ref().is_some_and(|a| wall_time(a.trim()).is_some()))
+            || !(self.cron.is_some()
+                || self.crons.is_some()
+                || self.at.as_ref().is_some_and(|a| wall_time(a.trim()).is_some()))
         {
             return Ok(None);
         }
         Ok(Some(Self { timezone: Some(to.name().into()), ..self.clone() }))
+    }
+    // Keep the original field and its serialized form for existing routine hashes.
+    fn cron_texts(&self) -> Result<&[String]> {
+        let Some(entries) = &self.crons else { return Ok(self.cron.as_slice()) };
+        if self.cron.is_some() || self.every.is_some() || self.at.is_some() {
+            return Err(Error::invalid("Use the list of recurring times on its own."));
+        }
+        if !(1..=8).contains(&entries.len()) {
+            return Err(Error::invalid("Choose between 1 and 8 recurring times."));
+        }
+        if entries.iter().any(|text| text.len() > 256) {
+            return Err(Error::invalid("Each cron expression can be at most 256 bytes long."));
+        }
+        Ok(entries)
     }
     fn cron(text: &str) -> Result<Cron> {
         let bad = |why: String| {
@@ -159,18 +179,21 @@ impl Schedule {
     }
     pub fn check(&self, workspace_tz: &str, now: Ms) -> Result<()> {
         let tz = self.zone(workspace_tz)?;
-        match (&self.cron, &self.every, &self.at) {
-            (Some(c), None, None) => {
-                Self::cron(c)?
-                    .find_next_occurrence(&at(now, tz)?, false)
-                    .map_err(|e| Error::invalid("That schedule never comes round.").detail(e))?;
+        match (self.cron_texts()?, &self.every, &self.at) {
+            (entries @ [_, ..], None, None) => {
+                let now = at(now, tz)?;
+                for text in entries {
+                    Self::cron(text)?
+                        .find_next_occurrence(&now, false)
+                        .map_err(|e| Error::invalid("That schedule never comes round.").detail(e))?;
+                }
             }
-            (None, Some(e), None) => {
+            ([], Some(e), None) => {
                 if matches!(span(e)?, Span::Exact(ms) if ms < MINUTE) {
                     return Err(Error::invalid("Once a minute is the most often it can run."));
                 }
             }
-            (None, None, Some(a)) => {
+            ([], None, Some(a)) => {
                 moment(a, tz)?;
             }
             _ => return Err(Error::invalid("Choose one: at set times, every so often, or once.")),
@@ -181,11 +204,8 @@ impl Schedule {
     /// from there. `None` when there is nothing more to come.
     pub fn next(&self, workspace_tz: &str, anchor: Ms, now: Ms) -> Result<Option<Ms>> {
         let tz = self.zone(workspace_tz)?;
-        if let Some(c) = &self.cron {
-            return Ok(Self::cron(c)?
-                .find_next_occurrence(&at(now, tz)?, false)
-                .ok()
-                .map(|t| t.timestamp_millis()));
+        if let Some(mut clock) = self.cron_clock(tz)? {
+            return clock.next(now);
         }
         if let Some(e) = &self.every {
             return Ok(Some(match span(e)? {
@@ -240,10 +260,9 @@ impl Schedule {
             let slots = (count.saturating_sub(keep)..count).map(|i| first + i as Ms * step).collect();
             return Ok((slots, count.min(10_000)));
         }
-        let cron = self.cron.as_deref().map(Self::cron).transpose()?;
-        let zone = self.zone(workspace_tz)?;
-        let next = |t| match &cron {
-            Some(c) => Ok(c.find_next_occurrence(&at(t, zone)?, false).ok().map(|x| x.timestamp_millis())),
+        let mut clock = self.cron_clock(self.zone(workspace_tz)?)?;
+        let mut next = |t| match &mut clock {
+            Some(c) => c.next(t),
             None => self.next(workspace_tz, anchor, t),
         };
         let (mut out, mut n, mut t) = (std::collections::VecDeque::new(), 0, from);
@@ -277,13 +296,40 @@ impl Schedule {
         }
         Ok((out.into(), n))
     }
+    fn cron_clock(&self, zone: Tz) -> Result<Option<CronClock>> {
+        let mut times = Vec::new();
+        for text in self.cron_texts()? {
+            times.push((Self::cron(text)?, None));
+        }
+        Ok((!times.is_empty()).then_some(CronClock { zone, times, previous: None }))
+    }
+    /// Show the clock as well as the times when reviewing a recurring wall-clock schedule.
+    pub(crate) fn review(&self) -> String {
+        let words = self.words();
+        match &self.timezone {
+            Some(zone) if self.cron.is_some() || self.crons.is_some() => format!("{words} ({zone})"),
+            _ => words,
+        }
+    }
     /// In words, for people: `Weekdays at 09:00`.
     pub fn words(&self) -> String {
-        if let Some(c) = &self.cron {
-            return Self::cron(c).map_or_else(
-                |e| e.message,
-                |p| plain(c).unwrap_or_else(|| p.describe().to_string().trim_end_matches('.').to_string()),
-            );
+        let entries = match self.cron_texts() {
+            Ok(entries) => entries,
+            Err(e) => return e.message,
+        };
+        if !entries.is_empty() {
+            let mut words = Vec::new();
+            for text in entries {
+                let pattern = match Self::cron(text) {
+                    Ok(pattern) => pattern,
+                    Err(e) => return e.message,
+                };
+                words.push(
+                    plain(text)
+                        .unwrap_or_else(|| pattern.describe().to_string().trim_end_matches('.').to_string()),
+                );
+            }
+            return words.join(" · ");
         }
         if let Some(e) = &self.every {
             return match span(e) {
@@ -297,6 +343,28 @@ impl Schedule {
         self.at.as_deref().map_or_else(|| "Never".into(), |a| format!("Once, on {}", a.replace('T', " ")))
     }
 }
+
+struct CronClock {
+    zone: Tz,
+    times: Vec<(Cron, Option<Ms>)>,
+    previous: Option<Ms>,
+}
+
+impl CronClock {
+    // Advance every expression tied at the previous instant. Keep more distant
+    // matches during a forward scan, but recompute them if catch-up seeks back.
+    fn next(&mut self, after: Ms) -> Result<Option<Ms>> {
+        let start = at(after, self.zone)?;
+        let rewind = self.previous.replace(after).is_some_and(|t| after < t);
+        for (pattern, time) in &mut self.times {
+            if rewind || time.is_none_or(|t| t <= after) {
+                *time = pattern.find_next_occurrence(&start, false).ok().map(|t| t.timestamp_millis());
+            }
+        }
+        Ok(self.times.iter().filter_map(|(_, t)| *t).min())
+    }
+}
+
 fn plural(n: i64, unit: &str) -> String {
     if n == 1 { format!("Every {unit}") } else { format!("Every {n} {unit}s") }
 }

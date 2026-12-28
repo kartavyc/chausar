@@ -470,7 +470,7 @@ pub fn plan(k: &Kernel, pb: &Playbook, answers: &BTreeMap<String, Value>) -> Pla
 }
 
 /// Replace `$ref:<key>` and `$installation` placeholders with real ids.
-/// A routine's schedule for `routines.save`. Besides `cron`, a playbook may write
+/// A routine's schedule for `routines.save`. Besides `cron` or `crons`, a playbook may write
 /// `{weekly: <day>, at: "09:00"}`, `{working_days: true, at}`, `{daily: true, at}` or
 /// `{monthly: <day of month>, at}`; any value may be `params.<id>`. The time zone is the
 /// workspace's unless the schedule names one.
@@ -481,6 +481,18 @@ pub fn schedule(s: &Value, answers: &Map<String, Value>) -> Value {
             None => v.clone(),
         }
     };
+    if let Some(crons) = s.get("crons") {
+        // Keep every field so a mixed schedule cannot silently turn into a single time.
+        let mut out = s.clone();
+        out["crons"] = match val(crons) {
+            Value::Array(entries) => Value::Array(entries.iter().map(val).collect()),
+            other => other,
+        };
+        if let Some(zone) = s.get("timezone") {
+            out["timezone"] = val(zone);
+        }
+        return out;
+    }
     let (h, m) = s
         .get("at")
         .map(val)
@@ -559,6 +571,18 @@ mod schedule_tests {
 
     fn answers(v: Value) -> Map<String, Value> {
         v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn recurring_times_keep_their_shared_zone_and_all_expressions() {
+        let a = answers(json!({"morning":"0 9 * * 1-5","zone":"Asia/Kolkata"}));
+        let many = json!({"crons":["params.morning","30 16 * * 5"],"timezone":"params.zone"});
+        assert_eq!(
+            schedule(&many, &a),
+            json!({"crons":["0 9 * * 1-5","30 16 * * 5"],"timezone":"Asia/Kolkata"})
+        );
+        let mixed = json!({"cron":"0 9 * * *","crons":["0 10 * * *"]});
+        assert_eq!(schedule(&mixed, &a), mixed);
     }
 
     #[test]

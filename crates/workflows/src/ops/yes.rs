@@ -40,7 +40,7 @@ fn still_asks() -> Shown {
 
 /// When it runs, what it looks at first, who does what with which words.
 async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> {
-    let mut out = vec![Shown::new("Routine", title.trim()), Shown::new("When", b.schedule.words())];
+    let mut out = vec![Shown::new("Routine", title.trim()), Shown::new("When", b.schedule.review())];
     out.extend(b.deadline_line());
     out.push(match b.catch_up {
         CatchUp::Once | CatchUp::Each => {

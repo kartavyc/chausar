@@ -222,7 +222,7 @@ pub fn starts(def: &Definition, cat: Option<&Catalog>) -> Vec<String> {
         .filter_map(on)
         .map(|t| match t {
             TriggerConfig::Manual {} => "When you run it".into(),
-            TriggerConfig::Schedule { schedule, .. } => schedule.words(),
+            TriggerConfig::Schedule { schedule, .. } => schedule.review(),
             TriggerConfig::Webhook { ref only, .. } if !only.is_empty() => {
                 let all = only
                     .iter()

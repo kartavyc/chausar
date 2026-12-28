@@ -184,7 +184,7 @@ impl RoutineBody {
             RoutineAction::Operation { op, input } => format!("It runs {op}{}.", with(input)),
         };
         [
-            Some(format!("{}.", self.schedule.words())),
+            Some(format!("{}.", self.schedule.review())),
             self.deadline_line().map(|line| line.text),
             look,
             self.check.as_ref().and_then(RoutineCheck::script_line).map(|line| line.text),
