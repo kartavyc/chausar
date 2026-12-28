@@ -1,4 +1,20 @@
 export const mailFoldersHi = {
+  "Manage mailbox folders": "मेल खाते के फ़ोल्डर संभालें",
+  "Current folder": "मौजूदा फ़ोल्डर",
+  "Exact new folder": "नए फ़ोल्डर का पूरा नाम",
+  "Create folder": "फ़ोल्डर बनाएँ",
+  "Rename folder": "फ़ोल्डर का नाम बदलें",
+  "Review folder change": "फ़ोल्डर में बदलाव की समीक्षा करें",
+  "This changes the folder on the mail server for this account.": "इससे इस खाते के मेल सर्वर पर फ़ोल्डर बदलेगा।",
+  "Refresh folders": "फ़ोल्डर फिर जाँचें",
+  "Folder change": "फ़ोल्डर में बदलाव",
+  "Parent folder": "जिस फ़ोल्डर में बनाना है",
+  "Top level": "सबसे ऊपर",
+  "New folder name": "फ़ोल्डर का नया नाम",
+  "There are no regular folders available to rename.": "नाम बदलने के लिए कोई सामान्य फ़ोल्डर उपलब्ध नहीं है।",
+  "Use your mail app to delete a folder. IMAP cannot guarantee it will stay empty during deletion.":
+    "फ़ोल्डर हटाने के लिए अपना मेल ऐप इस्तेमाल करें। IMAP यह सुनिश्चित नहीं कर सकता कि हटाते समय फ़ोल्डर खाली रहेगा।",
+  "The mail server confirmed the folder change.": "मेल सर्वर ने फ़ोल्डर में बदलाव की पुष्टि की।",
   "Outlook folder sync": "Outlook फ़ोल्डर सिंक",
   "IMAP folder sync": "IMAP फ़ोल्डर सिंक",
   "Choose additional folders to bring new mail into {workspace}. People with Inbox access can read it, and matching workflows can start. The first check records where to start.":

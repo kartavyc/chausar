@@ -3,6 +3,7 @@ import type { Connection } from "@/contracts";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Field, Section, Select } from "@/kit";
+import { MailFolderManager } from "./mail-folder-management";
 
 const operations = {
   outlook: {
@@ -96,9 +97,24 @@ function Mailbox({ account, ops }: { account: Connection; ops: (typeof operation
       )}
       {ready && (
         <>
-          <Button size="sm" busy={discover.isPending} onClick={() => discover.mutate(input)}>
-            {t("Load folders")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" busy={discover.isPending} onClick={() => discover.mutate(input)}>
+              {t("Load folders")}
+            </Button>
+            {ops === operations.mail && (
+              <MailFolderManager
+                key={JSON.stringify([
+                  account.workspace_id,
+                  account.updated_at,
+                  account.config,
+                  account.account,
+                  account.belongs_to,
+                  account.state,
+                ])}
+                account={account}
+              />
+            )}
+          </div>
           {available && available.length === 0 && (
             <p className="text-sm text-mute">{t("No additional folders are available.")}</p>
           )}

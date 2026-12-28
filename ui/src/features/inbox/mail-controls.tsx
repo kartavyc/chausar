@@ -16,6 +16,8 @@ import {
   mailCall,
   mailFailure,
   mailFolders,
+  mailLocation,
+  mailLocationCall,
   mailProof,
   mailReceiptId,
   mailTarget,
@@ -34,21 +36,36 @@ export function MailControls({
   message: InboxMessage;
   account?: Connection;
 }) {
-  const target = mailTarget(thread, message, account);
-  const enabled = owner && !!target;
-  const version = enabled ? target.version : undefined;
+  const filed = mailTarget(thread, message, account);
+  const enabled = owner && !!filed;
   const tool = (name: string) => ({ query: name, limit: 20 });
   const markTool = useOp("tools.search", tool(mailTools.mark), { enabled, topics: ["connections"] });
+  const locationTool = useOp("tools.search", tool(mailTools.location), { enabled, topics: ["connections"] });
+  const readLocation = locationTool.data?.some((x) => x.name === mailTools.location) ?? false;
   const folderTool = useOp("tools.search", tool(mailTools.folders), {
-    enabled: enabled && target.folder === null,
+    enabled: enabled && filed.folder === null,
     topics: ["connections"],
   });
   const moveTool = useOp("tools.search", tool(mailTools.move), {
-    enabled: enabled && target.folder === null,
+    enabled: enabled && filed.folder === null,
     topics: ["connections"],
   });
   const receipts = useOp("receipts.list", {}, { enabled });
+  const engine = useEngine();
   const workspace = useWorkspace().id;
+  const location = useQuery({
+    ...opQuery(
+      engine,
+      workspace,
+      "tools.call",
+      filed ? mailLocationCall(filed) : { name: mailTools.location, input: {} },
+      ["connections", "inbox", "receipts"],
+    ),
+    enabled: enabled && readLocation,
+  });
+  const located = filed && readLocation ? mailLocation(filed, location.data) : undefined;
+  const target = located ?? filed;
+  const version = enabled ? target?.version : undefined;
   const client = useQueryClient();
   const call = useCall();
   const action = useAction("tools.call", { quiet: true });
@@ -79,10 +96,10 @@ export function MailControls({
     };
   }, [version]);
 
-  if (!enabled) return null;
+  if (!enabled || !target) return null;
   const canMark = !markTool.error && markTool.data?.some((x) => x.name === mailTools.mark);
   const canMove =
-    target.folder === null &&
+    filed?.folder === null &&
     !folderTool.error &&
     folderTool.data?.some((x) => x.name === mailTools.folders) &&
     !moveTool.error &&
@@ -90,10 +107,19 @@ export function MailControls({
   if (!canMark && !canMove) return null;
 
   const liveNotice = mailActivity(target, receipts.data ?? [], notice, linkedReceipt.data, approval.data);
-  const blocked = !!receipts.error || !receipts.data || blocksMailboxChange(liveNotice);
+  const receiptId =
+    liveNotice?.receipt ?? (location.error ? asError(location.error).get("receipt_id") : undefined);
+  const locationBlocked =
+    !locationTool.data || !!locationTool.error || (readLocation && (!located || !!location.error));
+  const blocked = (kind: Review["kind"]) =>
+    locationBlocked ||
+    (kind === "move" && target.folder !== null) ||
+    !!receipts.error ||
+    !receipts.data ||
+    blocksMailboxChange(liveNotice, kind, target);
   const reviewChanged = review && review.target.version !== target.version;
   const start = (kind: Review["kind"], button: HTMLButtonElement) => {
-    if (blocked || busy) return;
+    if (blocked(kind) || busy) return;
     opener.current = button;
     setReview({ kind, target });
     setNotice(undefined);
@@ -102,10 +128,11 @@ export function MailControls({
   function refreshTarget() {
     void client.invalidateQueries({ queryKey: ["inbox.thread", workspace, { id: thread.id }] });
     void client.invalidateQueries({ queryKey: ["connections.list", workspace] });
+    if (readLocation) void location.refetch();
   }
 
   async function apply({ target: proposed }: Review, change: MailChange) {
-    if (inFlight.current || blocked || current.current !== proposed.version) return;
+    if (inFlight.current || blocked(change.kind) || current.current !== proposed.version) return;
     inFlight.current = true;
     setBusy(true);
     let dispatched = false;
@@ -117,16 +144,18 @@ export function MailControls({
       ]);
       if (!current.current) return;
       const message = view.messages.find((m) => m.id === proposed.message);
-      if (
-        !message ||
-        mailTarget(view.thread, message, connection)?.version !== proposed.version ||
-        current.current !== proposed.version
-      ) {
+      const verified = message && mailTarget(view.thread, message, connection);
+      const latest =
+        verified &&
+        (readLocation
+          ? mailLocation(verified, await call("tools.call", mailLocationCall(verified)))
+          : verified);
+      if (latest?.version !== proposed.version || current.current !== proposed.version) {
         setNotice({ kind: "stale", change });
         refreshTarget();
         return;
       }
-      if (blockingMailReceipt(recent, proposed)) {
+      if (blockingMailReceipt(recent, proposed, change.kind)) {
         // Let the receipt query display the original change, never the unsubmitted review.
         void receipts.refetch();
         return;
@@ -154,7 +183,10 @@ export function MailControls({
       inFlight.current = false;
       setBusy(false);
       setReview(undefined);
-      if (dispatched) void receipts.refetch();
+      if (dispatched) {
+        void receipts.refetch();
+        if (readLocation) void location.refetch();
+      }
     }
   }
 
@@ -164,7 +196,7 @@ export function MailControls({
         {canMark && (
           <Button
             size="sm"
-            aria-disabled={blocked || busy || undefined}
+            aria-disabled={blocked("mark") || busy || undefined}
             onClick={(e) => start("mark", e.currentTarget)}
           >
             {t("Change mailbox read status")}
@@ -173,7 +205,7 @@ export function MailControls({
         {canMove && (
           <Button
             size="sm"
-            aria-disabled={blocked || busy || undefined}
+            aria-disabled={blocked("move") || busy || undefined}
             onClick={(e) => start("move", e.currentTarget)}
           >
             {t("Move email")}
@@ -182,10 +214,11 @@ export function MailControls({
       </div>
       <div role="status" className="space-y-1 wrap-anywhere">
         {receipts.error && <p>{t("Couldn’t check earlier mailbox changes.")}</p>}
+        {location.error && <p>{t("Couldn’t verify the email’s current folder.")}</p>}
         {liveNotice && <p>{mailNotice(liveNotice)}</p>}
       </div>
-      {liveNotice?.receipt && canOpen("receipt") && (
-        <Button size="sm" kind="ghost" onClick={() => openPanel("receipt", liveNotice.receipt!)}>
+      {receiptId && canOpen("receipt") && (
+        <Button size="sm" kind="ghost" onClick={() => openPanel("receipt", receiptId)}>
           {t("View receipt")}
         </Button>
       )}
@@ -197,7 +230,7 @@ export function MailControls({
       {review && (
         <MailboxReview
           review={review}
-          stale={!!reviewChanged || blocked || !(review.kind === "mark" ? canMark : canMove)}
+          stale={!!reviewChanged || blocked(review.kind) || !(review.kind === "mark" ? canMark : canMove)}
           busy={busy}
           opener={opener}
           onClose={() => setReview(undefined)}

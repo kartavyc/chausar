@@ -6,6 +6,7 @@ import {
   mailCall,
   mailFailure,
   mailFolders,
+  mailLocation,
   mailProof,
   mailReceiptId,
   mailTarget,
@@ -211,4 +212,39 @@ it("uses unresolved receipts to block another change and recovers only the match
     mailActivity(target, [], { ...notice, receipt: row.id }, { ...confirmed, response: undefined }),
   ).toMatchObject({ kind: "recorded", receipt: row.id });
   expect(blocksMailboxChange(mailActivity(target, [confirmed], notice))).toBe(false);
+});
+
+it("reopens read status after a proven move using the current folder and reference", () => {
+  const location = {
+    connection_id: target.connection,
+    message_id: target.message,
+    folder: "Reviewed orders",
+    reference: "a".repeat(64),
+    external_id: "18:21",
+  };
+  const moved = mailLocation(target, location)!;
+  expect(moved.folder).toBe("Reviewed orders");
+  expect(moved.version).not.toBe(target.version);
+  expect(mailLocation(target, { ...location, connection_id: "another" })).toBeUndefined();
+  expect(mailLocation(target, { ...location, external_id: "18:4294967296" })).toBeUndefined();
+  expect(mailCall(moved, { kind: "mark", read: true, key: "after-move" }).input).toMatchObject({
+    reference: location.reference,
+  });
+  const receipt: Receipt = {
+    id: "rct_move",
+    tool: "mail.move",
+    key: "move",
+    state: "confirmed",
+    attempts: 1,
+    summary: "Move",
+    request: { connection_id: target.connection, message_ids: [target.message], destination: folder.id },
+    response: { destination: folder.id, moved: [{ message_id: target.message, external_id: "18:21" }] },
+    created_at: 10,
+    updated_at: 10,
+  };
+  const confirmed = mailActivity(moved, [receipt]);
+  expect(blocksMailboxChange(confirmed, "mark", moved)).toBe(false);
+  expect(blocksMailboxChange(confirmed, "move", moved)).toBe(true);
+  const manual = mailActivity(moved, [{ ...receipt, response: undefined }]);
+  expect(blocksMailboxChange(manual, "mark", moved)).toBe(true);
 });

@@ -17,6 +17,8 @@ pub struct Mark {
     read: bool,
     /// Reuse the key to look up the same attempt.
     key: Option<String>,
+    /// Reference returned by mail.location when the caller reviewed the folder and coordinates.
+    reference: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -29,7 +31,10 @@ struct Plan {
 impl Plan {
     fn load(ctx: &Ctx, row: &Connection, input: &Mark) -> Result<Self> {
         let ws = ctx.workspace()?;
-        let source = ctx.read(|db| source(db, ws, row, &input.message_id))?;
+        let source = ctx.read(|db| super::references::resolve(db, ws, row, &input.message_id))?;
+        if input.reference.as_ref().is_some_and(|seen| *seen != super::references::reference(row, &source)) {
+            return Err(changed());
+        }
         Ok(Self { mailbox: email::binding(row), source, read: input.read })
     }
 

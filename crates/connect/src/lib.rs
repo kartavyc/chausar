@@ -131,6 +131,7 @@ impl Module for Connect {
         meetings::register(s);
         directory::register(s);
         poll::register(s);
+        adapters::mail::folder_management::register(s);
         inbox::register(s);
         phone::register(s);
         calendar::register(s);

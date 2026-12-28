@@ -106,9 +106,13 @@ fn literal(line: &[u8]) -> Option<usize> {
 
 // A mailbox list can have literal names. Bound the reply before keeping them in memory.
 pub(super) async fn list(m: &mut Imap, pattern: &str) -> Result<Lines> {
+    list_command(m, &format!("LIST \"\" {}", quote(pattern))).await
+}
+
+pub(super) async fn list_command(m: &mut Imap, command: &str) -> Result<Lines> {
     m.n += 1;
     let tag = format!("a{} ", m.n);
-    m.l.write("IMAP", false, format!("{tag}LIST \"\" {}\r\n", quote(pattern)).as_bytes()).await?;
+    m.l.write("IMAP", false, format!("{tag}{command}\r\n").as_bytes()).await?;
     let mut reader =
         Reader { l: &mut m.l, left: 2 * 1024 * 1024, keep: 4096, data: vec![], over: false, tail: vec![] };
     let mut rows = vec![];

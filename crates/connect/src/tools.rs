@@ -440,7 +440,8 @@ pub(crate) async fn run_checked(
     if addressed && let Ok(o) = &out {
         crate::addresses::after(ctx, &v, &given, o);
     }
-    if out.is_ok() && row.method != SignInKind::None {
+    // A stored mail reference does not check that the IMAP connection is still healthy.
+    if out.is_ok() && row.method != SignInKind::None && tool != "mail.location" {
         connection::touch_ok(ctx, &row.id);
     }
     out

@@ -4,7 +4,7 @@ use super::*;
 use crate::connector::MailFolder;
 use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
 
-fn display_name(wire: &str) -> Option<String> {
+pub(super) fn display_name(wire: &str) -> Option<String> {
     let mut parts = wire.split('&');
     let mut display = parts.next()?.to_owned();
     for part in parts {
@@ -28,18 +28,18 @@ fn display_name(wire: &str) -> Option<String> {
     Some(display)
 }
 
-struct Listed {
-    id: String,
-    delimiter: Option<char>,
-    flags: Vec<String>,
+pub(super) struct Listed {
+    pub id: String,
+    pub delimiter: Option<char>,
+    pub flags: Vec<String>,
 }
 
 impl Listed {
-    fn has(&self, flag: &str) -> bool {
+    pub fn has(&self, flag: &str) -> bool {
         self.flags.iter().any(|found| found == flag)
     }
 
-    fn selectable(&self) -> bool {
+    pub fn selectable(&self) -> bool {
         !self.has("\\NOSELECT") && !self.has("\\NONEXISTENT")
     }
 
@@ -47,7 +47,7 @@ impl Listed {
         self.selectable() && !self.id.eq_ignore_ascii_case("INBOX") && !self.has("\\INBOX")
     }
 
-    fn folder(self) -> MailFolder {
+    pub fn folder(self) -> MailFolder {
         let path: Vec<_> = self
             .delimiter
             .map_or_else(|| vec![self.id.as_str()], |d| self.id.split(d).collect())
@@ -67,7 +67,7 @@ pub(super) fn source_key(binding: &str, id: &str) -> String {
     crate::content_hash(&json!([binding, id]))
 }
 
-fn entry(line: &str, literal: Option<Vec<u8>>) -> Option<Listed> {
+pub(super) fn entry(line: &str, literal: Option<Vec<u8>>) -> Option<Listed> {
     let upper = line.to_ascii_uppercase();
     let (flags, _) = upper.strip_prefix("* LIST (")?.split_once(')')?;
     let rest = line[8 + flags.len() + 1..].trim_start();

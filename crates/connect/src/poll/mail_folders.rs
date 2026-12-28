@@ -249,6 +249,9 @@ async fn choose(ctx: &Ctx, provider: Provider, input: Choose) -> Result<Vec<Sele
     ctx.write(|tx| {
         verify(tx, &c)?;
         if let Some(folder) = folder {
+            if provider == Provider::Imap {
+                crate::adapters::mail::folder_management::check_rename(tx, &c, &folder.id)?;
+            }
             let prior: Option<String> = tx
                 .query_row(
                     "SELECT id FROM mail_folder_sync WHERE connection_id=? AND binding=? AND folder_id=?",

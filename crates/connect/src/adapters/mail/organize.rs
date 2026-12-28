@@ -15,7 +15,7 @@ pub(crate) fn review(ctx: &Ctx, tool: &str, input: &Value) -> Option<Result<Fact
 }
 
 pub(crate) fn needs_one_account(tool: &str) -> bool {
-    matches!(tool, "mail.folders" | "mail.mark_read" | "mail.move")
+    matches!(tool, "mail.folders" | "mail.location" | "mail.mark_read" | "mail.move")
 }
 
 pub(super) fn account(ctx: &Ctx, input: &Value) -> Result<Connection> {

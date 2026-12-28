@@ -130,9 +130,61 @@ test("reviews the original IMAP account and email, verifies Seen, and moves to t
       "UID STORE " + invoice.uid + " -FLAGS.SILENT (\\Seen)",
       "UID MOVE " + invoice.uid + ' "' + desk.destination + '"',
     ]);
+    await expect(mark).toBeEnabled();
+    await mark.click();
+    await expect(review.getByText(desk.destination, { exact: true })).toBeVisible();
+    await select(review, "Set mailbox read status to", "Read on the server");
+    await review.getByRole("button", { name: "Mark email as read" }).click();
+    await expect(original.getByText("The mail server confirmed the email was marked read.")).toBeVisible();
+    expect([...desk.filed.values()][0]?.flags.has("\\Seen")).toBe(true);
     expect(other.commands.filter((cmd) => /^(LIST|SELECT|UID (STORE|MOVE))/.test(cmd))).toEqual([]);
   } finally {
     await Promise.all([desk.stop(), other.stop()]);
+  }
+});
+
+test("reviews folder names in one mailbox and offers safe deletion guidance in Hindi", async ({
+  app,
+  page,
+}) => {
+  const workspace = await app.workspace("Mail folders");
+  const desk = await organizationMailbox("dispatch@example.invalid");
+  try {
+    await desk.connect(app, workspace);
+    const path = "/connections?panel=connector:mail";
+    await app.open(page, path, workspace);
+    await page.getByRole("button", { name: "Manage mailbox folders" }).click();
+    const manager = page.getByRole("dialog", { name: "Manage mailbox folders" });
+    await manager.getByRole("button", { name: "Load folders" }).click();
+    await manager.getByRole("textbox", { name: "New folder name" }).fill("Invoices");
+    await manager.getByRole("button", { name: "Review folder change" }).click();
+    await expect(manager.getByText("Invoices", { exact: true })).toBeVisible();
+    await expect(manager.getByText(desk.address, { exact: true })).toBeVisible();
+    expect(desk.commands.filter((cmd) => cmd.startsWith("CREATE "))).toEqual([]);
+    await manager.getByRole("button", { name: "Create folder" }).click();
+    await expect(manager.getByText("The mail server confirmed the folder change.")).toBeVisible();
+    await select(manager, "Folder change", "Rename folder");
+    await select(manager, "Current folder", "Invoices");
+    await manager.getByRole("textbox", { name: "New folder name" }).fill("Paid invoices");
+    await manager.getByRole("button", { name: "Review folder change" }).click();
+    await expect(manager.getByText("Paid invoices", { exact: true })).toBeVisible();
+    await manager.getByRole("button", { name: "Rename folder" }).click();
+    await expect(manager.getByText("Paid invoices", { exact: true })).toBeVisible();
+    await expect(manager.getByText("The mail server confirmed the folder change.")).toBeVisible();
+    expect(desk.commands.filter((cmd) => /^(CREATE|RENAME|DELETE) /.test(cmd))).toEqual([
+      'CREATE "Invoices"',
+      'RENAME "Invoices" "Paid invoices"',
+    ]);
+    await page.evaluate(() => {
+      const prefs = JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}");
+      localStorage.setItem("chausar.prefs", JSON.stringify({ ...prefs, language: "hi" }));
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "मेल खाते के फ़ोल्डर संभालें" }).click();
+    const hindi = page.getByRole("dialog", { name: "मेल खाते के फ़ोल्डर संभालें" });
+    await expect(hindi.getByText(/हटाते समय फ़ोल्डर खाली रहेगा/)).toBeVisible();
+  } finally {
+    await desk.stop();
   }
 });
 

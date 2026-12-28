@@ -1,6 +1,11 @@
 import type { Approval, Code, Connection, InboxMessage, Receipt, Thread } from "@/contracts";
 
-export const mailTools = { folders: "mail.folders", mark: "mail.mark_read", move: "mail.move" } as const;
+export const mailTools = {
+  folders: "mail.folders",
+  location: "mail.location",
+  mark: "mail.mark_read",
+  move: "mail.move",
+} as const;
 
 export type MailTarget = {
   connection: string;
@@ -9,6 +14,7 @@ export type MailTarget = {
   folder: string | null;
   messageId: string;
   subject?: string | null;
+  reference?: string;
   version: string;
 };
 export type Folder = { id: string; path: string[] };
@@ -124,12 +130,46 @@ export function mailFolders(output: unknown, connection: string): Folder[] | und
   return folders;
 }
 
+export function mailLocation(target: MailTarget, output: unknown): MailTarget | undefined {
+  const location = record(output);
+  if (
+    location?.connection_id !== target.connection ||
+    location.message_id !== target.message ||
+    (location.folder !== null && (!folderId(location.folder) || location.folder.toUpperCase() === "INBOX")) ||
+    typeof location.reference !== "string" ||
+    !/^[a-f0-9]{64}$/.test(location.reference) ||
+    typeof location.external_id !== "string" ||
+    !/^[1-9][0-9]*:[1-9][0-9]*$/.test(location.external_id) ||
+    location.external_id.split(":").some((n) => Number(n) > 0xffffffff)
+  )
+    return;
+  return {
+    ...target,
+    folder: location.folder,
+    reference: location.reference,
+    version: JSON.stringify([target.version, location.folder, location.external_id, location.reference]),
+  };
+}
+
+export function mailLocationCall(target: MailTarget) {
+  return {
+    name: mailTools.location,
+    input: { connection_id: target.connection, message_id: target.message },
+  };
+}
+
 export function mailCall(target: MailTarget, change: MailChange) {
   const connection_id = target.connection;
   return change.kind === "mark"
     ? {
         name: mailTools.mark,
-        input: { connection_id, message_id: target.message, read: change.read, key: change.key },
+        input: {
+          connection_id,
+          message_id: target.message,
+          read: change.read,
+          key: change.key,
+          ...(target.reference && { reference: target.reference }),
+        },
       }
     : {
         name: mailTools.move,
@@ -208,13 +248,19 @@ export type Notice = {
   approval?: string;
 };
 
-export function blockingMailReceipt(receipts: Receipt[], target: MailTarget) {
+export function blockingMailReceipt(receipts: Receipt[], target: MailTarget, kind?: MailChange["kind"]) {
   let moved: { receipt: Receipt; change: MailChange } | undefined;
   for (const receipt of receipts) {
     const change = receiptChange(receipt, target);
     if (!change) continue;
     if (receipt.state === "sending" || receipt.state === "uncertain") return { receipt, change };
-    if (!moved && change.kind === "move" && receipt.state === "confirmed") moved = { receipt, change };
+    if (
+      !moved &&
+      change.kind === "move" &&
+      receipt.state === "confirmed" &&
+      !(kind === "mark" && target.reference && target.folder && receiptProvesChange(receipt, target, change))
+    )
+      moved = { receipt, change };
   }
   return moved;
 }
@@ -243,7 +289,8 @@ export function mailActivity(
   approval?: Approval,
 ): Notice | undefined {
   const blocked = blockingMailReceipt(receipts, target);
-  if (blocked) return receiptNotice(blocked.receipt, target, blocked.change);
+  if (blocked && (blocked.receipt.state !== "confirmed" || !notice || notice.change.kind === "move"))
+    return receiptNotice(blocked.receipt, target, blocked.change);
   if (notice?.kind === "approval") {
     if (!approval || approval.state === "pending" || approval.state === "approved") return notice;
     if (approval.state !== "done") return { ...notice, kind: "rejected" };
@@ -269,10 +316,16 @@ export function mailActivity(
   return notice;
 }
 
-export function blocksMailboxChange(notice: Notice | undefined): boolean {
+export function blocksMailboxChange(
+  notice: Notice | undefined,
+  kind?: MailChange["kind"],
+  target?: MailTarget,
+): boolean {
   return (
     !!notice &&
     (["uncertain", "sending", "approval"].includes(notice.kind) ||
-      (notice.change.kind === "move" && ["confirmed", "recorded"].includes(notice.kind)))
+      (notice.change.kind === "move" &&
+        (notice.kind === "recorded" ||
+          (notice.kind === "confirmed" && !(kind === "mark" && target?.reference && target.folder)))))
   );
 }

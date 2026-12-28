@@ -1,4 +1,5 @@
 export const hi = {
+  "Couldn’t verify the email’s current folder.": "ईमेल के मौजूदा फ़ोल्डर की पुष्टि नहीं हो सकी।",
   "Change mailbox read status": "मेल खाते में पढ़ने की स्थिति बदलें",
   "Move email": "ईमेल दूसरे फ़ोल्डर में ले जाएँ",
   "Couldn’t check earlier mailbox changes.": "मेल खाते में पहले किए गए बदलावों की जाँच नहीं हो सकी।",

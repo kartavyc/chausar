@@ -29,9 +29,11 @@ async fn server(mode: &'static str) -> (u16, Commands) {
     let log: Commands = Arc::default();
     let commands = log.clone();
     tokio::spawn(async move {
+        let mut renamed = false;
         while let Ok((stream, _)) = listener.accept().await {
             let (read, mut write) = stream.into_split();
             let mut input = BufReader::new(read).lines();
+            let mut seen = false;
             write.write_all(b"* OK local test\r\n").await.unwrap();
             while let Ok(Some(line)) = input.next_line().await {
                 let (tag, cmd) = line.split_once(' ').unwrap();
@@ -45,8 +47,22 @@ async fn server(mode: &'static str) -> (u16, Commands) {
                         "* CAPABILITY IMAP4rev1 UIDPLUS XMOVE\r\n".into()
                     }
                     "CAPABILITY" => "* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n".into(),
+                    "LIST \"\" \"*\"" if mode == "mapped" => {
+                        let folder = if renamed { "Reviewed orders" } else { "Filed orders" };
+                        format!("* LIST () \"/\" \"INBOX\"\r\n* LIST () \"/\" \"{folder}\"\r\n")
+                    }
                     "EXAMINE \"Filed orders\"" => {
                         "* OK [UIDVALIDITY 8] current\r\n* OK [UIDNEXT 91] next\r\n".into()
+                    }
+                    "EXAMINE \"Reviewed orders\"" | "SELECT \"Reviewed orders\"" if renamed => {
+                        "* OK [UIDVALIDITY 8] current\r\n".into()
+                    }
+                    "LIST \"\" \"Reviewed orders\"" if renamed => {
+                        "* LIST () \"/\" \"Reviewed orders\"\r\n".into()
+                    }
+                    "RENAME \"Filed orders\" \"Reviewed orders\"" if mode == "mapped" => {
+                        renamed = true;
+                        String::new()
                     }
                     "SELECT INBOX" if mode == "stale" => "* OK [UIDVALIDITY 22] changed\r\n".into(),
                     "SELECT INBOX" | "EXAMINE INBOX" => "* OK [UIDVALIDITY 7] current\r\n".into(),
@@ -69,6 +85,7 @@ async fn server(mode: &'static str) -> (u16, Commands) {
                             ("missing", 10) => String::new(),
                             ("wrong", 10) | ("wrong-destination", 92) => header(uid, 55),
                             ("wrong-uid", 10) => header(8, 10),
+                            ("mapped", 91) if seen => header(uid, 9).replace("FLAGS ()", "FLAGS (\\Seen)"),
                             (_, 91 | 92) => header(uid, uid - 82),
                             _ => header(uid, uid),
                         }
@@ -93,6 +110,10 @@ async fn server(mode: &'static str) -> (u16, Commands) {
                         "incomplete" => "* OK [COPYUID 8 9:10 91] moved\r\n".into(),
                         _ => String::new(),
                     },
+                    "UID STORE 91 +FLAGS.SILENT (\\Seen)" => {
+                        seen = true;
+                        String::new()
+                    }
                     "UID SEARCH UID 9,10" => match mode {
                         "partial" | "still" => "* SEARCH 10\r\n".into(),
                         "no-source-answer" => String::new(),
@@ -183,6 +204,72 @@ async fn exact_move_mapping_or_new_verified_destination_is_required_for_each_uid
         assert_eq!(log.iter().filter(|c| *c == "UID SEARCH UID 9,10").count(), 1);
         k.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn a_confirmed_move_and_rename_keep_the_local_id_and_update_the_mailbox_reference() {
+    let (k, input, commands) = setup("mapped", Autonomy::Prepare).await;
+    let owner = testkit::owner(&k);
+    let item = json!({"connection_id":input["connection_id"], "message_id": input["message_ids"][0]});
+    let original = owner.call("mail.location", item.clone()).await.unwrap();
+    assert_eq!(original["folder"], Value::Null);
+    assert_eq!(original["external_id"], "7:9");
+    let moved = owner.call("mail.move", input).await.unwrap();
+    let location = owner.call("mail.location", item.clone()).await.unwrap();
+    assert_eq!(location["message_id"], item["message_id"]);
+    assert_eq!(location["folder"], "Filed orders");
+    assert_eq!(location["external_id"], "8:91");
+    assert_ne!(original["reference"], location["reference"]);
+    let mut rename = json!({
+        "connection_id": item["connection_id"], "account_id": "desk@example.test",
+        "change": {"kind":"rename","folder":"Filed orders","name":"Reviewed orders"}
+    });
+    rename["review"] = owner.call("connections.mail_folder_review", rename.clone()).await.unwrap();
+    rename["key"] = json!("rename-move-destination");
+    owner.call("connections.mail_folder_change", rename).await.unwrap();
+    let renamed = owner.call("mail.location", item.clone()).await.unwrap();
+    assert_eq!(renamed["folder"], "Reviewed orders");
+    assert_eq!(renamed["external_id"], "8:91");
+    let mut mark = item;
+    mark["read"] = json!(true);
+    mark["reference"] = location["reference"].clone();
+    assert_eq!(owner.call("mail.mark_read", mark.clone()).await.unwrap_err().code, Code::Conflict);
+    mark["reference"] = renamed["reference"].clone();
+    let marked = owner.call("mail.mark_read", mark.clone()).await.unwrap();
+    assert_eq!(marked["message_id"], mark["message_id"]);
+    assert_eq!(marked["read"], true);
+    let receipt = owner.call("receipts.get", json!({"id":moved["receipt_id"]})).await.unwrap();
+    assert_eq!(receipt["response"]["moved"][0]["external_id"], "8:91");
+    let commands = commands.lock().unwrap().clone();
+    assert!(commands.iter().any(|cmd| cmd == "SELECT \"Reviewed orders\""));
+    assert_eq!(
+        commands.iter().filter(|cmd| cmd.starts_with("UID STORE")).map(String::as_str).collect::<Vec<_>>(),
+        ["UID STORE 91 +FLAGS.SILENT (\\Seen)"]
+    );
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_uncertain_move_never_supplies_a_folder_reference_even_if_manually_recorded_done() {
+    let (k, input, commands) = setup("drop", Autonomy::Prepare).await;
+    let owner = testkit::owner(&k);
+    let item = json!({"connection_id":input["connection_id"],"message_id":input["message_ids"][0]});
+    let err = owner.call("mail.move", input).await.unwrap_err();
+    let receipt = err.data.unwrap()["receipt_id"].clone();
+    assert_eq!(
+        owner.call("mail.location", item.clone()).await.unwrap_err().data.unwrap()["receipt_id"],
+        receipt
+    );
+    owner
+        .call(
+            "receipts.settle",
+            json!({"id":receipt,"happened":true,"note":"Checked in the loopback mailbox."}),
+        )
+        .await
+        .unwrap();
+    assert!(owner.call("mail.location", item).await.is_err());
+    assert!(!commands.lock().unwrap().iter().any(|cmd| cmd.starts_with("UID STORE")));
+    k.shutdown().await;
 }
 
 #[tokio::test]

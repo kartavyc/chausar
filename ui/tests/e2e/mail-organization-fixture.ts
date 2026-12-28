@@ -12,6 +12,7 @@ type Mail = { subject: string; id: string; raw: string; flags: Set<string> };
 export async function organizationMailbox(address: string, destination = archive) {
   const inbox = new Map<number, Mail>();
   const filed = new Map<number, Mail>();
+  const managed = new Map<string, number>();
   const commands: string[] = [];
   const sockets = new Set<Socket>();
   const state = { validity: 7, dropStore: false, dropMove: false, listDestination: true };
@@ -55,8 +56,13 @@ export async function organizationMailbox(address: string, destination = archive
               '* LIST (\\Noselect) "/" ' +
               quote(parent) +
               "\r\n" +
-              (available ? '* LIST (\\HasNoChildren) "/" ' + quote(destination) + "\r\n" : ""),
+              (available ? '* LIST (\\HasNoChildren) "/" ' + quote(destination) + "\r\n" : "") +
+              [...managed.keys()]
+                .map((name) => '* LIST (\\HasNoChildren) "/" ' + quote(name) + "\r\n")
+                .join(""),
           );
+        } else if (cmd === 'LIST "" ""') {
+          send('* LIST (\\Noselect) "/" ""\r\n');
         } else if (cmd.startsWith('LIST "" ')) {
           send(
             available && cmd === 'LIST "" ' + quote(destination)
@@ -66,7 +72,7 @@ export async function organizationMailbox(address: string, destination = archive
         } else if (/^(EXAMINE|SELECT) /.test(cmd)) {
           selected = cmd.slice(cmd.indexOf(" ") + 1);
           if (selected.startsWith('"')) selected = JSON.parse(selected) as string;
-          if (selected !== "INBOX" && !(available && selected === destination)) {
+          if (selected !== "INBOX" && !(available && selected === destination) && !managed.has(selected)) {
             send("", "NO unavailable");
             continue;
           }
@@ -76,12 +82,28 @@ export async function organizationMailbox(address: string, destination = archive
               (source ? inbox.size : filed.size) +
               " EXISTS\r\n" +
               "* OK [UIDVALIDITY " +
-              (source ? state.validity : 18) +
+              (source ? state.validity : (managed.get(selected) ?? 18)) +
               "] current\r\n" +
               "* OK [UIDNEXT " +
               (source ? nextInbox : nextFiled) +
               "] next\r\n",
           );
+        } else if (/^CREATE "[A-Za-z ]+"$/.test(cmd)) {
+          const name = cmd.slice(8, -1);
+          if (managed.has(name)) send("", "NO exists");
+          else {
+            managed.set(name, 30 + managed.size);
+            send();
+          }
+        } else if (/^RENAME "[A-Za-z ]+" "[A-Za-z ]+"$/.test(cmd)) {
+          const [from, to] = cmd.slice(8, -1).split('" "') as [string, string];
+          const validity = managed.get(from);
+          if (!validity || managed.has(to)) send("", "NO unavailable");
+          else {
+            managed.delete(from);
+            managed.set(to, validity);
+            send();
+          }
         } else if (cmd.startsWith("UID FETCH ") && selected) {
           const set = cmd.split(" ")[2]!;
           const wanted = [...box].filter(([uid]) =>
@@ -107,9 +129,9 @@ export async function organizationMailbox(address: string, destination = archive
             return prefix + ' INTERNALDATE "28-Dec-2026 12:00:00 +0000" ' + body("BODY[]<0>", mail.raw);
           });
           send(rows.join(""));
-        } else if (cmd.startsWith("UID STORE ") && selected === "INBOX") {
+        } else if (cmd.startsWith("UID STORE ") && (selected === "INBOX" || selected === destination)) {
           const [, , uid, flags] = cmd.split(" ");
-          const mail = inbox.get(Number(uid));
+          const mail = box.get(Number(uid));
           if (!mail || !/^[+-]FLAGS\.SILENT$/.test(flags ?? "") || !cmd.endsWith(" (\\Seen)")) {
             send("", "BAD unknown flag change");
             continue;

@@ -5,7 +5,7 @@ use super::*;
 use crate::{connection::Connection, who};
 use chausar_kernel::{
     Ctx, Dispatch, Facts,
-    rusqlite::{OptionalExtension, params},
+    rusqlite::{Connection as Db, OptionalExtension, params},
     shown::Shown,
 };
 use std::collections::BTreeMap;
@@ -36,6 +36,11 @@ fn changed() -> Error {
 }
 
 fn plan(ctx: &Ctx, row: &Connection, input: &Move) -> Result<Plan> {
+    let ws = ctx.workspace()?;
+    ctx.read(|db| plan_from(db, ws, row, input))
+}
+
+fn plan_from(db: &Db, ws: &str, row: &Connection, input: &Move) -> Result<Plan> {
     let dest = &input.destination;
     if !folders::valid_id(dest) || dest.eq_ignore_ascii_case("INBOX") {
         return Err(Error::invalid("Choose an existing mail folder other than Inbox."));
@@ -43,28 +48,27 @@ fn plan(ctx: &Ctx, row: &Connection, input: &Move) -> Result<Plan> {
     if !(1..=LIMIT).contains(&input.message_ids.len()) {
         return Err(Error::invalid("Choose between 1 and 25 received emails to move."));
     }
-    let ws = ctx.workspace()?;
-    ctx.read(|db| {
-        let mut p = Plan {
-            mailbox: email::binding(row),
-            destination: dest.clone(),
-            validity: 0,
-            items: BTreeMap::new(),
-        };
-        for id in &input.message_ids {
-            let source = organize::source(db, ws, row, id)?;
-            if source.folder.is_some() {
-                return Err(changed());
-            }
-            if (p.validity != 0 && p.validity != source.validity)
-                || p.items.insert(source.uid, source.item).is_some()
-            {
-                return Err(changed());
-            }
-            p.validity = source.validity;
+    let mut p =
+        Plan { mailbox: email::binding(row), destination: dest.clone(), validity: 0, items: BTreeMap::new() };
+    for id in &input.message_ids {
+        let source = organize::source(db, ws, row, id)?;
+        if source.folder.is_some() {
+            return Err(changed());
         }
-        Ok(p)
-    })
+        if (p.validity != 0 && p.validity != source.validity)
+            || p.items.insert(source.uid, source.item).is_some()
+        {
+            return Err(changed());
+        }
+        p.validity = source.validity;
+    }
+    Ok(p)
+}
+
+pub(super) fn proves_original(db: &Db, row: &Connection, request: &Value) -> Result<bool> {
+    let input: Move = parse(request.clone())?;
+    let p = plan_from(db, &row.workspace_id, row, &input)?;
+    Ok(request["review"].as_str() == Some(p.digest().as_str()))
 }
 
 impl Plan {
@@ -107,6 +111,7 @@ fn verify(c: &Conn, input: &Move, p: &Plan) -> Result<()> {
 // recording our own intent, so concurrent overlapping selections cannot slip by.
 fn overlap(c: &Conn, key: &str, input: &Move) -> Result<()> {
     let pending: Option<String> = c.ctx.read(|db| {
+        super::folder_management::check_rename(db, c, &input.destination)?;
         Ok(db
             .query_row(
                 "SELECT r.id FROM receipts r WHERE r.workspace_id=? AND r.tool='mail.move' AND r.key<>?
@@ -150,6 +155,7 @@ pub(super) async fn run(c: &Conn, k: Cfg, input: Move) -> Result<Value> {
             }
             let m = match prepare(&k, &p).await.and_then(|m| {
                 verify(c, &input, &p)?;
+                overlap(c, &key, &input)?;
                 Ok(m)
             }) {
                 Ok(m) => m,

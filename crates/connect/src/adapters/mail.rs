@@ -7,11 +7,13 @@ use super::*;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
+pub(crate) mod folder_management;
 pub(crate) mod folders;
 mod inbound;
 mod mark;
 mod move_inbox;
 pub(crate) mod organize;
+mod references;
 mod structure;
 
 pub struct Mail(Manifest);
@@ -54,6 +56,7 @@ impl Mail {
             verbs: vec![
                 verb::<email::Send>("send", "Send an email", Effect::Send, "Send an email through the SMTP server.").recipient("to").words("text").subject("subject"),
                 verb::<organize::Folders>("folders", "List mail folders", Effect::Fetch, "List selectable move destinations for one connected IMAP account. Use a returned folder ID exactly as written."),
+                verb::<references::Location>("location", "Find the current folder of a filed email", Effect::Read, "Find the last verified mailbox reference for a received email by its Chausar message ID."),
                 verb::<mark::Mark>("mark_read", "Change an email's read status", Effect::Act, "Mark one received IMAP email read or unread by its Chausar message ID. This changes the message in the mailbox."),
                 verb::<move_inbox::Move>("move", "Move emails from Inbox", Effect::Delete, "Move received messages from the connected Inbox to an existing folder. Requires IMAP MOVE. Check both folders if the result is uncertain."),
                 verb::<FindSent>("find_sent", "Find a sent email", Effect::Fetch, "Look in the Sent folder for a message by its Message-ID."),
@@ -549,6 +552,9 @@ impl Connector for Mail {
         })
     }
     async fn call(&self, c: &Conn, verb: &str, input: Value) -> Result<Value> {
+        if verb == "location" {
+            return references::locate(c, parse(input)?);
+        }
         let k = cfg(c)?;
         match verb {
             "folders" => folders::destinations(c, k).await,
