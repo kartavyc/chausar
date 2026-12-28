@@ -1,4 +1,9 @@
 export const meetingHi = {
+  "Transcribe on this computer while recording": "रिकॉर्डिंग के दौरान इसी कंप्यूटर पर आवाज़ को लिखें",
+  "Transcription paused. Recording continues on this device.":
+    "आवाज़ को लिखना रुक गया। इस डिवाइस पर रिकॉर्डिंग जारी है।",
+  "Retry transcription": "फिर से लिखें",
+  "Transcribing on this computer": "इसी कंप्यूटर पर आवाज़ को लिखा जा रहा है",
   "Live transcript": "लाइव लिखी हुई बातचीत",
   "Real-time captions": "रीयल-टाइम कैप्शन",
   "Show real-time captions": "रीयल-टाइम कैप्शन दिखाएँ",

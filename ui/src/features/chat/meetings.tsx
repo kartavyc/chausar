@@ -1,15 +1,15 @@
 import { NotebookPen, Mic, Square, Video } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
+import { useCall, useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Spinner } from "@/kit";
-import { useOwner } from "@/shell/role";
+import { useMay, useOwner } from "@/shell/role";
 import { googleMeetLink } from "./meeting-link";
 import { describeMeeting, type MeetingSelection, type MeetingUpdate, OnlineMeetings } from "./meeting-online";
-import { canRecord, micProblem } from "./voice";
-import { MeetingRecorder } from "./meeting-recorder";
+import { canRecord, listenIn, micProblem } from "./voice";
+import { type LiveTranscriptState, MeetingRecorder, duration } from "./meeting-recorder";
 import { type Meeting, meetingScope, savedMeetings } from "./meeting-store";
-import { ReviewMeeting, duration } from "./meeting-review";
+import { ReviewMeeting } from "./meeting-review";
 
 type Draft = (words: string) => void;
 
@@ -109,13 +109,27 @@ function Meetings({
   const [online, showOnline] = useState(false);
   const owner = useOwner();
   const supportsOnline = useOnlineMeetings();
+  const call = useCall();
+  const hasLocalSpeech = useHasAll(["voice.local_status", "voice.hear_local"]);
+  const mayLocalSpeech = useMay("voice.hear_local");
+  const localSpeechEnabled = local && hasLocalSpeech && mayLocalSpeech;
+  const localSpeech = useOp("voice.local_status", {}, { enabled: localSpeechEnabled });
+  const voice = localSpeech.data;
+  const canLiveTranscribe = Boolean(
+    localSpeechEnabled && voice?.ready && voice.listen === "this_computer" && !voice.leaves && !voice.keep,
+  );
   const [items, setItems] = useState<Meeting[]>();
   const [review, select] = useState<Meeting>();
   const [error, problem] = useState("");
   const [agreed, agree] = useState(false);
+  const [liveTranscribe, setLiveTranscribe] = useState(false);
+  const [language, setLanguage] = useState<"en" | "hi">(() => listenIn());
   const [title, rename] = useState("");
   const [state, setState] = useState<"idle" | "opening" | "recording" | "saving">("idle");
   const [size, saved] = useState(0);
+  const [heard, setHeard] = useState(0);
+  const [liveNotes, setLiveNotes] = useState("");
+  const [liveStatus, setLiveStatus] = useState<LiveTranscriptState>({ transcribing: false, paused: false });
   const [level, volume] = useState(0);
   const recorder = useRef<MeetingRecorder | null>(null);
   const ready = state === "idle";
@@ -148,8 +162,31 @@ function Meetings({
     if (recorder.current || !agreed || !items) return;
     problem("");
     saved(0);
+    setHeard(0);
+    setLiveNotes("");
+    setLiveStatus({ transcribing: false, paused: false });
     volume(0);
     setState("opening");
+    const lang = voice?.hindi ? language : "en";
+    const live =
+      liveTranscribe && canLiveTranscribe
+        ? {
+            language: lang,
+            transcribe: async (audio: string, signal: AbortSignal) => {
+              const result = await call(
+                "voice.hear_local",
+                {
+                  audio,
+                  language: lang,
+                  expected_listen: "this_computer",
+                  expected_keep: false,
+                },
+                signal,
+              );
+              return result.text;
+            },
+          }
+        : undefined;
     const session = new MeetingRecorder(
       {
         scope,
@@ -164,12 +201,22 @@ function Meetings({
       },
       {
         level: volume,
-        saved: (m) => saved(m.bytes),
+        saved: (m) => {
+          if (recorder.current !== session) return;
+          saved(m.bytes);
+          setHeard(m.heard);
+          setLiveNotes(m.notes);
+        },
+        transcription: (next) => {
+          if (recorder.current === session) setLiveStatus(next);
+        },
         done: (m, failed) => {
           if (recorder.current !== session) return;
           recorder.current = null;
           setState("idle");
+          setLiveStatus({ transcribing: false, paused: false });
           agree(false);
+          setLiveTranscribe(false);
           if (m.bytes) {
             rename("");
             select(m);
@@ -179,6 +226,7 @@ function Meetings({
           else if (!m.bytes) problem(t("No sound was recorded. Try again."));
         },
       },
+      { live },
     );
     recorder.current = session;
     try {
@@ -253,6 +301,35 @@ function Meetings({
             <p className="text-sm text-fg2">
               {t("Keep this window open. Closing the recorder stops the microphone.")}
             </p>
+            {liveStatus.paused ? (
+              <div className="flex flex-col items-start gap-2 rounded-md border border-line p-3 text-sm">
+                <p role="alert" className="text-fail">
+                  {t("Transcription paused. Recording continues on this device.")}
+                </p>
+                <Button
+                  size="sm"
+                  disabled={state === "saving"}
+                  onClick={() => void recorder.current?.retryTranscription()}
+                >
+                  {t("Retry transcription")}
+                </Button>
+              </div>
+            ) : liveStatus.transcribing ? (
+              <p role="status" className="text-sm text-fg2">
+                {heard
+                  ? t("Transcribed {done} of {total}", { done: duration(heard), total: duration(size) })
+                  : t("Transcribing on this computer")}
+              </p>
+            ) : null}
+            {liveNotes && (
+              <div
+                role="region"
+                aria-label={t("Transcript and notes")}
+                className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-md bg-wash p-3 text-sm wrap-anywhere"
+              >
+                {liveNotes}
+              </div>
+            )}
             <Button className="self-start" icon={Square} busy={state === "saving"} onClick={stop}>
               {state === "opening" ? t("Cancel") : t("Stop recording")}
             </Button>
@@ -286,6 +363,28 @@ function Meetings({
                   onChange={agree}
                   label={t("Everyone has agreed to be recorded.")}
                 />
+                {canLiveTranscribe && (
+                  <>
+                    <Checkbox
+                      checked={liveTranscribe}
+                      onChange={setLiveTranscribe}
+                      label={t("Transcribe on this computer while recording")}
+                    />
+                    {liveTranscribe && voice?.hindi && (
+                      <label className="text-sm">
+                        {t("Spoken language")}{" "}
+                        <select
+                          className="rounded-md border border-line bg-surface p-1"
+                          value={language}
+                          onChange={(e) => setLanguage(e.target.value === "hi" ? "hi" : "en")}
+                        >
+                          <option value="en">{t("English")}</option>
+                          <option value="hi">{t("Hindi")}</option>
+                        </select>
+                      </label>
+                    )}
+                  </>
+                )}
                 <Button
                   className="self-start"
                   kind="primary"

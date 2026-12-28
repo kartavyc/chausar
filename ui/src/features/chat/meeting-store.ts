@@ -43,7 +43,13 @@ async function transact<T>(
       const tx = db.transaction(["meetings", "audio"], mode);
       tx.onabort = () => reject(tx.error ?? new Error("Meeting changed in another window"));
       const result = start(tx.objectStore("meetings"), tx.objectStore("audio"));
-      tx.oncomplete = () => resolve(result());
+      tx.oncomplete = () => {
+        try {
+          resolve(result());
+        } catch (error) {
+          reject(error);
+        }
+      };
     });
   } finally {
     db.close();
@@ -77,6 +83,43 @@ export function recording(m: Meeting): Promise<Blob> {
   return transact("readonly", (_, audio) => {
     const request = audio.getAll(pieces(m));
     return () => new Blob(request.result);
+  });
+}
+
+/** Read only the committed PCM bytes in [start, end) without loading earlier chunks. */
+export function recordingSlice(m: Meeting, start: number, end: number): Promise<Blob> {
+  if (start < 0 || end < start || end > m.bytes) return Promise.reject(new Error("Incomplete recording"));
+  if (start === end) return Promise.resolve(new Blob());
+  return transact("readonly", (_, audio) => {
+    const parts: Blob[] = [];
+    let cursor = start;
+    const range = IDBKeyRange.bound([m.scope, m.id, start], [m.scope, m.id, Infinity], true, false);
+    const request = audio.openCursor(range);
+    request.onsuccess = () => {
+      const entry = request.result;
+      if (!entry) {
+        if (cursor < end) audio.transaction.abort();
+        return;
+      }
+      if (cursor >= end) return;
+      const key = entry.key as [string, string, number];
+      const piece = entry.value as Blob;
+      const pieceEnd = key[2];
+      const pieceStart = pieceEnd - piece.size;
+      if (pieceStart > cursor || pieceEnd <= cursor) {
+        audio.transaction.abort();
+        return;
+      }
+      const from = cursor - pieceStart;
+      const to = Math.min(end, pieceEnd) - pieceStart;
+      parts.push(from === 0 && to === piece.size ? piece : piece.slice(from, to));
+      cursor = Math.min(end, pieceEnd);
+      if (cursor < end) entry.continue();
+    };
+    return () => {
+      if (cursor !== end) throw new Error("Incomplete recording");
+      return new Blob(parts);
+    };
   });
 }
 
