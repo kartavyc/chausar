@@ -1,6 +1,6 @@
 //! Live observations belong to Twilio. Accept only this account, line, direction,
 //! party and call reference. An outgoing call must also have our own receipt.
-use super::{PhoneLine, changed, load, lock, number, owner, sid, twilio};
+use super::{PhoneLine, changed, load, lock, number, owner, receipt_recovery, sid, twilio};
 use chausar_kernel::rusqlite::{OptionalExtension, params};
 use chausar_kernel::{Code, Ctx, Dispatch, Error, Facts, Ms, Result};
 use schemars::JsonSchema;
@@ -28,7 +28,7 @@ pub(super) struct PhoneCall {
 }
 
 impl PhoneCall {
-    fn parse(line: &PhoneLine, row: &Value) -> Option<Self> {
+    pub(super) fn parse(line: &PhoneLine, row: &Value) -> Option<Self> {
         let id = row["sid"].as_str()?;
         let from = row["from"].as_str()?;
         let to = row["to"].as_str()?;
@@ -128,8 +128,9 @@ impl PhoneCall {
             Ok(db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak'
               AND state='confirmed' AND json_extract(response,'$.parties.sid')=?
-              AND json_extract(response,'$.parties.line_id')=? AND json_extract(response,'$.parties.to')=?)",
-                params![ws, p.sid, p.line_id, p.to],
+              AND json_extract(response,'$.parties.line_id')=? AND json_extract(response,'$.parties.to')=?
+              AND json_extract(response,'$.parties.from')=?)",
+                params![ws, p.sid, p.line_id, p.to, p.from],
                 |r| r.get(0),
             )?)
         })
@@ -142,6 +143,7 @@ pub(super) struct PhoneHistory {
     unresolved: bool,
     /// A confirmed outgoing call lacks a provider reference. Never infer one from a number.
     missing_reference: bool,
+    recovery: Vec<receipt_recovery::RecoveryOffer>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -149,9 +151,17 @@ pub(super) struct RecentPhoneCalls {
     id: String,
     /// Prefer a direct observation while Twilio's call list catches up.
     watch: Option<PhoneParties>,
+    /// On explicit owner action, verify only the provider reference already bound to this receipt.
+    recover_receipt: Option<String>,
 }
 
 pub(super) async fn recent(c: Ctx, i: RecentPhoneCalls) -> Result<PhoneHistory> {
+    if let Some(receipt) = i.recover_receipt {
+        let _guard = lock(&c).await?;
+        let (l, api) = load(&c, &i.id)?;
+        let recovered = receipt_recovery::reconcile(&c, &l, &api, &receipt).await?;
+        return history(&c, &l, vec![recovered.respect_hangup(&c)?]);
+    }
     let (l, api) = load(&c, &i.id)?;
     let mut rows = api.list("From", &l.number).await?;
     if l.incoming {
@@ -171,10 +181,14 @@ pub(super) async fn recent(c: Ctx, i: RecentPhoneCalls) -> Result<PhoneHistory> 
         }
     }
     calls.sort_by_key(|r| std::cmp::Reverse(r.created_at));
-    if super::line(&c)?.as_ref() != Some(&l) {
+    history(&c, &l, calls)
+}
+
+fn history(c: &Ctx, l: &PhoneLine, calls: Vec<PhoneCall>) -> Result<PhoneHistory> {
+    if super::line(c)?.as_ref() != Some(l) {
         return Err(changed());
     }
-    let ws = owner(&c)?;
+    let ws = owner(c)?;
     let missing_reference = c.read(|db| {
         Ok(db.query_row(
             "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak'
@@ -185,7 +199,12 @@ pub(super) async fn recent(c: Ctx, i: RecentPhoneCalls) -> Result<PhoneHistory> 
             |r| r.get(0),
         )?)
     })?;
-    Ok(PhoneHistory { calls, unresolved: unresolved(&c)?, missing_reference })
+    Ok(PhoneHistory {
+        calls,
+        unresolved: unresolved(c)?,
+        missing_reference,
+        recovery: receipt_recovery::offers(c, l)?,
+    })
 }
 
 pub(super) fn uncertain() -> Error {
@@ -271,8 +290,14 @@ pub(super) async fn end(c: Ctx, p: PhoneParties) -> Result<PhoneCall> {
     };
     let req = api.post(Some(&p.sid), &[("Status", status)])?;
     let receipt = c
-        .external("phone.end", &format!("phone.end:{}", p.sid), "End this phone call", json!(p), || {
-            submit(req, &l, &p, true)
+        .external("phone.end", &format!("phone.end:{}", p.sid), "End this phone call", json!(p), || async {
+            // The receipt is written before the request leaves. A forget can
+            // remove this call's local ownership while that write is in progress.
+            match current.belongs(&c) {
+                Ok(true) => submit(req, &l, &p, true).await,
+                Ok(false) => Dispatch::Rejected(changed()),
+                Err(e) => Dispatch::Rejected(e),
+            }
         })
         .await?;
     serde_json::from_value(receipt.response.ok_or_else(changed)?).map_err(|_| changed())

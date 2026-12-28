@@ -1,4 +1,7 @@
+import { phoneMediaHi } from "./phone-media-hi";
+
 export const hi = {
+  ...phoneMediaHi,
   "Couldn’t verify the email’s current folder.": "ईमेल के मौजूदा फ़ोल्डर की पुष्टि नहीं हो सकी।",
   "Change mailbox read status": "मेल खाते में पढ़ने की स्थिति बदलें",
   "Move email": "ईमेल दूसरे फ़ोल्डर में ले जाएँ",
@@ -120,6 +123,18 @@ export const hi = {
     "एक फ़ोन अनुरोध का नतीजा पक्का नहीं है। दोबारा कोशिश करने से पहले Twilio और गतिविधि में रसीद जाँचें।",
   "A confirmed outgoing call has no reference. Check Twilio to see or end that call.":
     "की गई कॉल की पुष्टि हो गई है लेकिन उसकी पहचान नहीं मिली। उस कॉल को देखने या समाप्त करने के लिए Twilio खोलें।",
+  "Recover an outgoing call": "की गई कॉल की पहचान करें",
+  "Check which call Twilio accepted. Checking won’t dial again.":
+    "जाँचें कि Twilio ने कौन-सी कॉल स्वीकार की। जाँच से दोबारा कॉल नहीं लगेगी।",
+  "Waiting for Twilio to identify this call.": "इस कॉल की पहचान के लिए Twilio की सूचना का इंतज़ार है।",
+  "Twilio reported conflicting call references. This receipt is still open.":
+    "Twilio ने अलग-अलग कॉल संदर्भ भेजे हैं। इस रसीद की पुष्टि अभी बाकी है।",
+  "Twilio reported a call reference for this receipt.": "Twilio ने इस रसीद के लिए कॉल की पहचान भेजी है।",
+  "Review the call in Twilio and the receipt in Activity. This check needs a call reference from Twilio.":
+    "Twilio में कॉल और गतिविधि में रसीद जाँचें। इस जाँच के लिए Twilio से कॉल का संदर्भ चाहिए।",
+  "Receipt {id}": "रसीद {id}",
+  "Verify this call": "इस कॉल की पुष्टि करें",
+  "Twilio will report the call status to {origin}.": "Twilio कॉल की स्थिति {origin} को भेजेगा।",
   "Recent calls": "हाल की कॉल",
   "Checks every 5 seconds while open. Completed calls may reach voicemail. Twilio may add the price later.":
     "खुला रहने पर हर 5 सेकंड में जाँच होती है। पूरी हुई कॉल वॉइसमेल तक भी पहुँच सकती है। Twilio बाद में शुल्क जोड़ सकता है।",

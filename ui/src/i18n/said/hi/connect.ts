@@ -311,6 +311,21 @@ export const hi: Words = {
   "Write one line of plain text, up to 1,000 characters, without angle brackets.":
     "एक पंक्ति में सादा पाठ लिखें। 1,000 अक्षरों से अधिक या कोणीय कोष्ठक न लिखें।",
   "Approve one spoken phone message": "फ़ोन पर एक संदेश बोलने की मंज़ूरी दें",
+  "A two-way call or review is already open on this computer.":
+    "इस कंप्यूटर पर दोतरफ़ा कॉल या उसका ब्योरा पहले से खुला है।",
+  "Approve and start one two-way phone test": "मंज़ूरी देकर एक दोतरफ़ा फ़ोन जाँच शुरू करें",
+  "Approve this call and its private transcript first.": "पहले इस कॉल और बातचीत के निजी लिखित रूप को मंज़ूरी दें।",
+  "Check two-way phone test availability": "देखें कि दोतरफ़ा फ़ोन जाँच उपलब्ध है या नहीं",
+  "Exchange one turn of test audio": "जाँच के लिए एक बार आवाज़ का आदान-प्रदान करें",
+  "Only the owner on this computer can use two-way call tests.":
+    "सिर्फ़ इस कंप्यूटर पर मालिक दोतरफ़ा कॉल की जाँच कर सकते हैं।",
+  "Review one two-way phone test": "एक दोतरफ़ा फ़ोन जाँच का ब्योरा देखें",
+  "Restore this workspace before using phone calls.": "फ़ोन कॉल इस्तेमाल करने से पहले इस कार्यस्थल को वापस लाएँ।",
+  "Stop this two-way phone test": "यह दोतरफ़ा फ़ोन जाँच रोकें",
+  "The two-way test audio was interrupted.": "दोतरफ़ा जाँच की आवाज़ बीच में रुक गई।",
+  "This audio exchange is out of order.": "आवाज़ के आदान-प्रदान का क्रम बदल गया है।",
+  "This two-way call needs a fresh review.": "इस दोतरफ़ा कॉल का ब्योरा फिर से देखना होगा।",
+  "Two-way audio is unavailable for this phone transport.": "इस फ़ोन सेवा पर दोतरफ़ा आवाज़ उपलब्ध नहीं है।",
   "Check recent phone calls": "हाल की फ़ोन कॉल जाँचें",
   "Check the Twilio credentials and voice permissions.": "Twilio में साइन इन की जानकारी और कॉल की अनुमतियाँ जाँचें।",
   "Check the earlier phone receipt in Activity and Twilio first.":
@@ -335,6 +350,8 @@ export const hi: Words = {
   "That permission or incoming call has already been used.":
     "यह अनुमति या आने वाली कॉल पहले ही इस्तेमाल हो चुकी है।",
   "The line or call changed. Check it again.": "लाइन या कॉल बदल गई है। फिर जाँचें।",
+  "Twilio has not proved which call belongs to this receipt.":
+    "Twilio ने अभी पुष्टि नहीं की है कि इस रसीद से कौन-सी कॉल जुड़ी है।",
   "This call has already ended.": "यह कॉल पहले ही समाप्त हो चुकी है।",
   "This call needs a fresh review. Check the number, words and price again.":
     "इस कॉल की फिर से जाँच करनी है। नंबर, शब्द और खर्च दोबारा जाँचें।",

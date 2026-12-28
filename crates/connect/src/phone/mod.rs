@@ -1,8 +1,12 @@
-//! One verified Twilio number per workspace. No general Twilio tool, callback server,
+//! One verified Twilio number per workspace. No general Twilio tool,
 //! background redial or default account. See docs/phone.md.
 mod calls;
+mod media;
+mod receipt_recovery;
 mod review;
 mod twilio;
+
+pub(super) use receipt_recovery::routes;
 
 use crate::Hub;
 use chausar_kernel::rusqlite::{OptionalExtension, params};
@@ -165,4 +169,5 @@ pub(super) fn register(s: &mut Setup) {
         Op::new(Effect::Send, "phone.end", "End this phone call").ui_only().facts(calls::facts),
         calls::end,
     );
+    media::register(s);
 }

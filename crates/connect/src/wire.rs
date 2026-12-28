@@ -7,6 +7,8 @@ use chausar_kernel::Kernel;
 pub struct Hooks;
 impl chausar_server::Routes for Hooks {
     fn routes(&self, k: &Kernel) -> Router {
-        crate::adapters::whatsapp::routes(k).merge(crate::adapters::lark::routes(k))
+        crate::adapters::whatsapp::routes(k)
+            .merge(crate::adapters::lark::routes(k))
+            .merge(crate::phone::routes(k))
     }
 }

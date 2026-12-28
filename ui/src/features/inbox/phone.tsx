@@ -1,19 +1,13 @@
 import { Phone, PhoneIncoming, PhoneOutgoing } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type {
-  PhoneCall,
-  PhoneHistory,
-  PhoneLanguage,
-  PhoneLine,
-  PhoneParties,
-  PhoneReview,
-} from "@/contracts";
+import type { PhoneCall, PhoneLanguage, PhoneLine, PhoneParties, PhoneReview } from "@/contracts";
 import { type EngineError, opQuery, useAction, useEngine, useHasAll, useOp, useWorkspace } from "@/engine";
 import { language, t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Field, Input, Load, Select, Time, money } from "@/kit";
 import { useOwner } from "@/shell/role";
+import { PhoneRecovery, type PhoneReceiptHistory } from "./phone-recovery";
 import { fullNumber, PhoneSetup } from "./phone-setup";
 
 export function PhoneEntry() {
@@ -85,7 +79,7 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
   const watch = accepted && live(accepted) ? accepted.parties : undefined;
   // Phone numbers, watches and live controls should not remain cached when
   // the owner closes the panel or changes which call to follow.
-  const history = useQuery<PhoneHistory, EngineError>({
+  const history = useQuery<PhoneReceiptHistory, EngineError>({
     ...opQuery(useEngine(), useWorkspace().id, "phone.recent", { id: line.id, watch }),
     refetchInterval: 5000,
     refetchOnMount: "always",
@@ -159,7 +153,15 @@ function Desk({ line, refresh }: { line: PhoneLine; refresh: () => void }) {
         </Button>
       </div>
       {history.error && <ErrorNote error={history.error} />}
-      {history.data?.unresolved && (
+      {data && !!data.recovery?.length && (
+        <PhoneRecovery
+          line={line.id}
+          offers={data.recovery}
+          recovered={update}
+          refresh={() => void history.refetch()}
+        />
+      )}
+      {data?.unresolved && !data.recovery?.length && (
         <p role="alert">
           {t(
             "A phone request has no confirmed result. Check Twilio and the receipt in Activity before trying again.",
@@ -237,7 +239,7 @@ function Compose({
   const [peer, setPeer] = useState(answer?.from ?? "");
   const [message, write] = useState("");
   const [voice, choose] = useState<PhoneLanguage>(language() === "hi" ? "hindi" : "english");
-  const [review, setReview] = useState<PhoneReview>();
+  const [review, setReview] = useState<PhoneReview & { callback_origin?: string }>();
   const check = useAction("phone.review", { quiet: true, onSuccess: setReview });
   const speak = useAction("phone.speak", {
     quiet: true,
@@ -279,6 +281,11 @@ function Compose({
               "Twilio receives the numbers and words. Speech, taxes and rounding may cost extra. The call ends after the message or at the 60 second limit.",
             )}
           </p>
+          {review.callback_origin && (
+            <p className="text-sm text-fg2 wrap-anywhere">
+              {t("Twilio will report the call status to {origin}.", { origin: review.callback_origin })}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               kind="primary"

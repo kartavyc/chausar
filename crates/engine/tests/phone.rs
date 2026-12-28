@@ -1,6 +1,8 @@
 //! Real kernel, real consent and receipts, fictional numbers and a loopback-only Twilio.
 #[path = "phone/privacy.rs"]
 mod privacy;
+#[path = "phone/receipt_recovery.rs"]
+mod receipt_recovery;
 
 use chausar_connect::Connect;
 use chausar_kernel::{Actor, Code, Ctx, DAY, MINUTE, Role, testkit};
@@ -13,6 +15,7 @@ const ACCOUNT: &str = "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const NUMBER: &str = "PNbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const OUT: &str = "CA11111111111111111111111111111111";
 const IN: &str = "CA22222222222222222222222222222222";
+const OTHER_OUT: &str = "CA33333333333333333333333333333333";
 const LINE: &str = "+12025550101";
 const PEER: &str = "+12025550102";
 
@@ -26,6 +29,8 @@ struct Simulator {
     lagging: bool,
     wrong_account: bool,
     uncertain: bool,
+    drop_outbound_ack: bool,
+    wrong_recovery_read: bool,
     ended: bool,
     ringing: bool,
 }
@@ -72,6 +77,9 @@ impl Simulator {
             let fields: BTreeMap<_, _> = body.query_pairs().into_owned().collect();
             self.ended = fields.contains_key("Status");
             self.posts.push((part.into(), fields));
+            if self.drop_outbound_ack && part == "Calls.json" {
+                return Value::Null;
+            }
             if self.uncertain {
                 return json!({"sid":OUT});
             }
@@ -91,8 +99,13 @@ impl Simulator {
                 let mut unknown = self.row(incoming);
                 unknown["account_sid"] = json!("another account");
                 let mut third_party = self.row(false);
-                third_party["sid"] = json!("CA33333333333333333333333333333333");
+                third_party["sid"] = json!(OTHER_OUT);
                 json!({"calls":[self.row(incoming),unknown,third_party]})
+            }
+            part if part.contains(OTHER_OUT) || (part.contains(OUT) && self.wrong_recovery_read) => {
+                let mut row = self.row(false);
+                row["sid"] = json!(OTHER_OUT);
+                row
             }
             _ => self.row(part.contains(IN)),
         }
@@ -104,6 +117,7 @@ struct Fixture {
     sim: Arc<Mutex<Simulator>>,
     server: tokio::task::JoinHandle<()>,
     line: Value,
+    url: String,
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -120,6 +134,21 @@ impl Fixture {
         Self::at_level(Default::default()).await
     }
     async fn at_level(level: chausar_kernel::Autonomy) -> Self {
+        Self::with_recovery(level, false).await
+    }
+    fn modules(
+        url: &str,
+        level: chausar_kernel::Autonomy,
+        recovery: bool,
+    ) -> Vec<Box<dyn chausar_kernel::Module>> {
+        let connect = Connect::default();
+        connect.hub().set_base("twilio", url);
+        if recovery {
+            connect.hub().set_base("phone_callback_origin", "https://fixture.invalid");
+        }
+        vec![Box::new(connect), Box::new(chausar_outreach::Outreach), Box::new(privacy::Level(level))]
+    }
+    async fn with_recovery(level: chausar_kernel::Autonomy, recovery: bool) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let sim = Arc::new(Mutex::new(Simulator::default()));
@@ -161,6 +190,10 @@ impl Fixture {
                         path,
                         std::str::from_utf8(&raw[at + 4..]).unwrap(),
                     );
+                    if v.is_null() {
+                        // The provider has already accepted the POST. Close before acknowledging it.
+                        break;
+                    }
                     let body = v.to_string();
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -171,18 +204,11 @@ impl Fixture {
                 }
             }
         });
-        let connect = Connect::default();
-        connect.hub().set_base("twilio", &url);
-        let k = testkit::kernel(vec![
-            Box::new(connect),
-            Box::new(chausar_outreach::Outreach),
-            Box::new(privacy::Level(level)),
-        ])
-        .await;
+        let k = testkit::kernel(Self::modules(&url, level, recovery)).await;
         let owner = testkit::owner(&k);
         let line = owner.call("phone.connect", setup()).await.unwrap();
         assert!(!line.to_string().contains("fictional-local-only"));
-        Self { owner, sim, server, line }
+        Self { owner, sim, server, line, url }
     }
     async fn record(&self, yes: bool) {
         let input = json!({

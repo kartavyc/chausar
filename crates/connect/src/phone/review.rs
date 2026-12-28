@@ -1,6 +1,7 @@
 //! Only the owner can mint or redeem a review. What the owner saw must match
 //! again, including the exact voice, spoken disclosure, price and consent row.
 use super::calls::{self, PhoneCall, PhoneParties};
+use super::receipt_recovery;
 use super::{Api, PhoneLine, changed, load, lock, number, owner};
 use crate::{content_hash, inbox};
 use chausar_kernel::rusqlite::params;
@@ -40,6 +41,8 @@ pub(super) struct PhoneReview {
     consent_id: String,
     review_id: String,
     expires_at: Ms,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    callback_origin: Option<String>,
 }
 
 fn no_contact() -> Error {
@@ -113,8 +116,15 @@ fn available(c: &Ctx, consent_id: &str, m: &PhoneMessage) -> Result<()> {
     c.read(|db| {
         let used: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='phone.speak'
-              AND state='confirmed' AND (key=? OR json_extract(request,'$.incoming_sid')=?))",
-            params![ws, format!("phone.speak:{consent_id}"), m.incoming_sid],
+              AND ((key IN (?,?) AND (state='confirmed' OR (? AND state='not_done')))
+                OR (state='confirmed' AND json_extract(request,'$.incoming_sid')=?)))",
+            params![
+                ws,
+                format!("phone.speak:{consent_id}"),
+                format!("verified:phone.speak:{consent_id}"),
+                m.incoming_sid.is_none(),
+                m.incoming_sid
+            ],
             |r| r.get(0),
         )?;
         if used {
@@ -195,6 +205,7 @@ async fn quote(
         consent_id,
         review_id,
         expires_at,
+        callback_origin: (!incoming).then(|| receipt_recovery::origin(c)).flatten(),
     })
 }
 
@@ -254,12 +265,25 @@ pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
     let text = q.spoken.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let xml = format!(r#"<Response><Say language="{lang}" voice="{voice}">{text}</Say><Hangup/></Response>"#);
     let mut form = vec![("Twiml", xml.as_str()), ("TimeLimit", "60")];
+    let callback = q
+        .callback_origin
+        .as_deref()
+        .map(|origin| receipt_recovery::callback(&c, &l, origin, &q.review_id))
+        .transpose()?;
     if m.incoming_sid.is_none() {
         form.extend([
             ("From", l.number.as_str()),
             ("To", m.peer.as_str()),
             ("Timeout", "25"),
             ("Record", "false"),
+        ]);
+    }
+    if let Some(url) = &callback {
+        form.extend([
+            ("StatusCallback", url.as_str()),
+            ("StatusCallbackMethod", "POST"),
+            ("StatusCallbackEvent", "initiated"),
+            ("StatusCallbackEvent", "completed"),
         ]);
     }
     let req = api.post(m.incoming_sid.as_deref(), &form)?;
@@ -269,12 +293,18 @@ pub(super) async fn speak(c: Ctx, q: PhoneReview) -> Result<PhoneCall> {
         from: q.from.clone(),
         to: q.to.clone(),
     };
-    let request = json!({"line_id":l.id,"from":q.from,"to":q.to,"incoming_sid":m.incoming_sid,
+    let mut request = json!({"line_id":l.id,"from":q.from,"to":q.to,"incoming_sid":m.incoming_sid,
         "language":m.language,"content":content_hash(&json!(q.spoken)),"estimate":q.estimate});
+    let prefix = if callback.is_some() {
+        request["callback_review"] = json!(q.review_id);
+        "verified:phone.speak"
+    } else {
+        "phone.speak"
+    };
     let receipt = c
         .external(
             "phone.speak",
-            &format!("phone.speak:{}", q.consent_id),
+            &format!("{prefix}:{}", q.consent_id),
             "One automated service message by phone",
             request,
             || async {
