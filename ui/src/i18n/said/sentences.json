@@ -5993,6 +5993,10 @@
       "crate": "content"
     },
     {
+      "text": "Fee before tax",
+      "crate": "market"
+    },
+    {
       "text": "Fee letter",
       "crate": "market"
     },
@@ -11095,6 +11099,10 @@
     {
       "text": "Pages visited",
       "crate": "browser"
+    },
+    {
+      "text": "Paid back",
+      "crate": "business"
     },
     {
       "text": "Paid from your Higgsfield balance; per-model prices are not published.",
