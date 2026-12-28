@@ -6,7 +6,7 @@ use crate::conversation::folder_access;
 use crate::mark::untrusted;
 use crate::redact;
 use crate::run::outside::{self, Ending};
-use crate::run::waits::{self, WaitKind};
+use crate::run::waits;
 use crate::run::write::Writer;
 use crate::run::{self, Run, RunState};
 use crate::types::*;
@@ -570,14 +570,7 @@ impl Toolbox {
                         let run = run::get(tx, &self.run_id)?;
                         if run.state == RunState::Working {
                             let what = format!("{c} to be connected");
-                            waits::on(
-                                tx,
-                                &run,
-                                WaitKind::Connection,
-                                &format!("connection:{target}"),
-                                &what,
-                                None,
-                            )?;
+                            waits::on_connection(tx, &run, &format!("connection:{target}"), &what, id)?;
                         }
                         Ok(())
                     })?;

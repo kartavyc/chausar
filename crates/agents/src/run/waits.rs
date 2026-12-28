@@ -86,6 +86,28 @@ pub fn open(c: &Connection, run: &str) -> Result<Vec<Wait>> {
 
 /// Hold `run` open until `key` happens. Asking twice for the same thing is one wait.
 pub fn on(tx: &Tx, run: &Run, kind: WaitKind, key: &str, title: &str, until: Option<Ms>) -> Result<String> {
+    schedule(tx, run, kind, key, title, until, None)
+}
+
+pub(crate) fn on_connection(tx: &Tx, run: &Run, key: &str, title: &str, call: &str) -> Result<()> {
+    // Sign-in can finish while the failed call is returning, before this wait exists.
+    let call_started_at: Ms =
+        tx.query_row("SELECT created_at FROM run_calls WHERE id=? AND run_id=?", [call, &run.id], |row| {
+            row.get(0)
+        })?;
+    schedule(tx, run, WaitKind::Connection, key, title, None, Some(call_started_at))?;
+    Ok(())
+}
+
+fn schedule(
+    tx: &Tx,
+    run: &Run,
+    kind: WaitKind,
+    key: &str,
+    title: &str,
+    until: Option<Ms>,
+    call_started_at: Option<Ms>,
+) -> Result<String> {
     let old: Option<String> = tx
         .query_row(
             "SELECT id FROM run_waits WHERE run_id=? AND key=? AND state='open'",
@@ -107,12 +129,12 @@ pub fn on(tx: &Tx, run: &Run, kind: WaitKind, key: &str, title: &str, until: Opt
         // One job owns both the deadline and any earlier replacement. It checks
         // immediately in case the old client's reply arrived after the switch.
         tx.enqueue(if kind == WaitKind::Provider && run.limited.is_some() { timer } else { timer.at(at) })?;
-    }
-    if matches!(kind, WaitKind::Connection | WaitKind::Provider) && until.is_none() {
-        tx.enqueue(
-            NewJob::new(&run.workspace_id, "agents.watch", json!({ "id": id, "key": key }))
-                .dedupe(format!("watch:{id}")),
-        )?;
+    } else if matches!(kind, WaitKind::Connection | WaitKind::Provider) {
+        let mut payload = json!({ "id": id, "key": key });
+        if let Some(at) = call_started_at {
+            payload["call_started_at"] = json!(at);
+        }
+        tx.enqueue(NewJob::new(&run.workspace_id, "agents.watch", payload).dedupe(format!("watch:{id}")))?;
     }
     Ok(id)
 }
@@ -394,6 +416,7 @@ impl JobHandler for Timer {
 struct WatchOf {
     id: String,
     key: String,
+    call_started_at: Option<Ms>,
 }
 /// What a run waits for when no AI was chosen for it and none is the default.
 const NO_AI_CHOSEN: &str = "provider:default";
@@ -427,8 +450,8 @@ async fn connected(job: &JobCtx, service: &str, wanted: Option<&str>, since: Ms)
     })
 }
 
-/// Turns the kernel's `wake_jobs(key)` into news for a run. Sleeps first, wakes second; waking
-/// early only means the agent tries again and is told the same thing.
+/// Turns the kernel's `wake_jobs(key)` into news for a run. Check connection readiness even
+/// on the first pass, since sign-in may already have finished.
 struct Watch;
 #[async_trait::async_trait]
 impl JobHandler for Watch {
@@ -441,7 +464,7 @@ impl JobHandler for Watch {
             )?;
             Ok(n == 0)
         })?;
-        let since: Option<Ms> = job.read(|c| {
+        let created_at: Option<Ms> = job.read(|c| {
             Ok(c.query_row(
                 "SELECT created_at FROM run_waits WHERE id=? AND key=? AND state='open'",
                 params![w.id, w.key],
@@ -449,7 +472,7 @@ impl JobHandler for Watch {
             )
             .optional()?)
         })?;
-        let Some(since) = since else { return Outcome::done() };
+        let Some(created_at) = created_at else { return Outcome::done() };
         // A connection can finish before the watcher first sleeps, or while its check is in flight.
         // Recheck after that short window, then occasionally to recover from a missed wake.
         let again = if slept { 5 * MINUTE } else { 2 * SECOND };
@@ -458,7 +481,7 @@ impl JobHandler for Watch {
                 target.split_once(':').map_or((target, None), |(name, id)| (name, Some(id)));
             let wake = format!("connection:{service}");
             if job.k.ops().get("connections.list").is_some() {
-                if !connected(&job, service, wanted, since).await {
+                if !connected(&job, service, wanted, w.call_started_at.unwrap_or(created_at)).await {
                     return Ok(Outcome::Wait { key: wake, until: Some(job.k.now() + again) });
                 }
             } else if !slept {
