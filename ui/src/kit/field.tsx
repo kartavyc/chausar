@@ -334,11 +334,9 @@ function useArrowChoice<V extends string>(value: V | null | undefined, onChange:
       },
     },
     item: (v: V) => ({
-      onFocus: (event: React.FocusEvent) => {
+      onFocus: () => {
         if (!arrow.current) return;
         arrow.current = null;
-        // Handle this move once, even if Radix also saw the keydown.
-        event.preventDefault();
         if (v !== value) onChange(v);
       },
     }),
