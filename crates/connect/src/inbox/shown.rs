@@ -40,10 +40,14 @@ pub async fn send(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
     let loaded = parts.load(&ctx).await?;
     let group = if thread.as_ref().is_some_and(|t| t.group_chat) { ", a group chat" } else { "" };
     let mut out = vec![Shown::new("To", format!("{to} on {channel}{group}"))];
-    out.push(Shown::new(
+    let mut from = Shown::new(
         "From",
         account.as_ref().map_or_else(|| "No account chosen yet".to_string(), crate::who::account_name),
-    ));
+    );
+    if let Some(row) = account.as_ref().filter(|row| channel == "mail" && row.connector == "mail") {
+        from.digest = Some(crate::adapters::email::binding(row));
+    }
+    out.push(from);
     if let Some(s) = parts.subject.as_ref().filter(|s| !s.trim().is_empty()) {
         out.push(Shown::new("Subject", s.clone()));
     }

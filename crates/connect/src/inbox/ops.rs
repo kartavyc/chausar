@@ -153,7 +153,7 @@ pub struct CheckSent {
 }
 
 pub fn threads(c: &rusqlite::Connection, ws: &str, q: &ThreadsQuery) -> Result<Vec<ThreadRow>> {
-    visible_threads(c, ws, q, true)
+    visible_threads(c, ws, q, true, false)
 }
 
 // Agents read only their routed Telegram messages, never the human inbox copy or its preview.
@@ -162,6 +162,7 @@ fn visible_threads(
     ws: &str,
     q: &ThreadsQuery,
     shared: bool,
+    personal: bool,
 ) -> Result<Vec<ThreadRow>> {
     let mut stmt = c.prepare_cached(
         "SELECT t.*, p.name AS person_name, p.opted_out_at,
@@ -189,7 +190,7 @@ fn visible_threads(
              AND CASE WHEN substr(?15,1,1)='@' THEN lower(substr(i.address,instr(i.address,'@')))=lower(?15)
                       ELSE instr(lower(i.address), lower(?15))>0 END))
            AND (NOT ?16 OR delivery IN ('uncertain','failed'))
-           AND (?17 OR t.channel!='telegram' OR t.group_chat=0)
+           AND (?17 OR t.channel!='telegram' OR t.group_chat=0) AND (?18 OR t.channel!='linq')
          ORDER BY CASE WHEN ?7 THEN t.remind_at END ASC,
            CASE WHEN ?8 THEN t.last_message_at END ASC,t.last_message_at DESC,t.id LIMIT ?6 OFFSET ?9",
     )?;
@@ -212,7 +213,8 @@ fn visible_threads(
             q.subject.as_deref().map(str::trim).filter(|s| !s.is_empty()),
             q.sender.as_deref().map(str::trim).filter(|s| !s.is_empty()),
             q.delivery_issue,
-            shared
+            shared,
+            personal
         ],
         |r| {
             Ok(ThreadRow {
@@ -395,6 +397,9 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         slack_channel,
     ) = ctx.read(|c| {
         let t = super::thread(c, &ws, id)?;
+        if t.channel == crate::adapters::linq::ID && !ctx.is_host_owner() {
+            return Err(Error::not_found("conversation", id));
+        }
         if t.channel == "telegram"
             && t.group_chat
             && matches!(ctx.actor, Actor::Agent { .. } | Actor::Workflow { .. })
@@ -462,7 +467,9 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
 fn advance_thread(ctx: &Ctx, id: &str, ev: ThreadEvent) -> Result<Thread> {
     let ws = ctx.workspace()?.to_string();
     ctx.write(|tx| {
-        super::thread(tx, &ws, id)?;
+        if super::thread(tx, &ws, id)?.channel == crate::adapters::linq::ID {
+            crate::adapters::linq::owner(ctx)?;
+        }
         if matches!(ev, ThreadEvent::Close) {
             super::ingest::stop_follow_ups(tx, id, "Conversation closed.")?;
             watch::replace(tx, &ws, id)?;
@@ -486,6 +493,9 @@ pub fn follow_up(ctx: &Ctx, i: FollowUpInput) -> Result<FollowUp> {
     };
     ctx.write(|tx| {
         let t = super::thread(tx, &ws, &i.thread_id)?;
+        if t.channel == crate::adapters::linq::ID {
+            return Err(crate::adapters::linq::changed());
+        }
         if let Some(message) = &i.waiting_on {
             super::reminders::require_waiting(tx, &t, message)?;
             super::reminders::allow_time(tx,&t,tx.now,due)?;
@@ -632,6 +642,7 @@ pub fn register(s: &mut Setup) {
     super::watch::register(s);
     super::assist::register(s);
     super::library::register(s);
+    super::member_mail::register(s);
     super::ingest::register(s);
     super::voice_note::register(s);
     send::register(s);
@@ -642,7 +653,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ThreadsQuery| async move {
             let ws = c.workspace()?;
             let shared = !matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { .. });
-            c.read(|db| visible_threads(db, ws, &i, shared))
+            c.read(|db| visible_threads(db, ws, &i, shared,c.is_host_owner()))
         },
     );
     o.add(
@@ -689,7 +700,10 @@ pub fn register(s: &mut Setup) {
     o.add(Op::write("inbox.discard", "Throw away a draft"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
         c.write(|tx| {
-            super::message(tx, &ws, &i.id)?;
+            let message = super::message(tx, &ws, &i.id)?;
+            if super::thread(tx, &ws, &message.thread_id)?.channel == crate::adapters::linq::ID {
+                crate::adapters::linq::owner(&c)?;
+            }
             tx.advance::<OutboxMachine>(&i.id, OutboxEvent::Discard, Some("discarded"))?;
             tx.execute("UPDATE inbox_outbox SET scheduled_for=NULL WHERE id=?", [&i.id])?;
             Ok(())
@@ -706,6 +720,9 @@ pub fn register(s: &mut Setup) {
             }
             c.write(|tx| {
                 let t = super::thread(tx, &ws, &i.thread_id)?;
+                if t.channel == crate::adapters::linq::ID {
+                    return Err(crate::adapters::linq::setup());
+                }
                 if let Some(rev) = i.reply_revision.as_deref() {
                     assist::check(tx, &t, rev)?;
                 }
@@ -741,6 +758,9 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ThreadRef| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
+                if super::thread(tx, &ws, &i.thread_id)?.channel == crate::adapters::linq::ID {
+                    crate::adapters::linq::owner(&c)?;
+                }
                 tx.execute(
                     "UPDATE inbox_threads SET unread=0 WHERE id=? AND workspace_id=?",
                     params![i.thread_id, ws],

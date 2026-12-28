@@ -46,15 +46,16 @@ pub(super) fn accepted(
     }
     // A reply that arrived after the send still needs reading after a restart.
     let current = super::thread(tx, &t.workspace_id, &t.id)?;
-    let still_answering = if t.channel == crate::adapters::lark::ID {
+    let direct = matches!(t.channel.as_str(), crate::adapters::lark::ID | crate::adapters::linq::ID);
+    let still_answering = if direct {
         // Provider timestamps can tie. Keep a newly arrived message open even then.
         tx.query_row(
-            "SELECT coalesce(json_extract(meta,'$.lark_reply_to')=(
+            "SELECT coalesce(json_extract(meta,?)=(
                 SELECT external_id FROM inbox_messages
                 WHERE workspace_id=? AND thread_id=? AND direction='in'
                 ORDER BY received_at DESC, rowid DESC LIMIT 1
              ),0) FROM inbox_messages WHERE id=?",
-            params![t.workspace_id, t.id, id],
+            params![format!("$.{}_reply_to", t.channel), t.workspace_id, t.id, id],
             |r| r.get::<_, bool>(0),
         )?
     } else if super::send::EMAIL.contains(&t.channel.as_str()) {
@@ -199,7 +200,7 @@ pub(super) fn interrupted(tx: &Tx, ws: &str, receipt: &str) -> Result<()> {
          SELECT o.id FROM receipts r
          JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.id=json_extract(r.request,'$.message_id')
          JOIN inbox_threads t ON t.workspace_id=o.workspace_id AND t.id=o.thread_id
-         WHERE r.id=?1 AND r.workspace_id=?2 AND r.tool='sendblue.send' AND t.channel='sendblue'
+         WHERE r.id=?1 AND r.workspace_id=?2 AND r.tool=t.channel||'.send' AND t.channel IN ('sendblue','linq')
            AND r.key=r.tool||':inbox:'||t.connection_id||':'||o.id
            AND (o.receipt_id IS NULL OR o.receipt_id=r.id) AND o.state='sending'
            AND r.state IN ('uncertain','confirmed','not_done')",

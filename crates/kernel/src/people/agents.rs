@@ -216,6 +216,8 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("view.check", Agents(View)),
         // The named tool is a call of its own, with every check.
         ("tools.call", Agents(View)),
+        ("approvals.mail_confirmation", Records),
+        ("approvals.confirm_mail", Agents(Chat)),
         ("objects.get", Records),
         ("objects.query", Records),
         ("objects.types", Records),

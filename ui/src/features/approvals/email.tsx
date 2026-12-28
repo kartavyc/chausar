@@ -31,8 +31,8 @@ export function emailKind(a: Approval) {
     return "chat";
   if (!lines.some((s) => s.label === "To")) return;
   if (
-    (a.tool === "gmail.send" || a.tool === "inbox.send") &&
-    a.facts.connector === "gmail" &&
+    ((a.facts.connector === "gmail" && (a.tool === "gmail.send" || a.tool === "inbox.send")) ||
+      (a.facts.connector === "mail" && (a.tool === "mail.send" || a.tool === "inbox.send"))) &&
     lines.some((s) => s.label === "From")
   )
     return "direct";
@@ -62,7 +62,9 @@ export function EmailReview({ approval, all }: { approval: Approval; all?: boole
     kind === "chat"
       ? t("Chat message requested through a connected tool")
       : kind === "direct"
-        ? t("Gmail draft")
+        ? approval.facts.connector === "mail"
+          ? t("Email draft")
+          : t("Gmail draft")
         : t("Email requested through a connected tool");
   const headers = lines.filter(header).sort((a, b) => fields.indexOf(a.label) - fields.indexOf(b.label));
   const rest = lines.filter((s) => !header(s));

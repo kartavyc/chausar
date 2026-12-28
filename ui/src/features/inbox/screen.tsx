@@ -309,7 +309,7 @@ export default function InboxScreen() {
 function channelName(channel: string) {
   if (channel === "teams") return t("Microsoft Teams");
   if (channel === "whatsapp_device") return t("WhatsApp linked device");
-  return channel === "lark" ? "Feishu / Lark" : channel;
+  return channel === "linq" ? "Linq" : channel === "lark" ? "Feishu / Lark" : channel;
 }
 
 function Item({
@@ -513,7 +513,12 @@ function Conversation({
                 />
               ))}
           </ol>
-          <Follow key={JSON.stringify([id, v.thread.waiting_on, v.thread.connection_id, v.route])} view={v} />
+          {v.thread.channel !== "linq" && (
+            <Follow
+              key={JSON.stringify([id, v.thread.waiting_on, v.thread.connection_id, v.route])}
+              view={v}
+            />
+          )}
           <MovedList connectionId={v.thread.connection_id} />
           {v.thread.channel === "teams" ? (
             <TeamsReply key={id} view={v} refresh={() => void view.refetch()} />
@@ -524,6 +529,7 @@ function Conversation({
             ) : v.thread.channel === "lark" ? (
               <LarkReply key={id} view={v} refresh={() => void view.refetch()} />
             ) : (
+              (v.thread.channel !== "linq" || (owner && v.thread.state === "open")) &&
               v.thread.state !== "closed" &&
               !v.person?.opted_out_at &&
               !v.person?.asked_forgotten &&
@@ -675,12 +681,25 @@ function Composer({
       files: next,
       revision: next.length || text ? (revision ?? view.reply_revision) : undefined,
     });
-  const reply = { route, thread_id: thread, text, key, reply_revision: revision, ...selections(files) };
+  const linq = view.thread.channel === "linq";
+  const reply = {
+    route,
+    thread_id: thread,
+    text,
+    key,
+    reply_revision: revision ?? (linq ? view.reply_revision : undefined),
+    ...selections(files),
+  };
   const uncertain =
     mailChannel(view.thread.channel) &&
     view.messages.some((m) => m.direction === "out" && m.delivery === "uncertain");
   const repeated = uncertain && !!text.trim() && !files.length && repeatsPendingEmail(view, text);
-  const why = selection.blocked ?? (text.trim() ? undefined : t("Write something first"));
+  const why =
+    selection.blocked ??
+    (linq && text.length > 670
+      ? t("Shorten this Linq reply to 670 characters. Some emoji count as two.")
+      : undefined) ??
+    (text.trim() ? undefined : t("Write something first"));
   const send = useAction("inbox.send", {
     onSuccess: (out, input) => {
       if (!input.draft_id && ["sent", "queued", "delivered", "read"].includes(out.state))
@@ -696,7 +715,11 @@ function Composer({
   const mayDraft = useMay("inbox.draft");
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-fg2 wrap-anywhere">{t("Reply to {recipient}", { recipient })}</p>
+      <p className="text-sm text-fg2 wrap-anywhere">
+        {linq && sender
+          ? t("From {account} to {person}", { account: sender, person: recipient })
+          : t("Reply to {recipient}", { recipient })}
+      </p>
       <List>
         {saved.map((d) => (
           <SavedDraft
@@ -768,7 +791,10 @@ function Composer({
           put(scope, {
             key: crypto.randomUUID(),
             text: e.target.value,
-            revision: e.target.value || files.length ? revision : undefined,
+            revision:
+              e.target.value || files.length
+                ? (revision ?? (linq ? view.reply_revision : undefined))
+                : undefined,
           })
         }
       />

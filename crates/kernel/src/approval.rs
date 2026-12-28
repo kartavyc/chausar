@@ -26,6 +26,7 @@ const LIFETIME: Ms = 7 * DAY;
 
 pub const TOOL_DISPATCHED: &str = "tool_approval_dispatched";
 pub const TOOL_REVOKED_WHILE_RUNNING: &str = "tool_approval_revoked_while_running";
+pub const MEMBER_MAIL_CONFIRMED: &str = "member_confirmed_mail";
 
 crate::machine! {
     /// A question only the owner can answer.
@@ -358,10 +359,39 @@ pub fn policy_denial(
 }
 
 pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
+    answer_inner(ctx, a, None).await
+}
+
+/// Answer exactly as shown under a module's narrower grant. The check runs before
+/// previewing and in the transaction that records the answer.
+pub async fn answer_once(
+    ctx: &Ctx,
+    id: String,
+    seen: String,
+    check: impl Fn(&Connection, &Approval) -> Result<()> + Send + Sync,
+    record: impl Fn(&Tx, &Approval) -> Result<()> + Send + Sync,
+) -> Result<Approval> {
+    let answer =
+        Answer { id, seen: Some(seen), approve: true, note: None, remember: None, limits: None, input: None };
+    answer_inner(ctx, answer, Some((&check, &record))).await
+}
+
+type OneTimeReview<'a> = (
+    &'a (dyn Fn(&Connection, &Approval) -> Result<()> + Send + Sync),
+    &'a (dyn Fn(&Tx, &Approval) -> Result<()> + Send + Sync),
+);
+
+async fn answer_inner(ctx: &Ctx, a: Answer, delegated: Option<OneTimeReview<'_>>) -> Result<Approval> {
     // A yes is to what would run now, as the person read it. An edited call is a different call:
     // look again at who it reaches, what it costs and what it says.
-    let asked = ctx.read(|c| get(c, &a.id))?;
-    let fixed = ctx.k.ops().get(&asked.tool).is_some_and(|op| op.fixed_approval);
+    let asked = ctx.read(|c| {
+        let req = get(c, &a.id)?;
+        if let Some((check, _)) = delegated {
+            check(c, &req)?;
+        }
+        Ok(req)
+    })?;
+    let fixed = delegated.is_some() || ctx.k.ops().get(&asked.tool).is_some_and(|op| op.fixed_approval);
     if fixed && a.approve && (a.input.is_some() || a.remember.is_some_and(|r| r != Remember::No)) {
         return Err(Error::invalid("Approve this request just once, as written."));
     }
@@ -377,6 +407,9 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
     };
     ctx.k.db().write_as(&ctx.actor.to_string(), |tx| {
         let mut req = get(tx, &a.id)?;
+        if let Some((check, _)) = delegated {
+            check(tx, &req)?;
+        }
         if a.approve {
             crate::hold::require_running(tx, &req.workspace_id)?;
         }
@@ -424,6 +457,9 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
                 tx.wake_jobs(&format!("approval:{}", a.id))?;
                 return Ok(Err(refusal));
             }
+        }
+        if let Some((_, record)) = delegated {
+            record(tx, &req)?;
         }
         tx.execute("UPDATE approvals SET answer_note=? WHERE id=?", params![a.note, a.id])?;
         if !a.approve {

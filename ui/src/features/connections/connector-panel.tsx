@@ -1,3 +1,4 @@
+import { LinqFields, LinqLine } from "./linq";
 import { PairPhone, WhatsAppChats } from "./whatsapp-device";
 import { GmailSync } from "./gmail-sync";
 import { MailFolders } from "./mail-folders";
@@ -66,14 +67,16 @@ export default function ConnectorPanel({ id }: PanelProps) {
 
 function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fixed: boolean }) {
   const [signing, setSigning] = useState<ConnectStep | "start" | null>(null);
-  const owner = useOwner();
+  const isOwner = useOwner();
+  const me = useOp("people.me", {}, { enabled: c.id === "linq", topics: ["devices", "workspaces"] });
+  const owner = isOwner && (c.id !== "linq" || (!me.error && me.data?.host_owner));
   const direct = useAction("connections.start");
   const [label, setLabel] = useState("");
   const recall = c.id === "recall";
   const duplicate =
     recall && c.connections.some((x) => x.label.trim().toLowerCase() === label.trim().toLowerCase());
   const device = c.id === "whatsapp_device";
-  const personalBot = c.id === "lark" || c.id === "sendblue";
+  const personalBot = c.id === "linq" || c.id === "lark" || c.id === "sendblue";
   const route = forConnector(c.id);
   const page = accountPages[c.id];
   const pending = c.connections.some((x) => x.state === "signing_in");
@@ -106,6 +109,9 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
             {t("Back to task")}
           </Button>
         </div>
+      )}
+      {c.id === "linq" && !owner && !me.isLoading && (
+        <p role="status">{t("Only the owner on this computer can manage or reply through Linq.")}</p>
       )}
       {owner && route && !required && <BrowserConnect route={route} />}
       {owner && c.id === "gmail" && !required && <GmailSync card={c} setup={() => setSigning("start")} />}
@@ -227,7 +233,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
           ]}
         />
       </details>
-      {!device && (
+      {!device && c.id !== "linq" && (
         <Section title={t("What agents may do with it")}>
           {route && <p className="text-sm text-fg2">{t("These actions apply to direct accounts.")}</p>}
           <List>
@@ -256,7 +262,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
           <Facts rows={c.scopes.map((s) => [s.scope, said(s.why)])} />
         </Section>
       )}
-      {signing && (!device || owner) && (
+      {signing && (!(device || personalBot) || owner) && (
         <SignIn c={c} initial={signing === "start" ? null : signing} onClose={() => setSigning(null)} />
       )}
     </div>
@@ -290,7 +296,11 @@ function Account({
             sub={
               <>
                 {(x.problem && said(x.problem)) ||
-                  (x.connector === "sendblue" && x.state === "ready" ? (
+                  (x.connector === "linq" && x.state === "ready" ? (
+                    t(
+                      "Setup checks the fields locally. Each reply checks the chat and both numbers with Linq before sending.",
+                    )
+                  ) : x.connector === "sendblue" && x.state === "ready" ? (
                     t(
                       "Setup checks the saved fields only. Sendblue checks the API credentials on the first send.",
                     )
@@ -305,25 +315,32 @@ function Account({
             meta={
               x.state === "signing_in" ? (
                 <Status tone="needs">{t("Setup incomplete")}</Status>
+              ) : x.connector === "linq" && x.state === "ready" ? (
+                <Status tone="done">{t("Linq line saved")}</Status>
               ) : (
                 <StateLabel state={x.state} />
               )
             }
           >
-            {x.state === "ready" && x.connector !== "lark" && x.connector !== "sendblue" && <Belongs x={x} />}
+            {x.state === "ready" &&
+              x.connector !== "lark" &&
+              x.connector !== "linq" &&
+              x.connector !== "sendblue" && <Belongs x={x} />}
+            {x.connector === "linq" && x.state === "ready" && <LinqLine connection={x} />}
             {x.connector === "lark" && x.state === "ready" && <LarkCallback id={x.id} />}
             {x.connector === "sendblue" && x.state === "ready" && <SendblueCallback id={x.id} />}
             {x.connector === "whatsapp_device" && x.state === "ready" && !x.orphaned && (
               <WhatsAppChats key={JSON.stringify([x.workspace_id, id, x.account?.id])} id={id} />
             )}
             <div className="-mt-1 flex flex-wrap gap-1.5 pb-2">
-              {x.connector !== "sendblue" &&
+              {x.connector !== "linq" &&
+                x.connector !== "sendblue" &&
                 (x.state === "ready" || (x.state === "needs_attention" && x.account)) && (
                   <Button size="sm" busy={test.isPending} onClick={() => test.mutate({ id })}>
                     {t("Check")}
                   </Button>
                 )}
-              {((x.connector === "sendblue" && x.state === "ready") ||
+              {(((x.connector === "linq" || x.connector === "sendblue") && x.state === "ready") ||
                 x.state === "signing_in" ||
                 (x.connector !== "whatsapp_device" && ["needs_attention", "expired"].includes(x.state))) && (
                 <Button
@@ -520,7 +537,7 @@ export function SignIn({
       if (next.step === "open_url") window.open(next.url, "_blank", "noopener,noreferrer");
     } catch (e) {
       if (!mounted.current) return;
-      if (c.id === "whatsapp_device" || c.id === "lark") {
+      if (c.id === "whatsapp_device" || c.id === "lark" || c.id === "linq") {
         setProblem(said(asError(e).message));
         return;
       }
@@ -613,23 +630,29 @@ export function SignIn({
               </p>
             </div>
           )}
-          <SecureKey c={c} id={shown.connection_id} busy={busy} submit={submit} />
-          {shown.fields.map((f) => (
-            <Field key={f.name} label={t(f.label)} hint={f.help && t(f.help)} optional={!f.required}>
-              <Input
-                type={f.secret ? "password" : "text"}
-                autoComplete="off"
-                placeholder={f.default ?? undefined}
-                name={f.name}
-                required={f.required && !f.default}
-                disabled={busy}
-              />
-            </Field>
-          ))}
-          <Button kind="primary" type="submit" busy={busy}>
-            {c.id === "whatsapp_device" ? t("Show QR code") : t("Connect")}
-          </Button>
-          {shown.reuse && <SettingsKey c={c} form={shown} busy={busy} submit={submit} />}
+          {c.id === "linq" ? (
+            <LinqFields key={shown.connection_id} form={shown} busy={busy} />
+          ) : (
+            <>
+              <SecureKey c={c} id={shown.connection_id} busy={busy} submit={submit} />
+              {shown.fields.map((f) => (
+                <Field key={f.name} label={t(f.label)} hint={f.help && t(f.help)} optional={!f.required}>
+                  <Input
+                    type={f.secret ? "password" : "text"}
+                    autoComplete="off"
+                    placeholder={f.default ?? undefined}
+                    name={f.name}
+                    required={f.required && !f.default}
+                    disabled={busy}
+                  />
+                </Field>
+              ))}
+              <Button kind="primary" type="submit" busy={busy}>
+                {c.id === "whatsapp_device" ? t("Show QR code") : t("Connect")}
+              </Button>
+              {shown.reuse && <SettingsKey c={c} form={shown} busy={busy} submit={submit} />}
+            </>
+          )}
         </form>
       )}
       {shown?.step === "qr" && <PairPhone id={shown.connection_id} close={onClose} />}
@@ -646,24 +669,35 @@ export function SignIn({
       )}
       {shown?.step === "done" && (
         <div className="flex flex-col gap-4">
-          <StateLabel state={shown.connection.state} />
+          {c.id === "linq" && shown.connection.state === "ready" ? (
+            <Status tone="done">{t("Linq line saved")}</Status>
+          ) : (
+            <StateLabel state={shown.connection.state} />
+          )}
           <p>
             {shown.connection.problem ??
-              (c.id === "sendblue" && shown.connection.state === "ready"
+              (c.id === "linq" && shown.connection.state === "ready"
                 ? t(
-                    "Setup checks the saved fields only. Sendblue checks the API credentials on the first send.",
+                    "Setup checks the fields locally. Each reply checks the chat and both numbers with Linq before sending.",
                   )
-                : shown.connection.state !== "ready"
-                  ? t("Sign-in did not finish.")
-                  : t("Connected as {who}.", {
-                      who:
-                        shown.connection.account?.email ??
-                        shown.connection.account?.name ??
-                        shown.connection.label,
-                    }))}
+                : c.id === "sendblue" && shown.connection.state === "ready"
+                  ? t(
+                      "Setup checks the saved fields only. Sendblue checks the API credentials on the first send.",
+                    )
+                  : shown.connection.state !== "ready"
+                    ? t("Sign-in did not finish.")
+                    : t("Connected as {who}.", {
+                        who:
+                          shown.connection.account?.email ??
+                          shown.connection.account?.name ??
+                          shown.connection.label,
+                      }))}
           </p>
           {c.id === "sendblue" && shown.connection.state === "ready" && (
             <SendblueCallback id={shown.connection_id} />
+          )}
+          {c.id === "linq" && shown.connection.state === "ready" && (
+            <LinqLine connection={shown.connection} />
           )}
           {c.id === "lark" && shown.connection.state === "ready" && <LarkCallback id={shown.connection_id} />}
           {shown.ask_allowance && shown.connection.state === "ready" ? (

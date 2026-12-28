@@ -2,6 +2,33 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Assign direct iMessage, RCS and SMS texts on your Linq number to one agent. Review replies in Inbox.":
+    "अपने Linq नंबर के निजी iMessage, RCS और SMS संदेश एक एजेंट को सौंपें। जवाब इनबॉक्स में जाँचें।",
+  "Your Linq plan and carrier charges apply.": "Linq प्लान और मोबाइल सेवा के शुल्क लागू होंगे।",
+  "Only the owner on this computer can manage or reply through Linq.":
+    "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक Linq का कनेक्शन संभाल सकते हैं या उससे जवाब भेज सकते हैं।",
+  "Use the Linq connection form. Disconnect first to change the line, agent or API address.":
+    "Linq का कनेक्शन फ़ॉर्म इस्तेमाल करें। नंबर, एजेंट या API पता बदलने से पहले कनेक्शन हटाएँ।",
+  "Check the Linq line and its agent in Connections, then review the latest direct message in Inbox.":
+    "कनेक्शन में Linq नंबर और उसका एजेंट जाँचें। फिर इनबॉक्स में सबसे नया निजी संदेश देखें।",
+  "Use a private workspace for your Linq number.": "अपने Linq नंबर के लिए निजी कार्यक्षेत्र इस्तेमाल करें।",
+  "Enter the Linq HTTPS texting API address ending in /v3.":
+    "Linq की मैसेजिंग API का वह HTTPS पता डालें जिसके अंत में /v3 है।",
+  "Enter your Linq number with + and the country code, without spaces.":
+    "अपना Linq नंबर + और देश के कोड के साथ बिना खाली जगह छोड़े डालें।",
+  "This Linq number already has a connection. Repair or disconnect it first.":
+    "यह Linq नंबर पहले से जुड़ा है। पहले उसका कनेक्शन ठीक करें या हटाएँ।",
+  "Check the Linq API key and webhook signing secret.": "Linq की API कुंजी और वेबहुक के हस्ताक्षर की गुप्त कुंजी जाँचें।",
+  "Each reply checks the chat and both numbers with Linq before sending.":
+    "हर जवाब भेजने से पहले Linq से चैट और दोनों नंबरों की पुष्टि होती है।",
+  "Check the conversation in Linq and settle the receipt in Activity before sending again.":
+    "दोबारा भेजने से पहले Linq में बातचीत जाँचें और गतिविधि में रसीद पर नतीजा दर्ज करें।",
+  "Shorten this Linq reply to 670 characters. Some emoji count as two.":
+    "Linq का जवाब 670 अक्षरों तक रखें। कुछ इमोजी दो अक्षर गिने जाते हैं।",
+  "Send a Linq message to {to}": "{to} को Linq पर संदेश भेजें",
+  "Check who can confirm an email": "देखें कि ईमेल भेजने की मंज़ूरी कौन दे सकता है",
+  "Confirm this email": "यह ईमेल भेजने की मंज़ूरी दें",
+  "You do not have permission to confirm this email.": "आपके पास यह ईमेल भेजने की मंज़ूरी देने की अनुमति नहीं है।",
   "Delete service data": "सेवा से डेटा हटाएँ",
   "API operation": "API की कार्रवाई",
   "DELETE may permanently remove data. Check the address and account before approving.":

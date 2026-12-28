@@ -1,3 +1,4 @@
+import { linqHi } from "./linq-hi";
 import { pluginHi } from "./plugin-hi";
 import { googleHi } from "./google-hi";
 import { accessHi } from "./access-hi";
@@ -7,6 +8,7 @@ import { offersHi } from "./offers-hi";
 import { mailFoldersHi } from "./mail-folders-hi";
 
 export const hi = {
+  ...linqHi,
   "Sendblue receive webhook": "Sendblue पर संदेश पाने का वेबहुक",
   "Use your public HTTPS relay and the same webhook secret in Sendblue. Wait for the person to write first.":
     "Sendblue में अपने सार्वजनिक HTTPS रिले और इसी वेबहुक सीक्रेट का इस्तेमाल करें। पहले सामने वाले का संदेश आने दें।",

@@ -11,6 +11,7 @@ pub mod google;
 pub mod graph;
 pub mod jobboards;
 pub(crate) mod lark;
+pub(crate) mod linq;
 pub mod mail;
 pub mod payments;
 pub mod search;
@@ -55,6 +56,7 @@ pub fn all() -> Vec<Arc<dyn Connector>> {
         Arc::new(payments::Stripe::new()),
         Arc::new(telegram::Telegram::new()),
         Arc::new(lark::Lark::new()),
+        Arc::new(linq::Linq::new()),
         Arc::new(whatsapp::WhatsApp::new()),
         Arc::new(sendblue::Sendblue::new()),
         Arc::new(whatsapp_device::WhatsAppDevice::new()),

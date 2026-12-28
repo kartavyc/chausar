@@ -45,7 +45,7 @@ pub enum Family {
 /// Connector names that store an email address as their destination.
 pub const EMAIL_CHANNELS: &[&str] =
     &["email", "mail", "e-mail", "gmail", "outlook", "smtp", "imap", "exchange", "office365", "microsoft365"];
-const SMS: &[&str] = &["sms", "mms", "rcs", "text", "sendblue"];
+const SMS: &[&str] = &["sms", "mms", "rcs", "text", "sendblue", "linq"];
 const CALL: &[&str] = &["call", "phone", "voice"];
 const PHONE: &[&str] = &["whatsapp", "signal", "twilio", "imessage"];
 

@@ -12,6 +12,9 @@ export const permissionLimitsHi = {
 
 export const hi = {
   ...batchHi,
+  "Send this email": "यह ईमेल भेजें",
+  "Email confirmed": "ईमेल भेजने की मंज़ूरी मिली",
+  "Email draft": "ईमेल का मसौदा",
   "Save permission change": "अनुमति में बदलाव सहेजें",
   "Standing permission in this workspace": "इस कार्यक्षेत्र में स्थायी अनुमति",
   "Permission details": "अनुमति का विवरण",

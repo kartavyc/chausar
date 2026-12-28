@@ -26,7 +26,7 @@ export function Assign({
   const assign = useAction("inbox.assign");
   const current = thread.assigned_agent ? byId.get(thread.assigned_agent) : undefined;
   const label = t("Handled by");
-  if (!may)
+  if (!may || thread.channel === "linq")
     return (
       <p className="text-sm text-mute">
         {label}: {thread.assigned_agent ? agentName(current) : t("Nobody")}

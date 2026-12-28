@@ -3,7 +3,7 @@
 mod native;
 mod settings_key;
 mod yes;
-use crate::adapters::{lark, sendblue, teams, whatsapp_device};
+use crate::adapters::{lark, linq, sendblue, teams, whatsapp_device};
 use crate::connection::{self, Connection, ConnectionEvent, ConnectionMachine, ConnectionState, secret_name};
 use crate::hub::Hub;
 use crate::manifest::{Field, Manifest, SignIn, SignInKind};
@@ -116,6 +116,12 @@ pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
     let hub = hub(ctx)?;
     let (_, m) = hub.connector(&i.connector)?;
     let how = method(&m, i.method)?.clone();
+    if m.id == linq::ID {
+        linq::owner(ctx)?;
+        if i.belongs_to.is_some() || i.config.as_ref().is_some_and(|config| config != &json!({})) {
+            return Err(linq::setup());
+        }
+    }
     if m.id == sendblue::ID {
         if !ctx.is_host_owner() {
             return Err(sendblue::owner_required());
@@ -160,6 +166,9 @@ pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
     let first_gmail = m.id == "gmail" && i.belongs_to.is_none() && i.label.is_none() && config == json!({});
     let label = i.label.unwrap_or_else(|| m.name.clone());
     let c = ctx.write(|tx| {
+        if m.id == linq::ID {
+            linq::private(&ctx.k, tx, &ws)?;
+        }
         if m.id == lark::ID {
             crate::mcp::restrictions::require_personal(tx, &ws)?;
             lark::owner_grant(ctx, tx)?;
@@ -216,6 +225,10 @@ async fn proceed(
     if c.connector == lark::ID {
         lark::owner(ctx)?;
     }
+    if c.connector == linq::ID {
+        linq::owner(ctx)?;
+        ctx.read(|db| linq::private(&ctx.k, db, &c.workspace_id))?;
+    }
     if c.connector == sendblue::ID && !ctx.is_host_owner() {
         return Err(sendblue::owner_required());
     }
@@ -248,7 +261,7 @@ async fn proceed(
     };
     if how.fields.iter().any(|f| f.required && !have(f)) {
         let mut fields = how.fields.clone();
-        if matches!(c.connector.as_str(), lark::ID | sendblue::ID) {
+        if matches!(c.connector.as_str(), lark::ID | linq::ID | sendblue::ID) {
             for field in fields.iter_mut().filter(|f| !f.secret) {
                 field.default = c.config[&field.name].as_str().map(str::to_owned);
             }
@@ -285,6 +298,9 @@ async fn proceed(
     {
         return Err(sendblue::auth());
     }
+    if c.connector == linq::ID {
+        linq::credentials(&values)?;
+    }
     // Store what was given: secrets in the vault, the rest in config.
     let c = ctx.write(|tx| {
         let now = connection::get(tx, &c.workspace_id, &c.id)?;
@@ -305,6 +321,9 @@ async fn proceed(
             } else {
                 config[&f.name] = Value::String(v);
             }
+        }
+        if c.connector == linq::ID {
+            linq::configure(ctx, tx, &now, &mut config)?;
         }
         // A saved secret belongs to the address it was given for: one not given again here stays
         // behind when the address changes.
@@ -366,6 +385,10 @@ pub async fn test(ctx: &Ctx, id: &str) -> Result<Connection> {
     if row.connector == teams::ID {
         teams::owner(ctx)?;
     }
+    if row.connector == linq::ID {
+        linq::owner(ctx)?;
+        return Err(Error::invalid("Each reply checks the chat and both numbers with Linq before sending."));
+    }
     if row.connector == sendblue::ID {
         return Err(Error::invalid("Sendblue checks these credentials when you send a reply from Inbox."));
     }
@@ -415,6 +438,9 @@ pub async fn repair(ctx: &Ctx, id: &str) -> Result<Step> {
             let guard = hub.sign_in_lock(id).lock_owned().await;
             hub.pending().retain(|_, p| p.connection_id != id);
             Some(guard)
+        } else if row.connector == linq::ID {
+            linq::owner(ctx)?;
+            Some(hub.sign_in_lock(id).lock_owned().await)
         } else if row.connector == lark::ID {
             lark::owner(ctx)?;
             Some(hub.sign_in_lock(id).lock_owned().await)
@@ -423,6 +449,9 @@ pub async fn repair(ctx: &Ctx, id: &str) -> Result<Step> {
         };
         ctx.write(|tx| {
             let current = connection::get(tx, &ws, id)?;
+            if current.connector == linq::ID {
+                linq::private(&ctx.k, tx, &ws)?;
+            }
             if current.connector == lark::ID {
                 crate::mcp::restrictions::require_personal(tx, &ws)?;
                 lark::owner_grant(ctx, tx)?;
@@ -470,6 +499,9 @@ pub async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
     let _guard = if row.connector == teams::ID {
         teams::owner(ctx)?;
         Some(hub.sign_in_lock(id).lock_owned().await)
+    } else if row.connector == linq::ID {
+        linq::owner(ctx)?;
+        Some(hub.sign_in_lock(id).lock_owned().await)
     } else if row.connector == lark::ID {
         lark::owner(ctx)?;
         Some(hub.sign_in_lock(id).lock_owned().await)
@@ -513,6 +545,9 @@ pub fn settings(ctx: &Ctx, i: ConnectionSettings) -> Result<Connection> {
             return Err(Error::invalid(
                 "Disconnect this bot before changing its service, app or personal account.",
             ));
+        }
+        if c.connector == linq::ID {
+            return Err(linq::setup());
         }
         if c.connector == sendblue::ID {
             return Err(Error::invalid("Set up Sendblue using its connection form."));
@@ -605,6 +640,9 @@ pub fn register(s: &mut Setup) {
                 if v["connector"] == teams::ID {
                     teams::owner(&c)?;
                 }
+                if v["connector"] == linq::ID {
+                    linq::owner(&c)?;
+                }
                 if v["connector"] == lark::ID {
                     lark::owner(&c)?;
                 }
@@ -695,6 +733,7 @@ pub fn register(s: &mut Setup) {
                     whatsapp_device::ID => whatsapp_device::owner(&c)?,
                     teams::ID => teams::owner(&c)?,
                     lark::ID => lark::owner(&c)?,
+                    linq::ID => linq::owner(&c)?,
                     _ => {}
                 }
                 Ok(())

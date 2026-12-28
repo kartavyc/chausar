@@ -728,7 +728,12 @@ impl ToolSource for Tools {
             return Err(Error::conflict("The message changed after it was agreed, so nothing was sent."));
         }
         let selected = row.id.clone();
-        run(ctx, &self.0, row, v, input).await.map_err(|mut e| {
+        let mail = (name == "mail.send" && ctx.approval().is_some()).then(|| row.clone());
+        let last = || match &mail {
+            Some(row) => crate::inbox::member_mail::direct_delivery(ctx, row),
+            None => Ok(()),
+        };
+        run_checked(ctx, &self.0, row, v, input, &last).await.map_err(|mut e| {
             // A provider may reject a token after selection. Bind repair to the actual account.
             if e.code == Code::AuthRequired
                 && let Some(data) = e.data.as_mut().and_then(Value::as_object_mut)

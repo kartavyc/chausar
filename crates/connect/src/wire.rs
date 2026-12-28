@@ -10,6 +10,7 @@ impl chausar_server::Routes for Hooks {
         crate::adapters::whatsapp::routes(k)
             .merge(crate::adapters::sendblue::routes(k))
             .merge(crate::adapters::lark::routes(k))
+            .merge(crate::adapters::linq::routes(k))
             .merge(crate::phone::routes(k))
             .merge(crate::meetings::streaming::routes(k))
     }

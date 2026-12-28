@@ -143,7 +143,11 @@ async fn lookup(ctx: &Ctx, id: &str) -> Result<Option<(String, String)>> {
 pub async fn set(ctx: &Ctx, id: &str, to: Option<&RecordRef>) -> Result<Connection> {
     require_person(ctx)?;
     let ws = ctx.workspace()?.to_string();
-    if ctx.read(|db| connection::get(db, &ws, id))?.connector == crate::adapters::lark::ID {
+    let connector = ctx.read(|db| connection::get(db, &ws, id))?.connector;
+    if connector == crate::adapters::linq::ID {
+        return Err(crate::adapters::linq::setup());
+    }
+    if connector == crate::adapters::lark::ID {
         return Err(Error::invalid("This Feishu or Lark bot is linked to a personal account."));
     }
     let found = match to {

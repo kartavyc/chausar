@@ -44,6 +44,7 @@ import { EmailReview, emailKind } from "./email";
 import { mcpBatch } from "./mcp-batch";
 import { ExecutorReview, executorPaths } from "./executor";
 import { connectedSend, EditMessage, messageFields, sameMessageReview } from "./message-fields";
+import { useMailConfirmation } from "./member-mail";
 import { OwnPermissionOutcome, ownPermissionStanding } from "./own-permission";
 import { hasRemainingProfileChanges, RemainingProfileChanges } from "./profile-review";
 import { OWN } from "./own-request";
@@ -85,6 +86,14 @@ function standing(a: Approval, receipt: Receipt | undefined): Standing {
     ];
   if (aboutProfile(a.tool) && a.state === "declined")
     return ["quiet", "Profile changes rejected", CircleSlash];
+  if (
+    a.state === "done" &&
+    a.tool === "inbox.send" &&
+    a.facts.connector === "mail" &&
+    asRecord(a.result).state === "queued"
+  ) {
+    return ["done", "Email confirmed"];
+  }
   // A yes to a generation only places the order. What was charged, if anything, is known later or never.
   const completed =
     a.tool === "mail.move"
@@ -192,6 +201,21 @@ export function ApprovalCard({
   const { currency, id: workspace } = useWorkspace();
   // Its failures are said on the card itself, where the answer was given.
   const answer = useAction("approvals.answer", { quiet: true, onSuccess: keepAnswered });
+  const confirmMail = useAction("tools.call", {
+    quiet: true,
+    onSuccess: (out) => keepAnswered(out as Approval),
+  });
+  const answerError = confirmMail.error ?? answer.error;
+  const owner = useOwner();
+  const mail = useMailConfirmation(
+    given.id,
+    owner === false &&
+      (given.tool === "inbox.send" || given.tool === "mail.send") &&
+      given.effect === "send" &&
+      given.facts.connector === "mail" &&
+      given.workspace_id === workspace &&
+      given.state === "pending",
+  );
   // Once answered here, follow it to the end.
   const native = given.tool === OWN;
   // A provider can stop waiting before the expiry, so read the actual state after a refusal.
@@ -203,8 +227,20 @@ export function ApprovalCard({
   const clock = useNow();
   // Refused because it changed since it was opened: the engine sent the new version with the refusal.
   const since = sinceSeen(answer.error);
-  const newest = [given, answer.data, live.data, since?.approval].reduce<Approval>(
-    (newest, x) => (x && x.updated_at >= newest.updated_at ? x : newest),
+  const newest = [
+    given,
+    answer.data,
+    live.data,
+    since?.approval,
+    confirmMail.data as Approval | undefined,
+    mail,
+  ].reduce<Approval>(
+    (newest, x) =>
+      x &&
+      (x.updated_at > newest.updated_at ||
+        (x.updated_at === newest.updated_at && (x.state !== "pending" || newest.state === "pending")))
+        ? x
+        : newest,
     given,
   );
   // Past its time a request can no longer be answered (`approvals.answer`, 7 days): the clock says
@@ -220,10 +256,10 @@ export function ApprovalCard({
   const check = unsure(a);
   const changed = changedAfterYes(a);
   const receipt = useOp("receipts.get", { id: check ?? "" }, { enabled: Boolean(check) });
-  // Answering is the owner's alone (`approvals.answer`); a member sees the request and that.
-  const owner = useOwner();
   const profileVisible = !profile || (owner === true && a.workspace_id === workspace);
   const canAnswer = useHas("approvals.answer") && owner === true && profileVisible;
+  const canConfirmMail =
+    owner === false && mail?.state === "pending" && !!a.facts.bound && mail.facts.bound === a.facts.bound;
   const [mode, setMode] = useState<Mode>("ask");
   // A yes for a service with no account connected could only fail: connecting comes first.
   const missing = useNotConnected(a);
@@ -455,6 +491,19 @@ export function ApprovalCard({
             )}
             {check && receipt.data?.id === check && <Settle receipt={receipt.data} />}
           </>
+        ) : canConfirmMail ? (
+          <div className="mt-3.5">
+            <Button
+              kind="primary"
+              busy={confirmMail.isPending}
+              why={unread}
+              onClick={() =>
+                confirmMail.mutate({ name: "approvals.confirm_mail", input: { id: a.id, seen: read.read } })
+              }
+            >
+              {t("Send this email")}
+            </Button>
+          </div>
         ) : !canAnswer ? (
           owner === false && <p className="mt-3 text-sm text-mute">{t("Only the owner can answer this.")}</p>
         ) : mode === "no" ? (
@@ -584,7 +633,7 @@ export function ApprovalCard({
             <ChangedList changes={since.changes} />
           </div>
         ) : (
-          answer.error && a.state === "pending" && <ErrorNote error={answer.error} className="mt-3" />
+          answerError && a.state === "pending" && <ErrorNote error={answerError} className="mt-3" />
         )}
       </div>
     </article>

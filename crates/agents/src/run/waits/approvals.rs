@@ -183,7 +183,7 @@ struct Approvals;
 #[async_trait::async_trait]
 impl Subscriber for Approvals {
     async fn on_event(&self, k: &Kernel, e: &Event) -> Result<()> {
-        if e.kind == "watching" {
+        if matches!(e.kind.as_str(), "watching" | approval::MEMBER_MAIL_CONFIRMED) {
             return Ok(());
         }
         let a = match k.db().read(|c| approval::get(c, &e.entity_id)) {
@@ -204,6 +204,10 @@ impl Subscriber for Approvals {
             };
         }
         k.db().write(|tx| {
+            let member = matches!(a.tool.as_str(), "inbox.send" | "mail.send") && tx.prepare_cached(
+                "SELECT 1 FROM events WHERE workspace_id=? AND topic='approvals' AND kind=? AND entity_id=?",
+            )?.exists(params![a.workspace_id, approval::MEMBER_MAIL_CONFIRMED, a.id])?;
+            let reviewer = if member { "A teammate" } else { "The owner" };
             let note = a.answer_note.as_deref().filter(|n| !n.trim().is_empty()).map(|n| format!(" They added: \"{n}\"")).unwrap_or_default();
             // Worked out from what the agent asked and from records, so it can hold anyone's words.
             let asked = inline("your request", &a.summary);
@@ -212,16 +216,20 @@ impl Subscriber for Approvals {
                 _ if let Some(notice) = private_notice(&a) => notice.into(),
                 ApprovalState::Done => {
                     let result = crate::toolbox::shown(&a.tool, a.result.as_ref().unwrap_or(&Value::Null));
-                    format!("The owner said yes and it has been done: {asked}.{note} Do not do it again. Result:\n{result}")
+                    if member && a.result.as_ref().is_some_and(|result| result["state"] == "queued") {
+                        format!("A teammate confirmed this email and it is waiting to be sent: {asked}. Do not send it again.")
+                    } else {
+                        format!("{reviewer} said yes and it has been done: {asked}.{note} Do not do it again. Result:\n{result}")
+                    }
                 }
                 ApprovalState::Failed => {
                     let why = a.result.as_ref().and_then(|r| r["message"].as_str()).unwrap_or("it did not work");
                     let why = inline("the error", why);
                     let uncertain = a.result.as_ref().is_some_and(|r| r["code"] == json!("uncertain"));
                     if uncertain {
-                        format!("The owner said yes to: {asked}. We could not confirm whether it happened ({why}). Do not repeat it. Check, or tell the owner what is unclear.")
+                        format!("{reviewer} said yes to: {asked}. We could not confirm whether it happened ({why}). Do not repeat it. Check, or tell the owner what is unclear.")
                     } else {
-                        format!("The owner said yes to: {asked}, but it failed: {why}{note}")
+                        format!("{reviewer} said yes to: {asked}, but it failed: {why}{note}")
                     }
                 }
                 ApprovalState::Declined => format!("The owner said no to: {asked}.{note} Do not look for another way to do the same thing. Carry on without it, or adjust if they said how."),

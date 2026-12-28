@@ -48,16 +48,20 @@ pub(super) fn check(db: &rusqlite::Connection, t: &Thread, expected: Option<&str
         None
     };
     let account = account.map(|a| (a.id, a.email, a.handle));
-    let route = crate::content_hash(&json!([
-        t.workspace_id,
-        t.id,
-        t.person_id,
-        t.channel,
-        t.group_chat,
-        t.connection_id,
-        account,
-        dest
-    ]));
+    let route = if t.channel == crate::adapters::linq::ID {
+        send::linq::route(db, t, &dest)?
+    } else {
+        crate::content_hash(&json!([
+            t.workspace_id,
+            t.id,
+            t.person_id,
+            t.channel,
+            t.group_chat,
+            t.connection_id,
+            account,
+            dest
+        ]))
+    };
     if expected.is_some_and(|v| v != route) {
         return Err(Error::new(
             Code::NotAllowedNow,

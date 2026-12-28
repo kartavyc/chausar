@@ -1,6 +1,7 @@
 //! Sending: one message per key, checked by outreach at the moment it leaves, held during quiet
 //! hours, inside WhatsApp's service window, and recorded with a receipt.
 
+pub(super) mod linq;
 mod sendblue;
 
 use super::outgoing::pinned;
@@ -162,6 +163,9 @@ fn place(ctx: &Ctx, i: &SendInput) -> Result<Thread> {
     if let Some(t) = &i.thread_id {
         let t = ctx.read(|c| super::thread(c, &ws, t))?;
         ctx.read(|c| super::ingest::deny_unless_owner(&ctx.actor, c, t.person_id.as_deref()))?;
+        if t.channel == crate::adapters::linq::ID {
+            linq::draft(ctx, &t, i)?;
+        }
         if t.channel == crate::adapters::sendblue::ID
             && (i.channel.as_ref().is_some_and(|channel| channel != &t.channel)
                 || i.to.as_ref().is_some_and(|to| to != &t.external_thread))
@@ -251,6 +255,9 @@ pub async fn ready(ctx: &Ctx, i: &SendInput) -> Result<()> {
             return Err(Error::invalid(
                 "A reply leaves from the account the conversation came in on, which is not the one given.",
             ));
+        }
+        if t.channel == crate::adapters::linq::ID {
+            crate::adapters::linq::owner(ctx)?;
         }
         if t.channel == crate::adapters::sendblue::ID && !ctx.is_host_owner() {
             return Err(crate::adapters::sendblue::owner_required());
@@ -396,6 +403,9 @@ pub(crate) fn keyed(ctx: &Ctx, i: &SendInput) -> Result<Option<Message>> {
         return Err(Error::invalid("That is a received message, not a draft."));
     }
     let t = ctx.read(|c| super::thread(c, &ws, &m.thread_id))?;
+    if t.channel == crate::adapters::linq::ID {
+        crate::adapters::linq::owner(ctx)?;
+    }
     if let Some(expected) = &i.route {
         ctx.read(|db| super::routing::check(db, &t, Some(expected)))?;
     }
@@ -521,6 +531,9 @@ pub fn draft(ctx: &Ctx, i: &SendInput) -> Result<Message> {
     }
     let id = new_id("msg");
     let mut meta = json!({ "template": i.template, "attachments": i.attachments.iter().map(|a| json!({"name": a.name, "mime": a.mime})).collect::<Vec<_>>(), "files": i.files, "expect": i.expect, "purpose": i.purpose, "about": i.about });
+    if t.channel == crate::adapters::linq::ID {
+        meta["purpose"] = json!("reply");
+    }
     if !i.attachments.is_empty() {
         // Content is kept with the engine's files, not in the database row.
         let dir = ctx.k.home().dir(&format!("inbox/{id}"))?;
@@ -595,6 +608,12 @@ pub async fn settled(ctx: &Ctx, mut i: SendInput) -> Result<SendInput> {
 pub async fn send(ctx: &Ctx, i: SendInput) -> Result<SendResult> {
     let i = settled(ctx, i).await?;
     let m = draft(ctx, &i)?;
+    if matches!(ctx.actor, Actor::Person { role: chausar_kernel::Role::Member, .. })
+        && (m.author.starts_with("agent:") || m.author.starts_with("workflow:"))
+        && ctx.read(|db| Ok(super::thread(db, ctx.workspace()?, &m.thread_id)?.channel == "mail"))?
+    {
+        return Err(super::member_mail::denied());
+    }
     dispatch(ctx, &m.id).await
 }
 
@@ -670,6 +689,9 @@ async fn try_dispatch(
         OutboxState::Draft | OutboxState::Queued | OutboxState::Failed => {}
         OutboxState::Uncertain => {
             let r = m.receipt_id.clone().unwrap_or_default();
+            if t.channel == crate::adapters::linq::ID {
+                return Err(linq::uncertain().data(json!({"receipt_id":r,"message_id":m.id})));
+            }
             if t.channel == crate::adapters::sendblue::ID {
                 return Err(Error::new(
                     Code::Uncertain,
@@ -742,6 +764,11 @@ async fn try_dispatch(
     // Check before outreach and again, atomically with claiming the send. A long
     // preparation can outlast an active conversation or cross into quiet hours.
     let hold = |tx: &chausar_kernel::Tx, stamp: Option<&mut Value>| -> Result<bool> {
+        let confirmation = if t.channel == "mail" || m.meta["member_mail_approval"].is_string() {
+            super::member_mail::delivery(ctx, tx, &t, &m, None)?
+        } else {
+            None
+        };
         if let Some(grant) = email_grant {
             grant.check(ctx, tx, &t.channel, &to)?;
         }
@@ -756,6 +783,10 @@ async fn try_dispatch(
             None
         };
         let latest = super::thread(tx, &ws, &t.id)?;
+        if t.channel == crate::adapters::linq::ID {
+            linq::gate(ctx, tx, &latest, &m, &to, stamp)?;
+            return Ok(false);
+        }
         if t.channel == crate::adapters::sendblue::ID {
             sendblue::gate(ctx, tx, &latest, &m, &to, stamp)?;
             return Ok(false);
@@ -802,6 +833,9 @@ async fn try_dispatch(
             }
         }
         if at <= tx.now {
+            if let (Some(meta), Some(id)) = (stamp, confirmation) {
+                meta["member_mail_approval"] = json!(id);
+            }
             return Ok(false);
         }
         super::reminders::guard(tx, &t, &m)?;
@@ -810,6 +844,12 @@ async fn try_dispatch(
             "UPDATE inbox_messages SET meta=json_set(meta,'$.sealed',?) WHERE id=?",
             params![loaded.hash, id],
         )?;
+        if let Some(approval) = confirmation {
+            tx.execute(
+                "UPDATE inbox_messages SET meta=json_set(meta,'$.member_mail_approval',?) WHERE id=?",
+                params![approval, id],
+            )?;
+        }
         if let Some(grant) = file_reader {
             tx.execute(
                 "UPDATE inbox_messages SET meta=json_set(meta,'$.file_reader',?) WHERE id=?",
@@ -943,9 +983,15 @@ async fn try_dispatch(
         attachments: &loaded.attachment_proofs,
     });
     let linked_receipt = OnceLock::new();
+    let reviewed_account = meta["member_mail_approval"].is_string().then(|| row.clone());
     // Reading a template's words and keeping the receipt take time: look once more as it leaves.
     let still = || {
         let receipt = ctx.write(|tx| {
+            if let Some(picked) = &reviewed_account {
+                let current = super::thread(tx, &ws, &t.id)?;
+                super::routing::verify(tx, &current, &m)?;
+                super::member_mail::delivery(ctx, tx, &current, &m, Some(picked))?;
+            }
             if email_grant.is_some() || parts.reply.is_some() || m.meta["sending_account_id"].is_string() {
                 let current = super::thread(tx, &ws, &t.id)?;
                 super::routing::verify(tx, &current, &m)?;
@@ -960,7 +1006,9 @@ async fn try_dispatch(
         let _ = linked_receipt.set(receipt);
         Ok(())
     };
-    let result = if t.channel == crate::adapters::sendblue::ID {
+    let result = if t.channel == crate::adapters::linq::ID {
+        linq::submit(ctx, &row, &m, &to, &input, &linked_receipt).await
+    } else if t.channel == crate::adapters::sendblue::ID {
         sendblue::submit(ctx, &row, &m, &to, &input, &linked_receipt).await
     } else {
         crate::tools::run_checked(ctx, &hub, row, "send", input, &still).await
@@ -979,7 +1027,7 @@ async fn try_dispatch(
             }
             Err(e) => {
                 let rid = e.data.as_ref().and_then(|d| d.get("receipt_id")).and_then(Value::as_str);
-                if t.channel == crate::adapters::sendblue::ID
+                if matches!(t.channel.as_str(), crate::adapters::linq::ID | crate::adapters::sendblue::ID)
                     && e.code == Code::Uncertain
                     && let Some(receipt) = rid
                 {

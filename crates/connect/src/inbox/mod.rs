@@ -18,6 +18,7 @@ pub mod ingest;
 mod lark;
 mod library;
 mod mail_output;
+pub(crate) mod member_mail;
 pub mod ops;
 pub(crate) mod outgoing;
 mod pairing;

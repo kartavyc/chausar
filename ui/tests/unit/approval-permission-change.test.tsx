@@ -72,9 +72,13 @@ const request: Approval = {
   expires_at: Number.MAX_SAFE_INTEGER,
 };
 
-function chat(approval = request) {
-  read.mockImplementation((op) => {
+function chat(approval = request, canSendMail = false, scoped = false) {
+  read.mockImplementation((op, input) => {
+    if (op === "approvals.get" && scoped) return { error: { code: "denied", message: "Ask the owner" } };
     if (op === "approvals.get") return { data: approval };
+    if (op === "tools.call" && input.name === "approvals.mail_confirmation") {
+      return { data: canSendMail ? approval : null };
+    }
     if (op === "permissions.list") return { data: [{ id: "pol-sample", title: "Saved elsewhere" }] };
   });
   return renderToStaticMarkup(
@@ -90,6 +94,52 @@ afterEach(() => {
   owner.mockReturnValue(true);
   read.mockReset();
   prefs.set((p) => ({ ...p, language: "en" }));
+});
+
+const mail: Approval = {
+  ...request,
+  tool: "inbox.send",
+  title: "Send an email",
+  effect: "send",
+  input: { draft_id: "msg-sample", key: "sample-letter" },
+  facts: {
+    bound: "sample-version-1",
+    connector: "mail",
+    shown: [
+      { label: "To", text: "reader@example.test" },
+      { label: "From", text: "desk@example.test" },
+      { label: "Subject", text: "April report" },
+      { label: "Message", text: "Here is the report." },
+    ],
+  },
+};
+
+it.each([
+  ["en", "inbox.send", "Send this email"],
+  ["hi", "mail.send", "यह ईमेल भेजें"],
+] as const)("lets a member review and confirm granted mail in %s via %s", (language, tool, send) => {
+  owner.mockReturnValue(false);
+  prefs.set((p) => ({ ...p, language }));
+  const html = chat({ ...mail, tool }, true, true);
+  for (const detail of [
+    "reader@example.test",
+    "desk@example.test",
+    "April report",
+    "Here is the report.",
+    send,
+  ]) {
+    expect(html).toContain(detail);
+  }
+  expect(html).not.toContain("Edit first");
+  expect(html).not.toContain("More answers");
+});
+
+it("hides the member confirmation after mailbox access is revoked", () => {
+  owner.mockReturnValue(false);
+  expect(chat(mail, true)).toContain("Send this email");
+  const revoked = chat(mail);
+  expect(revoked).toContain("Only the owner can answer this.");
+  expect(revoked).not.toContain("Send this email");
 });
 
 it("compares the existing and proposed permission in the chat card", () => {

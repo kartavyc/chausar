@@ -213,6 +213,10 @@ fn context(c: &Ctx, i: &SuggestReply) -> Result<(Value, String)> {
     let ws = c.workspace()?;
     c.read(|db| {
         let t = thread(db, ws, &i.thread_id)?;
+        if t.channel == crate::adapters::linq::ID {
+            crate::adapters::linq::owner(c)?;
+            crate::adapters::linq::private(&c.k, db, ws)?;
+        }
         if t.channel == crate::adapters::whatsapp_device::ID {
             crate::adapters::whatsapp_device::owner(c)?;
         }

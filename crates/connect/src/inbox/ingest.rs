@@ -66,7 +66,9 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
     chausar_kernel::hold::require_running(tx, &c.workspace_id)?;
     let Source { polled, verified } = from;
     // Only a receive webhook authenticated for this line can end the hold.
-    if c.connector == crate::adapters::sendblue::ID && (!verified || polled) {
+    if matches!(c.connector.as_str(), crate::adapters::sendblue::ID | crate::adapters::linq::ID)
+        && (!verified || polled)
+    {
         return Ok(Filed::default());
     }
     let ws = c.workspace_id.as_str();
@@ -82,7 +84,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
             continue;
         }
         if let Some(status) = &it.status {
-            out.statuses += delivery(tx, ws, &it.external_id, status, &it.meta)? as usize;
+            out.statuses += delivery(tx, c, &it.external_id, status, &it.meta)? as usize;
             continue;
         }
         let first = tx.execute(
@@ -135,6 +137,17 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
             Some(id) => id,
             None => thread_for(tx, c, it, (!it.group).then_some(person_id.as_str()))?,
         };
+        if c.connector == crate::adapters::linq::ID {
+            let agent = crate::adapters::linq::agent(tx, c)?;
+            if tx.execute(
+                "UPDATE inbox_threads SET assigned_agent=? WHERE id=? AND workspace_id=? AND person_id=?
+                 AND group_chat=0 AND (assigned_agent IS NULL OR assigned_agent=?1)",
+                params![agent, thread_id, ws, person_id],
+            )? != 1
+            {
+                return Err(crate::adapters::linq::changed());
+            }
+        }
         let account_addressed = rules::addressed(it.group, it.mentioned, &mode);
         let addressed = if polled && c.connector == "slack" && it.group {
             super::slack::channel::arriving(tx, c, &it.thread, &thread_id, it.mentioned, account_addressed)?
@@ -179,7 +192,8 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
         }
         // Any inbound message still cancels a scheduled send, even when a watch ignores it.
         stop_follow_ups(tx, &thread_id, "They replied.")?;
-        if new_person {
+        // A personal text alone does not create a business contact.
+        if new_person && c.connector != crate::adapters::linq::ID {
             tx.enqueue(
                 NewJob::new(ws, RESOLVE_JOB, json!({ "person_id": person_id }))
                     .dedupe(format!("resolve:{person_id}")),
@@ -224,6 +238,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
             let folder_ids = if polled { it.meta["folder_ids"].as_array() } else { None };
             let thread = super::thread(tx, ws, &thread_id)?;
             let route = super::routing::check(tx, &thread, None).ok();
+            let personal = c.connector == crate::adapters::linq::ID;
             let seq = tx.emit(NewEvent::new(
                 ws,
                 "inbox",
@@ -233,14 +248,14 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
                     "message_id": id, "thread_id": thread_id, "channel": c.connector, "person_id": person_id,
                     "identity_id": identity_id,
                     "connection_id": c.id, "reply_route": route, "has_files": !it.attachments.is_empty(),
-                    "from": rules_address(&c.connector, &it.from), "subject": it.subject,
+                    "from": (!personal).then(||rules_address(&c.connector, &it.from)), "subject": it.subject,
                     "external_id": it.external_id, "rfc_message_id": h("message_id"),
                     "in_reply_to": h("in_reply_to"), "references": h("references"),
                     "auto_submitted": h("auto_submitted"), "precedence": h("precedence"), "x_autoreply": h("x_autoreply"),
                     "folder_ids": folder_ids, "automatic": it.meta["automatic"] == true,
                     "delivery_failure": is_bounce(it),
                     "group": it.group, "opted_out": opted_out, "untrusted": true,
-                    "preview": it.text.chars().take(200).collect::<String>(),
+                    "preview": if personal { String::new() } else { it.text.chars().take(200).collect::<String>() },
                 }),
             ))?;
             if polled && c.connector == "slack" && !opted_out {
@@ -254,11 +269,14 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
 }
 
 /// Apply delivery news. Old news (delivered after read) is ignored, not an error.
-fn delivery(tx: &Tx, ws: &str, external_id: &str, status: &str, meta: &Value) -> Result<bool> {
+fn delivery(tx: &Tx, c: &Connection, external_id: &str, status: &str, meta: &Value) -> Result<bool> {
+    let ws = &c.workspace_id;
     let id: Option<String> = tx
         .query_row(
-            "SELECT id FROM inbox_messages WHERE workspace_id=? AND external_id=? AND direction='out'",
-            params![ws, external_id],
+            "SELECT m.id FROM inbox_messages m JOIN inbox_threads t ON m.thread_id=t.id AND m.workspace_id=t.workspace_id
+             WHERE m.workspace_id=? AND m.external_id=? AND m.direction='out'
+             AND ((t.channel<>'linq' AND ?3<>'linq') OR (t.channel='linq' AND ?3='linq' AND t.connection_id=?4))",
+            params![ws, external_id, c.connector, c.id],
             |r| r.get(0),
         )
         .optional()?;
