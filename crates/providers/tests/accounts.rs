@@ -52,6 +52,7 @@ async fn separate_credentials_do_not_cross_workspaces_or_replace_each_other() {
     assert_eq!(agent_list.as_array().unwrap().len(), 1);
     assert_eq!(agent_list[0]["id"], office);
     assert_eq!(agent_list[0]["base_url"], Value::Null);
+    assert!(agent_list[0].get("backup_revision").is_none());
     assert_eq!(s.count(), 2);
     assert!(s.asked.lock().unwrap().is_empty(), "no model discovery");
     let hub = k.ext::<ProviderHub>().unwrap();
@@ -87,6 +88,68 @@ async fn separate_credentials_do_not_cross_workspaces_or_replace_each_other() {
         assert_eq!(request.headers["authorization"], format!("Bearer test-{label}"));
         assert_eq!(request.body["model"], "fleet/mini:4b");
     }
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn shared_backups_bind_each_review_to_the_workspace_and_the_current_account() {
+    let s = Server::start(vec![]).await.always(Say::Stream(speak(Kind::OpenRouter, &says("ready"))));
+    let k = testkit::kernel(vec![Box::new(Providers::known(&[]))]).await;
+    let add = async |label, key| {
+        op(&k, "providers.add", server(&s.url, label, key)).await.unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let a = add("First", "test-first").await;
+    let b = add("Second", "test-second").await;
+    let review = async |id: &str| one(&k, id).await["backup_revision"].as_str().unwrap().to_owned();
+    let save = async |revisions: Value| {
+        op(
+            &k,
+            "providers.set_fallback",
+            json!({
+                "previous": [], "providers":[{"id":a},{"id":b}], "reviewed": revisions,
+            }),
+        )
+        .await
+    };
+    let (first, second) = (review(&a).await, review(&b).await);
+    for wrong in [Value::Null, json!([first]), json!([second, first]), json!([first, first])] {
+        assert_eq!(save(wrong).await.unwrap_err().code, Code::Conflict);
+    }
+    let ws = op(&k, "workspaces.create", json!({"kind":"business","name":"Studio"})).await.unwrap();
+    let studio = k.ctx(Actor::Owner, ws["id"].as_str());
+    studio.call("providers.allow_work", json!({"id":b,"allowed":true})).await.unwrap();
+    let elsewhere = studio
+        .call(
+            "providers.set_fallback",
+            json!({
+                "previous":[], "providers":[{"id":b}], "reviewed":[second],
+            }),
+        )
+        .await;
+    assert_eq!(elsewhere.unwrap_err().code, Code::Conflict);
+    for allowed in [false, true] {
+        op(&k, "providers.allow_work", json!({"id":b,"allowed":allowed})).await.unwrap();
+    }
+    assert_eq!(save(json!([first, second])).await.unwrap_err().code, Code::Conflict);
+    let before_default = json!([first, review(&b).await]);
+    op(&k, "providers.set_default", json!({"id":a,"model":"fleet/mini:4b"})).await.unwrap();
+    assert_eq!(save(before_default).await.unwrap_err().code, Code::Conflict);
+    let current = json!([review(&a).await, review(&b).await]);
+    let saved = save(current.clone()).await.unwrap();
+    assert_eq!(s.count(), 2, "only the two initial connection tests");
+    op(&k, "providers.set_fallback", json!({"previous":saved["fallback"],"providers":[]})).await.unwrap();
+    assert_eq!(save(current).await.unwrap_err().code, Code::Conflict, "a removal ends an old review");
+
+    let bare = op(&k, "providers.set_fallback", json!({"providers":[{"id":b}]})).await;
+    assert_eq!(bare.unwrap_err().code, Code::Conflict, "omitting both review fields cannot restore access");
+    save(json!([review(&a).await, review(&b).await])).await.unwrap();
+    op(&k, "providers.connect", json!({"id":b,"key":"test-replacement"})).await.unwrap();
+    let choices = op(&k, "providers.choices", json!({})).await.unwrap();
+    assert_eq!(choices["fallback"].as_array().unwrap().len(), 1);
+    assert_eq!(choices["fallback"][0]["provider_id"], a);
+    let hub = k.ext::<ProviderHub>().unwrap();
+    let next = hub.fallback(&k, &testkit::first_workspace(&k), &[a], &Error::unavailable("Down.")).unwrap();
+    assert!(next.is_none(), "the new key must not inherit a shared backup");
     k.shutdown().await;
 }
 

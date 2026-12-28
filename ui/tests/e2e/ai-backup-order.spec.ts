@@ -80,6 +80,12 @@ test("the saved backup order routes identical models to the chosen accounts", as
       await editor.getByRole("combobox", { name: "Model", exact: true }).click();
       await page.getByRole("option", { name: model, exact: true }).click();
       await editor.getByRole("button", { name: "Add backup" }).click();
+      await expect(save).toBeDisabled();
+      const consent = editor.getByRole("checkbox", {
+        name: `Allow ${name} to receive future conversation content automatically`,
+      });
+      await expect(consent).not.toBeChecked();
+      await consent.click();
     }
     await save.click();
     await expect(editor).toBeHidden();

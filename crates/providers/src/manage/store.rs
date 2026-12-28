@@ -138,6 +138,9 @@ pub struct Provider {
     /// Who is signed in. Hidden from agents.
     pub account: Option<String>,
     pub base_url: Option<String>,
+    /// Owner-only review of this account for automatic backups in the current workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_revision: Option<String>,
     pub models: Vec<ModelInfo>,
     /// Exact models that can make a single decision under a known price bound.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -210,6 +213,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Provider> {
         version: r.get("version")?,
         account: r.get("account")?,
         base_url: Some(reach.base_url.clone()).filter(|u| !u.is_empty()),
+        backup_revision: None,
         models: json_col(r, "models")?,
         approval_review_models: vec![],
         capabilities: json("capabilities")?.and_then(|v| serde_json::from_value(v).ok()),
@@ -252,6 +256,10 @@ pub fn ensure(tx: &Tx, id: &str, name: &str, kind: ProviderKind, reach: &Reach) 
     Ok(())
 }
 pub fn set_reach(tx: &Tx, id: &str, reach: &Reach) -> Result<()> {
+    let before = get(tx, id)?.reach;
+    if reach.client_id != before.client_id || reach.manual_model != before.manual_model {
+        retire_backup(tx, id)?;
+    }
     tx.execute("UPDATE providers SET setup=? WHERE id=?", params![serde_json::to_string(reach)?, id])?;
     Ok(())
 }
@@ -272,7 +280,16 @@ fn told(tx: &Tx, id: &str) -> Result<()> {
     })?;
     Ok(())
 }
+// A replacement can retain the same provider ID and display name. It does not
+// inherit the old account's place in the shared backup list.
+fn retire_backup(tx: &Tx, id: &str) -> Result<()> {
+    if tx.execute("DELETE FROM provider_choices WHERE position>0 AND provider_id=?", [id])? > 0 {
+        told(tx, "fallback")?;
+    }
+    Ok(())
+}
 fn review_account_changed(tx: &Tx, id: &str) -> Result<()> {
+    retire_backup(tx, id)?;
     tx.emit(NewEvent {
         workspace_id: None,
         topic: "providers".into(),
@@ -466,6 +483,9 @@ pub fn outcome(tx: &Tx, id: &str, client: Option<&str>, error: Option<&Error>) -
         return Ok(());
     };
     let Some(why) = explain(&p, e) else { return Ok(()) };
+    if why.state == ProviderState::NeedsSignIn && p.state != ProviderState::NeedsSignIn {
+        review_account_changed(tx, id)?;
+    }
     if why.state == ProviderState::NeedsSignIn && p.kind == ProviderKind::Program {
         super::sign_in_expiry::suspend(tx, id)?;
     }

@@ -103,7 +103,7 @@ export function Ai() {
           )}
           {group(t("In use"), mine)}
           {may && (mine.length > 0 || target === "default-ai") && (
-            <Usual list={mine} requested={target === "default-ai"} />
+            <Usual key={workspace.id} list={mine} requested={target === "default-ai"} />
           )}
           {may && (
             <SettingTarget name="chat-summaries" className="empty:hidden">
@@ -164,7 +164,7 @@ function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
   const ready = list.filter((p) => works(p) || (p.connected && p.id === now.provider_id));
   const spare = choices.data?.fallback ?? [];
   const others = ready.filter((p) => p.id !== now.provider_id && p.works_here !== false);
-  if (!choices.data || !ready.length)
+  if (!choices.data || (!ready.length && !spare.length))
     return requested && !choices.isPending ? (
       <SettingTarget name="default-ai" className="mb-10">
         <p className="text-fg2">{t("No default AI is available here. Review your connections first.")}</p>
@@ -177,18 +177,20 @@ function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
     <SettingTarget name="default-ai" className="mb-10">
       <Section title={t("What agents use")}>
         <div className="flex flex-col gap-4 pt-2">
-          <ModelPick
-            value={now}
-            list={ready}
-            onChange={(v) =>
-              v.provider_id &&
-              choose.mutate({
-                id: v.provider_id,
-                model: v.model ?? undefined,
-                effort: v.effort ?? undefined,
-              })
-            }
-          />
+          {ready.length > 0 && (
+            <ModelPick
+              value={now}
+              list={ready}
+              onChange={(v) =>
+                v.provider_id &&
+                choose.mutate({
+                  id: v.provider_id,
+                  model: v.model ?? undefined,
+                  effort: v.effort ?? undefined,
+                })
+              }
+            />
+          )}
           {(others.length > 0 || spare.length > 0) && (
             <Backups list={list} saved={spare} primary={now.provider_id} />
           )}

@@ -128,8 +128,17 @@ export const hi = {
   "No shared backups. Agents may have their own list.":
     "कोई साझा वैकल्पिक खाता नहीं है। एजेंटों की अपनी सूची हो सकती है।",
   "Save backups": "सूची सहेजें",
-  "Applies across workspaces. If the first AI cannot answer, Chausar tries the agent’s own backups, then this list in order. Only accounts allowed in that workspace can receive the conversation. Charges may apply.":
-    "यह सभी कार्यस्थानों पर लागू है। अगर पहला AI जवाब न दे, तो Chausar पहले एजेंट के विकल्प और फिर यह सूची क्रम से आज़माता है। बातचीत सिर्फ़ उन खातों को भेजी जा सकती है जिन्हें उस कार्यस्थान में अनुमति मिली हो। शुल्क लग सकता है।",
+  "These accounts may automatically receive conversation content in any workspace where they are allowed.":
+    "जिन कार्यस्थानों में इन खातों को अनुमति है, वहाँ की बातचीत इन्हें अपने आप भेजी जा सकती है।",
+  "Backups are optional. If the first AI cannot answer, Chausar tries the agent’s backups, then these accounts in order. Each may receive conversation history without asking again in any workspace where it is allowed. Charges may apply.":
+    "वैकल्पिक खाते जोड़ना ज़रूरी नहीं है। अगर पहला AI जवाब न दे, तो Chausar पहले एजेंट के विकल्प और फिर ये खाते क्रम से आज़माता है। जिस कार्यस्थान में किसी खाते को अनुमति है, वहाँ की पिछली बातचीत उसे दोबारा पूछे बिना भेजी जा सकती है। शुल्क लग सकता है।",
+  "Allow {name} to receive future conversation content automatically":
+    "{name} को आगे की बातचीत अपने आप भेजने की अनुमति दें",
+  "The account or settings changed. Review this backup again.":
+    "खाता या सेटिंग बदल गई है। इस वैकल्पिक खाते की फिर से समीक्षा करें।",
+  "This account is unavailable. Remove it or reopen the list.":
+    "यह खाता उपलब्ध नहीं है। इसे हटाएँ या सूची फिर से खोलें।",
+  "Update the server to review new backup accounts.": "नए वैकल्पिक खातों की समीक्षा के लिए सर्वर अपडेट करें।",
   "Move {name} up": "{name} को ऊपर करें",
   "Move {name} down": "{name} को नीचे करें",
   "Choose another account": "दूसरा खाता चुनें",

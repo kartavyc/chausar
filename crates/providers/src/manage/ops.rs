@@ -124,6 +124,12 @@ impl Desk {
             && !p.disabled
             && let Some(entry) = self.hub.entry(&p.id)
         {
+            if p.works_here != Some(false)
+                && p.state == ProviderState::Ready
+                && let Ok(ws) = c.workspace()
+            {
+                p.backup_revision = c.read(|db| super::selection::backup_revision(db, &p, ws)).ok();
+            }
             p.approval_review_models = p
                 .models
                 .iter()
@@ -623,7 +629,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
     op!(
         Op::new(Effect::Admin, "providers.set_default", "Choose the default AI provider").ui_only(),
         |d, c, i: Pick| {
-            let choice = d.pick(&c, i, false)?;
+            let choice = d.pick(&c, i)?;
             c.write(|tx| {
                 // Choosing it is saying that it may be used.
                 store::connect(tx, choice.provider_id.as_deref().unwrap_or_default())?;

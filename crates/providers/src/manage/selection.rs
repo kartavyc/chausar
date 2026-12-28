@@ -1,16 +1,17 @@
 //! The owner's ordered backups and the model chosen for each account.
 use super::{
     Desk,
-    store::{self, Choices, ProviderState},
+    store::{self, Choices, Provider, ProviderState},
 };
 use crate::{
     fault,
     hub::{self, Choice},
     runtime::Effort,
 };
-use chausar_kernel::{Code, Ctx, Error, Result};
+use chausar_kernel::{Code, Ctx, Error, Result, rusqlite::Connection};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 #[derive(Deserialize, JsonSchema)]
 pub(super) struct Pick {
@@ -24,22 +25,46 @@ pub(super) struct Pick {
 pub(super) struct Fallback {
     /// Tried in this order. Empty switches it off.
     providers: Vec<Pick>,
-    /// Exact saved order seen by the editor, including model and thinking level.
+    /// Exact saved order, including model and thinking level. Required to add
+    /// recipients after initial setup, even if the list has since been cleared.
     #[serde(default)]
     previous: Option<Vec<Choice>>,
+    /// With previous, the backup_revision for each new or changed pick, in order.
+    #[serde(default)]
+    reviewed: Option<Vec<String>>,
+}
+
+fn last_edit(db: &Connection) -> Result<Option<i64>> {
+    Ok(db.query_row(
+        "SELECT max(seq) FROM events WHERE topic='providers' AND entity_id='fallback'",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+// Include the owner-visible identity and the opaque client that will actually receive
+// work. A revoke/regrant or a switch back to the same login also ends an open review.
+pub(super) fn backup_revision(db: &Connection, p: &Provider, workspace: &str) -> Result<String> {
+    let changed: Option<i64> = db.query_row(
+        "SELECT max(seq) FROM events WHERE topic='providers' AND entity_id=?1
+         AND (kind='review_account_changed' OR (kind='access_revoked' AND workspace_id=?2))",
+        [&p.id, workspace],
+        |r| r.get(0),
+    )?;
+    let identity = (&p.id, &p.name, &p.reach.client_id, &p.known_as, &p.base_url, &p.hosts, &p.manual_model);
+    let scope = (workspace, changed, last_edit(db)?, p.default, store::choices(db)?.default);
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(&(identity, scope))?)))
 }
 
 impl Desk {
     /// Only something that can be used now, with a model it has.
-    pub(super) fn pick(&self, c: &Ctx, i: Pick, must_be_connected: bool) -> Result<Choice> {
+    pub(super) fn pick(&self, c: &Ctx, i: Pick) -> Result<Choice> {
         let p = c.read(|db| store::get(db, &i.id))?;
         if let Some(what) = self.must_agree(&p) {
             return Err(fault::not_agreed(&p.id, &p.name, &what));
         }
-        if must_be_connected || p.state != ProviderState::Ready {
-            hub::usable(&p)?;
-        }
         if p.state != ProviderState::Ready {
+            hub::usable(&p)?;
             let why = p.reason.unwrap_or_else(|| format!("{} is not ready.", p.name));
             let next =
                 p.fix.map_or_else(|| "Connect it first.".into(), |f| format!("{}, then choose it.", f.label));
@@ -58,29 +83,48 @@ impl Desk {
         Ok(Choice { provider_id: Some(p.id), model, effort: i.effort })
     }
     pub(super) fn set_backups(&self, c: &Ctx, i: Fallback) -> Result<Choices> {
-        let saved = c.read(store::choices)?.fallback;
-        let all = i
+        let workspace = c.workspace()?;
+        let changed = || Error::conflict("The backup list changed. Reopen it before saving.");
+        let all: Vec<_> = i
             .providers
             .into_iter()
-            .map(|p| {
-                // Existing entries may only work in another workspace. Preserve them untouched.
-                let unchanged = saved.iter().find(|s| {
-                    s.provider_id.as_ref() == Some(&p.id) && s.model == p.model && s.effort == p.effort
-                });
-                match unchanged {
-                    Some(current) => Ok(current.clone()),
-                    None => self.pick(c, p, true),
-                }
+            .map(|p| Choice {
+                provider_id: Some(p.id),
+                model: p.model.filter(|m| !m.trim().is_empty()),
+                effort: p.effort,
             })
-            .collect::<Result<Vec<_>>>()?;
+            .collect();
         let ids: std::collections::BTreeSet<_> = all.iter().map(|c| &c.provider_id).collect();
         if ids.len() != all.len() {
             return Err(Error::invalid("Each provider can be in the list once."));
         }
         c.write(|tx| {
-            let current = store::choices(tx)?.fallback;
-            if current != saved || i.previous.is_some_and(|seen| seen != current) {
-                return Err(Error::conflict("The backup list changed. Reopen it before saving."));
+            let saved = store::choices(tx)?.fallback;
+            if i.previous.as_ref().is_some_and(|seen| seen != &saved)
+                || (i.reviewed.is_some() && i.previous.is_none())
+            {
+                return Err(changed());
+            }
+            // Keep the owner's direct initial setup command. Omitting both fields
+            // must never restore a removed recipient or replace an existing list.
+            if i.previous.is_none() && !all.is_empty() && (!saved.is_empty() || last_edit(tx)?.is_some()) {
+                return Err(changed());
+            }
+            // Unchanged picks may be usable only in a different workspace.
+            let mut reviewed = i.reviewed.unwrap_or_default().into_iter();
+            for pick in all.iter().filter(|pick| !saved.contains(pick)) {
+                self.hub.check_pick(tx, workspace, pick)?;
+                let p = store::get(tx, pick.provider_id.as_deref().unwrap_or_default())?;
+                if i.previous.is_some() {
+                    if reviewed.next() != Some(backup_revision(tx, &p, workspace)?) {
+                        return Err(changed());
+                    }
+                } else if p.reach.replaces.is_some() {
+                    return Err(changed());
+                }
+            }
+            if reviewed.next().is_some() {
+                return Err(changed());
             }
             store::set_fallback(tx, &all)?;
             store::choices(tx)
