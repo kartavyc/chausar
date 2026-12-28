@@ -1,0 +1,31 @@
+metrics:
+  - {id: accepted_batches, title: Accepted batches, definition: Number of reconciled batches accepted by the agency., query: {type: cvf_batch, where: [{field: state, op: eq, value: accepted}], measures: [{fn: count, as: total}]}, unit: count, good: up}
+  - {id: handovers, title: Private handovers, definition: Distinct CV handovers verified in accepted batches., query: {type: cvf_batch, where: [{field: state, op: eq, value: accepted}], measures: [{fn: sum, field: handover_count, as: total}]}, unit: count, good: up}
+  - {id: on_time_handovers, title: On-time handovers, definition: Verified handovers by their batch deadline., query: {type: cvf_batch, where: [{field: state, op: eq, value: accepted}], measures: [{fn: sum, field: on_time_count, as: total}]}, unit: count, good: up}
+  - {id: fact_corrections, title: Desk factual corrections, definition: Factual errors introduced and corrected by the desk on accepted batches., query: {type: cvf_batch, where: [{field: state, op: eq, value: accepted}], measures: [{fn: sum, field: correction_count, as: total}]}, unit: count, good: down}
+  - {id: pending_cleanup, title: Permission cleanup due, definition: Withdrawn or expired cases with no custodian-confirmed cleanup outcome., query: {type: cvf_case, where: [{field: state, op: in, value: [withdrawn, expired]}, {field: cleanup_ref, op: empty}], measures: [{fn: count, as: total}]}, unit: count, good: down}
+dashboards:
+  - id: profile-desk
+    title: Staffing profile delivery
+    pages:
+      - id: batch
+        title: Batch outcomes and corrections
+        widgets:
+          - {id: accepted, kind: stat, title: Accepted batches, metric: accepted_batches, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: delivered, kind: stat, title: Verified handovers, metric: handovers, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: timely, kind: stat, title: On-time handovers, metric: on_time_handovers, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: corrections, kind: stat, title: Desk factual corrections, metric: fact_corrections, layout: {x: 0, y: 2, w: 6, h: 2}}
+          - {id: withdrawals, kind: stat, title: Permission cleanup due, metric: pending_cleanup, layout: {x: 6, y: 2, w: 6, h: 2}}
+improvement:
+  - id: intake-review
+    cadence: monthly
+    reads: [handovers, on_time_handovers, fact_corrections]
+    question: Which source formats, candidate clarifications or review steps caused the most rework?
+    who: owner
+    may_change: [Adjust the next pilot ceiling and request a clearer source earlier.]
+  - id: custody-review
+    cadence: monthly
+    reads: [accepted_batches, pending_cleanup]
+    question: Which withdrawal tasks remain unresolved in the restricted agency register?
+    who: owner
+    may_change: [Review the approved route and fix any outdated distribution permissions with the custodian.]

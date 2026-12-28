@@ -1,0 +1,56 @@
+format: 1
+id: staffing-agency-cv-formatting-and-screening
+version: 0.1.0
+title: CV formatting and role evidence for staffing agencies
+summary: Format a source-traced candidate profile and prepare role evidence for human review, with exact-edition and recipient approval before private handover.
+category: recruitment
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, kind: text, question: Which desk name signs business notes?, sample: Paper Kite Profile Desk, shareable: false}
+  - {id: buyer_mailbox, kind: connection, question: Which owner mailbox may reply to opted-in agency buyers?, sample: con_desk, required: false, shareable: false}
+  - {id: pilot_fee, kind: money, question: What fixed pilot fee did the agency agree?, sample: "3600"}
+  - {id: due_days, kind: integer, question: How many days after invoice issue is payment due?, default: 14}
+  - {id: tax_treatment, kind: select, question: What tax treatment did the accountant confirm?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What rate applies when GST is added?, sample: "18", required: false}
+  - {id: service_code, kind: text, question: What service code did the accountant confirm?, sample: "998399", required: false}
+  - {id: reverse_charge, kind: boolean, question: Did the accountant confirm reverse charge?, default: false}
+permissions:
+  - {id: buyer-reply, title: Review one reply requested by a staffing agency, why: The owner verifies one business address and its dated permission before release., rule: ask, tools: [outreach.start]}
+  - {id: approve-invoice, title: Review issuing the agency invoice, why: Check the agency identity and signed scope against the accepted batch before issue., rule: ask, tools: [money.invoice_issue]}
+sources:
+  - id: formatting-practice
+    title: Recruitment agency CV formatting time survey
+    publisher: Onrec
+    url: https://onrec.com/news/we-asked-50-recruitment-agencies-how-long-it-really-takes-to-format-a-cv
+    review_by: "2027-06-30"
+    supports: The supplied research records a vendor-sponsored time range of 15 to 45 minutes per profile. It does not establish desk turnaround or Indian agency demand.
+  - id: formatting-supplier
+    title: Resume processing
+    publisher: HabileData
+    url: https://www.habiledata.com/resume-processing.php
+    review_by: "2027-06-30"
+    supports: The December 2026 research identifies outsourced formatting as a paid alternative. Provider prices and delivery claims need rechecking before a quote.
+  - id: supplier-listing
+    title: Thirteen Hire Solutions company profile
+    publisher: Clutch
+    url: https://clutch.co/profile/thirteen-hire-solutions
+    review_by: "2027-06-30"
+    supports: A supplier listing in the supplied research identifies fixed-scope formatting as another commercial model. The listing does not establish local pricing.
+  - id: privacy-context
+    title: Reporting on the rollout of India's data protection rules
+    publisher: YourStory
+    url: https://yourstory.com/2025/11/digital-personal-data-protection-dpdp-rules-2025-rollout-over-18-months
+    review_by: "2027-06-30"
+    supports: The supplied secondary report flags data custody and privacy obligations for the client to verify with qualified support and official text.
+  - id: workspace-contract
+    title: Chausar workspace and playbook contracts
+    publisher: Chausar
+    url: https://github.com/kartavyc/chausar/blob/main/docs/contracts.md
+    review_by: "2027-06-30"
+    supports: The local contract describes guarded approvals and workspace operations. Scope and recipient identity are established outside Chausar by the agency.
+changes:
+  - "0.1.0: Permissioned intake, source-only formatting, role evidence, candidate approval and private handover controls."

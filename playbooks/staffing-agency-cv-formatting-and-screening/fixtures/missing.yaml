@@ -1,0 +1,55 @@
+note: Fictional intake without valid recipient permission plus a non-task criterion.
+records:
+  - ref: excluded
+    type: cvf_inquiry
+    state: stopped
+    fields: {agency: Weathered Shuttle Recruiting, excluded_work: true}
+  - ref: gaps-batch
+    type: cvf_batch
+    state: working
+    fields:
+      agency: Weathered Shuttle Recruiting
+      batch_code: WS-BATCH-02
+      scope_ref: WS-SCOPE
+      custody_ref: WS-CUSTODY
+      target_at: "2026-12-19T11:00:00Z"
+  - ref: absent
+    type: cvf_case
+    state: intake
+    fields: {case_label: Fictional intake without permission, case_key: WS-C01, batch: gaps-batch}
+  - ref: expired
+    type: cvf_case
+    state: consented
+    fields:
+      case_label: Fictional intake past expiry
+      case_key: WS-C02
+      batch: gaps-batch
+      role_code: SHIFT-REPAIR
+      recipient_code: WORKBENCH-HR
+      consent_ref: WS-EXPIRED
+      consent_scope: {role: SHIFT-REPAIR, recipient: WORKBENCH-HR}
+      consent_until: "2026-12-15T12:00:00Z"
+  - ref: criteria
+    type: cvf_case
+    state: consented
+    fields:
+      case_label: Fictional intake with disputed criteria
+      case_key: WS-C03
+      batch: gaps-batch
+      role_code: SHIFT-REPAIR
+      recipient_code: WORKBENCH-HR
+      consent_ref: WS-VALID
+      consent_scope: {role: SHIFT-REPAIR, recipient: WORKBENCH-HR}
+      consent_until: "2027-02-01T12:00:00Z"
+  - ref: bad-edition
+    type: cvf_edition
+    fields:
+      edition_label: WS-EDITION-03
+      permission_case: criteria
+      source_revision: CV-R01
+      brief_revision: JD-R01
+      source_rows: [{locator: CV-P1-L2, heading: work, text: Inspected workshop tools before returns.}]
+      layout: [CV-P1-L2]
+      criteria: [{key: BAD, brief: JD-P1-L2, task: Filter applicants by marital status, question: "Are you married?"}]
+      evidence_map: []
+      redactions: [contact]

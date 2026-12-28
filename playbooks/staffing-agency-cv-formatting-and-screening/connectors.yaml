@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Owner mailbox for opted-in agency buyers
+    why: The business reply uses a verified business address and waits for the owner's separate approval.
+    tools: []
+    optional: true
+    manual: Keep the business reply offline when no desk mailbox is configured. The agency uses its own restricted storage and private submission route for all candidate communication and CV handovers.

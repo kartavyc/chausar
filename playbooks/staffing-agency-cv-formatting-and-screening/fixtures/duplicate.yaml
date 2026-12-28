@@ -1,0 +1,40 @@
+note: Fictional duplicate permission and version changes.
+records:
+  - ref: save-batch
+    type: cvf_batch
+    state: working
+    fields:
+      agency: Cedar Caliper Staffing
+      batch_code: CC-BATCH-07
+      scope_ref: CC-SCOPE
+      custody_ref: CC-CUSTODY
+      target_at: "2026-12-22T11:00:00Z"
+      billable: true
+  - ref: original
+    type: cvf_case
+    state: consented
+    fields:
+      case_label: Fictional original case
+      case_key: CC-C01
+      batch: save-batch
+      role_code: RETURN-DESK
+      recipient_code: SLOT-REVIEW
+      consent_ref: CC-CONSENT
+      consent_scope: {role: RETURN-DESK, recipient: SLOT-REVIEW}
+      consent_until: "2027-03-01T12:00:00Z"
+  - ref: copy
+    type: cvf_case
+    state: intake
+    fields: {case_label: Fictional redundant entry, case_key: CC-C01, batch: save-batch}
+  - ref: compact
+    type: cvf_edition
+    fields:
+      edition_label: CC-EDITION-01
+      permission_case: original
+      source_revision: CV-A01
+      brief_revision: JD-A01
+      source_rows: [{locator: CV-P1-L8, heading: work, text: "Logged 15 returned torque wrenches during the weekly inventory count."}]
+      layout: [CV-P1-L8]
+      criteria: []
+      evidence_map: []
+      redactions: [contact]

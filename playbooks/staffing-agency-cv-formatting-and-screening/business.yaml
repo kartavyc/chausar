@@ -1,0 +1,78 @@
+customer:
+  who: Small Indian staffing agencies that submit candidate profiles to domestic client hiring teams.
+  size: Start with a single recruiter and a small batch for one live requisition.
+  where: India, for domestic engagements only.
+  buyer: The agency owner or recruitment lead who controls the template and assigns a candidate-consent custodian.
+  signals:
+    - A client has asked for that week's profiles in a uniform agency layout.
+    - Recruiters are reconciling contradictory dates in retyped CVs while trying to fill a requisition.
+    - A hiring manager keeps asking where the recruiter found support for a claimed skill.
+  not_for:
+    - Agencies seeking invented employment, concealed discrepancies, automatic hiring choices, or comparison based on personal characteristics.
+    - Overseas placements, candidate-paid work, bulk CV exports, and teams without a private route or a named consent custodian.
+problem:
+  statement: Recruiters retype dates and skills for submission and then have to defend where those facts came from.
+  cost: Formatting and rechecking take recruiter time away from speaking with candidates and reviewing the requisition. A contested fact can require a fresh approval and submission.
+  alternatives:
+    - Staff can format in-house, maintain their own correction log and manually check each release.
+    - Commercial formatters provide branded layouts. Ask what they offer for source tracing, candidate approval and retention before using one.
+outcome:
+  statement: Deliver a source-traced, redacted profile per approved candidate and a task-level evidence worksheet when commissioned, with handover and corrections recorded by batch.
+  measured_by: [accepted_batches, handovers, on_time_handovers, fact_corrections, pending_cleanup]
+offer:
+  name: Staffing submission preparation
+  summary: A fixed-scope pilot for one role with private candidate review, exact facts, and an optional worksheet for the human recruiter.
+  deliverables:
+    - {what: "A clean editable CV draft, private edit ledger and approved edition ready for an agency-controlled handover.", by: [source, prepare-packet, deliver]}
+    - {what: "An optional criterion-by-criterion worksheet with source locators and missing information for the recruiter.", by: [prepare-packet, evidence-review]}
+  includes:
+    - {what: One correction pass per approved scope and an aggregate batch handover record., by: [candidate-review, close-batch]}
+  excludes:
+    - Candidate sourcing, background verification, automated screening decisions, ranking or employment advice.
+    - OCR, automatic Word-template conversion, access to an ATS, sending CVs, and deletion from recipient or backup systems.
+  cycle: Agree a handover target after reviewing source condition and candidate availability. Report holds separately from staffed delivery time.
+  pilot: Commission a fixed batch up to the quoted ceiling for one job brief and one approved recipient route. Use fictional material for the initial demonstration.
+pricing:
+  model: Fixed fee per accepted batch, payable by the staffing agency under the agreed scope and service ceiling.
+  components:
+    - {id: batch-fee, label: CV formatting and role evidence pilot batch, kind: fixed, price: pilot_fee}
+  guidance:
+    - Quote when number of CVs, evidence scope, format and approval turnaround are known.
+    - Use local comparable quotes and measured pilot handling time. Foreign supplier listings are market context only.
+    - Fix desk-introduced errors under the original fee. Agree new scope and price before any separately commissioned work.
+economics:
+  assumptions:
+    - {id: profiles, label: Profiles per sample batch, value: 5, unit: count, source: estimate, note: Replace with the agreed pilot volume.}
+    - {id: review_minutes, label: Transcription and review time per profile, value: 21, unit: minutes, source: estimate, note: Time each candidate from receipt to exact-edition review excluding waiting for replies.}
+    - {id: handoff_minutes, label: Batch administration and handover time, value: 35, unit: minutes, source: estimate, note: Time custody setup and handover reconciliation separately on the first three pilots.}
+    - {id: labor_rate, label: Loaded rate per hour, value: 600, unit: INR, source: estimate, note: Use actual staffing cost including quality review.}
+    - {id: overhead, label: Batch workspace and preparation cost, value: 200, unit: INR, source: estimate, note: Replace with measured local preparation and storage cost.}
+  formulas:
+    - {id: delivery_minutes, label: Estimated delivery minutes, expr: a.profiles * a.review_minutes + a.handoff_minutes, unit: minutes}
+    - {id: delivery_cost, label: Estimated delivery cost, expr: f.delivery_minutes * a.labor_rate / 60 + a.overhead, unit: INR}
+    - {id: contribution, label: Estimated contribution before tax, expr: params.pilot_fee - f.delivery_cost, unit: INR}
+  sensitivity:
+    - Poor scans and multiple factual corrections increase handling time. Measure them separately before revising the next quote.
+    - Keep authoring time and time waiting for candidate approval separate when estimating throughput.
+check_before_relying:
+  - The supplied research cites secondary coverage of Indian privacy rules. Have the agency and its qualified adviser check current obligations, the written custody agreement, consent process and retention before any live intake.
+  - Supplier descriptions and time comparisons are dated market research. Confirm comparable local rates and test the claimed time savings in the pilot.
+limits:
+  - id: private-custody
+    kind: privacy
+    rule: Each processing and recipient scope needs recorded active candidate permission. Withdrawal closes the case immediately and starts the agency cleanup process.
+    handling: Use a private custody route, coded excerpts and separate candidate approval for the exact edition and recipient. Record the withdrawal and stop release before checking deletion obligations.
+    sources: [privacy-context, workspace-contract]
+    enforced_by: [current-consent, candidate-proof]
+  - id: factual-edits
+    kind: ethics
+    rule: Preserve sourced wording for qualifications, experience, responsibilities and dates. Require human confirmation wherever the source is ambiguous.
+    handling: Use the verbatim line ledger for every formatted entry, and verify the transcription and any masked fields against the original privately.
+    sources: [formatting-supplier, workspace-contract]
+    enforced_by: [facts-review]
+  - id: task-evidence
+    kind: professional
+    rule: A human alone decides any hiring action using reviewed job-related evidence. Personal characteristics and proxies stay out of the criteria and worksheet.
+    handling: Use citations to approved CV lines, consistent follow-up questions and explicit missing-information labels. Refuse scoring or ranking requests.
+    sources: [formatting-practice, workspace-contract]
+    enforced_by: [facts-review]

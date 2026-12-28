@@ -1,0 +1,857 @@
+{
+  "id": "prepare-packet",
+  "title": "Prepare a candidate packet",
+  "summary": "Build a private source-bound CV preview and evidence worksheet. Recheck active consent and the exact edition after human review.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from a coded case key",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "cases",
+        "kind": "tool",
+        "title": "Find at most two records without loading candidate evidence",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cvf_case",
+            "where": [
+              {
+                "field": "case_key",
+                "op": "eq",
+                "value": "{{ trigger.case_key }}"
+              },
+              {
+                "field": "case_key",
+                "op": "not_empty",
+                "value": null
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "intake",
+                  "consented",
+                  "withdrawn",
+                  "expired"
+                ]
+              }
+            ],
+            "measures": [
+              {
+                "fn": "count",
+                "as": "count"
+              }
+            ],
+            "group_by": [
+              {
+                "field": "id"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "single_case",
+        "kind": "condition",
+        "title": "Is there one case for this key after closing verified duplicates?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.cases.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      {
+        "id": "case",
+        "kind": "tool",
+        "title": "Read the case only while dated permission stands",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cvf_case",
+            "limit": 1,
+            "where": [
+              {
+                "field": "id",
+                "op": "eq",
+                "value": "{{ nodes.cases.output.groups.0.key.id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "consented"
+              },
+              {
+                "field": "consent_until",
+                "op": "gt",
+                "value": "{{ now }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "consented",
+        "kind": "condition",
+        "title": "Is candidate permission still active?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.case.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 0
+        }
+      },
+      {
+        "id": "check_consent",
+        "kind": "tool",
+        "title": "Match the recorded consent to the current role and recipient",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "current-consent",
+            "record": "{{ nodes.case.output.rows.0.id }}"
+          }
+        },
+        "position": {
+          "x": 1500,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "scope_verified",
+        "kind": "condition",
+        "title": "Does the verified consent cover this scope?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.check_consent.output.pass }}",
+              "op": "is_true",
+              "to": null
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 185
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Load the signed private custody batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.rows.0.fields.batch }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 185
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "batch_open",
+        "kind": "condition",
+        "title": "Is the signed batch still active?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "cvf_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "working"
+            },
+            {
+              "value": "{{ nodes.batch.output.archived }}",
+              "op": "is_false",
+              "to": null
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 185
+        }
+      },
+      {
+        "id": "editions",
+        "kind": "tool",
+        "title": "Read the bounded active edition for this case",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cvf_edition",
+            "where": [
+              {
+                "field": "permission_case",
+                "op": "eq",
+                "value": "{{ nodes.case.output.rows.0.id }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 185
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "single_edition",
+        "kind": "condition",
+        "title": "Is there exactly one active edition?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.editions.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 185
+        }
+      },
+      {
+        "id": "assemble",
+        "kind": "code",
+        "title": "Copy checked CV rows and map criteria to those exact excerpts",
+        "config": {
+          "code": "const candidateCase = input.candidateCase.fields;\nconst edition = input.edition;\nconst fields = edition.fields;\nconst headings = {work: 'Work history', skills: 'Skills', education: 'Education', certifications: 'Certifications', projects: 'Projects'};\nconst allowedRedactions = new Set(['contact', 'photo', 'address', 'personal_context', 'other']);\nconst isCode = value => typeof value === 'string' && /^[A-Z0-9][A-Z0-9_-]{1,63}$/.test(value);\nconst hasKeys = (item, keys) => item && Object.getPrototypeOf(item) === Object.prototype &&\n  Object.keys(item).length === keys.length && keys.every(key => Object.hasOwn(item, key));\nconst personal = /\\b(?:age|aged|date of birth|birth date|dob|caste|religion|religious|ethnicity|ethnic|race|racial|gender|sex|marital|married|pregnan\\w*|disab\\w*|nationality|citizenship|native language|mother tongue|home address|postal code|pin code|family status|family background|photo|pronouns|aadhaar|passport)\\b/i;\nconst isSafeText = (value, limit) => typeof value === 'string' && value.trim() === value &&\n  value.length > 0 && value.length <= limit && !/[<>@\\u0000-\\u001f]/.test(value) &&\n  !/https?:|(?:\\d[ .()+-]*){9}/i.test(value) && !personal.test(value);\nconst escapeMarkdown = value => value.replace(/[\\\\`*_{}\\[\\]#|~]/g, '\\\\$&');\nconst hold = reason => ({ok: false, reason});\nif (![candidateCase.case_key, candidateCase.role_code, candidateCase.recipient_code,\n  fields.edition_label, fields.source_revision, fields.brief_revision].every(isCode)) {\n  return hold('Confirm the coded case, scope, source and brief revisions.');\n}\n\nconst rows = fields.source_rows;\nconst layout = fields.layout;\nconst redactions = fields.redactions ?? [];\nif (!Array.isArray(rows) || rows.length < 1 || rows.length > 60 ||\n    !rows.every(entry => hasKeys(entry, ['locator','heading','text']) &&\n      isCode(entry.locator) && Object.hasOwn(headings, entry.heading) && isSafeText(entry.text, 450)) ||\n    !Array.isArray(redactions) || redactions.some(value => !allowedRedactions.has(value))) {\n  return hold('Use checked redacted CV rows with allowed headings and source locators.');\n}\nconst byLocator = new Map(rows.map(entry => [entry.locator, entry]));\nif (byLocator.size !== rows.length || !Array.isArray(layout) || layout.length !== rows.length ||\n    new Set(layout).size !== layout.length || !layout.every(locator => byLocator.has(locator))) {\n  return hold('Use each checked CV row exactly once and resolve repeated or unknown locators.');\n}\n\nconst criteria = fields.criteria;\nconst links = fields.evidence_map;\nif (!Array.isArray(criteria) || criteria.length > 12 ||\n    !criteria.every(entry => hasKeys(entry, ['key','brief','task','question']) &&\n      isCode(entry.key) && isCode(entry.brief) && isSafeText(entry.task, 160) &&\n      isSafeText(entry.question, 220) && entry.question.endsWith('?')) ||\n    new Set(criteria.map(entry => entry.key)).size !== criteria.length ||\n    !Array.isArray(links) || links.length > 60) {\n  return hold('Supply reviewed job tasks, brief locators and neutral follow-up questions.');\n}\nconst linked = new Map(criteria.map(entry => [entry.key, new Set()]));\nfor (const link of links) {\n  if (!hasKeys(link, ['criterion','locator']) || !linked.has(link.criterion) || !byLocator.has(link.locator)) {\n    return hold('Every evidence link needs a known job criterion and visible CV source row.');\n  }\n  linked.get(link.criterion).add(link.locator);\n}\nconst sections = new Map();\nfor (const locator of layout) {\n  const entry = byLocator.get(locator);\n  if (!sections.has(entry.heading)) sections.set(entry.heading, []);\n  sections.get(entry.heading).push(entry);\n}\nconst display = [...sections.values()].flat();\nconst profile = [...sections].map(([heading, items]) =>\n  ['### ' + headings[heading], ...items.map(item => '- ' + escapeMarkdown(item.text))].join('\\n')\n).join('\\n\\n');\nconst worksheet = criteria.length === 0 ? 'This edition was commissioned for formatting only.' :\n  criteria.map(entry => {\n    const locators = linked.get(entry.key);\n    const evidence = locators.size === 0 ? 'Missing information. Clarify with the candidate.' :\n      'Candidate-supplied evidence\\n' + display.filter(item => locators.has(item.locator)).map(item =>\n        '- ' + item.locator + ': ' + escapeMarkdown(item.text)).join('\\n');\n    return '### ' + escapeMarkdown(entry.task) + '\\n\\nJob brief locator ' + entry.brief +\n      ' (' + fields.brief_revision + ')\\n\\n' + evidence + '\\n\\nFollow-up question\\n' + escapeMarkdown(entry.question);\n  }).join('\\n\\n');\n\nconst approval = candidateCase.candidate_approval;\nconst approvalCurrent = !!(approval && isCode(approval.reference) &&\n  approval.consent === candidateCase.consent_ref && approval.role === candidateCase.role_code &&\n  approval.recipient === candidateCase.recipient_code &&\n  approval.edition === edition.id && approval.version === edition.version);\nreturn {\n  ok: true,\n  approval_current: approvalCurrent,\n  packet: {\n    case_key: candidateCase.case_key, role: candidateCase.role_code, recipient: candidateCase.recipient_code,\n    edition: fields.edition_label, version: edition.version, profile, worksheet\n  },\n  ledger: {\n    source_revision: fields.source_revision, redactions,\n    entries: display.map(item => ({heading: headings[item.heading], locator: item.locator, action: 'copied_verbatim'}))\n  }\n};",
+          "input": {
+            "candidateCase": "{{ nodes.case.output.rows.0 }}",
+            "edition": "{{ nodes.editions.output.rows.0 }}"
+          }
+        },
+        "position": {
+          "x": 1500,
+          "y": 185
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Do the approved-source and job brief structures match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.assemble.output.result.ok }}",
+              "op": "is_true",
+              "to": null
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 370
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the profile and evidence for private candidate review",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.rows.0.id }}",
+            "message": "profile-packet",
+            "with": {
+              "packet": "{{ nodes.assemble.output.result.packet }}"
+            }
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 370
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "approved",
+        "kind": "condition",
+        "title": "Is the candidate approval tied to this edition, consent, role and recipient?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.assemble.output.result.approval_current }}",
+              "op": "is_true",
+              "to": null
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 370
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Check candidate approval and compare the exact packet to the source",
+        "config": {
+          "question": "Verify the authenticated candidate response and current permission. Compare the profile and worksheet below to the original and checked role brief. Confirm the named destination behind this recipient route. Use the private handover only after the workflow finishes its final recheck.",
+          "details": "{{ nodes.render.output.body }}",
+          "choices": [
+            {
+              "id": "verify",
+              "label": "I verified the approval, facts and named destination"
+            },
+            {
+              "id": "hold",
+              "label": "Hold this version for corrections or withdrawal"
+            }
+          ]
+        },
+        "position": {
+          "x": 900,
+          "y": 370
+        }
+      },
+      {
+        "id": "live_cases",
+        "kind": "tool",
+        "title": "Check for duplicate scope records again before handover",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cvf_case",
+            "where": [
+              {
+                "field": "case_key",
+                "op": "eq",
+                "value": "{{ trigger.case_key }}"
+              },
+              {
+                "field": "case_key",
+                "op": "not_empty",
+                "value": null
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "intake",
+                  "consented",
+                  "withdrawn",
+                  "expired"
+                ]
+              }
+            ],
+            "measures": [
+              {
+                "fn": "count",
+                "as": "count"
+              }
+            ],
+            "group_by": [
+              {
+                "field": "id"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 370
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "one_live_case",
+        "kind": "condition",
+        "title": "Is scope still unique?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.live_cases.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1500,
+          "y": 370
+        }
+      },
+      {
+        "id": "live_case",
+        "kind": "tool",
+        "title": "Check the original consent and its expiry again",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cvf_case",
+            "limit": 1,
+            "where": [
+              {
+                "field": "id",
+                "op": "eq",
+                "value": "{{ nodes.cases.output.groups.0.key.id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "consented"
+              },
+              {
+                "field": "consent_until",
+                "op": "gt",
+                "value": "{{ now }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 555
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "live_batch",
+        "kind": "tool",
+        "title": "Reread the original batch after owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 555
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "live_editions",
+        "kind": "tool",
+        "title": "Reread the edition after owner review",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "cvf_edition",
+            "where": [
+              {
+                "field": "permission_case",
+                "op": "eq",
+                "value": "{{ nodes.case.output.rows.0.id }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 555
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Do scope and exact edition still match the review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.live_batch.output.state }}",
+              "op": "eq",
+              "to": "working"
+            },
+            {
+              "value": "{{ nodes.live_batch.output.archived }}",
+              "op": "is_false",
+              "to": null
+            },
+            {
+              "value": "{{ nodes.live_batch.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.batch.output.version }}"
+            },
+            {
+              "value": "{{ nodes.live_editions.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.live_editions.output.rows.0.id | default('') }}",
+              "op": "eq",
+              "to": "{{ nodes.editions.output.rows.0.id }}"
+            },
+            {
+              "value": "{{ nodes.live_editions.output.rows.0.version | default(0) }}",
+              "op": "eq",
+              "to": "{{ nodes.editions.output.rows.0.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 900,
+          "y": 555
+        }
+      },
+      {
+        "id": "handover",
+        "kind": "end",
+        "title": "Approved for manual private handover after live recipient and withdrawal recheck",
+        "config": {},
+        "position": {
+          "x": 1200,
+          "y": 555
+        }
+      },
+      {
+        "id": "preview_only",
+        "kind": "end",
+        "title": "Preview only. Obtain authenticated candidate approval for this exact version and route",
+        "config": {},
+        "position": {
+          "x": 1500,
+          "y": 555
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Owner held the candidate packet. Resolve the issue in the private register",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 740
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "The case, batch or edition changed during review. Hold and rerun from the current record",
+        "config": {},
+        "position": {
+          "x": 300,
+          "y": 740
+        }
+      },
+      {
+        "id": "duplicate",
+        "kind": "end",
+        "title": "No unique scope or edition. Resolve missing intake or duplicate records privately",
+        "config": {},
+        "position": {
+          "x": 600,
+          "y": 740
+        }
+      },
+      {
+        "id": "unavailable",
+        "kind": "end",
+        "title": "Hold. Confirm active permission, a working batch and the exact scope",
+        "config": {},
+        "position": {
+          "x": 900,
+          "y": 740
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "end",
+        "title": "Hold. Resolve the source or job brief issue in the assembly result",
+        "config": {},
+        "position": {
+          "x": 1200,
+          "y": 740
+        }
+      },
+      {
+        "id": "still_consented",
+        "kind": "condition",
+        "title": "Is the reviewed case still consented and unchanged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.live_case.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.live_case.output.rows.0.version | default(0) }}",
+              "op": "eq",
+              "to": "{{ nodes.case.output.rows.0.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": -300,
+          "y": 555
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "cases"
+      },
+      {
+        "from": "cases",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "cases",
+        "to": "single_case"
+      },
+      {
+        "from": "single_case",
+        "to": "case",
+        "port": "yes"
+      },
+      {
+        "from": "single_case",
+        "to": "duplicate",
+        "port": "no"
+      },
+      {
+        "from": "case",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "case",
+        "to": "consented"
+      },
+      {
+        "from": "consented",
+        "to": "check_consent",
+        "port": "yes"
+      },
+      {
+        "from": "consented",
+        "to": "unavailable",
+        "port": "no"
+      },
+      {
+        "from": "check_consent",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "check_consent",
+        "to": "scope_verified"
+      },
+      {
+        "from": "scope_verified",
+        "to": "batch",
+        "port": "yes"
+      },
+      {
+        "from": "scope_verified",
+        "to": "unavailable",
+        "port": "no"
+      },
+      {
+        "from": "batch",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "batch",
+        "to": "batch_open"
+      },
+      {
+        "from": "batch_open",
+        "to": "editions",
+        "port": "yes"
+      },
+      {
+        "from": "batch_open",
+        "to": "unavailable",
+        "port": "no"
+      },
+      {
+        "from": "editions",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "editions",
+        "to": "single_edition"
+      },
+      {
+        "from": "single_edition",
+        "to": "assemble",
+        "port": "yes"
+      },
+      {
+        "from": "single_edition",
+        "to": "duplicate",
+        "port": "no"
+      },
+      {
+        "from": "assemble",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "assemble",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "render",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "render",
+        "to": "unavailable",
+        "port": "error"
+      },
+      {
+        "from": "render",
+        "to": "approved"
+      },
+      {
+        "from": "approved",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "approved",
+        "to": "preview_only",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "live_cases",
+        "port": "verify"
+      },
+      {
+        "from": "review",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "live_cases",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "live_cases",
+        "to": "one_live_case"
+      },
+      {
+        "from": "one_live_case",
+        "to": "live_case",
+        "port": "yes"
+      },
+      {
+        "from": "one_live_case",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "live_case",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "live_case",
+        "to": "still_consented"
+      },
+      {
+        "from": "live_batch",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "live_batch",
+        "to": "live_editions"
+      },
+      {
+        "from": "live_editions",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "live_editions",
+        "to": "unchanged"
+      },
+      {
+        "from": "unchanged",
+        "to": "handover",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "still_consented",
+        "to": "live_batch",
+        "port": "yes"
+      },
+      {
+        "from": "still_consented",
+        "to": "stale",
+        "port": "no"
+      }
+    ],
+    "settings": {
+      "timeout_minutes": 120
+    }
+  }
+}

@@ -1,0 +1,56 @@
+note: Invented agency, role, profile lines, consent and routes for a local scenario.
+records:
+  - ref: agency-request
+    type: cvf_inquiry
+    state: requested
+    fields:
+      agency: Lantern Rail Staffing
+      reply_address: pilot@lantern-rail.example.invalid
+      reply_ref: REQUEST-LR-05
+      active_role: true
+      template_ready: true
+      custodian_ready: true
+      excluded_work: false
+  - ref: pilot
+    type: cvf_batch
+    state: working
+    fields:
+      agency: Lantern Rail Staffing
+      batch_code: LR-DESK-05
+      scope_ref: SCOPE-LR-05
+      custody_ref: CUSTODY-LR-05
+      target_at: "2026-12-18T11:00:00Z"
+      billable: true
+  - ref: profile
+    type: cvf_case
+    state: consented
+    fields:
+      case_label: Fictional profile case
+      case_key: LR-DESK-05-C01
+      batch: pilot
+      role_code: TOOL-ROOM-04
+      recipient_code: FORGE-REVIEW-01
+      consent_ref: CONSENT-LR-C01
+      consent_scope: {role: TOOL-ROOM-04, recipient: FORGE-REVIEW-01}
+      consent_until: "2027-02-01T12:00:00Z"
+  - ref: edition
+    type: cvf_edition
+    fields:
+      edition_label: LR-PROFILE-01
+      permission_case: profile
+      source_revision: CV-R03
+      brief_revision: JD-R02
+      source_rows:
+        - {locator: CV-P1-L3, heading: work, text: "Tool room assistant, Bramble Gauge Workshop, April 2023 to August 2025."}
+        - {locator: CV-P1-L4, heading: work, text: "Logged returned tools at shift close and recorded items missing from the register."}
+        - {locator: CV-P1-L7, heading: skills, text: "Used a spreadsheet to reconcile tool loans against the shift register."}
+        - {locator: CV-P2-L2, heading: education, text: "Completed a certificate in workshop inventory in 2022."}
+      layout: [CV-P1-L3, CV-P1-L4, CV-P1-L7, CV-P2-L2]
+      criteria:
+        - {key: RETURN, brief: JD-P1-L6, task: Record tool returns during shift closes, question: "How do you record a returned tool if its loan tag is missing?"}
+        - {key: LOAN, brief: JD-P1-L7, task: Reconcile open tool loans, question: "What would you check when the register and spreadsheet disagree?"}
+        - {key: CAL, brief: JD-P1-L9, task: Check due dates on calibration labels, question: "How would you check whether a gauge is due for calibration?"}
+      evidence_map:
+        - {criterion: RETURN, locator: CV-P1-L4}
+        - {criterion: LOAN, locator: CV-P1-L7}
+      redactions: [contact, photo]

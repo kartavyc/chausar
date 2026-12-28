@@ -1,0 +1,95 @@
+channels:
+  - id: direct-request
+    title: Staffing agency requests
+    why: The agency has a live requisition and can demonstrate a blank template and its consent route.
+    steps:
+      - After a recruiter asks for help, record the business contact and dated permission for one reply.
+      - Use the weekly inquiry queue to verify the original request and prepare the introduction.
+    limits:
+      - Review up to five requested replies per run. Pause when the buyer withdraws or the original address is uncertain.
+    messages: [first-reply]
+    needs: [mail]
+  - id: adviser-intro
+    title: Permissioned introductions from recruitment operations peers
+    why: A trusted peer can identify owners who asked for a profile preparation example.
+    steps:
+      - Offer an invited demonstration using fictional source rows and a blank layout.
+      - Ask the peer to have the agency request contact before adding a record.
+    limits:
+      - Use inbound introductions with direct recipient permission. Keep candidates and members' contact lists out of prospecting.
+    messages: [first-reply]
+    needs: [mail]
+research:
+  - id: capture-origin
+    step: Verify the recruiting agency and copy the private reference to the direct reply request.
+    source: First-party request to the desk from the agency or a permissioned introduction.
+    fills: [cvf_inquiry.agency, cvf_inquiry.reply_address, cvf_inquiry.reply_ref]
+    rule: Keep only one active inquiry per business request and use the supplied address.
+  - id: examine-role
+    step: Confirm a domestic requisition and ask to see the blank layout, deadline and expected batch count.
+    source: Buyer's scoping discussion and blank template.
+    fills: [cvf_inquiry.active_role, cvf_inquiry.template_ready]
+    rule: Avoid accepting CVs or any candidate contact details during sales discovery.
+  - id: examine-custody
+    step: Ask who tracks candidate consent and recipient approval and which private route they control.
+    source: Agency owner's written scope and custody discussion.
+    fills: [cvf_inquiry.custodian_ready, cvf_inquiry.excluded_work]
+    rule: Decline invented experience, trait-based decisions, candidate-paid work and overseas placements.
+qualification:
+  type: cvf_inquiry
+  rules:
+    - {id: role, when: "fields.active_role == true", points: 2, reason: An open domestic requisition defines the first batch.}
+    - {id: template, when: "fields.template_ready == true", points: 2, reason: A blank layout defines the manual export effort.}
+    - {id: custody, when: "fields.custodian_ready == true", points: 3, reason: A private route and consent custodian permit an intake conversation.}
+  disqualify:
+    - {id: excluded, when: "fields.excluded_work == true", reason: The requested work is outside the desk's delivery and privacy limits.}
+  tiers:
+    - {id: pilot, min: 7, action: Quote one role and confirm the planned list ceiling and candidate approval path.}
+    - {id: clarify, min: 0, action: "Ask which role, layout or custody decision is still missing."}
+process:
+  - id: reply
+    state: cvf_batch.enquiry
+    goal: Confirm the request is for a domestic role and understand the agency's current formatting work.
+    actions: [Confirm the business reply left, Review a blank layout and typical batch volume.]
+    owner: owner
+    messages: [first-reply]
+    wait_days: 7
+    exit: Scope the pilot when the named owner wants to proceed, or close the inquiry.
+  - id: quote
+    state: cvf_batch.scoped
+    goal: Fix the fee, candidate ceiling, job brief, deadline and custody terms.
+    actions: [Send the owner-reviewed scope, Obtain signed terms before asking for private source material.]
+    owner: owner
+    messages: [pilot-scope, private-intake]
+    wait_days: 10
+    exit: Move to working only when the agency confirms the quote and custody route.
+  - id: proof
+    state: cvf_batch.working
+    goal: Deliver exact approved packets privately and reconcile the batch.
+    actions: [Check held candidate cases, Reconcile verified handovers and request batch acceptance.]
+    owner: owner
+    messages: [private-intake]
+    wait_days: 7
+    exit: Record the agency's acceptance after verifying the receipt and counts, or close the cancelled batch.
+onboarding:
+  type: cvf_batch
+  message: private-intake
+  form:
+    - {field: agency, label: Which staffing agency is commissioning the batch?, sample: Lantern Rail Staffing, missing: Enter the agency name from the scope.}
+    - {field: batch_code, label: Which code identifies this batch?, sample: LR-DESK-05, missing: Assign a stable batch code before creating cases.}
+    - {field: scope_ref, label: Where is the signed requisition and price scope recorded?, sample: SCOPE-LR-05, missing: Obtain the agency's signed scope., sensitive: true}
+    - {field: custody_ref, label: Where are the private route and retention terms recorded?, sample: CUSTODY-LR-05, missing: Verify the consent custodian and private route., sensitive: true}
+    - {field: target_at, label: What delivery deadline did the agency agree?, sample: "2026-12-18T11:00:00Z", missing: Agree a handover target after checking source readiness.}
+    - {field: billable, label: Does the signed pilot fee apply?, sample: true, missing: Confirm whether this batch is fee-bearing.}
+  required:
+    - {id: brief-and-format, what: "Blank layout, signed scope and versioned job brief.", why: Define the CV structure and consistent task criteria., how: Record their approved revision from the agency's private workspace., until: Leave formatting and evidence work on hold.}
+    - {id: custody-and-consent, what: "Custody agreement, named custodian and authenticated consent for each candidate.", why: A candidate's permission and destination are checked separately., how: Enter only coded references to private records after verification., until: Leave the candidate case in intake.}
+retention:
+  - id: review-rework
+    when: "state == 'accepted'"
+    action: Discuss aggregate delivery time, rework and open evidence questions after the batch to agree the next scope.
+upsell:
+  - id: evidence-service
+    every: once
+    when: "state == 'accepted'"
+    action: If the agency ordered formatting alone, offer a separate role-evidence pilot with a human-owned task brief and approval sequence.

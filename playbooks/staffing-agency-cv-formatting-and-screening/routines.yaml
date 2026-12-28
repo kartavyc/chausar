@@ -1,0 +1,6 @@
+routines:
+  - id: requested-replies
+    title: Review requested agency introductions
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: review-agency-inquiries}
+    why: Read a small, permissioned queue and prepare only the reply that the owner verifies.

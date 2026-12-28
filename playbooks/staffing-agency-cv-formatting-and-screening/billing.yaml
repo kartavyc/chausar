@@ -1,0 +1,22 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: accepted-batch
+    title: Fixed fee for an accepted agency batch
+    every: once
+    for:
+      type: cvf_batch
+      bill_to: customer
+      if: "state == 'accepted' and fields.billable == true and not empty(fields.acceptance_ref) and fields.handover_count > 0"
+    components: [batch-fee]
+    message: invoice-note
+    approval: true
+terms: Draft the fee after the accepted handover period closes. Reconcile the signed quote, agency and acceptance record before issuing in Money.
+late:
+  - Verify the issued invoice and paid amount in Money before talking to the agency about a balance.
+  - Pause collection on a delivery dispute and reconcile the signed scope and receipt register.
+disputes: Review the batch limits and acceptance; correct desk errors under the signed quote. Keep candidate identifiers and source material out of billing and collections.
+tax: Have the agency and the desk confirm billing details; the accountant determines tax treatment and any service code.

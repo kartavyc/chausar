@@ -1,0 +1,121 @@
+steps:
+  - id: establish-custody
+    consumes: [cvf_batch.scope_ref, cvf_batch.custody_ref]
+    title: Establish candidate scope before accepting excerpts
+    owner: owner
+    how: Verify the agency's signed scope and private route. Keep the records naming the candidate and recipient with the custodian. Create one coded permission case per candidate and role, and record the authenticated purpose, expiry, role and exact recipient.
+    if_fails: Leave the case in intake and ask the custodian to obtain scoped permission. Stop immediately if anyone reports withdrawal.
+    produces: [cvf_case.case_label, cvf_case.case_key, cvf_case.role_code, cvf_case.recipient_code, cvf_case.consent_ref, cvf_case.consent_scope, cvf_case.consent_until]
+  - id: source
+    consumes: [cvf_case.consent_ref]
+    title: Prepare an exact line ledger
+    owner: owner
+    how: "In the agency's restricted storage, compare the original and any confirmations. Record the source and approved job brief revision. Transcribe only consented, checked and redacted lines with stable source locators. Keep contact details, photos and personal attributes private. List the locator order for the CV; record redaction categories only."
+    if_fails: Return unreadable pages, ambiguous timing and conflicting qualifications to the custodian for a clearer or corrected candidate source. Hold the complete edition until the original reviewer resolves all blocking facts.
+    produces: [cvf_edition.edition_label, cvf_edition.source_revision, cvf_edition.brief_revision, cvf_edition.source_rows, cvf_edition.layout, cvf_edition.redactions]
+  - id: evidence-review
+    consumes: [cvf_edition.brief_revision, cvf_edition.source_rows]
+    title: Check requisition criteria and extract evidence
+    owner: owner
+    how: "Fix a common set of job task criteria and plain follow-up questions before looking across candidates. Record each criterion's job brief locator. Link only to visible profile rows. Use empty criteria and evidence arrays for a format-only batch."
+    if_fails: Reject requests to rank, infer personal traits or substitute personal characteristics or proxies for tasks. Keep unsupported job criteria open as missing information and raise factual conflicts with the candidate.
+    produces: [cvf_edition.criteria, cvf_edition.evidence_map]
+  - id: prepare-packet
+    consumes: [cvf_case.case_key, cvf_edition.layout]
+    produces: []
+    title: Build the exact-edition profile and worksheet
+    owner: owner
+    workflow: prepare-packet#assemble
+    checks: [current-consent, facts-review]
+    how: Run Prepare a candidate packet with its coded case key. Compare the edit ledger and the preview with the private original and verify that the requisition criteria reflect actual tasks.
+    if_fails: Check duplicate scope entries, approved custody, source and role revisions, and unresolved lines before running it again. Inspect the named stop in the workflow.
+  - id: candidate-review
+    consumes: [cvf_case.consent_ref, cvf_case.recipient_code]
+    title: Verify candidate approval of facts and exact destination
+    owner: owner
+    workflow: prepare-packet#review
+    checks: [candidate-proof, facts-review]
+    approval: true
+    how: Show the rendered profile and any worksheet through the candidate's private review route. Confirm the named recipient and route privately with the candidate. Record the authenticated response, consent reference, role, route, edition record ID and version on the permission case.
+    if_fails: If the candidate corrects wording or changes the recipient, hold the prior packet. Revalidate the source or scoped permission, generate a fresh preview and obtain fresh approval.
+    produces: [cvf_case.candidate_approval]
+  - id: deliver
+    consumes: [cvf_case.candidate_approval, cvf_case.consent_until]
+    title: Verify the private handover
+    owner: owner
+    workflow: prepare-packet#handover
+    approval: true
+    how: Recheck the candidate's current permission and compare the exact approved content, named recipient and route against the agency register immediately before private handover. Record one receipt per case and edition in that register. When an agency Word or PDF file is needed, compare it to the preview and have the candidate review that exact file before sending.
+    if_fails: Cancel a pending submission and access links on withdrawal or a stale approval. If a transfer already occurred, ask the recipient to restrict or remove their copy, and record their response and any unresolved copy.
+    produces: [cvf_case.cleanup_ref]
+  - id: close-batch
+    consumes: [cvf_batch.scope_ref, cvf_batch.target_at]
+    title: Reconcile accepted deliveries for the agency fee
+    owner: owner
+    checks: [batch-acceptance]
+    how: Count each verified handover once in the private register, count deliveries before the agreed deadline, and count actual factual corrections. Record the agency's acceptance of the reconciled batch separately from any hiring action.
+    if_fails: Keep the batch open when receipts or acceptance are absent or disputed. Do not issue an invoice without the agreed terms and verified delivery counts.
+    produces: [cvf_batch.acceptance_ref, cvf_batch.handover_count, cvf_batch.on_time_count, cvf_batch.correction_count]
+checks:
+  - id: current-consent
+    title: The case records consent for this role and recipient
+    applies_to: cvf_case
+    kind: rule
+    rule: "state == 'consented' and not empty(fields.consent_ref) and not empty(fields.consent_until) and not empty(fields.role_code) and not empty(fields.recipient_code) and fields.role_code == fields.consent_scope.role and fields.recipient_code == fields.consent_scope.recipient"
+    severity: block
+    fail: Verify authenticated permission for the current role and recipient.
+  - id: candidate-proof
+    title: The candidate approval refers to the current scope
+    applies_to: cvf_case
+    kind: rule
+    rule: "not empty(fields.candidate_approval.reference) and fields.candidate_approval.role == fields.role_code and fields.candidate_approval.recipient == fields.recipient_code and fields.candidate_approval.consent == fields.consent_ref and not empty(fields.candidate_approval.edition) and fields.candidate_approval.version > 0"
+    severity: block
+    fail: Obtain approval of the exact edition and route from the candidate.
+  - id: batch-acceptance
+    title: A batch has a reconciled acceptance and delivery counts
+    applies_to: cvf_batch
+    kind: rule
+    rule: "not empty(fields.acceptance_ref) and fields.handover_count > 0 and fields.on_time_count >= 0 and fields.on_time_count <= fields.handover_count and fields.correction_count >= 0"
+    severity: block
+    fail: Reconcile delivery counts and obtain the agency acceptance.
+  - id: facts-review
+    title: Compare facts and evidence with the approved source and role brief
+    applies_to: cvf_edition
+    kind: judge
+    rubric:
+      - Compare each candidate fact, employer, date, qualification and number with its original at the recorded locator. Resolve ambiguity with the candidate rather than rewriting it.
+      - Check the common role criteria and cited excerpts in context. Remove personal characteristics and proxies, and present gaps as missing facts for clarification without a hiring recommendation.
+    severity: block
+    fail: Resolve source conflicts and role relevance with the custodian before handover.
+evidence:
+  - {id: formatted-edition, what: Exact profile and worksheet with private redaction ledger, proves: Each formatted line traces to a checked source and visible evidence locator, kind: record, required_for: [prepare-packet, candidate-review]}
+  - {id: permission-chain, what: Authenticated consent and candidate approval of the edition and recipient, proves: The candidate approved the exact scoped transfer, kind: record, required_for: [candidate-review, deliver]}
+  - {id: batch-receipt, what: Accepted aggregate handover and correction count, proves: The agency reconciled delivery with its signed batch, kind: record, required_for: [close-batch]}
+exceptions:
+  - id: consent-withdrawn
+    when: The candidate reports withdrawal or the documented permission expires.
+    action: "Freeze submissions immediately. Record the withdrawal or mark the expired case, revoke pending access and reconcile copies with the custodian. Record actual cleanup separately."
+    handled_by: owner
+    detect: {type: cvf_case, if: "in(state, ['withdrawn', 'expired']) and empty(fields.cleanup_ref)"}
+    raise_after_hours: 1
+  - id: disputed-source
+    when: A CV scan is unreadable or the dates or qualifications disagree across sources.
+    action: Preserve the unresolved fact in the custodian's private issue list and request a clear candidate-confirmed source. Regenerate the packet when the source changes.
+    handled_by: owner
+  - id: stale-approval
+    when: A draft, source, role brief or recipient changes after review.
+    action: Clear any pending handover and have the candidate review the regenerated exact edition and correct named recipient. Verify new scoped permission when the role or route changes.
+    handled_by: owner
+  - id: unsafe-criterion
+    when: The brief asks for a personal characteristic, proxy, automatic decision, or inflation of candidate facts.
+    action: Hold the worksheet and ask the recruiter for a role-task replacement. Decline the work if the client insists on exclusionary or fabricated criteria.
+    handled_by: owner
+  - id: duplicate-case
+    when: Several active entries share a case key or several editions remain active for one case.
+    action: Verify all entries with the custodian. Close a redundant case by its duplicate event and archive a redundant edition after preserving necessary evidence. A withdrawal on that key keeps the case stopped.
+    handled_by: owner
+first_delivery:
+  - Agree the role, blank layout, expense ceiling, paid scope and named recruiter.
+  - Rehearse the exact-recipient approval and withdrawal paths with invented material before intake.
+  - Inspect each source line and redaction together with the custodian and compare the prepared worksheet against the role brief.
+  - Check the preview and final private handover against the authenticated approval, then reconcile the handover receipts before accepting the batch.

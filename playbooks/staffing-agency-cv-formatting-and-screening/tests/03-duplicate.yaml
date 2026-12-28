@@ -1,0 +1,65 @@
+id: duplicate
+kind: duplicate
+title: Duplicate intake, stale versions and withdrawal hold the packet; fee drafting is idempotent
+fixtures: [fixtures/duplicate.yaml]
+steps:
+  - workflow: {id: prepare-packet, input: {case_key: CC-C01}, expect: {output: {state: done, steps: [{node_id: duplicate, state: done}]}}}
+  - call: {op: playbooks.move, input: {installation: "$installation", record: "$fixture:copy", event: close_copy}, expect: {output: {state: duplicate_closed}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:original"
+        fields:
+          candidate_approval: {reference: CC-OK-01, consent: CC-CONSENT, role: RETURN-DESK, recipient: OTHER-ROUTE, edition: "$fixture:compact", version: 1}
+      expect: {output: {state: consented}}
+  - workflow: {id: prepare-packet, input: {case_key: CC-C01}, expect: {output: {state: done, steps: [{node_id: preview_only, state: done}]}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:original"
+        fields:
+          candidate_approval: {reference: CC-OK-02, consent: CC-CONSENT, role: RETURN-DESK, recipient: SLOT-REVIEW, edition: "$fixture:compact", version: 1}
+      expect: {output: {state: consented}}
+  - workflow: {id: prepare-packet, input: {case_key: CC-C01}, choices: {review: hold}, expect: {output: {state: done, steps: [{node_id: held, state: done}]}}}
+  - call: {op: objects.update, input: {id: "$fixture:compact", fields: {source_revision: CV-A02}}, expect: {output: {version: 2}}}
+  - workflow: {id: prepare-packet, input: {case_key: CC-C01}, expect: {output: {state: done, steps: [{node_id: assemble, state: done, output: {result: {approval_current: false}}}, {node_id: preview_only, state: done}]}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:original"
+        fields:
+          candidate_approval: {reference: CC-OK-03, consent: CC-CONSENT, role: RETURN-DESK, recipient: SLOT-REVIEW, edition: "$fixture:compact", version: 2}
+      expect: {output: {state: consented}}
+  - workflow:
+      id: prepare-packet
+      input: {case_key: CC-C01}
+      choices: {review: verify}
+      expect:
+        output:
+          state: done
+          steps:
+            - {node_id: assemble, state: done, output: {result: {approval_current: true, packet: {worksheet: This edition was commissioned for formatting only.}}}}
+            - {node_id: handover, state: done}
+  - call: {op: playbooks.move, input: {installation: "$installation", record: "$fixture:original", event: withdraw}, expect: {output: {state: withdrawn}}}
+  - workflow: {id: prepare-packet, input: {case_key: CC-C01}, expect: {output: {state: done, steps: [{node_id: unavailable, state: done}]}}}
+  - call: {op: playbooks.move, input: {installation: "$installation", record: "$fixture:original", event: confirm}, expect: {code: invalid_input}}
+  - call:
+      op: objects.erase_fields
+      input: {ids: ["$fixture:compact"], fields: [source_revision, brief_revision, source_rows, layout, criteria, evidence_map, redactions]}
+      expect: {}
+  - call: {op: objects.query, input: {type: cvf_edition, where: [{field: source_revision, op: eq, value: CV-A02}]}, expect: {output: {total: 0}}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Cedar Caliper Billing, address: Fictional Billing Lane, region: Maharashtra}}, expect: {output: {title: Cedar Caliper Billing}}}
+  - call: {op: objects.update, input: {id: "$fixture:save-batch", fields: {customer: "$record:organisation:Cedar Caliper Billing"}}, expect: {output: {state: working}}}
+  - check: {id: batch-acceptance, record: save-batch, expect: fail}
+  - call: {op: playbooks.bill, input: {installation: "$installation", record: "$fixture:save-batch"}, expect: {}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 0}}}
+  - call: {op: objects.update, input: {id: "$fixture:save-batch", fields: {acceptance_ref: CC-ACCEPT-07, handover_count: 2, on_time_count: 2, correction_count: 1}}, expect: {output: {fields: {handover_count: 2}}}}
+  - call: {op: playbooks.run_check, input: {installation: "$installation", record: "$fixture:save-batch", check: batch-acceptance}, expect: {output: {pass: true}}}
+  - call: {op: playbooks.move, input: {installation: "$installation", record: "$fixture:save-batch", event: accept}, expect: {output: {state: accepted}}}
+  - next_day: {days: 20}
+  - call: {op: playbooks.bill, input: {installation: "$installation", record: "$fixture:save-batch", period: "2026-12", dry_run: true}, expect: {output: {installations: [{drafts: [{rule: accepted-batch, period: once, would_draft: {lines: [{unit_minor: 360000, qty: 1}]}}]}]}}}
+  - call: {op: playbooks.bill, input: {installation: "$installation", record: "$fixture:save-batch", period: "2026-12"}, expect: {}}
+  - call: {op: playbooks.bill, input: {installation: "$installation", record: "$fixture:save-batch", period: "2026-12"}, expect: {}}
+  - call: {op: objects.query, input: {type: invoice, where: [{field: state, op: eq, value: draft}]}, expect: {output: {total: 1}}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

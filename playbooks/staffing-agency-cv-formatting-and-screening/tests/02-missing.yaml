@@ -1,0 +1,35 @@
+id: missing
+kind: missing_information
+title: Missing or expired permission, personal criteria and invented locators hold the packet
+fixtures: [fixtures/missing.yaml]
+steps:
+  - qualify: {record: excluded, expect: {disqualified: excluded}}
+  - check: {id: current-consent, record: absent, expect: fail}
+  - check: {id: candidate-proof, record: absent, expect: fail}
+  - transition: {record: absent, event: confirm, expect: refused}
+  - workflow: {id: prepare-packet, input: {case_key: WS-C01}, expect: {output: {state: done, steps: [{node_id: unavailable, state: done}]}}}
+  - workflow: {id: prepare-packet, input: {case_key: WS-C02}, expect: {output: {state: done, steps: [{node_id: unavailable, state: done}]}}}
+  - call: {op: playbooks.move, input: {installation: "$installation", record: "$fixture:expired", event: expire}, expect: {output: {state: expired}}}
+  - workflow: {id: prepare-packet, input: {case_key: WS-C03}, expect: {output: {state: done, steps: [{node_id: assemble, state: done, output: {result: {ok: false, reason: "Supply reviewed job tasks, brief locators and neutral follow-up questions."}}}, {node_id: fix, state: done}]}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:bad-edition"
+        fields:
+          criteria: [{key: INSPECT, brief: JD-P1-L2, task: Inspect returned tools, question: "How would you inspect a returned tool?"}]
+          evidence_map: [{criterion: INSPECT, locator: CV-NONEXISTENT}]
+      expect: {output: {fields: {evidence_map: [{criterion: INSPECT, locator: CV-NONEXISTENT}]}}}
+  - workflow: {id: prepare-packet, input: {case_key: WS-C03}, expect: {output: {state: done, steps: [{node_id: assemble, state: done, output: {result: {ok: false, reason: "Every evidence link needs a known job criterion and visible CV source row."}}}, {node_id: fix, state: done}]}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:bad-edition"
+        fields:
+          source_rows: [{locator: CV-P1-L2, heading: work, text: "Reach me at candidate@example.invalid."}]
+          evidence_map: []
+      expect: {output: {fields: {evidence_map: []}}}
+  - workflow: {id: prepare-packet, input: {case_key: WS-C03}, expect: {output: {state: done, steps: [{node_id: assemble, state: done, output: {result: {ok: false, reason: "Use checked redacted CV rows with allowed headings and source locators."}}}, {node_id: fix, state: done}]}}}
+  - call: {op: objects.update, input: {id: "$fixture:criteria", fields: {recipient_code: NEW-UNAPPROVED-ROUTE}}, expect: {output: {fields: {recipient_code: NEW-UNAPPROVED-ROUTE}}}}
+  - workflow: {id: prepare-packet, input: {case_key: WS-C03}, expect: {output: {state: done, steps: [{node_id: check_consent, state: done, output: {pass: false}}, {node_id: unavailable, state: done}]}}}
+  - approve: {expect: 0}
+  - sent: {expect: 0}

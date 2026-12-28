@@ -1,0 +1,99 @@
+types:
+  - name: cvf_inquiry
+    title: Staffing desk inquiry
+    plural: Staffing desk inquiries
+    description: A named staffing buyer who requested a single introductory reply.
+    title_field: agency
+    fields:
+      - {name: agency, title: Agency, kind: text, required: true}
+      - {name: reply_address, title: Requested reply address, kind: email, sensitive: true}
+      - {name: reply_ref, title: Dated permission to reply, kind: text, sensitive: true}
+      - {name: active_role, title: A named domestic role is in scope, kind: boolean}
+      - {name: template_ready, title: Template or editable profile layout agreed, kind: boolean}
+      - {name: custodian_ready, title: Agency has a consent custodian and private route, kind: boolean}
+      - {name: excluded_work, title: Agency requested an excluded service, kind: boolean}
+    states:
+      states:
+        - {name: requested, explain: A permissioned business introduction is waiting.}
+        - {name: replied, explain: The owner confirmed that the business reply left., final: true}
+        - {name: stopped, explain: No further introductory reply., final: true}
+      transitions:
+        - {from: requested, event: confirm_reply, to: replied, by: [owner]}
+        - {from: requested, event: stop, to: stopped, by: [owner]}
+  - name: cvf_batch
+    title: Role submission batch
+    plural: Role submission batches
+    description: A fixed-fee agency engagement holding no candidate facts or identifiers.
+    title_field: agency
+    fields:
+      - {name: agency, title: Agency name, kind: text, required: true}
+      - {name: inquiry, title: Original inquiry, kind: relation, to: cvf_inquiry}
+      - {name: customer, title: Agency billed, kind: relation, to: organisation}
+      - {name: batch_code, title: Scoped batch code, kind: text}
+      - {name: scope_ref, title: Signed quote and scope, kind: text, sensitive: true}
+      - {name: custody_ref, title: Private custody and retention agreement, kind: text, sensitive: true}
+      - {name: target_at, title: Agreed delivery target, kind: datetime}
+      - {name: acceptance_ref, title: Agency acceptance of reconciled handovers, kind: text, sensitive: true}
+      - {name: handover_count, title: Distinct private handovers, kind: integer}
+      - {name: on_time_count, title: Handed over by agreed target, kind: integer}
+      - {name: correction_count, title: Desk factual corrections after review, kind: integer}
+      - {name: billable, title: Signed fee applies to this batch, kind: boolean}
+    states:
+      states:
+        - {name: enquiry, explain: "Confirm the buyer, role, volume and layout."}
+        - {name: scoped, explain: "Agree the fee and private custody before processing."}
+        - {name: working, explain: Track candidate approval and private handovers.}
+        - {name: accepted, explain: The agency confirmed the reconciled batch and it is eligible for billing., final: true}
+        - {name: closed, explain: The batch was declined or cancelled., final: true}
+      transitions:
+        - {from: enquiry, event: scope, to: scoped, by: [owner]}
+        - {from: scoped, event: start, to: working, guard: "not empty(fields.scope_ref) and not empty(fields.custody_ref) and not empty(fields.target_at)", by: [owner]}
+        - {from: working, event: accept, to: accepted, guard: "not empty(fields.acceptance_ref) and fields.handover_count > 0 and fields.on_time_count >= 0 and fields.on_time_count <= fields.handover_count and fields.correction_count >= 0", by: [owner]}
+        - {from: enquiry, event: close, to: closed, by: [owner]}
+        - {from: scoped, event: close, to: closed, by: [owner]}
+        - {from: working, event: close, to: closed, by: [owner]}
+  - name: cvf_case
+    title: Candidate permission case
+    plural: Candidate permission cases
+    description: The coded candidate, role and recipient scope with consent and exact-edition approval references.
+    title_field: case_label
+    fields:
+      - {name: case_label, title: Neutral case label, kind: text, required: true}
+      - {name: case_key, title: Stable batch and candidate case key, kind: text, sensitive: true}
+      - {name: batch, title: Approved batch, kind: relation, to: cvf_batch}
+      - {name: role_code, title: Approved requisition code, kind: text, sensitive: true}
+      - {name: recipient_code, title: Code for the exact recipient and route, kind: text, sensitive: true}
+      - {name: consent_ref, title: Authenticated and scoped candidate consent reference, kind: text, sensitive: true}
+      - {name: consent_scope, title: Role and recipient recorded in the authenticated permission, kind: json, sensitive: true}
+      - {name: consent_until, title: Candidate permission expiry, kind: datetime, sensitive: true}
+      - {name: candidate_approval, title: Candidate approval reference and binding to exact edition, kind: json, sensitive: true}
+      - {name: cleanup_ref, title: Restricted reference to custodian-confirmed cleanup outcome, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: Consent and the intended route are awaiting verification.}
+        - {name: consented, explain: A custodian recorded active purpose and recipient permission.}
+        - {name: withdrawn, explain: Permission was withdrawn and no further use or handover is allowed., final: true}
+        - {name: expired, explain: Permission reached its recorded cutoff and processing has stopped., final: true}
+        - {name: duplicate_closed, explain: The custodian verified this is a redundant entry rather than a withdrawal., final: true}
+      transitions:
+        - {from: intake, event: confirm, to: consented, guard: "not empty(fields.case_key) and not empty(fields.batch) and not empty(fields.consent_ref) and not empty(fields.recipient_code) and not empty(fields.role_code) and not empty(fields.consent_until)", by: [owner]}
+        - {from: intake, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: consented, event: withdraw, to: withdrawn, by: [owner]}
+        - {from: consented, event: expire, to: expired, guard: "not empty(fields.consent_until) and hours_until(fields.consent_until) <= 0", by: [owner]}
+        - {from: intake, event: close_copy, to: duplicate_closed, by: [owner]}
+        - {from: consented, event: close_copy, to: duplicate_closed, by: [owner]}
+  - name: cvf_edition
+    title: Redacted profile edition
+    plural: Redacted profile editions
+    description: One version of transcribed CV lines, ordered layout and optional requisition evidence mappings.
+    title_field: edition_label
+    fields:
+      - {name: edition_label, title: Neutral edition label, kind: text, required: true}
+      - {name: permission_case, title: Exact candidate permission case, kind: relation, to: cvf_case}
+      - {name: source_revision, title: Agency-controlled source revision code, kind: text, sensitive: true}
+      - {name: brief_revision, title: Agency role brief revision code, kind: text, sensitive: true}
+      - {name: source_rows, title: Redacted verbatim lines with source locators and headings, kind: json, sensitive: true}
+      - {name: layout, title: Ordered included locators, kind: json, sensitive: true}
+      - {name: criteria, title: Job brief criteria with uniform follow-up questions, kind: json, sensitive: true}
+      - {name: evidence_map, title: Criterion to CV source-locator pairs, kind: json, sensitive: true}
+      - {name: redactions, title: Private categories of removed personal material, kind: multi_select, options: [contact, photo, address, personal_context, other], sensitive: true}
