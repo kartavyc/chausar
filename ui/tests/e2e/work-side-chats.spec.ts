@@ -51,7 +51,7 @@ test("Work searches tasks and side chats together and opens each in its own cont
   await expect(sides.getByRole("link", { name: second.title })).toHaveCount(0);
   await taskRow.click();
   const details = page.getByRole("complementary", { name: "Details" });
-  await expect(details.getByText(task.title, { exact: true })).toBeVisible();
+  await expect(details.getByRole("heading", { name: task.title, exact: true })).toBeVisible();
   await details.getByRole("button", { name: "Close panel" }).click();
 
   const whose = page.getByRole("combobox", { name: "Whose work" });
@@ -67,7 +67,7 @@ test("Work searches tasks and side chats together and opens each in its own cont
   await expect(sides.getByText("No matching side chats")).toBeVisible();
   await app.call("conversations.pause", { id: side.id }, ws);
   await expect(label).toBeVisible();
-  await expect(sides.getByText("Paused", { exact: true }).first()).toBeVisible();
+  await expect(sides.getByText("Paused", { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(label).toHaveAttribute("href", `/chat/${main.id}?panel=conversation:${side.id}`);
   await label.press("Enter");
   await expect.poll(() => new URL(page.url()).searchParams.get("panel")).toBe(`conversation:${side.id}`);
