@@ -260,8 +260,7 @@ test("an earlier routine reply cannot be reopened after the original chat become
   const open = page.getByRole("button", { name: "Open reply", exact: true });
   await expect(open).toBeVisible();
 
-  // Change only the chat audience. The paired member keeps this workspace and
-  // can still read the occurrence, but cannot read the owner's private source.
+  // Change only the chat audience while the shared routine is still on screen.
   const binding = createHash("sha256").update(`${reply.ws}\0owner\0${reply.agent}`).digest("hex");
   const db = new DatabaseSync(join(app.home, "chausar.sqlite"));
   try {
@@ -273,11 +272,20 @@ test("an earlier routine reply cannot be reopened after the original chat become
   const refused = page.getByText("Could not reach that message.", { exact: true });
   await open.click();
   await expect(refused).toBeVisible();
-  await expect(page).toHaveURL(app.url + reply.routine);
+  await expect(page).toHaveURL(
+    (url) => url.pathname === "/routines" && url.searchParams.get("panel") === "routine:" + reply.saved.id,
+  );
+  // A fresh read hides the routine itself because it targets a private chat.
   await page.reload();
-  await open.click();
-  await expect(refused).toBeVisible();
-  await expect(page).toHaveURL(app.url + reply.routine);
+  await expect(
+    page.getByRole("alert").getByText("That is not in this workspace.", { exact: true }),
+  ).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await expect(article).toHaveCount(0);
+  await expect(member.call("routines.get", { id: reply.saved.id }, reply.ws)).rejects.toThrow();
+  await expect(page).toHaveURL(
+    (url) => url.pathname === "/routines" && url.searchParams.get("panel") === "routine:" + reply.saved.id,
+  );
   await page.goto(app.url + reply.source);
   await expect(page.getByText("That is not in this workspace.", { exact: true })).toBeVisible();
   await expect(article).toHaveCount(0);

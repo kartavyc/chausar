@@ -81,3 +81,81 @@ test("the desktop keeps light and dark apart for each computer and matches its f
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect.poll(() => frame(page)).toBe("dark");
 });
+
+test("two desktop windows keep and share each computer's appearance", async ({
+  app: own,
+  second: remote,
+  page: first,
+}) => {
+  const ws = await own.workspace("Printing");
+  const studio = await remote.workspace("Studio");
+  const host = new URL(remote.url).host;
+  await desktopComputers(first, own, ws, [{ id: host, name: host, url: remote.url, token: remote.token }]);
+  await first.context().addInitScript(
+    (seen) => {
+      if (location.origin === "http://tauri.localhost" && !localStorage.getItem("chausar.prefs"))
+        localStorage.setItem("chausar.prefs", JSON.stringify({ lookedAround: seen }));
+    },
+    [ws, studio, own.url, remote.url],
+  );
+  const second = await first.context().newPage();
+  const choice = (page: Page, name: string) =>
+    page.locator("#setting-appearance").getByRole("radio", { name, exact: true });
+  const select = async (page: Page) => {
+    await page
+      .getByRole("navigation", { name: "Computers", exact: true })
+      .getByRole("button", { name: new RegExp(`^${host.replaceAll(".", "\\.")}(,|$)`) })
+      .click();
+    await page
+      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("link", { name: "Settings", exact: true })
+      .click();
+    await page
+      .getByRole("navigation", { name: "Settings", exact: true })
+      .getByRole("link", { name: "This device", exact: true })
+      .click();
+  };
+  try {
+    await first.goto(desktop + "/settings/this-device");
+    await second.goto(desktop + "/settings/this-device");
+    await expect(choice(first, "Same as computer")).toBeChecked();
+    await choice(first, "Dark").click();
+    await expect(choice(second, "Dark")).toBeChecked();
+    await select(second);
+    await expect(choice(second, "Same as computer")).toBeChecked();
+    await choice(second, "Light").click();
+    await expect(first.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(second.locator("html")).toHaveAttribute("data-theme", "light");
+    await select(first);
+    await expect(choice(first, "Light")).toBeChecked();
+    await choice(first, "Dark").click();
+    await expect(choice(second, "Dark")).toBeChecked();
+    await expect(second.locator("html")).toHaveAttribute("data-theme", "dark");
+    await choice(second, "Light").click();
+    await expect(choice(first, "Light")).toBeChecked();
+    const saved = await first.evaluate(() => localStorage.getItem("chausar.prefs")!);
+    expect(JSON.parse(saved).themes).toEqual({ "this-computer": "dark", [remote.url]: "light" });
+    expect(saved).not.toContain(own.token);
+    expect(saved).not.toContain(remote.token);
+    await first.reload();
+    await expect(choice(first, "Dark")).toBeChecked();
+    await select(first);
+    await expect(choice(first, "Light")).toBeChecked();
+    await second.evaluate((url) => {
+      const prefs = JSON.parse(localStorage.getItem("chausar.prefs")!);
+      delete prefs.themes[url];
+      localStorage.setItem("chausar.prefs", JSON.stringify(prefs));
+    }, remote.url);
+    await expect(choice(first, "Same as computer")).toBeChecked();
+    expect(JSON.parse((await first.evaluate(() => localStorage.getItem("chausar.prefs")))!).themes).toEqual({
+      "this-computer": "dark",
+    });
+    await second.evaluate(() => localStorage.removeItem("chausar.prefs"));
+    await expect(choice(first, "Same as computer")).toBeChecked();
+    await expect(first.locator("html")).toHaveAttribute("data-theme", "light");
+    await second.reload();
+    await expect(choice(second, "Same as computer")).toBeChecked();
+  } finally {
+    await second.close();
+  }
+});
