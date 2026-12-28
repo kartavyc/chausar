@@ -8758,6 +8758,8 @@ export type MeetingLine = {
   text: string;
   /** Set when this line names Chausar. It identifies the line within this visit only. */
   ask?: string | null;
+  /** Streaming lines expire after this many milliseconds at snapshot time. */
+  valid_for_ms?: number | null;
 };
 
 export type MeetingPhase = "requested" | "joining" | "waiting" | "in_call" | "denied" | "recording" | "left" | "finished" | "failed" | "expired" | "unknown";
@@ -13527,6 +13529,11 @@ export type RemoveRole = {
   preview: RemovalPreview;
 };
 
+export type RemoveTeamMember = {
+  personal_id: string;
+  revision: string;
+};
+
 export type Removed = {
   /** Files now in the trash. */
   trashed: number;
@@ -14043,6 +14050,10 @@ export type ReviewStatus = {
   selection?: ReviewSelection | null;
 };
 
+export type ReviewTeamRemoval = {
+  personal_id: string;
+};
+
 export type ReviewTiming = {
   /** 0 means off. */
   turns: number;
@@ -14060,10 +14071,24 @@ export type Reviewed = {
   window: string;
 };
 
+export type ReviewedDevice = {
+  id: string;
+  name: string;
+  role: Role;
+  platform?: string | null;
+  created_at: number;
+};
+
 export type ReviewedGrant = {
   id: string;
   agent_id: string;
   token: string;
+};
+
+export type ReviewedInvite = {
+  id: string;
+  name?: string | null;
+  expires_at: number;
 };
 
 export type ReviewedTask = {
@@ -17226,6 +17251,24 @@ export type TeamPost = {
   expected_agents: string[];
   /** Workspace review from people.audiences with for_post enabled. */
   expected_access: string;
+  /** Workspace file ids in the order to show them. */
+  files?: string[];
+  /** Required when attaching files, in the same order as files. */
+  expect_files?: AttachmentRevision[] | null;
+  /** A message to reply to in this same chat. */
+  reply_to?: string | null;
+  /** The revision shown when choosing the reply, required exactly for replies. */
+  expected_reply_updated_at?: number | null;
+};
+
+export type TeamRemovalReview = {
+  revision: string;
+  workspace_id: string;
+  workspace_name: string;
+  personal_id: string;
+  member_name: string;
+  devices: ReviewedDevice[];
+  invites: ReviewedInvite[];
 };
 
 export type TeamRoom = {
@@ -21208,8 +21251,12 @@ export interface Ops {
   "devices.pairings": { input: Empty; output: PendingPairing[] };
   /** Review removing a custom role (read) */
   "devices.preview_remove_custom_role": { input: PreviewRemoval; output: RemovalPreview };
+  /** Review removing a teammate (read) */
+  "devices.preview_remove_team_member": { input: ReviewTeamRemoval; output: TeamRemovalReview };
   /** Remove a custom role (admin) */
   "devices.remove_custom_role": { input: RemoveRole; output: Done };
+  /** Remove a teammate from this workspace (admin) */
+  "devices.remove_team_member": { input: RemoveTeamMember; output: Done };
   /** Rename a device (admin) */
   "devices.rename": { input: Rename; output: Done };
   /** Disconnect a device (admin) */

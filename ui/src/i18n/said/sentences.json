@@ -625,6 +625,10 @@
       "crate": "outreach"
     },
     {
+      "text": "A message needs some words.",
+      "crate": "agents"
+    },
+    {
       "text": "A message to them about this is still open, so this one was not made.",
       "crate": "outreach"
     },
@@ -13165,6 +13169,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Remove a teammate from this workspace",
+      "crate": "server"
+    },
+    {
       "text": "Remove a web secret",
       "crate": "workflows"
     },
@@ -13706,6 +13714,10 @@
     },
     {
       "text": "Review removing a custom role",
+      "crate": "server"
+    },
+    {
+      "text": "Review removing a teammate",
       "crate": "server"
     },
     {
@@ -16423,6 +16435,10 @@
     {
       "text": "Tax is to be added, but no answer gives its rate.",
       "crate": "market"
+    },
+    {
+      "text": "Team access changed. Review the current devices and invitations.",
+      "crate": "server"
     },
     {
       "text": "Teammate",
