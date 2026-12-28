@@ -22,6 +22,7 @@ pub mod held;
 pub mod hub;
 mod language;
 mod location;
+mod memory;
 pub mod model;
 mod network;
 pub mod ops;

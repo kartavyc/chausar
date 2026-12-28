@@ -19,6 +19,7 @@ import {
   confirm,
   toast,
 } from "@/kit";
+import { BrowsingMemory } from "./memory";
 import { Sites } from "./sites";
 import { SupervisedProfiles } from "./supervised";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
@@ -41,6 +42,7 @@ export function Profiles({ settings = false }: { settings?: boolean }) {
   const [editing, setEditing] = useState<string | null>(null);
   return (
     <div className={settings ? "min-w-0" : "px-6 pb-10 pt-3 narrow:px-4"}>
+      {settings && <BrowsingMemory />}
       <Section
         title={t("Browser profiles")}
         aside={

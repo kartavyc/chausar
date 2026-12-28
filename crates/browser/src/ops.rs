@@ -2089,6 +2089,9 @@ async fn take_snapshot(c: &Ctx, i: SnapshotIn) -> Result<SnapshotOut> {
         view.recheck(c, &t)?;
     }
     let dialog = t.public_dialog();
+    if state == TabState::Agent && dialog.is_none() && s.person_needed.is_none() {
+        crate::memory::include(c, &t, &mut s.text);
+    }
     let (snapshot_id, changes) = {
         let mut refs = lock(&t.refs);
         if state == row.state

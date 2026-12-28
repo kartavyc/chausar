@@ -2,6 +2,8 @@ use super::*;
 use chausar_kernel::{Ctx, testkit};
 use tokio::sync::broadcast;
 
+mod memory;
+
 const URL: &str = "http://127.0.0.1:8000/sample";
 
 #[derive(Default)]
