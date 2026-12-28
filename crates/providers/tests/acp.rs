@@ -538,15 +538,15 @@ struct Owner {
     /// Set when a question was given up while still open: its card is withdrawn.
     withdrawn: Arc<AtomicBool>,
     decide: Box<dyn Fn(OwnAct) -> BoxFuture<'static, Permit> + Send + Sync>,
-    activity: Box<dyn Fn() -> BoxFuture<'static, chausar_kernel::Result<()>> + Send + Sync>,
+    activity: Box<dyn Fn() -> BoxFuture<'static, chausar_kernel::Result<DispatchGuard>> + Send + Sync>,
 }
 impl Owner {
     fn new(decide: impl Fn(OwnAct) -> BoxFuture<'static, Permit> + Send + Sync + 'static) -> Arc<Self> {
-        Self::with_activity(decide, || Box::pin(async { Ok(()) }))
+        Self::with_activity(decide, || Box::pin(async { Ok(permission_guard(true)) }))
     }
     fn with_activity(
         decide: impl Fn(OwnAct) -> BoxFuture<'static, Permit> + Send + Sync + 'static,
-        activity: impl Fn() -> BoxFuture<'static, chausar_kernel::Result<()>> + Send + Sync + 'static,
+        activity: impl Fn() -> BoxFuture<'static, chausar_kernel::Result<DispatchGuard>> + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
             asked: Arc::default(),
@@ -583,9 +583,18 @@ impl ToolHost for Owner {
         guard.1 = true;
         Ok(p)
     }
-    async fn before_native_action(&self) -> chausar_kernel::Result<()> {
+    async fn before_native_action(&self) -> chausar_kernel::Result<DispatchGuard> {
         (self.activity)().await
     }
+}
+fn permission_guard(allowed: bool) -> DispatchGuard {
+    Arc::new(move |dispatch| {
+        if !allowed {
+            return Err(chausar_kernel::Error::new(Code::Cancelled, "Synthetic access was revoked."));
+        }
+        dispatch();
+        Ok(())
+    })
 }
 fn said_yes() -> Arc<Owner> {
     Owner::new(|_| Box::pin(async { Permit::Yes }))
@@ -709,7 +718,7 @@ async fn denied_tool_payloads_cannot_be_published_after_a_successful_turn() {
 
 #[tokio::test]
 async fn native_grants_wait_for_activity_acknowledgement_and_fail_closed() {
-    for recorded in [true, false] {
+    for (recorded, allowed) in [(true, true), (false, false), (true, false)] {
         let p = Place::new();
         let entered = Arc::new(tokio::sync::Notify::new());
         let release = Arc::new(tokio::sync::Notify::new());
@@ -721,7 +730,7 @@ async fn native_grants_wait_for_activity_acknowledgement_and_fail_closed() {
                     entered.notify_one();
                     release.notified().await;
                     if recorded {
-                        Ok(())
+                        Ok(permission_guard(allowed))
                     } else {
                         Err(chausar_kernel::Error::new(Code::Unavailable, "Synthetic activity write failed."))
                     }
@@ -737,7 +746,7 @@ async fn native_grants_wait_for_activity_acknowledgement_and_fail_closed() {
         assert!(!p.has("permission_reply"));
         release.notify_one();
         tokio::time::timeout(Duration::from_secs(10), turn).await.unwrap().unwrap().unwrap();
-        let expected = if recorded {
+        let expected = if allowed {
             json!({"outcome":"selected", "optionId":"yes"})
         } else {
             json!({"outcome":"cancelled"})
@@ -748,12 +757,12 @@ async fn native_grants_wait_for_activity_acknowledgement_and_fail_closed() {
         while let Some(event) = rx.recv().await {
             activity |= matches!(event, TurnEvent::ToolActivity);
             tool_started |= matches!(&event, TurnEvent::ToolStarted { call, .. } if call == "native");
-            if !recorded {
+            if !allowed {
                 assert!(!format!("{event:?}").contains(DENIED_PAYLOAD));
             }
         }
         assert!(activity);
-        assert_eq!(tool_started, recorded);
+        assert_eq!(tool_started, allowed);
     }
 }
 

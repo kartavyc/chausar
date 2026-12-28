@@ -1,4 +1,4 @@
-//! A local ACP process that asks without sending any tool updates.
+//! A local ACP process for permission and recovery tests.
 
 use chausar_providers::{
     PrivateDir,
@@ -14,6 +14,11 @@ const FIXTURE: &str = "CHAUSAR_TEST_ACP_PERMISSION";
 const OUTCOME: &str = "CHAUSAR_TEST_ACP_PERMISSION_OUTCOME";
 pub const SESSION: &str = "sample-acp-permission-session";
 pub const LOCATION: &str = "sample-private-permission-location.txt";
+pub const PARTIAL: &str = "I have the sample ready.";
+pub const COMMAND_MARKER: &str = "sample-declined-execute-canary";
+pub const EDIT_MARKER: &str = "sample-declined-edit-canary";
+pub const OBSERVED_TITLE: &str = "Run observed sample";
+pub const DECLINED_REPLY: &str = "The sample requests were declined.";
 
 pub fn runtime(role: &str, place: &PrivateDir) -> Arc<Acp> {
     let mut launch = Launch::new(
@@ -38,6 +43,17 @@ fn fixture() {
         out.flush().unwrap();
     };
     let reply = |id: &Value, result: Value| send(json!({"jsonrpc":"2.0","id":id,"result":result}));
+    let update = |update: Value| {
+        send(json!({"jsonrpc":"2.0","method":"session/update",
+        "params":{"sessionId":SESSION,"update":update}}))
+    };
+    let ask = |id: &str, tool: Value| {
+        send(json!({"jsonrpc":"2.0","method":"session/request_permission","id":id,
+        "params":{"sessionId":SESSION,"toolCall":tool,"options":[
+            {"optionId":"yes","kind":"allow_once","name":"Allow once"},
+            {"optionId":"no","kind":"reject_once","name":"Reject once"}
+        ]}}));
+    };
     println!(); // End any partial line written by the test harness.
     let mut open_prompt = None;
     while let Some(line) = lines.next() {
@@ -56,12 +72,48 @@ fn fixture() {
             }
             "session/set_mode" | "session/delete" => reply(id, json!({})),
             "session/prompt" if role == "restore-stall" => {
-                send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":SESSION,
-                    "update":{"sessionUpdate":"agent_message_chunk",
-                        "content":{"type":"text","text":"Initial reply."}}}}));
+                update(json!({"sessionUpdate":"agent_message_chunk",
+                    "content":{"type":"text","text":"Initial reply."}}));
+                reply(id, json!({"stopReason":"end_turn"}));
+            }
+            "session/prompt" if role == "declined-tools" => {
+                let path = std::env::current_dir().unwrap().join(format!("{EDIT_MARKER}.txt"));
+                for (call, details) in [
+                    (
+                        "execute",
+                        json!({"kind":"execute","title":"Run a sample",
+                        "rawInput":{"command":format!("echo {COMMAND_MARKER}")}}),
+                    ),
+                    (
+                        "edit",
+                        json!({"kind":"edit","title":EDIT_MARKER,
+                        "rawInput":{"path":path},"locations":[{"path":path}]}),
+                    ),
+                ] {
+                    let mut announced = details;
+                    announced["sessionUpdate"] = "tool_call".into();
+                    announced["toolCallId"] = call.into();
+                    announced["status"] = "pending".into();
+                    update(announced);
+                    ask(call, json!({"toolCallId":call}));
+                    let answer: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+                    assert_eq!(answer["id"], call);
+                    assert_eq!(answer["result"]["outcome"]["optionId"], "no");
+                    update(
+                        json!({"sessionUpdate":"tool_call_update","toolCallId":call,"status":"cancelled"}),
+                    );
+                }
+                update(json!({"sessionUpdate":"tool_call","toolCallId":"observed","kind":"execute",
+                    "title":OBSERVED_TITLE,"status":"completed","rawOutput":"Observed sample result"}));
+                update(json!({"sessionUpdate":"agent_message_chunk",
+                    "content":{"type":"text","text":DECLINED_REPLY}}));
                 reply(id, json!({"stopReason":"end_turn"}));
             }
             "session/prompt" => {
+                if role == "command-stall" {
+                    update(json!({"sessionUpdate":"agent_message_chunk",
+                        "content":{"type":"text","text":PARTIAL}}));
+                }
                 let tool = match role.as_str() {
                     "command" | "command-stall" => {
                         json!({"toolCallId":"command","kind":"execute","title":"Run sample",
@@ -71,11 +123,7 @@ fn fixture() {
                         "locations":[{"path":LOCATION}]}),
                     _ => panic!("unknown fixture role"),
                 };
-                send(json!({"jsonrpc":"2.0","method":"session/request_permission","id":"permission",
-                "params":{"sessionId":SESSION,"toolCall":tool,"options":[
-                    {"optionId":"yes","kind":"allow_once","name":"Allow once"},
-                    {"optionId":"no","kind":"reject_once","name":"Reject once"}
-                ]}}));
+                ask("permission", tool);
                 let answer: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
                 assert_eq!(answer["id"], "permission");
                 let outcome_value = &answer["result"]["outcome"];
@@ -94,6 +142,7 @@ fn fixture() {
             }
             "session/cancel" => {
                 if let Some(prompt) = open_prompt.take() {
+                    std::fs::write(outcome.with_file_name("cancelled"), b"received").unwrap();
                     reply(&prompt, json!({"stopReason":"cancelled"}));
                 }
             }

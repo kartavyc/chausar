@@ -92,6 +92,11 @@ pub struct Past {
 /// Rechecks whether locally assembled input may still leave for the provider.
 pub type PromptGuard = Arc<dyn Fn() -> Result<()> + Send + Sync>;
 
+/// Rechecks permission and, if allowed, runs one nonblocking attempt to write or flush a frame.
+/// Called again when the pipe becomes writable. The callback must run synchronously after the
+/// check and at most once per attempt.
+pub type DispatchGuard = Arc<dyn Fn(&mut dyn FnMut()) -> Result<()> + Send + Sync>;
+
 pub struct TurnRequest {
     pub run_id: String,
     pub model: Option<String>,
@@ -147,9 +152,10 @@ pub trait ToolHost: Send + Sync {
     async fn permit(&self, _act: &OwnAct) -> Result<Permit> {
         Ok(Permit::No)
     }
-    /// Commit a record that an already authorized native action may run. A runtime must wait for
-    /// success before releasing an action it cannot track through `call`.
-    async fn before_native_action(&self) -> Result<()> {
+    /// Commit a record that an already authorized native action may run and return the guard for
+    /// writing its approval. A runtime must use the guard to release an action it cannot track
+    /// through `call`.
+    async fn before_native_action(&self) -> Result<DispatchGuard> {
         Err(Error::new(Code::Cancelled, "This work was stopped."))
     }
 }

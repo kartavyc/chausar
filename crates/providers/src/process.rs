@@ -1,15 +1,16 @@
 //! A child program that speaks JSON, one value per line, on its standard streams.
 
-use crate::runtime::PromptGuard;
+use crate::runtime::{DispatchGuard, PromptGuard};
 use chausar_kernel::{Error, Result};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::future::poll_fn;
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::task::{Poll, ready};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -72,53 +73,67 @@ impl Launch {
 
 struct Outgoing {
     line: String,
-    guarded: Option<(PromptGuard, oneshot::Sender<Result<bool>>)>,
+    guarded: Option<(DispatchGuard, oneshot::Sender<Result<bool>>)>,
+}
+
+fn poll_frame(
+    input: &mut (impl AsyncWrite + Unpin),
+    line: &[u8],
+    written: &mut usize,
+    cx: &mut Context<'_>,
+) -> Poll<ControlFlow<bool>> {
+    if *written < line.len() {
+        // Hold back the last JSON byte with the newline so that even EOF cannot complete a prefix.
+        let tail = line.len() - 2;
+        let end = if *written < tail { (*written + 16 * 1024).min(tail) } else { line.len() };
+        match ready!(Pin::new(&mut *input).poll_write(cx, &line[*written..end])) {
+            Ok(0) | Err(_) => return Poll::Ready(ControlFlow::Break(false)),
+            // Record the bytes even if the authorization transaction fails at commit.
+            Ok(n) => *written += n,
+        }
+        if *written < line.len() {
+            return Poll::Ready(ControlFlow::Continue(()));
+        }
+    }
+    // Flush in the same attempt as the last write. Some platforms may need another poll.
+    Pin::new(input).poll_flush(cx).map(|result| ControlFlow::Break(result.is_ok()))
 }
 
 async fn write_guarded(
     input: &mut (impl AsyncWrite + Unpin),
     line: &[u8],
-    guard: &PromptGuard,
+    guard: &DispatchGuard,
     mut reply: oneshot::Sender<Result<bool>>,
     stop: &CancellationToken,
 ) -> bool {
     let mut written = 0;
-    // Hold back the last JSON byte with the newline. The pipe can take only part of a frame,
-    // and closing stdin may otherwise let a reader parse an undelimited value at EOF.
-    let tail = line.len() - 2;
     let sent = poll_fn(|cx| {
-        while written < line.len() {
-            if reply.poll_closed(cx).is_ready() {
+        loop {
+            if reply.poll_closed(cx).is_ready() || stop.is_cancelled() {
                 return Poll::Ready(None);
             }
-            if let Err(error) = guard() {
+            let mut attempt = Poll::Pending;
+            if let Err(error) = guard(&mut || {
+                if !reply.is_closed() && !stop.is_cancelled() {
+                    attempt = poll_frame(input, line, &mut written, cx);
+                }
+            }) {
                 return Poll::Ready(Some(Err(error)));
             }
-            if reply.is_closed() {
+            if attempt.is_pending() && (reply.is_closed() || stop.is_cancelled()) {
                 return Poll::Ready(None);
             }
-            let end = if written < tail { (written + 16 * 1024).min(tail) } else { line.len() };
-            match ready!(Pin::new(&mut *input).poll_write(cx, &line[written..end])) {
-                Ok(0) | Err(_) => return Poll::Ready(Some(Ok(false))),
-                Ok(n) => written += n,
+            if let ControlFlow::Break(sent) = ready!(attempt) {
+                return Poll::Ready(Some(Ok(sent)));
             }
-        }
-        match Pin::new(&mut *input).poll_flush(cx) {
-            Poll::Ready(result) => Poll::Ready(Some(Ok(result.is_ok()))),
-            Poll::Pending if reply.poll_closed(cx).is_ready() => Poll::Ready(None),
-            // Some platforms queue writes asynchronously. Stop the child if the flush
-            // is still waiting and authorization has changed.
-            Poll::Pending => match guard() {
-                Ok(()) => Poll::Pending,
-                Err(error) => Poll::Ready(Some(Err(error))),
-            },
         }
     })
     .await;
-    let open = match &sent {
-        Some(Ok(sent)) => *sent,
-        Some(Err(_)) | None => written == 0,
-    };
+    let open = !stop.is_cancelled()
+        && match &sent {
+            Some(Ok(sent)) => *sent,
+            Some(Err(_)) | None => written == 0,
+        };
     if !open {
         // A prefix may already be visible to the child. Further messages would continue its frame.
         stop.cancel();
@@ -259,14 +274,31 @@ impl Process {
 
     pub(crate) async fn send_guarded(&self, v: &Value, guard: Option<&PromptGuard>) -> Result<bool> {
         let Some(guard) = guard else { return Ok(self.send(v).await) };
+        let guard = guard.clone();
+        self.send_dispatch_guarded(
+            v,
+            Arc::new(move |dispatch| {
+                guard()?;
+                dispatch();
+                Ok(())
+            }),
+        )
+        .await
+    }
+
+    pub(crate) async fn send_dispatch_guarded(&self, v: &Value, guard: DispatchGuard) -> Result<bool> {
         let (reply, sent) = oneshot::channel();
-        if !self.queue(v, Some((guard.clone(), reply))).await {
+        if !self.queue(v, Some((guard, reply))).await {
             return Ok(false);
         }
         sent.await.unwrap_or(Ok(false))
     }
 
-    async fn queue(&self, v: &Value, guarded: Option<(PromptGuard, oneshot::Sender<Result<bool>>)>) -> bool {
+    async fn queue(
+        &self,
+        v: &Value,
+        guarded: Option<(DispatchGuard, oneshot::Sender<Result<bool>>)>,
+    ) -> bool {
         let to = self.stdin.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let Some(to) = to.filter(|_| !self.is_gone()) else { return false };
         to.send(Outgoing { line: v.to_string(), guarded }).await.is_ok()

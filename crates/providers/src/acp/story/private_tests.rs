@@ -156,6 +156,23 @@ fn a_result_without_status_or_kind_still_records_an_attempt_before_failure() {
 }
 
 #[test]
+fn an_interrupted_native_call_keeps_activity_after_it_starts() {
+    let start = json!({"sessionUpdate":"tool_call","toolCallId":"native","kind":"execute",
+        "title":"Run sample","status":"pending","rawInput":{"command":"echo sample"}});
+    let mut story = Story::default();
+    assert!(story.on(&start).is_empty());
+    assert!(story.finish_tools(false).is_empty());
+
+    let mut story = Story::default();
+    assert!(story.on(&start).is_empty());
+    let progress = json!({"sessionUpdate":"tool_call_update","toolCallId":"native","status":"in_progress"});
+    assert!(matches!(story.on(&progress).as_slice(), [TurnEvent::ToolActivity]));
+    assert!(matches!(story.finish_tools(false).as_slice(),
+        [TurnEvent::ToolStarted { call, name, title, input }]
+        if call == "native" && name == "shell" && title == "echo sample" && input == &start["rawInput"]));
+}
+
+#[test]
 fn a_permission_request_can_identify_a_partial_private_call_without_showing_an_approval() {
     let mut story = Story::default();
     assert!(

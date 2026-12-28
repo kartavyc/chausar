@@ -499,29 +499,54 @@ impl Asks {
         let yes = got == Some(Permit::Yes);
         let reply = choose(&ask.options, yes);
         let allowing = yes && reply["outcome"]["outcome"] == "selected";
-        // After an allow reply the provider can act without sending any further tool updates.
-        let ready = !allowing
-            || tokio::select! {
+        if allowing {
+            // After an allow reply the provider can act without sending any further tool updates.
+            let guard = tokio::select! {
                 biased;
-                _ = req.cancel.cancelled() => false,
-                ready = async {
+                _ = req.cancel.cancelled() => None,
+                guard = async {
                     if events.send(TurnEvent::ToolActivity).await.is_err() || req.cancel.is_cancelled() {
-                        return false;
+                        return None;
                     }
                     match req.tools.before_native_action().await {
-                        Ok(()) => true,
+                        Ok(guard) => Some(guard),
                         Err(e) => {
                             tracing::warn!(code = ?e.code, "native tool activity could not be recorded");
-                            false
+                            None
                         }
                     }
-                } => ready,
+                } => guard,
             };
-        let stopped = req.cancel.is_cancelled() || !ready;
-        if stopped || !allowing {
+            if let Some(guard) = guard.filter(|_| !req.cancel.is_cancelled()) {
+                let cancel = req.cancel.clone();
+                let dispatch: DispatchGuard = std::sync::Arc::new(move |write| {
+                    if cancel.is_cancelled() {
+                        return Err(fault::stopped());
+                    }
+                    guard(write)
+                });
+                let send = peer.reply_guarded(ask.id.clone(), reply, dispatch);
+                let sent = tokio::select! {
+                    biased;
+                    sent = tokio::time::timeout(QUICK, send) => sent.ok(),
+                    _ = req.cancel.cancelled() => None,
+                };
+                match sent {
+                    Some(Ok(true)) => return,
+                    Some(Err(e)) => tracing::warn!(code = ?e.code, "native tool reply was blocked"),
+                    Some(Ok(false)) | None => {
+                        story.deny_tool(&ask.tool_call, &ask.act.request);
+                        peer.stop();
+                        return;
+                    }
+                }
+            }
             story.deny_tool(&ask.tool_call, &ask.act.request);
+            peer.reply(ask.id, cancelled()).await;
+            return;
         }
-        if stopped {
+        story.deny_tool(&ask.tool_call, &ask.act.request);
+        if req.cancel.is_cancelled() {
             peer.reply(ask.id, cancelled()).await;
             return;
         }

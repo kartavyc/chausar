@@ -87,9 +87,8 @@ pub(crate) fn run_is_allowed(tx: &Tx, r: &run::Run) -> Result<bool> {
         return Ok(false);
     }
     for device in &people {
-        if (model_chat && !openai::current_reader(tx, &r.conversation_id, device)?)
-            || (tx.agent_scope(device, &r.workspace_id)?.is_some()
-                && !tx.member_can_write(device, &r.workspace_id)?)
+        if !tx.member_can_write(device, &r.workspace_id)?
+            || (model_chat && !openai::current_reader(tx, &r.conversation_id, device)?)
         {
             return Ok(false);
         }
@@ -298,6 +297,8 @@ impl Hand {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chausar_kernel::{Actor, Clock, Role, testkit};
+    use serde_json::json;
 
     #[test]
     fn narrowing_twice_is_narrowing_once() {
@@ -326,5 +327,59 @@ mod tests {
         }
         assert!(crate::only::within(hand.tools.as_deref(), "runs.report"));
         assert!(!crate::only::within(hand.tools.as_deref(), "objects.query"));
+    }
+
+    #[tokio::test]
+    async fn unrestricted_member_loses_run_write_access_when_downgraded_to_viewer() {
+        let k = testkit::open(
+            testkit::temp_home(),
+            Clock::manual(testkit::START),
+            vec![Box::new(crate::Agents), Box::new(chausar_server::ServerModule::default())],
+        );
+        let device = "dev_fixture";
+        let owner = testkit::owner(&k);
+        let ws = owner.workspace().unwrap();
+        let agent = owner.call("agents.create", json!({"name":"Sample agent"})).await.unwrap();
+        let chat = owner.call("conversations.create", json!({"agent_ids":[agent["id"]]})).await.unwrap();
+        let starter = Actor::Person { device_id: device.into(), role: Role::Member };
+        let saved = k
+            .db()
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces)
+                 VALUES(?1,'Fixture','member','synthetic',0,?2)",
+                    params![device, json!([ws]).to_string()],
+                )?;
+                let id = flow::start(
+                    tx,
+                    ws,
+                    flow::NewRun::new(
+                        chat["id"].as_str().unwrap(),
+                        agent["id"].as_str().unwrap(),
+                        run::RunKind::Chat,
+                        "Sample work",
+                        &starter,
+                    ),
+                )?;
+                let saved = run::get(tx, &id)?;
+                assert_eq!(of_run(tx, &id)?, vec![device.to_string()]);
+                assert!(tx.agent_scope(device, ws)?.is_none());
+                assert!(run_is_allowed(tx, &saved)?);
+                Ok(saved)
+            })
+            .unwrap();
+        k.db()
+            .write(|tx| {
+                tx.execute("UPDATE devices SET role='viewer' WHERE id=?", [device])?;
+                Ok(())
+            })
+            .unwrap();
+        k.db()
+            .write(|tx| {
+                assert!(tx.agent_scope(device, ws)?.is_none());
+                assert!(!run_is_allowed(tx, &saved)?);
+                Ok(())
+            })
+            .unwrap();
     }
 }

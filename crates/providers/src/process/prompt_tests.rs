@@ -6,16 +6,17 @@ use tokio::io::{AsyncReadExt, duplex};
 const PROMPT: &str = r#"{"text":"synthetic approval"}"#;
 const NEXT: &str = "{\"next\":true}\n";
 
-fn guarded(allowed: Arc<AtomicBool>) -> (Outgoing, oneshot::Receiver<Result<bool>>) {
+fn guarded(line: &str, allowed: Arc<AtomicBool>) -> (Outgoing, oneshot::Receiver<Result<bool>>) {
     let (reply, sent) = oneshot::channel();
-    let guard: PromptGuard = Arc::new(move || {
+    let guard: DispatchGuard = Arc::new(move |dispatch| {
         if allowed.load(Ordering::Relaxed) {
+            dispatch();
             Ok(())
         } else {
             Err(Error::new(Code::NotAllowedNow, "Synthetic approval revoked."))
         }
     });
-    (Outgoing { line: PROMPT.into(), guarded: Some((guard, reply)) }, sent)
+    (Outgoing { line: line.into(), guarded: Some((guard, reply)) }, sent)
 }
 
 #[tokio::test]
@@ -25,7 +26,7 @@ async fn revocation_under_pipe_backpressure_aborts_the_frame() {
     let (stop, gone) = (CancellationToken::new(), CancellationToken::new());
     let mut writer = std::pin::pin!(write_lines(stdin, lines, stop.clone(), gone.clone()));
     let allowed = Arc::new(AtomicBool::new(true));
-    let (message, mut sent) = guarded(allowed.clone());
+    let (message, mut sent) = guarded(PROMPT, allowed.clone());
     assert!(queue.try_send(message).is_ok());
     assert!(queue.try_send(Outgoing { line: NEXT.trim_end().into(), guarded: None }).is_ok());
 
@@ -52,7 +53,7 @@ async fn dropping_a_backpressured_prompt_stops_the_writer() {
     let (queue, lines) = mpsc::channel(1);
     let (stop, gone) = (CancellationToken::new(), CancellationToken::new());
     let mut writer = std::pin::pin!(write_lines(stdin, lines, stop.clone(), gone.clone()));
-    let (message, sent) = guarded(Arc::new(AtomicBool::new(true)));
+    let (message, sent) = guarded(PROMPT, Arc::new(AtomicBool::new(true)));
     assert!(queue.try_send(message).is_ok());
     assert!(futures::poll!(&mut writer).is_pending());
 
@@ -72,8 +73,8 @@ async fn refusal_before_writing_leaves_the_pipe_available() {
     let (stdin, mut child) = duplex(2 * PROMPT.len());
     let (queue, lines) = mpsc::channel(2);
     let (stop, gone) = (CancellationToken::new(), CancellationToken::new());
-    let (blocked, refused) = guarded(Arc::new(AtomicBool::new(false)));
-    let (allowed, sent) = guarded(Arc::new(AtomicBool::new(true)));
+    let (blocked, refused) = guarded(PROMPT, Arc::new(AtomicBool::new(false)));
+    let (allowed, sent) = guarded(PROMPT, Arc::new(AtomicBool::new(true)));
     assert!(queue.try_send(blocked).is_ok());
     assert!(queue.try_send(allowed).is_ok());
     drop(queue);
@@ -85,4 +86,34 @@ async fn refusal_before_writing_leaves_the_pipe_available() {
     let mut received = String::new();
     child.read_to_string(&mut received).await.unwrap();
     assert_eq!(received, format!("{PROMPT}\n"));
+}
+
+#[tokio::test]
+async fn acp_allow_reply_rechecks_access_before_completing_the_frame() {
+    let allow =
+        r#"{"jsonrpc":"2.0","id":"permission","result":{"outcome":{"outcome":"selected","optionId":"yes"}}}"#;
+    let (stdin, mut child) = duplex(allow.len() - 1);
+    let (queue, lines) = mpsc::channel(2);
+    let (stop, gone) = (CancellationToken::new(), CancellationToken::new());
+    let mut writer = std::pin::pin!(write_lines(stdin, lines, stop.clone(), gone.clone()));
+    let allowed = Arc::new(AtomicBool::new(true));
+    let (message, mut receipt) = guarded(allow, allowed.clone());
+    assert!(queue.try_send(message).is_ok());
+    assert!(queue.try_send(Outgoing { line: NEXT.trim_end().into(), guarded: None }).is_ok());
+
+    assert!(futures::poll!(&mut writer).is_pending());
+    assert!(matches!(receipt.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+    allowed.store(false, Ordering::Relaxed);
+    let mut prefix = vec![0; allow.len() - 1];
+    child.read_exact(&mut prefix).await.unwrap();
+
+    assert!(futures::poll!(&mut writer).is_pending());
+    assert_eq!(receipt.try_recv().unwrap().unwrap_err().code, Code::NotAllowedNow);
+    assert!(stop.is_cancelled());
+    assert!(queue.is_closed());
+    gone.cancel();
+    writer.await;
+    child.read_to_end(&mut prefix).await.unwrap();
+    assert_eq!(prefix.as_slice(), &allow.as_bytes()[..allow.len() - 1]);
+    assert!(serde_json::from_slice::<Value>(&prefix).is_err(), "EOF cannot complete the allow reply");
 }

@@ -15,7 +15,7 @@ use crate::toolbox::{Toolbox, project_called};
 use crate::types::*;
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, ToolSpec, Tx, kernel::WorkflowForm};
 use chausar_providers::runtime::{
-    Ended, Input, OwnAct, Permit, PromptGuard, ToolHost, TurnEvent, TurnRequest, Usage,
+    DispatchGuard, Ended, Input, OwnAct, Permit, PromptGuard, ToolHost, TurnEvent, TurnRequest, Usage,
 };
 use chausar_providers::{PrivateDir, ProviderHub, Resolved, RunUsage};
 use rusqlite::params;
@@ -120,23 +120,39 @@ impl ToolHost for TurnTools {
         self.host.permit(act).await
     }
 
-    async fn before_native_action(&self) -> Result<()> {
+    async fn before_native_action(&self) -> Result<DispatchGuard> {
         let stopped = || Error::new(Code::Cancelled, "This work was stopped.");
-        let k = &self.ctx.k;
+        let k = self.ctx.k.clone();
         let hub = k.ext::<ProviderHub>().ok_or_else(stopped)?;
-        k.db().write_as(&self.ctx.actor.to_string(), |tx| {
-            if self.cancel.is_cancelled()
+        let actor = self.ctx.actor.to_string();
+        let (run, provider, cancel) = (self.run.clone(), self.provider.clone(), self.cancel.clone());
+        let authorize = move |tx: &Tx| {
+            if cancel.is_cancelled()
                 || k.stopping().is_cancelled()
-                || !super::holds(tx, &self.run.id, self.run.turn)?
-                || plan::closed(tx, &self.run.agent_id, &self.run.id)?
-                || chausar_kernel::hold::is_held(tx, &self.run.workspace_id)?
-                || !crate::access::run_is_allowed(tx, &self.run)?
-                || hub.taken_away(tx, &self.run.workspace_id, &self.provider)?.is_some()
+                || !super::holds(tx, &run.id, run.turn)?
+                || plan::closed(tx, &run.agent_id, &run.id)?
+                || chausar_kernel::hold::is_held(tx, &run.workspace_id)?
+                || !crate::access::run_is_allowed(tx, &get(tx, &run.id)?)?
+                || hub.taken_away(tx, &run.workspace_id, &provider)?.is_some()
             {
                 return Err(stopped());
             }
+            Ok(())
+        };
+        // Commit the record before the first byte is queued. Each writer poll gets a fresh
+        // transaction, so a role or run change can commit while the pipe is backpressured.
+        let db = self.ctx.k.db().clone();
+        db.write_as(&actor, |tx| {
+            authorize(tx)?;
             native::dispatching(tx, &self.run, &self.provider.provider_id)
-        })
+        })?;
+        Ok(Arc::new(move |dispatch: &mut dyn FnMut()| {
+            db.write_as(&actor, |tx| {
+                authorize(tx)?;
+                dispatch();
+                Ok(())
+            })
+        }))
     }
 }
 

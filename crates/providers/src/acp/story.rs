@@ -33,6 +33,12 @@ struct DeniedTool {
     known_wrapper_target: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HoldTool {
+    Identity,
+    Permission,
+}
+
 #[derive(Default)]
 pub struct Story {
     /// Chausar's tools, if the program was given them.
@@ -52,7 +58,7 @@ pub struct Story {
     open: Option<(String, String)>,
     items: u64,
     tools: HashMap<String, Value>,
-    pending_identity: Vec<String>,
+    pending_tools: Vec<(String, HoldTool)>,
     /// Denied IDs stay hidden through completion. Only classification flags survive eviction.
     denied_calls: HashMap<String, DeniedTool>,
     /// Keep wrapper IDs through renames, and remember which permissions made a call ambiguous.
@@ -155,7 +161,10 @@ impl Story {
         // Keep ordinary provider tools with their own nested steps unchanged.
         if let Some(parent) = u["parentToolCallId"].as_str().filter(|p| !p.is_empty())
             && (self.helpers.has(parent)
-                || self.pending_identity.iter().any(|id| id == parent)
+                || self
+                    .pending_tools
+                    .iter()
+                    .any(|(id, reason)| id == parent && *reason == HoldTool::Identity)
                 || !self.open_tool(parent))
         {
             return self.child(parent, u).into_iter().collect();
@@ -276,7 +285,7 @@ impl Story {
             return;
         }
         let buffered = self.tools.remove(id);
-        self.pending_identity.retain(|call| call != id);
+        self.pending_tools.retain(|(call, _)| call != id);
         let forbidden = self.held
             && (self.unapproved_kind(request) || buffered.as_ref().is_some_and(|u| self.unapproved_kind(u)));
         let denied = self.denied_calls.entry(id.into()).or_default();
@@ -341,11 +350,13 @@ impl Story {
         let read = matches!(all["kind"].as_str(), Some("read" | "search" | "fetch"));
         let read_like = read || matches!(all["kind"].as_str(), None | Some("other"));
         let mut out = vec![];
-        let mut pending = self.pending_identity.iter().any(|id| id == call);
-        if !pending && (wrapper || !known && !helper && (orphan || read_like && !own)) {
-            // A generic read can acquire its MCP identity on a later update. Hold its title,
-            // input and result until all the updates in this turn have been seen.
-            self.pending_identity.push(call.into());
+        let mut pending = self.pending_tools.iter().any(|(id, _)| id == call);
+        if !pending && (wrapper || !known && !helper && (orphan || !own)) {
+            // A generic call can acquire its MCP identity on a later update. A native call may
+            // announce its details before a permission request arrives. Hold both until turn end.
+            let reason =
+                if wrapper || orphan || read_like { HoldTool::Identity } else { HoldTool::Permission };
+            self.pending_tools.push((call.into(), reason));
             pending = true;
         }
         if !known && !orphan {
@@ -385,15 +396,16 @@ impl Story {
                 });
             }
         }
-        let pending = std::mem::take(&mut self.pending_identity);
-        if !success {
-            return out;
-        }
-        for call in pending {
+        for (call, reason) in std::mem::take(&mut self.pending_tools) {
             let Some(all) = self.tools.remove(&call) else { continue };
+            // On failure, retain evidence from native tools that reported actual activity.
+            // Ambiguous identities and mere announcements stay private.
+            if !success && (reason == HoldTool::Identity || !has_acted(&all)) {
+                continue;
+            }
             let identified = match self.wrappers.get(&call) {
                 Some(invalidated) => !invalidated && private_tools::target(&all).is_some(),
-                None => has_label(&all),
+                None => reason == HoldTool::Permission || has_label(&all),
             };
             if identified {
                 out.extend(self.report_tool(&call, &all, false, false));

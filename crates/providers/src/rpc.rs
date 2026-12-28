@@ -2,7 +2,7 @@
 //! use it; they differ only in whether messages carry `"jsonrpc": "2.0"`.
 
 use crate::process::{Launch, Process};
-use crate::runtime::PromptGuard;
+use crate::runtime::{DispatchGuard, PromptGuard};
 use chausar_kernel::{Error, Result};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -160,6 +160,9 @@ impl Peer {
     }
     pub async fn reply(&self, id: Value, result: Value) {
         self.process.send(&self.frame(json!({ "id": id, "result": result }))).await;
+    }
+    pub(crate) async fn reply_guarded(&self, id: Value, result: Value, guard: DispatchGuard) -> Result<bool> {
+        self.process.send_dispatch_guarded(&self.frame(json!({ "id": id, "result": result })), guard).await
     }
     pub async fn refuse(&self, id: Value, code: i64, message: &str) {
         self.process
