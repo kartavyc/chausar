@@ -1,6 +1,24 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "If the workspace requires one AI for all agents, that setting takes priority.":
+    "अगर कार्यस्थल के सभी एजेंट के लिए एक AI तय है, तो वही सेटिंग पहले लागू होगी।",
+  "AI for this step": "इस कदम के लिए AI",
+  "This step follows the agent’s AI settings. Other chats stay the same.":
+    "यह कदम एजेंट की AI सेटिंग इस्तेमाल करता है। दूसरी चैट में कोई बदलाव नहीं होगा।",
+  "Only this step uses this choice. It won’t switch to a backup account.":
+    "यह चुनाव सिर्फ़ इस कदम के लिए है। यह किसी दूसरे खाते पर नहीं जाएगा।",
+  "Choose an AI for this step again, or follow the agent’s settings.":
+    "इस कदम के लिए AI फिर से चुनें या एजेंट की सेटिंग इस्तेमाल करें।",
+  "The workspace requires one AI for all agents. It takes priority over this choice.":
+    "इस कार्यस्थल के सभी एजेंट के लिए एक ही AI तय है। इस चुनाव से पहले वही लागू होगा।",
+  "Check which account will receive each step’s instructions and material. Steps without a choice follow their agent.":
+    "जाँचें कि हर कदम के निर्देश और सामग्री किस खाते को मिलेंगे। जिन कदमों के लिए खाता नहीं चुना गया है, वे अपने एजेंट की सेटिंग इस्तेमाल करेंगे।",
+  "The model uses its usual thinking level.": "मॉडल अपनी सामान्य क्षमता से सोचेगा।",
+  "Review the steps and their AI settings before publishing.":
+    "प्रकाशित करने से पहले कदमों और उनकी AI सेटिंग की जाँच करें।",
+  "A separate AI needs an agent step outside a chat and only scheduled starts.":
+    "अलग AI चुनने के लिए एजेंट का कदम चैट से बाहर हो और वर्कफ़्लो सिर्फ़ तय समय पर शुरू हो।",
   "Agent suggests a change": "एजेंट ने बदलाव सुझाया है",
   "Changes the agent is considering": "एजेंट जिन बदलावों पर विचार कर रहा है",
   "The workflow changed while the agent was writing. Ask again to review a fresh suggestion.":

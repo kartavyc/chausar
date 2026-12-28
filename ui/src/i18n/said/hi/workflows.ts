@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can change the AI for a workflow step.": "सिर्फ़ मालिक वर्कफ़्लो के किसी कदम का AI बदल सकते हैं।",
+  "Review the AI settings and publish the workflow before running it.":
+    "चलाने से पहले AI सेटिंग की जाँच करें और वर्कफ़्लो प्रकाशित करें।",
+  "The AI account, model or thinking level for this step is unavailable.":
+    "इस कदम के लिए चुना गया AI खाता, मॉडल या सोचने का स्तर उपलब्ध नहीं है।",
+  "Choose a connected account and a listed model, or follow the agent’s AI settings.":
+    "जुड़ा हुआ खाता और सूची से मॉडल चुनें या एजेंट की AI सेटिंग इस्तेमाल करें।",
+  "A separate AI needs an agent step outside a chat and only scheduled starts.":
+    "अलग AI चुनने के लिए एजेंट का कदम चैट से बाहर हो और वर्कफ़्लो सिर्फ़ तय समय पर शुरू हो।",
+  "Remove the AI choice or check the workflow starts and chat settings.":
+    "AI का चुनाव हटाएँ या वर्कफ़्लो शुरू होने के तरीके और चैट की सेटिंग जाँचें।",
   "Track items in a repeating check for changes to records or a read result.":
     "रिकॉर्ड या पढ़े गए नतीजे में बदलाव देखने के लिए दोहराई जाने वाली जाँच चुनें।",
   "Check the item field names.": "चीज़ों के फ़ील्ड के नाम जाँचें।",

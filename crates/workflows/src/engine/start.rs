@@ -56,6 +56,7 @@ fn start_under(
     loops: &[Step],
 ) -> Result<Run> {
     chausar_kernel::hold::require_running(tx, &n.workspace_id)?;
+    crate::step_ai::start(tx, &n)?;
     let id = new_id("wfr");
     let (root, depth) = parent.map_or_else(|| (id.clone(), 0), |(r, _)| (r.root_run_id.clone(), r.depth + 1));
     tx.execute(

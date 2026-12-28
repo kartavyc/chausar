@@ -53,10 +53,15 @@ pub struct CheckInChoice {
 pub enum CheckInModel {
     FollowAgent,
     Selected(CheckInChoice),
+    /// A published workflow pins the connected account reviewed for this step.
+    ReviewedStep(CheckInChoice, String),
 }
 
 /// Agents checks a selection without starting a model or testing an account.
 pub struct ValidateCheckIn(pub fn(&Kernel, &Connection, &str, &CheckInChoice) -> Result<()>);
+
+/// Opaque local identity of the connected client, account and workspace grant.
+pub struct StepAiRevision(pub fn(&Kernel, &Connection, &str, &CheckInChoice) -> Result<String>);
 
 /// Workflows identifies the actual routine run and verifies the work still matches.
 pub struct ResolveCheckIn(pub fn(&Connection, &str, &Actor, crate::Ms) -> Result<Option<CheckInModel>>);

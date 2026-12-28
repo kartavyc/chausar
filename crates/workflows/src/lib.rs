@@ -25,6 +25,7 @@ mod portable;
 pub mod routines;
 pub mod schedule;
 pub mod shape;
+mod step_ai;
 pub mod trigger;
 pub mod validate;
 pub mod waking;

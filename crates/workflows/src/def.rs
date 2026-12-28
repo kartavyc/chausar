@@ -472,6 +472,9 @@ pub enum Compare {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AgentConfig {
+    /// Owner-reviewed account for this scheduled agent step in its own work chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_ai: Option<chausar_kernel::check_in::CheckInChoice>,
     /// The workspace's lead agent unless set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,

@@ -192,6 +192,17 @@ pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
                 return Err(Error::new(Code::Conflict, "This desktop page is already waiting for an answer."));
             }
         }
+        // An approval can edit the ask. Never carry a step's private choice
+        // into an existing conversation or silently undo an edited choice.
+        if c.approval().is_some()
+            && matches!(&c.actor, Actor::Workflow { workflow_id, .. } if workflow_id.starts_with("wfl_"))
+            && let Some(lookup) = c.k.ext::<chausar_kernel::check_in::ResolveCheckIn>()
+            && let Some(chausar_kernel::check_in::CheckInModel::ReviewedStep(pick, _)) =
+                lookup.0(tx, &ws, &c.actor, tx.now)?
+            && (i.conversation_id.is_some() || i.choice != Some(serde_json::from_value(json!(pick))?))
+        {
+            return Err(chausar_kernel::people::nothing_here());
+        }
         incoming::admit(&c.k, tx, &ws, &a.id, &c.actor)?;
         let title = i.title.clone().unwrap_or_else(|| brief(&prompt, 80));
         let conv = match &i.conversation_id {

@@ -57,11 +57,13 @@ export function CheckInPicker({
   choice,
   onChange,
   canFollow = true,
+  step = false,
 }: {
   list: Provider[];
   choice: Pick;
   onChange: (pick: CheckInChoice | null) => void;
   canFollow?: boolean;
+  step?: boolean;
 }) {
   const available = list.filter(eligible);
   const p = available.find((x) => x.id === choice?.provider_id);
@@ -72,9 +74,9 @@ export function CheckInPicker({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-3">
-        <Field label={t("AI for this check-in")} className="min-w-44 flex-1">
+        <Field label={step ? t("AI for this step") : t("AI for this check-in")} className="min-w-44 flex-1">
           <Select
-            value={choice?.provider_id ?? "agent"}
+            value={choice?.provider_id ?? (step && !canFollow ? "" : "agent")}
             onChange={(id) => {
               const next = available.find((x) => x.id === id);
               if (next) {
@@ -134,11 +136,15 @@ export function CheckInPicker({
           ? t("Choose a model first")
           : invalid
             ? t("This choice is unavailable. Choose a connected account and a listed model.")
-            : choice
-              ? t(
-                  "Only this check-in uses this choice. If the account stops working, the check-in won’t switch accounts.",
-                )
-              : t("Each check uses the agent’s AI settings when it starts. Other chats stay the same.")}
+            : step
+              ? choice
+                ? t("Only this step uses this choice. It won’t switch to a backup account.")
+                : t("This step follows the agent’s AI settings. Other chats stay the same.")
+              : choice
+                ? t(
+                    "Only this check-in uses this choice. If the account stops working, the check-in won’t switch accounts.",
+                  )
+                : t("Each check uses the agent’s AI settings when it starts. Other chats stay the same.")}
       </p>
     </div>
   );

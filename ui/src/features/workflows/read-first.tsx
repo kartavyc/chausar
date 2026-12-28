@@ -1,5 +1,7 @@
-import { type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useAction, useOp } from "@/engine";
+import { hasStepAI, StepAIReview } from "./step-ai";
+import { notOwners } from "./hands";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, Load, toast } from "@/kit";
@@ -72,14 +74,28 @@ export function Reads({ lines }: { lines: string[] }) {
 export function ReadWorkflow({
   id,
   version,
+  expected,
   onClose,
 }: {
   id: string;
   version?: number;
+  expected: string;
   onClose: () => void;
 }) {
-  const q = useOp("workflows.get", { id, version: version ?? null });
+  const q = useOp("workflows.get", { id, version: version ?? null }, { topics: ["workflows", "providers"] });
   const v = q.data;
+  const review =
+    v && "step_ai_review" in v && typeof v.step_ai_review === "string" ? v.step_ai_review : undefined;
+  // A refetch must not silently substitute a new login under the same account ID.
+  const [seen, setSeen] = useState<string>();
+  if (review && !seen && !q.isFetching) setSeen(review);
+  const same =
+    v &&
+    v.id === id &&
+    v.hash === expected &&
+    (version == null || v.shown_version === version) &&
+    (!seen || !review || seen === review);
+  const ai = v && (hasStepAI(v.definition) || !notOwners(v.hands));
   const publish = useAction("workflows.publish", {
     onSuccess: () => {
       toast({ title: t("It is live, and it is yours now."), tone: "done" });
@@ -89,16 +105,50 @@ export function ReadWorkflow({
   return (
     <ReadFirst
       title={t('Make "{title}" live?', { title: v?.title ?? "" })}
+      about={
+        v && !notOwners(v.hands) ? t("Review the steps and their AI settings before publishing.") : undefined
+      }
       action={t("Make it live")}
       busy={publish.isPending}
       onYes={
-        v && !q.isFetching
-          ? () => publish.mutate({ id, version: v.shown_version, hash: v.hash, read: true })
+        same &&
+        !q.isFetching &&
+        !q.error &&
+        (!hasStepAI(v.definition) || !!review) &&
+        !v.problems.some((p) => p.severity === "error")
+          ? () => {
+              const input = {
+                id,
+                version: v.shown_version,
+                hash: v.hash,
+                read: true,
+                step_ai_review: review,
+              };
+              publish.mutate(input);
+            }
           : undefined
       }
       onClose={onClose}
     >
-      <Load query={q}>{(x) => <Reads lines={x.reads} />}</Load>
+      <Load query={q}>
+        {(x) =>
+          same ? (
+            <>
+              {ai && <StepAIReview def={x.definition} />}
+              {x.problems
+                .filter((p) => p.severity === "error")
+                .map((p, i) => (
+                  <p key={i} role="alert">
+                    {said(p.message)} {said(p.fix)}
+                  </p>
+                ))}
+              <Reads lines={x.reads} />
+            </>
+          ) : (
+            <p role="alert">{said("The selected workflow version has changed. Review it again.")}</p>
+          )
+        }
+      </Load>
     </ReadFirst>
   );
 }

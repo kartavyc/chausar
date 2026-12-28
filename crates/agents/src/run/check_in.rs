@@ -57,6 +57,22 @@ pub(super) fn validate(k: &Kernel, db: &Connection, ws: &str, pick: &CheckInChoi
     hub.check_pick(db, ws, &choice(pick)?).map_err(|_| unavailable())
 }
 
+/// A replacement login or a revoked and re-granted account must not inherit
+/// a workflow's review, even when the provider and model IDs are unchanged.
+pub(super) fn revision(k: &Kernel, db: &Connection, ws: &str, pick: &CheckInChoice) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let hub = k.ext::<ProviderHub>().ok_or_else(unavailable)?;
+    let want = choice(pick)?;
+    hub.check_pick(db, ws, &want).map_err(|_| unavailable())?;
+    let r = hub.resolve_in(db, ws, &want).map_err(|_| unavailable())?;
+    let changed = hub.review_account_revision(db, &r)?;
+    let revoked: Option<i64> = db.query_row(
+        "SELECT max(seq) FROM events WHERE workspace_id=? AND topic='providers' AND kind='access_revoked' AND entity_id=?",
+        [ws, pick.provider_id.as_str()], |row| row.get(0),
+    )?;
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(&(ws, pick, r.client_id, changed, revoked))?)))
+}
+
 /// How the AI was picked, which one is asked for, and the one set aside while the owner has one AI for
 /// every agent.
 type Requested = (Mode, Choice, Option<Choice>);
@@ -68,6 +84,12 @@ fn requested(k: &Kernel, db: &Connection, run: &Run, a: &Agent) -> Result<Option
         Some(asked) => {
             let (mode, own) = match asked {
                 CheckInModel::Selected(pick) => (Mode::Selected, choice(&pick)?),
+                CheckInModel::ReviewedStep(pick, seen) => {
+                    if revision(k, db, &run.workspace_id, &pick)? != seen {
+                        return Err(unavailable());
+                    }
+                    (Mode::Selected, choice(&pick)?)
+                }
                 CheckInModel::FollowAgent => (Mode::FollowAgent, crate::agent::ai_choice(&a.profile)),
             };
             Some(match &a.required_ai {
@@ -107,7 +129,14 @@ pub(super) fn resolve(k: &Kernel, hub: &ProviderHub, run: &Run, a: &Agent) -> Re
     };
     let check = |db: &Connection| hub.check_pick(db, ws, &saved.choice).map_err(|_| unavailable());
     if run.check_in.is_some() {
-        k.db().read(check)?;
+        k.db().read(|db| {
+            if matches!(&run.actor, Actor::Workflow { workflow_id, .. } if workflow_id.starts_with("wfl_"))
+                && requested(k, db, run, a)?.is_none_or(|(_, current, _)| current != want)
+            {
+                return Err(unavailable());
+            }
+            check(db)
+        })?;
     } else {
         k.db().write(|tx| {
             // The account and the work must still match at the point we bind them.

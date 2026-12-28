@@ -149,6 +149,9 @@ pub(super) fn resolve(
     now: chausar_kernel::Ms,
 ) -> Result<Option<CheckInModel>> {
     let Actor::Workflow { workflow_id, run_id, step: Some(step), .. } = actor else { return Ok(None) };
+    if workflow_id.starts_with("wfl_") && run_id.starts_with("wfr_") {
+        return crate::step_ai::resolve(db, ws, workflow_id, run_id, step);
+    }
     if step != "work" || !workflow_id.starts_with("rtn_") {
         return Ok(None);
     }

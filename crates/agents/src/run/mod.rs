@@ -356,6 +356,7 @@ pub struct RunCall {
 
 pub(crate) fn register(s: &mut Setup) {
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ValidateCheckIn(check_in::validate)));
+    s.provide(std::sync::Arc::new(chausar_kernel::check_in::StepAiRevision(check_in::revision)));
     s.machine::<RunMachine>();
     s.machine::<waits::WaitMachine>();
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::AgentWaits(delays::current)));

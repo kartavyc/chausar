@@ -66,7 +66,11 @@ import { Clash, KeptCopies, NotSaved } from "./kept-bars";
 type SideName = "check" | "runs" | "versions" | "tests" | "settings" | "ask";
 
 export default function WorkflowScreen({ params }: ScreenProps) {
-  const q = useOp("workflows.get", { id: params.id ?? "" }, { topics: ["workflows"], keep: true });
+  const q = useOp(
+    "workflows.get",
+    { id: params.id ?? "" },
+    { topics: ["workflows", "providers"], keep: true },
+  );
   if (!q.data)
     return (
       <Page title={t("Workflow")} up={{ to: "/workflows", label: t("Workflows") }}>

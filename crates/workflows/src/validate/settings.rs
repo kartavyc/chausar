@@ -15,6 +15,11 @@ pub(super) fn settings(c: &mut Check, i: usize) {
     use ProblemCode::*;
     let n = c.plan.node(i).clone();
     unused(c, i, &n);
+    if n.config.contains_key("step_ai")
+        && let Err(e) = crate::step_ai::selection(&c.plan.def, &n)
+    {
+        c.error(BadSettings, i, "step_ai", e.message, e.recovery.unwrap_or_default());
+    }
     // A message start's mailbox is bound to its fixed values separately, below.
     let values = (n.kind != Kind::Trigger).then_some(&c.plan.def.settings.values);
     if let Err(e) = crate::portable::check_accounts(&n.config, values) {

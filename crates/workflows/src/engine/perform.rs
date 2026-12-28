@@ -719,6 +719,13 @@ pub(super) fn ask_input(run: &Run, step: &Step, node: &Node, cfg: &AgentConfig, 
     if let Some(a) = about(run).filter(|_| input["conversation_id"].is_null()) {
         i.insert("about".into(), a);
     }
+    // Keep the selection visible in an approval and in the keyed request.
+    // The check-in resolver rechecks the reviewed version when the turn starts.
+    if node.kind == Kind::Agent
+        && let Some(pick) = &cfg.step_ai
+    {
+        i.insert("choice".into(), json!(pick));
+    }
     if !cfg.answer.is_empty() {
         i.insert("output_schema".into(), shape::fields_schema(&cfg.answer));
     }

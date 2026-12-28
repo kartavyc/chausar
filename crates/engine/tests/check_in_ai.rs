@@ -396,3 +396,6 @@ async fn no_first_turn_after_the_deadline_even_if_the_worker_is_still_catching_u
     assert_eq!((d.usual.seen().len(), d.other.seen().len()), (1, 1), "only the connection tests");
     d.owner.k.shutdown().await;
 }
+
+#[path = "check_in_ai/workflow.rs"]
+mod workflow;

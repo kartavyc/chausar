@@ -9,6 +9,7 @@ import { useMay } from "@/shell/role";
 import { Changes } from "./changes";
 import { handsLine, notOwners, sentences } from "./hands";
 import { useNames } from "./names";
+import { needsAIReview } from "./step-ai";
 import { ReadWorkflow } from "./read-first";
 import { Side } from "./side";
 import type { Editing } from "./use-editing";
@@ -59,9 +60,10 @@ export function VersionsSide({
         toastError,
       );
   const publish = useAction("workflows.publish", {
+    quiet: true,
     onSuccess: (_, i) => toast(t("Version {n} is live.", { n: i.version ?? "" })),
   });
-  const [reading, setReading] = useState<number | null>(null);
+  const [reading, setReading] = useState<{ version: number; hash: string } | null>(null);
   if (versions.error)
     return (
       <Side title={t("Versions")} onClose={onClose}>
@@ -133,8 +135,13 @@ export function VersionsSide({
                               : t("Make this one live"),
                             onSelect: () =>
                               notOwners(v.hands)
-                                ? setReading(v.version)
-                                : publish.mutate({ id: w.id, version: v.version, hash: v.hash }),
+                                ? setReading(v)
+                                : publish.mutate(
+                                    { id: w.id, version: v.version, hash: v.hash },
+                                    {
+                                      onError: (e) => (needsAIReview(e) ? setReading(v) : toastError(e)),
+                                    },
+                                  ),
                           },
                       ]}
                     />
@@ -154,8 +161,13 @@ export function VersionsSide({
           </>
         )}
       </Load>
-      {canPublish && reading !== null && versions.data?.some((v) => v.version === reading) && (
-        <ReadWorkflow id={w.id} version={reading} onClose={() => setReading(null)} />
+      {canPublish && reading !== null && versions.data?.some((v) => v.version === reading.version) && (
+        <ReadWorkflow
+          id={w.id}
+          version={reading.version}
+          expected={reading.hash}
+          onClose={() => setReading(null)}
+        />
       )}
     </Side>
   );

@@ -7,6 +7,7 @@ import { Choices, Field, Input, Segmented, Select, Switch } from "@/kit";
 import { type Config, type Def, type Step, OUT, portOf } from "./model";
 import type { Names } from "./names";
 import { FieldsEditor, Labels, Named, Part, Rules, Span } from "./rows";
+import { StepAI } from "./step-ai";
 import { StartSetup } from "./start-setup";
 import { toolProblem } from "./tool-input-words";
 import { ToolSetup } from "./tool-setup";
@@ -87,6 +88,7 @@ export function Setup(p: SetupProps): ReactNode {
               />
             </Field>
           )}
+          {(p.step.kind === "agent" || "step_ai" in c) && <StepAI {...p} />}
           <ValueField
             long
             label={p.step.kind === "agent" ? t("What to do") : t("What to work out")}

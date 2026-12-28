@@ -16,6 +16,7 @@ import { Button, IconButton, StateIcon, toast, toastError, typing, useShortcut }
 import { useNarrow, useRoomy } from "@/shell/layout";
 import { type Def, copy, paste, readClip } from "./model";
 import { handsLine, notOwners, sentences } from "./hands";
+import { hasStepAI, needsAIReview } from "./step-ai";
 import { ReadWorkflow } from "./read-first";
 import type { Names } from "./names";
 import type { Editing } from "./use-editing";
@@ -108,9 +109,14 @@ export function LiveButton({
 }) {
   const call = useCall();
   const [busy, setBusy] = useState(false);
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState<string>();
   const changed =
-    w.unpublished || !w.live_version || w.state !== "live" || e.saving === "unsaved" || e.saving === "saving";
+    w.problems.some((p) => p.field === "step_ai") ||
+    w.unpublished ||
+    !w.live_version ||
+    w.state !== "live" ||
+    e.saving === "unsaved" ||
+    e.saving === "saving";
   if (!changed)
     return (
       <Button kind="primary" onClick={onRun}>
@@ -122,10 +128,11 @@ export function LiveButton({
     try {
       if (!(await e.flush())) return;
       // What somebody else wrote is read in full first.
-      if (notOwners(w.hands)) return setReading(true);
+      if (notOwners(w.hands) || hasStepAI(e.def)) return setReading(e.hash());
       await call("workflows.publish", { id: w.id, hash: e.hash() });
       toast({ title: t("It is live."), tone: "done" });
     } catch (x) {
+      if (needsAIReview(x)) return setReading(e.hash());
       toastError(x as Parameters<typeof toastError>[0]);
     } finally {
       setBusy(false);
@@ -145,7 +152,7 @@ export function LiveButton({
       >
         {t("Make it live")}
       </Button>
-      {reading && <ReadWorkflow id={w.id} onClose={() => setReading(false)} />}
+      {reading && <ReadWorkflow id={w.id} expected={reading} onClose={() => setReading(undefined)} />}
     </>
   );
 }

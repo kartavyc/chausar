@@ -39,6 +39,10 @@ pub(crate) fn reset_accounts(def: &mut Definition) {
     let settings = &mut def.settings.values;
     let mut references = vec![];
     for node in &mut def.nodes {
+        // Leave a blocking, repairable choice. Omission would silently follow the agent.
+        if let Some(pick) = node.config.get_mut("step_ai") {
+            *pick = json!({"provider_id":"", "model":""});
+        }
         if node.config.get("on").and_then(Value::as_str) == Some("message")
             && let Some(mailbox) = node.config.get_mut("mailbox").filter(|m| !m.is_null())
         {

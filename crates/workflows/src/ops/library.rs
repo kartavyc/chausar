@@ -8,8 +8,8 @@ use crate::hands::{self, Hand, Hands, Part, same};
 use crate::hooks::{self, Hook};
 use crate::library::{self, Version, Workflow, WorkflowSave};
 use crate::machines::{WorkflowEvent, WorkflowMachine, WorkflowState};
-use crate::trigger;
 use crate::validate::{Catalog, Problem, blocks, validate};
+use crate::{step_ai, trigger};
 use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::{Autonomy, ById, Ctx, DONE, Done, Effect, Error, Facts, Ms, Op, Result, Setup, Tx};
 use schemars::JsonSchema;
@@ -32,6 +32,9 @@ pub struct WorkflowView {
     pub workflow: Workflow,
     /// The version that was asked for, or the newest.
     pub shown_version: u32,
+    /// Return this with the version hash after reviewing the selected agent accounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_ai_review: Option<String>,
     /// Its content as a fingerprint. Send it back when publishing.
     pub hash: String,
     pub definition: Definition,
@@ -148,6 +151,9 @@ pub struct WorkflowPublish {
     /// owner themselves, under no other yes.
     #[serde(default)]
     pub read: bool,
+    /// The account review returned by workflows.get for a version with step AI choices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_ai_review: Option<String>,
 }
 /// Two versions of a saved workflow, or a saved version against a definition.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
@@ -300,10 +306,16 @@ async fn save(ctx: Ctx, i: WorkflowSave) -> Result<WorkflowSaved> {
 async fn save_from(ctx: Ctx, i: WorkflowSave, from: Option<Hands>) -> Result<WorkflowSaved> {
     let ws = ctx.workspace()?.to_string();
     let by = hands::caller(&ctx, Part::Wrote).await;
-    let w = ctx.write(|tx| library::save(tx, &ws, i, by, from))?;
+    let w = ctx.write(|tx| {
+        if let Some(def) = &i.definition {
+            step_ai::editing(&ctx, tx, i.id.as_deref(), def, i.origin.as_deref())?;
+        }
+        library::save(tx, &ws, i, by, from)
+    })?;
     let hash = ctx.read(|c| library::hash_of(c, &w.id, w.version))?;
     let def = ctx.read(|c| store::definition(c, &hash))?;
-    let problems = validate(&def, &Catalog::load(&ctx).await?);
+    let mut problems = validate(&def, &Catalog::load(&ctx).await?);
+    let _ = step_ai::problems(&ctx, &def, None, &mut problems)?;
     Ok(WorkflowSaved { workflow: w, hash, problems })
 }
 async fn get(ctx: Ctx, i: WorkflowGet) -> Result<WorkflowView> {
@@ -329,11 +341,18 @@ async fn get(ctx: Ctx, i: WorkflowGet) -> Result<WorkflowView> {
         ))
     })?;
     let cat = Catalog::load(&ctx).await?;
-    let problems = validate(&definition, &cat);
+    let mut problems = validate(&definition, &cat);
+    let step_ai_review = step_ai::problems(
+        &ctx,
+        &definition,
+        (w.live_version == Some(version)).then_some(w.id.as_str()),
+        &mut problems,
+    )?;
     let reads = reads(&definition, &cat);
     Ok(WorkflowView {
         workflow: w,
         shown_version: version,
+        step_ai_review,
         hash,
         definition,
         problems,
@@ -389,7 +408,8 @@ async fn check(ctx: Ctx, i: WorkflowCheck) -> Result<WorkflowChecked> {
     let def = pick(&ctx, i.id.as_deref(), i.version, i.definition)?;
     let mut cat = Catalog::load(&ctx).await?;
     i.assume.add_to(&mut cat);
-    let problems = validate(&def, &cat);
+    let mut problems = validate(&def, &cat);
+    let _ = step_ai::problems(&ctx, &def, None, &mut problems)?;
     Ok(WorkflowChecked {
         ok: !blocks(&problems),
         effects: def.nodes.iter().map(|n| (n.id.clone(), crate::validate::effect(n, &cat))).collect(),
@@ -411,11 +431,13 @@ async fn publishable(ctx: &Ctx, i: &WorkflowPublish) -> Result<(u32, String, Vec
     let (w, version, hash) = ctx.read(|c| meant(c, &ws, i))?;
     same(&ctx.actor, i.hash.as_deref(), &hash)?;
     let def = ctx.read(|c| store::definition(c, &hash))?;
+    ctx.read(|db| step_ai::require_review(ctx, db, &w.id, &def, i.read && i.hash.is_some()))?;
     let bot_mail = def.nodes.iter().any(|n| n.kind == Kind::Trigger && n.config.contains_key("bot_address"));
     if bot_mail && (!hands::is_owner(&ctx.actor) || ctx.approval().is_some()) {
         return Err(Error::new(chausar_kernel::Code::Denied, "Only the owner can route mail to an agent."));
     }
-    let problems = validate(&def, &Catalog::load(ctx).await?);
+    let mut problems = validate(&def, &Catalog::load(ctx).await?);
+    let _ = step_ai::problems(ctx, &def, None, &mut problems)?;
     if let Some(first) = problems.iter().find(|p| p.severity == crate::validate::Severity::Error) {
         let at = first.node.as_ref().and_then(|n| def.node(n)).map(|n| format!("\"{}\": ", n.label()));
         let n = problems.iter().filter(|p| p.severity == crate::validate::Severity::Error).count();
@@ -440,6 +462,8 @@ async fn publish(ctx: Ctx, i: WorkflowPublish) -> Result<WorkflowSaved> {
             return Err(Error::conflict("It was changed while you were publishing.")
                 .recovery("Look at the change, then publish again."));
         }
+        let plan = store::plan(tx, &hash)?;
+        step_ai::require_review(&ctx, tx, &now.id, &plan.def, i.read && i.hash.is_some())?;
         let published = library::publish(
             tx,
             &now,
@@ -447,6 +471,7 @@ async fn publish(ctx: Ctx, i: WorkflowPublish) -> Result<WorkflowSaved> {
             hands::agreed(&ctx),
             hands::read_it(&ctx, i.read && i.hash.is_some()),
         )?;
+        step_ai::bind(&ctx, tx, &published.id, &plan.def, i.step_ai_review.as_deref())?;
         if bot_mail {
             trigger::bot_mail::pin(&ctx.k, tx, &published)?;
         }
@@ -649,6 +674,11 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let by = hands::caller(&c, Part::Wrote).await;
             c.write(|tx| {
+                if !hands::read_it(&c, true) {
+                    library::get(tx, &ws, &i.id)?;
+                    let def = library::definition(tx, &i.id, i.version)?;
+                    step_ai::editing(&c, tx, Some(&i.id), &def, None)?;
+                }
                 library::restore_reviewed(tx, &ws, &i.id, i.version, i.revision, i.hash.as_deref(), by)
             })
         },
