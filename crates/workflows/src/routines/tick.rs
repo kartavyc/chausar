@@ -3,7 +3,7 @@
 use super::{
     LogOutcome, OnlyIf, Routine, RoutineAction, RoutineBody, RoutineCheck, get_row, line_up, local, next_time,
 };
-use super::{deadline, history::Provenance, mcp_events};
+use super::{deadline, history::Provenance, mcp_events, script};
 use crate::compare;
 use crate::def::{CatchUp, Definition, Edge, Kind, Node};
 use crate::engine::start::{self, NewRun};
@@ -90,14 +90,24 @@ struct Look {
     mark: String,
     /// Whether there is something to do.
     go: bool,
+    /// The yes that a script ran under.
+    approval: Option<script::Approval>,
 }
-async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz::Tz) -> Result<Look> {
-    let mut result = c.look(k, r, at, zone).await?;
-    if let Some(path) = c.look_at.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+/// The part of a result that is looked at.
+pub(super) fn part(mut result: Value, path: Option<&str>) -> Value {
+    if let Some(path) = path.map(str::trim).filter(|p| !p.is_empty()) {
         for part in path.split('.') {
             result = result.get_mut(part).map(Value::take).unwrap_or(Value::Null);
         }
     }
+    result
+}
+async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz::Tz) -> Result<Look> {
+    if let Some(s) = &c.script {
+        let d = script::decide(k, r, c, s, at, zone).await?;
+        return Ok(Look { result: d.result, mark: d.mark, go: d.wake, approval: Some(d.approval) });
+    }
+    let result = part(c.look(k, r, at, zone).await?, c.look_at.as_deref());
     let mark = hex::encode(Sha256::digest(result.to_string().as_bytes()));
     let go = match c.only_if {
         OnlyIf::Changed => r.seen.as_deref() != Some(mark.as_str()),
@@ -115,7 +125,7 @@ async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz
         },
         OnlyIf::Matches => compare::matches(&c.filter, &result, k.now()),
     };
-    Ok(Look { result, mark, go })
+    Ok(Look { result, mark, go, approval: None })
 }
 
 pub(super) fn open_run(tx: &Connection, id: &str) -> Result<bool> {
@@ -280,16 +290,22 @@ impl JobHandler for TickJob {
                             .transpose()?
                             .unwrap_or(Value::Null);
                         let mark = hex::encode(Sha256::digest(result.to_string().as_bytes()));
-                        Ok(Look { go: !result.is_null(), result, mark })
+                        Ok(Look { go: !result.is_null(), result, mark, approval: None })
                     })),
-                    None => seen,
+                    // The approval can be withdrawn while the script runs.
+                    None => seen.map(|look| {
+                        look.and_then(|l| {
+                            script::standing(&job.k, tx, &r, l.approval.as_ref())?;
+                            Ok(l)
+                        })
+                    }),
                 };
                 match seen {
                     // The earlier run ended between the two checks.
                     None if r.body.check.is_some() => return Ok(Outcome::Again { at: p.at }),
                     Some(Err(mut e)) => {
                         failures += 1;
-                        e.message = looked(&e);
+                        e.message = looked(&r, &e);
                         start.log(tx, &r, at, LogOutcome::Failed, None, Some(&e))?;
                         trouble(tx, &r, failures, &e)?;
                         if r.body.event_watch().is_some()
@@ -302,7 +318,9 @@ impl JobHandler for TickJob {
                     }
                     Some(Ok(l)) if !l.go => {
                         start.log(tx, &r, at, LogOutcome::Quiet, None, None)?;
-                        if r.body.event_watch().is_some() && r.state == RoutineState::Failing {
+                        if (r.body.event_watch().is_some() || r.body.script().is_some())
+                            && r.state == RoutineState::Failing
+                        {
                             failures = 0;
                             tx.execute("UPDATE routines SET failures=0 WHERE id=?", [&r.id])?;
                             tx.advance::<RoutineMachine>(&r.id, RoutineEvent::Recover, None)?;
@@ -419,7 +437,7 @@ pub(crate) async fn request_run(
                 Ok(x) => Some(x),
                 // Said where the owner looks back, as when it comes round by itself.
                 Err(e) => {
-                    let e = Error { message: looked(&e), ..e };
+                    let e = Error { message: looked(&r, &e), ..e };
                     ctx.write(|tx| {
                         let current = get_row(tx, &r.id)?;
                         current.check_revision(Some(&r.revision()?))?;
@@ -450,6 +468,9 @@ pub(crate) async fn request_run(
             return Err(Error::conflict("It is already running.")
                 .recovery("Wait for it to finish, or stop it first."));
         }
+        if let Some(look) = &seen {
+            script::standing(&ctx.k, tx, &now, look.approval.as_ref())?;
+        }
         let script_agent = script_agent(ctx, tx, &now, trial)?;
         if let Some(agent) = &script_agent {
             chausar_server::admit_client_request(tx, agent)?;
@@ -462,7 +483,10 @@ pub(crate) async fn request_run(
 }
 
 /// What went wrong with the look first, so that it is not taken for the work itself.
-fn looked(e: &Error) -> String {
+fn looked(r: &Routine, e: &Error) -> String {
+    if r.body.script().is_some() {
+        return e.message.clone();
+    }
     format!("Looking first did not work. {}", e.message)
 }
 /// The first failure in a row tells the owner; the ones after it do not.

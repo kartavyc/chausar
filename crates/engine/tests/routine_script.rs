@@ -1,0 +1,248 @@
+//! Persisted script decisions through Files, the scheduler, workflows and agent jobs.
+//! Only the provider is synthetic. Keep its call history across engine restarts.
+use chausar_agents::{Agents, untrusted};
+use chausar_files::FilesModule;
+use chausar_kernel::{Actor, Clock, Code, Ctx, HOUR, Home, testkit};
+use chausar_providers::testkit::{Scripted, answer, module};
+use chausar_workflows::Workflows;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+const SCRIPT: &str = "Scripts/dispatch.js";
+const ORDERS: &str = "Dispatch/orders.json";
+const CHECK: &str = r#"const order = JSON.parse(input.found);
+return { wake: input.changed && order.packed, result: order.batch };"#;
+const REPORT: &str = "The packed batch is ready for collection.";
+
+async fn open(home: Home, clock: Clock, model: &Arc<Scripted>) -> Ctx {
+    let k = testkit::open(
+        home,
+        clock,
+        vec![
+            Box::new(module(model.clone())),
+            Box::new(Agents),
+            Box::new(FilesModule::default()),
+            Box::new(Workflows),
+        ],
+    );
+    k.start().await.unwrap();
+    testkit::owner(&k)
+}
+
+async fn restart(c: Ctx, model: &Arc<Scripted>, hours_offline: i64) -> Ctx {
+    let home = c.k.home().clone();
+    let clock = c.k.clock().clone();
+    c.k.shutdown().await;
+    drop(c);
+    clock.advance(hours_offline * HOUR);
+    open(home, clock, model).await
+}
+
+async fn call(c: &Ctx, op: &str, input: Value) -> Value {
+    c.call(op, input).await.unwrap_or_else(|e| panic!("{op}: {e:?}"))
+}
+
+async fn write(c: &Ctx, path: &str, text: &str) {
+    call(c, "files.write", json!({"path":path,"text":text})).await;
+}
+
+async fn draft(c: &Ctx, batch: &str, packed: bool) -> String {
+    write(c, SCRIPT, CHECK).await;
+    let data = json!({"batch":batch,"packed":packed,"internal":"stockroom-only"});
+    write(c, ORDERS, &data.to_string()).await;
+    let saved = call(
+        c,
+        "routines.save",
+        json!({
+            "title":"Report packed orders", "paused":true, "catch_up":"once",
+            "schedule":{"every":"1h","timezone":"Asia/Kolkata"},
+            "check":{"script":{"path":SCRIPT},"op":"files.read","input":{"path":ORDERS},"look_at":"text"},
+            "do":{"prompt":"Report the batch ready for collection."}
+        }),
+    )
+    .await;
+    saved["id"].as_str().unwrap().into()
+}
+
+async fn review(c: &Ctx, id: &str) -> Value {
+    call(c, "routines.script_review", json!({"id":id})).await
+}
+
+fn approval(id: &str, review: &Value) -> Value {
+    json!({"id":id,"expected":review["revision"],"sha256":review["sha256"]})
+}
+
+async fn enable(c: &Ctx, id: &str, review: &Value) {
+    let r = call(c, "routines.script_approve", approval(id, review)).await;
+    call(c, "routines.resume", json!({"id":id,"hash":r["hash"],"read":true})).await;
+}
+
+// Only settlement records the fingerprint for input.changed. Check the latest
+// entry because several manual requests can share the same clock reading.
+async fn settled(c: &Ctx, id: &str, source: &str, due: i64) -> Value {
+    testkit::eventually("settled dispatch check", || {
+        c.read(|db| {
+            let mut latest = db.prepare(
+                "SELECT 1 FROM (SELECT * FROM routine_log WHERE routine_id=? ORDER BY id DESC LIMIT 1)
+                 WHERE source=? AND due_at=? AND outcome<>'started'",
+            )?;
+            Ok(latest.exists((id, source, due))?)
+        })
+        .unwrap()
+    })
+    .await;
+    let row = call(c, "routines.history", json!({"id":id,"limit":1})).await;
+    assert_eq!(row[0]["source"], source, "{row}");
+    assert_eq!(row[0]["due_at"], due, "{row}");
+    row[0].clone()
+}
+
+fn assert_work(c: &Ctx, count: i64) {
+    let sql = "SELECT (SELECT count(*) FROM workflow_runs WHERE workspace_id=?1),
+                      (SELECT count(*) FROM runs WHERE workspace_id=?1 AND kind='ask'),
+                      (SELECT count(*) FROM conversations WHERE workspace_id=?1
+                       AND routine_run_id IS NOT NULL)";
+    let totals: (i64, i64, i64) = c
+        .read(
+            |db| Ok(db.query_row(sql, [c.workspace()?], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?),
+        )
+        .unwrap();
+    assert_eq!(totals, (count, count, count), "workflows, agent runs and work chats");
+}
+
+#[tokio::test]
+async fn catch_up_uses_the_approved_check_once_and_remembers_the_reported_batch_across_restarts() {
+    let model = Scripted::new([answer(REPORT)]);
+    let c = open(testkit::temp_home(), Clock::manual(testkit::START), &model).await;
+    let id = draft(&c, "orchid-17", true).await;
+    let seen = review(&c, &id).await;
+    assert_eq!(seen["path"], SCRIPT);
+    assert_eq!(seen["text"], CHECK);
+    assert!(seen["reads"][0].as_str().unwrap().contains(ORDERS));
+    enable(&c, &id, &seen).await;
+    assert_work(&c, 0);
+    assert!(model.seen().is_empty());
+
+    let c = restart(c, &model, 3).await;
+    let log = settled(&c, &id, "schedule", c.k.now()).await;
+    assert_eq!(log["outcome"], "done", "{log}");
+    assert_eq!(log["provenance"]["missed"], 2);
+    assert_eq!(log["note"], REPORT);
+    let run = call(&c, "workflows.run_get", json!({"id":log["run_id"]})).await;
+    assert_eq!(run["input"]["check"], "orchid-17");
+    assert_eq!(run["input"]["missed"], 2);
+    assert_eq!(run["routine_log"]["id"], log["id"]);
+    let turns = model.seen();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(run["output"]["run_id"], turns[0].run_id);
+    let prompt = turns[0].text();
+    assert!(prompt.contains(&untrusted("context", "orchid-17")), "{prompt}");
+    assert!(!prompt.contains("stockroom-only") && !prompt.contains(CHECK));
+
+    // The same packed order still qualifies, but was already reported.
+    let c = restart(c, &model, 1).await;
+    let quiet = settled(&c, &id, "schedule", c.k.now()).await;
+    assert_eq!(quiet["outcome"], "quiet", "{quiet}");
+    assert!(quiet["run_id"].is_null() && quiet["thread_id"].is_null());
+    let after = review(&c, &id).await;
+    assert_eq!(after["state"], "approved");
+    assert_eq!(after["approved_at"], testkit::START);
+    assert_eq!(after["sha256"], seen["sha256"]);
+    let history = call(&c, "routines.history", json!({"id":id})).await;
+    assert_eq!(history.as_array().unwrap().len(), 2);
+    assert_eq!(history[1]["run_id"], log["run_id"]);
+    assert_work(&c, 1);
+    assert_eq!(model.seen().len(), 1);
+    c.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn restart_rechecks_edited_bytes_and_withdrawal_blocks_new_work_but_preserves_a_completed_request() {
+    let model = Scripted::new([answer(REPORT)]);
+    let c = open(testkit::temp_home(), Clock::manual(testkit::START), &model).await;
+    let id = draft(&c, "iris-41", true).await;
+    let seen = review(&c, &id).await;
+    enable(&c, &id, &seen).await;
+    write(&c, SCRIPT, "return { wake: true, result: 'recount-41' };").await;
+
+    let c = restart(c, &model, 1).await;
+    let failed = settled(&c, &id, "schedule", c.k.now()).await;
+    assert_eq!(failed["outcome"], "failed", "{failed}");
+    assert!(failed["run_id"].is_null());
+    assert!(failed["recovery"].as_str().unwrap().contains("approve"));
+    let changed = review(&c, &id).await;
+    assert_eq!(changed["state"], "changed");
+    assert_ne!(changed["sha256"], seen["sha256"]);
+    let request = json!({"id":id,"key":"recount"});
+    for op in ["routines.run_now", "routines.test"] {
+        assert_eq!(c.call(op, request.clone()).await.unwrap_err().code, Code::Conflict, "{op}");
+    }
+    assert_work(&c, 0);
+    assert!(model.seen().is_empty());
+
+    call(&c, "routines.script_approve", approval(&id, &changed)).await;
+    let run = call(&c, "routines.run_now", request.clone()).await;
+    let done = settled(&c, &id, "manual", c.k.now()).await;
+    assert_eq!(done["run_id"], run["id"]);
+    assert_eq!(done["outcome"], "done", "{done}");
+    assert!(model.last().unwrap().text().contains("recount-41"));
+    let live = call(&c, "routines.get", json!({"id":id})).await;
+    call(&c, "routines.script_withdraw", json!({"id":id,"expected":live["revision"]})).await;
+
+    let c = restart(c, &model, 2).await;
+    let off = call(&c, "routines.get", json!({"id":id})).await;
+    assert_eq!(off["state"], "paused");
+    assert!(off["next_at"].is_null());
+    assert_eq!(off["last"]["id"], done["id"]);
+    assert_eq!(review(&c, &id).await["state"], "unreviewed");
+    assert_eq!(call(&c, "routines.run_now", request).await["id"], run["id"]);
+    let fresh = json!({"id":id,"key":"another-recount"});
+    assert_eq!(c.call("routines.run_now", fresh).await.unwrap_err().code, Code::Conflict);
+    assert_work(&c, 1);
+    assert_eq!(model.seen().len(), 1);
+    c.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn matching_paths_and_script_bytes_do_not_share_approval_or_order_data_between_workspaces() {
+    let model = Scripted::new([answer(REPORT)]);
+    let east = open(testkit::temp_home(), Clock::manual(testkit::START), &model).await;
+    let other = call(&east, "workspaces.create", json!({"name":"West nursery","kind":"business"})).await;
+    let west = east.k.ctx(Actor::Owner, other["id"].as_str());
+    let a = draft(&east, "east-12", false).await;
+    let b = draft(&west, "west-93", true).await;
+    let first = review(&east, &a).await;
+    enable(&east, &a, &first).await;
+    let second = review(&west, &b).await;
+    assert_eq!(first["sha256"], second["sha256"]);
+    assert_eq!(second["state"], "unreviewed");
+    assert_eq!(
+        west.call("routines.script_approve", approval(&b, &first)).await.unwrap_err().code,
+        Code::Conflict
+    );
+    let active = review(&east, &a).await;
+    for (op, input) in [
+        ("routines.script_review", json!({"id":a})),
+        ("routines.script_approve", approval(&a, &active)),
+        ("routines.script_withdraw", json!({"id":a,"expected":active["revision"]})),
+        ("routines.run_now", json!({"id":a})),
+        ("routines.history", json!({"id":a})),
+    ] {
+        assert_eq!(west.call(op, input).await.unwrap_err().code, Code::NotFound, "{op}");
+    }
+    enable(&west, &b, &second).await;
+    east.k.clock().advance(HOUR);
+    let quiet = settled(&east, &a, "schedule", east.k.now()).await;
+    let report = settled(&west, &b, "schedule", west.k.now()).await;
+    assert_eq!(quiet["outcome"], "quiet", "{quiet}");
+    assert_eq!(report["outcome"], "done", "{report}");
+    let run = json!({"id":report["run_id"]});
+    assert_eq!(call(&west, "workflows.run_get", run.clone()).await["input"]["check"], "west-93");
+    assert_eq!(east.call("workflows.run_get", run).await.unwrap_err().code, Code::NotFound);
+    assert_work(&east, 0);
+    assert_work(&west, 1);
+    assert_eq!(model.seen().len(), 1);
+    let prompt = model.last().unwrap().text();
+    assert!(prompt.contains("west-93") && !prompt.contains("east-12"));
+    east.k.shutdown().await;
+}

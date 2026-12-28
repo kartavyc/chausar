@@ -63,8 +63,28 @@ pub fn check(code: &str) -> Result<(), String> {
     })
 }
 
+/// Leaves no way to make code out of text, so nothing runs but the words that were read. The hidden
+/// constructors are reached through a function's prototype, not only by name.
+const SEALED: &str = r#"{
+    const no = undefined;
+    for (const f of [function () {}, async function () {}, function* () {}, async function* () {}])
+        Object.defineProperty(Object.getPrototypeOf(f), "constructor", { value: no, writable: false, configurable: false });
+    for (const name of ["eval", "Function"])
+        Object.defineProperty(globalThis, name, { value: no, writable: false, configurable: false });
+}"#;
+
 /// Blocking; run it on a blocking thread.
 pub fn run(code: &str, input: &Value) -> Result<Output> {
+    go(code, input, false)
+}
+
+/// Run a script somebody reviewed, and nothing it could put together itself. What it logs is dropped.
+/// Blocking, like `run`.
+pub(crate) fn decide(code: &str, input: &Value) -> Result<Value> {
+    go(code, input, true).map(|o| o.result)
+}
+
+fn go(code: &str, input: &Value, sealed: bool) -> Result<Output> {
     let (rt, ctx) = room()?;
     let end = Instant::now() + TIME;
     rt.set_interrupt_handler(Some(Box::new(move || Instant::now() > end)));
@@ -82,6 +102,9 @@ pub fn run(code: &str, input: &Value) -> Result<Output> {
         console.set("line", log).map_err(Error::internal)?;
         c.globals().set("console", console).map_err(Error::internal)?;
         c.eval::<(), _>("{ const line = console.line; delete console.line; const say = (...a) => line(a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')); console.log = console.info = console.warn = console.error = say; }").map_err(Error::internal)?;
+        if sealed {
+            c.eval::<(), _>(SEALED).map_err(Error::internal)?;
+        }
         let failed = |e: CaughtError| {
             if Instant::now() > end {
                 return Error::new(Code::Timeout, "The code ran for too long and was stopped.")
@@ -149,6 +172,32 @@ mod tests {
         }
         assert!(run("return import('fs')", &Value::Null).is_err());
         assert!(check("import fs from 'fs'").is_err());
+    }
+    #[test]
+    fn a_reviewed_script_cannot_make_more_code() {
+        assert_eq!(decide("return { wake: input.n > 1 }", &json!({"n": 2})).unwrap(), json!({"wake": true}));
+        for code in [
+            "return eval('1')",
+            "return (0, eval)('1')",
+            "return new Function('return 1')()",
+            "return (function () {}).constructor('return 1')()",
+            "return (async function () {}).constructor('return 1')()",
+            "return (function* () {}).constructor('return 1')()",
+            "return (async function* () {}).constructor('return 1')()",
+            "return (() => 1).constructor('return 1')()",
+            "return Object.constructor('return 1')()",
+            "globalThis.eval = 1",
+            "return import('fs')",
+        ] {
+            assert!(decide(code, &Value::Null).is_err(), "{code}");
+        }
+        // A workflow's own code step keeps the language as it was.
+        assert_eq!(run("return eval('1 + 1')", &Value::Null).unwrap().result, json!(2));
+        assert_eq!(decide("while (true) {}", &Value::Null).unwrap_err().code, Code::Timeout);
+        assert_eq!(
+            decide("try { while (true) {} } catch { return 1 }", &Value::Null).unwrap_err().code,
+            Code::Timeout
+        );
     }
     #[test]
     fn it_is_stopped() {

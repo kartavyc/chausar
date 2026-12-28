@@ -56,6 +56,9 @@ async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> 
                 .map(|line| Shown::new("It first looks", line)),
         );
     } else if let Some(k) = &b.check {
+        out.extend(k.script_line());
+    }
+    if let Some(k) = b.check.as_ref().filter(|k| k.reads() || k.script.is_none() && k.mcp_event.is_none()) {
         let (op, input) = k.call()?;
         let what = ctx.k.ops().get(&op).map_or(op.clone(), |o| o.spec.title.clone());
         let with = input.as_object().map(crate::expr::listed).filter(|w| !w.is_empty());
@@ -63,6 +66,7 @@ async fn routine(ctx: &Ctx, title: &str, b: &RoutineBody) -> Result<Vec<Shown>> 
         out.push(Shown::new("It first looks", looks));
         out.extend(b.date_review());
         out.push(match k.only_if {
+            _ if k.script.is_some() => Shown::new("It goes on only when", "The script says so"),
             OnlyIf::Changed => Shown::new("It goes on only when", "The answer is not the same as last time"),
             OnlyIf::NotEmpty => Shown::new("It goes on only when", "It finds something"),
             OnlyIf::Matches => Shown::new("It goes on only when", json!(k.filter).to_string()),

@@ -12,6 +12,7 @@ mod handoffs;
 mod history;
 pub(crate) mod mcp_events;
 pub(crate) mod page;
+pub(crate) mod script;
 mod tick;
 pub(crate) mod timezone;
 mod watch;
@@ -97,6 +98,9 @@ pub struct RoutineCheck {
     /// Poll the chosen event on a configured MCP connection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mcp_event: Option<chausar_kernel::mcp_events::McpEventWatch>,
+    /// Let a reviewed script from the workspace decide. `query` or `op` then say what it is given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script: Option<script::Script>,
     /// What to ask `objects.query`. Or use `op`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub query: Option<Value>,
@@ -167,12 +171,7 @@ impl RoutineBody {
                 };
                 Some(text.text)
             }
-            Some(RoutineCheck { query: Some(q), .. }) => {
-                Some(format!("It first looks at your records: {q}."))
-            }
-            Some(c) => {
-                Some(format!("It first looks: {}{}.", c.op.as_deref().unwrap_or_default(), with(&c.input)))
-            }
+            Some(c) => c.read_line(),
         };
         let does = match &self.action {
             RoutineAction::Agent { prompt, agent_id, .. } => {
@@ -188,6 +187,7 @@ impl RoutineBody {
             Some(format!("{}.", self.schedule.words())),
             self.deadline_line().map(|line| line.text),
             look,
+            self.check.as_ref().and_then(RoutineCheck::script_line).map(|line| line.text),
             self.date_review().map(|line| line.text),
             Some(does),
             self.choice().map(|p| ai::shown(p).text),
@@ -201,6 +201,23 @@ impl RoutineBody {
 const DOORS: [&str; 3] = ["tools.", "objects.act", "insights.act"];
 
 impl RoutineCheck {
+    /// What is read first, in words. Nothing when a script is given only the time.
+    fn read_line(&self) -> Option<String> {
+        if self.script.is_some() && !self.reads() {
+            return None;
+        }
+        Some(match &self.query {
+            Some(q) => format!("It first looks at your records: {q}."),
+            None => {
+                let op = self.op.as_deref().unwrap_or_default();
+                let with = match self.input.is_empty() {
+                    true => String::new(),
+                    false => format!(" with {}", crate::expr::listed(&self.input)),
+                };
+                format!("It first looks: {op}{with}.")
+            }
+        })
+    }
     /// Look, as the routine and never as Chausar, and only when this very call does nothing but
     /// read. Worked out every time, because what an operation does can depend on its input and on
     /// things that changed since the routine was saved.
@@ -395,20 +412,33 @@ pub async fn check(ctx: &Ctx, i: &RoutineSave, hands: &[Hand]) -> Result<()> {
     if let Some(c) = &i.body.check
         && let Some(watch) = &c.mcp_event
     {
+        if c.script.is_some() {
+            return Err(Error::invalid("Choose an MCP event or a check script, not both."));
+        }
         mcp_events::validate(&i.body, c, watch)?;
     } else if let Some(c) = &i.body.check {
         if c.only_if == OnlyIf::Matches && c.filter.is_empty() {
             return Err(Error::invalid("The check has nothing to compare.")
                 .recovery("Add a comparison, or use \"changed\" or \"not empty\"."));
         }
-        let (op, input) = c.resolved(next, i.body.schedule.zone(&tz)?)?;
         let house = checker(&ctx.k, &ws, i.id.as_deref().unwrap_or("new"), hands);
-        if op == "workflows.http" && c.relative_dates.is_empty() && hands::owners(hands) {
-            crate::address::agreed(ctx, &input);
-        }
-        // Reading here costs nothing, and a look that cannot work is better found now than at 3 at night.
-        if c.only_reads(&house, &op, &input).await? == Effect::Read {
-            house.call(&op, input).await?;
+        if let Some(script) = &c.script {
+            script::validate(c, script)?;
+            // The file has to be there and be text. It is not run before the owner approved it.
+            script::load(&house, script).await?;
+            if c.reads() {
+                let (op, input) = c.resolved(next, i.body.schedule.zone(&tz)?)?;
+                script::read(&house, c, &op, input).await?;
+            }
+        } else {
+            let (op, input) = c.resolved(next, i.body.schedule.zone(&tz)?)?;
+            if op == "workflows.http" && c.relative_dates.is_empty() && hands::owners(hands) {
+                crate::address::agreed(ctx, &input);
+            }
+            // Reading here costs nothing, and a look that cannot work is better found now than at 3 at night.
+            if c.only_reads(&house, &op, &input).await? == Effect::Read {
+                house.call(&op, input).await?;
+            }
         }
     }
     match &i.body.action {
@@ -442,9 +472,14 @@ pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine>
     let tz = base::workspace(tx, ws)?.timezone;
     let body = serde_json::to_string(&i.body)?;
     let review = || Error::invalid("Save this MCP event routine paused, then review and switch it on.");
+    let unread =
+        || Error::invalid("Save this routine paused, then approve its check script and switch it on.");
     let Some(id) = i.id else {
         if i.body.event_watch().is_some() && !i.paused {
             return Err(review());
+        }
+        if i.body.script().is_some() && !i.paused {
+            return Err(unread());
         }
         if i.expected.is_some() {
             return Err(changed());
@@ -484,6 +519,17 @@ pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine>
     {
         return Err(review());
     }
+    let other_check = old.body.check != i.body.check;
+    if i.body.script().is_some()
+        && !i.paused
+        && old.state != RoutineState::Paused
+        && (other_check || old.state == RoutineState::Finished)
+    {
+        return Err(unread());
+    }
+    if other_check && old.body.script().is_some() {
+        script::forget(tx, &id)?;
+    }
     if old.body.event_watch() != i.body.event_watch() {
         chausar_kernel::vault::Vault::remove_named(tx, &chausar_kernel::mcp_events::progress_key(&id))?;
     }
@@ -505,7 +551,7 @@ pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine>
     }
     let anchor = if moved { tx.now } else { old.anchor };
     // A different question starts with a clean memory.
-    let seen = old.seen.filter(|_| old.body.check == i.body.check);
+    let seen = old.seen.filter(|_| !other_check);
     tx.execute(
         "UPDATE routines SET title=?, body=?, anchor=?, seen=?, hands=?, updated_at=? WHERE id=?",
         params![i.title.trim(), body, anchor, seen, hands, tx.now, id],
@@ -550,6 +596,7 @@ pub fn switch(tx: &Tx, r: &Routine, e: RoutineEvent) -> Result<Routine> {
         if e == RoutineEvent::Remove {
             deadline::disarm(tx, r)?;
             chausar_kernel::vault::Vault::remove_named(tx, &chausar_kernel::mcp_events::progress_key(&r.id))?;
+            script::forget(tx, &r.id)?;
         }
         tx.execute("UPDATE routines SET next_at=NULL WHERE id=?", [&r.id])?;
     }

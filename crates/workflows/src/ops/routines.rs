@@ -223,6 +223,8 @@ fn switch(
                     "Review this MCP event routine before switching it on.",
                 ));
             }
+            routines::script::refuse_unread(&r, read, seen)?;
+            routines::script::ready(&ctx.k, tx, &r)?;
             ai::validate(ctx, tx, &r.body)?;
         }
         if e == RoutineEvent::Resume && !there && hands::agreed(ctx) {
@@ -359,13 +361,15 @@ pub fn register(s: &mut Setup) {
             .shows_or(super::yes::resume)
             .ready(|c, v| async move {
                 let r = find(&c, &v).await?;
-                if r.body.event_watch().is_some() {
+                if r.body.event_watch().is_some() || r.body.script().is_some() {
                     deadline::owner(&c)?;
                 }
                 same(&c.actor, v["hash"].as_str(), &r.hash)
             }),
         |c: Ctx, i: RoutineSwitchOn| async move {
             let read = hands::read_it(&c, i.read && i.hash.is_some());
+            let r = c.read(|db| routines::get(db, c.workspace()?, &i.id))?;
+            routines::script::check_resume(&c, &r).await?;
             switch(&c, &i.id, RoutineEvent::Resume, i.hash.as_deref(), read, i.expected.as_deref())
         },
     );
@@ -413,5 +417,6 @@ pub fn register(s: &mut Setup) {
     );
     routines::timezone::register(s);
     routines::page::register(s);
+    routines::script::register(s);
     s.ops.export::<LogOutcome>();
 }

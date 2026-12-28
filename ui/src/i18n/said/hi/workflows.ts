@@ -2,6 +2,43 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "A check script can only be given what this engine already holds.":
+    "जाँच वाली स्क्रिप्ट को सिर्फ़ वही जानकारी दी जा सकती है जो इस इंजन में पहले से है।",
+  "Approve a routine's check script": "नियमित काम की जाँच वाली स्क्रिप्ट मंज़ूर करें",
+  "Choose a JavaScript file from this workspace.": "इस कार्यस्थल से कोई JavaScript फ़ाइल चुनें।",
+  "Choose an MCP event or a check script, not both.": "MCP घटना या जाँच वाली स्क्रिप्ट में से एक चुनें, दोनों नहीं।",
+  "Choose something that does not contact another service.": "ऐसी चीज़ चुनें जो किसी दूसरी सेवा से संपर्क न करे।",
+  "Choose what the script is given first.": "पहले चुनें कि स्क्रिप्ट को क्या दिया जाए।",
+  "Decided by a script": "फ़ैसला स्क्रिप्ट करती है",
+  "It has five seconds. Shorten it or give it less to go through, then approve it again.":
+    "इसके पास पाँच सेकंड होते हैं। इसे छोटा करें या इसे कम जानकारी दें, फिर दोबारा मंज़ूर करें।",
+  "It has to return an object with wake set to true or false. It may add a result.":
+    "इसे ऐसा ऑब्जेक्ट लौटाना होगा जिसमें wake का मान true या false हो। यह साथ में result भी दे सकती है।",
+  "Its name ends in .js, such as Scripts/check.js.": "इसका नाम .js पर ख़त्म होता है, जैसे Scripts/check.js।",
+  "Keep it under 64 KB.": "इसे 64 KB से छोटा रखें।",
+  "Open the routine, read the script again and approve it.": "नियमित काम खोलें, स्क्रिप्ट फिर से पढ़ें और उसे मंज़ूर करें।",
+  "Open the routine, read the script and approve it.": "नियमित काम खोलें, स्क्रिप्ट पढ़ें और उसे मंज़ूर करें।",
+  "Read a routine's check script": "नियमित काम की जाँच वाली स्क्रिप्ट पढ़ें",
+  "Read it again before you approve it.": "मंज़ूर करने से पहले इसे फिर से पढ़ें।",
+  "Return less than 64 KB.": "64 KB से कम लौटाएँ।",
+  "Review this routine before switching it on.": "चालू करने से पहले इस नियमित काम की समीक्षा करें।",
+  "Save it as a plain UTF-8 file with some code in it.": "इसे कोड वाली सादी UTF-8 फ़ाइल के रूप में सहेजें।",
+  "Save this routine paused, then approve its check script and switch it on.":
+    "इस नियमित काम को बंद रखकर सहेजें, फिर इसकी जाँच वाली स्क्रिप्ट मंज़ूर करके इसे चालू करें।",
+  "The check script cannot be read as text.": "जाँच वाली स्क्रिप्ट टेक्स्ट की तरह नहीं पढ़ी जा सकती।",
+  "The check script changed since it was approved.": "मंज़ूरी के बाद जाँच वाली स्क्रिप्ट बदल गई है।",
+  "The check script changed while you were reading it.": "आपके पढ़ते समय जाँच वाली स्क्रिप्ट बदल गई।",
+  "The check script did not give a clear answer.": "जाँच वाली स्क्रिप्ट ने साफ़ जवाब नहीं दिया।",
+  "The check script is not approved.": "जाँच वाली स्क्रिप्ट मंज़ूर नहीं है।",
+  "The check script is too large.": "जाँच वाली स्क्रिप्ट बहुत बड़ी है।",
+  "The check script ran for too long and was stopped.": "जाँच वाली स्क्रिप्ट बहुत देर चली और रोक दी गई।",
+  "The check script returned too much.": "जाँच वाली स्क्रिप्ट ने बहुत ज़्यादा जानकारी लौटाई।",
+  "The script decides alone. Remove the other conditions.": "फ़ैसला सिर्फ़ स्क्रिप्ट करती है। बाकी शर्तें हटाएँ।",
+  "The script says so": "जब स्क्रिप्ट कहे",
+  "The script {path} decides whether to go on. It has no files, network or accounts.":
+    "आगे बढ़ना है या नहीं, यह स्क्रिप्ट {path} तय करती है। इसके पास फ़ाइलें, नेटवर्क या खाते नहीं हैं।",
+  "This routine has no check script.": "इस नियमित काम में जाँच वाली स्क्रिप्ट नहीं है।",
+  "Withdraw approval of a check script": "जाँच वाली स्क्रिप्ट की मंज़ूरी वापस लें",
   'Paused the branch at "{name}".': 'शाखा को "{name}" पर रोक दिया गया।',
   'Unpaused the branch at "{name}".': 'शाखा को "{name}" से फिर चालू कर दिया गया।',
   "AI use": "AI का इस्तेमाल",
