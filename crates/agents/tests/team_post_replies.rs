@@ -381,8 +381,25 @@ async fn busy_requests_stay_until_stopped_and_their_ids_cannot_be_reinserted() {
         assert_eq!(actor.call("messages.remove", target.clone()).await.unwrap_err().code, Code::Conflict);
     }
     assert_eq!(t.desk.run(run).await["state"], "working");
+    let busy = t.desk.k.ext::<chausar_kernel::kernel::BrowserRunBusy>().unwrap();
+    let still_busy = || {
+        t.desk
+            .k
+            .db()
+            .read(|db| {
+                let agent: String =
+                    db.query_row("SELECT agent_id FROM runs WHERE id=?", [run], |r| r.get(0))?;
+                assert!(!(busy.0)(db, &t.workspace, "unrelated", &agent)?);
+                assert!(!(busy.0)(db, &t.workspace, run, "unrelated")?);
+                assert!(!(busy.0)(db, "unrelated", run, &agent)?);
+                (busy.0)(db, &t.workspace, run, &agent)
+            })
+            .unwrap()
+    };
+    assert!(still_busy());
     assert!(member.call("messages.get", target.clone()).await.is_ok());
     t.desk.ok("runs.stop", json!({"id":run})).await;
+    assert!(!still_busy());
     member.call("messages.remove", target.clone()).await.unwrap();
     assert_eq!(member.call("messages.get", target).await.unwrap_err().code, Code::NotFound);
     let retry = t.desk.k.db().write(|tx| {

@@ -1,6 +1,6 @@
 use super::*;
 use chausar_browser::{hub::Hub, page::eval};
-use chausar_kernel::MINUTE;
+use chausar_kernel::{Actor, MINUTE, Role};
 
 async fn expire(k: &Kernel) {
     k.clock().advance(11 * MINUTE);
@@ -254,6 +254,9 @@ impl chausar_kernel::Module for Chats {
     }
 
     fn register(&self, s: &mut chausar_kernel::Setup) {
+        use chausar_kernel::kernel::{BrowserChatOrigin, BrowserRunBusy};
+        s.provide(std::sync::Arc::new(BrowserRunBusy(|_, _, _, agent| Ok(agent == "active_agent"))));
+        s.provide(std::sync::Arc::new(BrowserChatOrigin(|_, _, _, agent| Ok(Some(format!("chat-{agent}"))))));
         s.provide(std::sync::Arc::new(chausar_kernel::kernel::BrowserAgentBusy(|_, _, agent| {
             Ok(agent == "active_agent")
         })));
@@ -300,4 +303,48 @@ async fn only_an_untouched_sleeping_agent_tab_expires() {
         assert_eq!(owner.call("browser.tab", json!({"tab":id})).await.unwrap()["state"], "agent");
     }
     stop(&k).await;
+}
+
+#[tokio::test]
+async fn recent_tab_hints_are_owner_only_and_expire_unless_the_turn_is_active() {
+    if chausar_browser::chrome::find().is_none() {
+        return;
+    }
+    let k = testkit::kernel(vec![
+        Box::new(FilesModule::default()),
+        Box::new(BrowserModule),
+        Box::new(fixture::Net),
+        Box::new(Chats),
+    ])
+    .await;
+    let (base, _, _) = fixture::serve().await;
+    fixture::known(&k, &base);
+    let agent = testkit::agent(&k, "agent_a");
+    let owner = testkit::owner(&k);
+    let url = format!("{base}/");
+    let first = open(&agent, &url).await;
+    open(&owner, &url).await;
+    let op = "browser.recent_use";
+    let here = json!({"conversation_id":"chat-agent_a"});
+    let other = json!({"conversation_id":"another"});
+    let row = owner.call(op, here.clone()).await.unwrap();
+    assert_eq!(row, json!([{"tab":first,"agent_id":"agent_a","age_ms":0,"chat":"this"}]));
+    assert_eq!(owner.call(op, other.clone()).await.unwrap()[0]["chat"], "other");
+    assert!(owner.call(op, json!({})).await.unwrap()[0]["chat"].is_null());
+    let ws = testkit::first_workspace(&k);
+    for role in [Role::Member, Role::Viewer] {
+        let c = k.ctx(Actor::Person { device_id: "test".into(), role }, Some(&ws));
+        assert!(c.call(op, here.clone()).await.is_err());
+    }
+    assert!(agent.call(op, here.clone()).await.is_err());
+    let busy = open(&testkit::agent(&k, "active_agent"), &url).await;
+    k.clock().advance(2 * MINUTE);
+    assert_eq!(
+        owner.call(op, other.clone()).await.unwrap(),
+        json!([{"tab":busy,"agent_id":"active_agent","age_ms":0,"chat":"other"}])
+    );
+    snap(&agent, &first).await;
+    assert_eq!(owner.call(op, here.clone()).await.unwrap().as_array().unwrap().len(), 2);
+    stop(&k).await;
+    assert_eq!(owner.call(op, here).await.unwrap(), json!([]));
 }
