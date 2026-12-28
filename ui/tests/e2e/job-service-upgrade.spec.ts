@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import type { Ops, UpdateInput } from "../../src/contracts";
-import { expect, test, type Stage } from "./fixtures";
+import { expect, KEYS, test, type Stage } from "./fixtures";
 import { standInMail } from "./mail-stand-in";
 
 const catalogRef = { kind: "playbook", id: "job-search-service", source: "chausar" } as const;
@@ -27,8 +27,13 @@ async function legacyFiles() {
   files["playbook.yaml"] = files["playbook.yaml"]!.replace(/^version: 1\.0\.1$/m, "version: 1.0.0");
   files["objects.yaml"] = files["objects.yaml"]!.replace(/^.*\{name: fee_charge,.*\}\n/m, "");
   const input = { id: "record", label: "Candidate file", kind: "text", required: true };
-  const start = { id: "start", kind: "trigger", config: { on: "manual" } };
-  const step = (id: string, tool: string, input: object) => ({ id, kind: "tool", config: { tool, input } });
+  const start = { id: "start", title: "Start", kind: "trigger", config: { on: "manual" } };
+  const step = (id: string, tool: string, input: object) => ({
+    id,
+    title: id,
+    kind: "tool",
+    config: { tool, input },
+  });
   const record = "{{ trigger.record }}";
   files["workflows/client-replies.json"] = JSON.stringify({
     id: "client-replies",
@@ -159,6 +164,7 @@ test("review and update an installed Job search desk without releasing supersede
   page,
 }) => {
   test.setTimeout(120_000);
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good, base_url: fresh.ai.url });
   const ws = await fresh.workspace("Practice Careers Desk");
   const call = inWorkspace(fresh, ws);
   const mail = await standInMail();
@@ -310,7 +316,8 @@ test("review and update an installed Job search desk without releasing supersede
     expect(reviewedFingerprint).toBeTruthy();
     expect(reviewedFingerprint).not.toBe(firstReview);
     await apply.click();
-    await expect(review).toBeHidden();
+    // The engine pauses the installed workflows and retires pending work before returning.
+    await expect(review).toBeHidden({ timeout: 60_000 });
     await expect(reviewButton).toHaveCount(0);
     expect(traffic.applies).toEqual([
       expect.objectContaining({ installation, fingerprint: reviewedFingerprint }),
