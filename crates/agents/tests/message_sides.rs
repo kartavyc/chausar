@@ -240,7 +240,7 @@ async fn private_usage_stays_local_after_removing_the_source_message() {
         d.k.db()
             .read(|db| {
                 Ok(db.query_row("SELECT count(*) FROM usage_records WHERE workspace_id=?1", [&ws], |r| {
-                    r.get::<_, u64>(0)
+                    r.get::<_, i64>(0)
                 })?)
             })
             .unwrap()
@@ -255,7 +255,7 @@ async fn private_usage_stays_local_after_removing_the_source_message() {
         for (kind, ticket) in [("export", None), ("move", Some("synthetic-ticket"))] {
             let file = d.home.root().join(format!("{state}-{kind}.chausar"));
             let packed = pack::export(&d.k, &ws, ticket, &file).unwrap();
-            assert_eq!(packed.rows["usage_records"], local - 1, "{state} {kind}");
+            assert_eq!(packed.rows["usage_records"], u64::try_from(local - 1).unwrap(), "{state} {kind}");
             let bytes = std::fs::read(file).unwrap();
             let text = String::from_utf8_lossy(&bytes);
             assert!(text.contains(&shared_run));
