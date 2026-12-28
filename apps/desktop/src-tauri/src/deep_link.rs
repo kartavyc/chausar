@@ -66,10 +66,23 @@ pub(crate) fn app_path(link: &str) -> Option<String> {
         }
         _ => return None,
     };
-    Some(match url.query() {
-        Some(query) => format!("{path}?{query}"),
-        None => path.into(),
+    Some(match url.query().map(|query| without_install(&url, query)) {
+        Some(query) if !query.is_empty() => format!("{path}?{query}"),
+        _ => path.into(),
     })
+}
+
+/// A screen keeps its install dialog in the address. Only a click on that screen may ask for
+/// one, so a link from outside never carries the flag in. Other fields stay as they were written.
+fn without_install(link: &tauri::Url, query: &str) -> String {
+    // query_pairs skips empty segments. Keep raw values and decode each name once.
+    query
+        .split('&')
+        .filter(|field| !field.is_empty())
+        .zip(link.query_pairs())
+        .filter_map(|(raw, (name, _))| (name != "install").then_some(raw))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 fn slug(id: &str) -> bool {
@@ -81,7 +94,7 @@ fn slug(id: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{PageRequest, app_path, page_app, page_request};
+    use super::{app_path, page_app, page_request, PageRequest};
 
     #[test]
     fn a_second_launch_cannot_mix_a_page_link_with_another_destination() {
@@ -150,6 +163,24 @@ mod tests {
         }
         for other in ["https://open/", "chausar://open//other", "chausar://pairing", "chausar://pair/other"] {
             assert_eq!(app_path(other), None);
+        }
+    }
+
+    #[test]
+    fn a_general_link_cannot_ask_a_screen_for_its_install_dialog() {
+        for (link, path) in [
+            ("chausar://open?install=1", "/"),
+            ("chausar://open/market?panel=package:mcp/notion&install=1", "/market?panel=package:mcp/notion"),
+            (
+                "chausar://open/playbooks?install=1&panel=package:playbook/sample&install",
+                "/playbooks?panel=package:playbook/sample",
+            ),
+            ("chausar://open/market?&%69nstall=1&&inst%61ll=1&view=apps#install", "/market?view=apps"),
+            ("chausar://pair?install=1&code=sample", "/settings/devices?code=sample"),
+            // Only that field is taken: a value or a longer name is someone's own.
+            ("chausar://open/files?q=install&installation=ins_1", "/files?q=install&installation=ins_1"),
+        ] {
+            assert_eq!(app_path(link).as_deref(), Some(path), "{link}");
         }
     }
 

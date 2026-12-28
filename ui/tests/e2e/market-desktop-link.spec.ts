@@ -210,6 +210,45 @@ test("allowed desktop plugin and integration links open review without writes an
   await expect(app.call("mcp.list", {}, ws)).resolves.toEqual([]);
 });
 
+test("a linked plugin installs only the reviewed listing after both Install presses", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Link install studio");
+  const listing = (await app.call(
+    "market.get",
+    { kind: "mcp", id: "notion", source: "chausar" },
+    ws,
+  )) as MarketDetail;
+  const { writes, outside } = await mountDesktop(page, app, ws);
+  await page.goto(`${desktop}/files`);
+  await expect(page.getByRole("heading", { name: "Files", level: 1 })).toBeVisible();
+
+  await deliverDesktopLink(page, "/market?panel=package:plugin/notion");
+  const panel = page.getByRole("complementary", { name: "Details" });
+  const install = panel.getByRole("button", { name: "Install", exact: true });
+  await install.click();
+  const review = page.getByRole("dialog", { name: "Install Notion?" });
+  await expect(review).toContainText("Installing allows only this, for exactly the files on its page:");
+  await review.getByRole("button", { name: "Not now", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await expect(app.call("mcp.list", {}, ws)).resolves.toEqual([]);
+
+  await install.click();
+  await review.getByRole("button", { name: "Install", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Notion is installed" })).toBeVisible();
+  // One install of the reviewed files, and no sign in or connection check until it is asked for.
+  expect(writes).toEqual([
+    {
+      op: "market.install",
+      input: { kind: "mcp", id: "notion", source: "chausar", content: listing.content, values: {} },
+    },
+  ]);
+  await expect(app.call("mcp.list", {}, ws)).resolves.toMatchObject([{ state: "added" }]);
+  expect(outside).toEqual([]);
+});
+
 test("public preview desktop link opens package review without installing and fails closed after revocation", async ({
   app,
   page,
