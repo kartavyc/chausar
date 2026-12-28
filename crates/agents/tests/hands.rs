@@ -104,7 +104,7 @@ async fn each_delegation_uses_the_intersection_of_the_requesters_agent_grants() 
     let root = text(&sent, "run_id");
     d.until(&root, "waiting").await;
     let first_turn = d.brain.seen().into_iter().find(|s| s.run_id == root).unwrap();
-    let reviewer = text(first_turn.results[0].as_ref().unwrap(), "run_id");
+    let reviewer = text(&inside(first_turn.results[0].as_ref().unwrap()), "run_id");
     d.until(&reviewer, "waiting").await;
     // The second person joins the original request after the reviewer has started.
     second.call("runs.resume", json!({"id":root,"note":"Second requester joins"})).await.unwrap();
@@ -114,11 +114,11 @@ async fn each_delegation_uses_the_intersection_of_the_requesters_agent_grants() 
     eventually("the reviewer finishes making its tool calls", || d.brain.seen().iter().any(reviewed)).await;
     let turn = d.brain.seen().into_iter().find(reviewed).unwrap();
     assert_eq!(turn.run_id, reviewer);
-    let child = turn.results[0].as_ref().unwrap();
+    let child = inside(turn.results[0].as_ref().unwrap());
     assert_eq!(child["agent_id"], c);
     assert_eq!(child["parent_run_id"], turn.run_id);
     assert_eq!(d.run(&turn.run_id).await["parent_run_id"], root);
-    let child_run = text(child, "run_id");
+    let child_run = text(&child, "run_id");
     d.until(&child_run, "done").await;
     assert!(turn.system.contains("Finisher"));
     for name in ["Observer", "PrivateOne", "PrivateTwo"] {
@@ -159,7 +159,7 @@ async fn a_deferred_second_hop_cannot_start_after_the_target_grant_is_revoked() 
     let review = |s: &Seen| s.system.starts_with("You are Reviewer") && !s.results.is_empty();
     eventually("the second delegation is queued", || d.brain.seen().iter().any(review)).await;
     let turn = d.brain.seen().into_iter().find(review).unwrap();
-    let task = turn.results[0].as_ref().unwrap();
+    let task = inside(turn.results[0].as_ref().unwrap());
     assert_eq!(task["agent_id"], c);
     assert_eq!(task["state"], "waiting");
     assert!(task["run_id"].is_null());
@@ -185,7 +185,7 @@ struct Pair {
 async fn pair() -> Pair {
     let plan = Arc::new(Mutex::new(vec![]));
     let next = plan.clone();
-    let d = Desk::new(Scripted::replying(move |s: &Seen| {
+    let d = delegation_desk(Scripted::replying(move |s: &Seen| {
         let mut steps = vec![];
         if s.text().contains("wait for me") {
             steps.extend([Step::AwaitSteer, call("fixture.send", json!({ "to": "asha" }))]);
@@ -355,8 +355,7 @@ async fn a_workflow_acts_for_the_agents_that_made_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_member_makes_no_agent_act_outside_by_itself() {
     let p = pair().await;
-    let ws = p.d.owner().workspace().expect("one").to_string();
-    let member = p.d.k.ctx(Actor::Person { device_id: "dev_1".into(), role: Role::Member }, Some(&ws));
+    let member = member(&p.d, "dev_1");
     let (conv, run) = p.waiting().await;
     // In work of the owner's that waits, and in a conversation of its own.
     let own = id(&p.d.ok("conversations.create", json!({ "agent_ids": [p.boss] })).await);
@@ -385,7 +384,7 @@ async fn a_member_makes_no_agent_act_outside_by_itself() {
 async fn host_access_follows_members_through_paused_jobs_delayed_tasks_and_restarts() {
     let p = pair().await;
     let ws = p.d.owner().workspace().unwrap().to_string();
-    let member = p.d.k.ctx(Actor::Person { device_id: "dev_member".into(), role: Role::Member }, Some(&ws));
+    let member = member(&p.d, "dev_member");
     let origin = |d: &Desk, actor: &Actor| {
         let f = d.k.ext::<chausar_kernel::kernel::ComputerOrigin>().unwrap();
         d.k.db().read(|db| (f.0)(db, &ws, actor)).unwrap()
