@@ -400,7 +400,7 @@ pub(crate) fn refuse_unread(r: &Routine, read: bool, seen: Option<&str>) -> Resu
     Ok(())
 }
 
-pub(super) fn register(s: &mut Setup) {
+pub(crate) fn register(s: &mut Setup) {
     s.ops.add(
         Op::read("routines.script_review", "Read a routine's check script").ui_only().owner_only(),
         review,
