@@ -1,3 +1,4 @@
+import { deviceCustomRolesHi } from "./device-custom-roles-hi";
 import { learningHi } from "./learning-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
@@ -20,6 +21,7 @@ export const hi = {
     "Chausar के निजी टैब के लिए होस्ट कंप्यूटर पर डेस्कटॉप ऐप और निजी ब्राउज़िंग की सुविधा चाहिए।",
   "Default browser": "डिफ़ॉल्ट ब्राउज़र",
   "Chausar private tab": "Chausar का निजी टैब",
+  ...deviceCustomRolesHi,
   ...legacyErasureHi,
   ...clientKeysHi,
   "Choose a computer, then reopen Settings.": "कोई कंप्यूटर चुनें, फिर सेटिंग्स दोबारा खोलें।",
@@ -40,6 +42,10 @@ export const hi = {
   "Waiting for {email} on {device}. The offer expires on {date}.":
     "{device} पर {email} के जवाब का इंतज़ार है। प्रस्ताव {date} को समाप्त होगा।",
   "Cancel naming offer": "नाम बदलने का प्रस्ताव रद्द करें",
+  "Decline naming offer": "नाम बदलने का प्रस्ताव ठुकराएँ",
+  "Decline naming offer?": "नाम बदलने का प्रस्ताव ठुकराएँ?",
+  "This closes the offer to rename {workspace}.": "इससे {workspace} का नाम बदलने का प्रस्ताव बंद हो जाएगा।",
+  "Decline offer": "प्रस्ताव ठुकराएँ",
   "Team member device": "टीम सदस्य का डिवाइस",
   "Verified email account": "सत्यापित ईमेल खाता",
   "Review naming offer": "नाम बदलने के प्रस्ताव की समीक्षा करें",
