@@ -19460,6 +19460,8 @@ export type WorkflowNode = {
   join?: NodeJoin | null;
   /** A note for people. */
   note?: string | null;
+  /** Skip this step and close its outgoing paths in runs of this version. */
+  paused?: boolean;
 };
 
 /** A value an editor can offer for a step, with its own parts below it. */

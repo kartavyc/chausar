@@ -11857,6 +11857,10 @@
       "crate": "business"
     },
     {
+      "text": "Paused the branch at \"{name}\".",
+      "crate": "workflows"
+    },
+    {
       "text": "Paying or publishing from apps on this computer is left to the owner.",
       "crate": "computer"
     },
@@ -22887,6 +22891,10 @@
     {
       "text": "Unpack a zip",
       "crate": "files"
+    },
+    {
+      "text": "Unpaused the branch at \"{name}\".",
+      "crate": "workflows"
     },
     {
       "text": "Unpin a message before adding another.",
