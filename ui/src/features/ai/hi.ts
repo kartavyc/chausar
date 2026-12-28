@@ -1,6 +1,35 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "Connecting starts {name} from the ACP registry and sends a test message that may cost money.":
+    "कनेक्ट करने पर ACP रजिस्ट्री से मिला {name} चालू होगा और जाँच के लिए एक संदेश भेजा जाएगा जिसका शुल्क लग सकता है।",
+  "Browse ACP programs": "ACP प्रोग्राम देखें",
+  "Loading the public ACP registry checks for known programs on this computer. It does not start them.":
+    "सार्वजनिक ACP रजिस्ट्री लोड करने पर इस कंप्यूटर पर पहचाने गए प्रोग्राम ढूँढे जाते हैं। उन्हें चालू नहीं किया जाता।",
+  "Load catalog": "सूची लोड करें",
+  "Refresh catalog": "सूची फिर से लोड करें",
+  "Open program settings": "प्रोग्राम की सेटिंग खोलें",
+  "Install without starting": "बिना चालू किए इंस्टॉल करें",
+  "Find an ACP program": "ACP प्रोग्राम ढूँढें",
+  "ACP program": "ACP प्रोग्राम",
+  "Choose a program": "प्रोग्राम चुनें",
+  "No matching programs. Try another name or refresh the catalog.":
+    "कोई प्रोग्राम नहीं मिला। दूसरा नाम आज़माएँ या सूची फिर से लोड करें।",
+  "In AI settings": "AI सेटिंग में",
+  "Available to install": "इंस्टॉल करने के लिए उपलब्ध",
+  "Manual setup": "खुद सेट अप करें",
+  "A copy was found. Check its version and connection in AI settings.":
+    "एक कॉपी मिली। AI सेटिंग में उसका वर्शन और कनेक्शन जाँचें।",
+  "This program already has a setup in AI settings.": "यह प्रोग्राम पहले से AI सेटिंग में है।",
+  "Check the publisher and SHA-256 with a source you trust. Anyone can publish a program.":
+    "किसी भरोसेमंद स्रोत से प्रकाशक और SHA-256 की पुष्टि करें। कोई भी प्रोग्राम प्रकाशित कर सकता है।",
+  "Program and arguments": "प्रोग्राम और उसके आर्ग्युमेंट",
+  "Chausar saves a private copy as {name}. Connecting later can run its tools and send a paid test message.":
+    "Chausar एक निजी कॉपी {name} के नाम से सहेजता है। बाद में कनेक्ट करने पर इसके टूल चल सकते हैं और जाँच के लिए भेजे गए संदेश का शुल्क लग सकता है।",
+  "No supported download for this computer. If you trust an installed copy, use Add your own and enter its command.":
+    "इस कंप्यूटर के लिए कोई उपयुक्त डाउनलोड नहीं है। अगर इंस्टॉल की हुई कॉपी पर भरोसा है, तो अपना जोड़ें चुनकर उसकी कमांड दर्ज करें।",
+  "{name} was added. Choose Use it to connect and test it.":
+    "{name} जोड़ दिया गया। कनेक्ट करने और जाँचने के लिए इस्तेमाल करें चुनें।",
   "Find local model servers": "स्थानीय मॉडल सर्वर ढूँढें",
   "Check the default addresses for Ollama and LM Studio on this computer. The check only asks for model lists.":
     "इस कंप्यूटर पर Ollama और LM Studio के डिफ़ॉल्ट पते जाँचें। जाँच में सिर्फ़ मॉडल की सूचियाँ माँगी जाती हैं।",

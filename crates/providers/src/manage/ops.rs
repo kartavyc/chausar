@@ -162,6 +162,9 @@ impl Desk {
         use_as_first_default: bool,
     ) -> Result<Provider> {
         let p = c.read(|db| store::get(db, &i.id))?;
+        if p.reach.registry.is_some() {
+            super::registry::owner(c)?;
+        }
         let listed = self.listed(&p).ok_or_else(|| Error::not_found("provider", &i.id))?;
         let local = matches!(listed.api(), Some(models::Kind::Ollama | models::Kind::LmStudio));
         let compatible = listed.api() == Some(models::Kind::Compatible);
@@ -443,6 +446,22 @@ pub fn register(s: &mut Setup, desk: Desk) {
         |_d, c, i: super::local_servers::Scan| super::local_servers::scan(&c, i).await
     );
     op!(
+        Op::new(Effect::Fetch, "providers.acp_catalog", "Browse the public ACP registry")
+            .ui_only()
+            .owner_only()
+            .discover_when(Ctx::is_host_owner)
+            .timeout(30),
+        |d, c, i: super::registry::AcpCatalog| d.acp_catalog(&c, i).await
+    );
+    op!(
+        Op::new(Effect::Admin, "providers.install_acp", "Install a reviewed ACP program")
+            .ui_only()
+            .owner_only()
+            .discover_when(Ctx::is_host_owner)
+            .timeout(420),
+        |d, c, i: super::registry::InstallAcp| d.install_acp(&c, i).await.map(|p| d.show(&c, p))
+    );
+    op!(
         Op::new(Effect::Spend, "providers.choose_local", "Test a selected model and make it the usual AI")
             .ui_only()
             .timeout(240),
@@ -509,7 +528,13 @@ pub fn register(s: &mut Setup, desk: Desk) {
                 return Err(Error::new(Code::NotAllowedNow, format!("{} comes with Chausar.", p.name))
                     .recovery("Switch it off instead."));
             }
+            if p.reach.registry.is_some() {
+                super::registry::owner(&c)?;
+            }
             d.forget(&c, &i.id).await?;
+            if p.reach.registry.is_some() {
+                super::registry::remove(&c, &i.id)?;
+            }
             Ok::<Done, Error>(DONE)
         }
     );

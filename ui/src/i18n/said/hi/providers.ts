@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Browse the public ACP registry": "सार्वजनिक ACP रजिस्ट्री देखें",
+  "Install a reviewed ACP program": "समीक्षा किया हुआ ACP प्रोग्राम इंस्टॉल करें",
+  "Chausar could not verify this ACP catalog or download.":
+    "Chausar इस ACP सूची या डाउनलोड की पुष्टि नहीं कर पाया।",
+  "Refresh the catalog or add a trusted local command.": "सूची फिर से लोड करें या कोई भरोसेमंद स्थानीय कमांड जोड़ें।",
+  "The ACP registry or download is unavailable. Try again later.":
+    "ACP रजिस्ट्री या डाउनलोड उपलब्ध नहीं है। बाद में फिर कोशिश करें।",
+  "This ACP entry changed or is already set up. Refresh the catalog and review it again.":
+    "यह ACP प्रोग्राम बदल गया है या पहले से सेट अप है। सूची फिर से लोड करके उसकी दोबारा समीक्षा करें।",
+  "Only the host owner can manage ACP registry programs.":
+    "सिर्फ़ होस्ट का मालिक ही ACP रजिस्ट्री के प्रोग्राम सँभाल सकता है।",
   "That OpenRouter speed is no longer available for this model.":
     "इस मॉडल के लिए OpenRouter की यह रफ़्तार अब उपलब्ध नहीं है।",
   "Choose a listed speed or a different model.": "सूची में दी गई रफ़्तार या कोई दूसरा मॉडल चुनें।",

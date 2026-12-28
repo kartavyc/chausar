@@ -86,7 +86,9 @@ impl Listed {
             Make::Acp(p) => {
                 let mut p = p.clone();
                 p.hosts.extend(reach.hosts.iter().cloned());
-                Arc::new(Acp::new(p, None, home.dir("programs")?.join(&self.id)))
+                let mut backend = Acp::new(p, None, home.dir("programs")?.join(&self.id));
+                backend.registry_digest = reach.registry.as_ref().map(|r| r.digest.clone());
+                Arc::new(backend)
             }
             Make::Api(kind) => {
                 let cache = saved.filter(|_| self.native_api(reach) == Some(Kind::Anthropic));

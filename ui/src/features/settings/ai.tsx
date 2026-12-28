@@ -11,6 +11,7 @@ import { Backups } from "@/features/ai/backups";
 import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
 import { AccountGuide } from "@/features/ai/account-guide";
 import { works } from "@/features/ai/ask";
+import { AcpRegistry } from "@/features/ai/acp-registry";
 import { AddOwn } from "@/features/ai/add-own";
 import {
   LocalServerDiscovery,
@@ -87,6 +88,7 @@ export function Ai() {
               <Button icon={Plus} onClick={() => setAdding(true)}>
                 {t("Add your own")}
               </Button>
+              <AcpRegistry key={workspace.id} />
               {discover && (
                 <Button icon={Search} onClick={() => setFinding(true)}>
                   {t("Find local model servers")}

@@ -9,6 +9,7 @@ mod ops;
 mod own;
 pub(crate) mod prompt_cache;
 mod rediscover;
+pub(crate) mod registry;
 pub(crate) mod roster;
 mod selection;
 mod service;

@@ -94,6 +94,9 @@ pub struct Reach {
     pub base_url: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub command: String,
+    /// Local ACP copy, pinned to the executable checked during installation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) registry: Option<super::registry::Installed>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
     /// More addresses a program may reach than those of its service.

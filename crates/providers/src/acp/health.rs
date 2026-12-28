@@ -237,6 +237,11 @@ impl Backend for Acp {
                 "Connecting sends {name} one message: \"{TEST}\" Its own background service answers it, the same one you use outside Chausar. That uses a little of its AI plan, and the conversation stays in its history."
             ));
         }
+        if self.registry_digest.is_some() && self.shut_in() {
+            return Some(format!(
+                "Connecting starts {name} from the ACP registry and sends a test message that may cost money."
+            ));
+        }
         (!self.shut_in()).then(|| {
             format!(
                 "Connecting starts {name} and sends it one message: \"{TEST}\" Chausar cannot limit it on this computer, so it runs with the same access to your files as you have."

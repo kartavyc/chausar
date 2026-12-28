@@ -57,6 +57,7 @@ struct Known {
 }
 pub struct Acp {
     about: Program,
+    pub(crate) registry_digest: Option<String>,
     /// A fixed start, for tests. Otherwise the program is looked for.
     fixed: Option<Launch>,
     /// What it starts to reach Chausar's tools when it takes no address.
@@ -107,6 +108,7 @@ impl Acp {
     pub fn new(about: Program, fixed: Option<Launch>, place: PathBuf) -> Self {
         Self {
             about,
+            registry_digest: None,
             fixed,
             bridge: bridge::ours(),
             place,
@@ -194,6 +196,9 @@ impl Acp {
         let goal_review = errand.goal_review;
         let confined = self.confinement(goal_review, cell::can())?;
         let mut l = self.launch().await.ok_or_else(|| self.missing())?;
+        if let Some(digest) = &self.registry_digest {
+            crate::manage::registry::verify(&l.program, digest).await?;
+        }
         l.cwd = errand.cwd.clone().or(l.cwd);
         let (mut tools, mut cell) = (errand.tools.clone(), None);
         let confinement_error = |err: Error| {

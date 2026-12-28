@@ -10,6 +10,7 @@ import { t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
 
 const known = (name: string, test: string) => [
+  t("Connecting starts {name} from the ACP registry and sends a test message that may cost money.", { name }),
   t(
     "{name} does the work in a background service of its own, with its own tools, memory and permissions. Chausar cannot limit or see all of what it does there, and it may not ask you first. It does no work for a business until you allow that.",
     { name },
@@ -38,6 +39,7 @@ const known = (name: string, test: string) => [
 ];
 /** The same sentences in English, as the engine writes them, to recognise one. */
 const english = (name: string, test: string) => [
+  `Connecting starts ${name} from the ACP registry and sends a test message that may cost money.`,
   `${name} does the work in a background service of its own, with its own tools, memory and permissions. Chausar cannot limit or see all of what it does there, and it may not ask you first. It does no work for a business until you allow that.`,
   `${name} has tools of its own that Chausar cannot switch off, and it may use them without asking. Chausar keeps it in its work folder, away from your files and sign-ins, and lets it reach only its own service. It does no work for a business until you allow that.`,
   `${name} has tools of its own, and Chausar cannot limit them on this computer. It can open, change and send anything you can, and it may not ask you first. It does no work for a business until you allow that.`,

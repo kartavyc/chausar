@@ -157,6 +157,9 @@ pub fn joined() -> OsString {
 
 /// The first runnable program called `name` (or an absolute path given as is).
 pub fn find(name: &str) -> Option<PathBuf> {
+    if Path::new(name).is_absolute() {
+        return find_in(name, &[]);
+    }
     find_in(name, &search())
 }
 fn find_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
