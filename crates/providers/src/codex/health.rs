@@ -33,10 +33,22 @@ pub(super) fn plan(raw: &str) -> String {
 pub fn limits(r: &Value) -> Vec<Limit> {
     let mut out = vec![];
     let buckets = match r["rateLimitsByLimitId"].as_object() {
-        Some(o) if !o.is_empty() => o.values().collect(),
-        _ => vec![&r["rateLimits"]],
+        Some(o) if !o.is_empty() => o.iter().map(|(id, b)| (id == ID, b)).collect(),
+        _ => vec![(true, &r["rateLimits"])],
     };
-    for b in buckets {
+    for (account, b) in buckets {
+        // The Codex bucket covers the account. A model-specific limit is independent.
+        // Never retain a balance, or infer availability from a numeric amount.
+        let credits_available = if account && b["limitId"].as_str().is_none_or(|id| id == ID) {
+            let credits = &b["credits"];
+            match (credits["hasCredits"].as_bool(), credits["unlimited"].as_bool()) {
+                (Some(true), _) | (_, Some(true)) => Some(true),
+                (Some(false), Some(false)) => Some(false),
+                _ => None,
+            }
+        } else {
+            None
+        };
         for w in [&b["primary"], &b["secondary"]] {
             let Some(used) = w["usedPercent"].as_f64() else { continue };
             let minutes = w["windowDurationMins"].as_u64();
@@ -52,8 +64,9 @@ pub fn limits(r: &Value) -> Vec<Limit> {
                     .as_str()
                     .map_or(span.clone(), |n| format!("{n}, {}", span.to_lowercase())),
                 used_percent: used,
+                credits_available,
                 window_minutes: minutes,
-                resets_at: w["resetsAt"].as_i64().map(|s| s * 1000),
+                resets_at: w["resetsAt"].as_i64().and_then(|s| s.checked_mul(1000)),
             });
         }
     }

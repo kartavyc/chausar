@@ -54,7 +54,20 @@ fn fixture() {
                 "config/read" => ok(io, json!({ "config": { "mcp_servers": { "theirs": {} } } })),
                 "account/read" if signed_out => ok(io, json!({ "account": null, "requiresOpenaiAuth": true })),
                 "account/read" => ok(io, json!({ "account": { "type": "chatgpt", "email": "asha@example.com", "planType": "plus" }, "requiresOpenaiAuth": true })),
-                "account/rateLimits/read" => ok(io, json!({ "rateLimits": { "primary": { "usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1_800_000_000 }, "secondary": null } })),
+                "account/rateLimits/read" => {
+                    let full = json!({"usedPercent":100,"windowDurationMins":300,"resetsAt":1_800_000_000});
+                    let credits = json!({"hasCredits":true, "unlimited":false, "balance":"private-amount"});
+                    let result = match role {
+                        "credits" => json!({"rateLimitsByLimitId":{
+                            "codex":{"primary":full,"credits":credits},
+                            "model":{"limitName":"Separate","primary":full,"credits":credits}
+                        }}),
+                        "unlimited" => json!({"rateLimits":{"primary":full,"credits":{"unlimited":true}}}),
+                        "empty" => json!({"rateLimits":{"primary":full,"credits":{"hasCredits":false,"unlimited":false}}}),
+                        _ => json!({"rateLimits":{"primary":full,"secondary":null}}),
+                    };
+                    ok(io, result);
+                }
                 "account/login/start" => {
                     ok(io, json!({ "type": "chatgptDeviceCode", "loginId": "l1", "verificationUrl": "https://example.com/device", "userCode": "ABCD" }));
                     io.say(json!({ "method": "account/login/completed", "params": { "loginId": "l1", "success": true } }));
@@ -294,6 +307,27 @@ async fn death_is_a_clear_error_and_the_next_turn_starts_codex_again() {
 }
 
 #[tokio::test]
+async fn codex_can_still_answer_on_a_full_plan_without_disclosing_a_balance() {
+    chausar_providers::jail::close("/a/chausar/home".as_ref());
+    for (role, expected) in [("credits", true), ("unlimited", true), ("empty", false)] {
+        let c = Codex::new(Some(program(role)));
+        let h = c.check().await;
+        assert_eq!(h.found, Found::Proven);
+        let account = h.limits.iter().find(|l| l.name == "5 hours").unwrap();
+        assert_eq!(account.credits_available, Some(expected));
+        assert!(!serde_json::to_string(&h.limits).unwrap().contains("private-amount"));
+        if role == "credits" {
+            let model = h.limits.iter().find(|l| l.name.starts_with("Separate")).unwrap();
+            assert_eq!(model.credits_available, None);
+            let dir = tempfile::tempdir().unwrap();
+            let (req, _steer) = request("Go", dir.path(), Tools::none());
+            let (tx, _events) = collect();
+            c.turn(req, tx).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_used_up_plan_says_when_it_resets() {
     let (end, _, c) = run("limit").await;
     let e = end.unwrap_err();
@@ -305,6 +339,7 @@ async fn a_used_up_plan_says_when_it_resets() {
         (Some("9.9.9"), Some("asha@example.com, ChatGPT Plus"))
     );
     assert_eq!(h.limits[0].name, "5 hours");
+    assert_eq!(h.limits[0].credits_available, None);
 }
 
 #[tokio::test]

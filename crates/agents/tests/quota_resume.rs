@@ -28,7 +28,7 @@ struct Task {
 }
 
 fn window(used_percent: f64, resets_at: Option<Ms>) -> Limit {
-    Limit { name: "Plan".into(), used_percent, resets_at, window_minutes: Some(300) }
+    Limit { name: "Plan".into(), used_percent, credits_available: None, resets_at, window_minutes: Some(300) }
 }
 
 impl Task {

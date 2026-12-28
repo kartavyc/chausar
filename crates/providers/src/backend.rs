@@ -75,6 +75,10 @@ impl Fix {
 pub struct Limit {
     pub name: String,
     pub used_percent: f64,
+    /// Only the account plan can report this. It neither lifts a spend limit
+    /// nor grants unattended work permission to use paid capacity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credits_available: Option<bool>,
     #[serde(default)]
     pub window_minutes: Option<u64>,
     #[serde(default)]

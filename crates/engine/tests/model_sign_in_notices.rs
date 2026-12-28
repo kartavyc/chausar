@@ -28,6 +28,7 @@ fn health(label: &str, expires: Option<i64>) -> Health {
     h.limits = vec![Limit {
         name: "Daily".into(),
         used_percent: 15.0,
+        credits_available: None,
         window_minutes: Some(1440),
         resets_at: Some(START + HOUR),
     }];

@@ -32,7 +32,13 @@ async fn fixture() -> (Desk, Arc<Account>) {
 }
 
 fn limit(used_percent: f64, resets_at: Option<i64>) -> Limit {
-    Limit { name: "Workshop plan".into(), used_percent, resets_at, window_minutes: Some(300) }
+    Limit {
+        name: "Workshop plan".into(),
+        used_percent,
+        credits_available: None,
+        resets_at,
+        window_minutes: Some(300),
+    }
 }
 
 async fn reading(d: &Desk, account: &Account, name: &str, found: Found, limits: Vec<Limit>) {
