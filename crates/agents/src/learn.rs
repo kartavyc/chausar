@@ -237,7 +237,7 @@ impl JobHandler for Learn {
                     "Review a chat for learning",
                     json!({"conversation_id":id}),
                     || async {
-                        match background_review::sample(&job, thought, review, id, |tx| {
+                        match background_review::sample_memory(&job, thought, review, id, |tx| {
                             Ok(allowed(tx, true)? && !forget::since(tx, &ws, mark)?)
                         })
                         .await
@@ -265,14 +265,13 @@ impl JobHandler for Learn {
             }
             if !allowed(tx, false)?
                 || (request.exact.is_none()
-                    && !background_review::allowed(
+                    && !background_review::memory_allowed(
                         tx,
                         &job,
                         &ws,
                         &worker.agent_id,
                         id,
                         request.review.as_deref().unwrap_or_default(),
-                        false,
                     )?)
             {
                 return Ok(None);

@@ -4,7 +4,7 @@ use crate::{agent, brain};
 use chausar_kernel::{
     Actor, Code, Ctx, DAY, Effect, Error, Money, Ms, NewEvent, Op, Result, Setup, Tx, base, hold, new_id,
 };
-use chausar_providers::{ProviderHub, Resolved};
+use chausar_providers::{Choice, ProviderHub, Resolved};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,15 @@ struct Consent {
     reserve_percent: u8,
     #[serde(default)]
     suggest_in_chat: bool,
+    /// A separate AI for automatic memory reviews. None uses the agent's own.
+    #[serde(default)]
+    memory_ai: Option<MemoryConsent>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct MemoryConsent {
+    choice: Choice,
+    identity: String,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -39,6 +48,9 @@ struct Day {
 #[serde(deny_unknown_fields)]
 struct ReadReviews {
     agent_id: Option<String>,
+    /// A separate AI the owner is considering for memory reviews.
+    #[serde(default)]
+    memory_ai: Option<Choice>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -63,6 +75,18 @@ struct EnableReviews {
     /// Separate consent to post suggestions into opted-in chats.
     #[serde(default)]
     suggest_in_chat: bool,
+    /// Separate consent to send finished replies to another account for memory reviews.
+    /// None keeps them on the agent's own AI.
+    #[serde(default)]
+    memory_ai: Option<AllowMemoryAi>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AllowMemoryAi {
+    /// An allowed account and one of its listed models, both named.
+    choice: Choice,
+    seen: String,
 }
 
 #[derive(Clone, Serialize, JsonSchema)]
@@ -84,6 +108,16 @@ struct ReviewStatus {
     reserve_percent: u8,
     suggest_in_chat: bool,
     needs_consent: bool,
+    selection: Option<ReviewSelection>,
+    memory_ai: MemoryAiStatus,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct MemoryAiStatus {
+    /// The saved separate AI. None means the agent's own.
+    choice: Option<Choice>,
+    needs_consent: bool,
+    /// The AI asked about, or the saved one. None when it cannot be used here.
     selection: Option<ReviewSelection>,
 }
 
@@ -136,13 +170,39 @@ fn chosen(db: &Connection, hub: &ProviderHub, ws: &str, id: &str, now: Ms) -> Op
     if choice.provider_id.is_none() || choice.model.is_none() {
         return None;
     }
-    let r = hub.resolve_in(db, ws, &choice).ok()?;
+    bounded(hub.resolve_in(db, ws, &choice).ok()?, now)
+}
+
+fn bounded(r: Resolved, now: Ms) -> Option<Resolved> {
     let caps = r.runtime.capabilities();
     if caps.sessions || caps.executes {
         return None;
     }
     r.runtime.review_cost_bound(r.model.as_deref()?, 0, now)?;
     Some(r)
+}
+
+/// The named account and model, only while this workspace may use them. Never a default or a backup.
+fn chosen_for_memory(
+    db: &Connection,
+    hub: &ProviderHub,
+    ws: &str,
+    pick: &Choice,
+    now: Ms,
+) -> Result<Option<Resolved>> {
+    if pick.provider_id.is_none() || pick.model.is_none() {
+        return Ok(None);
+    }
+    // One AI for every agent also covers what looks back at their work.
+    if agent::required_ai::read(db, ws)?
+        .is_some_and(|rule| rule.provider_id != pick.provider_id || rule.model != pick.model)
+    {
+        return Ok(None);
+    }
+    if hub.check_pick(db, ws, pick).is_err() {
+        return Ok(None);
+    }
+    Ok(hub.resolve_in(db, ws, pick).ok().and_then(|r| bounded(r, now)))
 }
 
 fn identity(r: &Resolved) -> String {
@@ -162,6 +222,30 @@ fn consent_identity(db: &Connection, hub: &ProviderHub, r: &Resolved) -> Result<
     })
 }
 
+/// Taking the account away from this workspace ends consent, even if it is allowed again later.
+fn memory_identity(db: &Connection, hub: &ProviderHub, ws: &str, r: &Resolved) -> Result<String> {
+    let revoked: Option<i64> = db.query_row(
+        "SELECT max(seq) FROM events WHERE workspace_id=? AND topic='providers' AND kind='access_revoked' AND entity_id=?",
+        [ws, r.provider_id.as_str()],
+        |row| row.get(0),
+    )?;
+    let values = json!(["memory", consent_identity(db, hub, r)?, revoked]);
+    Ok(hex::encode(Sha256::digest(values.to_string())))
+}
+
+fn memory_selection(
+    db: &Connection,
+    hub: &ProviderHub,
+    ws: &str,
+    pick: &Choice,
+    now: Ms,
+) -> Result<Option<ReviewSelection>> {
+    let Some(r) = chosen_for_memory(db, hub, ws, pick, now)? else { return Ok(None) };
+    let seen = memory_identity(db, hub, ws, &r)?;
+    let remaining_percent = hub.review_plan_remaining(db, &r, now)?;
+    Ok(r.model.map(|model| ReviewSelection { provider: r.provider_name, model, seen, remaining_percent }))
+}
+
 fn selection(
     db: &Connection,
     hub: &ProviderHub,
@@ -175,7 +259,14 @@ fn selection(
     Ok(r.model.map(|model| ReviewSelection { provider: r.provider_name, model, seen, remaining_percent }))
 }
 
-fn status(db: &Connection, c: &Ctx, ws: &str, id: Option<&str>, now: Ms) -> Result<ReviewStatus> {
+fn status(
+    db: &Connection,
+    c: &Ctx,
+    ws: &str,
+    id: Option<&str>,
+    memory: Option<&Choice>,
+    now: Ms,
+) -> Result<ReviewStatus> {
     let Settings { revision, consent } = read(db, ws)?;
     let hub = c.k.ext::<ProviderHub>();
     let select = |id: &str| match &hub {
@@ -190,6 +281,25 @@ fn status(db: &Connection, c: &Ctx, ws: &str, id: Option<&str>, now: Ms) -> Resu
         Some(id) => select(id)?,
         None => saved.clone(),
     };
+    let select_memory = |pick: &Choice| match &hub {
+        Some(hub) => memory_selection(db, hub, ws, pick, now),
+        None => Ok(None),
+    };
+    let saved_memory = consent.as_ref().and_then(|p| p.memory_ai.clone());
+    let current_memory = match &saved_memory {
+        Some(m) => select_memory(&m.choice)?,
+        None => None,
+    };
+    let memory_ai = MemoryAiStatus {
+        needs_consent: saved_memory
+            .as_ref()
+            .is_some_and(|m| current_memory.as_ref().is_none_or(|s| s.seen != m.identity)),
+        choice: saved_memory.map(|m| m.choice),
+        selection: match memory {
+            Some(pick) => select_memory(pick)?,
+            None => current_memory,
+        },
+    };
     let needs_consent = consent.as_ref().is_some_and(|p| saved.as_ref().is_none_or(|s| s.seen != p.identity));
     Ok(ReviewStatus {
         revision,
@@ -201,6 +311,7 @@ fn status(db: &Connection, c: &Ctx, ws: &str, id: Option<&str>, now: Ms) -> Resu
         daily_limit: consent.map(|p| p.daily_limit),
         needs_consent,
         selection: candidate,
+        memory_ai,
     })
 }
 
@@ -264,6 +375,36 @@ pub(crate) fn allowed(
         .is_some_and(|(p, _)| !proactive || p.proactive_messages))
 }
 
+/// Who may do a memory review: the separate AI the owner agreed to, or else the agent's own.
+/// If the separate one is no longer allowed, nobody does it.
+fn memory_client(
+    db: &Connection,
+    c: &Ctx,
+    ws: &str,
+    p: &Consent,
+    own: Resolved,
+    now: Ms,
+) -> Result<Option<Resolved>> {
+    let Some(m) = &p.memory_ai else { return Ok(Some(own)) };
+    let Some(hub) = c.k.ext::<ProviderHub>() else { return Ok(None) };
+    let Some(r) = chosen_for_memory(db, &hub, ws, &m.choice, now)? else { return Ok(None) };
+    Ok((memory_identity(db, &hub, ws, &r)? == m.identity).then_some(r))
+}
+
+/// Whether what a memory review found may still be saved.
+pub(crate) fn memory_allowed(
+    db: &Connection,
+    c: &Ctx,
+    ws: &str,
+    agent: &str,
+    work: &str,
+    expected: &str,
+) -> Result<bool> {
+    let now = c.k.now();
+    let Some((p, own)) = current(db, c, ws, agent, work, expected, now)? else { return Ok(false) };
+    Ok(memory_client(db, c, ws, &p, own, now)?.is_some())
+}
+
 pub(crate) fn suggestion_delivery(
     db: &Connection,
     c: &Ctx,
@@ -279,9 +420,32 @@ pub(crate) fn suggestion_delivery(
 /// transaction. The reservation survives cancellation, timeout and crashes.
 pub(crate) async fn sample(
     c: &Ctx,
+    thought: brain::Think,
+    expected: &str,
+    work: &str,
+    valid: impl FnOnce(&Tx) -> Result<bool>,
+) -> Result<Option<brain::Thought>> {
+    sample_on(c, thought, expected, work, false, valid).await
+}
+
+/// The same request for a memory review, on the separate AI if the owner agreed to one.
+/// `thought.choice` still names the AI that gave the replies.
+pub(crate) async fn sample_memory(
+    c: &Ctx,
+    thought: brain::Think,
+    expected: &str,
+    work: &str,
+    valid: impl FnOnce(&Tx) -> Result<bool>,
+) -> Result<Option<brain::Thought>> {
+    sample_on(c, thought, expected, work, true, valid).await
+}
+
+async fn sample_on(
+    c: &Ctx,
     mut thought: brain::Think,
     expected: &str,
     work: &str,
+    memory: bool,
     valid: impl FnOnce(&Tx) -> Result<bool>,
 ) -> Result<Option<brain::Thought>> {
     let ws = c.workspace()?;
@@ -308,6 +472,13 @@ pub(crate) async fn sample(
         {
             return Ok(None);
         }
+        let r = if memory {
+            let Some(r) = memory_client(tx, c, ws, &p, r, tx.now)? else { return Ok(None) };
+            r
+        } else {
+            r
+        };
+        let Some(model) = r.model.as_deref() else { return Ok(None) };
         let bytes = thought.prompt.len().saturating_add(thought.system.len());
         let Some(reserved) = r.runtime.review_cost_bound(model, bytes, tx.now) else { return Ok(None) };
         let Some(hub) = c.k.ext::<ProviderHub>() else { return Ok(None) };
@@ -355,7 +526,7 @@ pub(crate) fn register(s: &mut Setup) {
         Op::read("agents.background_reviews", "See background review settings").ui_only().owner_only(),
         |c: Ctx, i: ReadReviews| async move {
             let ws = owner(&c)?;
-            c.read(|db| status(db, &c, ws, i.agent_id.as_deref(), c.k.now()))
+            c.read(|db| status(db, &c, ws, i.agent_id.as_deref(), i.memory_ai.as_ref(), c.k.now()))
         },
     );
     s.ops.add(
@@ -383,14 +554,27 @@ pub(crate) fn register(s: &mut Setup) {
                         return Err(Error::invalid("Check the current choice and try again.")
                             .detail("reserve_percent must be between 0 and 100"));
                     }
-                    let selected = match c.k.ext::<ProviderHub>() {
-                        Some(hub) => selection(tx, &hub, ws, &p.agent_id, tx.now)?,
+                    let hub = c.k.ext::<ProviderHub>();
+                    let changed = || {
+                        Error::conflict(
+                            "The agent or its AI changed. Review the current choice and agree again.",
+                        )
+                    };
+                    let selected = match &hub {
+                        Some(hub) => selection(tx, hub, ws, &p.agent_id, tx.now)?,
                         None => None,
                     };
-                    let Some(selected) = selected.filter(|s| s.seen == p.seen) else {
-                        return Err(Error::conflict(
-                            "The agent or its AI changed. Review the current choice and agree again.",
-                        ));
+                    let selected = selected.filter(|s| s.seen == p.seen).ok_or_else(changed)?;
+                    let memory_ai = match p.memory_ai {
+                        Some(m) => {
+                            let found = match &hub {
+                                Some(hub) => memory_selection(tx, hub, ws, &m.choice, tx.now)?,
+                                None => None,
+                            };
+                            let found = found.filter(|s| s.seen == m.seen).ok_or_else(changed)?;
+                            Some(MemoryConsent { choice: m.choice, identity: found.seen })
+                        }
+                        None => None,
                     };
                     Some(Consent {
                         agent_id: p.agent_id,
@@ -399,12 +583,13 @@ pub(crate) fn register(s: &mut Setup) {
                         proactive_messages: p.proactive_messages,
                         reserve_percent: p.reserve_percent,
                         suggest_in_chat: p.suggest_in_chat,
+                        memory_ai,
                     })
                 } else {
                     None
                 };
                 save(tx, ws, &Settings { revision: new_id("review"), consent })?;
-                status(tx, &c, ws, None, tx.now)
+                status(tx, &c, ws, None, None, tx.now)
             })
         },
     );

@@ -3,6 +3,7 @@ import { teamAuditHi } from "./team-audit-hi";
 import { teamOwnerAccessHi } from "./team-owner-access-hi";
 import { deviceCustomRolesHi } from "./device-custom-roles-hi";
 import { learningHi } from "./learning-hi";
+import { memoryReviewAiHi } from "./memory-review-ai-hi";
 import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 import { clientKeysHi } from "./client-keys-hi";
@@ -299,6 +300,7 @@ export const hi = {
   "Choose connected tools again for queued messages. Previous approvals for those tools won’t carry over.":
     "कतार में रखे संदेशों के लिए जुड़े टूल फिर से चुनें। इन टूल के लिए पुरानी मंज़ूरियाँ लागू नहीं होंगी।",
   ...learningHi,
+  ...memoryReviewAiHi,
   "Search settings": "सेटिंग्स खोजें",
   "Matching settings": "मिलती-जुलती सेटिंग्स",
   "No matching settings": "कोई मिलती-जुलती सेटिंग नहीं मिली",

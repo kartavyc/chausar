@@ -1,11 +1,18 @@
 import { useState } from "react";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
-import type { EnableReviews, ReviewSelection, ReviewStatus } from "@/contracts";
+import type { Choice, ReviewSelection } from "@/contracts";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { locale, t } from "@/i18n";
 import { Button, Checkbox, Field, Input, Load, Section, Select } from "@/kit";
 import { useOwner } from "@/shell/role";
+import {
+  MemoryReviewAi,
+  type AllowMemoryAi,
+  type AskMemoryAi,
+  type MemoryAiStatus,
+  type WithMemoryAi,
+} from "./memory-review-ai";
 import { SettingTarget } from "./target";
 
 export const backgroundReviewOps = ["agents.background_reviews", "agents.set_background_reviews"] as const;
@@ -45,7 +52,7 @@ function cents(value: string) {
   return Number(dollars) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
-function Editor({ saved, refresh }: { saved: ReviewStatus & ReviewPreferences; refresh: () => void }) {
+function Editor({ saved, refresh }: { saved: WithMemoryAi & ReviewPreferences; refresh: () => void }) {
   const ws = useWorkspace();
   const { team } = useAgents();
   const active = team.filter((a) => a.workspace_id === ws.id && a.state === "active" && !a.hidden);
@@ -58,10 +65,19 @@ function Editor({ saved, refresh }: { saved: ReviewStatus & ReviewPreferences; r
     notice: saved.proactive_messages,
     chat: saved.suggest_in_chat === true,
   });
-  const viewed = useOp("agents.background_reviews", { agent_id: id }, { enabled: !!id, topics });
+  const supportsMemoryAi = saved.memory_ai !== undefined;
+  const [memoryAi, pickMemoryAi] = useState<Choice>(saved.memory_ai?.choice ?? {});
+  const separate = supportsMemoryAi && !!memoryAi.provider_id;
+  const asked: AskMemoryAi = { agent_id: id, ...(separate && { memory_ai: memoryAi }) };
+  const viewed = useOp("agents.background_reviews", asked, { enabled: !!id, topics });
   const choice: ReviewAccount | null | undefined =
     viewed.isSuccess && !viewed.isFetching ? viewed.data.selection : null;
-  const accepted = !!choice && agreed === choice.seen;
+  const viewedMemory: MemoryAiStatus | undefined =
+    separate && viewed.isSuccess && !viewed.isFetching ? (viewed.data as WithMemoryAi).memory_ai : undefined;
+  const reviewer = viewedMemory?.selection;
+  // One agreement for everything shown. A change to either account asks again.
+  const terms = !choice || (separate && !reviewer) ? undefined : [choice.seen, reviewer?.seen].join(":");
+  const accepted = !!terms && agreed === terms;
   const notice = !!choice && delivery.seen === choice.seen && delivery.notice;
   const inChat = !!choice && delivery.seen === choice.seen && delivery.chat;
   const save = useAction("agents.set_background_reviews");
@@ -89,6 +105,11 @@ function Editor({ saved, refresh }: { saved: ReviewStatus & ReviewPreferences; r
       ) : (
         <p>{saved.agent_id ? t("Background reviews are on.") : t("Background reviews are off.")}</p>
       )}
+      {saved.memory_ai?.needs_consent && !saved.needs_consent && (
+        <p role="status">
+          {t("Memory reviews are paused. Check their account and model, then agree again.")}
+        </p>
+      )}
       <Select
         label={t("Primary agent for background reviews")}
         value={id}
@@ -113,6 +134,17 @@ function Editor({ saved, refresh }: { saved: ReviewStatus & ReviewPreferences; r
           )}
         </p>
       ) : null}
+      {supportsMemoryAi && !!id && (
+        <MemoryReviewAi
+          value={memoryAi}
+          checking={!viewed.isSuccess || viewed.isFetching}
+          selection={reviewer}
+          onChange={(next) => {
+            pickMemoryAi(next);
+            agree(undefined);
+          }}
+        />
+      )}
       <Field label={t("Daily spending cap in US dollars")}>
         <Input
           value={amount}
@@ -156,12 +188,14 @@ function Editor({ saved, refresh }: { saved: ReviewStatus & ReviewPreferences; r
       )}
       <Checkbox
         checked={accepted}
-        disabled={!choice}
-        onChange={(on) => agree(on ? choice?.seen : undefined)}
+        disabled={!terms}
+        onChange={(on) => agree(on ? terms : undefined)}
         label={
-          supportsReserve
-            ? t("I allow background reviews with this account, model and budget.")
-            : t("I allow background reviews with this account, model and spending cap.")
+          separate
+            ? t("I allow background reviews with the accounts and models shown and this budget.")
+            : supportsReserve
+              ? t("I allow background reviews with this account, model and budget.")
+              : t("I allow background reviews with this account, model and spending cap.")
         }
       />
       <Checkbox
@@ -190,7 +224,7 @@ function Editor({ saved, refresh }: { saved: ReviewStatus & ReviewPreferences; r
           disabled={!accepted || limit < 1 || limit > 100_000 || (supportsReserve && !validReserve)}
           onClick={() => {
             if (!choice || !accepted) return;
-            const enable: EnableReviews & ReviewPreferences = {
+            const enable: AllowMemoryAi & ReviewPreferences = {
               agent_id: id,
               seen: choice.seen,
               daily_limit: { minor: limit, currency: "USD" },
@@ -198,6 +232,7 @@ function Editor({ saved, refresh }: { saved: ReviewStatus & ReviewPreferences; r
               proactive_messages: notice,
               ...(supportsReserve && { reserve_percent: percentage }),
               ...(supportsChat && { suggest_in_chat: inChat }),
+              ...(separate && reviewer && { memory_ai: { choice: memoryAi, seen: reviewer.seen } }),
             };
             save.mutate({ previous: saved.revision, enable }, { onSettled: refresh });
           }}
