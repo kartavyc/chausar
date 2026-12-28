@@ -91,6 +91,16 @@ pub struct BrowserRunBusy(pub fn(&Connection, &str, &str, &str) -> Result<bool>)
 /// The agents module resolves the current chat for a browser request's original run.
 pub struct BrowserChatOrigin(pub fn(&Connection, &str, &str, &str) -> Result<Option<String>>);
 
+/// Resolved from a stored run. Only ordinary personal chats can pool an agent's tabs.
+pub struct BrowserChat {
+    pub id: String,
+    pub isolated: bool,
+}
+pub struct BrowserChatScope(pub fn(&Connection, &str, &str, &str) -> Result<Option<BrowserChat>>);
+
+/// Commit the owner's explicit tab selection in the same transaction as the message.
+pub struct ShareBrowserTab(pub fn(&Ctx, &crate::Tx, &BrowserChat, &str, &str) -> Result<()>);
+
 /// The host validates the open process, then agents binds it to a fresh chat
 /// run in the same transaction. The opaque instance never conveys a grant.
 #[derive(Deserialize, JsonSchema)]

@@ -178,3 +178,49 @@ async fn site_reset_rechecks_the_live_frame_and_never_falls_back_to_a_wider_scop
         assert_eq!(*lock(&page.commands), expected);
     }
 }
+
+#[tokio::test]
+async fn a_tag_requires_a_live_agent_tab_and_revocation_removes_its_grant() {
+    use chausar_kernel::kernel::{BrowserChat, ShareBrowserTab};
+    let k = testkit::kernel(vec![Box::new(crate::BrowserModule)]).await;
+    let owner = testkit::owner(&k);
+    let ws = owner.workspace().unwrap();
+    let profile = owner.call("browser.profile_create", json!({"name":"Sample"})).await.unwrap();
+    let id = profile["id"].as_str().unwrap();
+    k.db().write(|tx| {
+        tx.execute(
+            "INSERT INTO browser_tabs(id,workspace_id,profile_id,url,title,state,created_at,updated_at,conversation_id,chat_isolated)
+             VALUES('tab_checked',?,?,'https://sample.invalid/','','agent',0,0,'other',1)",params![ws,id])?;
+        Ok(())
+    }).unwrap();
+    let h = Hub::of(&k).unwrap();
+    h.forbid_launch.store(true, Ordering::SeqCst);
+    let page = Arc::new(ResetPage::default());
+    let t = h.attach(&k, ws, id, "tab_checked", "target", None, false, page).await.unwrap();
+    *lock(&t.url) = "https://sample.invalid/".into();
+    let grant = k.ext::<ShareBrowserTab>().unwrap();
+    let chat = BrowserChat { id: "chosen".into(), isolated: false };
+    let share = || owner.write(|tx| (grant.0)(&owner, tx, &chat, "sample", &t.id));
+    let count = || {
+        owner
+            .read(|db| {
+                Ok(db.query_row("SELECT count(*) FROM browser_tab_shares", [], |r| r.get::<_, i64>(0))?)
+            })
+            .unwrap()
+    };
+    assert!(share().is_err());
+    owner.call("browser.profile_agents", json!({"id":id,"agents":["sample"]})).await.unwrap();
+    t.person.store(true, Ordering::SeqCst);
+    assert!(share().is_err());
+    t.person.store(false, Ordering::SeqCst);
+    assert_eq!(count(), 0);
+    share().unwrap();
+    share().unwrap();
+    assert_eq!(count(), 1);
+    owner.call("browser.profile_agents", json!({"id":id,"agents":[]})).await.unwrap();
+    assert_eq!(count(), 0);
+    owner.call("browser.profile_agents", json!({"id":id,"agents":["sample"]})).await.unwrap();
+    h.close_tab(&t.id).await;
+    assert!(share().is_err());
+    assert_eq!(count(), 0);
+}

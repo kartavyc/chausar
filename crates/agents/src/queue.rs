@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub(crate) mod browser_excerpt;
+pub(crate) mod browser_tab;
 pub(crate) mod channel_routing;
 pub(crate) mod channel_work;
 pub(crate) mod computer;
@@ -30,8 +31,8 @@ pub(crate) mod request;
 mod route;
 mod skills;
 mod steering;
-pub(crate) use handoff::pass_floor;
 pub(crate) mod voice;
+pub(crate) use handoff::pass_floor;
 pub(crate) use ops::register;
 pub use ops::{QueueEdit, QueueOf, QueueReorder, QueueSnapshot};
 
@@ -77,6 +78,9 @@ pub struct MessageSend {
     pub text: String,
     /// Text reviewed by the person in the browser side panel. Always treated as outside data.
     pub page_excerpt: Option<String>,
+    /// One live tab explicitly selected by the owner for the named agent in this chat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser_tab: Option<String>,
     /// File ids.
     pub files: Vec<String>,
     /// Revisions in the same order as files. Older callers bind the current ones on send.
@@ -626,6 +630,16 @@ async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
 }
 
 pub async fn send(c: &Ctx, i: MessageSend) -> Result<MessageSent> {
+    if i.browser_tab.is_some()
+        && (owner_origin::authenticated(c).is_none()
+            || c.approval().is_some()
+            || c.model_request().is_some()
+            || i.to.len() != 1
+            || i.expected_agents.is_none()
+            || c.read(|db| openai::private_chat(db, &i.conversation_id))?)
+    {
+        return Err(browser_tab::changed());
+    }
     if let Some(request) = c.model_request() {
         return openai::send(c, Some(request), i);
     }
@@ -647,20 +661,6 @@ pub(crate) async fn send_checked(
     named_run: Option<&str>,
     return_to: Option<&str>,
 ) -> Result<MessageSent> {
-    let ws = c.workspace()?.to_string();
-    quotes::validate(c, &i)?;
-    let mut quoted = i.quotes.clone();
-    let mode = i.mode.unwrap_or_default();
-    let expected = i.expected_agents.clone();
-    let first_answer = i.request_id.as_deref().filter(|id| id.starts_with(first_task::ANSWER_PREFIX));
-    if let Some(id) = first_answer
-        && (id.strip_prefix(first_task::ANSWER_PREFIX) != i.reply_to.as_deref()
-            || !matches!(c.actor, Actor::Owner | Actor::Person { role: chausar_kernel::Role::Member, .. })
-            || c.approval().is_some()
-            || expected.is_none()
-            || named_run.is_some()
-            || return_to.is_some()
-) -> Result<MessageSent> {
     send_inner(c, i, named_run, return_to, None).await
 }
 
@@ -670,6 +670,21 @@ async fn send_inner(
     named_run: Option<&str>,
     return_to: Option<&str>,
     voice: Option<voice::Clip>,
+) -> Result<MessageSent> {
+    let ws = c.workspace()?.to_string();
+    quotes::validate(c, &i)?;
+    let mut quoted = i.quotes.clone();
+    let mode = i.mode.unwrap_or_default();
+    let expected = i.expected_agents.clone();
+    let browser_tab = i.browser_tab.clone();
+    let first_answer = i.request_id.as_deref().filter(|id| id.starts_with(first_task::ANSWER_PREFIX));
+    if let Some(id) = first_answer
+        && (id.strip_prefix(first_task::ANSWER_PREFIX) != i.reply_to.as_deref()
+            || !matches!(c.actor, Actor::Owner | Actor::Person { role: chausar_kernel::Role::Member, .. })
+            || c.approval().is_some()
+            || expected.is_none()
+            || named_run.is_some()
+            || return_to.is_some()
             || !i.to.is_empty()
             || !i.files.is_empty()
             || !i.skills.is_empty()
@@ -711,6 +726,9 @@ async fn send_inner(
         }
         let people = Hand::of(tx, &c.actor)?.people();
         crate::access::check_chat(tx, &ws, &people, &conv.id)?;
+        if let Some(tab) = browser_tab.as_deref() {
+            browser_tab::share(c, tx, &conv, &m.to, tab)?;
+        }
         // Start with the exact card still open. Unlike an ordinary message, answering it
         // cannot reopen an archived chat or leave an answer waiting in the queue.
         let first_answer = first_answer.as_deref().map(|id| first_task::review(tx, &conv, id)).transpose()?;
@@ -720,6 +738,9 @@ async fn send_inner(
             && message::get(tx, r)?.conversation_id != conv.id
         {
             return Err(Error::not_found("message", r));
+        }
+        if let Some(clip) = voice {
+            voice::remember(c, tx, &m, clip)?;
         }
         let sender = Sender::of(&c.actor);
         quotes::check(tx, &conv, &quoted)?;
@@ -739,9 +760,6 @@ async fn send_inner(
             m.follow_up = Some(run.id.clone());
         }
         let who = speakers(tx, &conv, &m.text, &m.to, m.reply_to.as_deref(), sender.agent_id())?;
-        if let Some(clip) = voice {
-            voice::remember(c, tx, &m, clip)?;
-        }
         for id in &who {
             crate::access::check(tx, &ws, &people, id)?;
         }

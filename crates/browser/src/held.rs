@@ -65,10 +65,11 @@ pub fn register(s: &mut Setup) {
                 let mut q = db.prepare(
                     "SELECT id, profile_id, tab_id, site, what, coalesce(pressed,''), agent_id, state, tries, updated_at
                      FROM browser_held WHERE workspace_id=?1 AND (?2 IS NULL OR profile_id=?2) AND (?3 OR state='held')
-                     AND (?4 IS NULL OR profile_id IN (SELECT value FROM json_each(?4)))
+                     AND (?4 IS NULL OR tab_id IN (SELECT value FROM json_each(?4)))
+                     AND (?5 IS NULL OR profile_id IN (SELECT value FROM json_each(?5)))
                      ORDER BY updated_at DESC LIMIT 200",
                 )?;
-                let rows = q.query_map(params![ws, i.profile, i.all, crate::profiles::visible_json(&c, db)?], |r| {
+                let rows = q.query_map(params![ws, i.profile, i.all, crate::chat::visible_json(&c, db)?, crate::profiles::visible_json(&c, db)?], |r| {
                     Ok(HeldOut {
                         id: r.get(0)?,
                         profile_id: r.get(1)?,

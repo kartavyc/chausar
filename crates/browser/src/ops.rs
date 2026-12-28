@@ -605,6 +605,12 @@ pub(crate) fn visible_now(c: &Ctx, tab: &str) -> bool {
 fn checked_tab(c: &Ctx, tab: &str) -> Result<Tab> {
     let mut t = hub::load(&c.k, c.workspace()?, tab)?;
     crate::profiles::may_drive(c, &t)?;
+    if let Some(opener) = &t.opener
+        && !is_owner(c)
+        && (!c.read(|db| crate::chat::permits(c, db, opener))? || !visible_now(c, opener))
+    {
+        t.opener = None;
+    }
     if !visible_now(c, tab) || (!is_owner(c) && (t.state == TabState::Person || t.checkout.is_some())) {
         return Err(owner_turn(&t));
     }
@@ -670,9 +676,10 @@ async fn ask_person(c: &Ctx, tab: &str, reason: &str) -> Result<()> {
         Some(t) => Some(t.control.lock().await),
         None => None,
     };
-    checked_tab(c, tab)?;
+    let row = checked_tab(c, tab)?;
     let ws = c.workspace()?.to_string();
     let asked = c.write(|tx| {
+        crate::profiles::may_drive_in(c, tx, &row)?;
         let state: String = tx.query_row(
             "SELECT state FROM browser_tabs WHERE id=? AND workspace_id=?",
             params![tab, ws],
@@ -1824,10 +1831,14 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         d.dialog = lock(&t.dialog).clone();
         d.opened = c.read(|db| {
             let mut q = db.prepare("SELECT id FROM browser_tabs WHERE opener=?")?;
-            Ok(q.query_map([tab], |r| r.get::<_, String>(0))?
-                .filter_map(|r| r.ok())
-                .filter(|i| !before.contains(i))
-                .collect())
+            let mut opened = vec![];
+            for row in q.query_map([tab], |r| r.get::<_, String>(0))? {
+                let id = row?;
+                if !before.contains(&id) && crate::chat::permits(c, db, &id)? {
+                    opened.push(id);
+                }
+            }
+            Ok(opened)
         })?;
     }
     // A held control stays used up even when we must withhold the result.
@@ -2277,15 +2288,21 @@ pub fn register(s: &mut Setup) {
             let mut v: Vec<Tab> = c.read(|db| {
                 let mut q = db.prepare(
                     "SELECT * FROM browser_tabs WHERE workspace_id=?1 AND state!='closed'
-                      AND (?2 IS NULL OR (state!='person' AND profile_id IN (SELECT value FROM json_each(?2))))
+                      AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2)))
                       ORDER BY created_at",
                 )?;
-                Ok(q.query_map(params![ws, crate::profiles::visible_json(&c, db)?], load_tab)?.collect::<rusqlite::Result<_>>()?)
+                Ok(q.query_map(params![ws, crate::chat::visible_json(&c, db)?], load_tab)?
+                    .collect::<rusqlite::Result<_>>()?)
             })?;
             v.retain(|row| {
-                visible_now(&c, &row.id) && (is_owner(&c) || row.reason.as_deref() != Some(crate::checkout::REASON))
+                visible_now(&c, &row.id)
+                    && (is_owner(&c) || row.reason.as_deref() != Some(crate::checkout::REASON))
             });
+            let visible: std::collections::HashSet<_> = v.iter().map(|t| t.id.clone()).collect();
             for t in &mut v {
+                if !is_owner(&c) && t.opener.as_ref().is_some_and(|id| !visible.contains(id)) {
+                    t.opener = None;
+                }
                 if let Some(l) = h.live(&t.id) {
                     t.live = true;
                     if is_owner(&c) || !crate::checkout::tracking(&l) {
@@ -2325,11 +2342,18 @@ pub fn register(s: &mut Setup) {
                 if let (Some(agent), Some(choice)) = (agent.as_deref(), default.as_deref()) {
                     crate::defaults::recheck(tx, &ws, agent, choice)?;
                 }
-                tx.execute("INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,created_at,updated_at,keep_open) VALUES(?,?,?,?,?,'','agent',?,?,?)", params![id, ws, profile, agent, url, tx.now, tx.now, agent.is_none() || i.keep])?;
+                let chat = crate::chat::current(&c, tx)?;
+                tx.execute(
+                    "INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,created_at,updated_at,keep_open,conversation_id,chat_isolated)
+                     VALUES(?,?,?,?,?,'','agent',?,?,?,?,?)",
+                    params![id, ws, profile, agent, url, tx.now, tx.now, agent.is_none() || i.keep,
+                        chat.as_ref().map(|s| &s.id), chat.as_ref().is_some_and(|s| s.isolated)],
+                )?;
                 tx.emit(NewEvent::new(&ws, "browser_tabs", "created", &id, json!({"url": url})))?;
                 Ok(())
             })?;
             let t = session.open_tab(&c.k, &ws, &id, &url, None).await?;
+            t.note_use(&c);
             // Pin the original driver before releasing callers waiting for attachment.
             let view = DispatchView::new(&t, TabState::Agent);
             drop(attaching);
@@ -2350,7 +2374,6 @@ pub fn register(s: &mut Setup) {
                 tab.url = url;
                 tab.title.clear();
                 tab.dialog = None;
-            t.note_use(&c);
                 tab.reason = None;
             }
             Ok(tab)
@@ -2440,8 +2463,8 @@ pub fn register(s: &mut Setup) {
         });
     }
     o.add(Op::new(Effect::Act, "browser.close", "Close a tab"), |c: Ctx, i: TabIn| async move {
-        let ws = c.workspace()?.to_string();
         let h = hub(&c)?;
+        checked_tab(&c, &i.tab)?;
         let live = h.live(&i.tab);
         let mut guard = match &live {
             Some(t) => Some(t.control.lock().await),
@@ -2460,12 +2483,15 @@ pub fn register(s: &mut Setup) {
                 return Err(owner_turn(&t));
             }
             c.write(|tx| {
+                crate::profiles::may_drive_in(&c, tx, &t)?;
                 tx.advance::<crate::model::HandoffMachine>(&i.tab, TabEvent::Close, None)?;
                 Ok(())
             })?;
         }
-        hub(&c)?.close_tab(&i.tab).await;
-        hub::load(&c.k, &ws, &i.tab)
+        h.close_tab(&i.tab).await;
+        // An explicit share ends at close. Return the already authorized row
+        // without another read of the page or an inaccessible opener.
+        Ok(Tab { state: TabState::Closed, live: false, dialog: None, checkout: None, ..t })
     });
 
     o.add(
@@ -2961,9 +2987,9 @@ pub fn register(s: &mut Setup) {
         let ws = c.workspace()?.to_string();
         let mut rows: Vec<Visit> = c.read(|db| {
             let mut q = db.prepare("SELECT tab_id,url,title,at FROM browser_history WHERE workspace_id=?1 AND (?2 IS NULL OR tab_id=?2)
-                AND (?4 IS NULL OR tab_id IN (SELECT id FROM browser_tabs WHERE workspace_id=?1 AND state!='person' AND profile_id IN (SELECT value FROM json_each(?4))))
+                AND (?4 IS NULL OR tab_id IN (SELECT value FROM json_each(?4)))
                 ORDER BY id DESC LIMIT ?3")?;
-            Ok(q.query_map(params![ws, i.tab, i.limit.unwrap_or(100).min(1000), crate::profiles::visible_json(&c, db)?], |r| Ok(Visit { tab_id: r.get(0)?, url: r.get(1)?, title: r.get(2)?, at: r.get(3)? }))?.collect::<rusqlite::Result<Vec<_>>>()?)
+            Ok(q.query_map(params![ws, i.tab, i.limit.unwrap_or(100).min(1000), crate::chat::visible_json(&c, db)?], |r| Ok(Visit { tab_id: r.get(0)?, url: r.get(1)?, title: r.get(2)?, at: r.get(3)? }))?.collect::<rusqlite::Result<Vec<_>>>()?)
         })?;
         rows.retain(|row| visible_now(&c, &row.tab_id));
         Ok(rows)
@@ -2972,9 +2998,9 @@ pub fn register(s: &mut Setup) {
         let ws = c.workspace()?.to_string();
         let mut rows: Vec<Download> = c.read(|db| {
             let mut q = db.prepare("SELECT id,tab_id,url,name,file_id,path,state,created_at FROM browser_downloads WHERE workspace_id=?1 AND (?2 IS NULL OR tab_id=?2)
-                AND (?4 IS NULL OR tab_id IN (SELECT id FROM browser_tabs WHERE workspace_id=?1 AND state!='person' AND profile_id IN (SELECT value FROM json_each(?4))))
+                AND (?4 IS NULL OR tab_id IN (SELECT value FROM json_each(?4)))
                 ORDER BY created_at DESC LIMIT ?3")?;
-            Ok(q.query_map(params![ws, i.tab, i.limit.unwrap_or(100).min(1000), crate::profiles::visible_json(&c, db)?], |r| {
+            Ok(q.query_map(params![ws, i.tab, i.limit.unwrap_or(100).min(1000), crate::chat::visible_json(&c, db)?], |r| {
                 Ok(Download { id: r.get(0)?, tab: r.get(1)?, url: r.get(2)?, name: r.get(3)?, file_id: r.get(4)?, path: r.get(5)?, state: r.get(6)?, at: r.get(7)? })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?)

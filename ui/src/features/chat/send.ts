@@ -102,6 +102,7 @@ export async function sendDraft(
     requested_tool: d.requested_tool,
     expect_files: d.expect_files,
     page_excerpt: reviewed?.excerpt,
+    ...(d.browser_tab && { browser_tab: d.browser_tab }),
     mode: d.mode,
     reply_to: d.reply_to,
     ...(d.quotes?.length && { quotes: d.quotes }),

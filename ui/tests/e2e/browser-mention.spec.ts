@@ -83,6 +83,7 @@ test("pick one exact live tab, set aside, reload and send only the tab reference
   await button("Send").click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]?.to).toEqual(chat.agent_ids);
+  expect(sent[0]).toHaveProperty("browser_tab", second.id);
   expect(sent[0]?.text).toBe(
     question + "\n\nUse only browser tab " + second.id + " for this request. If it is unavailable, ask me.",
   );

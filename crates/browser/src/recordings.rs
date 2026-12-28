@@ -43,11 +43,10 @@ pub fn register(s: &mut Setup) {
                 let mut q = db.prepare(
                     "SELECT s.tab_id, coalesce(t.title,''), coalesce(t.url,''), s.action, s.url, s.actor, s.at
                      FROM browser_steps s LEFT JOIN browser_tabs t ON t.id = s.tab_id
-                     WHERE s.workspace_id=?1 AND (?2 IS NULL OR (t.workspace_id=?1 AND t.state!='person'
-                     AND t.profile_id IN (SELECT value FROM json_each(?2)))) ORDER BY s.tab_id, s.id",
+                     WHERE s.workspace_id=?1 AND (?2 IS NULL OR s.tab_id IN (SELECT value FROM json_each(?2))) ORDER BY s.tab_id, s.id",
                 )?;
                 let mut out: Vec<Recording> = vec![];
-                let rows = q.query_map(params![ws, crate::profiles::visible_json(&c, db)?], |r| {
+                let rows = q.query_map(params![ws, crate::chat::visible_json(&c, db)?], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,

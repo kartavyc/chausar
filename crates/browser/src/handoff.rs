@@ -84,7 +84,10 @@ const CURRENT: &str = "
       END
     WHERE t.workspace_id=?1 AND t.state IN ('asked','person')
       AND json_extract(e.data, '$.conversation')=?2 AND (?3 IS NULL OR t.id=?3)
-      AND (t.agent_id IS NULL OR t.agent_id=json_extract(e.data, '$.agent'))
+      AND (t.agent_id IS NULL OR t.agent_id=json_extract(e.data, '$.agent')
+           OR EXISTS(SELECT 1 FROM browser_tab_shares s
+             WHERE s.workspace_id=t.workspace_id AND s.tab_id=t.id
+               AND s.conversation_id=?2 AND s.agent_id=json_extract(e.data, '$.agent')))
     ORDER BY e.seq";
 
 fn current(

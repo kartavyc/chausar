@@ -6,6 +6,7 @@
 pub mod agreement;
 mod batch;
 pub mod cdp;
+mod chat;
 mod checkout;
 pub mod chrome;
 mod chrome_panel;
@@ -69,6 +70,7 @@ impl Module for BrowserModule {
             Migration { module: "browser", version: 7, sql: include_str!("schema_7.sql") },
             Migration { module: "browser", version: 8, sql: include_str!("schema_8.sql") },
             Migration { module: "browser", version: 9, sql: include_str!("schema_9.sql") },
+            Migration { module: "browser", version: 10, sql: include_str!("schema_10.sql") },
         ]
     }
     fn forget(
@@ -82,12 +84,13 @@ impl Module for BrowserModule {
         s.machine::<model::HandoffMachine>();
         s.machine::<model::DownloadMachine>();
         s.provide(Arc::new(hub::Hub::default()));
+        s.provide(Arc::new(chausar_kernel::kernel::ShareBrowserTab(chat::share)));
         ops::register(s);
         handoff::register(s);
+        hub::recent::register(s);
         foreground::register(s);
         location::register(s);
         defaults::register(s);
-        hub::recent::register(s);
         elements::register(s);
         batch::register(s);
         pictures::register(s);

@@ -105,8 +105,16 @@ pub(crate) fn visible_json(c: &Ctx, db: &rusqlite::Connection) -> Result<Option<
 
 /// The same check for a tab that is already open: knowing its id must not be enough.
 pub fn may_drive(c: &Ctx, tab: &Tab) -> Result<()> {
+    if matches!(c.actor, Actor::Owner | Actor::System { .. }) {
+        return Ok(());
+    }
+    c.read(|db| may_drive_in(c, db, tab))
+}
+
+pub(crate) fn may_drive_in(c: &Ctx, db: &rusqlite::Connection, tab: &Tab) -> Result<()> {
     if matches!(c.actor, Actor::Owner | Actor::System { .. })
-        || c.read(|db| may_use_in(db, c.workspace()?, &c.actor, &tab.profile_id))?
+        || (may_use_in(db, c.workspace()?, &c.actor, &tab.profile_id)?
+            && crate::chat::permits(c, db, &tab.id)?)
     {
         return Ok(());
     }
@@ -205,6 +213,14 @@ pub fn register(s: &mut Setup) {
                     tx.execute(
                         "INSERT INTO browser_profile_agents(profile_id,workspace_id,agent_id,created_at) VALUES(?,?,?,?)",
                         params![i.id, ws, a, tx.now],
+                    )?;
+                }
+                if revoked {
+                    tx.execute(
+                        "DELETE FROM browser_tab_shares WHERE workspace_id=?1
+                         AND tab_id IN (SELECT id FROM browser_tabs WHERE workspace_id=?1 AND profile_id=?2)
+                         AND agent_id NOT IN (SELECT agent_id FROM browser_profile_agents WHERE profile_id=?2)",
+                        params![ws, i.id],
                     )?;
                 }
                 tx.emit(NewEvent::new(&ws, "browser_profiles", "updated", &i.id, json!({"agents": agents})))?;

@@ -10,6 +10,7 @@
 
 mod access;
 pub mod agent;
+mod app_studio;
 mod artifacts;
 pub mod ask;
 mod background_review;
@@ -172,6 +173,7 @@ impl Module for Agents {
         s.provide(Arc::new(chausar_kernel::kernel::BrowserAgentBusy(conversation::browser_agent_busy)));
         s.provide(Arc::new(chausar_kernel::kernel::BrowserRunBusy(conversation::browser_run_busy)));
         s.provide(Arc::new(chausar_kernel::kernel::BrowserChatOrigin(conversation::browser_chat_origin)));
+        s.provide(Arc::new(chausar_kernel::kernel::BrowserChatScope(queue::browser_tab::scope)));
         s.hands(|c, actor| match actor {
             Actor::Agent { agent_id, run_id } => hand::of_run(c, agent_id, run_id),
             _ => Ok(vec![]),
@@ -189,6 +191,7 @@ impl Module for Agents {
         brain::register_scratch(s);
         conversation::register(s);
         chat_ai::register(s);
+        app_studio::register(s);
         side_work::register(s);
         next_message::register(s);
         year::register(s);

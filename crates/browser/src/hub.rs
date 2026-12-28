@@ -865,8 +865,8 @@ async fn handle(
             let public_url = if crate::checkout::tracking(&parent) { "about:blank" } else { &url };
             let admitted = k.db().write(|tx| {
                 let n = tx.execute(
-                    "INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,opener,created_at,updated_at)
-                     SELECT ?,t.workspace_id,t.profile_id,t.agent_id,?,'','agent',?,?,? FROM browser_tabs t
+                    "INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,opener,created_at,updated_at,conversation_id,chat_isolated)
+                     SELECT ?,t.workspace_id,t.profile_id,t.agent_id,?,'','agent',?,?,?,t.conversation_id,t.chat_isolated FROM browser_tabs t
                      JOIN browser_profiles p ON p.id=t.profile_id AND p.workspace_id=t.workspace_id
                      WHERE t.id=? AND t.workspace_id=? AND t.profile_id=? AND t.state!='closed'",
                     params![id, public_url, parent.id, tx.now, tx.now, parent.id, ws, profile],

@@ -111,6 +111,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("browser_steps", Data),
     ("browser_supervised_assignments", THIS_COMPUTER),
     ("browser_supervised_profiles", THIS_COMPUTER),
+    ("browser_tab_shares", THIS_COMPUTER),
     ("browser_tabs", Stays { why: "Open browser tabs on this computer.", shown: false }),
     ("cal_attendance_grants", THIS_COMPUTER),
     ("cal_attendance_rules", THIS_COMPUTER),

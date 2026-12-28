@@ -66,6 +66,7 @@ export type Draft = {
   text: string;
   files: string[];
   expect_files?: MessageSend["expect_files"];
+  browser_tab?: string;
   browserExcerpt?: { tab: TabRef; signal?: AbortSignal };
   skills?: string[];
   expect_skills?: string[];
@@ -596,7 +597,7 @@ export function Composer({
         ...attached,
         mode: otherRequest ? "queue" : canSteer ? now : undefined,
         ...(tab
-          ? { to: [tab.agent] }
+          ? { to: [tab.agent], browser_tab: tab.id }
           : computer
             ? { to: [computer.id], computer: computer.selection }
             : request),
