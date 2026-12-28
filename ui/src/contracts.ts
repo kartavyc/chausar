@@ -19212,9 +19212,9 @@ export type WorkflowCurrentRetryReview = {
   fingerprint: string;
   from_version: number;
   version: number;
-  /** Node ID of the failure in the original run. */
+  /** Step in the original run, including its pass (node@loop:n) inside a loop. */
   failed_step: string;
-  /** Node IDs whose recorded results will carry forward. */
+  /** Steps whose recorded results will carry forward, including their passes. */
   kept_steps: string[];
   changes: WorkflowChange[];
 } | {
