@@ -82,7 +82,7 @@ test("desktop command search opens agents, channels, files, routines, pages and 
     [
       "Proof handoff",
       "Dashboards",
-      /Studio overview.*Proof handoff/,
+      /Proof handoff.*Studio overview/,
       `/dashboards/${board.id}?page=${board.pages[0]!.id}`,
     ],
   ] as const) {
