@@ -1,8 +1,9 @@
 //! Standing permission. Every call by an agent or workflow is decided here, in code, before it runs.
 //!
-//! Order: a matching `deny` wins; then a matching `allow` inside its limits, unless an
-//! `ask` is closer to the case than it; then a matching `ask`; then the autonomy level of the agent or
-//! workspace. `deny` and `ask` match when anyone the call reaches is named; `allow` only when
+//! A matching `deny` wins. An old MCP tool grant needs fresh review after its access ID changes.
+//! Otherwise an `allow` within its limits wins unless an `ask` has equal or greater specificity
+//! or takes priority by origin. Without either, the autonomy level of the agent or workspace applies.
+//! `deny` and `ask` match when anyone the call reaches is named; `allow` only when
 //! everyone is. No `allow` covers `Admin`, and one covers `Delete` only by naming it. Reading passes
 //! unless a rule here names it. Limits are counted in the same transaction that records the decision, so parallel
 //! calls cannot overspend a mandate.
@@ -192,29 +193,59 @@ impl Policy {
         }
     }
     fn covers(&self, q: &Question, calling_code: Option<&str>) -> bool {
-        self.scope.matches(q, self.rule)
-            && self.scope.is_for(q, self.rule)
-            && self.scope.reaches(q, self.rule, calling_code)
+        self.covers_call(q, calling_code)
+            && self.scope.covers_objects(q.facts, self.rule)
             && (self.rule != Rule::Allow || !agent_email::is_scoped(self) || agent_email::matches(self, q))
     }
-    /// Whether this `ask` should be heard before that `allow`: it points at the person or record more
-    /// exactly, the owner chose review in the agent's email settings, or it is the owner's own and
-    /// the other came with a playbook. An email permission from agent settings yields to any ask.
-    fn closer_than(&self, allow: &Policy) -> bool {
+    fn covers_call(&self, q: &Question, calling_code: Option<&str>) -> bool {
+        self.scope.matches_call(q)
+            && self.scope.is_for(q, self.rule)
+            && self.scope.reaches(q, self.rule, calling_code)
+    }
+    /// The reviewed MCP grant names one tool and its access ID. A replacement can reuse the tool
+    /// name, so keep the other scope checks and require a fresh decision when the ID no longer fits.
+    fn stale_mcp_grant(&self, q: &Question, calling_code: Option<&str>) -> bool {
+        let s = &self.scope;
+        self.rule == Rule::Allow
+            && !agent_email::is_scoped(self)
+            && matches!(s.tools.as_slice(), [tool] if tool == q.tool)
+            && !s.object_ids.is_empty()
+            && s.object_ids
+                .iter()
+                .all(|id| id.strip_prefix("access_").is_some_and(|suffix| !suffix.is_empty()))
+            && q.facts.object_id.as_ref().is_none_or(|id| !s.object_ids.contains(id))
+            && self.covers_call(q, calling_code)
+            && self.may_judge(q)
+    }
+    /// Owner review still takes priority over a playbook's allow. An email permission from agent
+    /// settings yields to any ask.
+    fn takes_priority_over(&self, allow: &Policy, tool: &str) -> bool {
         agent_email::is_scoped(self)
             || agent_email::is_scoped(allow)
-            || self.scope.exactness() > allow.scope.exactness()
+            || self.scope.specificity(tool) >= allow.scope.specificity(tool)
             || (self.origin == "owner" && allow.origin != "owner")
     }
 }
 impl Scope {
-    /// 0 names nobody, 1 a whole domain, 2 an address or a record.
-    fn exactness(&self) -> u8 {
-        if !self.object_ids.is_empty() || self.recipients.iter().any(|r| !r.trim().starts_with('@')) {
+    /// Keep destination specificity first. For the same destination, a named tool is narrower
+    /// than a tool group, a connector-wide rule or a rule for an effect.
+    fn specificity(&self, tool: &str) -> (u8, u8) {
+        let destination =
+            if !self.object_ids.is_empty() || self.recipients.iter().any(|r| !r.trim().starts_with('@')) {
+                2
+            } else {
+                u8::from(!self.recipients.is_empty())
+            };
+        let action = if self.tools.iter().any(|p| p == tool) {
+            4
+        } else if self.tools.iter().any(|p| p != "*" && matches_tool(p, tool)) {
+            3
+        } else if !self.connectors.is_empty() {
             2
         } else {
-            u8::from(!self.recipients.is_empty())
-        }
+            u8::from(!self.effects.is_empty())
+        };
+        (destination, action)
     }
     /// Permission needs everyone to be named; a refusal or a question needs only one. `calling_code`
     /// is the workspace's own, for numbers written as they are dialled at home.
@@ -248,11 +279,14 @@ impl Scope {
     }
     /// What it is about, apart from who calls and who it goes to.
     fn matches(&self, q: &Question, rule: Rule) -> bool {
+        self.matches_call(q) && self.covers_objects(q.facts, rule)
+    }
+
+    fn matches_call(&self, q: &Question) -> bool {
         (self.tools.is_empty() || self.tools.iter().any(|p| matches_tool(p, q.tool)))
             && (self.effects.is_empty() || self.effects.contains(&q.effect))
             && (self.connectors.is_empty()
                 || q.facts.connector.as_ref().is_some_and(|c| self.connectors.contains(c)))
-            && self.covers_objects(q.facts, rule)
     }
 
     fn covers_objects(&self, facts: &Facts, rule: Rule) -> bool {
@@ -490,10 +524,14 @@ pub fn save(tx: &Tx, ws: &str, id: Option<&str>, p: PolicyInput, origin: &str) -
     get(tx, &id)
 }
 
-/// Whether any rule here could refuse or question reading, so a plain read can skip the decision.
+/// Whether any rule here could refuse or question reading, including an old MCP tool grant.
 pub(crate) fn reading_is_restricted(c: &rusqlite::Connection, ws: &str) -> Result<bool> {
     Ok(c.prepare_cached(
-        "SELECT 1 FROM policies WHERE workspace_id=? AND enabled=1 AND rule<>'allow' LIMIT 1",
+        "SELECT 1 FROM policies WHERE workspace_id=? AND enabled=1 AND (
+            rule<>'allow' OR EXISTS (
+                SELECT 1 FROM json_each(policies.scope, '$.object_ids') WHERE value GLOB 'access_?*'
+            )
+        ) LIMIT 1",
     )?
     .exists([ws])?)
 }
@@ -600,6 +638,12 @@ fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, check_quota: bool) -> 
             ));
         }
     }
+    if q.facts.connector.as_deref() == Some("mcp")
+        && q.tool.strip_prefix("mcp.").is_some_and(|name| name.contains('.'))
+        && let Some(p) = live.iter().find(|p| p.stale_mcp_grant(q, cc))
+    {
+        return Ok(say(Rule::Ask, Some(p), "The review settings or request changed. Please decide.".into()));
+    }
     // A rule about a person cannot be checked against nobody, so the owner looks.
     if q.effect == Effect::Send && q.facts.everyone().next().is_none() {
         let about_people = |p: &&Policy| {
@@ -616,7 +660,9 @@ fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, check_quota: bool) -> 
     let asks = |p: &Policy| format!("\"{}\" asks first.", p.title);
     let (mut over, mut closer) = (None, None);
     for p in rules.iter().copied().filter(|p| p.rule == Rule::Allow) {
-        if let Some(a) = rules.iter().copied().find(|a| a.rule == Rule::Ask && a.closer_than(p)) {
+        if let Some(a) =
+            rules.iter().copied().find(|a| a.rule == Rule::Ask && a.takes_priority_over(p, q.tool))
+        {
             closer = Some(a);
             continue;
         }

@@ -1,8 +1,10 @@
 //! Who a rule is about. A rule that quietly stops matching is worse than no rule.
 
-use chausar_kernel::policy::{self, Autonomy, Policy, PolicyInput, Question, Rule, Scope};
+use chausar_kernel::policy::{self, Autonomy, Decision, Limits, Policy, PolicyInput, Question, Rule, Scope};
 use chausar_kernel::testkit::{self, first_workspace};
-use chausar_kernel::{Actor, Effect, Facts, Kernel, address, forget};
+use chausar_kernel::{
+    Actor, Code, Ctx, Effect, Empty, Error, Facts, Kernel, Module, Op, Setup, address, forget,
+};
 use serde_json::json;
 
 struct World {
@@ -21,31 +23,33 @@ impl World {
             recipients: who.iter().map(|s| (*s).to_string()).collect(),
             ..Default::default()
         };
-        let p = PolicyInput {
-            title: format!("{rule:?}"),
-            rule,
-            scope,
-            limits: Default::default(),
-            enabled: true,
-        };
+        self.save(rule, scope, Limits::default(), origin)
+    }
+    fn save(&self, rule: Rule, scope: Scope, limits: Limits, origin: &str) -> Policy {
+        let p = PolicyInput { title: format!("{rule:?}"), rule, scope, limits, enabled: true };
         self.k.db().write(|tx| policy::save(tx, &self.ws, None, p, origin)).unwrap()
     }
-    fn send(&self, to: &[&str]) -> Rule {
-        let mut to = to.iter().map(|s| (*s).to_string());
-        let facts = Facts { recipient: to.next(), recipients: to.collect(), ..Default::default() };
-        let q = Question {
+    fn question<'a>(&'a self, tool: &'a str, effect: Effect, facts: &'a Facts) -> Question<'a> {
+        Question {
             workspace_id: &self.ws,
             agent_id: Some("agt_1"),
             workflow_id: None,
             authors: &[],
-            tool: "inbox.send",
-            usual: Effect::Send,
-            effect: Effect::Send,
-            facts: &facts,
+            tool,
+            usual: effect,
+            effect,
+            facts,
             autonomy: Autonomy::Prepare,
             timezone: "Asia/Kolkata",
-        };
-        self.k.db().write(|tx| policy::decide(tx, &q)).unwrap().rule
+        }
+    }
+    fn decide(&self, q: &Question) -> Decision {
+        self.k.db().write(|tx| policy::decide(tx, q)).unwrap()
+    }
+    fn send(&self, to: &[&str]) -> Rule {
+        let mut to = to.iter().map(|s| (*s).to_string());
+        let facts = Facts { recipient: to.next(), recipients: to.collect(), ..Default::default() };
+        self.decide(&self.question("inbox.send", Effect::Send, &facts)).rule
     }
 }
 
@@ -144,6 +148,145 @@ async fn a_playbook_cannot_answer_for_the_owner() {
     assert_eq!(w.send(&["asha@x.in"]), Rule::Allow);
     w.rule(Rule::Ask, &[], "owner");
     assert_eq!(w.send(&["asha@x.in"]), Rule::Ask);
+}
+
+#[tokio::test]
+async fn equal_specificity_asks_win_in_both_save_orders_without_spending_quota() {
+    let w = World::new().await;
+    let facts = Facts::default();
+    for (tool, order) in
+        [("fixture.first", [Rule::Allow, Rule::Ask]), ("fixture.second", [Rule::Ask, Rule::Allow])]
+    {
+        let scope = Scope { tools: vec![tool.into()], ..Default::default() };
+        let rules = order.map(|rule| {
+            let limits = Limits { count_per_day: (rule == Rule::Allow).then_some(1), ..Default::default() };
+            w.save(rule, scope.clone(), limits, "owner")
+        });
+        let ask = rules.iter().find(|p| p.rule == Rule::Ask).unwrap();
+        let q = w.question(tool, Effect::Write, &facts);
+        let d = w.decide(&q);
+        assert_eq!((d.rule, d.policy_id.as_deref()), (Rule::Ask, Some(ask.id.as_str())));
+        assert_eq!(w.k.db().read(|db| policy::recheck(db, w.k.now(), &q)).unwrap(), d);
+    }
+    let uses: u32 =
+        w.k.db().read(|db| Ok(db.query_row("SELECT count(*) FROM policy_uses", [], |r| r.get(0))?)).unwrap();
+    assert_eq!(uses, 0);
+}
+
+#[tokio::test]
+async fn a_named_tool_allow_can_answer_a_broader_ask_and_still_yields_to_a_deny() {
+    let w = World::new().await;
+    let tool = "fixture.update";
+    let group = Scope { tools: vec!["fixture.*".into()], ..Default::default() };
+    w.save(Rule::Ask, group.clone(), Limits::default(), "owner");
+    let allow = w.save(
+        Rule::Allow,
+        Scope { tools: vec![tool.into()], ..Default::default() },
+        Limits::default(),
+        "owner",
+    );
+    let facts = Facts::default();
+    let q = w.question(tool, Effect::Write, &facts);
+    assert_eq!(w.decide(&q).policy_id.as_deref(), Some(allow.id.as_str()));
+    assert_eq!(w.decide(&w.question("fixture.other", Effect::Write, &facts)).rule, Rule::Ask);
+    w.save(Rule::Deny, group, Limits::default(), "owner");
+    assert_eq!(w.decide(&q).rule, Rule::Deny);
+}
+
+const MCP_TOOL: &str = "mcp.fixture.update";
+
+fn mcp_facts(access: Option<&str>) -> Facts {
+    Facts { connector: Some("mcp".into()), object_id: access.map(str::to_owned), ..Default::default() }
+}
+
+fn mcp_scope(access: &str, effect: Effect) -> Scope {
+    Scope {
+        tools: vec![MCP_TOOL.into()],
+        effects: vec![effect],
+        object_ids: vec![access.into()],
+        agent_ids: vec!["agt_1".into()],
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_stale_mcp_grant_requires_review_even_with_other_allows_and_yields_to_deny() {
+    let w = World::new().await;
+    let limits = Limits { count_per_day: Some(1), ..Default::default() };
+    let old = w.save(Rule::Allow, mcp_scope("access_old", Effect::Write), limits, "owner");
+    let original = mcp_facts(Some("access_old"));
+    let q = w.question(MCP_TOOL, Effect::Write, &original);
+    assert_eq!(w.decide(&q).policy_id.as_deref(), Some(old.id.as_str()));
+    assert_eq!(w.decide(&q).rule, Rule::Ask, "the original grant still has a quota");
+    let changed = mcp_facts(Some("access_new"));
+    let q = w.question(MCP_TOOL, Effect::Write, &changed);
+    let assert_stale = || {
+        let d = w.decide(&q);
+        assert_eq!((d.rule, d.policy_id.as_deref()), (Rule::Ask, Some(old.id.as_str())));
+        assert_eq!(w.k.db().read(|db| policy::recheck(db, w.k.now(), &q)).unwrap(), d);
+    };
+    assert_stale();
+    let group = Scope { tools: vec!["mcp.fixture.*".into()], ..Default::default() };
+    w.save(Rule::Allow, group.clone(), Limits::default(), "owner");
+    w.save(Rule::Allow, mcp_scope("access_new", Effect::Write), Limits::default(), "owner");
+    assert_stale();
+    w.save(Rule::Deny, group, Limits::default(), "owner");
+    assert_eq!(w.decide(&q).rule, Rule::Deny);
+}
+
+#[tokio::test]
+async fn stale_mcp_review_applies_only_to_the_live_grants_tool_actor_and_effect() {
+    let w = World::new().await;
+    let old = w.save(Rule::Allow, mcp_scope("access_old", Effect::Write), Limits::default(), "owner");
+    let no_access = mcp_facts(None);
+    let q = w.question(MCP_TOOL, Effect::Write, &no_access);
+    assert_eq!(w.decide(&q).rule, Rule::Ask);
+    assert_eq!(w.decide(&Question { tool: "mcp.fixture.other", ..q }).rule, Rule::Allow);
+    assert_eq!(w.decide(&Question { agent_id: Some("agt_2"), ..q }).rule, Rule::Allow);
+    assert_eq!(w.decide(&w.question(MCP_TOOL, Effect::Act, &no_access)).rule, Rule::Allow);
+    let ordinary = Facts::default();
+    assert_eq!(w.decide(&Question { facts: &ordinary, ..q }).rule, Rule::Allow);
+    w.k.db()
+        .write(|tx| {
+            policy::save(
+                tx,
+                &w.ws,
+                Some(&old.id),
+                PolicyInput {
+                    title: old.title,
+                    rule: old.rule,
+                    scope: old.scope,
+                    limits: Limits { expires_at: Some(tx.now), ..Default::default() },
+                    enabled: true,
+                },
+                "owner",
+            )
+        })
+        .unwrap();
+    assert_eq!(w.decide(&q).rule, Rule::Allow);
+}
+
+struct McpRead;
+impl Module for McpRead {
+    fn name(&self) -> &'static str {
+        "mcp_read_fixture"
+    }
+    fn register(&self, s: &mut Setup) {
+        s.ops.add(
+            Op::read(MCP_TOOL, "Read fixture").facts(|_| mcp_facts(Some("access_new"))),
+            |_: Ctx, _: Empty| async { Ok::<_, Error>(true) },
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_stale_allow_alone_sends_an_mcp_read_through_review() {
+    let k = testkit::kernel(vec![Box::new(McpRead)]).await;
+    let w = World { ws: first_workspace(&k), k };
+    let a = testkit::agent(&w.k, "agt_1");
+    assert_eq!(a.call(MCP_TOOL, json!({})).await.unwrap(), json!(true));
+    w.save(Rule::Allow, mcp_scope("access_old", Effect::Read), Limits::default(), "owner");
+    assert_eq!(a.call(MCP_TOOL, json!({})).await.unwrap_err().code, Code::ApprovalRequired);
 }
 
 #[tokio::test(flavor = "multi_thread")]
