@@ -215,7 +215,7 @@ async fn call(
     let output = app
         .k
         .ctx(Actor::Owner, workspace.as_deref())
-        .call_saved_signins_rechecking(&session, &op, input, || {
+        .call_saved_signins_rechecking(&session, &op, input, move || {
             admit(&app, Some(grant), &admission).map_err(|error| error.0)
         })
         .await?;
