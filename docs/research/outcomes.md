@@ -160,6 +160,8 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Copy link | Open a saved server after reconnect, preserve an archived conversation, and refuse unknown or revoked access. | chat-share-links | 3 | |
 | Settings → Client keys | Issue, rotate and revoke scoped keys, change the per-agent hourly limit and protect local owner controls. | client-keys | 2 | |
 | Settings → Agent limit | Lower and reset a server cap across workspaces. Hide its controls from other people in Hindi. | server-agent-limit | 2 | |
+| Agents → Email countdown | Stop an allowed agent email in chat. Let the next message reach a local mailbox exactly once and check both outcomes after reload. | agent-mail-countdown | 1 | |
+| Chat → Member colours | Set and reset a personal colour across paired devices, check the sender and contrast in both themes and reject viewer edits in Hindi. | member-chat-colour | 2 | |
 | Agents → Script and email access | Create and revoke a single-agent key, protect shared keys, review an exact address, cancel removal and require approval in English and Hindi. | agent-settings-policy | 2 | |
 | Chat → Agent alerts | Use the keyboard to mute and restore notifications in English and Hindi. | agent-settings-notifications | 2 | |
 | Chat → Agent picture | Choose who gets a generated portrait. Save the reviewed crop and discard it on loss of owner access. | chat-agent-portrait | 3 | |
@@ -237,7 +239,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Connections → Tool selection | Restrict a server to selected tools. Add a tool to its listing and verify the new tool stays blocked. | tool-selection | 1 | |
 | Connections → GitHub device sign-in | Start from the preset, verify the sign-in address, abandon a code and retry. Keep the decision with the owner. | mcp-device | 1 | |
 | Chat → Context use | Check a measured limit, reuse and summary timing. Reading usage cannot send another prompt or invent a missing limit. | chat-usage | 2 | usage.png usage-mobile.png |
-| Chat → Shorten or reset history | Keep the transcript while resetting or summarizing a chat. Check that a standalone command leaves the current reply and waiting prompt intact. Delete a chat during a reply. | direct-chat-lifecycle | 6 | |
+| Chat → Shorten or reset history | Keep the transcript while resetting or summarizing a chat. Check that a standalone command runs when idle with or without a waiting prompt. Delete a chat during a reply. | direct-chat-lifecycle | 7 | |
 | Chat → Stop a paid order | Check the estimate and outstanding charge warning. Require one delivery or failure notice in the original chat across two restarts. | chat-paid-media | 2 | pending.png delivery.png failure.png |
 | Careers → Employer submission | Send once. Recover interrupted submissions from the employer journal, including a lost local receipt. Check the number of requests and the report. | careers-application-bridge | 3 | |
 | Workflows → Recover edits | Lose the engine, edit from another window and restore an earlier version. Keep unsaved drafts private. Saving and restoring cannot publish or start a run. | workflow-autosave | 10 | |
