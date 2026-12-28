@@ -2,6 +2,16 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Track items in a repeating check for changes to records or a read result.":
+    "रिकॉर्ड या पढ़े गए नतीजे में बदलाव देखने के लिए दोहराई जाने वाली जाँच चुनें।",
+  "Check the item field names.": "चीज़ों के फ़ील्ड के नाम जाँचें।",
+  "Use one ID and up to 4 different fields. Each name can have up to 100 characters.":
+    "एक ID और ज़्यादा से ज़्यादा 4 अलग-अलग फ़ील्ड चुनें। हर नाम में ज़्यादा से ज़्यादा 100 अक्षर हो सकते हैं।",
+  "Tracked items": "जाँची जाने वाली चीज़ें",
+  "After the first check, only new or updated items that meet these conditions count. {settings}":
+    "पहली जाँच के बाद सिर्फ़ नई या बदली हुई चीज़ें गिनी जाएँगी जो इन शर्तों को पूरा करती हैं। {settings}",
+  "The check found too many items.": "जाँच में बहुत ज़्यादा चीज़ें मिलीं।",
+  "Narrow the result to 2000 items or fewer.": "नतीजे को 2000 या उससे कम चीज़ों तक सीमित करें।",
   "Set up task review as a quiet daily check-in for one agent.":
     "एक एजेंट के लिए रोज़ की ऐसी कार्य समीक्षा तय करें जो ज़रूरत होने पर ही सूचना दे।",
   "This agent already has a daily task review.": "इस एजेंट के लिए रोज़ की कार्य समीक्षा पहले से तय है।",

@@ -37,6 +37,7 @@ import { eventWatch } from "./mcp-event";
 import { useRoutineReply } from "./reply";
 import { isCheckFile } from "./script-picker";
 import { useCanReviewScript } from "./script-review";
+import { trackingProblem } from "./tracked-items";
 
 type What = "ask" | "workflow" | "op";
 const whatOf = (a?: RoutineAction): What =>
@@ -166,6 +167,7 @@ export function EditRoutine({
     reply.problem ??
     missingScript ??
     watchProblem ??
+    trackingProblem(check, schedule.at != null) ??
     missingRoutine ??
     problem ??
     (schedulePreview.error?.code === "invalid_input"

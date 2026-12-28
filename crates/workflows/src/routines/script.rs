@@ -117,7 +117,9 @@ impl RoutineCheck {
         Ok(sha(serde_json::to_string(self)?.as_bytes()))
     }
     pub(crate) fn script_line(&self) -> Option<Shown> {
-        let path = self.script.as_ref()?.path.trim();
+        // Both routine summaries and owner approvals use this decision line.
+        let Some(script) = &self.script else { return self.tracking_line() };
+        let path = script.path.trim();
         Some(Shown::new(
             "Decided by a script",
             format!("The script {path} decides whether to go on. It has no files, network or accounts."),

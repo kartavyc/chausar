@@ -299,6 +299,24 @@ export const hi = {
   "Look first, and only go on if there is something": "पहले देखे, और कुछ हो तभी आगे बढ़े",
   "Looking is free. No AI is used unless it finds something.":
     "देखना मुफ़्त है। जब तक कुछ न मिले, AI का इस्तेमाल नहीं होता।",
+  "Choose a repeating schedule to track items.": "चीज़ों में बदलाव देखने के लिए दोहराने वाली समय-सारणी चुनें।",
+  "Enter a field name of up to 100 characters for each item check.":
+    "हर जाँच के लिए फ़ील्ड का नाम 100 अक्षरों के अंदर लिखें।",
+  "Use one ID and up to 4 different fields.": "एक ID और ज़्यादा से ज़्यादा 4 अलग-अलग फ़ील्ड चुनें।",
+  "An item is new or updated": "कोई चीज़ नई हो या उसमें बदलाव हुआ हो",
+  "Item ID field": "पहचान के लिए ID वाला फ़ील्ड",
+  "The first check records the items. Later checks ignore removals and changes in order.":
+    "पहली जाँच में मौजूदा चीज़ें दर्ज होती हैं। बाद की जाँच में किसी चीज़ के हटने या क्रम बदलने पर काम शुरू नहीं होता।",
+  "Fields to compare": "तुलना के लिए फ़ील्ड",
+  "Leave this empty for new items only. For updates, add up to 4 fields such as state or fields.status.":
+    "सिर्फ़ नई चीज़ों के लिए इसे खाली छोड़ें। बदलाव देखने के लिए state या fields.status जैसे ज़्यादा से ज़्यादा 4 फ़ील्ड जोड़ें।",
+  "Field to compare {number}": "तुलना के लिए फ़ील्ड {number}",
+  "Remove field {number}": "फ़ील्ड {number} हटाएँ",
+  "Add a field to compare": "तुलना के लिए फ़ील्ड जोड़ें",
+  "Item conditions": "हर चीज़ की शर्तें",
+  "The same new or updated item must pass every check. Each scheduled check remembers all items.":
+    "एक ही नई या बदली हुई चीज़ को सभी शर्तें पूरी करनी होंगी। हर तय जाँच में सभी चीज़ें दर्ज होती हैं।",
+  "Clear item conditions": "सभी शर्तें हटाएँ",
   "Go on if": "आगे बढ़े अगर",
   "It is different from last time": "पिछली बार से अलग हो",
   "There is anything at all": "कुछ भी मिले",

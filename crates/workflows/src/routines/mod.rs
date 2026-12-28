@@ -18,6 +18,7 @@ pub(crate) mod script;
 pub(crate) mod task_review;
 mod tick;
 pub(crate) mod timezone;
+mod tracked;
 mod watch;
 pub mod week;
 
@@ -125,7 +126,11 @@ pub struct RoutineCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look_at: Option<String>,
     pub only_if: OnlyIf,
-    /// For `matches`: comparisons on the result. All must hold.
+    /// For recurring reads, the item ID path followed by up to four fields to compare.
+    /// Dotted paths are relative to each object. The first check and removals stay quiet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub track: Vec<String>,
+    /// All must hold on a new or updated tracked item, or on the whole result for untracked `matches`.
     #[serde(rename = "where", skip_serializing_if = "Vec::is_empty")]
     pub filter: Vec<Match>,
 }
@@ -413,6 +418,7 @@ pub async fn hands_after(ctx: &Ctx, i: &RoutineSave) -> Result<Hands> {
 }
 /// Everything that can be wrong with a routine, found before it is saved.
 pub async fn check(ctx: &Ctx, i: &RoutineSave, hands: &[Hand]) -> Result<()> {
+    i.body.validate_tracking()?;
     i.body.validate_file_watch()?;
     task_review::validate(&i.body)?;
     reply::validate(ctx, i, hands).await?;
@@ -485,6 +491,7 @@ fn not_live(title: &str) -> Error {
 }
 pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine> {
     i.body.validate_end(tx.now)?;
+    i.body.validate_tracking()?;
     i.body.validate_file_watch()?;
     let hands = serde_json::to_string(hands)?;
     let tz = base::workspace(tx, ws)?.timezone;

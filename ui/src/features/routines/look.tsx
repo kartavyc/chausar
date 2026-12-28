@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { OnlyIf, RoutineCheck, RoutinePreview } from "@/contracts";
+import type { RoutineCheck, RoutinePreview } from "@/contracts";
 import { useOp } from "@/engine";
 import type { Names } from "@/features/workflows/names";
 import { ToolInput, ToolPick } from "@/features/workflows/tool-setup";
@@ -10,6 +10,7 @@ import { CheckDates, pointer } from "./check-dates";
 import { fileWatchOp, isFileWatch } from "./file-watch";
 import { emptyWatch, eventWatch, McpEventPicker, useEventDiscovery } from "./mcp-event";
 import { ScriptPicker } from "./script-picker";
+import { PollingCondition } from "./tracked-items";
 
 export const checkType = (c: RoutineCheck) => (c.query as { type?: string } | null | undefined)?.type;
 
@@ -39,6 +40,7 @@ export function Look({
   const script = check?.script;
   const canDiscover = useEventDiscovery();
   const owner = useOwner();
+  const initialCondition = check?.only_if === "not_empty" ? "not_empty" : "changed";
   const other = !!check && !event && !script && !watchesFiles && !check.query;
   return (
     <div className="flex flex-col gap-3">
@@ -83,8 +85,8 @@ export function Look({
                       : v === ":files"
                         ? { op: fileWatchOp, only_if: "changed" }
                         : v === "other"
-                          ? { op: "", input: {}, only_if: check.only_if }
-                          : { query: { type: v }, only_if: check.only_if },
+                          ? { op: "", input: {}, only_if: initialCondition }
+                          : { query: { type: v }, only_if: initialCondition },
                 )
               }
               options={[
@@ -115,7 +117,7 @@ export function Look({
                   (x) => x.name !== fileWatchOp && (x.effect === "read" || x.effect === "fetch"),
                 )}
                 value={names.tool(op) ?? op}
-                onPick={(x) => onChange({ op: x.name, input: {}, only_if: check.only_if })}
+                onPick={(x) => onChange({ op: x.name, input: {}, only_if: initialCondition })}
               />
               {tool.data?.fields
                 .filter(
@@ -151,19 +153,7 @@ export function Look({
                 type={types.data?.find((x) => x.name === checkType(check))}
                 onChange={onChange}
               />
-              <Field label={t("Go on if")}>
-                <Select<OnlyIf>
-                  value={check.only_if ?? "changed"}
-                  onChange={(only_if) => onChange({ ...check, only_if })}
-                  options={[
-                    { value: "changed", label: t("It is different from last time") },
-                    { value: "not_empty", label: t("There is anything at all") },
-                    ...(check.where?.length
-                      ? [{ value: "matches" as const, label: t("It matches what was set up") }]
-                      : []),
-                  ]}
-                />
-              </Field>
+              <PollingCondition check={check} onChange={onChange} />
             </>
           )}
         </div>

@@ -106,12 +106,17 @@ pub(super) fn part(mut result: Value, path: Option<&str>) -> Value {
     result
 }
 async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz::Tz) -> Result<Look> {
+    r.body.validate_tracking()?;
     r.body.validate_file_watch()?;
     if let Some(s) = &c.script {
         let d = script::decide(k, r, c, s, at, zone).await?;
         return Ok(Look { result: d.result, mark: d.mark, go: d.wake, approval: Some(d.approval) });
     }
     let result = part(c.look(k, r, at, zone).await?, c.look_at.as_deref());
+    if !c.track.is_empty() {
+        let (mark, go) = super::tracked::read(c, &result, r.seen.as_deref(), k.now())?;
+        return Ok(Look { result, mark, go, approval: None });
+    }
     let mark = hex::encode(Sha256::digest(result.to_string().as_bytes()));
     let go = match c.only_if {
         OnlyIf::Changed if r.body.file_watch().is_some() && r.seen.is_none() => false,
@@ -162,8 +167,10 @@ fn begin(
         .insert("missed".into(), json!(if start.catch_up == Some(CatchUp::Skip) { 0 } else { start.missed }));
     if let Some(l) = seen {
         input.insert("check".into(), l.result);
-        let field = if r.body.file_watch().is_some() { "file_mark" } else { "mark" };
-        input.insert(field.into(), json!(l.mark));
+        if r.body.tracked().is_none() {
+            let field = if r.body.file_watch().is_some() { "file_mark" } else { "mark" };
+            input.insert(field.into(), json!(l.mark));
+        }
     }
     let mut hands = r.hands.clone();
     hands::join(&mut hands, starter);
@@ -344,6 +351,17 @@ impl JobHandler for TickJob {
                         })
                     }),
                 };
+                // A tracked reading belongs to this scheduled slot, never a manual run or a
+                // later completion. Commit it with the decision, including quiet changes.
+                // After a failed read the next good check establishes a fresh baseline.
+                if r.body.tracked().is_some()
+                    && let Some(reading) = &seen
+                {
+                    let mark = reading.as_ref().ok().map(|l| &l.mark);
+                    if mark != r.seen.as_ref() {
+                        tx.execute("UPDATE routines SET seen=? WHERE id=?", params![mark, r.id])?;
+                    }
+                }
                 match seen {
                     // The earlier run ended between the two checks.
                     None if r.body.check.is_some() => return Ok(Outcome::Again { at: p.at }),
@@ -377,6 +395,7 @@ impl JobHandler for TickJob {
                         }
                         if (r.body.event_watch().is_some()
                             || r.body.script().is_some()
+                            || r.body.tracked().is_some()
                             || r.body.file_watch().is_some())
                             && r.state == RoutineState::Failing
                         {
@@ -770,7 +789,9 @@ fn record_end(tx: &Tx, run: &Run) -> Result<()> {
     match run.state {
         RunState::Done => {
             // An earlier run may finish after the owner has chosen different paths.
-            let mark = if r.body.file_watch().is_none() {
+            let mark = if r.body.tracked().is_some() {
+                None
+            } else if r.body.file_watch().is_none() {
                 run.input.get("mark")
             } else if run.cause.source == Source::Schedule
                 && run.input["check_in_hash"] == r.body.work_hash()?
