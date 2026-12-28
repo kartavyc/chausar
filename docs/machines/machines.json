@@ -4188,6 +4188,54 @@
     ]
   },
   {
+    "name": "inbox_telegram_group",
+    "table": "inbox_telegram_groups",
+    "states": [
+      {
+        "name": "pending",
+        "terminal": false,
+        "explain": "Waiting for a group decision."
+      },
+      {
+        "name": "approved",
+        "terminal": false,
+        "explain": "New messages can reach this member's agent."
+      },
+      {
+        "name": "declined",
+        "terminal": true,
+        "explain": "The invitation was declined."
+      },
+      {
+        "name": "left",
+        "terminal": true,
+        "explain": "This member no longer shares group messages."
+      }
+    ],
+    "events": [
+      "approve",
+      "decline",
+      "leave"
+    ],
+    "transitions": [
+      [
+        "pending",
+        "approve",
+        "approved"
+      ],
+      [
+        "pending",
+        "decline",
+        "declined"
+      ],
+      [
+        "approved",
+        "leave",
+        "left"
+      ]
+    ]
+  },
+  {
     "name": "inbox_thread",
     "table": "inbox_threads",
     "states": [

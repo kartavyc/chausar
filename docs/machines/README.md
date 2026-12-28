@@ -1397,6 +1397,27 @@ stateDiagram-v2
 | stopped | yes | The owner removed this reminder. |
 | replaced | yes | The conversation was closed or another reply was sent. |
 
+## inbox_telegram_group
+
+Stored in `inbox_telegram_groups`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> approved: approve
+    pending --> declined: decline
+    approved --> left: leave
+    declined --> [*]
+    left --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| pending |  | Waiting for a group decision. |
+| approved |  | New messages can reach this member's agent. |
+| declined | yes | The invitation was declined. |
+| left | yes | This member no longer shares group messages. |
+
 ## inbox_thread
 
 Stored in `inbox_threads`.

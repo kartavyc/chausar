@@ -1849,6 +1849,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Approve, decline or leave a Telegram group",
+      "crate": "connect"
+    },
+    {
       "text": "Approved by the candidate",
       "crate": "careers"
     },
@@ -1899,6 +1903,10 @@
     {
       "text": "Ask a temporary question without tools",
       "crate": "agents"
+    },
+    {
+      "text": "Ask about a dashboard page",
+      "crate": "dashboards"
     },
     {
       "text": "Ask about one desktop page",
@@ -2151,6 +2159,10 @@
     {
       "text": "Ask whoever shared it for a corrected copy.",
       "crate": "market"
+    },
+    {
+      "text": "Ask without the figures.",
+      "crate": "dashboards"
     },
     {
       "text": "Asked during",
@@ -3937,6 +3949,10 @@
       "crate": "server"
     },
     {
+      "text": "Check your access and reopen the page.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Check your access to this chat and the selected AI.",
       "crate": "agents"
     },
@@ -3962,6 +3978,10 @@
     },
     {
       "text": "Choose 1 to 16 active assignments and 0 to 32 automatic handoffs.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose 1 to 16,000 characters per note and 0 to 6,000 per reply.",
       "crate": "agents"
     },
     {
@@ -4767,6 +4787,10 @@
     {
       "text": "Choose recipients automatically",
       "crate": "agents"
+    },
+    {
+      "text": "Choose shared tools for this team",
+      "crate": "connect"
     },
     {
       "text": "Choose someone from the waiting list",
@@ -7135,6 +7159,10 @@
     {
       "text": "Forget a supervised browser profile and its sign-ins",
       "crate": "browser"
+    },
+    {
+      "text": "Forget a team chat memory",
+      "crate": "agents"
     },
     {
       "text": "Forget another engine",
@@ -11522,7 +11550,7 @@
     },
     {
       "text": "Only the owner can manage team integration settings.",
-      "crate": "server"
+      "crate": "connect"
     },
     {
       "text": "Only the owner can manage the server’s agent limit.",
@@ -14277,6 +14305,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review Telegram groups",
+      "crate": "connect"
+    },
+    {
       "text": "Review a browser lesson as a new skill",
       "crate": "agents"
     },
@@ -14613,6 +14645,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review where a page question will go",
+      "crate": "dashboards"
+    },
+    {
       "text": "Review which AI would draft from this meeting",
       "crate": "connect"
     },
@@ -14895,6 +14931,10 @@
     {
       "text": "Save a standing permission",
       "crate": "kernel"
+    },
+    {
+      "text": "Save a team chat memory",
+      "crate": "agents"
     },
     {
       "text": "Save a web secret",
@@ -15614,6 +15654,10 @@
     },
     {
       "text": "See team chat folders",
+      "crate": "agents"
+    },
+    {
+      "text": "See team chat memories",
       "crate": "agents"
     },
     {
@@ -17945,6 +17989,10 @@
       "crate": "careers"
     },
     {
+      "text": "That invitation no longer exists.",
+      "crate": "connect"
+    },
+    {
       "text": "That is a personal email service, not an employer.",
       "crate": "careers"
     },
@@ -19337,6 +19385,10 @@
       "crate": "agents"
     },
     {
+      "text": "The chat or its memories changed. Review them and try again.",
+      "crate": "agents"
+    },
+    {
       "text": "The chat or message changed. Review it before opening a side chat.",
       "crate": "agents"
     },
@@ -20283,6 +20335,10 @@
     {
       "text": "The owner can open it under Applications and send it.",
       "crate": "careers"
+    },
+    {
+      "text": "The owner can review the offer and the team's choices in Connections.",
+      "crate": "connect"
     },
     {
       "text": "The owner can say the record belongs to the client it holds now, or put it back.",
@@ -22253,6 +22309,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "This chat has 32 memories. Forget one before adding another.",
+      "crate": "agents"
+    },
+    {
       "text": "This chat has finished its work. Reopen the AI picker.",
       "crate": "agents"
     },
@@ -22901,6 +22961,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "This page’s original chat is unavailable.",
+      "crate": "dashboards"
+    },
+    {
       "text": "This part could not be read, so it could not be checked.",
       "crate": "market"
     },
@@ -23366,6 +23430,10 @@
     },
     {
       "text": "This tool describes a result Chausar cannot check.",
+      "crate": "connect"
+    },
+    {
+      "text": "This tool is outside the team's shared tools.",
       "crate": "connect"
     },
     {
@@ -24601,6 +24669,10 @@
       "crate": "connect"
     },
     {
+      "text": "View shared tools for this team",
+      "crate": "connect"
+    },
+    {
       "text": "View shared workspace naming",
       "crate": "server"
     },
@@ -24726,6 +24798,10 @@
     },
     {
       "text": "Wait for the current reply or resume the chat.",
+      "crate": "agents"
+    },
+    {
+      "text": "Wait for the current reply to finish before changing memories.",
       "crate": "agents"
     },
     {
@@ -25451,6 +25527,10 @@
     {
       "text": "Write a file to the assigned computer",
       "crate": "computer"
+    },
+    {
+      "text": "Write a memory of up to 500 characters.",
+      "crate": "agents"
     },
     {
       "text": "Write a message from its template",

@@ -2507,6 +2507,17 @@ export type ChannelFolders = {
   folders: OwnerFolder[];
 };
 
+export type ChannelMemories = {
+  entries: ChannelMemory[];
+  revision: string;
+};
+
+export type ChannelMemory = {
+  id: string;
+  text: string;
+  active: boolean;
+};
+
 export type ChannelSettings = {
   id: string;
   revision: string;
@@ -5858,6 +5869,12 @@ export type Forget = {
   copies?: Copy[];
 };
 
+export type ForgetChannelMemory = {
+  id: string;
+  revision: string;
+  memory_id: string;
+};
+
 export type ForgetIn = {
   id: string;
 };
@@ -9081,9 +9098,28 @@ export type McpServer = {
 
 export type McpServerState = "added" | "ready" | "failed" | "removed";
 
+export type McpSetTeamTools = {
+  team_id: string;
+  id: string;
+  seen: string;
+  /** Require explicit null to clear a selection. Omission must never clear it. */
+  tools: TeamTools;
+};
+
 export type McpSwitch = {
   id: string;
   enabled: boolean;
+};
+
+export type McpTeamToolPolicy = {
+  team_id: string;
+  /** The offer ID, never an installation ID or a server name. */
+  id: string;
+  title: string;
+  version: string;
+  tools: McpOfferTool[];
+  /** Null uses the fixed offer. An empty list blocks every tool. */
+  selected?: McpChosenTool[] | null;
 };
 
 export type McpTool = {
@@ -9324,6 +9360,7 @@ export type MemoryBudget = {
   limit?: number | null;
   retained: number;
   private: number;
+  lengths: MemoryLengths;
 };
 
 export type MemoryBudgetPage = {
@@ -9340,11 +9377,22 @@ export type MemoryCopy = {
 
 export type MemoryKind = "fact" | "preference" | "decision" | "outcome" | "procedure" | "episode";
 
+export type MemoryLengthChange = {
+  previous: MemoryLengths;
+  limits: MemoryLengths;
+};
+
+export type MemoryLengths = {
+  note_chars: number;
+  recall_chars: number;
+};
+
 export type MemoryLimitChange = {
   agent_id: string;
   /** None removes the limit. Zero stops additions. */
   limit?: number | null;
   previous?: number | null;
+  lengths?: MemoryLengthChange | null;
 };
 
 export type MemoryList = {
@@ -10748,6 +10796,19 @@ export type Page = {
   widgets?: Widget[];
 };
 
+export type PageAnswer = {
+  text: string;
+};
+
+export type PageAsk = {
+  target: PageQuestionTarget;
+  binding: string;
+  key: string;
+  question: string;
+  /** Only the displayed, reviewed text. Never run a query or expand it to source rows. */
+  figures?: string | null;
+};
+
 export type PageItem = {
   /** Such as `role:opp_...`. */
   id: string;
@@ -10796,6 +10857,22 @@ export type PageMeasure = {
 export type PageOrigin = {
   agent_id: string;
   conversation_id: string;
+};
+
+export type PageQuestionReview = {
+  binding: string;
+  page_title: string;
+  agent_id: string;
+  agent: string;
+  chat?: string | null;
+  conversation_id?: string | null;
+  group: boolean;
+};
+
+export type PageQuestionTarget = {
+  id: string;
+  page: string;
+  version: number;
 };
 
 export type PageRoutine = {
@@ -15547,6 +15624,13 @@ export type Save3 = {
   body: SiteBody;
 };
 
+export type SaveChannelMemory = {
+  id: string;
+  revision: string;
+  memory_id?: string | null;
+  text: string;
+};
+
 export type SaveCustomRole = {
   workspace_id: string;
   /** Present when editing a role already saved in this workspace. */
@@ -18192,6 +18276,8 @@ export type TeamRoom = {
   existing_id?: string | null;
 };
 
+export type TeamTools = McpChosenTool[] | null;
+
 export type TeammateReceipt = {
   text: string;
   message_id?: string | null;
@@ -18224,6 +18310,29 @@ export type TeamsSyncStatus = {
   enabled: boolean;
   checked_at?: number | null;
 };
+
+export type TelegramGroup = {
+  id: string;
+  revision: string;
+  thread_id: string;
+  connection_id: string;
+  group_id: string;
+  group_name: string;
+  member_id: string;
+  member_name: string;
+  agent_id: string;
+  state: TelegramGroupState;
+};
+
+export type TelegramGroupAction = "approve" | "decline" | "leave";
+
+export type TelegramGroupDecision = {
+  id: string;
+  revision: string;
+  action: TelegramGroupAction;
+};
+
+export type TelegramGroupState = "pending" | "approved" | "declined" | "left";
 
 export type Template = {
   id: string;
@@ -22068,6 +22177,8 @@ export interface Ops {
   "conversations.channel_alerts": { input: ById; output: ChannelAlertPreference };
   /** See team chat folders (read) */
   "conversations.channel_folders": { input: ById; output: ChannelFolders };
+  /** See team chat memories (read) */
+  "conversations.channel_memories": { input: ById; output: ChannelMemories };
   /** Choose the AI for this chat (write) */
   "conversations.choose_ai": { input: ChooseAi; output: Conversation };
   /** Clear a conversation (delete) */
@@ -22088,6 +22199,8 @@ export interface Ops {
   "conversations.digest_senders": { input: ById; output: DigestSender[] };
   /** Start a team discussion (write) */
   "conversations.discuss": { input: StartDiscussion; output: Conversation };
+  /** Forget a team chat memory (delete) */
+  "conversations.forget_channel_memory": { input: ForgetChannelMemory; output: ChannelMemories };
   /** Look at one conversation (read) */
   "conversations.get": { input: ById; output: Conversation };
   /** Import a chat (write) */
@@ -22120,6 +22233,8 @@ export interface Ops {
   "conversations.resume": { input: ById; output: Conversation };
   /** Review team chat folders (read) */
   "conversations.review_channel_folders": { input: ReviewChannelFolders; output: ChannelFolderReview };
+  /** Save a team chat memory (write) */
+  "conversations.save_channel_memory": { input: SaveChannelMemory; output: ChannelMemories };
   /** Change AI after this chat finishes its work (write) */
   "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
   /** Change your alert pause for this chat (write) */
@@ -22196,6 +22311,10 @@ export interface Ops {
   "dashboards.list": { input: Empty; output: Dashboard[] };
   /** Margins by customer (read) */
   "dashboards.margins": { input: Window; output: unknown };
+  /** Ask about a dashboard page (write) */
+  "dashboards.page_ask": { input: PageAsk; output: PageAnswer };
+  /** Review where a page question will go (read) */
+  "dashboards.page_question": { input: PageQuestionTarget; output: PageQuestionReview };
   /** Take a routine off a page (write) */
   "dashboards.page_routine_remove": { input: PageRoutineRef; output: Done };
   /** Routines on a dashboard's pages (read) */
@@ -22512,6 +22631,10 @@ export interface Ops {
   "inbox.teams_reply": { input: TeamsReview; output: InboxMessage };
   /** Review a one-to-one Microsoft Teams reply (read) */
   "inbox.teams_review": { input: TeamsReply; output: TeamsReview };
+  /** Approve, decline or leave a Telegram group (write) */
+  "inbox.telegram_group_decide": { input: TelegramGroupDecision; output: TelegramGroup };
+  /** Review Telegram groups (read) */
+  "inbox.telegram_groups": { input: Empty; output: TelegramGroup[] };
   /** Read an inbox conversation (read) */
   "inbox.thread": { input: ById; output: ThreadView };
   /** List inbox conversations (read) */
@@ -22670,10 +22793,14 @@ export interface Ops {
   "mcp.select_tools": { input: McpSelectTools; output: McpServer };
   /** Switch an MCP server on or off (admin) */
   "mcp.set_enabled": { input: McpSwitch; output: McpServer };
+  /** Choose shared tools for this team (admin) */
+  "mcp.set_team_tools": { input: McpSetTeamTools; output: McpTeamToolPolicy };
   /** Sign in to a remote MCP server (admin) */
   "mcp.sign_in": { input: ById; output: unknown };
   /** Sign out of a remote MCP server (admin) */
   "mcp.sign_out": { input: ById; output: Done };
+  /** View shared tools for this team (read) */
+  "mcp.team_tool_policies": { input: Empty; output: McpTeamToolPolicy[] };
   /** Start or check an MCP server (act) */
   "mcp.test": { input: ById; output: McpServer };
   /** Draft an answer to a participant’s question (write) */

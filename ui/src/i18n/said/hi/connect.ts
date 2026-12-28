@@ -629,6 +629,12 @@ export const hi: Words = {
   "The owner has not chosen {name} from {title} for this workspace.":
     "मालिक ने इस कार्यस्थान के लिए {title} का {name} टूल नहीं चुना है।",
   "The owner can choose it under this server in Connections.": "मालिक इसे कनेक्शन में इस सर्वर के अंदर चुन सकते हैं।",
+  "Approve, decline or leave a Telegram group": "Telegram ग्रुप का अनुरोध स्वीकार करें, ठुकराएँ या ग्रुप छोड़ें",
+  "Review Telegram groups": "Telegram ग्रुप की समीक्षा करें",
+  "That invitation no longer exists.": "वह आमंत्रण अब मौजूद नहीं है।",
+  "The owner can review the offer and the team's choices in Connections.":
+    "मालिक कनेक्शन में प्रस्ताव और टीम के चुने हुए टूल देख सकते हैं।",
+  "This tool is outside the team's shared tools.": "यह टूल टीम के साझा टूल में शामिल नहीं है।",
   "View shared tools for this team": "इस टीम के साझा टूल देखें",
   "Choose shared tools for this team": "इस टीम के साझा टूल चुनें",
   "Only the owner can manage team integration settings.": "सिर्फ़ मालिक टीम के इंटीग्रेशन की सेटिंग बदल सकते हैं।",
