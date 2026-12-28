@@ -9,7 +9,11 @@ test("the send key follows the saved device setting across chat windows and a re
   const chat = (await app.call("conversations.create", { title: "Agenda" }, ws)) as Conversation;
   const sent = async () => {
     const messages = (await app.call("messages.list", { conversation_id: chat.id }, ws)) as Message[];
-    return messages.filter((m) => m.sender.kind === "owner").map((m) => m.parts);
+    // The history API returns the latest message first.
+    return messages
+      .filter((m) => m.sender.kind === "owner")
+      .reverse()
+      .map((m) => m.parts);
   };
   await app.open(page, "/chat/" + chat.id, ws);
   const box = page.getByRole("textbox", { name: /Message Chausar/ });
