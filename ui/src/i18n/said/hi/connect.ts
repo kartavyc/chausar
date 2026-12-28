@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Look up Executor actions": "Executor की कार्रवाइयाँ देखें",
   "The installed tool server program is missing or has changed.":
     "इंस्टॉल किया हुआ टूल सर्वर प्रोग्राम नहीं मिला या बदल गया है।",
   "Review a local replacement for a failed MCP server": "बंद पड़े MCP सर्वर के लिए नए लोकल प्रोग्राम की समीक्षा करें",

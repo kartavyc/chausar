@@ -35,7 +35,7 @@ fn addresses(v: &Value) -> Option<String> {
 
 // The kernel binds each shown digest, including on an edited preview. Keep the
 // existing routing and local program fingerprints in Facts.content intact.
-fn binding(db: &Connection, s: &McpServer, t: &McpTool) -> Result<String> {
+pub(super) fn binding(db: &Connection, s: &McpServer, t: &McpTool) -> Result<String> {
     let revision: i64 =
         db.query_row("SELECT event_epoch FROM mcp_servers WHERE id=?", [&s.id], |r| r.get(0))?;
     Ok(crate::content_hash(&json!([
@@ -54,6 +54,9 @@ fn binding(db: &Connection, s: &McpServer, t: &McpTool) -> Result<String> {
 }
 
 pub(crate) fn review(ctx: &Ctx, server: &McpServer, tool: &McpTool, input: &Value, facts: &mut Facts) {
+    if super::executor::review(ctx, server, tool, input, facts) {
+        return;
+    }
     if tool.name == BATCH {
         // A tool that selects other actions needs a fresh owner decision even
         // with autonomous agents or an allowance for the outer tool.
