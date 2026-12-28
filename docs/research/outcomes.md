@@ -80,7 +80,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Content → AI answer visibility | Import saved answers, compare competitor mentions, review disputed facts and export the evidence without querying a provider. | content-visibility | 2 | ai-visibility-1440.png ai-visibility-390.png |
 | Content → SEO link review | Import real-format local files. Exclude existing body links, switch destinations, recover a missing label, try a broken sitemap and export only checked rows. No website requests. | content-links | 2 | link-review-1440.png link-review-390.png |
 | Home → Start a chat | Preview the request in the selected workspace. Verify the attachment decision on a small screen. | first-choice | 2 | home-first.png chat-pricing-mobile.png |
-| Chat → New task | Keep drafts independent across turns and at narrow widths. Reassign the job, verify the new attempt and check the old receipt. | chat-jobs | 5 | quick-start.png threads.png attempts.png hindi.png waiting.png |
+| Chat → New task | Keep drafts independent across turns and at narrow widths. Reassign the job, verify the new attempt and check the old receipt. | chat-jobs | 6 | quick-start.png threads.png attempts.png hindi.png waiting.png |
 | Chat → Review the reply | Leave a plan step open. A completion alert must give way to a review without retrying or exposing private notes. | agent-finish | 1 | finish-check.png |
 | Inbox → Check now | Distinguish a Gmail chat link from inbox access. Resume incomplete setup, switch accounts and try to repeat a paused check. | gmail-sync | 5 | gmail-inbox.png gmail-gap.png gmail-checked.png gmail-pause-hi.png |
 | Marketplace → Skill sets | Select part of a set, check existing installs and interrupt a receipt. Do not send the example or continue on an unresolved install. | market-sets | 4 | discover.png review-small.png |
@@ -120,7 +120,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Activity → Agent runs | Find a failed run by agent and local calendar day across a clock change. Page through tied timestamps. Check narrow Hindi filters and workspace access. | activity-runs | 2 | |
 | Voice → Use an existing model | Cancel, try an invalid file and change workspaces before the picker returns. Never record during setup. Check Hindi setup and draft privacy at two narrow widths. The test simulates the native chooser. | voice-model | 7 | model-setup.png model-hi.png settings-hi.png typing-hi.png |
 | Content → Preview a tour | Follow room links before saving. Compare the exported page offline. Change room before a picture arrives and try the software fallback. | content-tour | 4 | tile.png tour.png seam.png offline.png narrow-hi.png |
-| Settings → AI sign-in | Review access before discovery. Test just the selected OpenCode model, keep business access off and reject a stale sign-in notice. | ai-programs | 11 | |
+| Settings → AI sign-in | Review access before discovery. Test just the selected OpenCode model, keep business access off and reject a stale sign-in notice. | ai-programs | 13 | |
 | Calendar → Attendance | Review calendar, series and individual choices. Recheck invitations on restart and refuse changed or cancelled visits, including Hindi consent and Week view. | calendar-attendance | 3 | |
 | Calendar → Private reminders | Opt in to a read-only calendar. Move, cancel and remove invitations, then disconnect the source and check the Hindi opt-out. | calendar-reminders | 2 | |
 | Connections → Legacy HTTP and SSE | Choose the older protocol explicitly and keep it selected when reopening the server settings in English and Hindi. | mcp-legacy-sse | 2 | |
@@ -186,7 +186,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Browser → Site permissions | Change what an agent can do on a site from a live tab and then from its browser profile. Verify that both show the same rule. | browser-sites | 1 | |
 | Browser → Clear one site | Cancel once, then confirm the exact site and selected profile. Verify that cancellation keeps the cookie and confirmation reloads the tab without it. | browser-site-reset | 1 | |
 | Chat → Point to page elements | Select two controls, including one with a duplicate caption. Change the page or revoke access before sending. Keep the question and require a new selection. Review the selected text before adding it to a draft. | browser-elements | 5 | picker.png phone-hi.png |
-| Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 3 | |
+| Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 4 | |
 | Chat → Browser | Open a tab from a draft, watch it, take control and return it without sharing the page automatically. | chat-browser | 3 | watch.png picker-hi.png |
 | Connections → Meeting credentials | Refuse a custom Recall endpoint before sending any credentials. The release check also rejects the exact development origin. | meeting-region | 1 | |
 | Chat → Recover a meeting | Lose a join confirmation. Verify the participant before leaving and review a new visit only after the first departure is confirmed. | chat-meeting-recovery | 1 | |
@@ -196,7 +196,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Reply on the line, drop a forgotten caller and reject stale approval. Test delayed hangup status and missing references. | phone | 3 | |
 | Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 4 | |
 | Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. Check the warning and two opposing drafts with 66 linked commitments. | customer-brief | 3 | customer-brief.png |
-| Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 5 | review.png local.png |
+| Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 6 | review.png local.png |
 | Start → Local counts | Try setup without consent. Enable counting, revoke it from another window, try a paired reader and inspect the diagnostics file for private data. | optional-usage | 5 | |
 | Start → First offer | Upload a fictional résumé, inspect which facts reached the provider, challenge the research, revise and activate one plan, then recover its first offer after restarting. | resume-business | 1 | cv-source.png review-plan.png first-offer.png |
 | Sidebar → Personal folders | Move people, channels and agents by keyboard or drag. Refuse cycles and a fourth level. Restore personal folder names after reload. Keep drafts separate and reject labels copied from another workspace. Submit a reviewed agent, edit the original and install the submitted version in another workspace. | sidebar-folders | 8 | |
@@ -280,7 +280,21 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Agents → One AI for every agent | Set a required model, check it inside a chat and remove the rule. | required-ai | 1 | |
 | Dashboard → Discussion | Comment on a card, draft a revision, publish it separately and reject a change made against an older version. | dashboard-discussion | 2 | |
 | Account → Year in review | Choose an anonymous card, preview a silent video, cancel export and verify a downloaded video in English and Hindi. Check the static fallback. | year-review | 4 | |
-| Marketplace → Services | Review the address, sign-in site and required fields. Recover from a failed tool check and enforce the team policy before entering a key. | market-app-directory | 8 | |
+| Marketplace → Services | Review the address, sign-in site and required fields. Recover from a failed tool check and enforce the team policy before entering a key. | market-app-directory | 9 | |
+| Agent → Shared table | Create a shared table, open it on a dashboard and preserve the active chat draft. | agent-tables | 2 | |
+| Settings → Server appearance | Choose a separate appearance for each server and keep both choices on reload. | appearance-servers | 1 | |
+| Chat → Select screen area | Check selection privacy before sending, cancel a draft and resolve shortcut conflicts with a local desktop bridge fixture. | chat-screen | 6 | |
+| Dashboard → Lists | Place two agent lists on one page and change only the intended record and columns. | dashboard-list-bindings | 1 | |
+| Dashboard → Revision | Retry a failed edit requested from a comment, choose the change to publish and inspect the revised page. | dashboard-page-revisions | 1 | |
+| Dashboard → Routine | Run the approved routine from its page, retry a lost response once and reject stale page actions. | dashboard-page-routine | 1 | |
+| Inbox → Pair a sender | Issue and cancel a code for a direct sender and check that other senders and group chats stay separate. | inbox-sender-pairing | 3 | |
+| Inbox → Voice note | Receive a synthetic Telegram voice note, transcribe it locally and retain the original when transcription fails. | inbox-voice | 1 | |
+| Routines → Calendar | Download the schedule without private instructions. Replace and revoke a private subscription in both languages. | routine-calendar | 3 | |
+| Routines → Script check | Read and approve the workspace file, enable the check, change its contents and withdraw approval in English and Hindi. | routine-script | 2 | |
+| Routines → Repeating times | Preview several times, change one, remove a schedule and confirm the time zone in English and Hindi. | routine-multiple | 2 | |
+| Settings → Open a control | Navigate by keyboard and follow setting links. Verify the active workspace, focus and restricted roles. | settings-links | 4 | |
+| Settings → Search | Find a server panel by its keywords and check host-only and administrator options in both languages. | settings-server-search | 4 | |
+| Team and tasks → Notes | Compare shared and private edits across members, keep device drafts separate and wait for a save before closing. | team-notes | 3 | |
 
 ## Repeat locally
 
