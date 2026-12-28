@@ -36,7 +36,7 @@ function AlertDialog({ id, close }: { id: string; close: () => void }) {
       onOpenChange={(open) => !open && !save.isPending && close()}
       title={t("Channel alerts")}
       about={t(
-        "Your choice applies to this channel and its discussions. Requests for help or review still appear.",
+        "Your choice applies to finished replies in this channel and its discussions. Agents set to Never stay silent.",
       )}
     >
       {query.error ? (
@@ -110,6 +110,9 @@ export function AlertForm({
       <p className="text-sm text-mute">
         <ChannelAlertDefaultState quiet={initial.default_quiet} />
       </p>
+      <p className="text-sm text-mute">
+        {t("An agent’s own level still controls its help, review and approval notices.")}
+      </p>
       <div className="flex justify-end gap-2">
         <Button type="button" disabled={busy} onClick={close}>
           {t("Cancel")}
@@ -125,7 +128,7 @@ export function AlertForm({
 export function ChannelAlertDefaultState({ quiet }: { quiet: boolean }) {
   return quiet
     ? t("The channel default mutes finished reply alerts.")
-    : t("The channel default sends finished reply alerts.");
+    : t("The channel default follows each agent’s notification level for finished replies.");
 }
 
 export function ChannelAlertDefault({ quiet, change }: { quiet: boolean; change: (quiet: boolean) => void }) {

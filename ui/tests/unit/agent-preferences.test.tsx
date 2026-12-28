@@ -94,6 +94,7 @@ beforeEach(() => {
   request.mockClear();
   operations.clear();
   for (const op of [
+    "agents.get",
     "browser.profile_default",
     "browser.profile_default_set",
     "browser.profiles",
@@ -111,6 +112,7 @@ beforeEach(() => {
     "approvals.answer",
   ])
     operations.set(op, {});
+  operations.set("agents.update", { input_schema: { properties: { expected_notify: {} } } });
   queries.clear();
   queries.set("browser.profiles", { data: [] });
   queries.set("browser.profile_default", { data: { choice: "shared", available: true } });
@@ -122,6 +124,24 @@ beforeEach(() => {
 afterEach(() => {
   prefs.set({ ...prefs.get(), language: languageBefore });
   vi.unstubAllGlobals();
+});
+
+it("shows the saved notification level and where approvals stay visible in English and Hindi", () => {
+  queries.set("agents.get", { data: { ...sana, notify: "nothing" } });
+  const en = render();
+  expect(en).toContain('aria-label="When it may tell you"');
+  expect(en).toMatch(/role="radio" aria-checked="true"[^>]*value="nothing"/);
+  expect(en).toContain("Pending approvals stay in Home and Approvals at every level.");
+  expect(en).toContain('href="/settings/this-device?show=notices"');
+
+  prefs.set({ ...prefs.get(), language: "hi" });
+  expect(render()).toContain("लंबित मंज़ूरियाँ हर स्तर पर होम और मंज़ूरियाँ में दिखती हैं।");
+  queries.set("agents.get", { data: { ...sana, state: "archived" } });
+  expect(render()).toContain("सूचना स्तर बदलने के लिए इस एजेंट को वापस लाएँ।");
+  expect(render()).not.toContain("सूचना स्तर सहेजें");
+
+  queries.set("people.me", { data: { role: "member", host_owner: false } });
+  expect(render()).not.toContain('aria-label="यह आपको कब बताए"');
 });
 
 it("reads the effective browser default instead of the old agent field and exposes revocation", () => {

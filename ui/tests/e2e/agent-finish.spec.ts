@@ -16,8 +16,7 @@ test("an unfinished step replaces a completion alert without sending, exposing n
   await expect(check).toBeChecked();
   await page.reload();
   await expect(check).toBeChecked();
-  await page.getByRole("radio", { name: /^Whenever it finishes/ }).click();
-  await expect(page.getByRole("radio", { name: /^Whenever it finishes/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^Only when it needs me/ })).toBeChecked();
 
   const request = "Check which handouts I have for Friday";
   const reply = "I've checked the handouts.";
@@ -46,7 +45,17 @@ test("an unfinished step replaces a completion alert without sending, exposing n
   const told = (await alerts())[0]!;
   expect(JSON.stringify(told)).not.toMatch(/handouts|private|friday/i);
   const turns = app.ai.asked.length;
+  const hindi = (await app.call("notices.list", { language: "hi" }, ws)) as NoticesNow;
+  expect(hindi.list).toContainEqual(
+    expect.objectContaining({
+      title: "जवाब जाँचें",
+      body: "नतीजा जाँचने के लिए चैट खोलें।",
+      things: told.things,
+    }),
+  );
   await app.call("agents.update", { id, finish_check: false }, ws);
+  await expect.poll(alerts).toEqual([]);
+  await app.call("agents.update", { id, notify: "everything" }, ws);
   await expect.poll(alerts).toEqual([expect.objectContaining({ kind: "agent_done", things: told.things })]);
   await app.call("agents.update", { id, finish_check: true, notify: "nothing" }, ws);
   expect(await alerts()).toHaveLength(0);

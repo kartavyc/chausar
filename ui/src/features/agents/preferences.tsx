@@ -6,11 +6,13 @@ import { ErrorNote, Section, Waiting } from "@/kit";
 import { Link } from "@/shell/router";
 import { DefaultBrowser } from "./default-browser";
 import { EmailAccess } from "./email-access";
+import { AgentNotifications } from "./notification-level";
 import { ScriptAccess } from "./script-access";
 
 export function AgentPreferences({ agent }: { agent: Agent }) {
   return (
     <>
+      <AgentNotifications agent={agent} />
       <DefaultBrowser agent={agent} />
       <ReplyVoices archived={agent.state === "archived"} id={agent.id} />
       <ScriptAccess agent={agent} />

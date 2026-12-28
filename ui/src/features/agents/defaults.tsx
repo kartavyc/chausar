@@ -5,7 +5,7 @@ import { useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Select, Switch, toast } from "@/kit";
 import { agentName } from "./names";
-import { notifyWords } from "./details";
+import { notifyWords } from "./notification-level";
 import { Face } from "./use-agents";
 
 type Settings = NewAgentDefaults;

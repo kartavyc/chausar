@@ -3,6 +3,25 @@ use chausar_kernel::{Actor, Role, rusqlite::params, testkit};
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread")]
+async fn notification_edits_compare_the_reviewed_level_without_overwriting_another_field() {
+    let k = testkit::kernel(chausar_engine::modules()).await;
+    let owner = testkit::owner(&k);
+    let agent = owner.call("agents.create", json!({"name":"Fixture","notify":"needs_you"})).await.unwrap();
+    let id = agent["id"].as_str().unwrap();
+    let edit = |expected, notify| json!({"id":id,"expected_notify":expected,"notify":notify});
+    owner.call("agents.update", json!({"id":id,"role":"Stock taker"})).await.unwrap();
+    let saved = owner.call("agents.update", edit("needs_you", "everything")).await.unwrap();
+    assert_eq!(saved["notify"], "everything");
+    assert_eq!(saved["role"], "Stock taker");
+    let stale = owner.call("agents.update", edit("needs_you", "nothing")).await.unwrap_err();
+    assert_eq!(stale.code, chausar_kernel::Code::Conflict);
+    assert_eq!(owner.call("agents.get", json!({"id":id})).await.unwrap()["notify"], "everything");
+    owner.call("agents.archive", json!({"id":id})).await.unwrap();
+    let archived = owner.call("agents.update", edit("everything", "nothing")).await.unwrap_err();
+    assert_eq!(archived.code, chausar_kernel::Code::Conflict);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn work_notices_respect_agent_choice_reader_grants_and_real_waits() {
     let k = testkit::kernel(chausar_engine::modules()).await;
     let owner = testkit::owner(&k);

@@ -65,6 +65,11 @@ async fn readers_save_independent_choices_and_a_specialist_group_alerts_once_at_
     let member = Actor::Person { device_id: alice.clone(), role: Role::Member };
     let a = k.ctx(member.clone(), Some(ws));
     let b = k.ctx(Actor::Person { device_id: bob.clone(), role: Role::Viewer }, Some(ws));
+    assert!(
+        a.call("agents.update", json!({"id":lead,"notify":"nothing","expected_notify":"everything"}))
+            .await
+            .is_err()
+    );
     let old_a = preference(&a, root).await;
     let old_b = preference(&b, root).await;
     let old_host = preference(&host, root).await;
@@ -147,6 +152,9 @@ async fn readers_save_independent_choices_and_a_specialist_group_alerts_once_at_
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["kind"], "question");
     }
+    call(&host, "agents.update", json!({"id":worker,"notify":"nothing"})).await;
+    assert!(notices(&b).await.is_empty(), "a finished-reply choice cannot re-enable questions");
+    call(&host, "agents.update", json!({"id":worker,"notify":"everything"})).await;
     k.db().write(|tx| {
         tx.execute("UPDATE runs SET state='done',updated_at=? WHERE id=?", params![tx.now,working])?;
         tx.execute(
@@ -178,6 +186,19 @@ async fn readers_save_independent_choices_and_a_specialist_group_alerts_once_at_
     assert_eq!(done["path"], format!("/chat/{discussion}"));
     assert_eq!(done["things"].as_array().unwrap().len(), 1);
     assert!(!format!("{rows:?}{words}").contains("canary"));
+
+    for agent in [lead, worker] {
+        call(&host, "agents.update", json!({"id":agent,"notify":"needs_you"})).await;
+    }
+    assert_eq!(notices(&b).await, rows, "the explicit channel choice can enable finished replies");
+    assert!(notices(&host).await.is_empty(), "following the quiet channel default still mutes");
+    for agent in [lead, worker] {
+        call(&host, "agents.update", json!({"id":agent,"notify":"nothing"})).await;
+    }
+    assert!(notices(&b).await.is_empty(), "a channel choice cannot unmute a silent agent");
+    for agent in [lead, worker] {
+        call(&host, "agents.update", json!({"id":agent,"notify":"everything"})).await;
+    }
 
     // Chosen-agent devices receive the scoped work alert through the desktop's list.
     // The rest of the workspace's notification sources are outside those grants.

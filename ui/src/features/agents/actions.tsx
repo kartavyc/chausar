@@ -20,7 +20,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { useId, useState, type RefObject } from "react";
-import type { Notify } from "@/contracts";
 import { type Agent, useAction, useCurrentServer, useHasAll, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, confirm, toast, type MenuItem } from "@/kit";
@@ -28,7 +27,6 @@ import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { useAgentWindow } from "@/features/chat/dock-target";
 import { agentName } from "./names";
-import { notifyWords } from "./details";
 import { CopyAgent } from "./copy-agent";
 import { AgentHistory } from "./history";
 import { useAgents } from "./use-agents";
@@ -78,7 +76,6 @@ export function useAgentActions(detail = false) {
     const manages = access([id], "manage");
     const talk = present && !a.hidden;
     const admin = change && owner;
-    const notified = a.notify ?? "needs_you";
     const organisation: MenuItem[] = [
       !sidebar &&
         change &&
@@ -216,11 +213,7 @@ export function useAgentActions(detail = false) {
       admin && {
         label: t("Notifications"),
         icon: Bell,
-        items: (Object.keys(notifyWords) as Notify[]).map((notify) => ({
-          label: t(notifyWords[notify].title),
-          checked: notify === notified,
-          onSelect: () => notify !== notified && update.mutate({ id, notify }),
-        })),
+        onSelect: () => go("/agents/" + encodeURIComponent(id) + "?tab=preferences"),
       },
       ...(!detail ? organisation : []),
       "separator",

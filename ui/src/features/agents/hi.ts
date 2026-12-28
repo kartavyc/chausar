@@ -422,14 +422,24 @@ export const hi = {
     "सीधी चैट में टूल इस्तेमाल करने के बाद अधूरे चरण, विफल बदलाव, छूटी फ़ाइलें या दोहराए जवाब दिखाएँ। यह जाँच आपके कंप्यूटर पर होती है और काम अपने आप दोबारा नहीं करती।",
   "When it may tell you": "यह आपको कब बताए",
   "Only when it needs me": "सिर्फ़ जब इसे मेरी ज़रूरत हो",
-  "A question, a yes to give or work that is stuck.": "कोई सवाल, हाँ कहना हो या काम अटका हो।",
+  "Questions, approvals, replies to review and work that needs help.":
+    "सवाल, मंज़ूरी, जाँचने वाले जवाब और ऐसा काम जिसमें मदद चाहिए।",
   "Whenever it finishes or needs me": "जब भी काम पूरा हो या मेरी ज़रूरत हो",
   "Also when a piece of work is done.": "काम पूरा होने पर भी।",
   Never: "कभी नहीं",
-  "No notice from this agent. Home still shows what needs you.":
-    "इस एजेंट की कोई सूचना नहीं। होम पर फिर भी दिखेगा कि किसे आपकी ज़रूरत है।",
-  "This is for notices on your computer. Turn those on in Settings.":
-    "यह आपके कंप्यूटर की सूचनाओं के लिए है। उन्हें सेटिंग्स में चालू करें।",
+  "Silence desktop notices from this agent.": "कंप्यूटर पर इस एजेंट की सूचनाएँ बंद रखें।",
+  "Channel alert choices can change finished-reply notices. Never silences this agent in channels too.":
+    "चैनल की सेटिंग से पूरे हुए जवाबों की सूचनाएँ बदल सकती हैं। कभी नहीं चुनने पर चैनलों में भी इस एजेंट की सूचनाएँ बंद रहेंगी।",
+  "Pending approvals stay in Home and Approvals at every level.":
+    "लंबित मंज़ूरियाँ हर स्तर पर होम और मंज़ूरियाँ में दिखती हैं।",
+  "Open Approvals": "मंज़ूरियाँ खोलें",
+  "Open device notice settings": "इस डिवाइस की सूचना सेटिंग खोलें",
+  "Restore this agent to change its notification level.": "सूचना स्तर बदलने के लिए इस एजेंट को वापस लाएँ।",
+  "The notification level changed elsewhere. Load the saved choice before editing again.":
+    "सूचना स्तर कहीं और बदला गया है। फिर से बदलाव करने से पहले सहेजा गया विकल्प लोड करें।",
+  "Saved choice · {choice}": "सहेजा गया विकल्प · {choice}",
+  "Load saved choice": "सहेजा गया विकल्प लोड करें",
+  "Save notification level": "सूचना स्तर सहेजें",
   Details: "विवरण",
   "Arrange {name}": "{name} के विकल्प",
   Unpin: "ऊपर से हटाएँ",

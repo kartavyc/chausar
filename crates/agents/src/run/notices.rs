@@ -64,8 +64,8 @@ fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
             {
                 notice.kind = "review".into();
             }
-            let quiet: bool = row.get(5)?;
-            if !quiet || notice.kind != "finished" {
+            let skip_finished: bool = row.get(5)?;
+            if !skip_finished || notice.kind != "finished" {
                 out.push(notice);
                 if out.len() == 100 {
                     break;

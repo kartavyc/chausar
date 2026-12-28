@@ -37,6 +37,7 @@ test("what an owner sets once and rarely again: colour, group, notices and folde
   await expect.poll(async () => (await get()).pinned).toBe(true);
 
   await page.getByRole("radio", { name: /^Never/ }).click();
+  await page.getByRole("button", { name: "Save notification level" }).click();
   await expect.poll(async () => (await get()).notify).toBe("nothing");
 
   // Too wide a folder is refused in the engine's words, and nothing is kept.

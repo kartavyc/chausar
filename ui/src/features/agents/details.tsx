@@ -5,12 +5,11 @@
  */
 import { X } from "lucide-react";
 import { useState } from "react";
-import type { Choice, Notify } from "@/contracts";
+import type { Choice } from "@/contracts";
 import { type Agent, type AgentUpdate, useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
-  Choices,
   ErrorNote,
   Field,
   IconButton,
@@ -32,21 +31,7 @@ import { Appearance } from "./portrait";
 import { ProfileField } from "./profile-field";
 import { ReplyStyle } from "./guidance";
 import { ReplyColour } from "./reply-colour";
-
-export const notifyWords: Record<Notify, { title: string; about: string }> = {
-  needs_you: {
-    title: "Only when it needs me",
-    about: "A question, a yes to give or work that is stuck.",
-  },
-  everything: {
-    title: "Whenever it finishes or needs me",
-    about: "Also when a piece of work is done.",
-  },
-  nothing: {
-    title: "Never",
-    about: "No notice from this agent. Home still shows what needs you.",
-  },
-};
+import { AgentNotifications } from "./notification-level";
 
 export function Details({ a: given }: { a: Agent }) {
   const update = useAction("agents.update", { quiet: true });
@@ -73,7 +58,17 @@ export function Details({ a: given }: { a: Agent }) {
       <Place a={a} save={save} owner={owner} />
       {owner && <Folders a={a} save={save} error={update.error?.message} />}
       {owner && <Away a={a} save={save} />}
-      {owner && <Notices a={a} save={save} />}
+      {owner && <AgentNotifications agent={given} />}
+      {owner && (
+        <Switch
+          label={t("Check replies for unfinished work")}
+          checked={!!a.finish_check}
+          onChange={(finish_check) => save({ finish_check })}
+          hint={t(
+            "In direct chats, flag open steps, failed changes, missing files or repeated replies after using tools. This check runs on your computer and never retries a task.",
+          )}
+        />
+      )}
     </div>
   );
 }
@@ -258,37 +253,6 @@ function Away({ a, save }: { a: Agent; save: Save }) {
           )}
         </>
       )}
-    </Section>
-  );
-}
-
-/** When it may disturb the owner: read by the notices in `features/home/desktop-notices.tsx`. */
-function Notices({ a, save }: { a: Agent; save: Save }) {
-  return (
-    <Section title={t("When it may tell you")}>
-      <div className="-mx-2">
-        <Choices<Notify>
-          label={t("When it may tell you")}
-          value={a.notify ?? "needs_you"}
-          onChange={(notify) => save({ notify })}
-          options={(Object.keys(notifyWords) as Notify[]).map((v) => ({
-            value: v,
-            label: t(notifyWords[v].title),
-            hint: t(notifyWords[v].about),
-          }))}
-        />
-      </div>
-      <p className="mt-1 text-sm text-mute">
-        {t("This is for notices on your computer. Turn those on in Settings.")}
-      </p>
-      <Switch
-        label={t("Check replies for unfinished work")}
-        checked={!!a.finish_check}
-        onChange={(finish_check) => save({ finish_check })}
-        hint={t(
-          "In direct chats, flag open steps, failed changes, missing files or repeated replies after using tools. This check runs on your computer and never retries a task.",
-        )}
-      />
     </Section>
   );
 }

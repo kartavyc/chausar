@@ -94,6 +94,9 @@ pub struct AgentUpdate {
     pub browser_profile: Option<String>,
     pub budget: Option<Budget>,
     pub notify: Option<Notify>,
+    /// The notification level the owner saw. Compared only when saving a level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_notify: Option<Notify>,
     pub plan_first: Option<bool>,
     pub steer: Option<bool>,
     pub pinned: Option<bool>,
@@ -366,6 +369,14 @@ pub(crate) fn register(s: &mut Setup) {
             let changing_dirs = i.extra_dirs.is_some();
             let agreed = c.agreed()?;
             c.write(|tx| {
+                if let Some(seen) = i.expected_notify.filter(|_| i.notify.is_some()) {
+                    let previous = in_workspace(tx, &ws, &i.id)?;
+                    if previous.state == AgentState::Archived || previous.profile.notify != seen {
+                        return Err(Error::conflict(
+                            "This setting changed elsewhere. Check the latest text before saving.",
+                        ));
+                    }
+                }
                 if let Some(ai) = &i.ai {
                     let hub = c.k.ext::<chausar_providers::ProviderHub>()
                         .ok_or_else(|| Error::internal("missing provider hub"))?;
