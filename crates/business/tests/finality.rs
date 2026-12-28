@@ -1,7 +1,8 @@
 //! Making a money document final is a decision for the owner: agents at the default `prepare`
-//! level ask first, and repeating the step never issues twice. Drafts and payments stay ordinary
-//! work, but an agent's payment needs evidence and can be undone.
+//! level ask first, and repeating the step never issues twice. An agent's payment needs evidence
+//! and its reversal needs a separate approval.
 use chausar_business::Business;
+use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::testkit::{self, agent, owner};
 use chausar_kernel::{Code, Ctx};
 use serde_json::{Value, json};
@@ -11,6 +12,22 @@ async fn ok(c: &Ctx, op: &str, v: Value) -> Value {
 }
 async fn code(c: &Ctx, op: &str, v: Value) -> Code {
     c.call(op, v).await.expect_err(op).code
+}
+
+async fn review(owner: &Ctx, bot: &Ctx, op: &str, input: Value) -> Value {
+    let error = bot.call(op, input).await.expect_err(op);
+    assert_eq!(error.code, Code::ApprovalRequired);
+    let data = error.data.unwrap();
+    let id = data["approval_id"].as_str().unwrap();
+    let get = || owner.read(|db| approval::get(db, id)).unwrap();
+    ok(owner, "approvals.answer", json!({"id": id, "approve": true, "seen": get().facts.bound})).await;
+    testkit::eventually("payment review to finish", || {
+        matches!(get().state, ApprovalState::Done | ApprovalState::Failed)
+    })
+    .await;
+    let result = get();
+    assert_eq!(result.state, ApprovalState::Done, "{result:?}");
+    result.result.unwrap()
 }
 
 #[tokio::test]
@@ -87,15 +104,25 @@ async fn final_steps_ask_and_happen_once() {
         code(&bot, "money.payment_record", json!({"invoice": id, "amount_minor": 50_000})).await,
         Code::Missing
     );
-    let p = ok(
-        &bot,
-        "money.payment_record",
-        json!({"invoice": id, "amount_minor": 50_000, "evidence": "msg_01payment"}),
+    let imported = ok(
+        &me,
+        "money.bank_import",
+        json!({
+            "csv": "Txn Date,Narration,Ref No,Debit,Credit\n06/01/2026,Synthetic transfer,TEST1,,500.00\n",
+        }),
     )
     .await;
-    assert_eq!(p["fields"]["evidence"], "msg_01payment");
+    let line = &imported["lines"][0]["id"];
+    let p = review(
+        &me,
+        &bot,
+        "money.payment_record",
+        json!({"invoice": id, "amount_minor": 50_000, "bank_line": line}),
+    )
+    .await;
+    assert_eq!(&p["fields"]["bank_line"], line);
     assert_eq!(ok(&me, "objects.get", json!({"id": id})).await["fields"]["balance"]["minor"], 40_000);
-    ok(&bot, "money.payment_step", json!({"id": p["id"], "event": "reverse"})).await;
+    review(&me, &bot, "money.payment_step", json!({"id": p["id"], "event": "reverse"})).await;
     let inv = ok(&me, "objects.get", json!({"id": id})).await;
     // Back to what the credit note alone left.
     assert_eq!(inv["state"], "part_paid");

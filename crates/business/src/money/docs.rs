@@ -96,11 +96,7 @@ pub fn load_typed(tx: &rusqlite::Connection, ws: &str, id: &str, ty: &str) -> Re
 
 /// A live party for new billing. Historical settlement may use a retained customer reference.
 pub(crate) fn billing_party(c: &Connection, ws: &str, id: &str) -> Result<Object> {
-    let party = objects::load_visible(c, ws, id)?;
-    if party.merged_into.is_some() {
-        return Err(Error::not_found("record", id));
-    }
-    Ok(party)
+    objects::load_live(c, ws, id)
 }
 
 pub(crate) fn document_party(c: &Connection, ws: &str, doc: &Object) -> Result<Object> {

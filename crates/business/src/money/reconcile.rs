@@ -4,11 +4,13 @@
 
 use super::docs::{minor, text};
 use super::machines::{BankLineEvent, BankLineMachine};
+use super::payment_review;
 use super::payments::{self, Allocation, Amount, ExpenseInput, PaymentInput};
 use super::reports::of_type;
 use crate::objects::Object;
 use crate::util;
-use chausar_kernel::{Code, Error, Money, Result, Tx, new_id};
+use chausar_kernel::shown::Shown;
+use chausar_kernel::{Code, Ctx, Error, Money, Result, Tx, new_id};
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -371,53 +373,96 @@ pub struct ConfirmInput {
     pub about: Option<String>,
 }
 
-/// The owner's yes: record the payment (or expense) for a statement line and mark it matched.
-pub fn confirm(tx: &Tx, ws: &str, i: ConfirmInput) -> Result<Object> {
-    let l = line(tx, ws, &i.line)?;
-    if l.state != "unmatched" {
+pub(super) fn open_line(db: &Connection, ws: &str, id: &str) -> Result<BankLine> {
+    let line = line(db, ws, id)?;
+    if line.state != "unmatched" || line.payment_id.is_some() {
         return Err(Error::new(Code::NotAllowedNow, "That line is already matched or ignored."));
     }
-    let made = if l.amount_minor > 0 {
-        payments::record(
+    Ok(line)
+}
+
+fn payment_input(line: &BankLine, i: ConfirmInput) -> PaymentInput {
+    PaymentInput {
+        amount: Amount { amount_minor: Some(line.amount_minor), amount: None },
+        currency: Some(line.currency.clone()),
+        method: Some("bank_transfer".into()),
+        received_on: Some(line.on_date.clone()),
+        invoice: i.invoice,
+        allocations: i.allocations,
+        reference: line.reference.clone().or_else(|| Some(line.description.chars().take(80).collect())),
+        bank_line: Some(line.id.clone()),
+        ..Default::default()
+    }
+}
+
+fn expense_shown(line: &BankLine, i: &ConfirmInput) -> Result<Vec<Shown>> {
+    let mut shown = payment_review::bank_shown(line);
+    shown.push(Shown::money("Amount spent", &Money::new(-line.amount_minor, &line.currency)?));
+    shown.push(Shown::new("Expense date", &line.on_date));
+    shown.extend(i.category.as_deref().map(|category| Shown::new("Expense category", category)));
+    shown.extend(i.about.as_deref().map(|about| Shown::new("About", about)));
+    shown
+        .push(Shown::new("After your yes", "Record an expense and mark the bank statement line as matched."));
+    Ok(shown)
+}
+
+pub(crate) async fn confirm_shown(c: Ctx, v: serde_json::Value) -> Result<Vec<Shown>> {
+    let i: ConfirmInput = chausar_kernel::op::parse(v)?;
+    let ws = c.workspace()?;
+    c.read(|db| {
+        let line = open_line(db, ws, &i.line)?;
+        if line.amount_minor > 0 {
+            return Ok(payments::prepare(&c, db, ws, c.k.now(), payment_input(&line, i))?.shown);
+        }
+        expense_shown(&line, &i)
+    })
+}
+
+/// Record and consume the line in the same transaction as its reconciliation record.
+pub(crate) fn confirm(c: &Ctx, tx: &Tx, ws: &str, i: ConfirmInput) -> Result<Object> {
+    let line = open_line(tx, ws, &i.line)?;
+    let tool = "money.bank_confirm";
+    if line.amount_minor > 0 {
+        return payments::save(
+            c,
             tx,
             ws,
-            PaymentInput {
-                amount: Amount { amount_minor: Some(l.amount_minor), amount: None },
-                currency: Some(l.currency.clone()),
-                method: Some("bank_transfer".into()),
-                received_on: Some(l.on_date.clone()),
-                invoice: i.invoice,
-                allocations: i.allocations,
-                reference: l.reference.clone().or_else(|| Some(l.description.chars().take(80).collect())),
-                bank_line: Some(l.id.clone()),
-                ..Default::default()
-            },
-        )?
-    } else {
-        payments::expense(
-            tx,
-            ws,
-            ExpenseInput {
-                description: l.description.clone(),
-                amount: Amount { amount_minor: Some(-l.amount_minor), amount: None },
-                currency: Some(l.currency.clone()),
-                spent_on: Some(l.on_date.clone()),
-                category: i.category,
-                about: i.about,
-                ..Default::default()
-            },
-        )?
-    };
-    tx.advance::<BankLineMachine>(&l.id, BankLineEvent::Match, Some("confirmed by the owner"))?;
-    tx.execute("UPDATE bank_lines SET payment_id=? WHERE id=?", params![made.id, l.id])?;
+            payments::prepare(c, tx, ws, tx.now, payment_input(&line, i))?,
+            tool,
+        );
+    }
+    payment_review::approved(c, tx, ws, tool, Some(&expense_shown(&line, &i)?))?;
+    let made = payments::expense(
+        tx,
+        ws,
+        ExpenseInput {
+            description: line.description.clone(),
+            amount: Amount { amount_minor: Some(-line.amount_minor), amount: None },
+            currency: Some(line.currency.clone()),
+            spent_on: Some(line.on_date.clone()),
+            category: i.category,
+            about: i.about,
+            ..Default::default()
+        },
+    )?;
+    mark_matched(tx, ws, &line, &made.id)?;
+    Ok(made)
+}
+
+pub(super) fn mark_matched(tx: &Tx, ws: &str, line: &BankLine, record: &str) -> Result<()> {
+    tx.advance::<BankLineMachine>(&line.id, BankLineEvent::Match, None)?;
+    tx.execute(
+        "UPDATE bank_lines SET payment_id=? WHERE workspace_id=? AND id=?",
+        params![record, ws, line.id],
+    )?;
     tx.emit(chausar_kernel::NewEvent::new(
         ws,
         "money",
         "reconciled",
-        &l.id,
-        json!({"record": made.id, "amount_minor": l.amount_minor}),
+        &line.id,
+        json!({"record": record, "amount_minor": line.amount_minor}),
     ))?;
-    Ok(made)
+    Ok(())
 }
 
 pub fn ignore(tx: &Tx, ws: &str, id: &str, restore: bool) -> Result<BankLine> {

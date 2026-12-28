@@ -409,15 +409,24 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         }
         "money.recurring_run" => "Draft the recurring invoices that are due".into(),
         "money.payment_record" => {
-            amount = l.money(v, "amount_minor");
-            let from = s(v, "invoice")
-                .and_then(|i| {
-                    l.db(|db| crate::objects::load(db, &ws, i))
-                        .and_then(|o| o.fields.get("customer").cloned())
+            let invoice = s(v, "invoice").or_else(|| s(v.get("allocations")?.get(0)?, "invoice"));
+            let invoice_row = invoice.and_then(|id| l.db(|db| docs::load_typed(db, &ws, id, "invoice")));
+            let cur = s(v, "currency")
+                .map(str::to_owned)
+                .or_else(|| invoice_row.as_ref().map(docs::currency))
+                .or_else(|| {
+                    let id = s(v, "bank_line")?;
+                    l.db(|db| crate::money::reconcile::line(db, &ws, id.trim())).map(|line| line.currency)
                 })
-                .and_then(|x| x.as_str().map(str::to_string))
+                .unwrap_or_else(|| l.currency());
+            amount = serde_json::from_value::<crate::money::payments::Amount>(v.clone())
+                .ok()
+                .and_then(|a| Money::new(a.get(&cur, "amount received").ok()?, &cur).ok());
+            let from = invoice_row
+                .as_ref()
+                .and_then(|o| docs::text(&o.fields, "customer").map(str::to_owned))
                 .or_else(|| s(v, "customer").map(str::to_string));
-            object_id = s(v, "invoice").map(str::to_string).or(from.clone());
+            object_id = invoice.map(str::to_string).or(from.clone());
             let what = amount.as_ref().map(|m| m.display()).unwrap_or_else(|| "a payment".into());
             match from {
                 Some(f) => format!("Record {what} from {}", l.name(Some(&f))),
@@ -425,8 +434,15 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
             }
         }
         "money.refund_record" => {
-            amount = l.money(v, "amount_minor");
-            object_id = s(v, "payment").map(str::to_string);
+            let payment = s(v, "payment");
+            let cur = payment
+                .and_then(|id| l.db(|db| docs::load_typed(db, &ws, id, "payment")))
+                .map(|p| crate::money::payments::currency_of_payment(&p))
+                .unwrap_or_else(|| l.currency());
+            amount = serde_json::from_value::<crate::money::payments::Amount>(v.clone())
+                .ok()
+                .and_then(|a| Money::new(a.get(&cur, "amount refunded").ok()?, &cur).ok());
+            object_id = payment.map(str::to_string);
             format!("Refund {}", amount.as_ref().map(|m| m.display()).unwrap_or_else(|| "a payment".into()))
         }
         "money.expense_record" => {
@@ -458,6 +474,12 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         "money.document_file" => "Make a document as a file".into(),
         "money.bank_suggest" => "Suggest matches for bank lines".into(),
         "money.bank_confirm" | "money.bank_ignore" => {
+            if name == "money.bank_confirm" {
+                object_id = s(v, "invoice")
+                    .or_else(|| s(v.get("allocations")?.get(0)?, "invoice"))
+                    .or_else(|| s(v, "line"))
+                    .map(str::to_owned);
+            }
             let line: Option<(i64, String, String)> = s(v, "line").and_then(|id| {
                 l.db(|db| {
                     Ok(db
@@ -472,7 +494,10 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
             });
             let what = line
                 .and_then(|(n, cur, d)| {
-                    Money::new(n.abs(), &cur).ok().map(|m| format!("{} ({d})", m.display()))
+                    let money = Money::new(n.checked_abs()?, &cur).ok()?;
+                    let what = format!("{} ({d})", money.display());
+                    amount = Some(money);
+                    Some(what)
                 })
                 .unwrap_or_else(|| "a bank line".into());
             if name == "money.bank_confirm" { format!("Match {what}") } else { format!("Set aside {what}") }

@@ -94,7 +94,7 @@ fn field_money(f: &Fields, k: &str, cur: &str) -> String {
 }
 
 /// Who a document is for, by name: the customer's record when it names one.
-fn customer(c: &Connection, ws: &str, f: &Fields) -> String {
+pub(crate) fn customer(c: &Connection, ws: &str, f: &Fields) -> String {
     let who = docs::text(f, "customer").unwrap_or_default();
     objects::load(c, ws, who)
         .map(|o| o.title)
@@ -420,39 +420,6 @@ pub async fn offer_send(c: Ctx, v: Value) -> Result<Vec<Shown>> {
             "Message",
             "This marks it sent. The message itself goes from the inbox, which asks on its own",
         ));
-        Ok(out)
-    })
-}
-
-/// `money.refund_record`: which payment, how much is recorded as paid back, against which invoice.
-pub async fn refund(c: Ctx, v: Value) -> Result<Vec<Shown>> {
-    let ws = c.workspace()?.to_string();
-    c.read(|db| {
-        let i: crate::money::payments::RefundInput = serde_json::from_value(v.clone())
-            .map_err(|_| Error::invalid("Say which payment and how much was paid back."))?;
-        let p = docs::load_typed(db, &ws, &i.payment, "payment")?;
-        let cur = p
-            .fields
-            .get("amount")
-            .and_then(|a| a.get("currency"))
-            .and_then(Value::as_str)
-            .unwrap_or("INR")
-            .to_string();
-        let amount = i.amount.get(&cur, "amount refunded")?;
-        let mut out = vec![
-            Shown::new(
-                "Payment",
-                format!("{} from {}", field_money(&p.fields, "amount", &cur), customer(db, &ws, &p.fields)),
-            ),
-            Shown::money("Paid back", &Money::new(amount, &cur)?),
-        ];
-        if let Some(inv) = &i.invoice {
-            out.push(Shown::new(
-                "Invoice",
-                objects::load(db, &ws, inv).map(|o| o.title).unwrap_or_else(|_| inv.clone()),
-            ));
-        }
-        out.push(Shown::new("Money", "Chausar records it. It does not move the money"));
         Ok(out)
     })
 }

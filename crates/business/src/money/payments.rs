@@ -3,10 +3,12 @@
 
 use super::docs::{billing_party, credits_of, currency, load_typed, m, minor, step, text};
 use super::machines::*;
+use super::payment_review::{self, Evidence};
 use crate::objects::{self, Fields, Managed, NewObject, Object, Source};
 use crate::util;
-use chausar_kernel::{Code, Error, Money, Result, Tx};
-use rusqlite::params;
+use chausar_kernel::shown::Shown;
+use chausar_kernel::{Actor, Code, Ctx, Error, Money, Ms, Result, Tx};
+use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -22,6 +24,7 @@ pub struct Amount {
 impl Amount {
     pub fn get(&self, cur: &str, what: &str) -> Result<i64> {
         match (self.amount_minor, &self.amount) {
+            (Some(i64::MIN), _) => Err(Error::invalid("That amount is too large.")),
             (Some(n), _) => Ok(Money::new(n, cur)?.minor),
             (None, Some(t)) => Ok(Money::parse(t, cur)?.minor),
             (None, None) => Err(Error::invalid(format!("Give the {what}."))),
@@ -73,29 +76,48 @@ fn src(s: &str) -> Source {
     Source { source: Some(s.into()) }
 }
 
-pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
+pub(super) struct PreparedPayment {
+    fields: Fields,
+    payer: Option<Object>,
+    allocations: Vec<Allocation>,
+    evidence: Evidence,
+    pub(super) shown: Vec<Shown>,
+}
+
+pub(super) fn prepare(
+    c: &Ctx,
+    db: &Connection,
+    ws: &str,
+    now: Ms,
+    i: PaymentInput,
+) -> Result<PreparedPayment> {
     if i.invoice.is_some() && !i.allocations.is_empty() {
         return Err(Error::invalid("Choose one invoice or split the payment across invoices."));
     }
-    let place = util::place(tx, ws)?;
+    let evidence = Evidence::read(c, db, ws, i.bank_line.as_deref(), i.evidence.as_deref())?;
+    let place = util::place(db, ws)?;
     let first_inv = i.invoice.clone().or_else(|| i.allocations.first().map(|a| a.invoice.clone()));
-    let inv0 = first_inv.as_deref().map(|id| load_typed(tx, ws, id, "invoice")).transpose()?;
+    let inv0 = first_inv.as_deref().map(|id| load_typed(db, ws, id, "invoice")).transpose()?;
     let cur = i
         .currency
         .clone()
         .or_else(|| inv0.as_ref().map(currency))
-        .unwrap_or(place.currency.clone())
-        .to_uppercase();
+        .or_else(|| evidence.bank_currency())
+        .unwrap_or(place.currency.clone());
+    let cur = Money::zero(&cur)?.currency;
     let amount = i.amount.get(&cur, "amount received")?;
     let tds = i.tds_minor.unwrap_or(0);
     if amount <= 0 || tds < 0 {
         return Err(Error::invalid("A payment must be more than zero."));
     }
-    let settles = amount + tds;
+    let too_large = || Error::invalid("The payment amount is too large.");
+    let settles = Money::new(amount.checked_add(tds).ok_or_else(too_large)?, &cur)?.minor;
     let mut allocs = i.allocations.clone();
     if let (Some(inv), true) = (&inv0, allocs.is_empty()) {
         allocs.push(Allocation { invoice: inv.id.clone(), minor: settles });
-    } else if !allocs.is_empty() && allocs.iter().map(|a| a.minor).sum::<i64>() != settles {
+    } else if !allocs.is_empty()
+        && allocs.iter().try_fold(0i64, |sum, a| sum.checked_add(a.minor)).ok_or_else(too_large)? != settles
+    {
         return Err(Error::invalid(format!(
             "The split must add up to exactly {} (received plus tax deducted).",
             Money::new(settles, &cur)?.display()
@@ -103,8 +125,9 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
     }
     let mut customer = inv0.as_ref().and_then(|inv| text(&inv.fields, "customer"));
     let mut seen = Vec::new();
+    let mut invoices = Vec::new();
     for a in &allocs {
-        let inv = load_typed(tx, ws, &a.invoice, "invoice")?;
+        let inv = load_typed(db, ws, &a.invoice, "invoice")?;
         if !matches!(inv.state.as_deref(), Some("issued" | "part_paid")) {
             return Err(Error::new(
                 Code::NotAllowedNow,
@@ -122,7 +145,7 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
                 currency(&inv)
             )));
         }
-        let free = minor(&inv.fields, "balance") - super::docs::pending_on(tx, ws, &inv.id)?;
+        let free = minor(&inv.fields, "balance") - super::docs::pending_on(db, ws, &inv.id)?;
         if a.minor <= 0 || a.minor > free {
             return Err(Error::new(
                 Code::Conflict,
@@ -141,13 +164,22 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
             return Err(Error::invalid("Each invoice can appear once in a split."));
         }
         seen.push(a.invoice.clone());
+        invoices.push(Shown::new(
+            "Invoice",
+            format!(
+                "{} · {} · {}",
+                inv.title,
+                crate::yes::customer(db, ws, &inv.fields),
+                Money::new(a.minor, &cur)?.display()
+            ),
+        ));
         if customer != text(&inv.fields, "customer") {
             customer = None;
         }
     }
     // A retained buyer can be used only through the issued invoices this payment settles.
     let payer = if allocs.is_empty() {
-        i.customer.as_deref().map(|id| billing_party(tx, ws, id)).transpose()?
+        i.customer.as_deref().map(|id| billing_party(db, ws, id)).transpose()?
     } else {
         if i.customer.as_deref().is_some_and(|id| Some(id) != customer) {
             return Err(Error::invalid("The payment customer must match every invoice it pays."));
@@ -156,17 +188,40 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
     };
     let customer = payer.as_ref().map(|o| o.id.as_str()).or(customer);
     let method = i.method.clone().unwrap_or_else(|| "bank_transfer".into());
-    let day = match &i.received_on {
+    let day = util::fmt_date(match i.received_on.as_deref().or(evidence.bank_date()) {
         Some(d) => util::parse_date(d)?,
-        None => place.day(tx.now),
-    };
+        None => place.day(now),
+    });
+    evidence.check_payment(amount, &cur, &day)?;
+    let mut shown = vec![
+        Shown::money("Amount received", &Money::new(amount, &cur)?),
+        Shown::new("Received", &day),
+        Shown::new("Payment method", &method),
+    ];
+    if let Some(payer) = &payer {
+        shown.push(Shown::new("Customer", &payer.title));
+    }
+    if tds > 0 {
+        shown.push(Shown::money("Tax deducted at source", &Money::new(tds, &cur)?));
+    }
+    shown.extend(i.reference.as_deref().map(|reference| Shown::new("Reference", reference)));
+    shown.extend(invoices);
+    shown.extend(evidence.shown());
+    shown.push(Shown::new(
+        "After your yes",
+        match (method.as_str(), allocs.is_empty()) {
+            ("cheque", _) => "The payment waits for the cheque to clear.",
+            (_, true) => "Record a payment without an invoice.",
+            _ => "Record a payment and apply it to the invoices shown.",
+        },
+    ));
     let mut f = Fields::new();
     f.insert("amount".into(), m(amount, &cur));
     if tds > 0 {
         f.insert("tds".into(), m(tds, &cur));
     }
     f.insert("method".into(), json!(method));
-    f.insert("received_on".into(), json!(util::fmt_date(day)));
+    f.insert("received_on".into(), json!(day));
     f.insert("customer".into(), json!(customer));
     f.insert("invoices".into(), json!(allocs.iter().map(|a| a.invoice.clone()).collect::<Vec<_>>()));
     f.insert(
@@ -174,13 +229,28 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
         json!(allocs.iter().map(|a| json!({"invoice": a.invoice, "minor": a.minor})).collect::<Vec<_>>()),
     );
     f.insert("reference".into(), i.reference.map_or(Value::Null, Value::String));
-    f.insert("bank_line".into(), i.bank_line.map_or(Value::Null, Value::String));
-    f.insert("evidence".into(), i.evidence.map_or(Value::Null, Value::String));
+    f.insert("bank_line".into(), json!(evidence.bank_id()));
+    f.insert("evidence".into(), json!(evidence.document_id()));
+    Ok(PreparedPayment { fields: f, payer, allocations: allocs, evidence, shown })
+}
+
+pub(super) fn save(c: &Ctx, tx: &Tx, ws: &str, prepared: PreparedPayment, tool: &str) -> Result<Object> {
+    let PreparedPayment { fields, payer, allocations, evidence, shown } = prepared;
+    let origin = payment_review::approved(c, tx, ws, tool, Some(&shown))?.or_else(|| {
+        evidence.is_manual().then(|| match &c.actor {
+            Actor::Owner => "owner_attestation".into(),
+            Actor::Person { .. } => "member_attestation".into(),
+            _ => "system_attestation".into(),
+        })
+    });
+    let cheque = text(&fields, "method") == Some("cheque");
+    let amount = minor(&fields, "amount");
+    let cur = fields["amount"]["currency"].as_str().unwrap_or_default().to_owned();
     let p = objects::create(
         tx,
         ws,
-        NewObject { type_: "payment".into(), fields: f, links: vec![], origin: None, state: None },
-        &src("money.payment_record"),
+        NewObject { type_: "payment".into(), fields, links: vec![], origin, state: None },
+        &src(tool),
         Managed::Yes,
     )?;
     if let Some(payer) = &payer {
@@ -193,13 +263,26 @@ pub fn record(tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
     };
     tx.execute("UPDATE objects SET title=?1 WHERE id=?2", params![name, p.id])?;
     objects::reindex(tx, ws, &p.id)?;
-    if method != "cheque" {
+    if !cheque {
         step::<PaymentMachine>(tx, ws, &p.id, PaymentEvent::Clear, None)?;
     }
-    for a in &allocs {
+    for a in &allocations {
         settle(tx, ws, &a.invoice)?;
     }
+    if let Evidence::Bank(line) = evidence {
+        super::reconcile::mark_matched(tx, ws, &line, &p.id)?;
+    }
     objects::load(tx, ws, &p.id)
+}
+
+pub(crate) async fn record_shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
+    let i = chausar_kernel::op::parse(v)?;
+    let ws = c.workspace()?;
+    c.read(|db| Ok(prepare(&c, db, ws, c.k.now(), i)?.shown))
+}
+
+pub(crate) fn record(c: &Ctx, tx: &Tx, ws: &str, i: PaymentInput) -> Result<Object> {
+    save(c, tx, ws, prepare(c, tx, ws, tx.now, i)?, "money.payment_record")
 }
 
 /// Clear, bounce or reverse a payment, then settle every invoice it touched.
@@ -294,14 +377,14 @@ pub struct RefundInput {
     pub reference: Option<String>,
 }
 
-pub fn refund(tx: &Tx, ws: &str, i: RefundInput) -> Result<Object> {
-    let p = load_typed(tx, ws, &i.payment, "payment")?;
+fn prepare_refund(db: &Connection, ws: &str, now: Ms, i: RefundInput) -> Result<(Fields, Vec<Shown>)> {
+    let p = load_typed(db, ws, &i.payment, "payment")?;
     if p.state.as_deref() != Some("cleared") {
         return Err(Error::new(Code::NotAllowedNow, "Only money that has cleared can be refunded."));
     }
     let cur = currency_of_payment(&p);
     let amount = i.amount.get(&cur, "amount refunded")?;
-    let before: i64 = tx.query_row(
+    let before: i64 = db.query_row(
         "SELECT coalesce(sum(json_extract(fields,'$.amount.minor')),0) FROM objects WHERE workspace_id=? AND type='refund' AND json_extract(fields,'$.payment')=?",
         params![ws, p.id],
         |r| r.get(0),
@@ -320,33 +403,80 @@ pub fn refund(tx: &Tx, ws: &str, i: RefundInput) -> Result<Object> {
     {
         return Err(Error::invalid("That payment did not go to that invoice."));
     }
-    let place = util::place(tx, ws)?;
-    let day = match &i.refunded_on {
+    let place = util::place(db, ws)?;
+    let day = util::fmt_date(match &i.refunded_on {
         Some(d) => util::parse_date(d)?,
-        None => place.day(tx.now),
-    };
+        None => place.day(now),
+    });
+    let mut shown = vec![
+        Shown::new(
+            "Payment",
+            format!(
+                "{} · {} from {}",
+                p.id,
+                Money::new(received, &cur)?.display(),
+                crate::yes::customer(db, ws, &p.fields)
+            ),
+        ),
+        Shown::money("Paid back", &Money::new(amount, &cur)?),
+        Shown::new("Refunded", &day),
+    ];
+    if let Some(id) = &invoice {
+        shown.push(Shown::new("Invoice", load_typed(db, ws, id, "invoice")?.title));
+    }
+    if let Some(id) = &i.credit_note {
+        shown.push(Shown::new("Credit note", load_typed(db, ws, id, "credit_note")?.title));
+    }
+    shown.extend(i.method.as_deref().map(|method| Shown::new("Refund method", method)));
+    shown.extend(i.reference.as_deref().map(|reference| Shown::new("Reference", reference)));
+    shown.push(Shown::new("Money", "Chausar records it. It does not move the money"));
     let mut f = Fields::new();
     f.insert("amount".into(), m(amount, &cur));
     f.insert("payment".into(), json!(p.id));
-    f.insert("invoice".into(), invoice.clone().map_or(Value::Null, Value::String));
+    f.insert("invoice".into(), json!(invoice));
     f.insert("credit_note".into(), i.credit_note.map_or(Value::Null, Value::String));
-    f.insert("refunded_on".into(), json!(util::fmt_date(day)));
+    f.insert("refunded_on".into(), json!(day));
     f.insert("method".into(), i.method.map_or(Value::Null, Value::String));
     f.insert("reference".into(), i.reference.map_or(Value::Null, Value::String));
+    Ok((f, shown))
+}
+
+pub(crate) async fn refund_shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
+    let i = serde_json::from_value(v)
+        .map_err(|_| Error::invalid("Say which payment and how much was paid back."))?;
+    let ws = c.workspace()?;
+    c.read(|db| Ok(prepare_refund(db, ws, c.k.now(), i)?.1))
+}
+
+pub(crate) fn refund(c: &Ctx, tx: &Tx, ws: &str, i: RefundInput) -> Result<Object> {
+    let tool = "money.refund_record";
+    let (fields, shown) = prepare_refund(tx, ws, tx.now, i)?;
+    let origin = payment_review::approved(c, tx, ws, tool, Some(&shown))?;
+    if let Some(origin) = &origin
+        && let Some(id) = tx
+            .query_row(
+                "SELECT id FROM objects WHERE workspace_id=? AND type='refund' AND origin=?",
+                params![ws, origin],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+    {
+        return objects::load(tx, ws, &id);
+    }
     let r = objects::create(
         tx,
         ws,
-        NewObject { type_: "refund".into(), fields: f, links: vec![], origin: None, state: None },
-        &src("money.refund_record"),
+        NewObject { type_: "refund".into(), fields, links: vec![], origin, state: None },
+        &src(tool),
         Managed::Yes,
     )?;
-    if let Some(inv) = invoice {
-        settle(tx, ws, &inv)?;
+    if let Some(inv) = text(&r.fields, "invoice") {
+        settle(tx, ws, inv)?;
     }
     Ok(r)
 }
 
-fn currency_of_payment(p: &Object) -> String {
+pub(crate) fn currency_of_payment(p: &Object) -> String {
     p.fields
         .get("amount")
         .and_then(|v| v.get("currency"))

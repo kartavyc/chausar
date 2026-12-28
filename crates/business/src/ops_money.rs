@@ -2,6 +2,7 @@
 
 use crate::money::docs::{self, CreditInput, InvoiceInput, OfferInput, OrderInput, RecurringInput};
 use crate::money::machines::{OfferEvent, OrderEvent, PaymentEvent, RecurringEvent, RecurringMachine};
+use crate::money::payment_review;
 use crate::money::payments::{self, ExpenseInput, PaymentInput, RefundInput};
 use crate::money::reconcile::{self, ConfirmInput, ImportInput};
 use crate::money::recurring::{self, DuePlan};
@@ -623,25 +624,21 @@ pub fn register(st: &mut Setup) {
     );
 
     o.add(
-        Op::write("money.payment_record", "Record a payment received").facts_in(crate::says::of("money.payment_record"))
+        payment_review::once(Op::write("money.payment_record", "Record a payment received"))
+            .facts_in(crate::says::of("money.payment_record"))
+            .shows_or(payments::record_shown)
             .describe("Records money already received against one invoice or split across several. Tax deducted at source settles too. A cheque waits until cleared. Agents must give the evidence: the bank statement line, or the id of the message or file that shows it. Undo with money.payment_step reverse.")
             .facts(|v| {
                 let amount = v.get("amount_minor").and_then(Value::as_i64).zip(v.get("currency").and_then(Value::as_str)).and_then(|(n, c)| Money::new(n, c).ok());
                 Facts { amount, ..about(s(v, "invoice"), "Record a payment received".into()) }
             }),
         |c: Ctx, i: PaymentInput| async move {
-            let ws = c.workspace()?.to_string();
-            let agent = matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { .. });
-            let none = |x: &Option<String>| x.as_deref().is_none_or(|x| x.trim().is_empty());
-            if agent && none(&i.bank_line) && none(&i.evidence) {
-                return Err(Error::new(Code::Missing, "Say what shows this money arrived.")
-                    .recovery("Give bank_line (a bank statement line) or evidence (the id of the message or file that shows the payment)."));
-            }
-            c.write(|tx| payments::record(tx, &ws, i))
+            let ws = c.workspace()?;
+            c.write(|tx| payments::record(&c, tx, ws, i))
         },
     );
     o.add(
-        Op::write("money.payment_step", "Clear, bounce or reverse a payment")
+        payment_review::once(Op::write("money.payment_step", "Clear, bounce or reverse a payment"))
             .facts_in(crate::says::of("money.payment_step"))
             .shows_or(crate::yes::work::payment_step),
         |c: Ctx, i: Step| async move {
@@ -654,21 +651,21 @@ pub fn register(st: &mut Setup) {
                     ("reverse", PaymentEvent::Reverse),
                 ],
             )?;
-            c.write(|tx| payments::payment_step(tx, &ws, &i.id, e, i.reason.as_deref()))
+            c.write(|tx| {
+                payment_review::approved(&c, tx, &ws, "money.payment_step", None)?;
+                payments::payment_step(tx, &ws, &i.id, e, i.reason.as_deref())
+            })
         },
     );
     o.add(
-        Op::write("money.refund_record", "Record a refund paid back")
+        payment_review::once(Op::write("money.refund_record", "Record a refund paid back"))
             .facts_in(crate::says::of("money.refund_record"))
-            .shows_or(crate::yes::refund)
+            .shows_or(payments::refund_shown)
             .describe("Records money already returned to a customer. Chausar does not move the money.")
             .facts(|v| about(s(v, "payment"), "Record a refund".into())),
         |c: Ctx, i: RefundInput| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| {
-                c.hold_to_yes(tx)?;
-                payments::refund(tx, &ws, i)
-            })
+            c.write(|tx| payments::refund(&c, tx, &ws, i))
         },
     );
     o.add(Op::write("money.expense_record", "Record an expense").facts_in(crate::says::of("money.expense_record")).describe("Records a cost, optionally for a customer, order, service or project. Agents record their own run costs with run_id; the same run is recorded once."), |c: Ctx, i: ExpenseInput| async move {
@@ -770,10 +767,14 @@ pub fn register(st: &mut Setup) {
         },
     );
     o.add(
-        Op::write("money.bank_confirm", "Confirm a bank line").facts_in(crate::says::of("money.bank_confirm")).describe("Records the payment (or the expense, for money out) for a statement line and marks it matched.").facts(|v| about(s(v, "invoice"), "Match a bank line".into())),
+        payment_review::once(Op::write("money.bank_confirm", "Confirm a bank line"))
+            .facts_in(crate::says::of("money.bank_confirm"))
+            .shows_or(reconcile::confirm_shown)
+            .describe("Records the payment (or the expense, for money out) for a statement line and marks it matched.")
+            .facts(|v| about(s(v, "invoice"), "Match a bank line".into())),
         |c: Ctx, i: ConfirmInput| async move {
             let ws = c.workspace()?.to_string();
-            let out: Object = c.write(|tx| reconcile::confirm(tx, &ws, i))?;
+            let out: Object = c.write(|tx| reconcile::confirm(&c, tx, &ws, i))?;
             Ok(out)
         },
     );

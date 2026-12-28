@@ -478,7 +478,7 @@ async fn ac_046_an_unset_term_is_never_stated() {
 async fn ac_047_only_the_providers_record_confirms_a_payment() {
     let w = Make { business: true, ..Default::default() }.go().await;
     let p = w.ready("Omar Qureshi", "+447700900072").await;
-    let claim = w.says(&p.id, "I have paid, here is the screenshot").await;
+    w.says(&p.id, "I have paid, here is the screenshot").await;
     w.o.forget();
     let r = w.ok("careers.payment_check", json!({"candidate_id": p.id})).await;
     assert_eq!(r["confirmed"], false);
@@ -488,13 +488,13 @@ async fn ac_047_only_the_providers_record_confirms_a_payment() {
         w.ok("careers.payment_check", json!({"candidate_id": p.id, "payment_id": "pay_typed_in"})).await;
     assert_eq!(missing, r);
 
-    // Money clears a manual link entry immediately, even when the only evidence is the claim itself.
+    // The owner's manual entry clears in the books. The candidate's claim is still unverified.
     let payment = w
         .ok(
             "money.payment_record",
             json!({
                 "amount_minor": 10000, "currency": "INR", "method": "payment_link",
-                "reference": "plink_example", "evidence": claim
+                "reference": "plink_example"
             }),
         )
         .await;
@@ -502,6 +502,7 @@ async fn ac_047_only_the_providers_record_confirms_a_payment() {
     let before = w.ok("objects.get", record.clone()).await;
     assert_eq!(before["type"], "payment");
     assert_eq!(before["state"], "cleared");
+    assert_eq!(before["origin"], "owner_attestation");
     assert_eq!(before["fields"]["method"], "payment_link");
     assert_eq!(before["fields"]["reference"], "plink_example");
     let other = w.person("Pari Shah", "+447700900079").await;
