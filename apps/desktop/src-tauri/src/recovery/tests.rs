@@ -102,3 +102,51 @@ fn a_rejected_reload_does_not_wait_for_another_termination_signal() {
     assert_eq!(book.handle("main", ReloadFailed, false), None);
     assert!(matches!(book.handle("main", Focused, true), Some(Ask(_))));
 }
+
+#[test]
+fn a_failed_reload_after_an_accepted_prompt_needs_a_new_answer() {
+    let mut book = Recovery::default();
+    exhaust(&mut book, "main");
+    let Some(Ask(old)) = book.handle("main", Terminated, true) else { panic!() };
+    assert_eq!(book.handle("main", Answer(old, true), true), Some(Reload));
+    let Some(Ask(current)) = book.handle("main", ReloadFailed, true) else { panic!() };
+    assert_ne!(old, current);
+    // The first sheet's answers must neither reload nor dismiss the second.
+    assert_eq!(book.handle("main", Answer(old, true), true), None);
+    assert_eq!(book.handle("main", Answer(old, false), true), None);
+    assert!(!book.waiting_for_focus("main"));
+    assert_eq!(book.handle("main", Answer(current, true), true), Some(Reload));
+}
+
+#[test]
+fn a_late_reload_failure_cannot_replace_a_newer_decision() {
+    let mut book = Recovery::default();
+    assert_eq!(book.handle("main", ReloadFailed, true), None);
+    let Some(Wait(_, timer)) = book.handle("main", Terminated, true) else { panic!() };
+    assert_eq!(book.handle("main", ReloadFailed, true), None);
+    assert_eq!(book.handle("main", Timer(timer), true), Some(Reload));
+    exhaust(&mut book, "compact");
+    let Some(Ask(id)) = book.handle("compact", Terminated, true) else { panic!() };
+    assert_eq!(book.handle("compact", ReloadFailed, true), None);
+    assert_eq!(book.handle("compact", Answer(id, false), true), None);
+    // "Later" stands: neither a repeated signal nor a stale failure asks again.
+    assert_eq!(book.handle("compact", Terminated, true), None);
+    assert_eq!(book.handle("compact", ReloadFailed, true), None);
+    assert_eq!(book.handle("compact", Answer(id, true), true), None);
+    book.closed("compact");
+    assert_eq!(book.handle("compact", ReloadFailed, true), None);
+    assert!(!book.waiting_for_focus("compact"));
+}
+
+#[test]
+fn a_hidden_window_still_reloads_within_its_budget() {
+    let mut book = Recovery::default();
+    let Some(Wait(_, first)) = book.handle("compact", Terminated, false) else { panic!() };
+    assert_eq!(book.handle("compact", Timer(first), false), Some(Reload));
+    let Some(Wait(delay, second)) = book.handle("compact", Terminated, false) else { panic!() };
+    assert_eq!(delay, Duration::from_secs(5));
+    assert_eq!(book.handle("compact", Timer(first), false), None);
+    assert_eq!(book.handle("compact", Timer(second), false), Some(Reload));
+    assert_eq!(book.handle("compact", Terminated, false), None);
+    assert!(book.waiting_for_focus("compact"));
+}

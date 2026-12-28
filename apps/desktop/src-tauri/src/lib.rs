@@ -22,7 +22,6 @@ mod page_apps;
 mod palettes;
 mod permissions;
 mod picture;
-#[cfg(target_os = "macos")]
 mod recovery;
 mod rendering;
 mod saved_signins;
