@@ -41,6 +41,7 @@ test("what an agent may do, and every change that gives it more is said before i
   await expect(ask.getByText("Sending messages, without asking you")).toBeVisible();
   await expect(ask.getByText("Publishing, without asking you")).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
   await expect.poll(async () => (await get()).autonomy).toBe("prepare");
   await page.getByRole("radio", { name: /Runs it alone/ }).click();
   await ask.getByRole("button", { name: "Allow it" }).click();
@@ -73,16 +74,21 @@ test("what an agent may do, and every change that gives it more is said before i
     .click();
   await expect(page.getByRole("dialog").getByText("Ask what is in stock.")).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
 
   // A limit is saved at once; taking it away asks.
   const costField = page.getByLabel("Cost, in US dollars");
   await costField.fill("2");
   await costField.blur();
   await expect.poll(async () => (await get()).budget?.cost_micros).toBe(2_000_000);
+  await expect(costField).toBeEditable();
+  await expect(costField).toHaveValue("2");
   await costField.fill("");
   await costField.blur();
   await expect(ask.getByText("No limit on cost")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await ask.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(costField).toBeEditable();
   await expect(costField).toHaveValue("2");
   expect((await get()).budget?.cost_micros).toBe(2_000_000);
   await costField.fill("");
