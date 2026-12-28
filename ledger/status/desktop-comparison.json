@@ -449,9 +449,9 @@
       },
       {
         "id": "OB-workspace-008",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/automatic_channel_routing.rs",
-        "note": "Direct mentions, manual reviews, opt-in specialist selection and one charge across a restart passed locally. A completed malformed selection now receives a definitive receipt without dispatch. Uncertain drafts after member changes and follow-ups on existing tasks remain under review."
+        "note": "Mentions, quoted replies and a sole agent skip selection. Opt-in lead routing announces its choices and starts separate root tasks. Local checks covered stale grants, interruptions and follow-up retries. English and Hindi tests opened the matching tasks and checked each named reply."
       },
       {
         "id": "OB-workspace-009",
