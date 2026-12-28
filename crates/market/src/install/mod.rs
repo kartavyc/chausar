@@ -21,6 +21,7 @@ chausar_kernel::machine! {
         Installed = "installed" ("Everything that could be made is made and paused. Nothing runs until you activate it."),
         Active = "active" ("Running."),
         Paused = "paused" ("Its workflows and routines are paused and its permissions are off."),
+        Changing = "changing" ("A version change is in progress or needs recovery. Some parts may still be on."),
         Removing = "removing" ("Taking away what it made. Record types and records are kept."),
         Removed = "removed" final ("Taken away. Record types and their records were kept."),
     }
@@ -32,11 +33,16 @@ chausar_kernel::machine! {
         Pause = "pause",
         Remove = "remove",
         Done = "done",
+        ChangeVersion = "change_version",
+        FinishInstalled = "finish_installed",
+        FinishActive = "finish_active",
+        FinishPaused = "finish_paused",
     }
     Installing: Finish => Installed, Fail => Failed;
     Failed: Resume => Installing, Remove => Removing;
-    Installed: Activate => Active, Resume => Installing, Remove => Removing;
-    Active: Pause => Paused;
-    Paused: Activate => Active, Resume => Installing, Remove => Removing;
+    Installed: Activate => Active, Resume => Installing, Remove => Removing, ChangeVersion => Changing;
+    Active: Pause => Paused, ChangeVersion => Changing;
+    Paused: Activate => Active, Resume => Installing, Remove => Removing, ChangeVersion => Changing;
+    Changing: FinishInstalled => Installed, FinishActive => Active, FinishPaused => Paused;
     Removing: Done => Removed, Fail => Failed;
 }

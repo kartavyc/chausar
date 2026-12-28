@@ -314,6 +314,9 @@ async fn installed(c: &Ctx, e: &Entry, h: &Here) -> Option<MarketInstalledRef> {
 fn playbook_ref(inst: &str, version: &str, state: &str) -> MarketInstalledRef {
     let health = match state {
         "active" => kinds::working("Running."),
+        "changing" => {
+            kinds::needs("A version change needs review.", "Open it", "open", Some(inst.to_string()))
+        }
         "failed" => kinds::broken("Stopped part way.", "Open it", "open", Some(inst.to_string())),
         _ => kinds::needs(
             "Installed and paused until you switch it on.",

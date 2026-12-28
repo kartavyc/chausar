@@ -1,6 +1,5 @@
-//! Safety finding 74: an update that fails half way puts back all of it, which part belongs to the
-//! playbook included, so pausing or removing the playbook still reaches every rule it made.
-//! Turned round from docs/reviews/safety/proofs/seventh-half.rs.txt, `r7_an_update_that_fails_half_way`.
+//! Failed version changes preserve owned parts and permission rules. A committed partial change
+//! requires owner review before another installation operation can run.
 
 use chausar_kernel::{Ctx, testkit};
 use chausar_market::{Market, load};
@@ -96,12 +95,8 @@ async fn rules(c: &Ctx) -> Vec<(String, Value, bool)> {
         .collect()
 }
 
-/// `PUT_BACK_FAILS` is one switch for the whole process, so these two never run side by side.
-static ALONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 #[tokio::test(flavor = "multi_thread")]
-async fn an_update_that_fails_half_way_puts_all_of_it_back() {
-    let _alone = ALONE.lock().await;
+async fn an_update_rejected_before_any_write_keeps_the_installed_parts() {
     let k = testkit::kernel(modules()).await;
     let c = testkit::owner(&k);
     let rule = |id: &str, n: u32| json!({"id": id, "title": format!("Rule {id}"), "why": "A reason long enough to be judged by the owner.", "rule": "allow", "tools": ["outreach.start"], "agents": ["helper"], "count_per_day": n});
@@ -157,8 +152,7 @@ async fn an_update_that_fails_half_way_puts_all_of_it_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn when_putting_back_fails_too_only_rules_that_allow_fall_to_off() {
-    let _alone = ALONE.lock().await;
+async fn a_committed_partial_update_needs_review_and_keeps_existing_rules() {
     let k = testkit::kernel(modules()).await;
     let c = testkit::owner(&k);
     let rule = |id: &str, kind: &str| {
@@ -180,6 +174,7 @@ async fn when_putting_back_fails_too_only_rules_that_allow_fall_to_off() {
     let id = v["installation"].clone();
     c.call("playbooks.activate", json!({"installation": id})).await.unwrap();
     let mut n = f.clone();
+    edit(&mut n, "objects.yaml", |y| y["types"][0]["title"] = json!("New client title"));
     edit(&mut n, "playbook.yaml", |y| y["version"] = json!("1.1.0"));
     edit(
         &mut n,
@@ -188,15 +183,17 @@ async fn when_putting_back_fails_too_only_rules_that_allow_fall_to_off() {
     );
     let d =
         c.call("playbooks.update", json!({"installation": id, "files": n, "dry_run": true})).await.unwrap();
-    chausar_market::install::update::PUT_BACK_FAILS.store(true, std::sync::atomic::Ordering::SeqCst);
     let u = c
         .call("playbooks.update", json!({"installation": id, "files": n, "fingerprint": d["fingerprint"]}))
-        .await;
-    chausar_market::install::update::PUT_BACK_FAILS.store(false, std::sync::atomic::Ordering::SeqCst);
-    let u = u.unwrap();
-    let note = u["error"].as_str().unwrap();
-    assert!(note.contains("allowed without asking are off until you switch them on: Rule x."), "{note}");
-    assert!(note.contains("ask first or never allow stay on: Rule a, Rule d."), "{note}");
+        .await
+        .unwrap();
+    assert_eq!(u["outcome"], "recovery_required", "{u:#}");
+    assert_eq!(u["installation"]["state"], "changing");
+    let review = c.call("playbooks.change_review", json!({"installation": id})).await.unwrap();
+    assert_eq!(review["status"], "needs_owner", "{review:#}");
+    let operations = review["actions"].as_array().unwrap();
+    assert!(operations.iter().any(|a| a["operation"] == "objects.type_save" && a["status"] == "recorded"));
+    assert!(operations.iter().any(|a| a["operation"] == "dashboards.save" && a["status"] == "failed"));
     let mut now = rules(&c).await;
     now.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(
@@ -204,7 +201,7 @@ async fn when_putting_back_fails_too_only_rules_that_allow_fall_to_off() {
         vec![
             ("Rule a".into(), Value::Null, true),
             ("Rule d".into(), Value::Null, true),
-            ("Rule x".into(), json!(50), false)
+            ("Rule x".into(), json!(50), true)
         ]
     );
     k.shutdown().await;

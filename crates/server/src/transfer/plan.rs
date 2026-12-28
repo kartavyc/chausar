@@ -314,6 +314,7 @@ pub const FATES: &[(&str, Fate)] = &[
         "market_identity",
         Stays { why: "Your name as a publisher, whose secret key stays in this engine's safe.", shown: true },
     ),
+    ("market_install_changes", Data),
     ("market_installations", Data),
     ("market_kept", Data),
     (

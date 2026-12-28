@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Load, toast } from "@/kit";
 import { useMay } from "@/shell/role";
+import { PlaybookRecovery } from "./playbook-recovery";
 import { playbookSource } from "./playbook";
 import type { Detail } from "./words";
 
@@ -42,6 +43,7 @@ function UpdateReview({
     { ...input, dry_run: true },
     { topics: ["playbooks", "workflows"] },
   );
+  const current = useOp("playbooks.installation", { installation }, { topics: ["playbooks"] });
   const apply = useAction("playbooks.update", {
     onSuccess: (result) => {
       if (result.outcome === "updated") {
@@ -51,31 +53,41 @@ function UpdateReview({
     },
   });
   const review = preview.data;
+  const needsRecovery =
+    !apply.isPending && (apply.data?.outcome === "recovery_required" || current.data?.state === "changing");
   const ready =
-    preview.isSuccess && !preview.isFetching && review?.outcome === "would_update" && !review.refusals.length;
+    !needsRecovery &&
+    preview.isSuccess &&
+    !preview.isFetching &&
+    review?.outcome === "would_update" &&
+    !review.refusals.length;
   return (
     <Dialog
       open
       width="lg"
       onOpenChange={(open) => !open && !apply.isPending && close()}
-      title={t("Review playbook update")}
+      title={t(needsRecovery ? "Review interrupted version change" : "Review playbook update")}
       actions={
         <>
           <Button kind="ghost" onClick={close} disabled={apply.isPending}>
             {t("Not now")}
           </Button>
-          <Button
-            kind="primary"
-            disabled={!ready}
-            busy={apply.isPending}
-            onClick={() => review && apply.mutate({ ...input, fingerprint: review.fingerprint })}
-          >
-            {t("Update to {version}", { version: review?.to_version ?? detail.version })}
-          </Button>
+          {!needsRecovery && (
+            <Button
+              kind="primary"
+              disabled={!ready}
+              busy={apply.isPending}
+              onClick={() => review && apply.mutate({ ...input, fingerprint: review.fingerprint })}
+            >
+              {t("Update to {version}", { version: review?.to_version ?? detail.version })}
+            </Button>
+          )}
         </>
       }
     >
-      {preview.error ? (
+      {needsRecovery ? (
+        <PlaybookRecovery installation={installation} onResolved={close} />
+      ) : preview.error ? (
         <ErrorNote error={preview.error} onRetry={() => void preview.refetch()} />
       ) : (
         <Load query={preview} rows={4}>

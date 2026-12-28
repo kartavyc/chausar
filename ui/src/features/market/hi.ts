@@ -4,6 +4,26 @@ import { fileSkillHi } from "./skill-file-hi";
 export const hi = {
   ...fileSkillHi,
   ...appHi,
+  "Review interrupted version change": "रुके हुए संस्करण बदलाव की समीक्षा करें",
+  "Result unconfirmed": "नतीजे की पुष्टि बाकी है",
+  "Operation completed": "कार्रवाई पूरी हुई",
+  "Operation reported an error": "कार्रवाई में गड़बड़ी दर्ज हुई",
+  "Different from the last saved check": "पिछली सहेजी गई जाँच से अलग",
+  "Still waiting": "अभी बाकी है",
+  "The workspace owner can review this version change. Some parts may still be on.":
+    "वर्कस्पेस के मालिक इस संस्करण बदलाव की समीक्षा कर सकते हैं। कुछ हिस्से अब भी चालू हो सकते हैं।",
+  "The version change has ended. Refresh to see the playbook.":
+    "संस्करण बदलाव समाप्त हो गया है। प्लेबुक देखने के लिए पेज रीफ़्रेश करें।",
+  "Update from {from} to {to}": "{from} से {to} पर अपडेट करें",
+  "Roll back from {from} to {to}": "{from} से {to} पर वापस जाएँ",
+  "Some parts may still be on.": "कुछ हिस्से अब भी चालू हो सकते हैं।",
+  "You can continue from the last completed part.": "आप आख़िरी पूरा हुआ हिस्सा छोड़कर आगे बढ़ सकते हैं।",
+  "Check the parts below in their own screens. Compare them with the reviewed change and keep any edits you made since then.":
+    "नीचे दिए हिस्सों को उनकी स्क्रीन पर जाँचें। उनसे समीक्षा किए गए बदलाव का मिलान करें और उसके बाद किए अपने बदलाव रखें।",
+  "Open part": "हिस्सा खोलें",
+  "What the version change was going to do": "संस्करण बदलने पर क्या होने वाला था",
+  "Continue reviewed change": "समीक्षा किया गया बदलाव जारी रखें",
+  "Keep installed version": "इंस्टॉल किया गया संस्करण रखें",
   "The set or agent changed. Reopen the set to check access and versions. Your message was not sent.":
     "समूह या एजेंट बदल गया है। पहुँच और संस्करण जाँचने के लिए समूह फिर खोलें। आपका संदेश नहीं भेजा गया।",
   "Use set in chat": "समूह के साथ चैट करें",

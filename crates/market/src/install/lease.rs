@@ -5,14 +5,22 @@ use rusqlite::OptionalExtension;
 use std::fs::{File, TryLockError};
 
 pub(super) fn existing(c: &Ctx, id: &str, write: bool) -> Result<File> {
+    lock_existing(c, id, write, false)
+}
+
+pub(super) fn recover(c: &Ctx, id: &str, write: bool) -> Result<File> {
+    lock_existing(c, id, write, true)
+}
+
+fn lock_existing(c: &Ctx, id: &str, write: bool, recovering: bool) -> Result<File> {
     let ws = c.workspace()?;
     // Check ownership before creating a lock file or reporting a busy installation.
     let revision = || {
         c.read(|db| {
             db.query_row(
-                "SELECT updated_at FROM market_installations WHERE id=?1 AND workspace_id=?2",
+                "SELECT updated_at, state FROM market_installations WHERE id=?1 AND workspace_id=?2",
                 [id, ws],
-                |r| r.get::<_, i64>(0),
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
             )
             .optional()?
             .ok_or_else(|| Error::not_found("installation", id))
@@ -23,6 +31,10 @@ pub(super) fn existing(c: &Ctx, id: &str, write: bool) -> Result<File> {
     // Another request may have finished while the file was being opened.
     if before != revision()? {
         return Err(stale());
+    }
+    if before.1 == "changing" && !recovering {
+        return Err(Error::new(Code::Conflict, "This playbook has an unfinished version change.")
+            .recovery("Open the playbook and review the interrupted change."));
     }
     Ok(file)
 }

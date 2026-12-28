@@ -534,6 +534,19 @@ export const hi: Words = {
   "workflow.json is not a Chausar workflow file.": "workflow.json Chausar की वर्कफ़्लो फ़ाइल नहीं है।",
   "Beside yours": "आपकी स्किल के साथ",
   "Going back did not finish: {note}": "पिछले संस्करण पर लौटना पूरा नहीं हुआ: {note}",
+  "A version change is in progress or needs recovery. Some parts may still be on.":
+    "संस्करण बदलाव जारी है या उसकी समीक्षा ज़रूरी है। कुछ हिस्से अब भी चालू हो सकते हैं।",
+  "A version change needs review.": "संस्करण बदलाव की समीक्षा ज़रूरी है।",
+  "This playbook has an unfinished version change.": "इस प्लेबुक का संस्करण बदलाव अधूरा है।",
+  "Open the playbook and review the interrupted change.": "प्लेबुक खोलें और रुके हुए बदलाव की समीक्षा करें।",
+  "Review an interrupted playbook change": "रुके हुए प्लेबुक बदलाव की समीक्षा करें",
+  "Continue an interrupted playbook change": "रुका हुआ प्लेबुक बदलाव जारी रखें",
+  "The saved playbook change names an unexpected operation.": "सहेजे गए प्लेबुक बदलाव में एक अनपेक्षित कार्रवाई है।",
+  "This version change needs you to check its parts.": "इस संस्करण बदलाव के हिस्सों की जाँच करें।",
+  "Open the recovery review and check the listed operations before changing those parts.":
+    "रुके हुए बदलाव की समीक्षा खोलें और सूची में दी कार्रवाइयों को उनके हिस्से बदलने से पहले जाँचें।",
+  "The original review is available only on the engine where this change started.":
+    "मूल समीक्षा सिर्फ़ उस इंजन पर उपलब्ध है जहाँ यह बदलाव शुरू हुआ था।",
   "Narrow the metric's query, or group it by a longer period.":
     "मीट्रिक की क्वेरी को सीमित करें, या लंबी अवधि के हिसाब से समूह बनाएँ।",
   "{id} makes {n} groups, more than the {count} a metric can list, so it is not counted.":

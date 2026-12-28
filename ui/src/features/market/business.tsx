@@ -23,6 +23,7 @@ import type { ScreenProps } from "@/shell/feature";
 import { openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { go } from "@/shell/router";
+import { PlaybookRecovery } from "./playbook-recovery";
 import { around } from "./screen";
 import { optionLabel } from "./words";
 
@@ -145,6 +146,17 @@ function Inside({ v, again }: { v: View; again: () => void }) {
       (a) => a.connector === connector && a.state === "ready",
     );
   const missing = v.connections.filter((c) => !ready(c.connector) && !c.optional);
+  if (v.state === "changing") {
+    return (
+      <Page title={v.title} up={{ to: "/playbooks", label: t("Playbooks") }}>
+        <div className="py-6">
+          <Section title={t("Review interrupted version change")}>
+            <PlaybookRecovery installation={v.installation} onResolved={again} />
+          </Section>
+        </div>
+      </Page>
+    );
+  }
   return (
     <Page
       title={v.title}

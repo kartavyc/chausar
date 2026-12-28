@@ -90,6 +90,7 @@ CREATE TABLE market_report_drafts (
 ",
         },
         Migration { module: "market", version: 5, sql: include_str!("billing.sql") },
+        Migration { module: "market", version: 6, sql: include_str!("install/update/journal.sql") },
     ]
 }
 
