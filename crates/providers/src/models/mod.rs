@@ -7,6 +7,7 @@ pub(crate) mod compatible;
 mod gemini;
 pub(crate) mod http;
 pub(crate) mod openrouter;
+mod quota;
 mod responses;
 mod run;
 mod wire;
@@ -113,6 +114,7 @@ pub struct Api {
     openrouter: Arc<openrouter::Catalog>,
     manual: Option<String>,
     verify_model: bool,
+    quota: quota::Latest,
     cache: Option<WorkspaceMode>,
     workspace: Option<String>,
 }
@@ -134,6 +136,7 @@ impl Api {
             openrouter: Arc::default(),
             manual: None,
             verify_model: false,
+            quota: quota::Latest::default(),
             cache: None,
             workspace: None,
         })
@@ -482,8 +485,13 @@ impl Runtime for Api {
 #[async_trait]
 impl Backend for Api {
     fn in_workspace(&self, workspace: &str) -> Option<Arc<dyn Backend>> {
-        self.cache.as_ref()?;
+        if self.cache.is_none() && !self.reports_quota() {
+            return None;
+        }
         Some(Arc::new(Self { workspace: Some(workspace.into()), ..self.clone() }))
+    }
+    fn fallback_quota(&self, workspace: &str, model: &str) -> Option<(Kind, u16)> {
+        Some((self.kind, self.quota.remaining(workspace, model, now())?))
     }
     async fn temporary_answer(
         &self,

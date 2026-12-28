@@ -32,6 +32,11 @@ pub(super) struct Fallback {
     /// With previous, the backup_revision for each new or changed pick, in order.
     #[serde(default)]
     reviewed: Option<Vec<String>>,
+    /// Change only the ordering preference of the exact saved shared list.
+    #[serde(default)]
+    quota_order: Option<bool>,
+    #[serde(default)]
+    quota_revision: Option<String>,
 }
 
 fn last_edit(db: &Connection) -> Result<Option<i64>> {
@@ -54,6 +59,17 @@ pub(super) fn backup_revision(db: &Connection, p: &Provider, workspace: &str) ->
     let identity = (&p.id, &p.name, &p.reach.client_id, &p.known_as, &p.base_url, &p.hosts, &p.manual_model);
     let scope = (workspace, changed, last_edit(db)?, p.default, store::choices(db)?.default);
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(&(identity, scope))?)))
+}
+
+pub(super) fn choices(db: &Connection, host: bool) -> Result<Choices> {
+    let mut saved = store::choices(db)?;
+    if saved.fallback.len() >= 2 {
+        saved.quota_order = Some(store::quota_order(db)?);
+        if host {
+            saved.quota_revision = Some(last_edit(db)?.unwrap_or_default().to_string());
+        }
+    }
+    Ok(saved)
 }
 
 impl Desk {
@@ -84,6 +100,10 @@ impl Desk {
     }
     pub(super) fn set_backups(&self, c: &Ctx, i: Fallback) -> Result<Choices> {
         let workspace = c.workspace()?;
+        let host = c.is_host_owner();
+        if i.quota_order.is_some() && !host {
+            return Err(Error::new(Code::Denied, "Only the owner can use this."));
+        }
         let changed = || Error::conflict("The backup list changed. Reopen it before saving.");
         let all: Vec<_> = i
             .providers
@@ -99,7 +119,17 @@ impl Desk {
             return Err(Error::invalid("Each provider can be in the list once."));
         }
         c.write(|tx| {
-            let saved = store::choices(tx)?.fallback;
+            let current = choices(tx, host)?;
+            let saved = current.fallback;
+            if i.quota_revision != current.quota_revision
+                && (i.quota_revision.is_some() || i.quota_order.is_some())
+            {
+                return Err(changed());
+            }
+            if i.quota_order.is_some() && (i.previous.is_none() || i.quota_revision.is_none() || all != saved)
+            {
+                return Err(changed());
+            }
             if i.previous.as_ref().is_some_and(|seen| seen != &saved)
                 || (i.reviewed.is_some() && i.previous.is_none())
             {
@@ -126,8 +156,14 @@ impl Desk {
             if reviewed.next().is_some() {
                 return Err(changed());
             }
+            // A new list never inherits a previous decision to reorder it.
+            if let Some(enabled) = i.quota_order {
+                store::set_quota_order(tx, enabled)?;
+            } else if all != saved {
+                store::set_quota_order(tx, false)?;
+            }
             store::set_fallback(tx, &all)?;
-            store::choices(tx)
+            choices(tx, host)
         })
     }
 }

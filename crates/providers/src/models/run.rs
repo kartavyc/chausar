@@ -476,7 +476,9 @@ impl Turn<'_> {
         let body = request_body(self.wire, ask, &mut self.voice);
         let sent = http::send(request, &body, self.prompt_guard.as_ref(), idle, peer).await?;
         drop(body);
-        let response = http::check(sent, peer, now()).await?;
+        let at = now();
+        self.api.observe_quota(&ask.model, sent.headers(), at);
+        let response = http::check(sent, peer, at).await?;
         let mut stream = Events::new(response, idle);
         let mut reader = self.wire.reader();
         let mut has_text = false;

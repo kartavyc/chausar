@@ -192,7 +192,7 @@ function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
             />
           )}
           {(others.length > 0 || spare.length > 0) && (
-            <Backups list={list} saved={spare} primary={now.provider_id} />
+            <Backups list={list} saved={spare} primary={now.provider_id} settings={choices.data} />
           )}
         </div>
       </Section>

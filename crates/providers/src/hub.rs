@@ -1,5 +1,7 @@
 //! Where the agent harness gets something to think with: `k.ext::<ProviderHub>()`.
 
+mod backup;
+
 use crate::backend::Backend;
 use crate::fault;
 use crate::manage::store::{self, Provider, ProviderState};
@@ -376,16 +378,19 @@ impl ProviderHub {
         primary: &str,
         preferred: &str,
     ) -> Result<Option<Resolved>> {
-        let global = if self.managed { store::choices(db)?.fallback } else { vec![] };
-        let choices = own.iter().chain(&global);
-        let resolve = |pick: &Choice| self.resolve_backup(db, ws, pick);
-        Ok(choices
-            .clone()
-            .filter(|pick| pick.provider_id.as_deref() == Some(preferred))
-            .find_map(resolve)
-            .or_else(|| {
-                choices.filter(|pick| pick.provider_id.as_deref() != Some(primary)).find_map(resolve)
-            }))
+        // Keep the current route while it is still permitted and usable.
+        if preferred != primary {
+            let global = if self.managed { store::choices(db)?.fallback } else { vec![] };
+            if let Some(held) = own
+                .iter()
+                .chain(&global)
+                .filter(|pick| pick.provider_id.as_deref() == Some(preferred))
+                .find_map(|pick| self.resolve_backup(db, ws, pick))
+            {
+                return Ok(Some(held));
+            }
+        }
+        self.fallback_in(db, ws, own, true, &[primary.to_owned()])
     }
     /// Validate a human's pick against this installation without starting a model or sending text.
     /// The run still checks availability and workspace permission each time it takes a turn.
@@ -493,12 +498,25 @@ impl ProviderHub {
         include_shared: bool,
         tried: &[String],
     ) -> Result<Option<Resolved>> {
-        let shared = if include_shared && self.managed { store::choices(db)?.fallback } else { vec![] };
-        Ok(own
-            .iter()
-            .chain(&shared)
-            .filter(|pick| pick.provider_id.as_ref().is_some_and(|id| !tried.contains(id)))
-            .find_map(|pick| self.resolve_backup(db, workspace, pick)))
+        let next = |pick: &Choice| {
+            let id = pick.provider_id.as_ref()?;
+            if tried.contains(id) {
+                return None;
+            }
+            self.resolve_backup(db, workspace, pick)
+        };
+        // An agent's order takes precedence. A chat's own list is exclusive.
+        let personal = own.iter().find_map(next);
+        if personal.is_some() || !include_shared || !self.managed {
+            return Ok(personal);
+        }
+        let shared = store::choices(db)?.fallback;
+        let mut candidates = shared.iter().filter_map(next);
+        let Some(first) = candidates.next() else { return Ok(None) };
+        if shared.len() < 2 || !store::quota_order(db)? {
+            return Ok(Some(first));
+        }
+        Ok(Some(self.prefer_quota(db, first, candidates)))
     }
     /// Return the installed, verified client allowed to retry this work. Before
     /// expiry it must specifically supersede the client that imposed the limit.

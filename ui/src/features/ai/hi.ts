@@ -136,6 +136,13 @@ export const hi = {
   "Check the provider’s rules for shared and automated work. A successful sign-in does not confirm permission. For a custom server, ask its operator about data use and charges.":
     "टीम और अपने आप चलने वाले कामों के लिए सेवा के नियम देखें। साइन इन होने का मतलब अनुमति मिलना नहीं है। निजी सर्वर के संचालक से डेटा के इस्तेमाल और शुल्क की जानकारी लें।",
   "Skipped here": "यहाँ इस्तेमाल नहीं होगा",
+  "Shared backups with more quota left may go first.":
+    "जिन साझा वैकल्पिक खातों में ज़्यादा कोटा बचा है, उन्हें पहले आज़माया जा सकता है।",
+  "Prefer shared backups with more quota left": "ज़्यादा बचे कोटे वाले साझा वैकल्पिक खाते पहले आज़माएँ",
+  "In each workspace, Chausar compares consecutive backups for the same OpenAI or Anthropic model and thinking level. It uses limits from the last minute. Missing or equal readings keep your order. Pinned accounts stay fixed.":
+    "हर कार्यस्थान में Chausar एक ही OpenAI या Anthropic मॉडल और सोच के स्तर वाले लगातार आने वाले वैकल्पिक खातों की तुलना करता है। पिछले एक मिनट की जानकारी न मिले या बचा कोटा बराबर हो तो आपका क्रम ही रहता है। तय खाते नहीं बदलते।",
+  "Saving a changed list turns off quota ordering.":
+    "बदली हुई सूची सहेजने पर कोटे के हिसाब से क्रम तय करना बंद हो जाएगा।",
   "Backup accounts": "वैकल्पिक खाते",
   "Edit backups": "वैकल्पिक खाते बदलें",
   "No shared backups. Agents may have their own list.":
@@ -143,8 +150,8 @@ export const hi = {
   "Save backups": "सूची सहेजें",
   "These accounts may automatically receive conversation content in any workspace where they are allowed.":
     "जिन कार्यस्थानों में इन खातों को अनुमति है, वहाँ की बातचीत इन्हें अपने आप भेजी जा सकती है।",
-  "Backups are optional. If the first AI cannot answer, Chausar tries the agent’s backups, then these accounts in order. Each may receive conversation history without asking again in any workspace where it is allowed. Charges may apply.":
-    "वैकल्पिक खाते जोड़ना ज़रूरी नहीं है। अगर पहला AI जवाब न दे, तो Chausar पहले एजेंट के विकल्प और फिर ये खाते क्रम से आज़माता है। जिस कार्यस्थान में किसी खाते को अनुमति है, वहाँ की पिछली बातचीत उसे दोबारा पूछे बिना भेजी जा सकती है। शुल्क लग सकता है।",
+  "Backups are optional. If the first AI cannot answer, Chausar tries the agent’s backups, then these shared accounts. Each may receive conversation history without asking again in any workspace where it is allowed. Charges may apply.":
+    "वैकल्पिक खाते जोड़ना ज़रूरी नहीं है। अगर पहला AI जवाब न दे, तो Chausar पहले एजेंट के विकल्प और फिर ये साझा खाते आज़माता है। जिस कार्यस्थान में किसी खाते को अनुमति है, वहाँ की पिछली बातचीत उसे दोबारा पूछे बिना भेजी जा सकती है। शुल्क लग सकता है।",
   "Allow {name} to receive future conversation content automatically":
     "{name} को आगे की बातचीत अपने आप भेजने की अनुमति दें",
   "The account or settings changed. Review this backup again.":

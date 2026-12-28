@@ -634,7 +634,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
     op!(
         Op::read("providers.choices", "Show the default AI provider")
             .describe("The provider and model agents use when they have none of their own, and what is tried when it fails."),
-        |_d, c, _i: Empty| c.read(store::choices)
+        |_d, c, _i: Empty| c.read(|db| super::selection::choices(db, c.is_host_owner()))
     );
     op!(
         Op::new(Effect::Admin, "providers.set_default", "Choose the default AI provider").ui_only(),
@@ -644,7 +644,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
                 // Choosing it is saying that it may be used.
                 store::connect(tx, choice.provider_id.as_deref().unwrap_or_default())?;
                 store::set_default(tx, &choice)?;
-                store::choices(tx)
+                super::selection::choices(tx, c.is_host_owner())
             })
         }
     );

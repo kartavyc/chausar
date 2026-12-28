@@ -176,6 +176,10 @@ pub trait Backend: Runtime {
     fn in_workspace(&self, _workspace: &str) -> Option<std::sync::Arc<dyn Backend>> {
         None
     }
+    /// Recent local evidence for shared backup selection. Never start work or fetch limits here.
+    fn fallback_quota(&self, _workspace: &str, _model: &str) -> Option<(crate::models::Kind, u16)> {
+        None
+    }
     /// The installed Codex runtime, if this backend owns it.
     fn codex(&self) -> Option<&crate::codex::Codex> {
         None

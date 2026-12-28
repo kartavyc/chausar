@@ -203,3 +203,73 @@ it("excludes blocked, retired and duplicate routes without hiding a later usable
     ]),
   ).toBe("North · Chat");
 });
+
+const apiAccounts: Provider[] = [north, south].map((p) => ({
+  ...p,
+  kind: "api",
+  service: "openai",
+  base_url: null,
+}));
+const backups = apiAccounts.map((p) => ({ provider_id: p.id, model: "sample" }));
+const quotaLabel = "Prefer shared backups with more quota left";
+const showQuota = (enabled: boolean, revision?: string) =>
+  act(() =>
+    root.render(
+      <Backups
+        list={apiAccounts}
+        saved={backups}
+        settings={{
+          fallback: backups,
+          quota_order: enabled,
+          quota_revision: revision,
+        }}
+      />,
+    ),
+  );
+
+it("only opts in on the exact saved list and rejects a stale ordering decision", async () => {
+  await showQuota(false, "one");
+  await click("Edit backups");
+  expect(button(quotaLabel)?.getAttribute("aria-checked")).toBe("false");
+  expect(disabled()).toBe(true);
+  await click(quotaLabel);
+  await click("Save backups");
+  expect(save).toHaveBeenCalledExactlyOnceWith("providers.set_fallback", {
+    previous: backups,
+    providers: [
+      { id: "North", model: "sample" },
+      { id: "South", model: "sample" },
+    ],
+    reviewed: [],
+    quota_revision: "one",
+    quota_order: true,
+  });
+  await showQuota(false, "two");
+  expect(disabled()).toBe(true);
+  expect(container.textContent).toContain("Backups changed elsewhere");
+  await click("Cancel");
+  await showQuota(true);
+  await click("Edit backups");
+  expect(button(quotaLabel)).toBeUndefined();
+});
+
+it("offers opt-out in Hindi and explains that replacing the list restores manual order", async () => {
+  prefs.set({ ...before, language: "hi" });
+  await showQuota(true, "three");
+  await click("वैकल्पिक खाते बदलें");
+  await click("ज़्यादा बचे कोटे वाले साझा वैकल्पिक खाते पहले आज़माएँ");
+  await click("सूची सहेजें");
+  expect(save).toHaveBeenCalledWith(
+    "providers.set_fallback",
+    expect.objectContaining({ quota_order: false }),
+  );
+  prefs.set({ ...before, language: "en" });
+  await showQuota(true, "three");
+  await click("Cancel");
+  await click("Edit backups");
+  await click("Move South · Chat up");
+  expect(button(quotaLabel)).toBeUndefined();
+  expect(container.textContent).toContain("Saving a changed list turns off quota ordering.");
+  await click("Save backups");
+  expect(save.mock.lastCall?.[1]).not.toHaveProperty("quota_order");
+});

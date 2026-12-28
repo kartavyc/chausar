@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { useState } from "react";
-import type { Choice } from "@/contracts";
+import type { Choice, Choices } from "@/contracts";
 import { type Provider, useAction, useOperations } from "@/engine";
 import { Button, Checkbox, Dialog, ErrorNote, IconButton } from "@/kit";
 import { t } from "@/i18n";
@@ -61,7 +61,7 @@ export function BackupSummary({ list, choices }: { list: Provider[]; choices: Ch
   );
 }
 
-/** Actual eligible accounts in execution order. Never label a fallback as the one that answered. */
+/** Eligible accounts in saved order. Shared backups can be reordered at handover. Never label a fallback as the one that answered. */
 export function backupRoute(list: Provider[], primary: string | null | undefined, choices: Choice[]) {
   const seen = new Set([primary]);
   return choices
@@ -79,16 +79,40 @@ const same = (a: Choice, b: Choice) =>
   (a.model ?? null) === (b.model ?? null) &&
   (a.effort ?? null) === (b.effort ?? null);
 
+type BackupSettings = Choices & { quota_order?: boolean | null; quota_revision?: string | null };
+
+function comparable(list: Provider[], saved: Choice[]) {
+  const seen = new Set<string>();
+  return saved.some((choice) => {
+    const p = list.find((item) => item.id === choice.provider_id);
+    if (!p || p.kind !== "api") return false;
+    const service = p.service ?? (!p.custom && p.id);
+    if (service !== "openai" && service !== "anthropic") return false;
+    if (seen.has(service)) return true;
+    seen.add(service);
+    return false;
+  });
+}
+
 export function Backups({
   list,
   saved,
   primary,
+  settings,
 }: {
   list: Provider[];
   saved: Choice[];
   primary?: string | null;
+  settings?: BackupSettings;
 }) {
-  const [original, setOriginal] = useState<{ saved: Choice[]; primary?: string | null } | null>(null);
+  const revision = settings?.quota_revision;
+  const active = settings?.quota_order === true;
+  const [quota, setQuota] = useState(false);
+  const [original, setOriginal] = useState<{
+    saved: Choice[];
+    primary?: string | null;
+    revision?: string | null;
+  } | null>(null);
   // A new pick is a new decision, even after removing and re-adding the same account.
   const [allowed, allow] = useState(new Map<Choice, string>());
   const [draft, change] = useState<Choice[]>([]);
@@ -107,6 +131,7 @@ export function Backups({
   const stale =
     !original ||
     original.primary !== primary ||
+    original.revision !== revision ||
     original.saved.length !== saved.length ||
     !original.saved.every((c, i) => same(c, saved[i]!));
   const unchanged = draft.length === saved.length && draft.every((c, i) => same(c, saved[i]!));
@@ -115,7 +140,9 @@ export function Backups({
     const revision = allowed.get(c);
     return revision && revision === p?.backup_revision && eligible(p, c) ? [revision] : [];
   });
-  const canSave = !stale && !unchanged && !pick.provider_id && reviewed.length === additions.length;
+  const quotaChanged = unchanged && !!revision && quota !== active;
+  const canSave =
+    !stale && (!unchanged || quotaChanged) && !pick.provider_id && reviewed.length === additions.length;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -123,7 +150,8 @@ export function Backups({
         <Button
           size="sm"
           onClick={() => {
-            setOriginal({ saved, primary });
+            setOriginal({ saved, primary, revision });
+            setQuota(active);
             allow(new Map());
             change(saved);
             choose({});
@@ -141,6 +169,9 @@ export function Backups({
             )}
           </p>
           <BackupSummary choices={saved} list={list} />
+          {active && (
+            <p className="text-sm text-fg2">{t("Shared backups with more quota left may go first.")}</p>
+          )}
         </>
       ) : (
         <p className="text-sm text-mute">{t("No shared backups. Agents may have their own list.")}</p>
@@ -166,6 +197,8 @@ export function Backups({
                   canSave &&
                   save.mutate({
                     previous: original.saved,
+                    ...(original.revision ? { quota_revision: original.revision } : {}),
+                    ...(quotaChanged ? { quota_order: quota } : {}),
                     reviewed,
                     providers: draft.map((c) => ({ id: c.provider_id!, model: c.model, effort: c.effort })),
                   })
@@ -179,7 +212,7 @@ export function Backups({
           <div className="flex flex-col gap-4">
             <p className="text-sm text-fg2">
               {t(
-                "Backups are optional. If the first AI cannot answer, Chausar tries the agent’s backups, then these accounts in order. Each may receive conversation history without asking again in any workspace where it is allowed. Charges may apply.",
+                "Backups are optional. If the first AI cannot answer, Chausar tries the agent’s backups, then these shared accounts. Each may receive conversation history without asking again in any workspace where it is allowed. Charges may apply.",
               )}
             </p>
             {draft.length === 0 ? (
@@ -256,6 +289,24 @@ export function Backups({
                   );
                 })}
               </ol>
+            )}
+            {unchanged && revision && (active || comparable(list, saved)) && (
+              <div className="flex flex-col gap-1 text-sm">
+                <Checkbox
+                  label={t("Prefer shared backups with more quota left")}
+                  checked={quota}
+                  disabled={save.isPending || stale}
+                  onChange={setQuota}
+                />
+                <p className="text-fg2">
+                  {t(
+                    "In each workspace, Chausar compares consecutive backups for the same OpenAI or Anthropic model and thinking level. It uses limits from the last minute. Missing or equal readings keep your order. Pinned accounts stay fixed.",
+                  )}
+                </p>
+              </div>
+            )}
+            {!unchanged && active && (
+              <p role="status">{t("Saving a changed list turns off quota ordering.")}</p>
             )}
             {available.length > 0 && (
               <div className="flex flex-col gap-3">

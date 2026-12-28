@@ -282,8 +282,9 @@ fn told(tx: &Tx, id: &str) -> Result<()> {
 }
 // A replacement can retain the same provider ID and display name. It does not
 // inherit the old account's place in the shared backup list.
-fn retire_backup(tx: &Tx, id: &str) -> Result<()> {
+pub(super) fn retire_backup(tx: &Tx, id: &str) -> Result<()> {
     if tx.execute("DELETE FROM provider_choices WHERE position>0 AND provider_id=?", [id])? > 0 {
+        set_quota_order(tx, false)?;
         told(tx, "fallback")?;
     }
     Ok(())
@@ -630,8 +631,14 @@ pub fn allowed(c: &rusqlite::Connection, id: &str, workspace: &str) -> Result<Op
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Choices {
     pub default: Option<Choice>,
-    /// Tried in this order when the default fails. Empty means: do not switch.
+    /// Saved order before any opt-in quota comparison. Empty means no shared backups.
     pub fallback: Vec<Choice>,
+    /// A preference for the saved shared list only. Absent on older engines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_order: Option<bool>,
+    /// Returned to the host owner for edits to that preference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_revision: Option<String>,
 }
 pub fn choices(c: &rusqlite::Connection) -> Result<Choices> {
     let mut q = c.prepare_cached(
@@ -667,6 +674,28 @@ pub fn set_default(tx: &Tx, c: &Choice) -> Result<()> {
     told(tx, id)?;
     wake(tx, &get(tx, id)?)
 }
+const QUOTA_ORDER: &str = "account:shared-backup-quota";
+
+pub(crate) fn quota_order(db: &rusqlite::Connection) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM settings WHERE key=? AND value='true')",
+        [QUOTA_ORDER],
+        |r| r.get(0),
+    )?)
+}
+
+pub(super) fn set_quota_order(tx: &Tx, enabled: bool) -> Result<()> {
+    if enabled {
+        tx.execute(
+            "INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,'true',?)",
+            params![QUOTA_ORDER, tx.now],
+        )?;
+    } else {
+        tx.execute("DELETE FROM settings WHERE key=?", [QUOTA_ORDER])?;
+    }
+    Ok(())
+}
+
 pub fn set_fallback(tx: &Tx, all: &[Choice]) -> Result<()> {
     tx.execute("DELETE FROM provider_choices WHERE position>0", [])?;
     for (i, c) in all.iter().enumerate() {
