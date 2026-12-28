@@ -1,4 +1,5 @@
 import { googleAppsHi } from "./google-apps-hi";
+import { aiRecipientsHi } from "./ai-recipients-hi";
 import { workspacePauseHi } from "./workspace-pause-hi";
 import { teamAuditHi } from "./team-audit-hi";
 import { teamOwnerAccessHi } from "./team-owner-access-hi";
@@ -13,6 +14,7 @@ import { instanceTransferHi } from "./instance-transfer-hi";
 import { serverProvisioningHi } from "./server-provisioning-hi";
 export const hi = {
   ...googleAppsHi,
+  ...aiRecipientsHi,
   ...serverProvisioningHi,
   ...workspacePauseHi,
   ...teamAuditHi,

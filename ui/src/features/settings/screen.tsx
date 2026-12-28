@@ -12,6 +12,7 @@ import { Profiles } from "@/features/browser/profiles";
 import ComputerSettings from "@/features/computer/screen";
 import { RoutineSettings } from "@/features/routines/settings";
 import { Ai } from "./ai";
+import { AiRecipients } from "./ai-recipients";
 import { Billing } from "@/features/billing/screen";
 import { Usage } from "./usage";
 import { Data } from "./data";
@@ -51,6 +52,15 @@ const parts: Part[] = [
     words: "providers model API key local server llm मॉडल",
     needs: "providers.list",
     Body: Ai,
+  },
+  {
+    id: "ai-recipients",
+    title: "Who receives AI work",
+    words:
+      "privacy recipients consent accounts backups check-ins memory reviews approval गोपनीयता खाते सहमति समीक्षा",
+    needs: "providers.list",
+    owner: true,
+    Body: AiRecipients,
   },
   {
     id: "usage",
