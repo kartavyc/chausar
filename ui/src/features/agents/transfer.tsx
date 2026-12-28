@@ -6,7 +6,7 @@ import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Checkbox, Dialog, Field, Input, Select, Textarea } from "@/kit";
 import { go } from "@/shell/router";
-import { reviewAgentFile, type AgentFileReview } from "./bot-exchange";
+import { rakazoManifest, rakazoProfile, reviewAgentFile, type AgentFileReview } from "./bot-exchange";
 import { BotAppRequirements, BotSetupReview } from "./bot-review";
 import { checkText, transferCopy } from "./exchange";
 import { agentName } from "./names";
@@ -36,7 +36,13 @@ export function Transfer({ team, existing }: { team: Agent[]; existing: Agent[] 
   );
 }
 
-type Preview = (AgentFileReview & { originalNames: string[] }) | { kind: "download"; bundle: AgentBundle };
+type Preview =
+  | (AgentFileReview & { originalNames: string[] })
+  | {
+      kind: "download";
+      bundle: AgentBundle;
+      rakazo?: { id: string; original: ReturnType<typeof rakazoProfile> };
+    };
 function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Agent[]; close: () => void }) {
   const call = useCall();
   const ws = useWorkspace();
@@ -81,19 +87,29 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
         });
     });
   const selected = team.find((a) => a.id === id);
-  const preview = () =>
+  const preview = (format: "native" | "rakazo") =>
     attempt(async () => {
       if (!selected?.id) return;
       const bundle = await call("agents.export", { ids: [selected.id] });
       if (!mounted.current) return;
+      if (format === "rakazo") {
+        const original = rakazoProfile(bundle);
+        set({
+          kind: "download",
+          rakazo: { id: selected.id, original },
+          bundle: { format: "chausar.agents/2", agents: [{ agent: original }] },
+        });
+        return;
+      }
       if (bundle.agents.length !== 1) throw new Error(t("The team changed. Select the agent again."));
       checkText(JSON.stringify(bundle));
       set({ bundle, kind: "download" });
     });
   const download = review?.kind === "download";
-  const showSettings = review?.kind === "native" || download;
+  const rakazo = download ? review.rakazo : undefined;
+  const showSettings = review?.kind === "native" || (download && !rakazo);
   const target = review && transferCopy(review.bundle, include);
-  const names = target && !download ? importNameErrors(target, existing) : [];
+  const names = target && (!download || rakazo) ? importNameErrors(target, download ? [] : existing) : [];
   const ready =
     !uncertain &&
     !names.some(Boolean) &&
@@ -107,9 +123,16 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
         checkText(agent.name ?? "");
         if (agent.instructions?.trim()) checkText(agent.instructions);
       }
-      const text = JSON.stringify(target, null, 2);
+      const text = JSON.stringify(rakazo ? rakazoManifest(target) : target, null, 2);
       checkText(text);
       if (download) {
+        if (rakazo) {
+          // Recheck access and the source, without replacing the reviewed edits.
+          const current = await call("agents.export", { ids: [rakazo.id] });
+          if (!mounted.current) return;
+          if (JSON.stringify(rakazoProfile(current)) !== JSON.stringify(rakazo.original))
+            throw new Error(t("The agent changed. Go back and review the setup again."));
+        }
         const href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
         const name = (target.agents[0]?.agent.name ?? "")
           .replace(/[^\p{L}\p{N} -]+/gu, "")
@@ -117,7 +140,7 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
           .slice(0, 60);
         Object.assign(document.createElement("a"), {
           href,
-          download: (name || "Chausar") + ".agent.json",
+          download: rakazo ? "bot-export.json" : (name || "Chausar") + ".agent.json",
         }).click();
         window.setTimeout(() => URL.revokeObjectURL(href), 10000);
         close();
@@ -149,7 +172,9 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
           ? t("Agents added")
           : review
             ? download
-              ? t("Review download")
+              ? rakazo
+                ? t("Review Rakazo setup")
+                : t("Review download")
               : t("Review import")
             : t("Import or export agents")
       }
@@ -171,7 +196,9 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
             </Button>
             <Button kind="primary" busy={busy} disabled={!ready} onClick={finish}>
               {download
-                ? t("Download agent")
+                ? rakazo
+                  ? t("Download Rakazo setup")
+                  : t("Download agent")
                 : tn(target?.agents.length ?? 0, "Add one agent", "Add {n} agents")}
             </Button>
           </>
@@ -240,6 +267,7 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                 <div className="w-full">
                   <Field label={t("Agent to export")}>
                     <Select
+                      disabled={busy}
                       value={id}
                       onChange={choose}
                       placeholder={t("Choose an agent")}
@@ -247,9 +275,14 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                     />
                   </Field>
                 </div>
-                <Button icon={Download} busy={busy} disabled={!selected} onClick={preview}>
-                  {t("Review download")}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button icon={Download} busy={busy} disabled={!selected} onClick={() => preview("native")}>
+                    {t("Review download")}
+                  </Button>
+                  <Button icon={Download} busy={busy} disabled={!selected} onClick={() => preview("rakazo")}>
+                    {t("Review Rakazo setup")}
+                  </Button>
+                </div>
               </section>
             )}
           </>
@@ -272,13 +305,17 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
               />
             )}
             <div className="rounded-lg bg-inner p-3 text-sm text-fg2">
-              {include
+              {rakazo
                 ? t(
-                    "Empty tool or skill lists use workspace defaults. Imported skills wait for review. Import removes browser access, network access and extra folders.",
+                    "Only the name, description and instructions below go into this JSON file. Remove personal details before downloading. Accounts, permissions, skills, routines and files stay here.",
                   )
-                : t(
-                    "Profile only. The new agent uses the workspace AI and core tools, starts by suggesting changes and has no assigned skills. No folders or browser profiles come with it.",
-                  )}
+                : include
+                  ? t(
+                      "Empty tool or skill lists use workspace defaults. Imported skills wait for review. Import removes browser access, network access and extra folders.",
+                    )
+                  : t(
+                      "Profile only. The new agent uses the workspace AI and core tools, starts by suggesting changes and has no assigned skills. No folders or browser profiles come with it.",
+                    )}
             </div>
             {review.kind === "bots" && target && <BotSetupReview setup={review.setup} bundle={target} />}
             {target?.agents.map(({ agent, skills }, i) => {
@@ -311,7 +348,17 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
                     />
                   </Field>
                   {agent.role && <p className="text-sm wrap-anywhere">{agent.role}</p>}
-                  {agent.description && <p className="text-sm wrap-anywhere">{agent.description}</p>}
+                  {rakazo ? (
+                    <Field label={t("Description")}>
+                      <Textarea
+                        disabled={busy}
+                        value={agent.description ?? ""}
+                        onChange={(e) => patch({ description: e.target.value })}
+                      />
+                    </Field>
+                  ) : (
+                    agent.description && <p className="text-sm wrap-anywhere">{agent.description}</p>
+                  )}
                   <Field label={t("Instructions")}>
                     <Textarea
                       disabled={busy || uncertain}

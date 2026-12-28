@@ -17,6 +17,13 @@ vi.mock("@/engine", async (original) => ({
 }));
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
+  Select: ({
+    onChange,
+    options,
+  }: {
+    onChange: (id: string) => void;
+    options: { value: string; label: string }[];
+  }) => <button onClick={() => onChange(options[0]!.value)}>{options[0]!.label}</button>,
   Dialog: ({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) => (
     <div role="dialog" aria-label={title}>
       {children}
@@ -65,6 +72,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(() => root.unmount());
   prefs.set(original);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -160,4 +168,129 @@ it("shows the group and app requirements in Hindi", async () => {
   expect(host.textContent).toContain("निर्यात में शामिल समूह");
   expect(host.textContent).toContain("अलग से सेट अप किए जाने वाले ऐप");
   expect(call).not.toHaveBeenCalled();
+});
+
+const portable = {
+  format: "chausar.agents/3",
+  agents: [
+    {
+      agent: {
+        name: "Proof reader",
+        description: "Original description",
+        instructions: "Check trim marks.",
+        personality: "Private personality",
+        role: "Private role",
+        provider_id: "private-account",
+        wait_for_ai: true,
+        fallbacks: [{ provider_id: "backup-account" }],
+        model: "private-model",
+        tools: ["*"],
+        network: true,
+        autonomy: "full",
+        browser_profile: "private-browser",
+        folder: "private-folder",
+        history: ["private-history"],
+      },
+      skills: ["private-skill"],
+    },
+  ],
+  skills: [{ name: "private-skill", body: "private-body" }],
+};
+const renderExport = () =>
+  act(() => root.render(<Transfer team={[{ ...existing[0]!, hidden: false }]} existing={existing} />));
+
+it("downloads only the edited Rakazo setup and reviews the same JSON as a restricted draft", async () => {
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:setup");
+  const save = vi.fn();
+  const doc = host.ownerDocument;
+  const element = doc.createElement.bind(doc);
+  doc.createElement = (tag) => Object.assign(element(tag), tag === "a" ? { click: save } : {});
+  Object.assign(window, { setTimeout: vi.fn() });
+  call.mockResolvedValueOnce(portable).mockResolvedValueOnce(portable);
+  await renderExport();
+  await click("Import or export agents");
+  expect(button("Review Rakazo setup").getAttribute("disabled")).not.toBeNull();
+  await click("Proof reader");
+  await click("Review Rakazo setup");
+  expect(call).toHaveBeenCalledExactlyOnceWith("agents.export", { ids: ["local"] });
+  expect(host.textContent).toContain("Remove personal details");
+  expect(host.textContent).not.toMatch(/Include model|Private role|Private personality|switch accounts/);
+  const [description, instructions] = host.find((el) => el.tagName === "TEXTAREA");
+  expect(props<ComponentProps<"textarea">>(description!).value).toBe("Original description");
+  await edit(name(), "Paper guide");
+  await edit(description!, "Write to example@example.invalid");
+  await click("Download Rakazo setup");
+  expect(host.textContent).toContain("Remove contact details");
+  expect(create).not.toHaveBeenCalled();
+  await edit(description!, "Checks paper.");
+  await edit(instructions!, "Check the paper size.");
+  await click("Download Rakazo setup");
+  expect(call).toHaveBeenNthCalledWith(2, "agents.export", { ids: ["local"] });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save.mock.contexts[0]).toMatchObject({ href: "blob:setup", download: "bot-export.json" });
+  const blob = create.mock.calls[0]![0] as Blob;
+  expect(blob.type).toBe("application/json");
+  const manifest = JSON.parse(await blob.text());
+  const bot = { name: "Paper guide", description: "Checks paper.", instructions: "Check the paper size." };
+  expect(manifest).toEqual({
+    version: 1,
+    exportedAt: new Date(manifest.exportedAt).toISOString(),
+    bot,
+    memory: [],
+    routines: [],
+    files: [],
+    history: [],
+  });
+  await click("Import or export agents");
+  await change(manifest);
+  expect(host.textContent).toContain("Rakazo bot setup");
+  expect(call).toHaveBeenCalledTimes(2);
+  await click("Add one agent");
+  expect(call).toHaveBeenLastCalledWith("agents.import", {
+    bundle: {
+      format: "chausar.agents/2",
+      skills: [],
+      agents: [
+        {
+          agent: {
+            ...bot,
+            network: false,
+            tools: ["view.show"],
+            skills: [],
+            autonomy: "suggest",
+            plan_first: true,
+          },
+          skills: ["@none"],
+        },
+      ],
+    },
+  });
+});
+
+it("blocks changed, revoked and late downloads after the Hindi review", async () => {
+  prefs.set({ ...original, language: "hi" });
+  const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:setup");
+  const late = Promise.withResolvers<unknown>();
+  call
+    .mockResolvedValueOnce(portable)
+    .mockResolvedValueOnce({ ...portable, agents: [{ agent: { name: "Different" } }] })
+    .mockRejectedValueOnce(new Error("Access revoked"))
+    .mockReturnValueOnce(late.promise);
+  await renderExport();
+  await click("एजेंट आयात या निर्यात करें");
+  await click("Proof reader");
+  await click("Rakazo सेटअप की जाँच करें");
+  expect(host.textContent).toContain("निजी जानकारी हटा दें");
+  const confirm = "Rakazo सेटअप डाउनलोड करें";
+  await click(confirm);
+  expect(host.textContent).toContain("एजेंट बदल गया है");
+  await click(confirm);
+  expect(host.textContent).toContain("Access revoked");
+  await click(confirm);
+  scope.workspace = "binding";
+  await renderExport();
+  await act(async () => late.resolve(portable));
+  expect(button(confirm)).toBeUndefined();
+  expect(call).toHaveBeenCalledTimes(4);
+  expect(create).not.toHaveBeenCalled();
 });

@@ -60,6 +60,56 @@ function id(value: unknown): string | undefined {
   return result;
 }
 
+// Project the authorized single-agent export before review and again after edits.
+// Never spread a native agent or its skill files into a portable setup.
+export function rakazoProfile(bundle: AgentBundle) {
+  const agent = bundle.agents[0]?.agent;
+  if (!agent || bundle.agents.length !== 1) throw new Error(t("The team changed. Select the agent again."));
+  return {
+    name: label(agent.name),
+    description: kept(agent.description ?? ""),
+    instructions: kept(agent.instructions ?? ""),
+  };
+}
+
+export function rakazoManifest(bundle: AgentBundle) {
+  const bot = rakazoProfile(bundle);
+  // Respect both products' creation limits without silently cutting reviewed text.
+  if ([...bot.name].length > 60 || bot.name.length > 80)
+    throw new Error(t("Use a shorter name for this bot."));
+  if (bot.description.length > 4000 || bot.instructions.length > 20000)
+    throw new Error(t("Use up to 4,000 characters for the description and 20,000 for the instructions."));
+  // Free text still needs human review. Refuse common pasted contact and account details.
+  for (const value of Object.values(bot)) {
+    if (
+      /[\p{Cc}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(
+        value.replace(/[\n\r\t]/g, ""),
+      ) ||
+      /\S@\S|(?:\p{Nd}[ ().-]*){9}\p{Nd}|[/\\](?:Users|home)[/\\]|[?&](?:key|signature|code|auth|sig)=/iu.test(
+        value,
+      ) ||
+      /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|ya29\.)[\w-]{10,}|\bBasic\s+[a-z0-9+/]{16,}|\bBearer\s+[\w.+/-]{8,}/i.test(
+        value,
+      ) ||
+      /(?:token|secret|password|passwd|pwd|passcode|api[ _-]?key|authorization|cookie|private[ _-]?key)["']?\s*(?:[:=]|\sis\s)\s*\S/i.test(
+        value,
+      )
+    )
+      throw new Error(
+        t("Remove contact details, private paths, sign-in details and hidden characters before downloading."),
+      );
+  }
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    bot,
+    memory: [],
+    routines: [],
+    files: [],
+    history: [],
+  };
+}
+
 function rakazo(document: Row): Setup {
   if (document.version !== 1) throw currentVersion();
   const bot = document.bot;

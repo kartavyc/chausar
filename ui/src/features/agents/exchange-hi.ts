@@ -26,6 +26,17 @@ export const exchangeHi = {
   "A bot setup export is incomplete or cannot be read.": "बॉट सेटअप की निर्यात फ़ाइल अधूरी है या पढ़ी नहीं जा सकी।",
   "Choose a version 1 bot setup export.": "बॉट सेटअप के संस्करण 1 की निर्यात फ़ाइल चुनें।",
   "Choose an export with at most 100 bots and 100 groups.": "अधिकतम 100 बॉट और 100 समूह वाली निर्यात फ़ाइल चुनें।",
+  "Review Rakazo setup": "Rakazo सेटअप की जाँच करें",
+  "Download Rakazo setup": "Rakazo सेटअप डाउनलोड करें",
+  Description: "विवरण",
+  "Only the name, description and instructions below go into this JSON file. Remove personal details before downloading. Accounts, permissions, skills, routines and files stay here.":
+    "इस JSON फ़ाइल में सिर्फ़ नीचे दिए गए नाम, विवरण और निर्देश जाएँगे। डाउनलोड करने से पहले निजी जानकारी हटा दें। खाते, अनुमतियाँ, कौशल, रूटीन और फ़ाइलें यहीं रहेंगी।",
+  "The agent changed. Go back and review the setup again.": "एजेंट बदल गया है। वापस जाकर सेटअप की फिर से जाँच करें।",
+  "Use a shorter name for this bot.": "इस बॉट के लिए छोटा नाम चुनें।",
+  "Use up to 4,000 characters for the description and 20,000 for the instructions.":
+    "विवरण में अधिकतम 4,000 और निर्देशों में अधिकतम 20,000 अक्षर लिखें।",
+  "Remove contact details, private paths, sign-in details and hidden characters before downloading.":
+    "डाउनलोड करने से पहले संपर्क की जानकारी, निजी पाथ, साइन इन की जानकारी और छिपे हुए अक्षर हटा दें।",
   "Rakazo bot setup": "Rakazo बॉट सेटअप",
   "Grok Bot setup": "Grok Bot सेटअप",
   "This export includes the bot profile. Memory, routines, files, conversation history and appearance stay behind. Rakazo's bot export has no group or app list.":

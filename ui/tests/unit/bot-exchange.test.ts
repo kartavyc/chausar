@@ -1,7 +1,7 @@
 import { crc32, deflateRawSync } from "node:zlib";
 import { expect, it } from "vitest";
 import type { Agent } from "@/contracts";
-import { reviewAgentFile } from "@/features/agents/bot-exchange";
+import { rakazoManifest, reviewAgentFile } from "@/features/agents/bot-exchange";
 import { maxBotFile } from "@/features/agents/bot-zip";
 import { importNameErrors, suggestImportNames } from "@/features/agents/transfer-names";
 
@@ -242,4 +242,29 @@ it("keeps native and text formats and reviews the final names without touching e
   reviewed.agents[1]!.agent.name = "binder 3";
   expect(importNameErrors(reviewed, existing).filter(Boolean)).toHaveLength(2);
   expect(bundle.agents[1]!.agent.name).toBe("Binder 2");
+});
+
+it("requires a single bot and rejects unsafe or oversized edits without truncating the setup", () => {
+  const agent = { name: "काग़ज़" };
+  const bundle = { format: "chausar.agents/1", agents: [{ agent }] };
+  expect(rakazoManifest(bundle).bot).toEqual({ ...agent, description: "", instructions: "" });
+  for (const agents of [[], [...bundle.agents, ...bundle.agents]]) {
+    expect(() => rakazoManifest({ ...bundle, agents })).toThrow(/team changed/);
+  }
+  for (const patch of [
+    { name: " " },
+    { name: "📝".repeat(41) },
+    { name: "x".repeat(61) },
+    { description: "x".repeat(4001) },
+    { instructions: "x".repeat(20001) },
+    { description: "password: synthetic-password" },
+    { instructions: "Bearer synthetic-value" },
+    { instructions: "token=short" },
+    { name: "फोन १२३४५६७८९०" },
+    { instructions: "Call +1 (202) 555-0101" },
+    { description: "/Users/fictional/notes" },
+    { instructions: "See \u202ehidden text" },
+  ]) {
+    expect(() => rakazoManifest({ ...bundle, agents: [{ agent: { ...agent, ...patch } }] })).toThrow();
+  }
 });
