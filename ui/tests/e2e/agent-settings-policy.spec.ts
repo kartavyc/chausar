@@ -1,5 +1,5 @@
 import type { Agent, Conversation, Me, Policy } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 import { pairMember } from "./pair-member";
 
 // A client key is shown once. Keep it out of browser recordings and failure captures.
@@ -67,6 +67,7 @@ for (const language of ["en", "hi"] as const) {
   }) => {
     test.setTimeout(60_000);
     const words = labels[language];
+    await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
     const ws = await app.workspace("Fictional print studio");
     const createAgent = (name: string) =>
       app.call("agents.create", { name, autonomy: "prepare" }, ws) as Promise<Agent>;
