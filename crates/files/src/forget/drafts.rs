@@ -221,10 +221,15 @@ fn remove_snapshot_entries(tx: &Tx, ws: &str, gone: &BTreeSet<String>) -> Result
         let before = entries.len();
         entries.retain(|e| !gone.contains(&e.file_id));
         if entries.len() != before {
-            let bytes: u64 = entries.iter().map(|e| e.size).sum();
+            let count = i64::try_from(entries.len()).map_err(Error::internal)?;
+            let bytes = entries.iter().try_fold(0i64, |total, entry| {
+                total
+                    .checked_add_unsigned(entry.size)
+                    .ok_or_else(|| Error::internal("snapshot size overflow"))
+            })?;
             tx.execute(
                 "UPDATE file_snapshots SET entries=?, files=?, bytes=? WHERE id=?",
-                params![serde_json::to_string(&entries)?, entries.len(), bytes, id],
+                params![serde_json::to_string(&entries)?, count, bytes, id],
             )?;
         }
     }
