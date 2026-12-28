@@ -7299,11 +7299,17 @@ export type InstanceApply = {
   file_id: string;
   seen: string;
   keys: string[];
+  /** Browser language only, including for older clients. */
   include_settings: boolean;
+  /** Separately opt in to server instructions and reply style. */
+  include_guidance?: boolean;
 };
 
 export type InstanceExport = {
+  /** Browser language only, including for older clients. */
   include_settings: boolean;
+  /** Separately opt in to server instructions and reply style. */
+  include_guidance?: boolean;
 };
 
 export type InstanceExported = {
@@ -7313,14 +7319,22 @@ export type InstanceExported = {
   agents: number;
   skills: number;
   settings: string[];
+  server_guidance?: InstanceGuidance | null;
   skipped: number;
+};
+
+export type InstanceGuidance = {
+  instructions: string;
+  personality: string;
 };
 
 export type InstancePreview = {
   seen: string;
+  guidance_blocked: boolean;
   agents: InstanceAgent[];
   skills: string[];
   settings: string[];
+  server_guidance?: InstanceGuidance | null;
   skipped: number;
 };
 
