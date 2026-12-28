@@ -342,7 +342,15 @@ async fn a_manual_run_cannot_change_accounts_after_review() {
     let d = Desk::new().await;
     let r = d.row(&d.save(pick()).await).await;
     let held = d.queue(Some(&r)).await;
+    let open = d.row(&r).await;
+    let again = call(&d.owner, "routines.run_now", json!({"id":r["id"],"expected":r["revision"]})).await;
+    assert_eq!(again["id"], open["run_id"]);
     call(&d.owner, "routines.save", d.edit(&r, Value::Null).await).await;
+    let changed = d.row(&r).await;
+    assert_ne!(changed["revision"], changed["run_revision"]);
+    let press = json!({"id":r["id"], "expected":changed["revision"]});
+    assert_eq!(d.owner.call("routines.run_now", press).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(d.row(&r).await["run_id"], open["run_id"]);
     drop(held);
     let row = d.wait_for(&r, "failed").await;
     assert_eq!(row["last"]["source"], "manual");

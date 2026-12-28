@@ -1,6 +1,13 @@
 import { expect, it } from "vitest";
 import type { RoutineLog } from "@/contracts";
-import { callerConversation, missedTimes, requestedBy, routineOrigin } from "@/features/routines/origin";
+import { prefs } from "@/kit/prefs";
+import {
+  callerConversation,
+  currentRun,
+  missedTimes,
+  requestedBy,
+  routineOrigin,
+} from "@/features/routines/origin";
 import { causeWords } from "@/features/workflows/words";
 
 const names = {
@@ -72,4 +79,40 @@ it("only links a verified caller to a chat in the same workspace", () => {
 it("shows a lower bound when counting reached the limit", () => {
   expect(missedTimes(9999)).toContain("At least");
   expect(missedTimes(1)).toBe("1 missed time");
+});
+
+it("links to the open root and warns when it started from an earlier revision", () => {
+  expect(currentRun({ run_id: null, revision: "new" })).toBeUndefined();
+  const row = { run_id: "old/run", run_revision: "old", revision: "new" };
+  expect(currentRun(row)).toEqual({
+    to: "/workflows/runs/old%2Frun",
+    notice: "This run started with an earlier version of the routine.",
+  });
+  expect(currentRun({ ...row, revision: "old" })?.notice).toBe("A run is already in progress.");
+  expect(currentRun({ ...row, run_revision: null })?.notice).not.toContain("earlier version");
+});
+
+it("explains late recovery in the recorded zone without claiming that a failed run caught up", () => {
+  const provenance = {
+    by: "system:routines",
+    schedule: { every: "1h", timezone: "Asia/Kolkata" },
+    missed: 3,
+    late_by_minutes: 15,
+  };
+  const late = { ...past, provenance };
+  const text = routineOrigin({ ...late, outcome: "failed" }, names);
+  expect(text).toContain("One catch-up run started");
+  expect(text).not.toContain("Caught up in one run");
+  expect(text).toContain("Started 15 minutes late");
+  expect(text.match(/Asia\/Kolkata/g)).toHaveLength(2);
+  expect(routineOrigin({ ...late, source: "manual" }, names)).not.toContain("late");
+  expect(routineOrigin({ ...late, run_id: null, outcome: "skipped" }, names)).not.toContain("late");
+  const before = prefs.get();
+  try {
+    prefs.set((p) => ({ ...p, language: "hi" }));
+    expect(routineOrigin(late, names)).toContain("15 मिनट देर से");
+    expect(currentRun({ run_id: "one", revision: "current" })?.notice).toContain("पहले से");
+  } finally {
+    prefs.set(before);
+  }
 });

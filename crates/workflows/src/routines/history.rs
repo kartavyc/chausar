@@ -6,7 +6,7 @@ use crate::engine::store::{Run, Source};
 use crate::schedule::Schedule;
 use chausar_kernel::event::NewEvent;
 use chausar_kernel::rusqlite::{self, Connection, OptionalExtension, Row, params};
-use chausar_kernel::{Actor, Error, Ms, Result, Tx, db, enum_str};
+use chausar_kernel::{Actor, Error, MINUTE, Ms, Result, Tx, db, enum_str};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -34,6 +34,16 @@ pub struct Provenance {
     /// Times covered by this decision, excluding an on-time start.
     #[serde(default)]
     pub missed: usize,
+    /// The revision at admission. Never infer this from the current routine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    /// An earlier occurrence of this same recurring timer was still open.
+    /// This is not the run of the skipped slot, which has no run of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlap_run_id: Option<String>,
+    /// Delay from the latest due time to admission, for materially late timer runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub late_by_minutes: Option<i64>,
 }
 
 impl Provenance {
@@ -85,6 +95,17 @@ impl Provenance {
             _ => None,
         };
         let mut provenance = self.clone();
+        if run.is_some()
+            && self.schedule.as_ref().is_some_and(|s| s.at.is_none())
+            && r.body.event_watch().is_none()
+        {
+            provenance.revision = Some(r.revision()?);
+            // The scheduler already selected the latest slot, even across a long outage.
+            let minutes = tx.now.saturating_sub(due_at) / MINUTE;
+            if minutes >= 15 {
+                provenance.late_by_minutes = Some(minutes);
+            }
+        }
         if run.is_some()
             && r.body.telegram_reply.is_some()
             && matches!(r.state, super::RoutineState::Active | super::RoutineState::Failing)
@@ -220,12 +241,40 @@ pub(crate) fn for_run(c: &Connection, run: &Run) -> Result<Option<Log>> {
     Ok(log)
 }
 
+/// Only a live run can block another occurrence. The newest log can be a skip,
+/// and the start log can outlive the run until the end job catches up.
+pub(crate) struct Active {
+    pub id: String,
+    pub start: Option<Provenance>,
+}
+
+pub(crate) fn active(db: &Connection, ws: &str, id: &str, include_trial: bool) -> Result<Option<Active>> {
+    let mut query = db.prepare_cached(
+        "SELECT w.id, l.provenance FROM workflow_runs w
+         LEFT JOIN routine_log l ON l.run_id=w.id AND l.routine_id=w.routine_id
+           AND l.outcome='started' AND l.source=w.cause->>'$.source'
+           AND w.mode='live' AND w.root_run_id=w.id AND w.finished_at IS NULL
+           AND (l.source<>'schedule' OR w.cause->>'$.key'='at:'||l.due_at)
+         WHERE w.workspace_id=? AND w.routine_id=? AND w.state IN ('queued','running','waiting')
+           AND (? OR w.cause->>'$.source'<>'test')
+         ORDER BY w.created_at DESC, w.rowid DESC LIMIT 1",
+    )?;
+    Ok(query
+        .query_row(params![ws, id, include_trial], |row| {
+            Ok(Active {
+                id: row.get(0)?,
+                start: row.get::<_, Option<String>>(1)?.and_then(|s| serde_json::from_str(&s).ok()),
+            })
+        })
+        .optional()?)
+}
+
 /// A continuation belongs to the same occurrence. Never start it alongside
 /// another run, and never leave a stale failure on a now successful run.
 pub(crate) fn continuing(tx: &Tx, run: &Run) -> Result<()> {
     let Some(id) = &run.routine_id else { return Ok(()) };
     super::deadline::check_start(&super::get_row(tx, id)?, tx.now)?;
-    if super::tick::open_run(tx, id)? {
+    if active(tx, &run.workspace_id, id, false)?.is_some() {
         return Err(
             Error::conflict("It is already running.").recovery("Wait for it to finish, or stop it first.")
         );

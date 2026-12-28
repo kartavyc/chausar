@@ -22,6 +22,9 @@ pub struct RoutineRow {
     pub last: Option<Log>,
     /// The run going on now, and what it waits for.
     pub run_id: Option<String>,
+    /// Revision of the open run, when recorded. It can differ from the saved routine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_revision: Option<String>,
     /// A workflow it started that needs a person. Its question belongs to that run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attention_run_id: Option<String>,
@@ -124,24 +127,41 @@ fn rows(ctx: &Ctx, only: Option<&str>) -> Result<Vec<RoutineRow>> {
                 if let Some((threads, log)) = threads.as_deref().zip(last.as_mut()) {
                     private_input(threads, c, &ws, log)?;
                 }
-                let run_id: Option<String> = c
-                    .query_row("SELECT id FROM workflow_runs WHERE routine_id=? AND workspace_id=? AND state IN ('queued','running','waiting') ORDER BY created_at DESC LIMIT 1", [&r.id, &ws], |x| x.get(0))
-                    .optional()?;
+                let active = routines::active(c, &ws, &r.id, true)?;
+                let run_revision = active.as_ref().and_then(|a| a.start.as_ref()?.revision.clone());
+                let run_id = active.map(|a| a.id);
                 let attention_run_id = match run_id.as_deref() {
-                    Some(root) => c.query_row(
-                        "SELECT w.id FROM workflow_runs w JOIN workflow_steps s ON s.run_id=w.id
+                    Some(root) => c
+                        .query_row(
+                            "SELECT w.id FROM workflow_runs w JOIN workflow_steps s ON s.run_id=w.id
                          WHERE w.workspace_id=?1 AND s.workspace_id=?1 AND w.root_run_id=?2 AND w.id<>?2
                            AND w.state IN ('running','waiting') AND s.state='waiting'
                            AND (s.wait_kind IN ('person','approval','connection','receipt','check')
                                 OR json_extract(s.wait,'$.asks') IS NOT NULL)
                          ORDER BY s.rowid LIMIT 1",
-                        [&ws, root], |row| row.get::<_,String>(0),
-                    ).optional()?,
+                            [&ws, root],
+                            |row| row.get::<_, String>(0),
+                        )
+                        .optional()?,
                     None => None,
                 };
-                let waits = attention_run_id.as_ref().or(run_id.as_ref()).map(|id| waits(c, id, &mut work)).transpose()?.unwrap_or_default();
+                let waits = attention_run_id
+                    .as_ref()
+                    .or(run_id.as_ref())
+                    .map(|id| waits(c, id, &mut work))
+                    .transpose()?
+                    .unwrap_or_default();
                 let reads = routines::mcp_events::lines(ctx, c, &r.body);
-                Ok(RoutineRow { revision: r.revision()?, routine: r, last, run_id, attention_run_id, waits, reads })
+                Ok(RoutineRow {
+                    revision: r.revision()?,
+                    routine: r,
+                    last,
+                    run_id,
+                    run_revision,
+                    attention_run_id,
+                    waits,
+                    reads,
+                })
             })
             .collect()
     })

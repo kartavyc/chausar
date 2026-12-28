@@ -3,7 +3,7 @@
 use super::{
     LogOutcome, OnlyIf, Routine, RoutineAction, RoutineBody, RoutineCheck, get_row, line_up, local, next_time,
 };
-use super::{deadline, file_watch, history::Provenance, mcp_events, script};
+use super::{active, deadline, file_watch, history::Provenance, mcp_events, script};
 use crate::compare;
 use crate::def::{CatchUp, Definition, Edge, Kind, Node};
 use crate::engine::start::{self, NewRun};
@@ -133,19 +133,6 @@ async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz
     Ok(Look { result, mark, go, approval: None })
 }
 
-pub(super) fn open_run(tx: &Connection, id: &str) -> Result<bool> {
-    pending(tx, id, false)
-}
-
-// A trial cannot suppress a scheduled occurrence, but another click must
-// still wait for it so two different requests cannot launch duplicate tests.
-fn pending(tx: &Connection, id: &str, include_trial: bool) -> Result<bool> {
-    Ok(tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE routine_id=? AND (? OR cause->>'$.source'<>'test') AND state IN ('queued','running','waiting'))",
-        params![id,include_trial],
-        |r| r.get(0),
-    )?)
-}
 fn begin(
     tx: &Tx,
     r: &Routine,
@@ -204,25 +191,56 @@ struct Tick {
     id: String,
     at: Ms,
 }
+impl Tick {
+    // A stale delivery can have the very same routine and due time as the
+    // replacement job. Only the scheduler's current claim may consume the slot.
+    fn claimed(&self, job: &JobCtx, db: &Connection, r: &Routine) -> Result<bool> {
+        if r.next_at != Some(self.at)
+            || !matches!(r.state, RoutineState::Active | RoutineState::Failing)
+            || job.workspace()? != r.workspace_id
+        {
+            return Ok(false);
+        }
+        Ok(db
+            .prepare_cached(
+                "SELECT 1 FROM jobs WHERE id=? AND workspace_id=? AND kind='routines.tick'
+             AND state='running' AND attempts=? AND dedupe=?",
+            )?
+            .exists(params![
+                job.job.id,
+                r.workspace_id,
+                job.job.attempts,
+                format!("routine:{}:{}", self.id, self.at)
+            ])?)
+    }
+}
 struct TickJob;
 #[async_trait::async_trait]
 impl JobHandler for TickJob {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let p: Tick = job.payload()?;
-        let mine = |r: &Routine| {
-            matches!(r.state, RoutineState::Active | RoutineState::Failing) && r.next_at == Some(p.at)
-        };
-        let previous = match job.read(|c| get_row(c, &p.id)) {
-            Ok(r) if mine(&r) => r,
-            Ok(_) => return Outcome::done(),
+        let previous = match job.read(|db| {
+            let r = get_row(db, &p.id)?;
+            Ok(p.claimed(&job, db, &r)?.then_some(r))
+        }) {
+            Ok(Some(r)) => r,
+            Ok(None) => return Outcome::done(),
             Err(e) if e.code == Code::NotFound => return Outcome::done(),
             Err(e) => return Err(e),
         };
+        // Keep the wake across a shutdown or a workspace hold. The queue
+        // ignores the result altogether if the job itself was cancelled.
+        let suspended = |db: &Connection| -> Result<bool> {
+            Ok(job.cancel.is_cancelled() || chausar_kernel::hold::is_held(db, &previous.workspace_id)?)
+        };
+        if job.read(suspended)? {
+            return Ok(Outcome::Again { at: p.at });
+        }
         let before = job.k.now();
         if previous.body.ends_at.is_some_and(|end| before >= end) {
             return job.k.db().write_as("system:routines", |tx| {
                 let r = get_row(tx, &p.id)?;
-                if mine(&r) && !deadline::expire(tx, &r)? {
+                if p.claimed(&job, tx, &r)? && (suspended(tx)? || !deadline::expire(tx, &r)?) {
                     return Ok(Outcome::Again { at: p.at });
                 }
                 Outcome::done()
@@ -234,7 +252,7 @@ impl JobHandler for TickJob {
         // A skipped occurrence must not even contact the read-only check.
         // Re-evaluate eligibility under the writer lock after any slow read.
         let slot = |db: &Connection| {
-            if previous.body.check.is_none() || open_run(db, &p.id)? {
+            if previous.body.check.is_none() || active(db, &previous.workspace_id, &p.id, false)?.is_some() {
                 return Ok(None);
             }
             let tz = base::workspace(db, &previous.workspace_id)?.timezone;
@@ -253,7 +271,13 @@ impl JobHandler for TickJob {
         };
         job.k.db().write_as("system:routines", |tx| {
             let r = get_row(tx, &p.id)?;
-            if !mine(&r) || deadline::expire(tx, &r)? {
+            if !p.claimed(&job, tx, &r)? {
+                return Outcome::done();
+            }
+            if suspended(tx)? {
+                return Ok(Outcome::Again { at: p.at });
+            }
+            if deadline::expire(tx, &r)? {
                 return Outcome::done();
             }
             // The clock may have gone back after claim or during a slow check.
@@ -275,11 +299,23 @@ impl JobHandler for TickJob {
                 Some(_) if policy == CatchUp::Skip => n.saturating_sub(1),
                 Some(d) => d.missed,
             };
-            let start = Provenance::scheduled(&r, &tz, policy, missed)?;
+            let mut start = Provenance::scheduled(&r, &tz, policy, missed)?;
             let mut failures = r.failures;
             if decision.is_none() {
                 start.log(tx, &r, at, LogOutcome::Missed, None, None)?;
-            } else if open_run(tx, &r.id)? {
+            } else if let Some(open) = active(tx, &r.workspace_id, &r.id, false)? {
+                // Manual runs and older instructions still block overlap. Only
+                // identify the same recurring timer when its evidence matches.
+                if r.body.schedule.at.is_none()
+                    && r.body.event_watch().is_none()
+                    && let Some(old) = open.start
+                    && old.source() == Source::Schedule
+                    && old.by == start.by
+                    && old.schedule == start.schedule
+                    && old.revision.as_deref() == Some(&r.revision()?)
+                {
+                    start.overlap_run_id = Some(open.id);
+                }
                 start.log(tx, &r, at, LogOutcome::Skipped, None, None)?;
             } else {
                 // A slow read can cross another due time or a workspace time zone change.
@@ -413,7 +449,7 @@ pub(crate) async fn request_run(
     request: Option<&str>,
     trial: bool,
 ) -> Result<Run> {
-    let start = Provenance { trial, ends_at: r.body.ends_at, ..Provenance::requested(&ctx.actor) };
+    let mut start = Provenance { trial, ends_at: r.body.ends_at, ..Provenance::requested(&ctx.actor) };
     // A retry can arrive after the first run finished, or while its check is
     // in flight. Check again under the writer lock before starting anything.
     let key = request_key(request, trial);
@@ -431,6 +467,46 @@ pub(crate) async fn request_run(
     deadline::check_start(&r, ctx.k.now())?;
     if trial && !matches!(r.body.action, RoutineAction::Agent { .. }) {
         return Err(Error::invalid("Choose an agent routine for a test conversation."));
+    }
+    // A new explicit key requests separate work. Unkeyed direct presses may
+    // return the owner's active run, but never a script, page, trial or agent.
+    let direct = !trial && hands::is_owner(&ctx.actor) && ctx.approval().is_none() && !ctx.is_local_script();
+    let revision = r.revision()?;
+    if direct {
+        start.revision = Some(revision.clone());
+    }
+    let pending = |tx: &Tx| -> Result<Option<Run>> {
+        crate::ops::runs::may_start(ctx, tx)?;
+        if let Some(old) = existing(tx)? {
+            return Ok(Some(old));
+        }
+        let now = super::get(tx, &r.workspace_id, &r.id)?;
+        now.check_revision(Some(&revision))?;
+        deadline::check_start(&now, tx.now)?;
+        let Some(open) = active(tx, &now.workspace_id, &now.id, true)? else {
+            return Ok(None);
+        };
+        if direct
+            && key.is_none()
+            && matches!(now.state, RoutineState::Active | RoutineState::Failing)
+            && let Some(previous) = open.start
+            && previous.source() == Source::Manual
+            && previous.by == start.by
+            && previous.revision == start.revision
+        {
+            let run = store::run(tx, &open.id)?;
+            if run.cause.source == Source::Manual && run.cause.by == start.by && run.cause.key.is_none() {
+                return Ok(Some(run));
+            }
+        }
+        Err(Error::conflict("It is already running.").recovery("Wait for it to finish, or stop it first."))
+    };
+    // A repeat must not perform a preliminary read or execute a check script.
+    if (direct || trial)
+        && r.body.check.is_some()
+        && let Some(old) = ctx.write(pending)?
+    {
+        return Ok(old);
     }
     let starter = hands::caller(ctx, Part::Started).await;
     let at = ctx.k.now();
@@ -451,35 +527,29 @@ pub(crate) async fn request_run(
                 // Said where the owner looks back, as when it comes round by itself.
                 Err(e) => {
                     let e = Error { message: looked(&r, &e), ..e };
-                    ctx.write(|tx| {
-                        let current = get_row(tx, &r.id)?;
-                        current.check_revision(Some(&r.revision()?))?;
-                        deadline::check_start(&current, tx.now)?;
-                        start.log(tx, &r, at, LogOutcome::Failed, None, Some(&e))
+                    let old = ctx.write(|tx| {
+                        if let Some(old) = pending(tx)? {
+                            return Ok(Some(old));
+                        }
+                        start.log(tx, &r, at, LogOutcome::Failed, None, Some(&e))?;
+                        Ok(None)
                     })?;
-                    return Err(e);
+                    return old.ok_or(e);
                 }
             }
         }
         None => None,
     };
     ctx.write(|tx| {
-        crate::ops::runs::may_start(ctx, tx)?;
-        if let Some(old) = existing(tx)? {
+        if let Some(old) = pending(tx)? {
             return Ok(old);
         }
         // What was looked at and judged is what runs.
         let now = get_row(tx, &r.id)?;
-        if now.revision()? != r.revision()?
-            || now.body.schedule.zone(&base::workspace(tx, &r.workspace_id)?.timezone)? != zone
-        {
+        if now.body.schedule.zone(&base::workspace(tx, &r.workspace_id)?.timezone)? != zone {
             return Err(
                 Error::conflict("It was changed just now.").recovery("Look at it, then run it again.")
             );
-        }
-        if pending(tx, &r.id, true)? {
-            return Err(Error::conflict("It is already running.")
-                .recovery("Wait for it to finish, or stop it first."));
         }
         if let Some(look) = &seen {
             script::standing(&ctx.k, tx, &now, look.approval.as_ref())?;

@@ -31,7 +31,7 @@ import { Link } from "@/shell/router";
 import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
 import { eventWatch } from "./mcp-event";
-import { handoffLine, occurrence, routineOrigin } from "./origin";
+import { currentRun, handoffLine, occurrence, routineOrigin } from "./origin";
 import { canReviewReply, RoutineReply } from "./reply";
 import { CheckScriptReview } from "./script-review";
 import { TOPICS, doing, outcomes, states, waits, whenOf } from "./words";
@@ -135,9 +135,12 @@ function Detail({
   const run = useAction("routines.run_now", {
     onSuccess: () => {
       request.current = null;
+      void refresh();
     },
   });
   const separate = Boolean(r.last?.run_id && (r.last.outcome === "failed" || r.last.outcome === "stopped"));
+  const current = currentRun(r);
+  const canSeeRuns = useMay("workflows.run_get");
   const attention = r.attention_run_id ?? r.run_id;
   const owner = useOwner();
   const canTest = useHas("routines.test");
@@ -189,6 +192,16 @@ function Detail({
           </p>
         )}
       </div>
+      {current && (
+        <p role="status" className="text-sm text-fg2">
+          {current.notice}{" "}
+          {canSeeRuns && (
+            <Link className="underline underline-offset-2" to={current.to}>
+              {t("Open the current run")}
+            </Link>
+          )}
+        </p>
+      )}
       {questions.data?.map((q) => (
         <QuestionCard key={q.id} question={q} />
       ))}
@@ -403,6 +416,14 @@ function Detail({
                   }
                   actions={
                     <>
+                      {canSeeRuns && x.outcome === "skipped" && x.provenance?.overlap_run_id && (
+                        <Link
+                          className="text-sm text-link hover:underline"
+                          to={`/workflows/runs/${encodeURIComponent(x.provenance.overlap_run_id)}`}
+                        >
+                          {t("Open the earlier scheduled run")}
+                        </Link>
+                      )}
                       {owner && x.run_id && canReviewReply(r, x) && <RoutineReply r={r} runId={x.run_id} />}
                       {canOpen && x.thread_id && (
                         <Link

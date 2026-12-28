@@ -1,4 +1,4 @@
-import type { RoutineLog, Run, WorkflowSchedule } from "@/contracts";
+import type { RoutineLog, RoutineRow, Run, WorkflowSchedule } from "@/contracts";
 import { whoOf } from "@/features/workflows/hands";
 import { scheduleWords } from "@/features/workflows/words";
 import { t, tn } from "@/i18n";
@@ -63,6 +63,18 @@ export function missedTimes(missed: number) {
     : tn(missed, "1 missed time", "{n} missed times");
 }
 
+/** Use the open root, even if the latest history entry is a skipped time. */
+export function currentRun(row: Pick<RoutineRow, "run_id" | "run_revision" | "revision">) {
+  if (!row.run_id) return;
+  return {
+    to: `/workflows/runs/${encodeURIComponent(row.run_id)}`,
+    notice:
+      row.run_revision && row.run_revision !== row.revision
+        ? t("This run started with an earlier version of the routine.")
+        : t("A run is already in progress."),
+  };
+}
+
 export function routineOrigin(log: RoutineLog, names: Names) {
   const p = log.provenance;
   if (log.outcome === "cutoff")
@@ -75,7 +87,20 @@ export function routineOrigin(log: RoutineLog, names: Names) {
   if (missed > 0) {
     line += " · " + missedTimes(missed);
     if (p?.catch_up === "skip") line += " · " + t("Missed times left out");
-    else if (log.run_id) line += " · " + t("Caught up in one run");
+    else if (log.run_id)
+      line +=
+        " · " +
+        (log.outcome === "done" || log.outcome === "nothing_new"
+          ? t("Caught up in one run")
+          : t("One catch-up run started"));
+  }
+  if (log.run_id && p?.late_by_minutes && p.schedule && !p.schedule.at) {
+    line +=
+      " · " +
+      t("Started {n} minutes late at {time}", {
+        n: p.late_by_minutes,
+        time: occurrence(log.at, p.schedule.timezone),
+      });
   }
   return line;
 }
