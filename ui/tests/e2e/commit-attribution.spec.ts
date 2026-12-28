@@ -1,9 +1,10 @@
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 test("Git credit defaults off, can be overridden per agent, and follows the server again", async ({
   fresh,
   page,
 }) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
   const ws = await fresh.workspace("Fictional bookshop");
   const other = await fresh.workspace("Fictional workshop");
   const { id: agent } = (await fresh.call("agents.create", { name: "Mira" }, ws)) as { id: string };
@@ -54,6 +55,7 @@ test("Git credit defaults off, can be overridden per agent, and follows the serv
 });
 
 test("Git credit choices are available in Hindi and survive reload", async ({ fresh, page }) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
   const ws = await fresh.workspace("काल्पनिक दुकान");
   const { id } = (await fresh.call("agents.create", { name: "आशा" }, ws)) as { id: string };
   await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
