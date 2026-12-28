@@ -2538,6 +2538,28 @@ export type ChannelFolders = {
   folders: OwnerFolder[];
 };
 
+export type ChannelMember = {
+  key: string;
+  name: string;
+};
+
+export type ChannelMemberQuery = {
+  /** Omit for a new chat. Existing chats return just the current selection. */
+  id?: string | null;
+  agent_ids?: string[];
+};
+
+export type ChannelMemberSelection = {
+  revision: string;
+  keys: string[];
+};
+
+export type ChannelMembers = {
+  revision: string;
+  people: ChannelMember[];
+  pending_invite: boolean;
+};
+
 export type ChannelMemories = {
   entries: ChannelMemory[];
   revision: string;
@@ -2771,12 +2793,16 @@ export type Check = {
 };
 
 export type Check2 = {
+  agent_id: string;
+};
+
+export type Check3 = {
   what: string;
   ok: boolean;
   detail?: string | null;
 };
 
-export type Check3 = {
+export type Check4 = {
   /** Full path of a folder with copies of the old service's seven databases. */
   folder: string;
   options?: Options;
@@ -3877,6 +3903,8 @@ export type Conversation = {
   channel_id?: string | null;
   channel_state?: ConversationState | null;
   channel_quiet?: boolean;
+  /** Only projected for the selected member opening a team chat. */
+  selected_member?: boolean;
   /** The current human reader's exact-chat setting. Zero is muted, otherwise a Unix time in milliseconds. */
   alerts_paused_until?: number | null;
   about?: About | null;
@@ -3938,6 +3966,8 @@ export type ConversationCreate = {
   purpose?: string | null;
   /** The owner's optional 96 × 96 RGBA picture in lowercase hexadecimal. */
   picture?: string | null;
+  /** Optional owner selection from conversations.channel_members. Does not change access. */
+  members?: ChannelMemberSelection | null;
 };
 
 export type ConversationHistoryCursor = {
@@ -6237,7 +6267,7 @@ export type FromTemplate2 = {
 };
 
 export type Gate = {
-  checks: Check2[];
+  checks: Check3[];
   confirm: Ask5[];
 };
 
@@ -13951,6 +13981,11 @@ export type ReaderView = {
   conflict: boolean;
 };
 
+export type Ready = {
+  task_review: boolean;
+  count: number;
+};
+
 export type Reason = {
   id: string;
 };
@@ -14692,6 +14727,25 @@ export type ReportSave = {
   body: string;
 };
 
+export type RepositoryFile = {
+  path: string;
+  base64: string;
+};
+
+export type RepositoryPreview = {
+  repository: string;
+  revision: string;
+  folder: string;
+  files: RepositoryFile[];
+  omitted: number;
+};
+
+export type RepositorySource = {
+  repository: string;
+  revision: string;
+  folder?: string;
+};
+
 export type Request = {
   /** The full task, with any context needed to answer it. Only this text is sent to the AI. */
   text: string;
@@ -15408,6 +15462,8 @@ export type RoutineLog = {
   run_id?: string | null;
   /** Dedicated conversation for this occurrence, when available in routine history. */
   thread_id?: string | null;
+  /** This occurrence reached its own agent step. Reply access is checked in chat. */
+  agent_step?: boolean;
   note?: string | null;
   handoffs?: RoutineHandoff[];
   recovery?: string | null;
@@ -16162,7 +16218,7 @@ export type Seen = {
 export type Seen2 = {
   at: number;
   step: CutoverState;
-  checks: Check2[];
+  checks: Check3[];
   confirm: Ask5[];
 };
 
@@ -19945,6 +20001,13 @@ export type Watch = {
   why?: string | null;
 };
 
+export type WatchApproval = {
+  id: string;
+  seen: string;
+  /** Compare the version displayed. Only the engine sets the new deadline. */
+  expires_at: number;
+};
+
 export type WatchId = {
   id: string;
 };
@@ -21600,6 +21663,8 @@ export interface Ops {
   "approvals.list": { input: ApprovalsList; output: Approval[] };
   /** Look at an edited request (read) */
   "approvals.preview": { input: EditedRequest; output: Facts };
+  /** Keep a request open while reviewing it (write) */
+  "approvals.watch": { input: WatchApproval; output: boolean };
   /** Turn off audit forwarding (admin) */
   "audit.forwarding_disable": { input: Empty; output: Done };
   /** Turn on audit forwarding (admin) */
@@ -22027,7 +22092,7 @@ export interface Ops {
   /** Bring in records that were checked (write) */
   "careers.import_apply": { input: ById; output: Import };
   /** Check copies of the old service's records (write) */
-  "careers.import_check": { input: Check3; output: Import };
+  "careers.import_check": { input: Check4; output: Import };
   /** List imports from the old service (read) */
   "careers.imports": { input: Empty; output: Import[] };
   /** Record that an interview took place (write) */
@@ -22544,6 +22609,8 @@ export interface Ops {
   "conversations.channel_alerts": { input: ById; output: ChannelAlertPreference };
   /** See team chat folders (read) */
   "conversations.channel_folders": { input: ById; output: ChannelFolders };
+  /** See team chat members (read) */
+  "conversations.channel_members": { input: ChannelMemberQuery; output: ChannelMembers };
   /** See team chat memories (read) */
   "conversations.channel_memories": { input: ById; output: ChannelMemories };
   /** Choose the AI for this chat (write) */
@@ -23084,6 +23151,8 @@ export interface Ops {
   "market.installed": { input: MarketSearch; output: MarketFound };
   /** Remove an installed package (delete) */
   "market.remove": { input: MarketInstallation; output: MarketRemoved };
+  /** Preview a pinned repository plugin (fetch) */
+  "market.repository_preview": { input: RepositorySource; output: RepositoryPreview };
   /** Decide whether to share this version (write) */
   "market.review": { input: MarketReview; output: MarketSubmission };
   /** Read the submitted files (read) */
@@ -24096,6 +24165,8 @@ export interface Ops {
   "tasks.chat_follow_ups": { input: ChatFollowUpsQuery; output: ChatFollowUps };
   /** Background tasks in this chat (read) */
   "tasks.chat_jobs": { input: ChatJobsQuery; output: ChatJobs };
+  /** Check whether open tasks need a daily review (read) */
+  "tasks.check_in_ready": { input: Check2; output: Ready };
   /** Create a task (write) */
   "tasks.create": { input: TaskCreate; output: Task };
   /** Create a task with a person responsible (write) */

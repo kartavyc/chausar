@@ -3529,6 +3529,10 @@
       "crate": "server"
     },
     {
+      "text": "Check that it is public and try again.",
+      "crate": "market"
+    },
+    {
       "text": "Check that it is running and reachable from here (chausar status on that machine).",
       "crate": "server"
     },
@@ -4013,6 +4017,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check whether open tasks need a daily review",
+      "crate": "agents"
+    },
+    {
       "text": "Check whether someone agreed",
       "crate": "outreach"
     },
@@ -4435,6 +4443,10 @@
     {
       "text": "Choose a slide style and add a picture for each photo slide.",
       "crate": "content"
+    },
+    {
+      "text": "Choose a smaller plugin subfolder or a smaller repository.",
+      "crate": "market"
     },
     {
       "text": "Choose a specific project folder.",
@@ -5793,6 +5805,10 @@
       "crate": "connect"
     },
     {
+      "text": "Could not read this repository from GitHub.",
+      "crate": "market"
+    },
+    {
       "text": "Could not scroll.",
       "crate": "computer"
     },
@@ -6581,6 +6597,10 @@
       "crate": "agents"
     },
     {
+      "text": "Enter a folder path inside the repository.",
+      "crate": "market"
+    },
+    {
       "text": "Enter a model name of up to 256 characters without a key or password.",
       "crate": "providers"
     },
@@ -6595,6 +6615,10 @@
     {
       "text": "Enter a passkey name with up to 64 characters.",
       "crate": "server"
+    },
+    {
+      "text": "Enter a public GitHub repository URL.",
+      "crate": "market"
     },
     {
       "text": "Enter a public HTTPS product page address without sign-in details.",
@@ -6699,6 +6723,10 @@
     {
       "text": "Enter the exact amount and a three-letter currency code.",
       "crate": "content"
+    },
+    {
+      "text": "Enter the full 40-character commit SHA.",
+      "crate": "market"
     },
     {
       "text": "Enter the key for this account.",
@@ -7493,8 +7521,20 @@
       "crate": "files"
     },
     {
+      "text": "GitHub could not find this public repository or revision.",
+      "crate": "market"
+    },
+    {
       "text": "GitHub could not finish the device sign-in.",
       "crate": "connect"
+    },
+    {
+      "text": "GitHub did not return the requested repository snapshot.",
+      "crate": "market"
+    },
+    {
+      "text": "GitHub is limiting repository previews.",
+      "crate": "market"
     },
     {
       "text": "Give Chausar access to the folder, or choose another one.",
@@ -8149,10 +8189,6 @@
       "crate": "agents"
     },
     {
-      "text": "If it is still wanted, it will be asked again.",
-      "crate": "kernel"
-    },
-    {
       "text": "If they belong to {name}, allow them in Settings, AI.",
       "crate": "providers"
     },
@@ -8689,6 +8725,10 @@
       "crate": "content"
     },
     {
+      "text": "It looks for stale open tasks only when the agent is free to give a reply without tools.",
+      "crate": "workflows"
+    },
+    {
       "text": "It makes",
       "crate": "content"
     },
@@ -8915,6 +8955,10 @@
     {
       "text": "Keep a private copy of a note",
       "crate": "agents"
+    },
+    {
+      "text": "Keep a request open while reviewing it",
+      "crate": "kernel"
     },
     {
       "text": "Keep a team post within 4,000 characters.",
@@ -11797,6 +11841,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can review a repository plugin.",
+      "crate": "market"
+    },
+    {
       "text": "Only the owner can review and send a direct WhatsApp reply from Inbox.",
       "crate": "connect"
     },
@@ -12991,6 +13039,10 @@
     {
       "text": "Preview a file",
       "crate": "files"
+    },
+    {
+      "text": "Preview a pinned repository plugin",
+      "crate": "market"
     },
     {
       "text": "Preview a playbook",
@@ -15957,6 +16009,10 @@
       "crate": "agents"
     },
     {
+      "text": "See team chat members",
+      "crate": "agents"
+    },
+    {
       "text": "See team chat memories",
       "crate": "agents"
     },
@@ -16507,6 +16563,10 @@
     {
       "text": "Set up organization sign-in on this computer first.",
       "crate": "server"
+    },
+    {
+      "text": "Set up task review as a quiet daily check-in for one agent.",
+      "crate": "workflows"
     },
     {
       "text": "Set up the incoming greeting in Twilio first.",
@@ -17075,6 +17135,10 @@
     {
       "text": "Start a new one.",
       "crate": "plans"
+    },
+    {
+      "text": "Start a new request if you still want this action.",
+      "crate": "kernel"
     },
     {
       "text": "Start a new task in a workspace with no other readers or unused invitations.",
@@ -18915,6 +18979,10 @@
     {
       "text": "That step no longer exists.",
       "crate": "workflows"
+    },
+    {
+      "text": "That subfolder is not in the pinned revision.",
+      "crate": "market"
     },
     {
       "text": "That tab is closed.",
@@ -22477,6 +22545,10 @@
       "crate": "connect"
     },
     {
+      "text": "This agent already has a daily task review.",
+      "crate": "workflows"
+    },
+    {
       "text": "This agent already has twenty open message requests.",
       "crate": "agents"
     },
@@ -22702,7 +22774,7 @@
     },
     {
       "text": "This check-in changed before it could start.",
-      "crate": "workflows"
+      "crate": "agents"
     },
     {
       "text": "This code is incorrect or no longer valid.",
@@ -23553,6 +23625,10 @@
       "crate": "agents"
     },
     {
+      "text": "This repository snapshot is too large to review.",
+      "crate": "market"
+    },
+    {
       "text": "This repository's settings start other programs ({why}), and Chausar cannot keep them inside on this computer.",
       "crate": "files"
     },
@@ -23646,6 +23722,14 @@
     },
     {
       "text": "This routine now needs the full workflow editor.",
+      "crate": "workflows"
+    },
+    {
+      "text": "This routine paused after 5 failures for the same reason. Check the account and model in AI settings, then resume the routine.",
+      "crate": "workflows"
+    },
+    {
+      "text": "This routine paused. Sign in again in AI settings, then resume the routine.",
       "crate": "workflows"
     },
     {
@@ -25143,6 +25227,10 @@
     {
       "text": "WAHA returned an unreadable message list.",
       "crate": "connect"
+    },
+    {
+      "text": "Wait a few minutes and try again.",
+      "crate": "market"
     },
     {
       "text": "Wait a minute, then try again. Without it the old service would send it a second time.",

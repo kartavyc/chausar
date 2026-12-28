@@ -4,6 +4,8 @@ These are the operations other modules build on. Owners implement them exactly; 
 
 ## Calls, rules and approvals (kernel)
 
+- `permissions.allow_chat_tool` accepts the reviewed tool, definition, server version, agent name and version, and chat identity where applicable. The owner can grant that agent access only if the current connection, chat, tool classification and access rules still permit it.
+- `approvals.watch {id, seen, expires_at}` lets the owner renew a visible interactive review. A waiting request expires after 30 unattended minutes or sooner if the underlying step has an earlier deadline. The server checks the displayed version and enforces the original cutoff. Detached requests keep their deadlines.
 - Only the host owner can read or change the `server.provisioning` key with `settings.get` and `settings.set`. Optional `max_email_accounts` and `max_workspaces` apply at admission. The currency, time zone and language in `workspace_defaults` apply to new workspaces.
 - `workspaces.pause_status {}` returns the current revision for `workspaces.set_paused {revision, paused}`. Pausing stops active work and prevents new admissions. Resuming skips missed schedules and cannot release a restore hold.
 
@@ -71,6 +73,8 @@ These are the operations other modules build on. Owners implement them exactly; 
 
 ## agents
 
+- `memory.search_archive {query, agent_id?, offset?}` returns replaced notes and a continuation flag to the owner on the host. Omit the agent for shared notes. The search respects expiry and leaves ordinary recall unchanged.
+- `conversations.channel_members {agent_ids}` gives the owner eligible people and a revision. Supply `members: {revision, keys}` to `conversations.create` to save the reviewed selection with a group. A new lookup with `{id}` returns the current selection. The roster grants no access. A selected reader can see their own selection on the chat.
 - `agents.commit_attribution {agent_id?}` returns the previous choice for `agents.set_commit_attribution {previous, choice}`. The server starts off. An agent may inherit with `default` or override with `on` or `off`. A change of effective credit starts a fresh provider session.
 - `agents.duplicate` can include `grant_browser_profile {id, name}` after an owner reviews the named profile. The copy and the grant are saved together. The default is no browser grant.
 - A main team chat accepts optional `purpose` and `picture` in `conversations.create` from an owner. `messages.queue_cancel` refuses a held item until its editor releases it.
@@ -329,6 +333,8 @@ From the first conversation to work that runs (`docs/design/first-conversation.m
 
 ## workflows
 
+- `routines.reply_target` checks the linked Telegram conversation. `routines.review_reply {run_id, expected}` returns the destination and final text for the host owner. Pass that review back to `routines.send_reply` for a single delivery. The server checks the run, route and account again.
+- Repeating a manual start while the same revision is running can return that run. Scheduled ticks coalesce missed work and skip active runs. History marks occurrences that reached their agent step so the UI can look for a reply under the current reader’s access.
 Read `workflows.guide` for the rules with every setting; it is what agents and the drafting model read.
 
 - Definition: `{nodes:[{id, kind, title, config{}, position{x,y}, on_error?: stop|continue|branch, retry?{attempts, delay_secs?}, timeout_secs?, join?: all|any, note?}], edges:[{from, port?, to, type?}], inputs?[Field], settings?{timezone?, max_running?, when_busy?: queue|skip, values?{}}}`. Kinds: `trigger agent model tool condition switch each wait human transform workflow browser computer media http code end`.
@@ -372,6 +378,8 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 
 ## connect
 
+- `mcp.review_program {id, path}` lets the local owner review a replacement executable for a failed server. `mcp.install_program {id, review, agreed}` consumes that review and pins a private copy. Startup, saved credentials and tool selection retain separate checks.
+- `mcp.executor_describe {id, seen}` looks up paths for a pending Executor batch after checking current access. Descriptions are advisory. The original request still needs a decision.
 - `connections.start` can offer reuse of a key stored in Settings. `connections.finish` requires the matching `settings_choice` with `use_settings_key`. Replacing or revoking the key during validation invalidates that choice.
 
 - `inbox.slack_channel_save` binds channel guidance to the current channel, listener and assigned agent. A matching workflow gets first claim on the incoming delivery. Recheck the grant before offering a draft.
@@ -457,6 +465,7 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 
 ## market and playbooks
 
+- `market.repository_preview {repository, revision, folder?}` reads candidate files from a public GitHub repository pinned to a full commit. The owner selects entries for import. A preview does not install anything or start a tool server.
 - Agent drafts for `market.share_preview` and `market.submit` select optional `skill_ids` and `routine_ids`. Submission binds the reviewed fingerprint. No unselected tools, credentials or schedules travel with the template. The recipient reviews skills and explicitly enables installed routines.
 
 - Package (`catalog/<kinds>/<id>/package.yaml` plus its files): `{format: chausar.package/1, kind: playbook|agent|skill|workflow|dashboard|mcp|connection|creative, id, version, title, summary, description, category, publisher {id, name}, licence, homepage?, engine (compatible Chausar versions), needs {connectors[], programs[], ai, packages[]}, may[] (operations, globs allowed), fits[] {connector|records|playbook}, cost?, changes[], tags[]}`. One hash per file and one for the whole package (`content`); a signature (`signature.json`, ed25519 in our own format) when the publisher has a key. Unsigned is shown as "Unknown publisher". Kinds `playbook`, `connection` and `creative` are listed here and installed by their owners' own operations (`install_via`).
