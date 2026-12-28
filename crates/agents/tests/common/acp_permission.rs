@@ -17,7 +17,8 @@ pub const LOCATION: &str = "sample-private-permission-location.txt";
 pub const PARTIAL: &str = "I have the sample ready.";
 pub const COMMAND_MARKER: &str = "sample-declined-execute-canary";
 pub const EDIT_MARKER: &str = "sample-declined-edit-canary";
-pub const OBSERVED_TITLE: &str = "Run observed sample";
+pub const HELPER_MARKER: &str = "sample-declined-helper-canary";
+pub const OBSERVED_COMMAND: &str = "printf 'Observed sample result'";
 pub const DECLINED_REPLY: &str = "The sample requests were declined.";
 
 pub fn runtime(role: &str, place: &PrivateDir) -> Arc<Acp> {
@@ -56,16 +57,20 @@ fn fixture() {
     };
     println!(); // End any partial line written by the test harness.
     let mut open_prompt = None;
+    let mut cwd = None;
     while let Some(line) = lines.next() {
         let msg: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let id = &msg["id"];
         match msg["method"].as_str().unwrap() {
             "initialize" => reply(id, json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true}})),
-            "session/new" => reply(
-                id,
-                json!({"sessionId":SESSION,"modes":{"currentModeId":"plan",
-                "availableModes":[{"id":"plan","name":"Plan"}]}}),
-            ),
+            "session/new" => {
+                cwd = Some(PathBuf::from(msg["params"]["cwd"].as_str().unwrap()));
+                reply(
+                    id,
+                    json!({"sessionId":SESSION,"modes":{"currentModeId":"plan",
+                    "availableModes":[{"id":"plan","name":"Plan"}]}}),
+                );
+            }
             "session/load" if role == "restore-stall" => {
                 assert_eq!(msg["params"]["sessionId"], SESSION);
                 std::fs::write(&outcome, "restoring").unwrap();
@@ -77,17 +82,40 @@ fn fixture() {
                 reply(id, json!({"stopReason":"end_turn"}));
             }
             "session/prompt" if role == "declined-tools" => {
-                let path = std::env::current_dir().unwrap().join(format!("{EDIT_MARKER}.txt"));
-                for (call, details) in [
+                let path = cwd.as_ref().unwrap().join(format!("{EDIT_MARKER}.txt"));
+                for (call, details, option, status, output) in [
                     (
                         "execute",
                         json!({"kind":"execute","title":"Run a sample",
                         "rawInput":{"command":format!("echo {COMMAND_MARKER}")}}),
+                        "no",
+                        "failed",
+                        COMMAND_MARKER,
                     ),
                     (
                         "edit",
                         json!({"kind":"edit","title":EDIT_MARKER,
-                        "rawInput":{"path":path},"locations":[{"path":path}]}),
+                        "rawInput":{"path":path},"locations":[{"path":path}],
+                        "content":[{"type":"diff","path":path,"newText":EDIT_MARKER}]}),
+                        "no",
+                        "failed",
+                        EDIT_MARKER,
+                    ),
+                    (
+                        "helper",
+                        json!({"kind":"other","title":format!("delegate_task: {HELPER_MARKER}"),
+                        "rawInput":{"subagent_type":"reviewer","prompt":HELPER_MARKER}}),
+                        "no",
+                        "failed",
+                        HELPER_MARKER,
+                    ),
+                    (
+                        "observed",
+                        json!({"kind":"execute","title":"Print the observed sample",
+                        "rawInput":{"command":OBSERVED_COMMAND}}),
+                        "yes",
+                        "completed",
+                        "Observed sample result",
                     ),
                 ] {
                     let mut announced = details;
@@ -98,13 +126,10 @@ fn fixture() {
                     ask(call, json!({"toolCallId":call}));
                     let answer: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
                     assert_eq!(answer["id"], call);
-                    assert_eq!(answer["result"]["outcome"]["optionId"], "no");
-                    update(
-                        json!({"sessionUpdate":"tool_call_update","toolCallId":call,"status":"cancelled"}),
-                    );
+                    assert_eq!(answer["result"]["outcome"], json!({"outcome":"selected","optionId":option}));
+                    update(json!({"sessionUpdate":"tool_call_update","toolCallId":call,
+                        "status":status,"rawOutput":output}));
                 }
-                update(json!({"sessionUpdate":"tool_call","toolCallId":"observed","kind":"execute",
-                    "title":OBSERVED_TITLE,"status":"completed","rawOutput":"Observed sample result"}));
                 update(json!({"sessionUpdate":"agent_message_chunk",
                     "content":{"type":"text","text":DECLINED_REPLY}}));
                 reply(id, json!({"stopReason":"end_turn"}));

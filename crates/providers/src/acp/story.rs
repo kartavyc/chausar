@@ -19,6 +19,7 @@ mod private_tests;
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
     Yes,
+    Fetch,
     /// The owner decides, through `ToolHost::permit`.
     Ask(OwnAct),
     /// Fixed denial text for the conversation.
@@ -118,10 +119,16 @@ impl Story {
                 self.broke_out = Some("helper tool".into());
             }
         }
-        if self.denied_calls.contains_key(parent) || self.denied_calls.contains_key(id) {
-            return None;
+        let denied = self.denied_calls.contains_key(parent) || self.denied_calls.contains_key(id);
+        let known = self.helpers.has(parent);
+        let acted = has_acted(update);
+        if known && !denied {
+            if acted {
+                self.helpers.status(parent, Status::Running);
+            }
+            self.helpers.action(parent, id, kind);
         }
-        self.helpers.action(parent, id, kind)
+        self.tool_activity(acted && (known || denied))
     }
     pub fn child_update(&mut self, session: &str, p: &Value) -> Option<TurnEvent> {
         if p["parentSessionId"] != session || p["depth"].as_u64().is_some_and(|n| n > 1) {
@@ -130,16 +137,21 @@ impl Story {
         let call = p["parentToolCallId"].as_str()?;
         match p["type"].as_str()? {
             "update" => self.child(call, &p["update"]),
-            "status" if !self.denied_calls.contains_key(call) => self.helpers.status(
-                call,
-                match p["status"].as_str()? {
+            "status" => {
+                let status = match p["status"].as_str()? {
                     "running" => Status::Running,
                     "completed" => Status::Done,
                     "error" | "failed" => Status::Failed,
                     "stopped" | "cancelled" => Status::Stopped,
                     _ => return None,
-                },
-            ),
+                };
+                let denied = self.denied_calls.contains_key(call);
+                let known = self.helpers.has(call);
+                if known && !denied {
+                    self.helpers.status(call, status);
+                }
+                self.tool_activity((known || denied) && status != Status::Stopped)
+            }
             _ => None,
         }
     }
@@ -309,11 +321,16 @@ impl Story {
         }
         // A late private identity can still make the session unsafe to reuse.
         let mut out: Vec<_> = self.private_permission(u).into_iter().collect();
-        if !self.reported_tool_activity && has_acted(u) {
-            self.reported_tool_activity = true;
-            out.push(TurnEvent::ToolActivity);
-        }
+        out.extend(self.tool_activity(has_acted(u)));
         out
+    }
+
+    fn tool_activity(&mut self, acted: bool) -> Option<TurnEvent> {
+        if acted && !self.reported_tool_activity {
+            self.reported_tool_activity = true;
+            return Some(TurnEvent::ToolActivity);
+        }
+        None
     }
 
     fn tool(&mut self, u: &Value) -> Vec<TurnEvent> {
@@ -345,17 +362,20 @@ impl Story {
         if self.is_private_tool(&all) {
             return self.private_update(&all);
         }
-        let helper = !wrapper && (self.helpers.has(call) || (!known && self.is_helper(&all)));
         let own = self.own(&all).is_some();
+        let helper = !wrapper && !own && (self.helpers.has(call) || self.is_helper(&all));
         let read = matches!(all["kind"].as_str(), Some("read" | "search" | "fetch"));
         let read_like = read || matches!(all["kind"].as_str(), None | Some("other"));
         let mut out = vec![];
         let mut pending = self.pending_tools.iter().any(|(id, _)| id == call);
-        if !pending && (wrapper || !known && !helper && (orphan || !own)) {
+        if !pending && (wrapper || helper || !known && (orphan || !own)) {
             // A generic call can acquire its MCP identity on a later update. A native call may
             // announce its details before a permission request arrives. Hold both until turn end.
-            let reason =
-                if wrapper || orphan || read_like { HoldTool::Identity } else { HoldTool::Permission };
+            let reason = if wrapper || orphan || read_like && !helper {
+                HoldTool::Identity
+            } else {
+                HoldTool::Permission
+            };
             self.pending_tools.push((call.into(), reason));
             pending = true;
         }
@@ -363,21 +383,35 @@ impl Story {
             out.extend(self.release(false));
         }
         if pending {
-            if (!wrapper && !own || self.wrappers.get(call) == Some(&true))
-                && !self.reported_tool_activity
-                && has_acted(&all)
-            {
+            if !wrapper && !own || self.wrappers.get(call) == Some(&true) {
                 // Only the retry guard needs to know while the payload is held for classification.
-                self.reported_tool_activity = true;
-                out.push(TurnEvent::ToolActivity);
+                out.extend(self.tool_activity(has_acted(&all)));
+            }
+            if helper {
+                self.observe_helper(call, &all);
             }
             if self.held && all["status"] == "completed" && self.unapproved_kind(&all) {
+                // Keep the activity for recovery, and discard the forbidden call's buffered payload.
+                self.deny_tool(call, &all);
                 self.broke_out = Some("tool".into());
             }
             return out;
         }
-        out.extend(self.report_tool(call, &all, known, helper));
+        out.extend(self.report_tool(call, &all, known));
         out
+    }
+
+    fn observe_helper(&mut self, call: &str, all: &Value) {
+        let initial = if has_acted(all) { Status::Running } else { Status::Pending };
+        self.helpers.start(call, Source::Acp, &all["rawInput"], initial);
+        self.helpers.count(call, all["usage"]["tool_uses"].as_u64());
+        match all["status"].as_str() {
+            Some("in_progress") => self.helpers.status(call, Status::Running),
+            Some("cancelled" | "canceled" | "stopped") => self.helpers.status(call, Status::Stopped),
+            Some("completed") => self.helpers.returned(call, true),
+            Some("failed") => self.helpers.returned(call, false),
+            _ => None,
+        };
     }
 
     pub(super) fn finish_tools(&mut self, success: bool) -> Vec<TurnEvent> {
@@ -398,6 +432,16 @@ impl Story {
         }
         for (call, reason) in std::mem::take(&mut self.pending_tools) {
             let Some(all) = self.tools.remove(&call) else { continue };
+            if !self.is_wrapper(&all)
+                && self.own(&all).is_none()
+                && let Some(event) = self.helpers.event(&call)
+            {
+                // Publish only the sanitized report, after the call can no longer be declined.
+                if matches!(&event, TurnEvent::Helper { report, .. } if report.status != Status::Pending) {
+                    out.push(event);
+                }
+                continue;
+            }
             // On failure, retain evidence from native tools that reported actual activity.
             // Ambiguous identities and mere announcements stay private.
             if !success && (reason == HoldTool::Identity || !has_acted(&all)) {
@@ -408,38 +452,22 @@ impl Story {
                 None => reason == HoldTool::Permission || has_label(&all),
             };
             if identified {
-                out.extend(self.report_tool(&call, &all, false, false));
+                out.extend(self.report_tool(&call, &all, false));
             }
         }
         out
     }
 
-    fn report_tool(&mut self, call: &str, all: &Value, known: bool, helper: bool) -> Vec<TurnEvent> {
+    fn report_tool(&mut self, call: &str, all: &Value, known: bool) -> Vec<TurnEvent> {
         let mut out = vec![];
         if !known {
-            if helper {
-                let state = if all["status"] == "pending" { Status::Pending } else { Status::Running };
-                out.extend(self.helpers.start(call, Source::Acp, &all["rawInput"], state));
-            } else {
-                let (name, title) = self.name(all);
-                out.push(TurnEvent::ToolStarted {
-                    call: call.into(),
-                    name,
-                    title,
-                    input: all["rawInput"].clone(),
-                });
-            }
-        }
-        if helper {
-            if all["status"] == "in_progress" {
-                out.extend(self.helpers.status(call, Status::Running));
-            }
-            out.extend(self.helpers.count(call, all["usage"]["tool_uses"].as_u64()));
-            if matches!(all["status"].as_str(), Some("cancelled" | "canceled" | "stopped")) {
-                self.tools.remove(call);
-                out.extend(self.helpers.status(call, Status::Stopped));
-                return out;
-            }
+            let (name, title) = self.name(all);
+            out.push(TurnEvent::ToolStarted {
+                call: call.into(),
+                name,
+                title,
+                input: all["rawInput"].clone(),
+            });
         }
         let ok = match all["status"].as_str() {
             Some("completed") => true,
@@ -459,10 +487,6 @@ impl Story {
             if !paths.is_empty() {
                 out.push(TurnEvent::Changed { paths });
             }
-        }
-        if helper {
-            out.extend(self.helpers.returned(call, ok));
-            return out;
         }
         let blocks: Vec<Value> =
             parts().filter(|c| c["type"] == "content").map(|c| c["content"].clone()).collect();
@@ -634,7 +658,7 @@ impl Story {
             "read" | "search" => Verdict::Yes,
             "edit" | "move" => ask(OwnKind::Change),
             "delete" => ask(OwnKind::Delete),
-            "fetch" if self.network => Verdict::Yes,
+            "fetch" if self.network => Verdict::Fetch,
             "fetch" => Verdict::No("This request was not allowed because this agent may not use the web."),
             _ if !inside => outside(),
             "execute" => ask(OwnKind::Command),
@@ -673,10 +697,11 @@ mod helper_tests {
     #[test]
     fn helper_activity_is_scoped_and_still_obeys_hold() {
         let mut story = Story { held: true, ..Story::default() };
-        let mut events = story.on(&json!({"sessionUpdate":"tool_call","toolCallId":"p",
-            "title":"delegate_task","kind":"other","status":"pending","rawInput":{"prompt":"private"}}));
-        events.extend(
-            story.on(&json!({"sessionUpdate":"tool_call_update","toolCallId":"p","status":"in_progress"})),
+        assert!(
+            story
+                .on(&json!({"sessionUpdate":"tool_call","toolCallId":"p",
+                "title":"delegate_task","kind":"other","status":"pending","rawInput":{"prompt":"private"}}))
+                .is_empty()
         );
         let update = json!({"type":"update","parentSessionId":"main","parentToolCallId":"p",
             "update":{"sessionUpdate":"tool_call","toolCallId":"child","kind":"execute","title":"private"}});
@@ -688,15 +713,16 @@ mod helper_tests {
                 .is_empty()
         );
         assert!(matches!(story.allows(&update["update"]), Verdict::No(_)));
-        events.extend(story.child_update("main", &update));
+        assert!(story.child_update("main", &update).is_none());
         assert!(story.child_update("main", &update).is_none());
         assert!(story.broke_out.is_none());
-        assert!(
+        assert!(matches!(
             story
                 .on(&json!({"sessionUpdate":"tool_call_update","parentToolCallId":"p",
             "toolCallId":"child","status":"completed","rawOutput":"private"}))
-                .is_empty()
-        );
+                .as_slice(),
+            [TurnEvent::ToolActivity]
+        ));
         assert_eq!(story.broke_out.as_deref(), Some("helper tool"));
         assert!(
             story
@@ -704,15 +730,18 @@ mod helper_tests {
             "content":{"text":"private"}}))
                 .is_empty()
         );
-        events.extend(story.on(&json!({"sessionUpdate":"tool_call_update","toolCallId":"p",
-            "status":"failed","rawOutput":"private"})));
+        assert!(
+            story
+                .on(&json!({"sessionUpdate":"tool_call_update","toolCallId":"p",
+            "status":"failed","rawOutput":"private"}))
+                .is_empty()
+        );
+        let events = story.finish_tools(false);
         let saved = json!(events);
-        assert_eq!(events.len(), 4);
+        assert_eq!(events.len(), 1);
         assert!(!saved.to_string().contains("private"));
-        assert_eq!(saved[0]["report"]["status"], "pending");
-        assert_eq!(saved[1]["report"]["status"], "running");
-        assert_eq!(saved[2]["report"]["actions"], json!(["command"]));
-        assert_eq!(saved[3]["report"]["status"], "failed");
+        assert_eq!(saved[0]["report"]["actions"], json!(["command"]));
+        assert_eq!(saved[0]["report"]["status"], "failed");
     }
     #[test]
     fn ordinary_calls_named_task_or_agent_are_still_ordinary_tools() {

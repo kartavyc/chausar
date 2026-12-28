@@ -71,7 +71,7 @@ impl Observations {
     pub fn has(&self, call: &str) -> bool {
         self.0.contains_key(call)
     }
-    fn event(&self, call: &str) -> Option<TurnEvent> {
+    pub fn event(&self, call: &str) -> Option<TurnEvent> {
         Some(TurnEvent::Helper { call: call.into(), report: self.0.get(call)?.report.clone() })
     }
     pub fn start(

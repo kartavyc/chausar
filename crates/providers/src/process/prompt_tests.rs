@@ -117,3 +117,37 @@ async fn acp_allow_reply_rechecks_access_before_completing_the_frame() {
     assert_eq!(prefix.as_slice(), &allow.as_bytes()[..allow.len() - 1]);
     assert!(serde_json::from_slice::<Value>(&prefix).is_err(), "EOF cannot complete the allow reply");
 }
+
+#[tokio::test]
+async fn queued_acp_fetch_allow_reply_is_refused_after_revocation() {
+    let allow =
+        r#"{"jsonrpc":"2.0","id":"fetch","result":{"outcome":{"outcome":"selected","optionId":"yes"}}}"#;
+    let cancelled = r#"{"jsonrpc":"2.0","id":"fetch","result":{"outcome":{"outcome":"cancelled"}}}"#;
+    let earlier = serde_json::json!({"prompt": "x".repeat(128)}).to_string();
+    let (stdin, mut child) = duplex(earlier.len());
+    let (queue, lines) = mpsc::channel(2);
+    let (stop, gone) = (CancellationToken::new(), CancellationToken::new());
+    let mut writer = std::pin::pin!(write_lines(stdin, lines, stop.clone(), gone));
+    let allowed = Arc::new(AtomicBool::new(true));
+    let (message, mut receipt) = guarded(allow, allowed.clone());
+    assert!(queue.try_send(Outgoing { line: earlier.clone(), guarded: None }).is_ok());
+    assert!(queue.try_send(message).is_ok());
+
+    // The earlier frame fills the pipe before the writer can start the fetch reply.
+    assert!(futures::poll!(&mut writer).is_pending());
+    assert!(matches!(receipt.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+    allowed.store(false, Ordering::Relaxed);
+    let mut prefix = vec![0; earlier.len()];
+    assert!(matches!(futures::poll!(Box::pin(child.read_exact(&mut prefix))), Poll::Ready(Ok(_))));
+    assert_eq!(prefix.as_slice(), earlier.as_bytes());
+
+    assert!(futures::poll!(&mut writer).is_pending());
+    assert_eq!(receipt.try_recv().unwrap().unwrap_err().code, Code::NotAllowedNow);
+    assert!(!stop.is_cancelled());
+    assert!(queue.try_send(Outgoing { line: cancelled.into(), guarded: None }).is_ok());
+    drop(queue);
+    assert!(futures::poll!(&mut writer).is_ready());
+    let mut rest = String::new();
+    child.read_to_string(&mut rest).await.unwrap();
+    assert_eq!(rest, format!("\n{cancelled}\n"));
+}

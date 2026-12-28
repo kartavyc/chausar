@@ -265,6 +265,10 @@ impl Acp {
                         }
                         peer.reply(id, reply).await;
                     }
+                    Verdict::Fetch => {
+                        allow_native(peer, id, &options, events, req, || story.deny_tool(tool_call, call))
+                            .await;
+                    }
                     Verdict::No(text) => {
                         story.deny_tool(tool_call, call);
                         peer.reply(id, choose(&options, false)).await;
@@ -446,6 +450,62 @@ fn cancelled() -> Value {
     json!({ "outcome": { "outcome": "cancelled" } })
 }
 
+async fn allow_native(
+    peer: &Peer,
+    id: Value,
+    options: &Value,
+    events: &mpsc::Sender<TurnEvent>,
+    req: &TurnRequest,
+    deny: impl FnOnce(),
+) {
+    let reply = choose(options, true);
+    if reply["outcome"]["outcome"] == "selected" {
+        // After an allow reply the provider can act without sending any further tool updates.
+        let guard = tokio::select! {
+            biased;
+            _ = req.cancel.cancelled() => None,
+            guard = async {
+                if events.send(TurnEvent::ToolActivity).await.is_err() || req.cancel.is_cancelled() {
+                    return None;
+                }
+                match req.tools.before_native_action().await {
+                    Ok(guard) => Some(guard),
+                    Err(e) => {
+                        tracing::warn!(code = ?e.code, "native tool activity could not be recorded");
+                        None
+                    }
+                }
+            } => guard,
+        };
+        if let Some(guard) = guard.filter(|_| !req.cancel.is_cancelled()) {
+            let cancel = req.cancel.clone();
+            let dispatch: DispatchGuard = std::sync::Arc::new(move |write| {
+                if cancel.is_cancelled() {
+                    return Err(fault::stopped());
+                }
+                guard(write)
+            });
+            let send = peer.reply_guarded(id.clone(), reply, dispatch);
+            let sent = tokio::select! {
+                biased;
+                sent = tokio::time::timeout(QUICK, send) => sent.ok(),
+                _ = req.cancel.cancelled() => None,
+            };
+            match sent {
+                Some(Ok(true)) => return,
+                Some(Err(e)) => tracing::warn!(code = ?e.code, "native tool reply was blocked"),
+                Some(Ok(false)) | None => {
+                    deny();
+                    peer.stop();
+                    return;
+                }
+            }
+        }
+    }
+    deny();
+    peer.reply(id, cancelled()).await;
+}
+
 /// A request the owner decides.
 pub(super) struct Ask {
     id: Value,
@@ -496,66 +556,23 @@ impl Asks {
         story: &mut Story,
     ) {
         self.ids.retain(|(id, _)| *id != ask.id);
-        let yes = got == Some(Permit::Yes);
-        let reply = choose(&ask.options, yes);
-        let allowing = yes && reply["outcome"]["outcome"] == "selected";
-        if allowing {
-            // After an allow reply the provider can act without sending any further tool updates.
-            let guard = tokio::select! {
-                biased;
-                _ = req.cancel.cancelled() => None,
-                guard = async {
-                    if events.send(TurnEvent::ToolActivity).await.is_err() || req.cancel.is_cancelled() {
-                        return None;
-                    }
-                    match req.tools.before_native_action().await {
-                        Ok(guard) => Some(guard),
-                        Err(e) => {
-                            tracing::warn!(code = ?e.code, "native tool activity could not be recorded");
-                            None
-                        }
-                    }
-                } => guard,
-            };
-            if let Some(guard) = guard.filter(|_| !req.cancel.is_cancelled()) {
-                let cancel = req.cancel.clone();
-                let dispatch: DispatchGuard = std::sync::Arc::new(move |write| {
-                    if cancel.is_cancelled() {
-                        return Err(fault::stopped());
-                    }
-                    guard(write)
-                });
-                let send = peer.reply_guarded(ask.id.clone(), reply, dispatch);
-                let sent = tokio::select! {
-                    biased;
-                    sent = tokio::time::timeout(QUICK, send) => sent.ok(),
-                    _ = req.cancel.cancelled() => None,
-                };
-                match sent {
-                    Some(Ok(true)) => return,
-                    Some(Err(e)) => tracing::warn!(code = ?e.code, "native tool reply was blocked"),
-                    Some(Ok(false)) | None => {
-                        story.deny_tool(&ask.tool_call, &ask.act.request);
-                        peer.stop();
-                        return;
-                    }
-                }
+        let permission_notice = match got {
+            Some(Permit::Yes) => {
+                allow_native(peer, ask.id, &ask.options, events, req, || {
+                    story.deny_tool(&ask.tool_call, &ask.act.request);
+                })
+                .await;
+                return;
             }
-            story.deny_tool(&ask.tool_call, &ask.act.request);
-            peer.reply(ask.id, cancelled()).await;
-            return;
-        }
+            Some(Permit::No) => "The owner declined the tool request.",
+            None => "Nobody answered the tool request in time.",
+        };
         story.deny_tool(&ask.tool_call, &ask.act.request);
         if req.cancel.is_cancelled() {
             peer.reply(ask.id, cancelled()).await;
             return;
         }
-        peer.reply(ask.id, reply).await;
-        let permission_notice = match got {
-            Some(Permit::Yes) => return,
-            Some(Permit::No) => "The owner declined the tool request.",
-            None => "Nobody answered the tool request in time.",
-        };
+        peer.reply(ask.id, choose(&ask.options, false)).await;
         let _ = events.send(TurnEvent::Notice { text: permission_notice.into() }).await;
     }
     /// Stop waiting for every open request, and tell the program each was cancelled.

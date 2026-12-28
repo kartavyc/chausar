@@ -19,6 +19,8 @@ use support::{Line, collect, mcp, play, program, streamed, until};
 
 const PROJECT_FILE: &str = "sample-project-permission.txt";
 const DENIED_PAYLOAD: &str = "sample-denied-payload";
+const HELD_COMMAND: &str = "echo sample-held-command";
+const HELD_OUTPUT: &str = "sample-held-output";
 
 // ---- the program ---------------------------------------------------------------------------------
 
@@ -181,10 +183,16 @@ fn fixture() {
                             update(
                                 io,
                                 "s1",
-                                json!({ "sessionUpdate": "tool_call", "toolCallId": "y", "title": "rm -rf notes", "kind": "execute", "status": "completed" }),
+                                json!({ "sessionUpdate": "tool_call", "toolCallId": "y", "title": HELD_COMMAND,
+                                    "kind": "execute", "status": "pending", "rawInput": { "command": HELD_COMMAND } }),
                             );
-                            // It means to go on, so only being stopped ends this.
-                            std::thread::sleep(Duration::from_secs(60));
+                            update(
+                                io,
+                                "s1",
+                                json!({ "sessionUpdate": "tool_call_update", "toolCallId": "y",
+                                    "status": "completed", "rawOutput": HELD_OUTPUT }),
+                            );
+                            // Leave the prompt open and wait for the client to stop the program.
                         }
                         "asks" | "calm_asks" => {
                             let work = std::env::current_dir().unwrap();
@@ -890,11 +898,29 @@ async fn a_program_kept_from_its_own_tools_may_do_nothing_by_itself() {
 
     // One that acts without asking is stopped at once. Looking is all it may do.
     let p = Place::new();
-    let (req, _steer) = held(&p, None);
-    let start = std::time::Instant::now();
-    let e = p.acp("calm_until").turn(req, collect().0).await.unwrap_err();
-    assert!(e.detail.as_deref().is_some_and(|d| d.contains("rm -rf notes")), "{e:?}");
-    assert!(start.elapsed() < Duration::from_secs(50));
+    let owner = said_yes();
+    let (mut req, _steer) = held(&p, None);
+    req.tools = owner.clone();
+    let (tx, mut seen) = tokio::sync::mpsc::channel(16);
+    let acp = p.acp("calm_until");
+    let e = tokio::time::timeout(Duration::from_secs(10), acp.turn(req, tx))
+        .await
+        .expect("the client must stop the program while the prompt is still open")
+        .unwrap_err();
+    assert!(owner.asked().is_empty());
+    assert_eq!(e.code, Code::NotAllowedNow);
+    assert_eq!(e.data.unwrap()["need"], "no_own_tools");
+    assert_eq!(e.detail.as_deref(), Some("it did \"tool\" although it was told not to act"));
+    let mut acted = false;
+    while let Some(event) = seen.recv().await {
+        acted |= matches!(event, TurnEvent::ToolActivity);
+        assert!(
+            !matches!(&event, TurnEvent::ToolStarted { call, .. } | TurnEvent::ToolEnded { call, .. } if call == "y")
+        );
+        let event = format!("{event:?}");
+        assert!(!event.contains(HELD_COMMAND) && !event.contains(HELD_OUTPUT), "{event}");
+    }
+    assert!(acted, "the retry guard must know the program acted");
 }
 
 #[tokio::test]
