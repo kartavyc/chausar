@@ -1,8 +1,10 @@
 /** The timeline and library references shared by setup and editing. */
 import { useQueries } from "@tanstack/react-query";
-import type { Asset, CaptionStyle, Clip, Cue, TrackKind } from "@/contracts";
+import type { Asset, CaptionStyle, Clip, Cue, TimelineEdit, TrackKind } from "@/contracts";
 import { opQuery, useEngine, useWorkspace } from "@/engine";
 import { TOPICS } from "./common";
+
+export type Edit = TimelineEdit["edits"][number];
 
 export type Track = {
   id: string;

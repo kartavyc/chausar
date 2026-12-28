@@ -1,4 +1,5 @@
-import type { Cue, CaptionStyle, Edit } from "@/contracts";
+import type { Cue, CaptionStyle } from "@/contracts";
+import type { Edit } from "./video-time";
 import { t } from "@/i18n";
 import { MAX_LINES, MAX_TEXT, stamp } from "./word-sequence";
 

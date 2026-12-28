@@ -2,7 +2,7 @@
  * Neither this cache nor a queued animation frame can survive a version change. */
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import type { ContentProject, DraftSegment, Edit } from "@/contracts";
+import type { ContentProject, DraftSegment } from "@/contracts";
 import { asError, useCall, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, Field, IconButton, Section, Spinner } from "@/kit";
@@ -10,7 +10,7 @@ import { useCan } from "@/shell/role";
 import { TOPICS } from "./common";
 import { useProof } from "./video-effects";
 import { LatestExport } from "./video-setup";
-import { type Timeline, secs } from "./video-time";
+import { type Edit, type Timeline, secs } from "./video-time";
 
 type Segment = { frames: DraftSegment; buffer: AudioBuffer };
 type Position = { window: Segment; started: number; from: number };

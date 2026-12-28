@@ -1,11 +1,11 @@
 import { type Ref, useState } from "react";
-import type { Asset, Clip, ContentProject, Edit, TimelineEdit } from "@/contracts";
+import type { Asset, Clip, ContentProject, TimelineEdit } from "@/contracts";
 import { useHas, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Field, Input, Segmented } from "@/kit";
 import { useCan } from "@/shell/role";
 import { readDraft, writeDraft } from "./draft";
-import { type Timeline, type Track, TRACK, secs, length } from "./video-time";
+import { type Edit, type Timeline, type Track, TRACK, secs, length } from "./video-time";
 import { stamp } from "./word-sequence";
 import { sourceRange } from "./clip-finder";
 

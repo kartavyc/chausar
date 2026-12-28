@@ -1,7 +1,7 @@
 /** Choosing, ordering and previewing source media and the exported video. */
 import { ArrowUp, ArrowDown, Play, X } from "lucide-react";
 import { useState, type RefObject } from "react";
-import type { Asset, Clip, Edit, ContentProject } from "@/contracts";
+import type { Asset, Clip, ContentProject } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, IconButton, Segmented, Select } from "@/kit";
@@ -9,7 +9,7 @@ import { go } from "@/shell/router";
 import { useCan } from "@/shell/role";
 import { Player } from "./assets";
 import { Pick, Thumb, TOPICS } from "./common";
-import { type Timeline, secs, useMedia, finish } from "./video-time";
+import { type Edit, type Timeline, secs, useMedia, finish } from "./video-time";
 
 type Source = "image" | "video" | "voiceover" | "music";
 

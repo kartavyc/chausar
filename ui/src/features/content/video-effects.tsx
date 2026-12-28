@@ -1,12 +1,12 @@
 /** One unsaved layer or photo move. Only a current, rendered edit can be applied. */
 import { Copy, ImagePlus, Move, Type } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Asset, Clip, ContentProject, Edit, FrameAt } from "@/contracts";
+import type { Asset, Clip, ContentProject, FrameAt } from "@/contracts";
 import { asError, useAction, useCall } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Spinner } from "@/kit";
 import { LogoControls, PhotoControls, TitleControls, titleStyle } from "./video-style";
-import { type Timeline, type Track, finish, secs, useMedia } from "./video-time";
+import { type Edit, type Timeline, type Track, finish, secs, useMedia } from "./video-time";
 
 type Kind = "text" | "overlay" | "video";
 export type Effect = {
