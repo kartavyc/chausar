@@ -35,6 +35,14 @@ uuid.workspace = true
 # Safe process signalling and descriptor-relative workspace file access.
 rustix = { version = "1", features = ["fs", "process"] }
 
+[target.'cfg(windows)'.dependencies]
+# Handle-relative workspace access and owner-only security descriptors.
+windows-sys = { version = "=0.61.2", features = [
+    "Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_SystemServices",
+    "Win32_System_Threading", "Win32_System_WindowsProgramming",
+] }
+
 [dev-dependencies]
 axum.workspace = true
 tempfile.workspace = true

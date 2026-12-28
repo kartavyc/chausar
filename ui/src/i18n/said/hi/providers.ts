@@ -48,8 +48,12 @@ export const hi: Words = {
   "Compare the file with the previous version in the hidden .chausar-rules folder beside it.":
     "फ़ाइल की तुलना उसके पास छिपे .chausar-rules फ़ोल्डर में रखे पिछले संस्करण से करें।",
   "Use a UTF-8 text file.": "UTF-8 टेक्स्ट फ़ाइल इस्तेमाल करें।",
-  "Workspace instruction files need a Mac or Linux host.":
-    "कार्यस्थान की निर्देश फ़ाइलों के लिए Mac या Linux होस्ट चाहिए।",
+  "This host does not support workspace instruction files.":
+    "इस होस्ट पर कार्यस्थान की निर्देश फ़ाइलों की सुविधा नहीं है।",
+  "Workspace instructions on Windows need a local NTFS drive.":
+    "Windows पर कार्यस्थान के निर्देशों के लिए स्थानीय NTFS ड्राइव चाहिए।",
+  "Check the Windows security settings. Only your account should have access, with inheritance disabled.":
+    "Windows की सुरक्षा सेटिंग देखें। सिर्फ़ आपके खाते को पहुँच होनी चाहिए और मूल फ़ोल्डर की अनुमतियाँ अपने आप लागू नहीं होनी चाहिए।",
   "This AI cannot enforce a background review spending limit.":
     "यह AI बैकग्राउंड समीक्षा के खर्च की सीमा लागू नहीं कर सकती।",
   "{name} was taken out of use while it was working on this.":

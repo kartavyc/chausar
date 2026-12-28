@@ -1,11 +1,11 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, toNamespacedPath } from "node:path";
 import type { Page } from "@playwright/test";
 import type { Agent } from "../../src/contracts";
 import { expect, KEYS, test, type Stage } from "./fixtures";
 
-test.skip(process.platform !== "darwin" && process.platform !== "linux", "Managed rules need Mac or Linux");
+test.skip(!["darwin", "linux", "win32"].includes(process.platform), "Unsupported workspace host");
 
 const profileText = "Check the delivery date.";
 const changed = "The workspace instruction file changed. Reload it to review the latest version.";
@@ -18,8 +18,18 @@ async function managedFile(app: Stage, workspace: string, name: "AGENTS.md" | "C
   )) as Agent;
   expect(agent.dir).toMatch(/^Agents\/[^/\\]+$/);
   const path = join(app.home, "files", workspace, agent.dir!, name);
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  await writeFile(path, text, { mode: 0o600, flag: "wx" });
+  if (process.platform === "win32") {
+    // Node mode bits cannot create a protected Windows DACL. Seed through the real editor.
+    const id = agent.id;
+    const { revision } = (await app.call("agents.workspace_rules", { id }, workspace)) as {
+      revision: string;
+    };
+    await app.call("agents.save_workspace_rules", { id, expected: revision, text }, workspace);
+    if (name === "CLAUDE.md") await rename(join(dirname(path), "AGENTS.md"), path);
+  } else {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    await writeFile(path, text, { mode: 0o600, flag: "wx" });
+  }
   return {
     agent,
     path,
@@ -176,7 +186,12 @@ test("the desktop editor creates a private file and reviews the current file and
   await file.fill(edited);
   await dialog.getByRole("button", { name: "Save file", exact: true }).click();
   await expect(review).toBeEnabled();
-  expect((await stat(path)).mode & 0o777).toBe(0o600);
+  if (process.platform === "win32") {
+    // Reopening verifies the protected ACL on the published handle.
+    expect(await app.call("agents.workspace_rules", { id }, workspace)).toMatchObject({ text: edited });
+  } else {
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+  }
   expect((await readProfile()).instructions).toBe(profileText);
   await expect(dialog).toContainText("The saved file differs from this agent’s current instructions.");
 
@@ -268,7 +283,9 @@ test("adding an external folder keeps the instruction editor in the agent’s wo
     await folder.fill(external);
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await page.getByRole("button", { name: "Allow it", exact: true }).click();
-    await expect.poll(async () => (await readProfile()).extra_dirs).toEqual([await realpath(external)]);
+    await expect
+      .poll(async () => (await readProfile()).extra_dirs)
+      .toEqual([toNamespacedPath(await realpath(external))]);
     await expect(folder).toHaveAccessibleDescription(`The agent’s working folder in Files is ${agent.dir}.`);
 
     await page.goto(`${app.url}/agents/${agent.id}`);

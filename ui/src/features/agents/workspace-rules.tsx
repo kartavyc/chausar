@@ -7,6 +7,18 @@ import { Button, Dialog, ErrorNote, Field, Textarea, toast } from "@/kit";
 
 type RulesFile = Output<"agents.workspace_rules">;
 
+// Textareas expose LF even when a Windows editor saved CRLF. Compare what the owner sees
+// and use the reviewed file’s line endings when saving an edit.
+function editorText(text: string) {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+function diskText(original: string, draft: string) {
+  return original.includes("\r\n") && !/[\r\n]/.test(original.replaceAll("\r\n", ""))
+    ? draft.replaceAll("\n", "\r\n")
+    : draft;
+}
+
 // Match the engine's str::trim before showing what will be assigned.
 function assignedText(text: string) {
   return text.replace(/^\p{White_Space}+/u, "").replace(/(\P{White_Space})\p{White_Space}+$/u, "$1");
@@ -27,7 +39,7 @@ export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: bo
   const [busy, wait] = useState(false);
   const [problem, fail] = useState<EngineError>();
   const id = agent.id;
-  const changed = file && draft !== file.text;
+  const changed = file && draft !== editorText(file.text);
   const candidate = file && assignedText(file.text);
   const conflict = problem?.code === "conflict";
 
@@ -40,7 +52,7 @@ export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: bo
       const latest = await call("agents.workspace_rules", { id });
       if (preserve && changed) keep(draft);
       setFile(latest);
-      setDraft(latest.text);
+      setDraft(editorText(latest.text));
       review(undefined);
     } catch (error) {
       fail(asError(error));
@@ -54,9 +66,13 @@ export function WorkspaceRules({ agent, disabled }: { agent: Agent; disabled: bo
     wait(true);
     fail(undefined);
     try {
-      const saved = await call("agents.save_workspace_rules", { id, expected: file.revision, text: draft });
+      const saved = await call("agents.save_workspace_rules", {
+        id,
+        expected: file.revision,
+        text: diskText(file.text, draft),
+      });
       setFile(saved);
-      setDraft(saved.text);
+      setDraft(editorText(saved.text));
       toast(t("Saved"));
     } catch (error) {
       fail(asError(error));
