@@ -1,0 +1,65 @@
+format: 1
+id: online-course-packaging-for-experts
+version: 1.0.0
+title: Online course packaging for experts
+summary: Turn a source-cleared workshop into a versioned English learning module with assessed outcomes and an accessible handoff.
+category: education
+tags: [instructional-design, course-packaging, assessments, accessibility]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires: {engine: ">=0.1", modules: [business, workflows, agents, outreach, dashboards, files]}
+parameters:
+  - {id: desk_name, question: What name signs the course desk correspondence?, kind: text, sample: Loomleaf Learning Desk}
+  - {id: desk_mailbox, question: Which desk-owned mailbox responds to consented enquiries?, kind: connection, sample: con_course_desk, shareable: false}
+  - {id: pilot_fee, question: What is your agreed fee for the pilot?, kind: money, sample: "8500"}
+  - {id: terms_days, question: How many days from issue does the buyer have to pay?, kind: integer, default: 14}
+  - {id: tax_treatment, question: What tax treatment has your accountant confirmed?, kind: select, options: [none, igst, cgst_sgst], sample: none}
+  - {id: tax_rate, question: What accountant-approved tax rate applies if tax is added?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: Which service code did your accountant confirm?, kind: text, required: false}
+  - {id: reverse_charge, question: Does the approved treatment use reverse charge?, kind: boolean, default: false}
+permissions:
+  - id: editorial-only
+    title: Course assistants draft and review
+    why: Source approval, private handoff, sending and invoices stay with the owner.
+    rule: deny
+    tools: [outreach.start, inbox.send, money.invoice_issue]
+    agents: [learning-editor, evidence-reader]
+  - id: confirm-invoice
+    title: Review the exact invoice before issue
+    why: The owner compares the paid scope and accepted package with the draft in Money.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - id: upwork-course
+    title: Instructional designers for self-paced e-learning
+    publisher: Upwork
+    url: https://www.upwork.com/freelance-jobs/apply/Instructional-Designers-Develop-Self-Paced-eLearning-Courses_~022064654342462602357/
+    review_by: "2027-06-30"
+    supports: The supplied December research records a buyer asking to turn their supplied materials into a self-paced course. Verify that buyers in your segment have the necessary usage rights.
+  - id: upwork-design
+    title: Instructional designer rates
+    publisher: Upwork
+    url: https://www.upwork.com/hire/instructional-designers/cost/
+    review_by: "2027-06-30"
+    supports: The supplied December research records marketplace benchmarks of USD 20 to 45 hourly for instructional design. Current rates and local willingness to pay are unverified.
+  - id: upwork-interactive
+    title: Instructional technologist rates
+    publisher: Upwork
+    url: https://www.upwork.com/hire/instructional-technologists/cost/
+    review_by: "2027-06-30"
+    supports: The supplied December research records a USD 1,000 to 3,000 indicative range for an interactive e-learning project. This is a reference for a different scope.
+  - id: moodle-accessibility
+    title: Moodle accessibility
+    publisher: Moodle Docs
+    url: https://docs.moodle.org/en/Accessibility
+    review_by: "2027-06-30"
+    supports: Reference for the owner's platform accessibility review. Confirm the current documentation and the expert's specific configuration before use.
+  - id: w3c-media
+    title: Making audio and video media accessible
+    publisher: World Wide Web Consortium
+    url: https://www.w3.org/WAI/media/av/
+    review_by: "2027-06-30"
+    supports: Reference for an owner's review of captions and transcripts. Read the current guidance when setting the destination checklist.
+changes: ["1.0.0. Add the source-to-course pilot, revision checks and accepted-package billing."]

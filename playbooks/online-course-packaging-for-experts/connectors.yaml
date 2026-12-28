@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Desk-owned enquiry mailbox
+    why: Prepare a single reply to a named expert who has requested it.
+    optional: true
+    tools: []
+    manual: Keep the enquiry routine paused without a desk mailbox. Review the original invitation and reply in the same private channel.

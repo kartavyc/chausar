@@ -1,0 +1,107 @@
+note: Mina Fern, her mailbox and workshop, and the excerpts, rights and delivery references are fictional.
+records:
+  - ref: fern-request
+    type: oc_request
+    fields:
+      course_name: Ruler Skills
+      expert_name: Mina Fern
+      email: mina@fern-workshop.example
+      permission_ref: FERN-REQUEST-ONE
+      teaching_signal: Workshop attendees asked for a recorded recap of reading a ruler.
+      requested_scope: A short lesson on compensating for a damaged ruler edge.
+      unsuitable: false
+  - ref: fern-original
+    type: oc_request
+    state: recorded
+    fields:
+      course_name: Ruler Skills
+      expert_name: Mina Fern
+      email: mina@fern-workshop.example
+      permission_ref: FERN-OLD-REQUEST
+  - ref: fern-expert
+    type: oc_expert
+    state: commissioned
+    fields:
+      course_name: Ruler Skills
+      expert_name: Mina Fern
+      request: fern-original
+      request_key: "mina@fern-workshop.example|ruler skills production"
+      email: mina@fern-workshop.example
+      teaching_signal: A previously taught workshop on simple measurement.
+      requested_scope: Two lessons for the ruler workshop.
+      unsuitable: false
+      learner: Beginners who can read millimetre marks on a straight ruler
+      language: english
+      destination: Fern Workshop private classroom
+      quote_ref: FERN-PILOT-01
+  - ref: fern-pack
+    type: oc_package
+    fields:
+      package_name: Ruler Skills
+      expert: fern-expert
+      scope_key: fern-pilot
+      edition: 1
+      rights_status: cleared
+      rights_ref: FERN-MANDATE-01
+      manifest:
+        edition: 1
+        destination: Fern Workshop private classroom
+        quote_ref: FERN-PILOT-01
+        claim_scope: ordinary-education
+        sources:
+          - id: ruler-demo
+            label: Original ruler demonstration
+            revision: workshop cut 3
+            locator: 00:15–00:42
+            disposition: used
+            excerpt: Place the left end at a clear ruler mark. Read the right end and subtract the left mark from that reading.
+            licence: {status: owned, holder: Mina Fern, ref: FERN-OWN-01, destination: Fern Workshop private classroom, allow_edit: true, allow_learner_distribution: true, expires_on: "2027-03-31", credit_required: false}
+          - id: check-card
+            label: Workshop verification card
+            revision: card 2
+            locator: page 1, check section
+            disposition: used
+            excerpt: Turn the strip around and measure it again. If the lengths differ, check that the strip was placed parallel to the ruler.
+            licence: {status: licensed, holder: Northbank Workshop, ref: FERN-LIC-02, destination: Fern Workshop private classroom, allow_edit: true, allow_learner_distribution: true, expires_on: "2027-03-31", credit_required: true, credit: Northbank Workshop verification card}
+          - id: names-slide
+            label: Attendee check-in slide
+            revision: cut 3
+            locator: 00:43–00:51
+            disposition: excluded
+            reason: Participant information has no learner-facing teaching purpose.
+        lessons:
+          - id: offset
+            title: Measure from a clear mark
+            explanation: Align one end of the strip with a clear mark on the ruler. Read the mark at the other end. Subtract the starting mark to get the length.
+            practice: Put the two ends at the 10 mm and 46 mm marks. Write down both readings, then find the length.
+            source_ids: [ruler-demo]
+            media:
+              clip: ruler-demo.mp4
+              captions: ruler-demo.vtt
+              transcript: "The strip starts at the 10 mm mark and ends at 46 mm. The expert points to both marks. To find the length, subtract 10 mm from 46 mm. The strip is 36 mm long."
+              review_ref: FERN-CAPTION-REVIEW-01
+            outcomes:
+              - id: calculate-length
+                can_do: Calculate the length from two ruler marks
+                assessment:
+                  kind: quiz
+                  prompt: A strip starts at the 20 mm mark and ends at 62 mm. How long is it?
+                  options: [42 mm, 62 mm, 82 mm]
+                  correct_option: 1
+                  source_ids: [ruler-demo]
+                  rationale: The length is the difference between the end mark and the starting mark.
+          - id: verify
+            title: Check a second measurement
+            explanation: Turn the strip around and measure it again. If the result changes, check whether the strip was kept parallel to the ruler both times.
+            practice: Measure a paper strip in both directions. Record two lengths and note what you would check if they differ.
+            source_ids: [check-card]
+            outcomes:
+              - id: compare-readings
+                can_do: Decide what to check when two readings disagree
+                assessment:
+                  kind: practical
+                  prompt: You measured a strip from both directions and got different lengths. Describe your next check.
+                  model_answer: Check that the strip lay parallel to the ruler both times and repeat the measurement with it aligned.
+                  pass_criterion: The response connects the disagreement to verifying parallel alignment before remeasuring.
+                  source_ids: [check-card]
+                  rationale: The verification card says to check parallel placement when repeated lengths differ.

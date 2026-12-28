@@ -1,0 +1,95 @@
+id: ruler
+title: Package a two-lesson module, verify the exact edition and prepare one invoice
+kind: normal
+today: "2026-12-16"
+fixtures: [fixtures/ruler.yaml]
+steps:
+  - call: {op: sandbox.connect, input: {ids: [con_course_desk]}, expect: {}}
+  - workflow:
+      id: review-course-enquiries
+      choices: {first_owner: confirm}
+      expect: {output: {output: {status: completed}, steps: [{node_id: consume, state: done}]}}
+
+  - qualify: {record: fern-expert, expect: {tier: scope, points: 6}}
+  - form: {answers: {expert_name: Mina Fern, learner: Ruler beginners, language: other, destination: Fern preview, quote_ref: FERN-QUOTE}, expect: {invalid: [language]}}
+  - render: {message: proposal, record: fern-expert, expect: {contains: [Ruler Skills, consolidated correction round, "₹8,500"], absent: [GST]}}
+  - render: {message: intake, record: fern-expert, expect: {contains: [learner distribution, exact time range, transcript]}}
+  - check: {id: mandate, record: fern-pack, expect: pass}
+  - check: {id: supported_scope, record: fern-pack, expect: pass}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Fern Workshop, address: "8 Story Lane, Pune 411001"}}, expect: {output: {title: Fern Workshop}}}
+  - call: {op: objects.update, input: {id: "$fixture:fern-pack", fields: {buyer: "$record:organisation:Fern Workshop"}}, expect: {output: {state: draft}}}
+  - economics: {expect: {work_minutes: 195, direct_cost: 2150, contribution: 6350}}
+  - workflow:
+      id: package-course
+      input: {package_id: "$fixture:fern-pack", action: prepare}
+      expect: {output: {output: {status: reviewable, learner_sha: 03958e595d1fa9e723ec3284ae370b9dc0ac3d0a42f8405e7e1d88b617aced7c, instructor_sha: 268846d156449a378bc4ecccfc1783d480333259a3412fb41cc2fafbc509fe77, lessons: 2, outcomes: 2, sources: 2, excluded: 1}}}
+  - approve: {expect: 1}
+  - workflow: {id: package-course, input: {package_id: "$fixture:fern-pack", action: prepare}, expect: {output: {output: {status: reviewable}}}}
+  - next_day: {days: 1}
+  - workflow: {id: package-course, input: {package_id: "$fixture:fern-pack", action: prepare}, expect: {output: {output: {status: reviewable}}}}
+  - sent: {expect: 1}
+  - call: {op: objects.get, input: {id: "$fixture:fern-pack"}, expect: {output: {state: reviewable, fields: {edition: 1, lesson_count: 2, outcome_count: 2, source_count: 2, omitted_count: 1}}}}
+  - render: {message: invoice-review, record: fern-pack, expect: {contains: [Ruler Skills, revision 1, signed quote]}}
+  - workflow: {id: package-course, input: {package_id: "$fixture:fern-pack", action: accept, evidence_ref: FERN-YES-01, delivery_ref: FERN-PRIVATE-TEST-01, learner_sha: wrong, instructor_sha: wrong}, expect: {output: {output: {status: blocked, reason: "Supply the expert acceptance, private transfer test, and both exact fingerprints."}}}}
+  - workflow:
+      id: package-course
+      input: {package_id: "$fixture:fern-pack", action: invoice}
+      expect: {output: {output: {status: blocked}}}
+  - workflow:
+      id: package-course
+      input: &fern_accept {package_id: "$fixture:fern-pack", action: accept, evidence_ref: FERN-YES-01, delivery_ref: FERN-PRIVATE-TEST-01, learner_sha: &learner 03958e595d1fa9e723ec3284ae370b9dc0ac3d0a42f8405e7e1d88b617aced7c, instructor_sha: &instructor 268846d156449a378bc4ecccfc1783d480333259a3412fb41cc2fafbc509fe77}
+      choices: {accept_owner: defer}
+      expect: {output: {output: {status: deferred}}}
+  - workflow:
+      id: package-course
+      input: *fern_accept
+      choices: {accept_owner: confirm}
+      expect: {output: {output: {status: accepted, edition: 1}}}
+  - call: {op: objects.get, input: {id: "$fixture:fern-pack"}, expect: {output: {state: accepted, fields: {delivery_ref: FERN-PRIVATE-TEST-01, expert_acceptance: FERN-YES-01, candidate: {learner_sha: *learner, instructor_sha: *instructor}}}}}
+  - call: {op: playbooks.metric, input: {installation: "$installation", metric: assessed_outcomes}, expect: {output: {value: 2}}}
+  - workflow:
+      id: package-course
+      input: &fern_bill {package_id: "$fixture:fern-pack", action: invoice}
+      choices: {bill_owner: defer}
+      expect: {output: {output: {status: deferred}}}
+  - workflow:
+      id: package-course
+      input: *fern_bill
+      choices: {bill_owner: confirm}
+      expect: {output: {output: {status: awaiting-billing-period}}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 0}}}
+  - next_day: {days: 15} # 1 January. December's acceptance is now in the closed period.
+  - workflow:
+      id: package-course
+      input: *fern_bill
+      choices: {bill_owner: confirm}
+      expect: {output: {output: {status: billing-reviewed}, steps: [{node_id: bill, output: {installations: [{drafts: [{rule: accepted-pilot, amount_minor: 850000}]}]}}]}}
+  - workflow:
+      id: package-course
+      input: *fern_bill
+      choices: {bill_owner: confirm}
+      expect: {output: {output: {status: billing-reviewed}}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 1, rows: [{state: draft}]}}}
+  - workflow:
+      id: review-course-enquiries
+      expect: {output: {output: {status: completed}, steps: [{node_id: requests, output: {total: 0}}]}}
+  - sent: {expect: 1}
+  - call:
+      op: money.invoice_issue
+      input: {id: "$record:invoice:Draft invoice", issue_date: "2027-01-01", version: 1}
+      expect: {output: {state: issued, fields: {number: INV/2026-27/0001, issue_date: "2027-01-01", due_date: "2027-01-15", total: {minor: 850000, currency: INR}}}}
+  - workflow:
+      id: package-course
+      input: *fern_bill
+      choices: {bill_owner: confirm}
+      expect: {output: {output: {status: billing-reviewed}, steps: [{node_id: bill, output: {installations: [{issued: [{number: INV/2026-27/0001}]}]}}]}}
+  - call: {op: money.document_file, input: {id: "$record:invoice:INV/2026-27/0001"}, expect: {output: {draft: false, format: pdf, path: "Invoices/Invoice INV-2026-27-0001.pdf"}}}
+  - workflow:
+      id: package-course
+      input: {package_id: "$fixture:fern-pack", action: correct, reason_kind: factual_error, evidence_ref: FERN-ERR-02, reason: "The instructor wants a clearer explanation of the alignment check in lesson verify."}
+      choices: {fix_owner: confirm}
+      expect: {output: {output: {status: correction-open, edition: 2}}}
+  - call: {op: objects.get, input: {id: "$fixture:fern-pack"}, expect: {output: {state: draft, fields: {edition: 2, correction_log: [{edition: 1, kind: factual_error, learner_sha: *learner, instructor_sha: *instructor, expert_acceptance: FERN-YES-01}]}}}}
+  - call: {op: objects.query, input: {type: oc_package, where: [{field: scope_key, op: eq, value: fern-pilot}, {field: expert_acceptance, op: empty}, {field: delivery_ref, op: empty}]}, expect: {output: {total: 1}}}
+  - workflow: {id: package-course, input: *fern_bill, expect: {output: {output: {status: blocked}}}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 1, rows: [{state: issued}]}}}

@@ -1,0 +1,1745 @@
+{
+  "id": "package-course",
+  "title": "Prepare and accept a course package",
+  "summary": "Build a source-checked pilot, preserve superseded editions, record exact acceptance and draft the one agreed fee.",
+  "main": true,
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "package_id",
+        "label": "Course package record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "action",
+        "label": "Action: prepare, accept, correct, hold or invoice",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "evidence_ref",
+        "label": "Written expert acceptance or issue reference",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "delivery_ref",
+        "label": "Exact private transfer and accessibility test record",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "learner_sha",
+        "label": "Expert-confirmed learner guide SHA-256",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "instructor_sha",
+        "label": "Expert-confirmed instructor pack SHA-256",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "reason",
+        "label": "Correction or hold summary with affected lesson or source IDs",
+        "kind": "text",
+        "required": false
+      },
+      {
+        "id": "reason_kind",
+        "label": "Reason class: client_revision, factual_error, accessibility, rights_withdrawal or stale_files",
+        "kind": "text",
+        "required": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the course desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "job",
+        "kind": "tool",
+        "title": "Read the package record and edit version",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.package_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "course_type",
+        "kind": "condition",
+        "title": "Is this a course package?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.job.output.type }}",
+              "op": "eq",
+              "to": "oc_package"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "action",
+        "kind": "switch",
+        "title": "Choose the requested course action",
+        "config": {
+          "value": "{{ trigger.action }}",
+          "cases": [
+            {
+              "id": "prepare",
+              "label": "Prepare",
+              "op": "eq",
+              "to": "prepare"
+            },
+            {
+              "id": "accept",
+              "label": "Accept",
+              "op": "eq",
+              "to": "accept"
+            },
+            {
+              "id": "invoice",
+              "label": "Invoice",
+              "op": "eq",
+              "to": "invoice"
+            },
+            {
+              "id": "correct",
+              "label": "Correct",
+              "op": "eq",
+              "to": "correct"
+            },
+            {
+              "id": "hold",
+              "label": "Hold",
+              "op": "eq",
+              "to": "hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "expert",
+        "kind": "tool",
+        "title": "Read the commissioning expert and signed scope",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.job.output.fields.expert }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "same_scope",
+        "kind": "tool",
+        "title": "Look for multiple pilot records for this quote key",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "oc_package",
+            "where": [
+              {
+                "field": "scope_key",
+                "op": "eq",
+                "value": "{{ nodes.job.output.fields.scope_key }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 0
+        }
+      },
+      {
+        "id": "unique_scope",
+        "kind": "condition",
+        "title": "Does the workspace have just this record for the pilot?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same_scope.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.same_scope.output.rows.0.id }}",
+              "op": "eq",
+              "to": "{{ nodes.job.output.id }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        }
+      },
+      {
+        "id": "mandate",
+        "kind": "tool",
+        "title": "Check documented source clearance",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "mandate",
+            "record": "{{ nodes.job.output.id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 150
+        }
+      },
+      {
+        "id": "rights_ok",
+        "kind": "condition",
+        "title": "Check documented source clearance",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.mandate.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 150
+        }
+      },
+      {
+        "id": "supported_scope",
+        "kind": "tool",
+        "title": "Check the package has an exact scope",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "supported_scope",
+            "record": "{{ nodes.job.output.id }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 150
+        }
+      },
+      {
+        "id": "scope_ok",
+        "kind": "condition",
+        "title": "Check the package has an exact scope",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.supported_scope.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 150
+        }
+      },
+      {
+        "id": "compile",
+        "kind": "code",
+        "title": "Reconcile sources, assessments and text alternatives",
+        "config": {
+          "code": "const {job, expert, day} = input;\nconst f = job.fields;\nconst e = expert.fields;\nconst packet = f.manifest;\nconst fail = (reason) => ({ok: false, reason});\nconst clean = (value, min = 1, max = 240) =>\n  typeof value === 'string' && value.trim() === value &&\n  value.length >= min && value.length <= max && !/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f\\u202a-\\u202e\\u2066-\\u2069]/.test(value);\nconst line = (value, min = 1) => clean(value, min) && !/[\\r\\n]/.test(value);\nconst slug = (value) => typeof value === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(value);\nconst date = (value) => {\n  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;\n  const parsed = new Date(value + 'T00:00:00Z');\n  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;\n};\nconst rows = (value, min, max) => Array.isArray(value) && value.length >= min && value.length <= max;\nconst distinct = (values) => new Set(values).size === values.length;\nconst file = (value, ext) => typeof value === 'string' &&\n  /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}\\.[a-zA-Z0-9]+$/.test(value) && ext.includes(value.split('.').pop().toLowerCase());\nconst canonical = (value) => {\n  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';\n  if (value !== null && typeof value === 'object') {\n    return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';\n  }\n  return JSON.stringify(value);\n};\nconst md = (value) => value.replace(/([\\\\`*_\\[\\]<>&~])/g, '\\\\$1');\nconst paragraphStart = /^\\s*(?:[>#*+\\-]|\\d+[.)])\\s/;\nconst para = (value) => {\n  const flattened = value.replace(/\\s+/g, ' ');\n  return paragraphStart.test(flattened) ? '&#8203;' + md(flattened) : md(flattened);\n};\nif (expert.type !== 'oc_expert' || expert.state !== 'commissioned' || e.unsuitable === true ||\n    e.language !== 'english' || !line(e.quote_ref) || !line(e.learner) || !line(e.destination)) {\n  return fail('Commission the English pilot with a signed quote, expert, learner and private destination before continuing.');\n}\nif (!slug(f.scope_key) || !line(f.package_name) || !Number.isInteger(f.edition) || f.edition < 1 ||\n    f.edition > 21 || !packet || packet.edition !== f.edition || packet.destination !== e.destination ||\n    packet.quote_ref !== e.quote_ref || packet.claim_scope !== 'ordinary-education' || !rows(packet.sources, 1, 18) ||\n    !rows(packet.lessons, 1, 3)) {\n  return fail('Match the manifest to the package revision, signed quote and destination. Supply one to three ordinary education lessons and up to 18 source rows.');\n}\nconst sources = new Map();\nconst used = new Set();\nconst excluded = [];\nfor (const row of packet.sources) {\n  if (!row || !slug(row.id) || sources.has(row.id) || !line(row.label) || !line(row.revision) ||\n      !line(row.locator) || !['used', 'excluded'].includes(row.disposition)) {\n    return fail('Give every candidate a unique source ID, label, original revision, exact locator and disposition.');\n  }\n  if (row.disposition === 'excluded') {\n    if (!line(row.reason, 5)) return fail(row.id + ': record why this source is excluded.');\n    if (row.excerpt) return fail(row.id + ': keep excluded content out of the register.');\n    excluded.push(row);\n  } else {\n    const right = row.licence;\n    if (!right || !['owned', 'licensed'].includes(right.status) || !line(right.holder) ||\n        !line(right.ref) || right.destination !== e.destination || right.allow_edit !== true ||\n        right.allow_learner_distribution !== true || typeof right.credit_required !== 'boolean' ||\n        (right.credit_required && !line(right.credit)) ||\n        !(right.expires_on === 'none' || (date(right.expires_on) && right.expires_on >= day))) {\n      return fail(row.id + ': document current edit and learner distribution rights, destination, expiry and any required credit.');\n    }\n    if (!clean(row.excerpt, 25, 1200)) return fail(row.id + ': add a checked excerpt from the cleared range.');\n    used.add(row.id);\n  }\n  sources.set(row.id, row);\n}\nconst titles = new Set();\nconst lessonIds = new Set();\nconst outcomes = new Map();\nconst covered = new Set();\nconst mediaNames = new Set();\nconst learner = ['# ' + md(f.package_name), '', 'Revision ' + f.edition, '', '## Who this is for', '', para(e.learner)];\nconst instructor = [\n  '# Instructor pack | ' + md(f.package_name), '', 'Revision ' + f.edition + ' | Pilot ' + md(f.scope_key),\n  '', 'Keep this file in the private instructor area. It includes the answers and internal evidence.',\n  '', '## Learning sequence, answer key and scoring guide'\n];\nfor (const lesson of packet.lessons) {\n  if (!lesson || !slug(lesson.id) || lessonIds.has(lesson.id) || !line(lesson.title) ||\n      titles.has(lesson.title.toLowerCase()) || !clean(lesson.explanation, 40, 1800) ||\n      !clean(lesson.practice, 15, 1000) || !rows(lesson.source_ids, 1, 8) ||\n      !distinct(lesson.source_ids) || !lesson.source_ids.every((id) => used.has(id)) ||\n      !rows(lesson.outcomes, 1, 3)) {\n    return fail('Each lesson needs a distinct ID and title, an explanation, a practice prompt, cleared sources and observable outcomes.');\n  }\n  titles.add(lesson.title.toLowerCase());\n  lessonIds.add(lesson.id);\n  lesson.source_ids.forEach((id) => covered.add(id));\n  learner.push('', '## Lesson ' + lessonIds.size + ' | ' + md(lesson.title), '', para(lesson.explanation));\n  instructor.push('', '### ' + md(lesson.title) + ' (' + lesson.id + ')',\n    '', 'Source IDs used by the lesson: ' + lesson.source_ids.join(', ') + '.');\n  if (lesson.media) {\n    const media = lesson.media;\n    if (!file(media.clip, ['mp4', 'webm']) || !file(media.captions, ['vtt', 'srt']) ||\n        !clean(media.transcript, 40, 3500) || !line(media.review_ref) ||\n        [media.clip, media.captions].some((name) => mediaNames.has(name.toLowerCase()))) {\n      return fail(lesson.id + ': record separate clip and caption filenames, a complete text alternative and a private accessibility review reference.');\n    }\n    mediaNames.add(media.clip.toLowerCase());\n    mediaNames.add(media.captions.toLowerCase());\n    learner.push('', '### Text alternative for the clip', '', para(media.transcript),\n      '', 'Clip: ' + md(media.clip) + '. Caption track: ' + md(media.captions) + '.');\n    instructor.push('', 'Expert-supplied media: ' + md(media.clip) + ' and ' + md(media.captions) +\n      '. Review reference: ' + md(media.review_ref) + '. Confirm these exact files in the destination.');\n  }\n  const credits = lesson.source_ids.map((id) => sources.get(id).licence)\n    .filter((right) => right.credit_required).map((right) => md(right.credit));\n  if (credits.length) learner.push('', 'Source credit: ' + [...new Set(credits)].join('; ') + '.');\n  learner.push('', '### Practice', '', para(lesson.practice), '', '### Check your work');\n  for (const outcome of lesson.outcomes) {\n    if (!outcome || !slug(outcome.id) || outcomes.has(outcome.id) || !line(outcome.can_do, 12)) {\n      return fail(lesson.id + ': give each outcome a distinct ID and observable learner action.');\n    }\n    const task = outcome.assessment;\n    if (!task || !clean(task.prompt, 12, 500) || !clean(task.rationale, 15, 650) ||\n        !rows(task.source_ids, 1, 5) || !distinct(task.source_ids) ||\n        !task.source_ids.every((id) => lesson.source_ids.includes(id)) || !['quiz', 'practical'].includes(task.kind)) {\n      return fail(outcome.id + ': supply one scored task with an answer rationale and cleared sources from this lesson.');\n    }\n    outcomes.set(outcome.id, outcome.can_do);\n    learner.push('', '**' + md(outcome.can_do) + '**', '', para(task.prompt));\n    instructor.push('', '#### ' + outcome.id + ' | ' + md(outcome.can_do), '', 'Assessment sources: ' + task.source_ids.join(', ') + '.');\n    if (task.kind === 'quiz') {\n      if (!rows(task.options, 3, 5) || !task.options.every((option) => line(option)) ||\n          !distinct(task.options.map((option) => option.toLowerCase().replace(/\\s+/g, ' '))) ||\n          !Number.isInteger(task.correct_option) || task.correct_option < 1 || task.correct_option > task.options.length) {\n        return fail(outcome.id + ': provide three to five distinct choices and exactly one keyed choice number.');\n      }\n      learner.push('', ...task.options.map((option, i) => (i + 1) + '. ' + md(option)));\n      instructor.push('', 'Award one point for choice ' + task.correct_option + ' (' + md(task.options[task.correct_option - 1]) + ').');\n    } else {\n      if (!clean(task.model_answer, 15, 800) || !clean(task.pass_criterion, 15, 500)) {\n        return fail(outcome.id + ': supply both an example response and an observable pass criterion.');\n      }\n      instructor.push('', 'Example response: ' + para(task.model_answer), '', 'Pass criterion: ' + para(task.pass_criterion));\n    }\n    instructor.push('', 'Rationale: ' + para(task.rationale));\n  }\n}\nconst uncovered = [...used].filter((id) => !covered.has(id));\nif (uncovered.length) return fail('Map every included source to a lesson or mark it excluded: ' + uncovered.join(', ') + '.');\ninstructor.push('', '## Source coverage', '', 'The owner keeps the written licences and originals in the project evidence store.');\nfor (const [id, row] of sources) {\n  const who = packet.lessons.filter((lesson) => lesson.source_ids.includes(id)).map((lesson) => lesson.id).join(', ');\n  const location = id + ' | ' + md(row.label) + ', revision ' + md(row.revision) + ', ' + md(row.locator);\n  instructor.push(row.disposition === 'used'\n    ? '- ' + location + ' → ' + who + '. Rights evidence: ' + md(row.licence.ref) + '.'\n    : '- ' + location + ' → Excluded. ' + md(row.reason));\n}\ninstructor.push('', '## Learner welcome draft', '',\n  'Start with the first lesson, work through its practice and then attempt the check before moving on. Revisit the explanation if you get stuck.',\n  '', '## Course listing draft', '', 'An English self-paced module.', '', '### Intended learners', '', para(e.learner), '', '### Skills to practise', '',\n  ...[...outcomes.values()].map((outcome) => '- ' + md(outcome)),\n  '', '## Private handoff checks', '',\n  'Check that the learner guide opens in reading order, keyboard navigation works and the answer key stays private. Match any media files and text alternatives to the learner view.');\nconst folder = 'courses/' + f.scope_key + '/r' + f.edition + '/';\nreturn {\n  ok: true, basis: canonical({package_name: f.package_name, scope_key: f.scope_key, edition: f.edition,\n    expert: job.fields.expert, buyer: f.buyer, rights_ref: f.rights_ref, expert_name: e.expert_name,\n    destination: e.destination, learner: e.learner, quote_ref: e.quote_ref, manifest: packet}),\n  learner_path: folder + 'learner-guide.md', learner_text: learner.join('\\n') + '\\n',\n  instructor_path: folder + 'instructor-pack.md', instructor_text: instructor.join('\\n') + '\\n',\n  lesson_count: lessonIds.size, outcome_count: outcomes.size, source_count: used.size, omitted_count: excluded.length\n};",
+          "input": {
+            "job": "{{ nodes.job.output }}",
+            "expert": "{{ nodes.expert.output }}",
+            "day": "{{ now[:10] }}"
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 150
+        }
+      },
+      {
+        "id": "good_map",
+        "kind": "condition",
+        "title": "Did coverage and grading evidence pass?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.compile.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 300
+        }
+      },
+      {
+        "id": "write_plan",
+        "kind": "condition",
+        "title": "Does Draft need its first file write?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.job.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            },
+            {
+              "value": "{{ trigger.action }}",
+              "op": "eq",
+              "to": "prepare"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 300
+        }
+      },
+      {
+        "id": "write_learner",
+        "kind": "tool",
+        "title": "Write the learner file only if the path is new",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.compile.output.result.learner_path }}",
+            "text": "{{ nodes.compile.output.result.learner_text }}",
+            "expect_version": 0
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "write_instructor",
+        "kind": "tool",
+        "title": "Write the instructor file only if the path is new",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.compile.output.result.instructor_path }}",
+            "text": "{{ nodes.compile.output.result.instructor_text }}",
+            "expect_version": 0
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "read_learner",
+        "kind": "tool",
+        "title": "Read the current learner file",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.compile.output.result.learner_path }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "read_instructor",
+        "kind": "tool",
+        "title": "Read the current instructor file",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.compile.output.result.instructor_path }}"
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "verify",
+        "kind": "code",
+        "title": "Match the current source and exact workspace files to their revision",
+        "config": {
+          "code": "const {job, expected, learner, instructor, action, approval, delivery, learnerSha, instructorSha} = input;\nconst f = job.fields;\nconst same = (actual, text) => actual.text === text && actual.file.version === 1 && actual.file.state === 'live';\nif (!same(learner, expected.learner_text) || !same(instructor, expected.instructor_text)) {\n  return {decision: 'stale'};\n}\nconst candidate = {\n  basis: expected.basis, edition: f.edition,\n  learner_path: learner.file.path, learner_sha: learner.file.sha256,\n  instructor_path: instructor.file.path, instructor_sha: instructor.file.sha256\n};\nconst matches = f.candidate && Object.keys(candidate).every((key) => candidate[key] === f.candidate[key]);\nif (action === 'prepare' && job.state === 'draft' && (!f.candidate || f.candidate.edition === 0 || matches)) return {decision: 'prepare', candidate};\nif (action === 'prepare' && ['reviewable', 'accepted'].includes(job.state) && matches) return {decision: 'existing'};\nif (action === 'accept' && job.state === 'reviewable' && matches && f.buyer) {\n  const ref = (value) => typeof value === 'string' && value.trim() === value && value.length >= 4 &&\n    value.length <= 180 && !/[\\r\\n]/.test(value);\n  return {decision: ref(approval) && ref(delivery) && learnerSha === candidate.learner_sha &&\n    instructorSha === candidate.instructor_sha ? 'accept' : 'evidence'};\n}\nif (action === 'invoice' && job.state === 'accepted' && matches && f.expert_acceptance && f.delivery_ref) {\n  return {decision: 'invoice'};\n}\nreturn {decision: 'stale'};",
+          "input": {
+            "job": "{{ nodes.job.output }}",
+            "expected": "{{ nodes.compile.output.result }}",
+            "learner": "{{ nodes.read_learner.output }}",
+            "instructor": "{{ nodes.read_instructor.output }}",
+            "action": "{{ trigger.action }}",
+            "approval": "{{ trigger.evidence_ref | default('') }}",
+            "delivery": "{{ trigger.delivery_ref | default('') }}",
+            "learnerSha": "{{ trigger.learner_sha | default('') }}",
+            "instructorSha": "{{ trigger.instructor_sha | default('') }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 450
+        }
+      },
+      {
+        "id": "checked_action",
+        "kind": "switch",
+        "title": "Decide using exact revision evidence",
+        "config": {
+          "value": "{{ nodes.verify.output.result.decision }}",
+          "cases": [
+            {
+              "id": "prepare",
+              "label": "Prepare",
+              "op": "eq",
+              "to": "prepare"
+            },
+            {
+              "id": "existing",
+              "label": "Existing",
+              "op": "eq",
+              "to": "existing"
+            },
+            {
+              "id": "accept",
+              "label": "Accept",
+              "op": "eq",
+              "to": "accept"
+            },
+            {
+              "id": "invoice",
+              "label": "Invoice",
+              "op": "eq",
+              "to": "invoice"
+            },
+            {
+              "id": "evidence",
+              "label": "Evidence",
+              "op": "eq",
+              "to": "evidence"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 450
+        }
+      },
+      {
+        "id": "save_candidate",
+        "kind": "tool",
+        "title": "Record the checked revision and measured coverage",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.job.output.id }}",
+            "version": "{{ nodes.job.output.version }}",
+            "fields": {
+              "candidate": "{{ nodes.verify.output.result.candidate }}",
+              "lesson_count": "{{ nodes.compile.output.result.lesson_count }}",
+              "outcome_count": "{{ nodes.compile.output.result.outcome_count }}",
+              "source_count": "{{ nodes.compile.output.result.source_count }}",
+              "omitted_count": "{{ nodes.compile.output.result.omitted_count }}"
+            }
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 450
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "submit",
+        "kind": "tool",
+        "title": "Put the edition in private review",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.job.output.id }}",
+            "event": "submit_review"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 450
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "preview",
+        "kind": "tool",
+        "title": "Render the expert handoff from the recorded candidate",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.job.output.id }}",
+            "message": "handoff"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 450
+        }
+      },
+      {
+        "id": "reviewable",
+        "kind": "end",
+        "title": "Open the exact files and handoff note",
+        "config": {
+          "result": {
+            "status": "reviewable",
+            "handoff": "{{ nodes.preview.output.body }}",
+            "learner_sha": "{{ nodes.read_learner.output.file.sha256 }}",
+            "instructor_sha": "{{ nodes.read_instructor.output.file.sha256 }}",
+            "lessons": "{{ nodes.compile.output.result.lesson_count }}",
+            "outcomes": "{{ nodes.compile.output.result.outcome_count }}",
+            "sources": "{{ nodes.compile.output.result.source_count }}",
+            "excluded": "{{ nodes.compile.output.result.omitted_count }}"
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 450
+        }
+      },
+      {
+        "id": "accept_owner",
+        "kind": "human",
+        "title": "Confirm the expert acceptance",
+        "config": {
+          "question": "Record acceptance of {{ nodes.job.output.title }} revision {{ nodes.job.output.fields.edition }}?",
+          "details": "Read the expert approval {{ trigger.evidence_ref }} and transfer/accessibility evidence {{ trigger.delivery_ref }}. Confirm private learner access, captions and text alternatives where used, scoreable answers, and both exact fingerprints: learner {{ trigger.learner_sha }} and instructor {{ trigger.instructor_sha }}.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record this acceptance"
+            },
+            {
+              "id": "defer",
+              "label": "Defer"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "bill_owner",
+        "kind": "human",
+        "title": "Confirm buyer and the signed fee",
+        "config": {
+          "question": "Draft the accepted pilot fee for {{ nodes.job.output.title }}?",
+          "details": "Compare {{ nodes.expert.output.fields.quote_ref }} with the configured pilot fee {{ settings.params.pilot_fee }}, billing organisation {{ nodes.job.output.fields.buyer }}, and current handoff {{ nodes.job.output.fields.delivery_ref }}. Review tax and due date in Money before issue.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Prepare the draft"
+            },
+            {
+              "id": "defer",
+              "label": "Defer"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 600
+        }
+      },
+      {
+        "id": "fresh_job",
+        "kind": "tool",
+        "title": "Re-read the package after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.job.output.id }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_expert",
+        "kind": "tool",
+        "title": "Re-read the commissioning record after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.expert.output.id }}"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_learner",
+        "kind": "tool",
+        "title": "Re-read the learner file after the owner decision",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.compile.output.result.learner_path }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_instructor",
+        "kind": "tool",
+        "title": "Re-read the instructor file after the owner decision",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ nodes.compile.output.result.instructor_path }}"
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 600
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "still_current",
+        "kind": "condition",
+        "title": "Did exact package evidence survive the owner decision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh_job.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.job.output.version }}"
+            },
+            {
+              "value": "{{ nodes.fresh_expert.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.expert.output.version }}"
+            },
+            {
+              "value": "{{ now[:10] }}",
+              "op": "eq",
+              "to": "{{ nodes.current_day.output.result.day }}"
+            },
+            {
+              "value": "{{ nodes.fresh_learner.output.file.id }}",
+              "op": "eq",
+              "to": "{{ nodes.read_learner.output.file.id }}"
+            },
+            {
+              "value": "{{ nodes.fresh_learner.output.file.version }}",
+              "op": "eq",
+              "to": "{{ nodes.read_learner.output.file.version }}"
+            },
+            {
+              "value": "{{ nodes.fresh_learner.output.file.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.read_learner.output.file.sha256 }}"
+            },
+            {
+              "value": "{{ nodes.fresh_learner.output.file.state }}",
+              "op": "eq",
+              "to": "{{ nodes.read_learner.output.file.state }}"
+            },
+            {
+              "value": "{{ nodes.fresh_instructor.output.file.id }}",
+              "op": "eq",
+              "to": "{{ nodes.read_instructor.output.file.id }}"
+            },
+            {
+              "value": "{{ nodes.fresh_instructor.output.file.version }}",
+              "op": "eq",
+              "to": "{{ nodes.read_instructor.output.file.version }}"
+            },
+            {
+              "value": "{{ nodes.fresh_instructor.output.file.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.read_instructor.output.file.sha256 }}"
+            },
+            {
+              "value": "{{ nodes.fresh_instructor.output.file.state }}",
+              "op": "eq",
+              "to": "{{ nodes.read_instructor.output.file.state }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 750
+        }
+      },
+      {
+        "id": "current_day",
+        "kind": "code",
+        "title": "Capture the date used to validate current licences",
+        "config": {
+          "code": "return {day: input.day};",
+          "input": {
+            "day": "{{ now[:10] }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 750
+        }
+      },
+      {
+        "id": "confirm_action",
+        "kind": "switch",
+        "title": "Apply the approved current action",
+        "config": {
+          "value": "{{ trigger.action }}",
+          "cases": [
+            {
+              "id": "accept",
+              "label": "Accept",
+              "op": "eq",
+              "to": "accept"
+            },
+            {
+              "id": "invoice",
+              "label": "Invoice",
+              "op": "eq",
+              "to": "invoice"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 750
+        }
+      },
+      {
+        "id": "record_accept",
+        "kind": "tool",
+        "title": "Save the exact expert acceptance and private delivery evidence",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.job.output.id }}",
+            "version": "{{ nodes.fresh_job.output.version }}",
+            "fields": {
+              "expert_acceptance": "{{ trigger.evidence_ref }}",
+              "delivery_ref": "{{ trigger.delivery_ref }}"
+            }
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 750
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "accept",
+        "kind": "tool",
+        "title": "Move to Accepted",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.job.output.id }}",
+            "event": "accept_edition"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 750
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "accepted",
+        "kind": "end",
+        "title": "Acceptance recorded for the exact edition",
+        "config": {
+          "result": {
+            "status": "accepted",
+            "edition": "{{ nodes.job.output.fields.edition }}"
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 750
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft or reconcile the single fee for this accepted pilot",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "rule": "accepted-pilot",
+            "record": "{{ nodes.job.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 900
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "bill_ok",
+        "kind": "condition",
+        "title": "Did billing complete without reported problems?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.bill.output.installations.0.problems }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 900
+        }
+      },
+      {
+        "id": "bill_seen",
+        "kind": "condition",
+        "title": "Did Money return a draft or an existing issued invoice?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.bill.output.installations.0.drafts }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.bill.output.installations.0.issued }}",
+              "op": "not_empty"
+            }
+          ],
+          "match": "any"
+        },
+        "position": {
+          "x": 640,
+          "y": 900
+        }
+      },
+      {
+        "id": "await_month",
+        "kind": "end",
+        "title": "The closed billing period did not include acceptance",
+        "config": {
+          "result": {
+            "status": "awaiting-billing-period",
+            "reason": "The engine drafts this fee after the acceptance month closes."
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 900
+        }
+      },
+      {
+        "id": "billed",
+        "kind": "end",
+        "title": "Open Money to review the existing draft or issued document",
+        "config": {
+          "result": {
+            "status": "billing-reviewed"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 900
+        }
+      },
+      {
+        "id": "fix_plan",
+        "kind": "code",
+        "title": "Check the correction type and preserve the superseded release",
+        "config": {
+          "code": "const {job, action, kind, ref, reason} = input;\nconst f = job.fields;\nconst history = f.correction_log || [];\nconst allowed = ['client_revision','factual_error','accessibility','rights_withdrawal','stale_files'];\nconst valid = (value, min, max) => typeof value === 'string' && value.trim() === value &&\n  value.length >= min && value.length <= max;\nlet why = '';\nif (!Array.isArray(history) || history.length >= 40 || !allowed.includes(kind) ||\n    !valid(ref, 4, 180) || !valid(reason, 15, 900)) why = 'Record a classified correction or hold, its evidence reference and a specific reason.';\nelse if (action === 'correct' && (!['reviewable','accepted','held'].includes(job.state) ||\n    f.edition >= 21)) why = 'Open a correction from a reviewed, accepted or held edition.';\nelse if (action === 'correct' && kind === 'client_revision' && (f.expert_acceptance ||\n    history.some((item) => item.expert_acceptance || (item.kind === 'client_revision' && item.action === 'correct')))) why = 'The included pre-acceptance revision has been used or the package was accepted. Agree extra scope separately.';\nelse if (action === 'hold' && !['draft','reviewable','accepted'].includes(job.state)) why = 'This edition is already held.';\nif (why) return {ok:false, why};\nreturn {ok:true, history: [...history, {\n  action, kind, ref, reason, edition:f.edition, stage:job.state,\n  learner_sha:f.candidate ? f.candidate.learner_sha : null,\n  instructor_sha:f.candidate ? f.candidate.instructor_sha : null,\n  expert_acceptance:f.expert_acceptance || null, delivery_ref:f.delivery_ref || null\n}], next_edition:f.edition + 1,\n  rights_status: kind === 'rights_withdrawal' && action === 'hold' ? 'withdrawn' : f.rights_status\n};",
+          "input": {
+            "job": "{{ nodes.job.output }}",
+            "action": "{{ trigger.action }}",
+            "kind": "{{ trigger.reason_kind | default('') }}",
+            "ref": "{{ trigger.evidence_ref | default('') }}",
+            "reason": "{{ trigger.reason | default('') }}"
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 900
+        }
+      },
+      {
+        "id": "fix_ok",
+        "kind": "condition",
+        "title": "Is the hold or correction available?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fix_plan.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 1050
+        }
+      },
+      {
+        "id": "fix_owner",
+        "kind": "human",
+        "title": "Confirm the issue and affected revision",
+        "config": {
+          "question": "Record {{ trigger.action }} for revision {{ nodes.job.output.fields.edition }}?",
+          "details": "{{ trigger.evidence_ref }} | {{ trigger.reason_kind }} | {{ trigger.reason }}. A hold blocks reuse and billing. A correction creates a new edition needing fresh checks.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record the issue"
+            },
+            {
+              "id": "defer",
+              "label": "Defer"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 1050
+        }
+      },
+      {
+        "id": "fix_action",
+        "kind": "switch",
+        "title": "Apply the owner’s correction or hold",
+        "config": {
+          "value": "{{ trigger.action }}",
+          "cases": [
+            {
+              "id": "correct",
+              "label": "Correct",
+              "op": "eq",
+              "to": "correct"
+            },
+            {
+              "id": "hold",
+              "label": "Hold",
+              "op": "eq",
+              "to": "hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 1050
+        }
+      },
+      {
+        "id": "reopen",
+        "kind": "tool",
+        "title": "Return the pilot to source review",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.job.output.id }}",
+            "event": "reopen"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 1050
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "record_correction",
+        "kind": "tool",
+        "title": "Start the next edition and preserve previous decisions",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.job.output.id }}",
+            "version": "{{ nodes.job.output.version }}",
+            "fields": {
+              "edition": "{{ nodes.fix_plan.output.result.next_edition }}",
+              "correction_log": "{{ nodes.fix_plan.output.result.history }}",
+              "candidate": {
+                "edition": 0
+              },
+              "expert_acceptance": "",
+              "delivery_ref": "",
+              "hold_note": "",
+              "lesson_count": 0,
+              "outcome_count": 0,
+              "source_count": 0,
+              "omitted_count": 0
+            }
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 1050
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "record_hold",
+        "kind": "tool",
+        "title": "Save the evidence and invalidate current rights if withdrawn",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.job.output.id }}",
+            "version": "{{ nodes.job.output.version }}",
+            "fields": {
+              "correction_log": "{{ nodes.fix_plan.output.result.history }}",
+              "hold_note": "{{ trigger.reason }}",
+              "rights_status": "{{ nodes.fix_plan.output.result.rights_status }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 1050
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "hold",
+        "kind": "tool",
+        "title": "Put the affected edition on hold",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.job.output.id }}",
+            "event": "hold_edition"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1200
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "corrected",
+        "kind": "end",
+        "title": "New edition needs rebuilt files and new expert acceptance",
+        "config": {
+          "result": {
+            "status": "correction-open",
+            "edition": "{{ nodes.record_correction.output.fields.edition }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 1200
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "The affected edition is held",
+        "config": {
+          "result": {
+            "status": "held"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 1200
+        }
+      },
+      {
+        "id": "bad_record",
+        "kind": "end",
+        "title": "Supply an existing course package and commissioning client",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Course package or commissioning client unavailable."
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 1200
+        }
+      },
+      {
+        "id": "bad_action",
+        "kind": "end",
+        "title": "Use prepare, accept, correct, hold or invoice",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Unsupported package action."
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 1200
+        }
+      },
+      {
+        "id": "duplicate",
+        "kind": "end",
+        "title": "Resolve multiple records for the same signed pilot",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Use one active package record for this signed pilot."
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 1200
+        }
+      },
+      {
+        "id": "rights_stop",
+        "kind": "end",
+        "title": "Collect current written authority",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Current source mandate is missing or withdrawn."
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1350
+        }
+      },
+      {
+        "id": "scope_stop",
+        "kind": "end",
+        "title": "Complete the scope and source register",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Package scope or manifest is incomplete."
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 1350
+        }
+      },
+      {
+        "id": "manifest_stop",
+        "kind": "end",
+        "title": "Read the first evidence gap from the validator",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.compile.output.result.reason }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 1350
+        }
+      },
+      {
+        "id": "files_stop",
+        "kind": "end",
+        "title": "Verify both local artifacts exist for the stated edition",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Both prepared files are required."
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 1350
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "The files, manifest or recorded lifecycle changed",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "The current evidence cannot support this action. Open a new correction if the prepared edition changed."
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 1350
+        }
+      },
+      {
+        "id": "evidence_stop",
+        "kind": "end",
+        "title": "Match written acceptance and both fingerprints",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Supply the expert acceptance, private transfer test, and both exact fingerprints."
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 1350
+        }
+      },
+      {
+        "id": "invoice_stop",
+        "kind": "end",
+        "title": "Resolve the billing run problem in Money",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "Review the accepted pilot billing record and the run’s billing details."
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1500
+        }
+      },
+      {
+        "id": "changed",
+        "kind": "end",
+        "title": "Re-read the changed record before proceeding",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "The package, file or date changed. Check the latest evidence before continuing."
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 1500
+        }
+      },
+      {
+        "id": "fix_stop",
+        "kind": "end",
+        "title": "Resolve scope or correction evidence",
+        "config": {
+          "result": {
+            "status": "blocked",
+            "reason": "{{ nodes.fix_plan.output.result.why }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 1500
+        }
+      },
+      {
+        "id": "deferred",
+        "kind": "end",
+        "title": "Owner kept the package at its current stage",
+        "config": {
+          "result": {
+            "status": "deferred"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 1500
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "job",
+        "to": "bad_record",
+        "port": "error"
+      },
+      {
+        "from": "course_type",
+        "to": "action",
+        "port": "yes"
+      },
+      {
+        "from": "course_type",
+        "to": "bad_record",
+        "port": "no"
+      },
+      {
+        "from": "action",
+        "to": "fix_plan",
+        "port": "correct"
+      },
+      {
+        "from": "action",
+        "to": "fix_plan",
+        "port": "hold"
+      },
+      {
+        "from": "action",
+        "to": "bad_action",
+        "port": "other"
+      },
+      {
+        "from": "expert",
+        "to": "bad_record",
+        "port": "error"
+      },
+      {
+        "from": "unique_scope",
+        "to": "mandate",
+        "port": "yes"
+      },
+      {
+        "from": "unique_scope",
+        "to": "duplicate",
+        "port": "no"
+      },
+      {
+        "from": "rights_ok",
+        "to": "supported_scope",
+        "port": "yes"
+      },
+      {
+        "from": "rights_ok",
+        "to": "rights_stop",
+        "port": "no"
+      },
+      {
+        "from": "scope_ok",
+        "to": "compile",
+        "port": "yes"
+      },
+      {
+        "from": "scope_ok",
+        "to": "scope_stop",
+        "port": "no"
+      },
+      {
+        "from": "good_map",
+        "to": "write_plan",
+        "port": "yes"
+      },
+      {
+        "from": "good_map",
+        "to": "manifest_stop",
+        "port": "no"
+      },
+      {
+        "from": "write_plan",
+        "to": "write_learner",
+        "port": "yes"
+      },
+      {
+        "from": "write_plan",
+        "to": "read_learner",
+        "port": "no"
+      },
+      {
+        "from": "write_learner",
+        "to": "write_instructor",
+        "port": "error"
+      },
+      {
+        "from": "write_learner",
+        "to": "write_instructor"
+      },
+      {
+        "from": "write_instructor",
+        "to": "read_learner",
+        "port": "error"
+      },
+      {
+        "from": "write_instructor",
+        "to": "read_learner"
+      },
+      {
+        "from": "read_learner",
+        "to": "files_stop",
+        "port": "error"
+      },
+      {
+        "from": "read_learner",
+        "to": "read_instructor"
+      },
+      {
+        "from": "read_instructor",
+        "to": "files_stop",
+        "port": "error"
+      },
+      {
+        "from": "read_instructor",
+        "to": "verify"
+      },
+      {
+        "from": "checked_action",
+        "to": "save_candidate",
+        "port": "prepare"
+      },
+      {
+        "from": "checked_action",
+        "to": "preview",
+        "port": "existing"
+      },
+      {
+        "from": "checked_action",
+        "to": "accept_owner",
+        "port": "accept"
+      },
+      {
+        "from": "checked_action",
+        "to": "bill_owner",
+        "port": "invoice"
+      },
+      {
+        "from": "checked_action",
+        "to": "evidence_stop",
+        "port": "evidence"
+      },
+      {
+        "from": "checked_action",
+        "to": "stale",
+        "port": "other"
+      },
+      {
+        "from": "save_candidate",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "submit",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "accept_owner",
+        "to": "fresh_job",
+        "port": "confirm"
+      },
+      {
+        "from": "accept_owner",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "bill_owner",
+        "to": "fresh_job",
+        "port": "confirm"
+      },
+      {
+        "from": "bill_owner",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "fresh_job",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "fresh_expert",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "fresh_learner",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "fresh_instructor",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "still_current",
+        "to": "confirm_action",
+        "port": "yes"
+      },
+      {
+        "from": "still_current",
+        "to": "changed",
+        "port": "no"
+      },
+      {
+        "from": "confirm_action",
+        "to": "record_accept",
+        "port": "accept"
+      },
+      {
+        "from": "confirm_action",
+        "to": "bill",
+        "port": "invoice"
+      },
+      {
+        "from": "confirm_action",
+        "to": "bad_action",
+        "port": "other"
+      },
+      {
+        "from": "record_accept",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "accept",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "bill",
+        "to": "invoice_stop",
+        "port": "error"
+      },
+      {
+        "from": "bill_ok",
+        "to": "invoice_stop",
+        "port": "yes"
+      },
+      {
+        "from": "bill_ok",
+        "to": "bill_seen",
+        "port": "no"
+      },
+      {
+        "from": "bill_seen",
+        "to": "billed",
+        "port": "yes"
+      },
+      {
+        "from": "bill_seen",
+        "to": "await_month",
+        "port": "no"
+      },
+      {
+        "from": "fix_ok",
+        "to": "fix_owner",
+        "port": "yes"
+      },
+      {
+        "from": "fix_ok",
+        "to": "fix_stop",
+        "port": "no"
+      },
+      {
+        "from": "fix_owner",
+        "to": "fix_action",
+        "port": "confirm"
+      },
+      {
+        "from": "fix_owner",
+        "to": "deferred",
+        "port": "defer"
+      },
+      {
+        "from": "fix_action",
+        "to": "record_correction",
+        "port": "correct"
+      },
+      {
+        "from": "fix_action",
+        "to": "record_hold",
+        "port": "hold"
+      },
+      {
+        "from": "fix_action",
+        "to": "bad_action",
+        "port": "other"
+      },
+      {
+        "from": "reopen",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "record_correction",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "record_hold",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "hold",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "job"
+      },
+      {
+        "from": "job",
+        "to": "course_type"
+      },
+      {
+        "from": "expert",
+        "to": "same_scope"
+      },
+      {
+        "from": "same_scope",
+        "to": "unique_scope"
+      },
+      {
+        "from": "mandate",
+        "to": "rights_ok"
+      },
+      {
+        "from": "supported_scope",
+        "to": "scope_ok"
+      },
+      {
+        "from": "compile",
+        "to": "good_map"
+      },
+      {
+        "from": "verify",
+        "to": "checked_action"
+      },
+      {
+        "from": "save_candidate",
+        "to": "submit"
+      },
+      {
+        "from": "submit",
+        "to": "preview"
+      },
+      {
+        "from": "preview",
+        "to": "reviewable"
+      },
+      {
+        "from": "fresh_job",
+        "to": "fresh_expert"
+      },
+      {
+        "from": "fresh_expert",
+        "to": "fresh_learner"
+      },
+      {
+        "from": "fresh_learner",
+        "to": "fresh_instructor"
+      },
+      {
+        "from": "fresh_instructor",
+        "to": "still_current"
+      },
+      {
+        "from": "record_accept",
+        "to": "accept"
+      },
+      {
+        "from": "accept",
+        "to": "accepted"
+      },
+      {
+        "from": "bill",
+        "to": "bill_ok"
+      },
+      {
+        "from": "fix_plan",
+        "to": "fix_ok"
+      },
+      {
+        "from": "record_correction",
+        "to": "reopen"
+      },
+      {
+        "from": "reopen",
+        "to": "corrected"
+      },
+      {
+        "from": "record_hold",
+        "to": "hold"
+      },
+      {
+        "from": "hold",
+        "to": "held"
+      },
+      {
+        "from": "current_day",
+        "to": "expert"
+      },
+      {
+        "from": "action",
+        "to": "current_day",
+        "port": "prepare"
+      },
+      {
+        "from": "action",
+        "to": "current_day",
+        "port": "accept"
+      },
+      {
+        "from": "action",
+        "to": "current_day",
+        "port": "invoice"
+      }
+    ]
+  }
+}

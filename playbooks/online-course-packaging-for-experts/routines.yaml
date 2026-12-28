@@ -1,0 +1,6 @@
+routines:
+  - id: invited-course-review
+    title: Review requests for a course pilot
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: review-course-enquiries}
+    why: Group consented first replies so the owner can read them with each original request.

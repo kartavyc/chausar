@@ -1,0 +1,210 @@
+id: holds
+title: Block missing and expired rights, uncovered sources and inaccessible media
+kind: missing_information
+today: "2027-01-02"
+fixtures: [fixtures/holds.yaml]
+steps:
+  - check: {id: mandate, record: sal-pack, expect: fail}
+  - check: {id: supported_scope, record: sal-pack, expect: fail}
+  - workflow:
+      id: package-course
+      input: &sal_prepare {package_id: "$fixture:sal-pack", action: prepare}
+      expect: {output: {output: {status: blocked, reason: Current source mandate is missing or withdrawn.}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:sal-pack"
+        fields: {rights_status: cleared, rights_ref: SAL-EDIT-CONSENT}
+      expect: {output: {fields: {rights_ref: SAL-EDIT-CONSENT}}}
+  - workflow:
+      id: package-course
+      input: *sal_prepare
+      expect: {output: {output: {status: blocked, reason: Package scope or manifest is incomplete.}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:sal-pack"
+        fields:
+          manifest:
+            edition: 1
+            destination: Tool Tray private review
+            quote_ref: SAL-QUOTE-11
+            claim_scope: ordinary-education
+            sources:
+              -
+                id: tags
+                label: Tool tray labels
+                revision: labels 2
+                locator: page 2
+                disposition: used
+                excerpt: Use a short description for each slot so a volunteer can return the right tool without asking.
+                licence:
+                  status: licensed
+                  holder: Tool Tray Workshop
+                  ref: SAL-LICENCE-11
+                  destination: Tool Tray private review
+                  allow_edit: true
+                  allow_learner_distribution: true
+                  expires_on: "2026-12-30"
+                  credit_required: false
+            lessons:
+              -
+                id: labels
+                title: Label a tool slot
+                explanation: Use a short description so another person can see where to return the tool.
+                practice: Pick one tray slot and write a label for its tool.
+                source_ids: [tags]
+                outcomes:
+                  -
+                    id: choose-label
+                    can_do: Choose an unambiguous slot label
+                    assessment:
+                      kind: quiz
+                      prompt: Which label identifies the place for a small hammer?
+                      options: [Small hammer, Tools, Shelf]
+                      correct_option: 1
+                      source_ids: [tags]
+                      rationale: A description of the tool helps a volunteer return it without asking.
+      expect: {output: {state: draft}}
+  - workflow:
+      id: package-course
+      input: *sal_prepare
+      expect: {output: {output: {status: blocked, reason: "tags: document current edit and learner distribution rights, destination, expiry and any required credit."}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:sal-pack"
+        fields:
+          manifest:
+            edition: 1
+            destination: Tool Tray private review
+            quote_ref: SAL-QUOTE-11
+            claim_scope: ordinary-education
+            sources:
+              - &cleared
+                id: tags
+                label: Tool tray labels
+                revision: labels 2
+                locator: page 2
+                disposition: used
+                excerpt: Use a short description for each slot so a volunteer can return the right tool without asking.
+                licence:
+                  status: licensed
+                  holder: Tool Tray Workshop
+                  ref: SAL-LICENCE-11
+                  destination: Tool Tray private review
+                  allow_edit: true
+                  allow_learner_distribution: true
+                  expires_on: none
+                  credit_required: false
+              - id: extra-tags
+                label: Tool tray labels
+                revision: labels 2
+                locator: page 3
+                disposition: used
+                excerpt: Use a short description for each slot so a volunteer can return the right tool without asking.
+                licence: {status: licensed, holder: Tool Tray Workshop, ref: SAL-LICENCE-11, destination: Tool Tray private review, allow_edit: true, allow_learner_distribution: true, expires_on: none, credit_required: false}
+            lessons:
+              -
+                id: labels
+                title: Label a tool slot
+                explanation: Use a short description so another person can see where to return the tool.
+                practice: Pick one tray slot and write a label for its tool.
+                source_ids: [tags]
+                outcomes:
+                  -
+                    id: choose-label
+                    can_do: Choose an unambiguous slot label
+                    assessment:
+                      kind: quiz
+                      prompt: Which label identifies the place for a small hammer?
+                      options: [Small hammer, Tools, Shelf]
+                      correct_option: 1
+                      source_ids: [tags]
+                      rationale: A description of the tool helps a volunteer return it without asking.
+      expect: {output: {state: draft}}
+  - workflow:
+      id: package-course
+      input: *sal_prepare
+      expect: {output: {output: {status: blocked, reason: "Map every included source to a lesson or mark it excluded: extra-tags."}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:sal-pack"
+        fields:
+          manifest:
+            edition: 1
+            destination: Tool Tray private review
+            quote_ref: SAL-QUOTE-11
+            claim_scope: ordinary-education
+            sources: [*cleared]
+            lessons:
+              -
+                id: labels
+                title: Label a tool slot
+                explanation: Use a short description so another person can see where to return the tool.
+                practice: Pick one tray slot and write a label for its tool.
+                source_ids: [tags]
+                outcomes:
+                  -
+                    id: choose-label
+                    can_do: Choose an unambiguous slot label
+                    assessment:
+                      kind: quiz
+                      prompt: Which label identifies the place for a small hammer?
+                      options: [Small hammer, Tools, Shelf]
+                      correct_option: 1
+                      source_ids: [unknown]
+                      rationale: A description of the tool helps a volunteer return it without asking.
+      expect: {output: {state: draft}}
+  - workflow:
+      id: package-course
+      input: *sal_prepare
+      expect: {output: {output: {status: blocked, reason: "choose-label: supply one scored task with an answer rationale and cleared sources from this lesson."}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:sal-pack"
+        fields:
+          manifest:
+            edition: 1
+            destination: Tool Tray private review
+            quote_ref: SAL-QUOTE-11
+            claim_scope: ordinary-education
+            sources: [*cleared]
+            lessons:
+              -
+                id: labels
+                title: Label a tool slot
+                explanation: Use a short description so another person can see where to return the tool.
+                practice: Pick one tray slot and write a label for its tool.
+                source_ids: [tags]
+                media: {clip: labels.mp4, transcript: Pending, review_ref: SAL-CAPTIONS}
+                outcomes:
+                  -
+                    id: choose-label
+                    can_do: Choose an unambiguous slot label
+                    assessment:
+                      kind: quiz
+                      prompt: Which label identifies the place for a small hammer?
+                      options: [Small hammer, Tools, Shelf]
+                      correct_option: 1
+                      source_ids: [tags]
+                      rationale: A description of the tool helps a volunteer return it without asking.
+      expect: {output: {state: draft}}
+  - workflow:
+      id: package-course
+      input: *sal_prepare
+      expect: {output: {output: {status: blocked, reason: "labels: record separate clip and caption filenames, a complete text alternative and a private accessibility review reference."}}}
+  - workflow:
+      id: package-course
+      input: {package_id: "$fixture:sal-pack", action: hold, reason_kind: rights_withdrawal, evidence_ref: SAL-WITHDRAW-01, reason: "The contributor withdrew permission for the tray labels in this class."}
+      choices: {fix_owner: confirm}
+      expect: {output: {output: {status: held}}}
+  - call: {op: objects.get, input: {id: "$fixture:sal-pack"}, expect: {output: {state: held, fields: {rights_status: withdrawn, correction_log: [{action: hold, edition: 1, ref: SAL-WITHDRAW-01}]}}}}
+  - workflow:
+      id: package-course
+      input: {package_id: "$fixture:sal-pack", action: invoice}
+      expect: {output: {output: {status: blocked, reason: Current source mandate is missing or withdrawn.}}}
+  - call: {op: files.list, input: {path: courses/tool-tray}, expect: {code: not_found}}
+  - sent: {expect: 0}

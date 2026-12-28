@@ -1,0 +1,49 @@
+metrics:
+  - id: accepted_packages
+    title: Accepted course packages
+    definition: Packages at Accepted with current recorded clearance. A held revision stays out.
+    query: {type: oc_package, where: [{field: state, op: eq, value: accepted}, {field: rights_status, op: eq, value: cleared}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: up
+  - id: accepted_lessons
+    title: Lessons in accepted packages
+    definition: Number of lessons in accepted packages with currently recorded clearance.
+    query: {type: oc_package, where: [{field: state, op: eq, value: accepted}, {field: rights_status, op: eq, value: cleared}], measures: [{fn: sum, field: lesson_count, as: lessons}]}
+    unit: count
+    good: up
+  - id: assessed_outcomes
+    title: Assessed outcomes in accepted packages
+    definition: Outcomes with one checked scoring guide or answer key whose current package is accepted with recorded clearance.
+    query: {type: oc_package, where: [{field: state, op: eq, value: accepted}, {field: rights_status, op: eq, value: cleared}], measures: [{fn: sum, field: outcome_count, as: outcomes}]}
+    unit: count
+    good: up
+  - id: licences_held
+    title: Packages missing cleared rights
+    definition: Packages whose intake or withdrawal is recorded as pending or withdrawn. The owner must update the status when a licence expires.
+    query: {type: oc_package, where: [{field: rights_status, op: in, value: [pending, withdrawn]}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: course-packaging-desk
+    title: Course packaging desk
+    pages:
+      - id: releases
+        title: Pilot releases
+        widgets:
+          - {id: accepted, kind: stat, title: Accepted packages, metric: accepted_packages, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: outcomes, kind: stat, title: Assessed outcomes, metric: assessed_outcomes, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: rights, kind: stat, title: Rights pending or withdrawn, metric: licences_held, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: open, kind: queue, title: Editions awaiting an owner decision, query: {type: oc_package, where: [{field: state, op: in, value: [held, reviewable]}]}, layout: {x: 0, y: 2, w: 12, h: 4}}
+improvement:
+  - id: evidence-retro
+    cadence: weekly
+    reads: [licences_held, accepted_packages]
+    question: Where did clearance work stop and which intake prompt could have surfaced the gap earlier?
+    who: owner
+    may_change: [Improve the private source register example and the first scope questions.]
+  - id: pilot-retro
+    cadence: monthly
+    reads: [accepted_lessons, assessed_outcomes]
+    question: Which outcomes needed the most expert review and what would that cost on the next pilot?
+    who: owner
+    may_change: [Replace the labour estimates with logged time and ask the expert for aggregate feedback on a clearly named lesson.]

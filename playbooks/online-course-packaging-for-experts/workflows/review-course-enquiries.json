@@ -1,0 +1,485 @@
+{
+  "id": "review-course-enquiries",
+  "title": "Review consented course enquiries",
+  "summary": "Find up to five local invited requests, create a prospect once, and let the owner decide whether to queue a first reply.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the course desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "requests",
+        "kind": "tool",
+        "title": "Read permissioned enquiries",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "oc_request",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "waiting"
+              },
+              {
+                "field": "permission_ref",
+                "op": "not_empty"
+              }
+            ],
+            "limit": 5
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Examine each original request",
+        "config": {
+          "items": "{{ nodes.requests.output.rows }}"
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "suitable",
+        "kind": "condition",
+        "title": "Is the request within scope?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.unsuitable }}",
+              "op": "ne",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "identity",
+        "kind": "code",
+        "title": "Normalize the consented address and course identity",
+        "config": {
+          "code": "return input.email.trim().toLowerCase() + '|' + input.course.trim().toLowerCase().replace(/\\s+/g, ' ');",
+          "input": {
+            "email": "{{ item.fields.email }}",
+            "course": "{{ item.fields.course_name }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "matching",
+        "kind": "tool",
+        "title": "Check for an existing client for this invitation or course",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "oc_expert",
+            "where": [
+              {
+                "field": "request_key",
+                "op": "eq",
+                "value": "{{ nodes.identity.output.result }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1600,
+          "y": 0
+        }
+      },
+      {
+        "id": "new_expert",
+        "kind": "condition",
+        "title": "Is this a new scope request?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.matching.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 150
+        }
+      },
+      {
+        "id": "same_request",
+        "kind": "condition",
+        "title": "Does the single existing client belong to this request?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.matching.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.matching.output.rows.0.fields.request }}",
+              "op": "eq",
+              "to": "{{ item.id }}"
+            },
+            {
+              "value": "{{ nodes.matching.output.rows.0.state }}",
+              "op": "eq",
+              "to": "enquiring"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 150
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the expert and invited reply scope",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "oc_expert",
+            "fields": {
+              "request": "{{ item.id }}",
+              "request_key": "{{ nodes.identity.output.result }}",
+              "course_name": "{{ item.fields.course_name }}",
+              "expert_name": "{{ item.fields.expert_name }}",
+              "email": "{{ item.fields.email }}",
+              "teaching_signal": "{{ item.fields.teaching_signal | default('') }}",
+              "requested_scope": "{{ item.fields.requested_scope | default('') }}",
+              "unsuitable": false
+            }
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 150
+        }
+      },
+      {
+        "id": "locate",
+        "kind": "tool",
+        "title": "Read the one client attached to this request",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "oc_expert",
+            "where": [
+              {
+                "field": "request",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 150
+        }
+      },
+      {
+        "id": "one",
+        "kind": "condition",
+        "title": "Is there exactly one linked buyer?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.locate.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 150
+        }
+      },
+      {
+        "id": "first_owner",
+        "kind": "human",
+        "title": "Check consent for one first reply",
+        "config": {
+          "question": "Prepare a reply to {{ item.fields.expert_name }} about {{ item.fields.course_name }}?",
+          "details": "Check the exact request and approved recipient {{ item.fields.email }} against {{ item.fields.permission_ref }}.",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Prepare the first reply"
+            },
+            {
+              "id": "defer",
+              "label": "Defer"
+            }
+          ]
+        },
+        "position": {
+          "x": 1600,
+          "y": 150
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Render the invited reply",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.locate.output.rows.0.id }}",
+            "message": "first-reply"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 300
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Queue one private reply under Outreach approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "name": "{{ item.fields.expert_name }}",
+              "address": "{{ item.fields.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "approval": "each",
+            "about": {
+              "type": "oc_expert",
+              "id": "{{ nodes.locate.output.rows.0.id }}"
+            },
+            "purpose": "sales",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "course_name",
+                    "words": "The invitation still refers to the same course.",
+                    "is": "{{ item.fields.course_name }}"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "expert_name",
+                    "words": "The invitation still names the same expert.",
+                    "is": "{{ item.fields.expert_name }}"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "words": "The reply address still matches the place the expert approved.",
+                    "is": "{{ item.fields.email }}"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_ref",
+                    "words": "The original consent reference still identifies the invited reply.",
+                    "is": "{{ item.fields.permission_ref }}"
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "unsuitable",
+                    "words": "The original request still fits the pilot boundary.",
+                    "is": "{{ item.fields.unsuitable }}"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 300
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "consume",
+        "kind": "tool",
+        "title": "Mark the original request as recorded",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "record_request"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 300
+        }
+      },
+      {
+        "id": "skip",
+        "kind": "end",
+        "title": "Leave an unsuitable, duplicate or deferred request private",
+        "config": {
+          "result": {
+            "status": "skipped"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 300
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish the current invitation review",
+        "config": {
+          "result": {
+            "status": "completed"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 300
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "suitable",
+        "to": "identity",
+        "port": "yes"
+      },
+      {
+        "from": "suitable",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "new_expert",
+        "to": "create",
+        "port": "yes"
+      },
+      {
+        "from": "new_expert",
+        "to": "same_request",
+        "port": "no"
+      },
+      {
+        "from": "same_request",
+        "to": "locate",
+        "port": "yes"
+      },
+      {
+        "from": "same_request",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "one",
+        "to": "first_owner",
+        "port": "yes"
+      },
+      {
+        "from": "one",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "first_owner",
+        "to": "render",
+        "port": "confirm"
+      },
+      {
+        "from": "first_owner",
+        "to": "skip",
+        "port": "defer"
+      },
+      {
+        "from": "queue",
+        "to": "skip",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "requests"
+      },
+      {
+        "from": "requests",
+        "to": "each"
+      },
+      {
+        "from": "identity",
+        "to": "matching"
+      },
+      {
+        "from": "matching",
+        "to": "new_expert"
+      },
+      {
+        "from": "create",
+        "to": "locate"
+      },
+      {
+        "from": "locate",
+        "to": "one"
+      },
+      {
+        "from": "render",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "consume"
+      },
+      {
+        "from": "each",
+        "to": "suitable",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      }
+    ]
+  }
+}

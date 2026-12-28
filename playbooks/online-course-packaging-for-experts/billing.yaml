@@ -1,0 +1,18 @@
+due_days: terms_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: accepted-pilot
+    title: Accepted course packaging pilot
+    every: once
+    for: {type: oc_package, bill_to: buyer, if: "state == 'accepted' and fields.rights_status == 'cleared' and not empty(fields.expert_acceptance) and not empty(fields.delivery_ref)"}
+    components: [pilot_pack]
+    message: invoice-review
+terms: Draft the fee once per signed pilot after current acceptance and private handoff, once the acceptance month has closed. Check the agreed amount, buyer, tax, files and acceptance in Money before the owner issues the invoice.
+late:
+  - The owner checks whether the buyer received the issued invoice and records the payment reference in Money.
+  - Discuss late payment on the existing private thread and keep rights or factual corrections separate from collection.
+disputes: Compare the signed quote, exact accepted revision, transfer record and invoice. Do not invoice a second time for a correction. If an issued invoice must change, record the outcome and handle the credit or correction in Money with the accountant.
+tax: The owner enters the accountant's treatment, reviews the draft and issues it from Money after matching the quote.

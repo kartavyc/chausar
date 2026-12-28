@@ -1,0 +1,87 @@
+id: revisions
+title: Refuse duplicate scopes, altered deliverables and an extra discretionary correction
+kind: duplicate
+today: "2027-01-03"
+fixtures: [fixtures/revisions.yaml]
+answers: {tax_treatment: igst, tax_rate: "18"}
+steps:
+  - render: {message: proposal, record: fold-expert, expect: {contains: ["₹8,500", "GST of 18 percent is added"]}}
+  - workflow:
+      id: review-course-enquiries
+      expect: {output: {output: {status: completed}, steps: [{node_id: skip, state: done}]}}
+  - call: {op: objects.query, input: {type: oc_expert, where: [{field: request_key, op: eq, value: "arun@fold-desk.example|paper folds"}]}, expect: {output: {total: 1}}}
+  - workflow:
+      id: package-course
+      input: &fold_prepare {package_id: "$fixture:fold-pack", action: prepare}
+      expect: {output: {output: {status: blocked, reason: Use one active package record for this signed pilot.}}}
+  - call: {op: objects.archive, input: {id: "$fixture:fold-copy"}, expect: {}}
+  - call: {op: objects.create, input: {type: organisation, fields: {name: Fold Desk, address: "3 Paper Lane, Pune 411001"}}, expect: {output: {title: Fold Desk}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:fold-pack"
+        fields:
+          buyer: "$record:organisation:Fold Desk"
+          manifest:
+            edition: 1
+            destination: Fold Desk private viewer
+            quote_ref: FOLD-QUOTE-01
+            claim_scope: ordinary-education
+            sources: &fold_sources
+              - id: diagonal
+                label: Folding classroom card
+                revision: card 1
+                locator: page 1
+                disposition: used
+                excerpt: Bring opposite corners together and hold them aligned before pressing a diagonal crease into the sheet.
+                licence: {status: owned, holder: Arun Reed, ref: FOLD-RIGHTS, destination: Fold Desk private viewer, allow_edit: true, allow_learner_distribution: true, expires_on: none, credit_required: false}
+            lessons: &fold_lessons
+              - id: corners
+                title: Line up opposite corners
+                explanation: Hold the corners in place together before pressing a crease across the paper.
+                practice: Use a spare square and bring the opposite corners together without pressing.
+                source_ids: [diagonal]
+                outcomes:
+                  - id: align-corners
+                    can_do: Align opposite corners before making a crease
+                    assessment:
+                      kind: practical
+                      prompt: "Show what you check before pressing a diagonal crease."
+                      model_answer: "The opposite corners meet and stay aligned before I press the crease."
+                      pass_criterion: "Show the opposite corners meeting before pressing the crease."
+                      source_ids: [diagonal]
+                      rationale: "The card places aligning corners before pressing the new crease."
+      expect: {output: {state: draft}}
+  - workflow: {id: package-course, input: *fold_prepare, expect: {output: {output: {status: reviewable, lessons: 1, outcomes: 1}}}}
+  - call: {op: files.write, input: {path: courses/fold-pilot/r1/learner-guide.md, expect_version: 1, text: "This file was changed after the review."}, expect: {output: {version: 2}}}
+  - workflow:
+      id: package-course
+      input: {package_id: "$fixture:fold-pack", action: accept, evidence_ref: FOLD-YES-OLD, delivery_ref: FOLD-TEST-OLD, learner_sha: old, instructor_sha: old}
+      expect: {output: {output: {status: blocked, reason: "The current evidence cannot support this action. Open a new correction if the prepared edition changed."}}}
+  - workflow:
+      id: package-course
+      input: &fold_correct {package_id: "$fixture:fold-pack", action: correct, reason_kind: client_revision, evidence_ref: FOLD-EDIT-01, reason: "The instructor requested a clarification to the practice instructions after private review."}
+      choices: {fix_owner: confirm}
+      expect: {output: {output: {status: correction-open, edition: 2}}}
+  - workflow:
+      id: package-course
+      input: *fold_prepare
+      expect: {output: {output: {status: blocked, reason: "Match the manifest to the package revision, signed quote and destination. Supply one to three ordinary education lessons and up to 18 source rows."}}}
+  - call:
+      op: objects.update
+      input:
+        id: "$fixture:fold-pack"
+        fields:
+          manifest: {edition: 2, destination: Fold Desk private viewer, quote_ref: FOLD-QUOTE-01, claim_scope: ordinary-education, sources: *fold_sources, lessons: *fold_lessons}
+      expect: {output: {fields: {edition: 2}}}
+  - workflow:
+      id: package-course
+      input: *fold_prepare
+      expect: {output: {output: {status: reviewable, lessons: 1, outcomes: 1}, steps: [{node_id: read_learner, output: {file: {path: courses/fold-pilot/r2/learner-guide.md, version: 1}}}]}}
+  - workflow:
+      id: package-course
+      input: *fold_correct
+      expect: {output: {output: {status: blocked, reason: The included pre-acceptance revision has been used or the package was accepted. Agree extra scope separately.}}}
+  - call: {op: files.read, input: {path: courses/fold-pilot/r1/learner-guide.md, version: 1}, expect: {output: {file: {version: 1}}}}
+  - call: {op: objects.query, input: {type: invoice}, expect: {output: {total: 1}}}
+  - sent: {expect: 0}

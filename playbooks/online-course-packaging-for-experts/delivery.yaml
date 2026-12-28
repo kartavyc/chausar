@@ -1,0 +1,97 @@
+steps:
+  - id: intake
+    title: Check the signed pilot and write the source register
+    owner: owner
+    consumes: [Signed scope and fee, source materials, included and excluded segments, learner outcomes]
+    produces: [oc_package.package_name, oc_package.scope_key, oc_package.edition, oc_package.rights_status, oc_package.rights_ref, oc_package.manifest]
+    workflow: package-course#mandate
+    checks: [mandate, supported_scope]
+    how: Open one record against the signed quote. Enter edition 1 and add every candidate source to the register. Keep the underlying documents private. For each included row, match the rights evidence to the destination and the exact source locator.
+    if_fails: Keep the job in Draft or record a hold. Ask the expert for written clearance or remove the row from the proposed lessons and mark it excluded with a reason.
+  - id: learning-map
+    title: Connect each taught skill to a scored task
+    owner: learning-editor
+    consumes: [Cleared source IDs and exact locations, learner description, expert-approved teaching brief]
+    produces: [Scored task map and instructor rationale]
+    workflow: package-course#compile
+    checks: [expert_review]
+    how: Draft practice and one scored task per outcome. Supply a model answer and observable criterion for a practical task or one keyed choice and a rationale for a quiz. Use source IDs from the same lesson and ask the expert to compare the answer with those passages.
+    if_fails: Resolve the teaching gap with the expert. If the source cannot support the promised skill, revise the learning scope before creating files.
+  - id: make-pack
+    title: Build the learner and instructor editions
+    owner: owner
+    consumes: [Checked course manifest and asset evidence]
+    produces: [oc_package.candidate, oc_package.lesson_count, oc_package.source_count, oc_package.omitted_count, oc_package.outcome_count]
+    workflow: package-course#read_instructor
+    how: Run Prepare for the pilot. Open both Markdown files and compare them to the source coverage ledger and assessment map. Share only through the agreed private review route. Keep the answer key and instructor evidence out of the learner view.
+    if_fails: Read the exact reason in the run. If a file was changed or only one file exists, preserve it for diagnosis. Resume the unchanged run or open a correction for a fresh edition.
+  - id: accept-pack
+    title: Record expert acceptance of the reviewed bytes
+    owner: owner
+    consumes: [Private transfer and usability test evidence, expert's written acceptance, prepared files with fingerprints]
+    produces: [oc_package.expert_acceptance, oc_package.delivery_ref]
+    workflow: package-course#accept_owner
+    checks: [expert_review]
+    approval: true
+    how: Check the expert's written confirmation of both fingerprints and the destination. Inspect headings and keyboard use in the target route. If a lesson uses media, verify the caption track, playback and complete text alternative. Enter the approval and transfer test references and confirm Accept in the workflow.
+    if_fails: Leave the edition pending. Use Hold to stop a faulty or withdrawn release and coordinate takedown or replacement directly with the expert.
+  - id: correction
+    title: Preserve a reported defect and supersede its edition
+    owner: owner
+    consumes: [Written correction reference and summary, original edition and acceptance evidence]
+    produces: [oc_package.correction_log, oc_package.hold_note]
+    workflow: package-course#fix_owner
+    approval: true
+    how: Record the issue, affected lessons and correction class. Keep the old files for traceability and review a fresh revision from source. Use a safety hold immediately if there is a rights withdrawal or a material teaching error.
+    if_fails: Defer an additional pre-acceptance scope change for a new quote. Resolve rights or accuracy issues regardless of whether an invoice is already issued.
+  - id: reconcile-fee
+    title: Reconcile the accepted pilot with Money
+    owner: owner
+    consumes: [Accepted edition and delivery record, signed quote, buyer details]
+    produces: [One draft invoice per pilot]
+    workflow: package-course#bill
+    approval: true
+    how: Run Draft invoice on the same package record. Compare the amount with the signed quote, confirm the tax and recipient, then issue the invoice yourself from Money. Share only the issued document.
+    if_fails: Keep the document in Draft while the acceptance or account differs. If an invoice already exists, handle any dispute or credit there.
+checks:
+  - id: mandate
+    title: The current signed source mandate exists
+    applies_to: oc_package
+    kind: rule
+    rule: "fields.rights_status == 'cleared' and not empty(fields.rights_ref)"
+    severity: block
+    fail: Record a current written source mandate before preparing or accepting any files.
+  - id: supported_scope
+    title: The pilot has a revision, scope key and source manifest
+    applies_to: oc_package
+    kind: rule
+    rule: "fields.edition >= 1 and not empty(fields.scope_key) and not empty(fields.manifest)"
+    severity: block
+    fail: Supply the signed pilot identifier and a complete source and outcome manifest.
+  - id: expert_review
+    title: The expert confirms the teaching and accessibility evidence for the exact revision
+    applies_to: oc_package
+    kind: judge
+    rubric:
+      - Compare the assessment keys and scoring criteria with the indexed source. Check that a beginner could use the activities given the stated prerequisites.
+      - Review the learner view for clear heading order, keyboard access and meaningful text alternatives, and verify every included captioned clip.
+      - Match the private handoff, destination and written expert acceptance to both approved fingerprints.
+    severity: block
+    fail: Ask the expert which evidence needs correction and keep billing on hold.
+evidence:
+  - {id: register, what: "Source IDs, original locators, permitted uses, attribution and exclusion reasons.", proves: Explains why each candidate source was included or excluded., kind: record, required_for: [intake, learning-map]}
+  - {id: manifest, what: "The files, their hashes, the grading guide and coverage counts for the exact edition.", proves: Identifies the materials and the way each outcome is assessed., kind: file, required_for: [make-pack, accept-pack]}
+  - {id: acceptance, what: Written expert acceptance and a private transfer and learner view test reference., proves: Shows the exact edition the expert reviewed and accepted., kind: reply, required_for: [accept-pack, reconcile-fee]}
+exceptions:
+  - {id: withdrawn-rights, detect: {type: oc_package, state: held, if: "fields.rights_status == 'withdrawn'"}, when: A licence cannot be verified or permission is withdrawn., handled_by: owner, action: "Hold the edition and record affected sources. If the material already left, ask the expert to restrict access immediately and keep a takedown record. Replace only with newly cleared material."}
+  - {id: inaccessible-media, when: Caption files are absent or a clip requires visual information that the transcript omits., handled_by: owner, action: "Wait for reviewed replacement captions or supply a complete text alternative and omit the clip. Repeat the private learner check."}
+  - {id: bad-key, when: The expert finds a wrong answer or an assessment that the source cannot support., handled_by: owner, action: "Hold if the edition has left. Record the affected task and source passage, then have the expert confirm the corrected answer against a fresh revision."}
+  - {id: stale-edition, when: A draft or approved file changes or the evidence identifies another revision., handled_by: owner, action: "Stop acceptance and invoicing. Record a correction and rebuild the edition before requesting approval."}
+  - {id: extra-scope, when: A client asks for a second discretionary correction or another lesson beyond agreed scope., handled_by: owner, action: "Quote the extra work separately. Keep rights and factual corrections on the current package and defer use of the affected edition."}
+  - {id: unpaid-dispute, when: A fee on an existing invoice is disputed., handled_by: owner, action: "Preserve the issued invoice and match it to the quote and accepted handoff. Record a Money adjustment only after agreement."}
+first_delivery:
+  - Review your price and accountant settings, and leave the routine paused while rehearsing.
+  - Record a fictional consented enquiry and review the one reply. Then commission the pilot with a named checker and private route.
+  - Reconcile the source inventory and assessments before preparing each edition. Open the two exact files.
+  - Compare the expert's acceptance and test evidence with both fingerprints before recording acceptance.
+  - Rehearse an expired licence and a revision correction before using the workflow for a paying client.

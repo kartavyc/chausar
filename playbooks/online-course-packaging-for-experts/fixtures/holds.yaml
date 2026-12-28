@@ -1,0 +1,27 @@
+note: Fictional checklists, workshop and permission references for source intake holds.
+records:
+  - ref: sal-request
+    type: oc_request
+    state: recorded
+    fields: {course_name: Tool Tray Labels, expert_name: Sal Ash, email: sal@tool-tray.example}
+  - ref: sal-expert
+    type: oc_expert
+    state: commissioned
+    fields:
+      course_name: Tool Tray Labels
+      request: sal-request
+      request_key: sal-ash-original
+      expert_name: Sal Ash
+      email: sal@tool-tray.example
+      learner: Volunteers who can read workshop inventory tags
+      language: english
+      destination: Tool Tray private review
+      quote_ref: SAL-QUOTE-11
+  - ref: sal-pack
+    type: oc_package
+    fields:
+      package_name: Tool Tray Labels
+      expert: sal-expert
+      scope_key: tool-tray
+      edition: 1
+      rights_status: pending

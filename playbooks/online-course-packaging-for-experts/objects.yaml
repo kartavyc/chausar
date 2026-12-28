@@ -1,0 +1,90 @@
+types:
+  - name: oc_request
+    title: Course pilot request
+    plural: Course pilot requests
+    description: A buyer-provided enquiry or consented introduction for one specific course.
+    title_field: course_name
+    fields:
+      - {name: course_name, title: Proposed course, kind: text, required: true}
+      - {name: expert_name, title: Subject expert, kind: text, required: true}
+      - {name: email, title: Consented reply address, kind: email, required: true, sensitive: true}
+      - {name: permission_ref, title: Request or introduction reference, kind: text, sensitive: true}
+      - {name: teaching_signal, title: Existing class or demand signal, kind: text}
+      - {name: requested_scope, title: What the expert asked to package, kind: text}
+      - {name: unsuitable, title: Rights or policy conflict, kind: boolean}
+    states:
+      states:
+        - {name: waiting, explain: An enquiry is waiting for its first owner review.}
+        - {name: recorded, explain: A first answer has already entered Outreach., final: true}
+        - {name: dismissed, explain: Duplicate or inappropriate enquiry. No further contact., final: true}
+      transitions:
+        - {from: waiting, event: record_request, to: recorded, by: [system, owner]}
+        - {from: waiting, event: dismiss, to: dismissed, by: [owner]}
+  - name: oc_expert
+    title: Course client
+    plural: Course clients
+    description: Sales and onboarding for a subject expert.
+    title_field: course_name
+    fields:
+      - {name: course_name, title: Proposed course, kind: text, required: true}
+      - {name: request, title: Original permissioned enquiry, kind: relation, to: oc_request, required: true}
+      - {name: request_key, title: Normalized enquiry identity, kind: text, required: true}
+      - {name: expert_name, title: Expert and named content reviewer, kind: text, required: true}
+      - {name: email, title: Consented reply address, kind: email, required: true, sensitive: true}
+      - {name: teaching_signal, title: Existing class and why now, kind: text}
+      - {name: requested_scope, title: Target pilot scope, kind: text}
+      - {name: unsuitable, title: Rights or policy conflict, kind: boolean}
+      - {name: learner, title: Intended learner and prerequisites, kind: text}
+      - {name: language, title: Delivery language, kind: select, options: [english, other]}
+      - {name: destination, title: Named private handoff or staging space, kind: text}
+      - {name: quote_ref, title: Signed scope and accepted fee reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: enquiring, explain: An expert asked about course packaging.}
+        - {name: quoting, explain: The expert is considering a specific paid pilot.}
+        - {name: commissioned, explain: "Scope, destination and quote are agreed."}
+        - {name: closed, explain: The sales enquiry was ended., final: true}
+      transitions:
+        - {from: enquiring, event: scope_pilot, to: quoting, by: [owner]}
+        - {from: quoting, event: commission, to: commissioned, by: [owner], guard: "not empty(fields.quote_ref) and not empty(fields.learner) and not empty(fields.destination) and fields.language == 'english' and fields.unsuitable != true"}
+        - {from: enquiring, event: close, to: closed, by: [owner]}
+        - {from: quoting, event: close, to: closed, by: [owner]}
+        - {from: commissioned, event: close, to: closed, by: [owner]}
+  - name: oc_package
+    title: Course package
+    plural: Course packages
+    description: One commissioned pilot across its versions, including the source register, assessment map, deliverable fingerprints and acceptance.
+    title_field: package_name
+    fields:
+      - {name: package_name, title: Module name, kind: text, required: true}
+      - {name: expert, title: Commissioned course client, kind: relation, to: oc_expert, required: true}
+      - {name: buyer, title: Billing organisation, kind: relation, to: organisation}
+      - {name: scope_key, title: Stable pilot identifier from the quote, kind: text, required: true}
+      - {name: edition, title: Package revision, kind: integer, required: true}
+      - {name: rights_status, title: Expert's current documented permission, kind: select, options: [pending, cleared, withdrawn], required: true}
+      - {name: rights_ref, title: Written edit and reuse mandate, kind: text, sensitive: true}
+      - {name: manifest, title: Versioned source register and lesson and assessment map, kind: json, sensitive: true}
+      - {name: candidate, title: Checked source basis and generated artifact references, kind: json, sensitive: true}
+      - {name: lesson_count, title: Checked lessons in the current revision, kind: integer}
+      - {name: outcome_count, title: Assessed outcomes in the current revision, kind: integer}
+      - {name: source_count, title: Used cleared segments in the current revision, kind: integer}
+      - {name: omitted_count, title: Excluded source segments accounted for in the current revision, kind: integer}
+      - {name: expert_acceptance, title: Expert's written exact-revision acceptance, kind: text, sensitive: true}
+      - {name: delivery_ref, title: Private transfer and access review reference, kind: text, sensitive: true}
+      - {name: correction_log, title: Versioned correction and hold history, kind: json, sensitive: true}
+      - {name: hold_note, title: Unresolved package hold, kind: long_text, sensitive: true}
+    states:
+      states:
+        - {name: draft, explain: Source register and lesson evidence are being prepared.}
+        - {name: reviewable, explain: Versioned files exist. Expert review and owner acceptance are pending.}
+        - {name: accepted, explain: "Exact files, expert approval and the private handoff were confirmed."}
+        - {name: held, explain: "A correction, withdrawal or unresolved risk prevents further handoff or billing."}
+      transitions:
+        - {from: draft, event: submit_review, to: reviewable, by: [system, owner], guard: "not empty(fields.candidate.learner_sha) and fields.rights_status == 'cleared'"}
+        - {from: reviewable, event: accept_edition, to: accepted, by: [system, owner], guard: "fields.rights_status == 'cleared' and not empty(fields.expert_acceptance) and not empty(fields.delivery_ref) and not empty(fields.buyer)"}
+        - {from: reviewable, event: reopen, to: draft, by: [system, owner]}
+        - {from: accepted, event: reopen, to: draft, by: [system, owner]}
+        - {from: held, event: reopen, to: draft, by: [system, owner]}
+        - {from: draft, event: hold_edition, to: held, by: [system, owner]}
+        - {from: reviewable, event: hold_edition, to: held, by: [system, owner]}
+        - {from: accepted, event: hold_edition, to: held, by: [system, owner]}

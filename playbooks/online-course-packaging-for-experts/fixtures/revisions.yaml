@@ -1,0 +1,39 @@
+note: A fictional folding workshop, duplicate request and two records for the same commissioned pilot.
+records:
+  - ref: fold-original
+    type: oc_request
+    state: recorded
+    fields: {course_name: Paper Folds, expert_name: Arun Reed, email: arun@fold-desk.example}
+  - ref: fold-copy-request
+    type: oc_request
+    fields: {course_name: paper folds, expert_name: Arun Reed, email: arun@fold-desk.example, permission_ref: FOLD-SAME-ENQUIRY, unsuitable: false}
+  - ref: fold-expert
+    type: oc_expert
+    state: commissioned
+    fields:
+      course_name: Paper Folds
+      request: fold-original
+      request_key: "arun@fold-desk.example|paper folds"
+      expert_name: Arun Reed
+      email: arun@fold-desk.example
+      learner: Beginners preparing a paper template
+      language: english
+      destination: Fold Desk private viewer
+      quote_ref: FOLD-QUOTE-01
+  - ref: fold-pack
+    type: oc_package
+    fields:
+      package_name: Paper Folds
+      expert: fold-expert
+      scope_key: fold-pilot
+      edition: 1
+      rights_status: cleared
+      rights_ref: FOLD-MANDATE-01
+  - ref: fold-copy
+    type: oc_package
+    fields:
+      package_name: Paper Folds duplicate
+      expert: fold-expert
+      scope_key: fold-pilot
+      edition: 1
+      rights_status: pending

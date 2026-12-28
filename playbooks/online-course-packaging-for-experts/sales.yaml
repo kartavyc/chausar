@@ -1,0 +1,90 @@
+channels:
+  - id: inbound-workshop
+    title: Expert enquiries after a live class
+    why: A workshop owner with an actual course request can name an outcome and supply existing evidence.
+    steps:
+      - Record the consented reply address, original enquiry and actual workshop in a Course pilot request.
+      - Run the enquiry desk. Review the wording and decide whether to prepare the one response.
+    limits: [Use the address the expert gave for this request. Stop on refusal or silence., Collect scope before accepting any learner data or source attachments.]
+    needs: [mail]
+    messages: [first-reply, proposal]
+  - id: invited-introduction
+    title: Introductions from workshop partners
+    why: A teaching partner often knows which experts already have an audience asking for a replay.
+    steps:
+      - Ask an existing partner for introductions where the expert has agreed to one reply about a named class.
+      - Record who introduced the expert and the wording of the permission before running the enquiry desk.
+    limits: [Use only expressly invited introductions. Do not harvest contacts or follow up on a non-reply.]
+    needs: [mail]
+    messages: [first-reply]
+research:
+  - id: permission
+    step: Copy the consented reply address and reference from the original enquiry or introduction.
+    source: The expert's own message or an introduction explicitly approved by the expert.
+    fills: [oc_request.course_name, oc_request.expert_name, oc_request.email, oc_request.permission_ref]
+    rule: Shared course publicity does not authorize a sales email.
+  - id: teaching-history
+    step: Record the class the expert already taught and the stated reason they want a self-paced module.
+    source: The expert's description or a timetable the expert supplies.
+    fills: [oc_request.teaching_signal]
+    rule: Record only observable demand. Never claim that a live class sold well based on publicity.
+  - id: pilot-fit
+    step: Record the requested pilot scope and any apparent rights, credential or outcome conflicts.
+    source: The expert's request and the language they want learners to see.
+    fills: [oc_request.requested_scope, oc_request.unsuitable]
+    rule: Pause when the request relies on copied material, regulated advice or a promise of results.
+qualification:
+  type: oc_expert
+  rules:
+    - {id: prior-teaching, when: "not empty(fields.teaching_signal)", points: 3, reason: The expert can anchor the project in an actual workshop.}
+    - {id: named-pilot, when: "not empty(fields.requested_scope)", points: 2, reason: A limited module can be quoted and checked.}
+    - {id: learner-known, when: "not empty(fields.learner)", points: 1, reason: A named audience can be matched to an appropriate task.}
+  disqualify:
+    - {id: policy, when: "fields.unsuitable == true", reason: The request conflicts with the desk's rights or claim boundaries.}
+    - {id: language, when: "fields.language == 'other'", reason: The pilot requires English source material and English deliverables.}
+  tiers:
+    - {id: scope, min: 5, action: Offer one paid module after checking the expert and current source permissions.}
+    - {id: clarify, min: 0, action: Ask for the learning outcome and the existing class that supports it.}
+process:
+  - id: reply
+    state: oc_expert.enquiring
+    goal: Confirm a first response can help the expert define a pilot.
+    owner: owner
+    messages: [first-reply]
+    actions: [Review the original request before approving a reply. Record which module the expert asks us to scope.]
+    wait_days: 10
+    if_silent: close
+    exit: Move to Quoting only after a specific request. Close on refusal or silence.
+  - id: agree
+    state: oc_expert.quoting
+    goal: Agree learner, scope, terms and a private test destination.
+    owner: owner
+    messages: [proposal]
+    actions: [Render the proposal and compare it with the discussion before using the private enquiry thread. Obtain written agreement on the scope and fee.]
+    wait_days: 14
+    if_silent: close
+    exit: Commission after the expert signs the price and scope. Record the exact quote reference.
+  - id: open
+    state: oc_expert.commissioned
+    goal: Create a single package record for the signed pilot.
+    owner: owner
+    messages: [intake]
+    actions: [Render the intake questions. Ask for clearance and evidence through the agreed private project folder.]
+    exit: Close when the expert ends the engagement or withdraws permission for the entire project.
+onboarding:
+  type: oc_expert
+  message: intake
+  form:
+    - {field: expert_name, label: Who confirms teaching accuracy and reuse?, sample: Mina Fern, missing: Name the expert who can approve facts and use of the source.}
+    - {field: learner, label: Who takes this module and what should they already know?, sample: Beginners who can read a basic ruler, missing: Supply a learner group and prerequisites.}
+    - {field: language, label: Are the source and deliverables in English?, sample: english, valid: "value == 'english'", missing: The pilot works in English.}
+    - {field: destination, label: Where can the expert privately check the course package?, sample: Fern Workshop private test classroom, missing: Name the private folder or test classroom and its owner.}
+    - {field: quote_ref, label: What signed scope and fee authorize this pilot?, sample: FERN-QUOTE-01, missing: Record the agreed scope and fee reference., sensitive: true}
+  required:
+    - {id: inventory, what: Full candidate source register including intentionally excluded items, why: A missing or unlicensed segment must be accounted for., how: Label each supplied candidate with a source ID and exact page or time range. Write an exclusion reason without copying excluded content., until: Hold production until each candidate has a disposition.}
+    - {id: mandate, what: Written permission for edits and distribution to the named destination, why: Ownership of a recording does not settle who may use every slide or voice., how: Supply the expert's signed mandate and evidence for every included source. Record permitted uses and expiry., until: Keep the package private and do not prepare deliverables without clearance.}
+    - {id: learning, what: Observable learning outcomes and reviewed practice and assessment answers, why: The expert must verify what a learner does and how to evaluate it., how: Use the source register IDs and list a scoring criterion per outcome., until: Hold the draft if any learning promise lacks a source or scored task.}
+retention:
+  - {id: usefulness, type: oc_package, when: "state == 'accepted'", every: once, action: Ask the expert which lesson and activity they used and what caused the most review effort. Collect aggregate feedback only.}
+upsell:
+  - {id: next-module, type: oc_package, when: "state == 'accepted' and fields.outcome_count > 0", every: once, action: Use the accepted pilot and time log to price a second module with a separate quote identifier and refreshed rights review.}

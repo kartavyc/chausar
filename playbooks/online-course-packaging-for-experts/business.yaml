@@ -1,0 +1,72 @@
+customer:
+  who: Subject experts who have already taught a live class and own or can license its teaching material.
+  size: A single expert or small teaching team with a named factual reviewer and an existing workshop or cohort.
+  where: India, serving an English-language audience with a private course space the expert controls.
+  buyer: The expert who can approve reuse, teaching claims and the final package.
+  signals:
+    - Learners have asked the expert for a recorded version of a completed class.
+    - The expert has opened a course space and wants to start with one teaching module rather than rebuild the full cohort.
+  not_for:
+    - Buyers with only an idea, copied materials, unlicensed voices or images, regulated advice, certification or promised earnings or exam outcomes.
+    - Buyers requiring original media production, translation, public launch or management of student data.
+problem:
+  statement: A live workshop answers questions in the room, while an independent learner needs an ordered lesson, usable reading material and a way to check their own work.
+  cost: The expert spends time finding source passages and reviewing disconnected drafts. An incorrect answer key or undocumented third-party slide can delay the entire module.
+  alternatives:
+    - Have the expert assemble lessons in a course builder and write the workbook and scoring guide in-house.
+    - Hire an instructional designer by the hour or contract a developer for interactive learning. See upwork-design and upwork-interactive for research benchmarks.
+outcome:
+  statement: One privately accepted, versioned module whose planned source segments are accounted for and whose promised outcomes have grounded assessments.
+  measured_by: [accepted_packages, accepted_lessons, assessed_outcomes, licences_held]
+offer:
+  name: Source-to-course pilot
+  summary: One English module with one to three lessons, a learner guide and practice activities, and a companion instructor pack.
+  deliverables:
+    - {what: A learner guide with numbered lessons, usable text alternatives and practice tasks, by: [make-pack]}
+    - {what: An instructor pack with an answer and scoring guide, source coverage ledger, and welcome and course listing drafts, by: [make-pack]}
+    - {what: A handoff manifest identifying the exact files and release evidence once the expert accepts them, by: [accept-pack]}
+  includes:
+    - {what: One consolidated pre-acceptance correction round, by: [correction]}
+  excludes:
+    - Recording, transcription, caption authoring, visual production, translated editions, PDF conversion, public publishing and ongoing platform administration.
+    - Buying licences, independent accreditation, advice in regulated subjects, learner data collection and claims about learner results.
+  cycle: Agree one destination and a versioned scope. Complete the private review after the expert supplies the source register and verifies the lesson and assessment evidence.
+  pilot: Choose a workshop segment with a teachable skill, a source passage and a response the expert can score. Use an existing captioned clip only if the expert can verify its playback and text alternative.
+pricing:
+  model: A fixed fee for one accepted pilot with up to three lessons. Additional modules or larger scope need a separate written quote.
+  components:
+    - {id: pilot_pack, label: Accepted course pilot and instructor pack, kind: fixed, price: pilot_fee}
+  guidance:
+    - Measure time spent checking rights and assessing the pilot before quoting a larger course.
+    - Do not carry a correction or replacement edition into a second invoice against the same quote.
+economics:
+  assumptions:
+    - {id: lessons, label: Lessons per pilot, value: 2, unit: count, source: estimate, note: Count completed lesson rows in each of the first five releases.}
+    - {id: lesson_minutes, label: Active preparation and evidence review per lesson, value: 70, unit: minutes, source: estimate, note: Time source indexing and artifact review separately from the client's waiting time.}
+    - {id: review_minutes, label: Owner correction and test review time, value: 55, unit: minutes, source: estimate, note: Record active time against each written correction and handoff.}
+    - {id: hourly_cost, label: Loaded desk labour cost, value: 600, unit: INR, source: estimate, note: Replace with the desk's booked staff cost divided by productive hours.}
+    - {id: tools_cost, label: Local tooling and compute allocation, value: 200, unit: INR, source: estimate, note: Record invoiced tooling and compute used for each completed pilot.}
+  formulas:
+    - {id: work_minutes, label: Active minutes per pilot, expr: "a.lessons * a.lesson_minutes + a.review_minutes", unit: minutes}
+    - {id: direct_cost, label: Direct cost per pilot, expr: "f.work_minutes * a.hourly_cost / 60 + a.tools_cost", unit: INR}
+    - {id: contribution, label: Contribution before fixed overhead and taxes, expr: "params.pilot_fee - f.direct_cost", unit: INR}
+  sensitivity:
+    - Compare labour on courses with pre-indexed transcripts and courses with incomplete source registers.
+    - Log approval waiting, licensing rework and unplanned capture time separately before revising the fixed fee.
+limits:
+  - id: licensed-use
+    kind: ethics
+    rule: Package only approved material with edit and learner distribution permission for the named destination.
+    handling: Record the expert's written rights and edit consent, asset-level scope and any expiry. Route uncertain or withdrawn rights to the owner and block the package.
+    sources: [upwork-course, moodle-accessibility]
+    enforced_by: [mandate, supported_scope, expert_review]
+  - id: accessible-destination
+    kind: platform
+    rule: Confirm that the named private delivery route can present the final text and optional captioned media in an accessible way.
+    handling: Require text alternatives and evidence of owner review. The expert tests the exact package in the intended destination before acceptance.
+    sources: [moodle-accessibility, w3c-media]
+    enforced_by: [supported_scope, expert_review]
+check_before_relying:
+  - The research note uses a market listing and rate guides. Quote against measured scope and confirm vendor rates, plan restrictions, test space access and supported file formats directly for any live engagement.
+  - Confirm the scope of licences, reuse consent and accessibility obligations with the expert and qualified advisers. The register checks evidence references and granted uses. It cannot authenticate a licence or certify accessibility.
+  - Confirm accountant-approved tax treatment and invoicing details before issuing any document. This playbook never imports real learner information.
