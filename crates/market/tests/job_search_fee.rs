@@ -168,7 +168,7 @@ impl Desk {
         )
         .await;
         let id = &started["id"];
-        wait_for(|| async {
+        wait_for("finish preparing the fee letter", || async {
             let run = call(&self.c, "workflows.run_get", json!({"id": id})).await;
             assert!(!matches!(run["state"].as_str(), Some("failed" | "waiting" | "cancelled")), "{run:#}");
             (run["state"] == "done").then_some(run)
@@ -182,7 +182,7 @@ impl Desk {
     async fn send(&self) {
         let draft = self.prepare().await;
         call(&self.c, "outreach.approve", approve_draft(&draft)).await;
-        wait_for(|| async {
+        wait_for("put the approved letter in the outbox", || async {
             // Outreach schedules the approved question for its next delivery window.
             // Drive that window on the fixture clock without bypassing the send guard.
             let seq = call(&self.c, "outreach.get", json!({"id": draft["id"]})).await;
@@ -194,7 +194,7 @@ impl Desk {
             (out["count"] == 1).then_some(out)
         })
         .await;
-        wait_for(|| async {
+        wait_for("mark the approved step sent", || async {
             let seq = call(&self.c, "outreach.get", json!({"id": draft["id"]})).await;
             (seq["steps"][0]["state"] == "sent").then_some(seq)
         })
@@ -229,14 +229,15 @@ impl Desk {
         )
         .await;
         let message = &arrived["message_id"];
-        wait_for(|| async {
+        wait_for("handle this specific fee reply", || async {
             let runs =
                 call(&self.c, "workflows.runs", json!({"workflow_id": self.replies, "limit": 10})).await;
             for row in runs["runs"].as_array().unwrap() {
                 let run = call(&self.c, "workflows.run_get", json!({"id": row["id"]})).await;
                 if let Some(step) = run["steps"].as_array().unwrap().iter().find(|step| {
                     step["node_id"] == "fee_yes"
-                        && step["input"]["message"] == *message
+                        && step["input"]["tool"] == BIND
+                        && step["input"]["input"]["message"] == *message
                         && matches!(step["state"].as_str(), Some("done" | "waiting" | "failed"))
                 }) {
                     return Some(step.clone());
@@ -280,7 +281,7 @@ impl Desk {
     }
 }
 
-async fn wait_for<F, Fut>(mut read: F) -> Value
+async fn wait_for<F, Fut>(step: &str, mut read: F) -> Value
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Option<Value>>,
@@ -294,7 +295,7 @@ where
         }
     })
     .await
-    .expect("the installed workflow reached its expected step")
+    .unwrap_or_else(|_| panic!("The installed workflow did not {step}"))
 }
 
 fn approve_draft(draft: &Value) -> Value {
@@ -341,7 +342,7 @@ async fn installed_fee_workflow_requires_complete_details_and_explicit_owner_ver
     edited["input"]["region"] = json!("Goa");
     assert_eq!(desk.c.call("approvals.answer", edited).await.unwrap_err().code, Code::InvalidInput);
     call(&desk.c, "approvals.answer", answer(&review, true)).await;
-    let updated = wait_for(|| async {
+    let updated = wait_for("save the reviewed fee agreement", || async {
         let record = desk.record().await;
         (record["fields"]["asked"] == "nothing").then_some(record)
     })
