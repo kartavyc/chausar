@@ -3,7 +3,7 @@
   const checkField = /\b(?:otp|one[ _-]time[ _-](?:code|password)|verification[ _-]code|authentication[ _-]code)\b|ओटीपी|सत्यापन कोड/i;
   const checkFrame = /(?:recaptcha|hcaptcha\.com|challenges\.cloudflare\.com|arkoselabs|funcaptcha|captcha|(?:3ds|3d-secure)[/_-](?:challenge|verification))/i;
   const merchant = /^(?:merchant|payee|seller|व्यापारी)[: ][^\p{N}]+$/iu;
-  const amount = /^(?:total(?: amount)?|amount(?: due| to pay)?|कुल)[: ].*(?:[₹£€]|\b(?:INR|USD|EUR|GBP|Rs)\b|US\$)/i;
+  const amount = /^(?:(?:grand |order )?total(?: amount)?|amount(?: due| to pay)?|कुल(?: राशि)?)(?:[: ]|$)/i;
   const block = "h1,h2,h3,h4,h5,h6,p,div,li,td,th,dt,dd,label,button,section";
   const omit = "input,textarea,select,option,[contenteditable]:not([contenteditable=false]),script,style,noscript";
   const result = { verification: false, details: [] };

@@ -12,6 +12,7 @@ use serde_json::Value;
 /// What the page says, as the owner reads it.
 pub struct Look {
     pub reading: Reading,
+    pub(crate) quote: chausar_kernel::Result<Option<chausar_kernel::Money>>,
     pub shown: Vec<Shown>,
     /// Over everything the yes is tied to on the page, apart from the count of acts.
     pub digest: String,
@@ -50,7 +51,8 @@ pub async fn look_at(t: &LiveTab, el: Option<&NodeRef>, verb: &str, pays: bool) 
         if c.name.is_empty() { "a control with no name".into() } else { format!("\"{}\"", c.name) }
     });
     let host = control.as_ref().map_or_else(|| site(&url), |c| c.host.clone());
-    let shown = agreement::shown(verb, pays, &name, &host, &reading, ACTIVITY.count(&t.profile_id, &url));
+    let (shown, quote) =
+        agreement::review(verb, pays, &name, &host, &reading, ACTIVITY.count(&t.profile_id, &url));
     let digest = crate::ops::content_hash(
         &shown
             .iter()
@@ -58,7 +60,7 @@ pub async fn look_at(t: &LiveTab, el: Option<&NodeRef>, verb: &str, pays: bool) 
             .flat_map(|s| [s.label.as_str(), s.text.as_str(), s.digest.as_deref().unwrap_or("")])
             .collect::<Vec<_>>(),
     );
-    Some(Look { reading, shown, digest })
+    Some(Look { reading, quote, shown, digest })
 }
 
 /// The look for a call to `browser.send`, `.publish` or `.pay`, from its input.

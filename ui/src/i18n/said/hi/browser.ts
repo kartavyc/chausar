@@ -199,7 +199,8 @@ export const hi: Words = {
     "नया स्नैपशॉट लें, पहले ऊपर की चीज़ हटाएँ, जैसे कोई सूचना या पट्टी, और फिर कोशिश करें।",
   "That element is not visible.": "वह तत्व दिख नहीं रहा।",
   "That profile id is not valid.": "वह प्रोफ़ाइल आईडी सही नहीं है।",
-  "Chausar closed this tab after an hour without use.": "एक घंटे तक इस्तेमाल न होने के कारण चौसर ने यह टैब बंद कर दिया।",
+  "Chausar closed this tab after an hour without use.":
+    "एक घंटे तक इस्तेमाल न होने के कारण चौसर ने यह टैब बंद कर दिया।",
   "That tab is closed.": "वह टैब बंद है।",
   "That tab no longer exists.": "वह टैब अब नहीं है।",
   "The browser has closed.": "ब्राउज़र बंद हो चुका है।",
@@ -285,6 +286,9 @@ export const hi: Words = {
     "{site} पर {verb}: {control} दबाएँ। {value} से पढ़ा गया, जैसा पेज अभी दिखाता है।",
   "No line with a number or a word about money could be read.":
     "पैसे या किसी संख्या वाली कोई पंक्ति पढ़ी नहीं जा सकी।",
+  "The checkout amount or currency is unclear.": "भुगतान की रकम या मुद्रा स्पष्ट नहीं है।",
+  "Take over the tab and check the payment before continuing.":
+    "टैब का नियंत्रण लें और आगे बढ़ने से पहले भुगतान की जाँच करें।",
   "The page says": "पेज में लिखा है",
   "What could not be read": "जो पढ़ा नहीं जा सका",
   "Reload the page, take a new snapshot, and ask again with the new ref.":

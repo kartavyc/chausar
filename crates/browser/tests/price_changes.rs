@@ -112,6 +112,16 @@ async fn serve() -> (String, Shop) {
                 page("<p>Total Rs 500</p><form method=post action=/order><input type=hidden name=amount value=20000><button>Place order</button></form>")
             }),
         )
+        // Changes only after the pointer arrives, past the approval-time recheck.
+        .route("/currency", get(|| async { on_hover("CAD 500.01") }))
+        .route("/cent", get(|| async { on_hover("USD 500.00") }))
+        .route("/unreadable", get(|| async { on_hover("$500.01") }))
+        .route("/mixed", get(|| async {
+            page(&format!("<p>Total USD 500.01</p><p>Amount due: $500.01</p>{ORDER}"))
+        }))
+        .route("/clipped", get(|| async {
+            page(&format!("<p>Total USD 500.01</p><p>{}Total CAD 500.01</p>{ORDER}", "item ".repeat(80)))
+        }))
         // A page that changes by itself after a second.
         .route(
             "/shifty",
@@ -131,6 +141,12 @@ async fn serve() -> (String, Shop) {
     let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
     (base, shop)
+}
+
+fn on_hover(next: &str) -> Html<String> {
+    page(&format!(
+        "<p id=t>Total USD 500.01</p>{ORDER}<script>document.querySelector('button').onmousemove=()=>document.getElementById('t').textContent='Total {next}'</script>"
+    ))
 }
 
 fn group(n: usize) -> String {
@@ -282,6 +298,35 @@ async fn a_changed_basket_that_is_reloaded_is_refused_with_what_changed_and_a_ne
     Hub::of(&k).unwrap().stop_all().await;
     assert_eq!(done["state"], "done", "{}", done["result"]);
     assert_eq!(shop.orders.lock().unwrap().clone(), vec![(40, 20000)]);
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yes_cannot_cover_a_currency_swap_a_cent_less_or_an_ambiguous_quote() {
+    let Some(k) = start(Autonomy::WithinLimits, &[]).await else { return };
+    let (base, shop) = serve().await;
+    let (ws, now) = (testkit::first_workspace(&k), k.now());
+    let urls = ["/currency", "/cent", "/unreadable", "/mixed", "/clipped"].map(|p| format!("{base}{p}"));
+    k.db()
+        .write(|tx| chausar_net::seen::remember(tx, &ws, urls.iter().map(String::as_str), now).map(|_| ()))
+        .unwrap();
+    let (me, bot) = (testkit::owner(&k), testkit::agent(&k, "agent_a"));
+    for url in &urls {
+        let (tab, id) = ask(&bot, url, "Place order").await;
+        let q = me.call("approvals.get", json!({"id": id})).await.unwrap();
+        assert_eq!(q["facts"]["quoted"], true);
+        assert!(q["facts"]["amount"].is_null());
+        assert!(said(&q, "The page says").contains("Total USD 500.01"));
+        if url.ends_with("/mixed") || url.ends_with("/clipped") {
+            assert!(said(&q, "What could not be read").contains("currency"));
+        }
+        let (answer, end) = yes_then_rest(&me, &id, &q).await;
+        assert!(answer.is_ok(), "{url}: {answer:?}");
+        assert_eq!(end["state"], "failed", "{url}: {end}");
+        assert!(shop.orders.lock().unwrap().is_empty(), "{url}");
+        bot.call("browser.close", json!({"tab": tab})).await.unwrap();
+    }
+    Hub::of(&k).unwrap().stop_all().await;
     k.shutdown().await;
 }
 

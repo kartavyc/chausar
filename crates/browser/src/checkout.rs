@@ -89,21 +89,54 @@ fn merchant(line: &str) -> Option<String> {
         .then(|| name.to_string())
 }
 
+fn amount_line(line: &str) -> Option<&str> {
+    const LABELS: &[&str] = &[
+        "grand total",
+        "order total",
+        "total amount",
+        "amount due",
+        "amount to pay",
+        "total",
+        "amount",
+        "कुल राशि",
+        "कुल",
+    ];
+    if LABELS.iter().any(|label| line.eq_ignore_ascii_case(label)) {
+        return Some("");
+    }
+    labelled(line, LABELS)
+        .or_else(|| line.split_once(", ").and_then(|(_, rest)| labelled(rest, LABELS)))
+        .or_else(|| {
+            labelled(line, &["pay now", "pay", "place order"]).filter(|s| s.chars().any(char::is_numeric))
+        })
+}
+
 fn total(line: &str) -> Option<Money> {
-    let value = labelled(line, &["total amount", "amount due", "amount to pay", "total", "amount", "कुल"])?;
+    let value = amount_line(line)?;
     let folded = value.to_ascii_lowercase();
+    // A bare dollar or yen sign doesn't identify a currency. Match whole
+    // amounts with an explicit code or a mark understood by Money.
     const CURRENCIES: &[(&str, &[&str])] = &[
-        ("INR", &["₹", "inr", "rs"]),
+        ("INR", &["₹", "inr", "rs.", "rs"]),
         ("USD", &["usd", "us$"]),
         ("GBP", &["£", "gbp"]),
         ("EUR", &["€", "eur"]),
+        ("CAD", &["cad"]),
+        ("AUD", &["aud"]),
+        ("ILS", &["ils", "₪"]),
+        ("JPY", &["jpy"]),
+        ("KWD", &["kwd"]),
     ];
     CURRENCIES.iter().find_map(|(currency, marks)| {
-        marks
-            .iter()
-            .any(|mark| folded.starts_with(mark) || folded.ends_with(mark))
-            .then(|| Money::parse(value, currency).ok())
-            .flatten()
+        let number =
+            marks.iter().find_map(|m| folded.strip_prefix(m).or_else(|| folded.strip_suffix(m)))?.trim();
+        if !number.starts_with(|c: char| c.is_ascii_digit())
+            || !number.ends_with(|c: char| c.is_ascii_digit())
+            || !number.bytes().all(|b| b.is_ascii_digit() || matches!(b, b',' | b'.'))
+        {
+            return None;
+        }
+        Money::parse(number, currency).ok()
     })
 }
 
@@ -112,18 +145,70 @@ fn only<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
     values.all(|v| v == first).then_some(first)
 }
 
-pub(crate) fn start(c: &Ctx, h: &Arc<Hub>, t: &Arc<LiveTab>, url: &str, shown: &[Shown]) {
-    let lines = || {
-        shown
-            .iter()
-            .filter(|part| !part.written && matches!(part.label.as_str(), "The page says" | "Page text"))
-            .flat_map(|part| part.text.lines())
+// Spend is also used for actions on signed-in pages with no checkout. Once a page
+// names a total, never drop an unreadable candidate and keep just the readable one.
+pub(crate) fn quote(r: &crate::agreement::Reading, control: &str) -> Result<Option<Money>> {
+    let unclear = || {
+        Error::new(Code::Conflict, "The checkout amount or currency is unclear.")
+            .recovery("Take over the tab and check the payment before continuing.")
     };
+    if r.cut {
+        return Err(unclear());
+    }
+    let mut quote = None;
+    for piece in &r.page {
+        let line = piece.text.trim();
+        if amount_line(line).is_none() {
+            continue;
+        }
+        let money = total(line).ok_or_else(unclear)?;
+        if !piece.seen || quote.as_ref().is_some_and(|other| other != &money) {
+            return Err(unclear());
+        }
+        quote = Some(money);
+    }
+    let control = control.trim_matches('"');
+    let Some(want) = quote.as_ref() else {
+        if chausar_intent::has(control, &["place order", "confirm payment", "pay now", "buy now", "भुगतान करें"])
+            .is_some()
+            || control.eq_ignore_ascii_case("pay")
+            || amount_line(control).is_some()
+        {
+            return Err(unclear());
+        }
+        return Ok(None);
+    };
+    if !r.risks.is_empty()
+        || !r.hosts.is_empty()
+        || r.page.iter().any(|p| !p.seen || p.text.contains('¦') || p.text.starts_with([',', '.']))
+        || r.controls.iter().chain(&r.fields).any(|f| {
+            let name = f.name.to_ascii_lowercase();
+            ["currency", "amount", "price", "total"].iter().any(|key| name.contains(key))
+        })
+        || (control.chars().any(char::is_numeric) && total(control).as_ref() != Some(want))
+    {
+        return Err(unclear());
+    }
+    Ok(quote)
+}
+
+pub(crate) fn start(
+    c: &Ctx,
+    h: &Arc<Hub>,
+    t: &Arc<LiveTab>,
+    url: &str,
+    shown: &[Shown],
+    total: Option<Money>,
+) {
+    let lines = shown
+        .iter()
+        .filter(|part| !part.written && matches!(part.label.as_str(), "The page says" | "Page text"))
+        .flat_map(|part| part.text.lines());
     let review = Arc::new(Review {
         actor: c.actor.clone(),
-        merchant: only(lines().filter_map(merchant)),
+        merchant: only(lines.filter_map(merchant)),
         site: url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default(),
-        total: only(lines().filter_map(total)),
+        total,
         paused: AtomicBool::new(false),
         changed: AtomicBool::new(false),
     });
@@ -200,7 +285,9 @@ async fn probe(t: &LiveTab, review: Option<&Review>) -> Option<Probe> {
                 r.merchant
                     .as_ref()
                     .is_some_and(|want| merchant(line).is_some_and(|now| !want.eq_ignore_ascii_case(&now)))
-                    || r.total.as_ref().is_some_and(|want| total(line).is_some_and(|now| want != &now))
+                    || r.total
+                        .as_ref()
+                        .is_some_and(|want| amount_line(line).is_some() && total(line).as_ref() != Some(want))
             })
         });
         Some(Probe { verification, changed })
@@ -307,12 +394,83 @@ pub(crate) fn monitor(k: &Kernel, h: &Arc<Hub>, t: &Arc<LiveTab>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agreement::{Field, Piece, Reading};
+
+    fn page(lines: &[&str]) -> Reading {
+        Reading {
+            page: lines
+                .iter()
+                .map(|line| Piece { text: (*line).into(), seen: true, ..Default::default() })
+                .collect(),
+            ..Default::default()
+        }
+    }
 
     #[test]
-    fn equivalent_totals_and_conflicting_totals() {
-        let quotes = ["Total INR 500.00", "Amount due: ₹500"];
-        assert_eq!(only(quotes.into_iter().filter_map(total)), Money::new(50_000, "INR").ok());
-        assert!(only(quotes.into_iter().chain(["Total: USD 500"]).filter_map(total)).is_none());
+    fn exact_totals_must_agree_in_currency_and_minor_units() {
+        for (line, minor, currency) in [
+            ("Total ₹1,00,000.50", 10_000_050, "INR"),
+            ("1 chair, total Rs 500", 50_000, "INR"),
+            ("Amount due: US$0.01", 1, "USD"),
+            ("Total 500 JPY", 500, "JPY"),
+            ("Total KWD 1.005", 1_005, "KWD"),
+        ] {
+            assert_eq!(quote(&page(&[line]), "Place order").unwrap(), Money::new(minor, currency).ok());
+        }
+        let r = page(&["Total INR 500.00", "Amount due: ₹500"]);
+        assert_eq!(quote(&r, "Pay ₹500").unwrap(), Money::new(50_000, "INR").ok());
+        assert!(quote(&r, "Pay USD 500").is_err());
+        for other in [
+            "Total EUR 500",
+            "Total USD 499.99",
+            "Total $500",
+            "Total ABC 500",
+            "Total USD 500.001",
+            "Total USD 500.",
+            "Total -500 USD",
+            "Total USD 500 EUR",
+            "Total",
+            "Pay CAD 500",
+        ] {
+            assert!(quote(&page(&["Total USD 500", other]), "Pay").is_err(), "{other}");
+        }
+    }
+
+    #[test]
+    fn the_page_words_bind_the_reviewed_currency_and_minor_units() {
+        let text = "Total USD 500.01";
+        let (shown, amount) = crate::agreement::review("Pay", true, "Pay", "shop.test", &page(&[text]), 0);
+        assert_eq!(amount.unwrap(), Money::new(50_001, "USD").ok());
+        let item = shown.iter().find(|s| s.label == "The page says").unwrap();
+        assert_eq!(item.text, text);
+        assert_eq!(item.digest, Some(crate::ops::content_hash(&[text, "USD", "50001"])));
+        let mut stale = shown.clone();
+        stale.iter_mut().find(|s| s.label == "The page says").unwrap().digest =
+            Some(crate::ops::content_hash(&[text, "CAD", "50001"]));
+        assert!(crate::agreement::first_change(&stale, &shown).is_some());
+    }
+
+    #[test]
+    fn a_partial_reading_cannot_supply_a_checkout_amount() {
+        let partial = r#"{"page":[{"text":"Total USD 500","seen":true}],"pieces":[],"fields":[],"controls":[],"hosts":[],"cut":false}"#;
+        assert!(serde_json::from_str::<Reading>(partial).is_err());
+        let r = page(&["Total USD 500"]);
+        assert!(quote(&page(&[]), "Place order").is_err());
+        assert_eq!(quote(&page(&[]), "Continue").unwrap(), None);
+        let mut hidden = r.clone();
+        hidden.page[0].seen = false;
+        for partial in [
+            hidden,
+            Reading { cut: true, ..r.clone() },
+            Reading { risks: vec!["canvas".into()], ..r.clone() },
+            Reading { hosts: vec!["pay.example".into()], ..r.clone() },
+            Reading {
+                controls: vec![Field { name: "currency".into(), value: "CAD".into(), ..Default::default() }],
+                ..r
+            },
+        ] {
+            assert!(quote(&partial, "Pay").is_err());
+        }
     }
 
     #[test]

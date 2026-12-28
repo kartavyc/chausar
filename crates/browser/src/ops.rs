@@ -1127,7 +1127,7 @@ pub(crate) async fn aimed(c: &Ctx, t: &LiveTab, a: &Action) -> Result<Option<hub
 async fn consequential_facts(c: Ctx, v: Value, verb: &'static str, effect: Effect) -> Facts {
     let mut f = Facts { connector: Some("browser".into()), ..Default::default() };
     let pays = effect == Effect::Spend;
-    // A price read from somebody's page: only a rule that names the shop covers it.
+    // A price read from a page never grants standing permission.
     f.quoted = pays;
     // The page's own box: its words, and nothing read from a page that waits for the answer.
     let boxed = match v.get("tab").and_then(Value::as_str) {
@@ -1642,6 +1642,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                     let _ = page::mouse(&t2, "mouseMoved", x, y, "none", 0).await;
                     tokio::time::sleep(Duration::from_millis(150)).await;
                 }
+                let mut total = None;
                 // The page's own box: what it asks now is what the owner read.
                 if let Action::Dialog { .. } = a2 {
                     let now = lock(&t2.dialog).clone().map(|d| d.message);
@@ -1657,13 +1658,13 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                     }
                 } else {
                     let now = crate::reading::look_at(&t2, el2.as_ref(), verb, pays).await;
-                    if agreed.is_empty() || now.is_none() {
+                    let Some(now) = now.filter(|_| !agreed.is_empty()) else {
                         return Dispatch::Rejected(
                             Error::new(Code::Conflict, "The page could not be read, so nothing was pressed.")
                                 .recovery("Take a new snapshot and try again."),
                         );
-                    }
-                    if let Some(d) = crate::reading::difference(&agreed, now.as_ref()) {
+                    };
+                    if let Some(d) = crate::reading::difference(&agreed, Some(&now)) {
                         return Dispatch::Rejected(
                             Error::new(
                                 Code::Conflict,
@@ -1671,6 +1672,12 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                             )
                             .recovery("Take a new snapshot, and ask again for what the page says now."),
                         );
+                    }
+                    if reviewed {
+                        total = match now.quote {
+                            Ok(amount) => amount,
+                            Err(e) => return Dispatch::Rejected(e),
+                        };
                     }
                 }
                 // The yes opens for this one press, from here on, until the page rests.
@@ -1682,7 +1689,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                         return Dispatch::Rejected(e);
                     }
                     if reviewed {
-                        crate::checkout::start(&c2, &h, &t2, &url2, &agreed);
+                        crate::checkout::start(&c2, &h, &t2, &url2, &agreed, total);
                     }
                     gate2.open(&t2.id, &press_id);
                 }

@@ -71,6 +71,7 @@ function(){
       const p = n.parentElement; if (!p || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TEXTAREA|OPTION)$/.test(p.tagName)) continue;
       const t = n.nodeValue.replace(/\s+/g, ' ').trim(); if (!t) continue;
       if (onlyRelevant && !/[0-9]/.test(t) && !TOTAL.test(t) && t.length > 24) continue;
+      if (t.length > 400) out.cut = true;
       const rg = doc.createRange(); rg.selectNodeContents(n);
       const b = rg.getBoundingClientRect(); const rects = [...rg.getClientRects()];
       const cs = win.getComputedStyle(p);
@@ -99,6 +100,7 @@ function(){
         const eb2 = { left: l, right: r, top: tp, bottom: bt, width: r - l, height: bt - tp };
         const [seen, why] = seesAt(el, eb2, pcs);
         if (onlyRelevant && !/[0-9]/.test(txt) && !TOTAL.test(txt) && txt.length > 24) continue;
+        if (txt.length > 400) out.cut = true;
         const item = { t: txt.replace(/\s+/g, ' ').trim().slice(0, 400), seen, why: seen ? '' : why, block: blockOf(el), l, r, tp, bt, fs, tall: false, font: fontOf(pcs), alone: block, pseudo: true, el: which === '::before' ? [el, 0] : [el, 1] };
         if (item.t) { item.pos = which; out.push(item); }
       }
@@ -180,20 +182,24 @@ function(){
     }
     return [...new Set(out)];
   };
-  const controlsOf = (d) => [...d.querySelectorAll('input,select,textarea,output,meter,progress')].slice(0, 400).map(x => {
+  const controlsOf = (fields, snapshot) => fields.slice(0, 400).map(x => {
     const t = (x.type || x.tagName || '').toLowerCase();
     if (/^(password|checkbox|radio|file|image|reset)$/.test(t)) return null;
     const v = x.tagName === 'SELECT' ? ((x.selectedOptions[0] && x.selectedOptions[0].text) || x.value) : (x.value !== undefined && x.value !== '' ? x.value : (x.textContent || ''));
     const p = x.closest('p,div,td,li,label,tr,section') || x.parentElement;
     const r = x.getBoundingClientRect();
-    return { name: String(x.name || x.id || x.getAttribute('aria-label') || '').slice(0, 80), kind: t, value: String(v).slice(0, 200), near: String((p && p.innerText) || '').slice(0, 160), seen: t !== 'hidden' && win.getComputedStyle(x).display !== 'none' && r.width > 1 && r.height > 1 };
+    const name = String(x.name || x.id || x.getAttribute('aria-label') || '');
+    if (name.length > 80 || String(v).length > 200) snapshot.cut = true;
+    return { name: name.slice(0, 80), kind: t, value: String(v).slice(0, 200), near: String((p && p.innerText) || '').slice(0, 160), seen: t !== 'hidden' && win.getComputedStyle(x).display !== 'none' && r.width > 1 && r.height > 1 };
   }).filter(Boolean);
   // The whole page, its frames too: what cannot be entered is said.
   const readDoc = (d, depth) => {
     const sd = doc, sw = win; doc = d; win = d.defaultView;
     const bd = d.body || d.documentElement;
     const its = items(bd, true, 4000); const ls = lay(its);
-    const out = { lines: ls, risks: risks(ls), cut: !!its.cut, controls: controlsOf(d) };
+    const fields = [...d.querySelectorAll('input,select,textarea,output,meter,progress')];
+    const out = { lines: ls, risks: risks(ls), cut: !!its.cut || fields.length > 400 };
+    out.controls = controlsOf(fields, out);
     for (const f of [...d.querySelectorAll('iframe,frame')]) {
       const fb = f.getBoundingClientRect(); const [vis] = seesAt(f, fb, null);
       if (!vis || fb.width < 20 || fb.height < 10) continue;

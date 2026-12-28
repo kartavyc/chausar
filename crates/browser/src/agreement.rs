@@ -82,31 +82,25 @@ pub struct Field {
     #[serde(default)]
     pub near: String,
 }
-/// What the page script found around the control.
+/// What the page script found around the control. Require every part of the
+/// checkout reading on the wire. An omitted risk list is not an empty one.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Reading {
     /// In words: what was read ("the order form and the summary beside it").
     #[serde(default)]
     pub scope: String,
-    #[serde(default)]
     pub pieces: Vec<Piece>,
     /// Every piece of the whole page that holds a digit, seen or not.
-    #[serde(default)]
     pub page: Vec<Piece>,
-    #[serde(default)]
     pub fields: Vec<Field>,
     /// Things at the total that are drawn and not written (a picture, a canvas, a font of the
     /// page's own): what they show cannot be read.
-    #[serde(default)]
     pub risks: Vec<String>,
     /// Part of the page was not read: a limit was reached.
-    #[serde(default)]
     pub cut: bool,
     /// Every field on the page, in the form or not.
-    #[serde(default)]
     pub controls: Vec<Field>,
     /// Other sites that take part in it: a frame from another host, a form that goes to another.
-    #[serde(default)]
     pub hosts: Vec<String>,
     #[serde(default)]
     pub mailto: Vec<String>,
@@ -194,6 +188,18 @@ fn cut(s: &str, n: usize) -> String {
 /// The question for a send, a publication or a payment: everything the page says is being agreed to.
 /// Every item is tied to the yes in full.
 pub fn shown(verb: &str, pays: bool, control: &str, site: &str, r: &Reading, activity: u64) -> Vec<Shown> {
+    review(verb, pays, control, site, r, activity).0
+}
+
+pub(crate) fn review(
+    verb: &str,
+    pays: bool,
+    control: &str,
+    site: &str,
+    r: &Reading,
+    activity: u64,
+) -> (Vec<Shown>, chausar_kernel::Result<Option<chausar_kernel::Money>>) {
+    let quote = if pays { crate::checkout::quote(r, control) } else { Ok(None) };
     let mut out = vec![Shown::new(
         "Where",
         format!(
@@ -222,9 +228,17 @@ pub fn shown(verb: &str, pays: bool, control: &str, site: &str, r: &Reading, act
                 whole.clone()
             },
         );
-        item.digest = Some(sha256_hex(&whole));
+        // Bind the exact denomination to the owner's reading, without turning
+        // page text into a trusted spending amount or changing the page's words.
+        item.digest = Some(match &quote {
+            Ok(Some(m)) => crate::ops::content_hash(&[&whole, &m.currency, &m.minor.to_string()]),
+            _ => sha256_hex(&whole),
+        });
         out.push(item);
         let mut unread: Vec<String> = r.risks.clone();
+        if let Err(e) = &quote {
+            unread.push(e.message.clone());
+        }
         if r.cut {
             unread.push("part of the page was not read, because it is too long".into());
         }
@@ -295,7 +309,7 @@ pub fn shown(verb: &str, pays: bool, control: &str, site: &str, r: &Reading, act
     );
     before.digest = Some(sha256_hex(&format!("{site} {activity}")));
     out.push(before);
-    out
+    (out, quote)
 }
 
 /// Whether what was read at the question is still what is there: the first difference, in words.
