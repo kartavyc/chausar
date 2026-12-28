@@ -23,9 +23,9 @@
       },
       {
         "id": "OB-agents-004",
-        "status": "partial",
-        "file": "ui/tests/e2e/agent-replies.spec.ts",
-        "note": "Set an exact colour for an agent’s replies separately from its portrait and initials. Readability was checked in both themes. Shared chat colours for people are still missing."
+        "status": "tested",
+        "file": "ui/tests/e2e/member-chat-colour.spec.ts",
+        "note": "An owner and a paired member change and reset their own colours across the workspace. English and Hindi checks cover attribution, viewer restrictions and contrast in both themes. Agent replies keep their own colour separate from the portrait. Local paired profiles."
       },
       {
         "id": "OB-agents-005",
@@ -395,9 +395,9 @@
       },
       {
         "id": "OB-messaging-031",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/direct-chat-lifecycle.spec.ts",
-        "note": "A bare /compact runs separately, reports unavailable context and preserves queued text. The busy path defers to the next eligible reply. With no later prompt it still needs an idle trigger. Local provider relay only."
+        "note": "A standalone /compact runs after a busy chat goes idle, with or without a waiting message. Restart, loss of access, cancellation, unavailable context and failure to summarise were exercised locally. The tests used scripted providers."
       },
       {
         "id": "OB-messaging-032",
@@ -1050,8 +1050,8 @@
       {
         "id": "OB-communications-009",
         "status": "partial",
-        "file": "crates/connect/tests/mail_move.rs",
-        "note": "An agent can reuse the exact message after an approved move and owner rename. Local tests cover folder creation, uncertain writes, revoked access and the reviewed SMTP sender, recipients and single submission after a lost reply. Folder deletion, countdown and live delivery remain open."
+        "file": "ui/tests/e2e/agent-mail-countdown.spec.ts",
+        "note": "An exact grant starts a ten-second countdown. The owner stopped one message in chat and the next reached local SMTP once. Engine tests cover quiet hours, replay, revocation and lost replies. An agent can use a message after an approved move. Folder deletion and live delivery remain open."
       },
       {
         "id": "OB-communications-010",
@@ -1729,7 +1729,7 @@
         "id": "OB-settings-013",
         "status": "partial",
         "file": "ui/tests/e2e/agent-settings-policy.spec.ts",
-        "note": "English and Hindi desktop checks issue and revoke an individual agent’s script key, protect shared keys, require review and allow an exact email destination. Other settings checks cover models, folders, alerts, voice, memory and deletion. Live voices and the in-chat email countdown remain unverified."
+        "note": "English and Hindi desktop checks issue and revoke an individual script key, protect shared keys, require review and allow one email address. Local chat tested countdown, cancellation and delivery. Other checks exercise models, folders, alerts, voice, memory and deletion. Live voices remain unverified."
       },
       {
         "id": "OB-settings-014",
