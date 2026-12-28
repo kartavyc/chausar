@@ -227,3 +227,85 @@ async fn email_outputs_keep_the_trigger_reply_and_explicit_new_account_through_a
     assert_eq!(c.call("inbox.draft", wrong_account).await.unwrap_err().code, Code::Conflict);
     k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_agent_mail_rechecks_the_exact_rule_before_the_mailbox_receives_it() {
+    use chausar_providers::testkit::{PROVIDER, Scripted, Step, module};
+
+    let mailbox =
+        Arc::new(Mailbox { gmail: Gmail::new(), arrivals: Mutex::default(), sent: Mutex::default() });
+    let brain = Scripted::echo();
+    brain.then([Step::Hang]);
+    let mut modules = chausar_engine::modules();
+    modules.retain(|m| !matches!(m.name(), "connect" | "providers"));
+    modules.push(Box::new(Connect::with(vec![mailbox.clone()])));
+    modules.push(Box::new(module(brain.clone())));
+    let k = testkit::kernel(modules).await;
+    let c = testkit::owner(&k);
+    let ws = c.workspace().unwrap();
+    c.write(|tx| {
+        tx.execute(
+            "INSERT INTO connections(id,workspace_id,connector,label,method,state,scopes,config,account,created_at,updated_at)
+             VALUES('con_desk',?,'gmail','Desk','none','ready','[]','{}',?,0,0)",
+            [ws, &json!({"id":"desk","name":"Desk","email":"desk@shop.test"}).to_string()],
+        )?;
+        Ok(())
+    }).unwrap();
+    c.call("inbox.settings_save", json!({"quiet_from":0,"quiet_to":22,"active_minutes":1})).await.unwrap();
+    let agent = c
+        .call(
+            "agents.create",
+            json!({"name":"Proofreader","provider_id":PROVIDER,"autonomy":"prepare","tools":["inbox.send"]}),
+        )
+        .await
+        .unwrap()["id"]
+        .clone();
+    let chat = c.call("conversations.create", json!({"agent_ids":[agent]})).await.unwrap();
+    let sent = c
+        .call("messages.send", json!({"conversation_id":chat["id"],"text":"Prepare two feedback emails."}))
+        .await
+        .unwrap();
+    let run = sent["run_id"].as_str().unwrap();
+    testkit::eventually("agent running", || brain.seen().iter().any(|turn| turn.run_id == run)).await;
+    let sender =
+        k.ctx(Actor::Agent { agent_id: agent.as_str().unwrap().into(), run_id: run.into() }, Some(ws));
+    let mut first = Value::Null;
+    for address in ["cancel@shop.test", "keep@shop.test"] {
+        let rule = c.call("permissions.save",json!({"agent_email":true, "policy":{
+            "title":"Feedback email","rule":"allow","scope":{"agent_ids":[agent],"tools":["inbox.send"],
+            "effects":["send"],"recipients":[address],"connectors":["gmail"]}
+        }})).await.unwrap();
+        if first.is_null() {
+            first = rule["id"].clone();
+        }
+        let result = sender
+            .call(
+                "inbox.send",
+                json!({"channel":"gmail","from":{"connection_id":"con_desk","account_id":"desk"},
+            "to":address,"subject":"Feedback","text":"The proof is ready.","key":format!("proof-{address}")}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result["state"], "queued", "{result}");
+    }
+    assert!(mailbox.sent.lock().unwrap().is_empty());
+    c.call("permissions.remove", json!({"id":first,"agent_email_for":agent})).await.unwrap();
+    k.clock().advance(13 * HOUR);
+    testkit::eventually("both scheduled messages settled", || {
+        count(&c, "SELECT count(*) FROM inbox_outbox WHERE state IN ('sent','discarded')") == 2
+    })
+    .await;
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM inbox_outbox WHERE state='discarded' AND scheduled_for IS NULL AND error IS NOT NULL"
+        ),
+        1
+    );
+    {
+        let sent = mailbox.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].1["to"], "keep@shop.test");
+    }
+    k.shutdown().await;
+}
