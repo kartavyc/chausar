@@ -1980,8 +1980,8 @@
       {
         "id": "OB-developer-004",
         "status": "partial",
-        "file": "ui/tests/unit/kit.test.tsx",
-        "note": "Shared controls have tests. I found no interactive catalogue with examples and rules for combining them."
+        "file": "ui/tests/unit/kit-catalogue.test.tsx",
+        "note": "A development-only catalogue uses real shared controls with synthetic data. Component tests cover labels, disabled states, progress and dialogs. The interactive catalogue still needs a desktop run."
       },
       {
         "id": "OB-developer-005",
@@ -2936,9 +2936,9 @@
         "id": "RZ-077",
         "area": "Connections",
         "name": "Dismiss outstanding decisions when a tool server is removed",
-        "status": "partial",
-        "file": "crates/connect/src/mcp.rs",
-        "note": "Removal cancels sign-in, clears saved secrets and stops the client. Dismissing previously posted approval cards across every member’s chat remains unverified.",
+        "status": "tested",
+        "file": "crates/engine/tests/mcp_removal.rs",
+        "note": "Three local checks cover withdrawn approvals in recovered member chats, scoped removal, stale decisions and replacement accounts. Already claimed actions retain their own outcome.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-server-removal.ts"
         ]
@@ -2972,9 +2972,9 @@
         "id": "RZ-080",
         "area": "Connections",
         "name": "Keep long tool calls alive while progress arrives",
-        "status": "partial",
-        "file": "crates/connect/src/mcp.rs",
-        "note": "The client bounds a tool call at 120 seconds. The reviewed path lacks the six-minute idle timer renewed by progress with a separate absolute ceiling.",
+        "status": "tested",
+        "file": "crates/connect/src/mcp/progress/tests.rs",
+        "note": "A matching progress token renews a six-minute idle timer. Local clock and streaming HTTP tests cover unrelated progress, waiting on a question, cancellation, the 15-minute active budget and 30-minute wall clock limit.",
         "upstream": [
           "packages/adapters/src/mcp/remote-mcp.ts",
           "packages/adapters/src/mcp/mcp-elicitation.ts"
@@ -3030,9 +3030,9 @@
         "id": "RZ-085",
         "area": "Connections",
         "name": "Review outgoing messages inferred from a tool schema",
-        "status": "partial",
-        "file": "crates/connect/src/mcp/email.rs",
-        "note": "The specialized review recognizes one Gmail action, including a single-action Composio envelope. Inferring editable mail and chat fields across other servers is missing.",
+        "status": "tested",
+        "file": "ui/tests/e2e/mcp-message-review.spec.ts",
+        "note": "Two desktop runs with a loopback server confirmed declining sent nothing and an edited message went to the selected account and original thread once. Schema tests cover email copies, edits, stale bindings and ambiguous messages.",
         "upstream": [
           "packages/adapters/src/integrations/mcp-outgoing-draft.ts"
         ]
@@ -3149,9 +3149,9 @@
         "id": "RZ-095",
         "area": "Autonomy",
         "name": "Combine several recurring times in one routine",
-        "status": "partial",
-        "file": "crates/workflows/src/schedule.rs",
-        "note": "One schedule accepts a cron expression, interval or one-off time with a timezone. Several independent cron expressions on the same routine are missing from that type.",
+        "status": "tested",
+        "file": "ui/tests/e2e/routine-multiple.spec.ts",
+        "note": "English and Hindi tests create and edit multiple times in a shared zone. Engine checks cover cron validation, time zones and conversion of template schedules.",
         "upstream": [
           "packages/core/src/routines/schedule.ts",
           "apps/web/src/pages/routines/RoutineSchedule.tsx"
@@ -3197,8 +3197,8 @@
         "area": "Autonomy",
         "name": "Watch files or folders on the bot’s computer",
         "status": "partial",
-        "file": "crates/files/src/watch.rs",
-        "note": "Local linked folders are scanned and changes recorded. A recurring watch with a path list scoped to a remote bot’s folder and an explicit missing-path result remains unverified.",
+        "file": "ui/tests/e2e/routine-file-watch.spec.ts",
+        "note": "The editor accepts up to twenty paths relative to a chosen agent folder and shows missing paths in English and Hindi. Restart preserved the baseline and an offline change ran once. A different machine has not been exercised.",
         "upstream": [
           "packages/adapters/src/routines/routine-watch.ts"
         ]
@@ -3256,8 +3256,8 @@
         "area": "Autonomy",
         "name": "Start work from mail addressed to a particular bot",
         "status": "partial",
-        "file": "crates/workflows/tests/inbox_filters.rs",
-        "note": "Inbox filters can match a selected mailbox, exact sender or domain, subject and files. A permanent inbound address per bot with sender authentication and BCC handling is missing.",
+        "file": "crates/engine/tests/workflow_bot_mail.rs",
+        "note": "Five synthetic tests cover exact mailboxes, verified senders, envelope addresses and stale identities. No production mailbox adapter supplies independent sender verification yet, so bot routing stays unavailable there.",
         "upstream": [
           "apps/api/src/email/email-inbound.ts",
           "packages/core/src/routines/inbound-routine.ts"
@@ -3659,8 +3659,8 @@
         "area": "Agent work",
         "name": "Start a bot from a template with skills and a paused routine",
         "status": "partial",
-        "file": "ui/tests/e2e/market.spec.ts",
-        "note": "The marketplace fixture installs multiple kinds of packages. Reusing an existing bot on a repeated template install and prompting for its missing apps together need comparison.",
+        "file": "ui/tests/e2e/market-template.spec.ts",
+        "note": "One desktop install and four engine checks cover optional paused routines, keeping a modified agent and avoiding duplicate schedules. A combined prompt for missing apps remains open.",
         "upstream": [
           "apps/api/src/bots/bot-templates.ts",
           "docs/bots-and-chats.md"
@@ -3731,9 +3731,9 @@
         "id": "RZ-144",
         "area": "Conversation",
         "name": "Mark a thread unread or snooze just that thread",
-        "status": "partial",
-        "file": "ui/src/features/chat/mark-chat.ts",
-        "note": "A reader can change the read position for one chat without consuming a later reply. Timed snooze and mute on the same reader and thread remain unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-alert-pauses.spec.ts",
+        "note": "A member can mute or snooze a chat or discussion separately. English and Hindi checks show new messages stay unread through reload and resuming alerts. Owner and sibling preferences stay unchanged.",
         "upstream": [
           "apps/api/src/threads/thread-read-state.ts"
         ]

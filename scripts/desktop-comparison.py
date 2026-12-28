@@ -15,6 +15,17 @@ def read(name):
     return json.loads((ROOT / "ledger" / name).read_text(encoding="utf-8"))
 
 
+def is_test(path):
+    if not path.is_file():
+        return False
+    if "tests" in path.relative_to(ROOT).parts or path.name.endswith(".test.mjs"):
+        return True
+    # Rust also supports unit tests in a sibling module named tests.rs.
+    return path.name == "tests.rs" and bool(
+        re.search(r"(?m)^\s*#\[(?:tokio::)?test(?:\(.*\))?\]", path.read_text(encoding="utf-8"))
+    )
+
+
 def validate(data, catalog):
     # OpenBot already has a requirements inventory. Do not maintain two sets
     # of names, platforms and upstream references that can silently diverge.
@@ -37,7 +48,7 @@ def validate(data, catalog):
             if path and (Path(path).is_absolute() or ROOT not in local.parents or not local.exists()):
                 raise ValueError(f"Missing or invalid local evidence for {key}: {path}")
             if row["status"] == "tested":
-                if not local.is_file() or not ("/tests/" in path or path.endswith(".test.mjs")):
+                if not is_test(local):
                     raise ValueError(f"{key} needs a test file")
             if product == "OpenBot":
                 req = requirements[key]

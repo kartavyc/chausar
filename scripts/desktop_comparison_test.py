@@ -2,6 +2,7 @@
 from collections import Counter
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import unittest
@@ -15,6 +16,13 @@ def report(*args):
 
 
 class FeatureCounts(unittest.TestCase):
+    def test_rust_test_modules_require_test_functions(self):
+        is_test = runpy.run_path(str(SCRIPT))["is_test"]
+        progress = ROOT / "crates/connect/src/mcp/progress"
+        self.assertTrue(is_test(progress / "tests.rs"))
+        self.assertFalse(is_test(progress.with_suffix(".rs")))
+        self.assertFalse(is_test(ROOT / "crates/connect/tests"))
+
     def test_priorities_partition_openbot_only(self):
         inventory = json.loads((ROOT / "ledger" / "openbot-parity.json").read_text(encoding="utf-8"))
         expected = {row["id"]: row["priority"] for row in inventory}
