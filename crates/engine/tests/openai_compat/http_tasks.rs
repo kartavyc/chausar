@@ -1,13 +1,11 @@
-//! Disposable engines and scripted text-only turns on the opt-in loopback listener.
+//! Disposable engines, synthetic providers and the opt-in loopback listener.
 use super::*;
-use chausar_agents::{
-    message::{self, NewMessage},
-    run::{
-        self,
-        waits::{self, WaitKind},
-    },
-    types::{Part, Sender},
+use chausar_providers::{
+    ProviderHub,
+    models::{Api, Kind},
 };
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
 
 fn events(desk: &Desk, key: &str, id: &str) -> RequestBuilder {
     desk.http.get(format!("{}/api/v1/tasks/{id}/events", desk.url)).bearer_auth(key)
@@ -105,87 +103,229 @@ async fn completed_task_has_one_new_scoped_turn_even_after_simultaneous_delivery
     desk.k.shutdown().await;
 }
 
-// Model clients cannot invoke tools. Seed the same card and owner wait that messages.ask
-// writes, without granting a provider permission to call it or any other tool.
-fn ask(desk: &Desk, id: &str, text: &str) -> String {
-    let q = chausar_kernel::new_id("qst");
-    desk.k
-        .db()
-        .write(|tx| {
-            let run = run::get(tx, id)?;
-            let sender = Sender::Agent { agent_id: run.agent_id.clone() };
-            let mut m = NewMessage::new(&run.workspace_id, &run.conversation_id, &sender, vec![]);
-            m.run = Some((id, run.turn));
-            let message = message::insert(tx, m)?;
-            message::append(
-                tx,
-                &message,
-                Some(&q),
-                &Part::Question {
-                    id: q.clone(),
-                    text: text.into(),
-                    options: vec!["Blue".into(), "Red".into()],
-                    multiple: false,
-                    answer: None,
-                    answered_by: None,
-                    gone: None,
-                },
-            )?;
-            waits::on(tx, &run, WaitKind::Owner, &format!("question:{q}"), text, None)?;
-            Ok(())
-        })
+async fn create_task(desk: &Desk, key: &str, body: Value) -> String {
+    let response = desk
+        .http
+        .post(format!("{}/api/v1/tasks", desk.url))
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
         .unwrap();
-    q
+    created(response).await["id"].as_str().unwrap().to_owned()
+}
+
+// Hold each model response until the client has observed the preceding task event.
+async fn model_request(listener: &TcpListener) -> (TcpStream, Value) {
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let mut io = BufReader::new(listener.accept().await.unwrap().0);
+            let mut line = String::new();
+            io.read_line(&mut line).await.unwrap();
+            let models = line.starts_with("GET /models ");
+            assert!(models || line.starts_with("POST /chat/completions "), "{line}");
+            let mut length = 0;
+            loop {
+                line.clear();
+                assert!(io.read_line(&mut line).await.unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                let (name, value) = line.split_once(':').unwrap();
+                if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            if models {
+                io.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"data\":[{\"id\":\"sample\"}]}").await.unwrap();
+                continue;
+            }
+            let mut body = vec![0; length];
+            io.read_exact(&mut body).await.unwrap();
+            return (io.into_inner(), serde_json::from_slice(&body).unwrap());
+        }
+    }).await.unwrap()
+}
+
+async fn model_reply(mut socket: TcpStream, delta: Value, finish: &str) {
+    let chunk = json!({"model":"sample","choices":[{"index":0,"delta":delta,"finish_reason":finish}]});
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {chunk}\n\ndata: [DONE]\n\n"
+    );
+    socket.write_all(response.as_bytes()).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn only_the_reviewed_open_question_is_answered_in_place() {
-    let brain = Scripted::replying(|_| vec![Step::Hang]);
-    let desk = Desk::start_clients(brain.clone(), false, true).await;
+async fn interactive_task_streams_a_tool_question_and_finishes_with_the_scoped_answer() {
+    let desk = Desk::start_clients(Scripted::new([]), false, true).await;
     let ws = testkit::first_workspace(&desk.k);
     let agent = bot(&desk.ctx(&ws), "Fictional guide").await;
     let (_, device) = desk.pair(&ws, "member").await;
-    let (key, _) = issue(&desk, &device, &ws, &[&agent]).await;
-    let id = submit(&desk, &key, &agent, "Hold this turn").await;
-    testkit::eventually("the turn started", || !brain.seen().is_empty()).await;
+    let (key, key_id) = issue(&desk, &device, &ws, &[&agent]).await;
+    let (sibling, _) = issue(&desk, &device, &ws, &[&agent]).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let runtime = chausar_providers::testkit::PROVIDER;
+    let provider = Api::new(runtime, "Fixture", Kind::Compatible, &url, Arc::new(|| Ok(None))).unwrap();
+    desk.k.ext::<ProviderHub>().unwrap().add(runtime, "Fixture", Arc::new(provider));
+
+    let id =
+        create_task(&desk, &key, json!({"bot":agent,"input":"Pick a sample","allow_questions":true})).await;
     let mut stream = events(&desk, &key, &id).send().await.unwrap();
     let working = tasks(&next_text(&mut stream, "\n\n").await).pop().unwrap();
     assert_eq!(working["status"], "working");
     let reply = |task: &Value| json!({"input":"Blue","revision":task["revision"]});
     assert_eq!(post(&desk, &key, &id, &reply(&working)).await.status(), StatusCode::CONFLICT);
-    let q = ask(&desk, &id, "Which sample?");
-    let rest = tasks(&stream.text().await.unwrap());
-    let task = rest.last().unwrap();
+
+    let (socket, request) = model_request(&listener).await;
+    assert_eq!(request["tools"].as_array().unwrap().len(), 1);
+    let tool = &request["tools"][0]["function"];
+    assert_eq!(tool["name"], "messages__ask");
+    let fields = tool["parameters"]["properties"].as_object().unwrap();
+    assert_eq!(fields.len(), 3);
+    assert!(["question", "options", "multiple"].iter().all(|name| fields.contains_key(*name)));
+    let args = json!({"question":"Which sample?","options":["Blue","Red"]});
+    model_reply(
+        socket,
+        json!({"tool_calls":[{"index":0,"id":"choice","type":"function",
+        "function":{"name":tool["name"],"arguments":args.to_string()}}]}),
+        "tool_calls",
+    )
+    .await;
+    let task = tasks(&stream.text().await.unwrap()).pop().unwrap();
+    assert_eq!(task["id"], id);
     assert_eq!(task["status"], "needs_input");
     assert_eq!(task["question"], "Which sample?");
     assert_eq!(task["options"], json!(["Blue", "Red"]));
-    assert!(!task.to_string().contains(&q));
-    let forged = json!({"input":"Blue","revision":task["revision"],"question_id":q});
+    assert_eq!(task["multiple"], false);
+    assert!(!task.to_string().contains("qst_"));
+    let (socket, request) = model_request(&listener).await;
+    let result = request["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(result["role"], "tool");
+    assert_eq!(result["tool_call_id"], "choice");
+    assert!(!result["content"].as_str().unwrap().contains("error"));
+    model_reply(socket, json!({"content":"Waiting for your choice."}), "stop").await;
+    testkit::eventually("waiting for the client", || run_state(&desk, &id).as_deref() == Some("waiting"))
+        .await;
+    assert_eq!(read(&desk, &key, &id).await["revision"], task["revision"]);
+    let body = reply(&task);
+    assert_eq!(events(&desk, &sibling, &id).send().await.unwrap().status(), StatusCode::NOT_FOUND);
+    assert_eq!(post(&desk, &sibling, &id, &body).await.status(), StatusCode::NOT_FOUND);
+    let mut forged = body.clone();
+    forged["question_id"] = json!("qst_forged");
     assert!(post(&desk, &key, &id, &forged).await.status().is_client_error());
-    let body = reply(task);
-    let second = submit(&desk, &key, &agent, "Another turn").await;
-    testkit::eventually("the second turn started", || brain.seen().len() == 2).await;
-    ask(&desk, &second, "Which sample?");
-    assert_eq!(post(&desk, &key, &second, &body).await.status(), StatusCode::CONFLICT);
-    assert_eq!(read(&desk, &key, &second).await["question"], "Which sample?");
     let resumed = created(post(&desk, &key, &id, &body).await).await;
     assert_eq!(resumed["id"], id);
     assert!(resumed["question"].is_null());
     assert_eq!(post(&desk, &key, &id, &body).await.status(), StatusCode::CONFLICT);
-    ask(&desk, &id, "Which sample?");
-    let fresh = read(&desk, &key, &id).await;
-    assert_ne!(task["revision"], fresh["revision"]);
-    assert_eq!(post(&desk, &key, &id, &body).await.status(), StatusCode::CONFLICT);
-    let answer = desk
+    let stream = events(&desk, &key, &id).send().await.unwrap();
+    let (socket, request) = model_request(&listener).await;
+    let news = request["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(news["role"], "user");
+    assert!(
+        news["content"]
+            .as_str()
+            .unwrap()
+            .contains("<outside source=\"a person at a paired device\">\nBlue\n</outside>")
+    );
+    model_reply(socket, json!({"content":"The blue sample."}), "stop").await;
+    let done = tasks(&stream.text().await.unwrap()).pop().unwrap();
+    assert_eq!(done["id"], id);
+    assert_eq!(done["status"], "completed");
+    assert_eq!(done["output"], "The blue sample.");
+    assert_eq!(read(&desk, &key, &id).await, done);
+    let part: Value = desk
         .k
         .db()
         .read(|db| {
-            Ok(db.query_row("SELECT body FROM message_parts WHERE item=?", [&q], |r| r.get::<_, String>(0))?)
+            Ok(db.query_row(
+                "SELECT p.body FROM message_parts p JOIN messages m ON m.id=p.message_id
+             WHERE m.run_id=? AND p.item GLOB 'qst_*'",
+                [&id],
+                |r| chausar_kernel::json_col(r, "body"),
+            )?)
         })
         .unwrap();
-    let part: Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(part["answer"], "Blue");
     assert_eq!(part["answered_by"], json!({"kind":"person","device_id":device}));
+
+    // A follow-up starts a separate task and cannot inherit the opt-in.
+    let follow_up = json!({"input":"Describe it","revision":done["revision"]});
+    let child = created(post(&desk, &key, &id, &follow_up).await).await;
+    let child = child["id"].as_str().unwrap();
+    assert_ne!(child, id);
+    let (socket, request) = model_request(&listener).await;
+    assert!(request.get("tools").is_none());
+    good(desk.op(&desk.owner, "devices.mcp_key_revoke", json!({"id":key_id})).await).await;
+    drop(socket);
+    assert_eq!(run_state(&desk, child).as_deref(), Some("stopped"));
+    assert_eq!(events(&desk, &key, &id).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(post(&desk, &key, &id, &follow_up).await.status(), StatusCode::UNAUTHORIZED);
+    desk.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_reviewed_open_question_is_answered_in_place() {
+    let brain = Scripted::replying(|_| {
+        vec![
+            call("files.write", json!({"path":"forbidden.txt","text":"Never written"})),
+            call("messages.ask", json!({"question":"Attach a sample","file_name":"sample.txt"})),
+            call("messages.ask", json!({"question":"Private sample","sensitive":true})),
+            call("messages.ask", json!({"question":"What is your password?"})),
+            call("messages.ask", json!({"question":"Which sample?"})),
+            answer("Finished this turn."),
+        ]
+    });
+    let desk = Desk::start_clients(brain.clone(), false, true).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let agent = bot(&desk.ctx(&ws), "Fictional guide").await;
+    let (_, device) = desk.pair(&ws, "member").await;
+    let (key, key_id) = issue(&desk, &device, &ws, &[&agent]).await;
+    let plain = create_task(&desk, &key, json!({"bot":agent,"input":"Default task"})).await;
+    let last = |id: &str| events(&desk, &key, id).send();
+    let task = tasks(&last(&plain).await.unwrap().text().await.unwrap()).pop().unwrap();
+    assert_eq!(task["status"], "completed");
+    let first = brain.last().unwrap();
+    assert_eq!(first.results.len(), 5);
+    assert!(first.tools.is_empty() && first.results.iter().all(Result::is_err));
+
+    let start = || create_task(&desk, &key, json!({"bot":agent,"input":"Choose","allow_questions":true}));
+    let id = start().await;
+    let task = tasks(&last(&id).await.unwrap().text().await.unwrap()).pop().unwrap();
+    assert_eq!(task["question"], "Which sample?");
+    testkit::eventually("first question waiting", || run_state(&desk, &id).as_deref() == Some("waiting"))
+        .await;
+    let second = start().await;
+    let other = tasks(&last(&second).await.unwrap().text().await.unwrap()).pop().unwrap();
+    assert_eq!(other["question"], task["question"]);
+    let body = json!({"input":"Blue","revision":task["revision"]});
+    assert_eq!(post(&desk, &key, &second, &body).await.status(), StatusCode::CONFLICT);
+    let resumed = created(post(&desk, &key, &id, &body).await).await;
+    assert_eq!(resumed["id"], id);
+    let fresh = tasks(&last(&id).await.unwrap().text().await.unwrap()).pop().unwrap();
+    assert_eq!(fresh["question"], task["question"]);
+    assert_ne!(fresh["revision"], task["revision"]);
+    assert_eq!(post(&desk, &key, &id, &body).await.status(), StatusCode::CONFLICT);
+    testkit::eventually("both questions waiting", || {
+        [&id, &second].iter().all(|run| run_state(&desk, run).as_deref() == Some("waiting"))
+    })
+    .await;
+    good(desk.op(&desk.owner, "devices.mcp_key_revoke", json!({"id":key_id})).await).await;
+    assert_eq!(last(&id).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    let answer = json!({"input":"Red","revision":fresh["revision"]});
+    assert_eq!(post(&desk, &key, &id, &answer).await.status(), StatusCode::UNAUTHORIZED);
+    for run in [&id, &second] {
+        assert_eq!(run_state(&desk, run).as_deref(), Some("stopped"));
+    }
+    let seen = brain.seen();
+    assert_eq!(seen.len(), 4);
+    for turn in &seen[1..] {
+        assert_eq!(turn.tools, ["messages.ask"]);
+        assert!(!turn.network && !turn.own_tools && !turn.had_mcp);
+        assert_eq!(turn.results.len(), 5);
+        assert!(turn.results[..4].iter().all(Result::is_err));
+        assert!(turn.results[4].is_ok());
+    }
     desk.k.shutdown().await;
 }
 

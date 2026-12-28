@@ -11,6 +11,7 @@ use crate::conversation;
 use crate::memory::provider;
 use crate::message::{self, MessageEvent};
 use crate::plan::{self, free::Free};
+use crate::queue::openai::mcp;
 use crate::session;
 use crate::toolbox::{Toolbox, project_called};
 use crate::types::*;
@@ -368,7 +369,10 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
 
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
     let writer = Arc::new(Writer::new(k, live.clone(), &run, provenance));
-    let tools: Arc<dyn ToolHost> = if answer_only {
+    let tools: Arc<dyn ToolHost> = if model_chat && mcp::asks_only(&run) {
+        let host = Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?;
+        Arc::new(mcp::Questions::new(k, host)?)
+    } else if answer_only {
         Arc::new(crate::brain::NoTools)
     } else {
         Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?)

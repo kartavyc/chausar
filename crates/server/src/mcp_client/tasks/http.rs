@@ -153,8 +153,13 @@ impl Client {
             view["multiple"] = q["multiple"].clone();
         }
         // One reviewed revision authorizes at most one reply, even with a stationary clock.
-        let revision =
-            hash(&json!([self.key.id, run.workspace_id, run.state, run.turn, question, view]).to_string());
+        // A question can stream before the provider finishes its turn. Settling into
+        // waiting does not replace the card the client just reviewed.
+        let revision = if let Some(q) = &question {
+            hash(&json!([self.key.id, run.workspace_id, id, run.agent_id, run.turn, q]).to_string())
+        } else {
+            hash(&json!([self.key.id, run.workspace_id, run.state, run.turn, question, view]).to_string())
+        };
         view["revision"] = json!(revision);
         self.check(&run)?;
         Ok(Snapshot { run, question, view })
@@ -175,6 +180,8 @@ struct Create {
     bot: String,
     input: String,
     callback_url: Option<String>,
+    #[serde(default)]
+    allow_questions: bool,
 }
 
 async fn create(client: Client, body: Result<Json<Create>, JsonRejection>) -> Response {
@@ -195,7 +202,7 @@ async fn create(client: Client, body: Result<Json<Create>, JsonRejection>) -> Re
             Some(url) => Some(callback::authorize(&client, &input.bot, &url).await?),
             None => None,
         };
-        let sent = client.start(input.bot, input.input, grant.clone()).await?;
+        let sent = client.start(input.bot, input.input, grant.clone(), input.allow_questions).await?;
         let mut task = client.snapshot(&sent.run_id).await?.view;
         if let Some(id) = grant {
             let secret = callback::secret(&client, &id)?;

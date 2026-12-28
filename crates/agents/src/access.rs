@@ -78,13 +78,10 @@ pub(crate) fn run_is_allowed(tx: &Tx, r: &run::Run) -> Result<bool> {
     let model_chat = openai::private_chat(tx, &r.conversation_id)?;
     if model_chat
         && (r.autonomy > Autonomy::Suggest
-            || r.tools.as_ref().is_none_or(|tools| !tools.is_empty())
+            || !openai::mcp::run_current(tx, r)?
             || !r.computer_blocked
             || !openai::accepts_run(tx, &r.workspace_id, &r.conversation_id, &r.agent_id, r.kind, &r.actor)?)
     {
-        return Ok(false);
-    }
-    if model_chat && !crate::queue::openai::mcp::run_current(tx, r)? {
         return Ok(false);
     }
     for device in &people {

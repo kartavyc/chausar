@@ -138,13 +138,21 @@ impl Client {
     }
 
     pub(super) async fn submit(&self, agent: String, message: String) -> Result<Value> {
-        let sent = self.start(agent, message, None).await?;
+        let sent = self.start(agent, message, None, false).await?;
         Ok(json!({"run_id":sent.run_id}))
     }
 
-    async fn start(&self, agent: String, message: String, grant: Option<String>) -> Result<Submitted> {
+    async fn start(
+        &self,
+        agent: String,
+        message: String,
+        grant: Option<String>,
+        allow_questions: bool,
+    ) -> Result<Submitted> {
         self.k.db().read(|db| check_agent(&self.k, db, &self.key, &agent))?;
-        let mut request = format!("{MCP_REQUEST_PREFIX}{}:{}", self.key.id, new_id("req"));
+        // Only the HTTP create handler can opt this one request into ordinary questions.
+        let request_id = new_id(if allow_questions { "interactive" } else { "req" });
+        let mut request = format!("{MCP_REQUEST_PREFIX}{}:{request_id}", self.key.id);
         if let Some(id) = &grant {
             callback::bind(&mut request, id);
         }

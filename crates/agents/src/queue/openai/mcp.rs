@@ -1,9 +1,12 @@
 //! Each MCP task is a fresh restricted run bound to its issuing credential.
 
 use crate::run::{self, RunKind, flow};
-use chausar_kernel::{Error, Result, Setup, Tx};
+use crate::toolbox::Toolbox;
+use chausar_kernel::{Error, Kernel, Result, Setup, ToolSpec, Tx};
+use chausar_providers::runtime::ToolHost;
 use chausar_server::{MODEL_CHAT_PREFIX, McpTaskWork, mcp_run_current};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::Value;
 use std::sync::Arc;
 
 pub(super) const ORIGIN_SUFFIX: &str = ":mcp";
@@ -50,22 +53,79 @@ fn revoke(tx: &Tx, client: &str) -> Result<()> {
     Ok(())
 }
 
+const ASK: &str = "messages.ask";
+
+fn binding(key: &str) -> Option<(&str, &str)> {
+    key.strip_prefix(RUN_KEY_PREFIX)?.split_once(':')
+}
+
+pub(crate) fn tools(key: Option<&str>) -> Vec<String> {
+    if key.and_then(binding).is_some_and(|(_, request)| request.starts_with("interactive_")) {
+        vec![ASK.into()]
+    } else {
+        vec![]
+    }
+}
+
+pub(crate) fn asks_only(run: &run::Run) -> bool {
+    matches!(run.tools.as_deref(), Some([tool]) if tool == ASK)
+}
+
+// Keep the private turn's normal sandbox. Only the in-process host receives
+// this operation, with no generic dispatch, file requests or private inputs.
+pub(crate) struct Questions {
+    host: Toolbox,
+    spec: ToolSpec,
+}
+
+fn ordinary_field(key: &str) -> bool {
+    matches!(key, "question" | "options" | "multiple")
+}
+
+impl Questions {
+    pub(crate) fn new(k: &Kernel, host: Toolbox) -> Result<Self> {
+        // Looking up one built-in operation avoids discovery of connected tools.
+        let op = k.ops().get(ASK).ok_or_else(|| Error::not_found("tool", ASK))?;
+        let mut spec = op.spec.clone();
+        spec.description = "Ask the task client an ordinary question, then end this turn. Never ask for private information or files.".into();
+        if let Some(fields) = spec.input_schema["properties"].as_object_mut() {
+            fields.retain(|key, _| ordinary_field(key));
+        }
+        Ok(Self { host, spec })
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolHost for Questions {
+    async fn tools(&self) -> Result<Vec<ToolSpec>> {
+        Ok(vec![self.spec.clone()])
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Result<Value> {
+        if name != ASK
+            || !input.as_object().is_some_and(|fields| fields.keys().all(|key| ordinary_field(key)))
+            || crate::own::private_input::sensitive(&input)
+        {
+            return Err(Error::not_found("tool", name));
+        }
+        self.host.call(ASK, input).await
+    }
+}
+
 pub(crate) fn run_current(tx: &Tx, run: &run::Run) -> Result<bool> {
-    let binding: Option<Option<String>> = tx
+    let key: Option<Option<String>> = tx
         .prepare_cached(
             "SELECT r.key FROM runs r JOIN conversations c ON c.id=r.conversation_id
          WHERE r.id=? AND c.origin GLOB ?",
         )?
         .query_row(params![run.id, format!("{MODEL_CHAT_PREFIX}*{ORIGIN_SUFFIX}")], |r| r.get(0))
         .optional()?;
-    let Some(binding) = binding else { return Ok(true) };
-    let Some((client, _request)) = binding
-        .as_deref()
-        .and_then(|key| key.strip_prefix(RUN_KEY_PREFIX))
-        .and_then(|key| key.split_once(':'))
-    else {
+    // Every other private chat still requires an explicit empty tool list.
+    let Some(key) = key else { return Ok(run.tools.as_deref() == Some(&[])) };
+    let Some((client, request)) = key.as_deref().and_then(binding) else { return Ok(false) };
+    if run.tools.as_deref() != Some(&[]) && !(request.starts_with("interactive_") && asks_only(run)) {
         return Ok(false);
-    };
+    }
     mcp_run_current(tx, client, &run.workspace_id, &run.agent_id)
 }
 

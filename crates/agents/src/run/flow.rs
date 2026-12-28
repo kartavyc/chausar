@@ -145,7 +145,7 @@ pub fn start(tx: &Tx, ws: &str, mut n: NewRun) -> Result<String> {
     if model_chat {
         crate::queue::openai::mcp::check_start(tx, &n.conversation_id, n.kind, n.key.as_deref())?;
         level = level.min(Autonomy::Suggest);
-        tools = Some(vec![]);
+        tools = only::narrow(tools, Some(&openai::mcp::tools(n.key.as_deref())));
     }
     if let Some(p) = &parent {
         level = level.min(p.autonomy);
