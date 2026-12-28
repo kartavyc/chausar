@@ -67,7 +67,7 @@ for (const hi of [false, true]) {
       await app.open(page, editorPath, ws);
       const list = page.getByRole("button", { name: hi ? "सूची में दिखाएँ" : "Show as a list", exact: true });
       await list.click();
-      await page.getByRole("button", { name: /^Prepare sample/ }).click();
+      await page.getByRole("button", { name: /^Prepare sample/, pressed: false }).click();
     };
     const pause = page.getByRole("switch", { name: hi ? "इस शाखा को रोकें" : "Pause this branch" });
     const publish = page.getByRole("button", { name: hi ? "चालू करें" : "Make it live", exact: true });
@@ -105,7 +105,7 @@ for (const hi of [false, true]) {
       ]),
     );
     await app.open(page, `/workflows/runs/${paused.id}`, ws);
-    await page.getByRole("button", { name: /^Prepare sample/ }).click();
+    await page.getByRole("button", { name: /^Prepare sample/, pressed: false }).click();
     await expect(
       page.getByText(
         hi ? "यह शाखा रुकी हुई है, इसलिए यह कदम छोड़ दिया गया" : "Skipped because this branch is paused",
