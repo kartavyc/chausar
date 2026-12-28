@@ -7,7 +7,6 @@ export type ProgramField = {
 
 export type LocalProgramFlags = {
   macOnly?: boolean;
-  needsFullPath?: boolean;
 };
 
 export type LocalProgramSpec = readonly [
@@ -29,16 +28,15 @@ export type LocalProgramPlan = {
   packageName?: string;
   pathSuffix?: string;
   macOnly: boolean;
-  needsFullPath: boolean;
 };
 
 export type LocalTransport = Extract<Transport, { kind: "stdio" }>;
 
 // Exact local stdio commands and environment requirements from the pinned reference manifests.
-// Never invent commands, versions or implicit OS permissions here.
+// These identify older installations only. Never use a manifest as a launch configuration.
 export const localPrograms: readonly LocalProgramSpec[] = [
   ["Airtable", "npx", ["-y", "airtable-mcp-server"], {}, [{ env: "AIRTABLE_API_KEY", label: "api_key" }]],
-  ["Apple apps", "npx", ["-y", "mcp-icloud@2.2.1"], {}, [], { macOnly: true }],
+  ["Apple apps", "npx", ["-y", "mcp-icloud@2.1.4"], {}, [], { macOnly: true }],
   [
     "Brave Search",
     "npx",
@@ -67,7 +65,7 @@ export const localPrograms: readonly LocalProgramSpec[] = [
     { OBSIDIAN_BASE_URL: "https://127.0.0.1:27124" },
     [{ env: "OBSIDIAN_API_KEY", label: "api_key" }],
   ],
-  ["Paper", "~/.paper/bin/paper", ["mcp"], {}, [], { needsFullPath: true }],
+  ["Paper", "~/.paper/bin/paper", ["mcp"], {}, []],
   ["Resend", "npx", ["-y", "resend-mcp"], {}, [{ env: "RESEND_API_KEY", label: "api_key" }]],
 ];
 
@@ -81,81 +79,35 @@ export function packageBase(spec: string) {
   return at > 0 ? spec.slice(0, (spec.startsWith("@") ? 1 : 0) + at) : spec;
 }
 
-export function runnerPackage(
-  command: string,
-  args: readonly string[],
-): { tool: string; pkg: string; pinned: boolean } | undefined {
-  const tool = commandBase(command);
-  let i = 0;
-  let python = false;
-  if (tool === "npx" || tool === "bunx" || tool === "pnpx") {
-    python = false;
-  } else if (tool === "uvx") {
-    python = true;
-  } else if ((tool === "pnpm" || tool === "yarn") && args[0] === "dlx") {
-    i = 1;
-  } else if (tool === "npm" && args[0] === "exec") {
-    i = 1;
-  } else if (tool === "pipx" && args[0] === "run") {
-    python = true;
-    i = 1;
-  } else if (tool === "uv" && args[0] === "tool" && args[1] === "run") {
-    python = true;
-    i = 2;
-  } else {
-    return;
-  }
-  let pkg: string | undefined;
-  for (; i < args.length; i++) {
-    const arg = args[i]!;
-    if (arg === "-p" || arg === "--package" || arg === "--from" || arg === "--spec" || arg === "--") {
-      pkg = args[i + 1];
-      break;
-    }
-    if (arg.startsWith("--package=") || arg.startsWith("--from=") || arg.startsWith("--spec=")) {
-      pkg = arg.slice(arg.indexOf("=") + 1);
-      break;
-    }
-    if (!arg.startsWith("-")) {
-      pkg = arg;
-      break;
-    }
-  }
-  if (!pkg || /^[./~]/.test(pkg)) return;
-  const exact = (version: string) => {
-    const core = version.split(/[-+]/)[0] ?? "";
-    const parts = core.split(".");
-    return parts.length >= 2 && parts.every((part) => /^[0-9]+$/.test(part));
-  };
-  let pinned = false;
-  if (python && pkg.includes("==")) {
-    pinned = exact(pkg.slice(pkg.indexOf("==") + 2).trim());
-  } else {
-    const body = pkg.startsWith("@") ? pkg.slice(1) : pkg;
-    const at = body.lastIndexOf("@");
-    pinned = at > 0 && exact(body.slice(at + 1));
-  }
-  return { tool, pkg, pinned };
+// These launchers can download a package even when given an exact version.
+export function packageLauncher(command: string) {
+  return /^(?:npx|bunx|pnpx|uvx|npm|pnpm|yarn|pipx|uv)(?:\.(?:cmd|bat|exe))?$/i.test(commandBase(command));
 }
 
-export function isUnpinnedRunner(command: string, args: readonly string[]) {
-  const runner = runnerPackage(command, args);
-  return !!runner && !runner.pinned;
+function safeText(value: string) {
+  return !/[\p{Cc}\p{Cs}\p{Bidi_Control}\u2028\u2029]/u.test(value);
 }
 
+function fullPath(value: string) {
+  return safeText(value) && /^(?:\/|[A-Za-z]:[\\/])/.test(value);
+}
+
+// Never interpret quoting, expansions or escape sequences as a shell would.
+// Use JSON for everything other than plain words, including paths with spaces.
+const word = /^[\p{L}\p{M}\p{N}._:@/+,=-]+$/u;
 export function formatProgramArgs(args: readonly string[]) {
-  return args.every((arg) => arg.length > 0 && !/\s/.test(arg) && !arg.startsWith("["))
-    ? args.join(" ")
-    : JSON.stringify(args);
+  return args.every((arg) => word.test(arg)) ? args.join(" ") : JSON.stringify(args);
 }
 
 export function parseProgramArgs(raw: string): string[] | null {
-  if (/[\r\n\0]/.test(raw)) return null;
-  if (!raw.trimStart().startsWith("[")) return raw.split(/\s+/).filter(Boolean);
+  if (!safeText(raw)) return null;
+  if (!raw.trimStart().startsWith("[")) {
+    const args = raw.split(" ").filter(Boolean);
+    return args.every((arg) => word.test(arg)) ? args : null;
+  }
   try {
     const values: unknown = JSON.parse(raw);
-    return Array.isArray(values) &&
-      values.every((value) => typeof value === "string" && !/[\r\n\0]/.test(value))
+    return Array.isArray(values) && values.every((value) => typeof value === "string" && safeText(value))
       ? values
       : null;
   } catch {
@@ -183,8 +135,13 @@ export function matchesProgramTransport(
 ) {
   const args = transport.args ?? [];
   if (program.packageName) {
-    const runner = runnerPackage(transport.command, args);
-    return runner?.tool === "npx" && packageBase(runner.pkg) === program.packageName;
+    if (commandBase(transport.command) !== "npx" || args.length !== 2 || args[0] !== "-y") return false;
+    const pkg = args[1]!;
+    return (
+      pkg === program.packageName ||
+      (pkg.startsWith(program.packageName + "@") &&
+        /^\d+\.\d+\.\d+$/.test(pkg.slice(program.packageName.length + 1)))
+    );
   }
   if (program.pathSuffix) {
     const normalized = transport.command.trim().replaceAll("\\", "/");
@@ -197,21 +154,29 @@ export function matchesProgramTransport(
   return false;
 }
 
-export type LocalTransportProblem = "command" | "tilde" | "args" | "cwd" | "env";
+export type LocalTransportProblem = "command" | "launcher" | "args" | "cwd" | "env" | "private";
 
 export function buildLocalTransport(
   program: LocalProgramPlan,
   config: { command: string; args: string; cwd: string },
   values: string[],
 ): { transport: LocalTransport } | { problem: LocalTransportProblem; invalid?: number } {
-  const command = config.command.trim();
-  if (!command || /[\r\n\0]/.test(config.command)) return { problem: "command" };
-  if (command === "~" || /^~[/\\]/.test(command)) return { problem: "tilde" };
+  const { command, cwd } = config;
+  if (!fullPath(command) || command !== command.trim() || !commandBase(command))
+    return { problem: "command" };
+  if (packageLauncher(command)) return { problem: "launcher" };
   const args = parseProgramArgs(config.args);
   if (!args) return { problem: "args" };
-  const cwd = config.cwd.trim();
-  if (cwd && (/[\r\n\0]/.test(config.cwd) || cwd === "~" || /^~[/\\]/.test(cwd))) {
-    return { problem: "cwd" };
+  if (cwd && (!fullPath(cwd) || cwd !== cwd.trim())) return { problem: "cwd" };
+  // Arguments are public configuration. The engine also checks for embedded credentials.
+  if (
+    args.some((arg) =>
+      /(?:^|[\s?&#])(?:--?)?(?:[\w-]*[_-])?(?:key|token|secret|password|authorization|bearer|auth|signature|sig)(?:[=:\s]|$)|:\/\/[^/\s]+@/i.test(
+        arg,
+      ),
+    )
+  ) {
+    return { problem: "private" };
   }
   const env: Record<string, string> = { ...program.env };
   for (const [index, field] of program.fields.entries()) {
@@ -219,6 +184,11 @@ export function buildLocalTransport(
     const value = raw.trim();
     if (!value || /[^\x20-\x7e]/.test(raw) || /\s/.test(value)) {
       return { problem: "env", invalid: index };
+    }
+    if (
+      [command, cwd, ...args].some((part) => part === value || (value.length >= 8 && part.includes(value)))
+    ) {
+      return { problem: "private" };
     }
     env[field.env] = value;
   }

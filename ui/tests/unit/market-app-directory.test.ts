@@ -7,7 +7,7 @@ import { serviceNeeds, unsupportedReason } from "@/features/market/app-service-n
 import {
   buildLocalTransport,
   formatProgramArgs,
-  isUnpinnedRunner,
+  parseProgramArgs,
   localPrograms,
 } from "@/features/market/app-service-programs";
 import { privateHeaders } from "@/features/market/app-web-setup";
@@ -166,6 +166,14 @@ describe("included Marketplace services", () => {
     const unsupported = services.filter(
       (s) => !directService(s) && !serviceProgram(s) && !named.some((g) => g.name === s.name),
     );
+    const direct = services.filter(directService);
+    expect(direct).toHaveLength(7);
+    expect(named.find((guide) => guide.name === "Firecrawl")?.url).toBe(
+      "https://mcp.firecrawl.dev/v2/mcp-oauth",
+    );
+    const routes = [...direct, ...named, ...programs].map((entry) => entry.name);
+    expect(routes).toHaveLength(265);
+    expect(new Set(routes).size).toBe(265);
     expect(unsupported.map((s) => s.name)).toEqual(["Excalidraw", "HeyReach"]);
     expect(unsupported.every((s) => unsupportedReason(s.id))).toBe(true);
     const byName = new Map(named.map((g) => [g.name, g]));
@@ -204,11 +212,11 @@ describe("included Marketplace services", () => {
       env: {},
       fields: [{ env: "AIRTABLE_API_KEY", label: "api_key" }],
       macOnly: false,
-      needsFullPath: false,
+      packageName: "airtable-mcp-server",
     });
     expect(plan("Apple apps")).toMatchObject({
       command: "npx",
-      args: ["-y", "mcp-icloud@2.2.1"],
+      args: ["-y", "mcp-icloud@2.1.4"],
       env: {},
       fields: [],
       macOnly: true,
@@ -242,7 +250,7 @@ describe("included Marketplace services", () => {
       args: ["mcp"],
       env: {},
       fields: [],
-      needsFullPath: true,
+      pathSuffix: "/.paper/bin/paper",
     });
     expect(plan("Resend")).toMatchObject({
       command: "npx",
@@ -251,48 +259,77 @@ describe("included Marketplace services", () => {
       fields: [{ env: "RESEND_API_KEY", label: "api_key" }],
     });
 
-    expect(
-      services
-        .filter((s) => {
-          const p = serviceProgram(s);
-          return p && isUnpinnedRunner(p.command, p.args);
-        })
-        .map((s) => s.name),
-    ).toEqual(["Airtable", "Brave Search", "Resend"]);
-    expect(isUnpinnedRunner("npx", ["-y", "airtable-mcp-server@1.2.3"])).toBe(false);
-    expect(isUnpinnedRunner("npx", ["-y", "@brave/brave-search-mcp-server@2.0.1"])).toBe(false);
-
-    const obsidian = plan("Obsidian");
-    expect(
-      buildLocalTransport(
-        obsidian,
-        { command: obsidian.command, args: formatProgramArgs(obsidian.args), cwd: "" },
-        ["synthetic-key"],
-      ),
-    ).toEqual({
-      transport: {
-        kind: "stdio",
-        command: "npx",
-        args: ["-y", "obsidian-mcp-server@3.7.2"],
-        cwd: null,
-        env: {
-          OBSIDIAN_BASE_URL: "https://127.0.0.1:27124",
-          OBSIDIAN_API_KEY: "synthetic-key",
-        },
-      },
-    });
-    for (const bad of ["", "part one", "first\nsecond", "first\0"]) {
+    for (const service of services.filter(serviceProgram)) {
+      const program = serviceProgram(service)!;
+      const values = program.fields.map(() => "fixture");
+      const config = { command: "", args: "", cwd: "" };
+      expect(buildLocalTransport(program, config, values)).toEqual({ problem: "command" });
       expect(
         buildLocalTransport(
-          obsidian,
-          { command: obsidian.command, args: formatProgramArgs(obsidian.args), cwd: "" },
-          [bad],
+          program,
+          { ...config, command: program.command, args: formatProgramArgs(program.args) },
+          values,
         ),
-      ).toEqual({ problem: "env", invalid: 0 });
+      ).toEqual({ problem: "command" });
+      expect(buildLocalTransport(program, { ...config, command: "/Tools/My server" }, values)).toMatchObject({
+        transport: { command: "/Tools/My server", args: [], env: program.env },
+      });
+    }
+    const obsidian = plan("Obsidian");
+    const config = { command: "/Tools/My server", args: '["--folder","/a b",""]', cwd: "/local notes" };
+    expect(buildLocalTransport(obsidian, config, ["synthetic-key"])).toEqual({
+      transport: {
+        kind: "stdio",
+        command: "/Tools/My server",
+        args: ["--folder", "/a b", ""],
+        cwd: "/local notes",
+        env: { OBSIDIAN_BASE_URL: "https://127.0.0.1:27124", OBSIDIAN_API_KEY: "synthetic-key" },
+      },
+    });
+    for (const command of ["./server", "server", "/bin/server\0", "/bin/\u202eserver", " /bin/server", "/"]) {
+      expect(buildLocalTransport(obsidian, { ...config, command }, ["fixture"])).toEqual({
+        problem: "command",
+      });
+    }
+    for (const command of ["/usr/bin/npx", "/opt/uvx", "C:\\bin\\NPX.CMD"]) {
+      expect(buildLocalTransport(obsidian, { ...config, command }, ["fixture"])).toEqual({
+        problem: "launcher",
+      });
+    }
+    for (const args of [
+      "--api-key fixture",
+      "TOKEN=fixture",
+      '["--token","fixture"]',
+      '["https://user:fixture@example.org"]',
+      "--option=synthetic-key",
+    ]) {
+      expect(buildLocalTransport(obsidian, { ...config, args }, ["synthetic-key"])).toEqual({
+        problem: "private",
+      });
+    }
+    for (const raw of [
+      '"two words"',
+      "[1]",
+      '["ok",{}]',
+      '["bad\\n"]',
+      '["bad\\u0000"]',
+      '["\\u202E"]',
+      "a\nb",
+      "x && y",
+      "$(command)",
+      "a|b",
+    ]) {
+      expect(parseProgramArgs(raw), raw).toBeNull();
+    }
+    for (const args of [[], ["one", "two"], ["", "one two", "हिन्दी", "C:\\My files", 'a"b', "$HOME"]]) {
+      expect(parseProgramArgs(formatProgramArgs(args))).toEqual(args);
+    }
+    for (const bad of ["", "part one", "first\nsecond", "first\0"]) {
+      expect(buildLocalTransport(obsidian, config, [bad])).toEqual({ problem: "env", invalid: 0 });
     }
     const paper = plan("Paper");
     expect(buildLocalTransport(paper, { command: "~/.paper/bin/paper", args: "mcp", cwd: "" }, [])).toEqual({
-      problem: "tilde",
+      problem: "command",
     });
     expect(
       buildLocalTransport(paper, { command: "/Users/sample/.paper/bin/paper", args: "mcp", cwd: "" }, []),
@@ -315,6 +352,9 @@ describe("included Marketplace services", () => {
       buildLocalTransport(paper, { command: "/usr/local/bin/paper", args: "mcp", cwd: "~/vault" }, []),
     ).toEqual({ problem: "cwd" });
 
+    expect(
+      buildLocalTransport(paper, { command: "C:\\Tools\\Paper.exe", args: "mcp", cwd: "relative" }, []),
+    ).toEqual({ problem: "cwd" });
     const stdio = (id: string, title: string, command: string, args: string[], workspace_id = "here") =>
       ({
         id,
@@ -344,6 +384,18 @@ describe("included Marketplace services", () => {
       "ok-airtable",
     ]);
     expect(local.filter((s) => matchesProgram(paper, s)).map((s) => s.id)).toEqual(["ok-paper"]);
+    for (const args of [
+      ["-y", "airtable-mcp-server", "--extra"],
+      ["--package", "airtable-mcp-server", "other"],
+      ["-y", "airtable-mcp-server@file:other"],
+    ]) {
+      expect(
+        matchesProgram(plan("Airtable"), {
+          ...local[0]!,
+          transport: { kind: "stdio", command: "npx", args },
+        }),
+      ).toBe(false);
+    }
   });
 
   it("keeps exact service requirements and limitations in both languages", () => {

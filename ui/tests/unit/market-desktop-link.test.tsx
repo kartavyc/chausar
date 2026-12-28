@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { MarketDetail } from "@/contracts";
+import { serviceProgram } from "@/features/market/app-service-routes";
+import { serviceLink, services } from "@/features/market/app-services-index";
 import PackagePanel from "@/features/market/package-panel";
 import MarketScreen from "@/features/market/screen";
 import { prefs } from "@/kit/prefs";
@@ -165,4 +167,32 @@ it("opens the exact integration review with setup and account changes left to th
   const member = render();
   expect(member).toContain("App review is unavailable in this workspace.");
   expect(member).not.toContain('role="dialog"');
+});
+
+it("opens eight local reviews without taking a program, arguments or consent from a link", () => {
+  const client = new QueryClient();
+  const render = () =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <MarketScreen />
+      </QueryClientProvider>,
+    );
+  const local = services.filter(serviceProgram);
+  expect(local).toHaveLength(8);
+  for (const service of local) {
+    visit(serviceLink(service) + "&command=/fixture/untrusted&args=auto-run&install=1");
+    const html = render();
+    expect(html).toContain('role="dialog" aria-label="' + service.name + '"');
+    expect(html).toContain("Add program");
+    expect(html).not.toMatch(/fixture\/untrusted|auto-run|>Check tools<|>Sign in<|npx -y/);
+  }
+  for (const id of ["service-excalidraw", "service-heyreach"]) {
+    visit("/market?view=apps&app=" + id);
+    const html = render();
+    expect(html).toContain("no built-in setup for this service");
+    expect(html).not.toMatch(/Add program|Add to workspace|>Sign in<|>Check tools</);
+  }
+  fixture.owner = false;
+  visit("/market?view=apps&app=service-obsidian");
+  expect(render()).not.toMatch(/Add program|OBSIDIAN_API_KEY/);
 });

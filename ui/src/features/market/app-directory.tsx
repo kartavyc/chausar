@@ -132,12 +132,7 @@ function Directory() {
   const addedLocals =
     filter === "added"
       ? locals.filter((s) => {
-          const haystack = [
-            s.title,
-            s.transport.command,
-            ...(s.transport.args ?? []),
-            ...s.tools.map((tool) => tool.name),
-          ]
+          const haystack = [s.title, s.transport.command, ...s.tools.map((tool) => tool.name)]
             .join(" ")
             .toLowerCase();
           return query.split(/\s+/).every((word) => haystack.includes(word));
@@ -234,11 +229,7 @@ function Directory() {
             })}
             {addedLocals.map((s) => (
               <button key={s.id} type="button" className={row} onClick={() => openPanel("mcp", s.id)}>
-                <Details
-                  name={cleanText(s.title)}
-                  url={[s.transport.command, ...(s.transport.args ?? [])].join(" ")}
-                  note={accountState(s)}
-                />
+                <Details name={cleanText(s.title)} url={s.transport.command} note={accountState(s)} />
               </button>
             ))}
           </div>

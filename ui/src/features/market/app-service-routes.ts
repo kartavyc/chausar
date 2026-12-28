@@ -9,7 +9,6 @@ import {
   localPrograms,
   matchesProgramTransport,
   packageBase,
-  runnerPackage,
   type LocalProgramPlan,
 } from "./app-service-programs";
 import {
@@ -124,7 +123,6 @@ const programs = new Map<string, LocalProgramPlan>();
 for (const [name, command, args, env, fields, flags] of localPrograms) {
   const service = serviceByName.get(name);
   if (!service) continue;
-  const runner = runnerPackage(command, args);
   const pathSuffix = command.startsWith("~/") ? command.slice(1) : undefined;
   programs.set(service.id, {
     id: service.id,
@@ -133,10 +131,9 @@ for (const [name, command, args, env, fields, flags] of localPrograms) {
     args,
     env,
     fields,
-    packageName: runner?.tool === "npx" ? packageBase(runner.pkg) : undefined,
+    packageName: command === "npx" && args[1] ? packageBase(args[1]) : undefined,
     pathSuffix,
     macOnly: !!flags?.macOnly,
-    needsFullPath: !!flags?.needsFullPath,
   });
 }
 
@@ -144,5 +141,11 @@ export const serviceProgram = (service: Service) =>
   serviceById.get(service.id) === service ? programs.get(service.id) : undefined;
 
 export function matchesProgram(program: LocalProgramPlan, account: LocalAccount) {
+  // Origin groups custom paths for review. It is never authority to start a program.
+  if (account.origin?.startsWith("import:service-")) return account.origin === programOrigin(program);
   return matchesProgramTransport(program, account.transport);
+}
+
+export function programOrigin(program: LocalProgramPlan) {
+  return "import:" + program.id;
 }

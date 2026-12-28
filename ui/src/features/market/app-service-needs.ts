@@ -75,13 +75,13 @@ export function serviceNeeds(id: string) {
     case "service-tessie":
       return t("A developer access token can give tools control of your vehicles.");
     case "service-airtable":
-      return t("Needs Node.js (npx) and an Airtable API key.");
+      return t("Needs an Airtable API key.");
     case "service-apple-apps":
       return t(
         "Works on Mac only. Uses the community mcp-icloud server and needs macOS Automation permission for Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari. Review writes before approving.",
       );
     case "service-brave-search":
-      return t("Needs Node.js (npx) and a Brave Search API key.");
+      return t("Needs a Brave Search API key.");
     case "service-hevy":
       return t("Uses the community hevy-mcp server and requires a Hevy Pro API key.");
     case "service-hubspot":
@@ -92,12 +92,10 @@ export function serviceNeeds(id: string) {
       return t("Keep Obsidian open with the Local REST API plugin enabled and enter its API key.");
     case "service-paper":
       return t(
-        "Install Paper Desktop and open a file before checking tools. Replace ~ with the full path to .paper/bin/paper on this computer.",
+        "Install Paper Desktop and open a file before checking tools. Enter the full path to .paper/bin/paper and use mcp as the argument.",
       );
     case "service-resend":
-      return t(
-        "Needs Node.js (npx) and a Resend API key. Tools can send email, so review each write before approving.",
-      );
+      return t("Needs a Resend API key. Tools can send email, so review each write before approving.");
   }
 }
 

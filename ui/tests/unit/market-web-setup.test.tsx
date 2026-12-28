@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { AppGuide, LocalAccount, WebAccount } from "@/features/market/app-catalog";
 import { AppLocalSetup, AppProgramReview } from "@/features/market/app-program-review";
 import { AppReview } from "@/features/market/app-review";
-import { isUnpinnedRunner } from "@/features/market/app-service-programs";
+import { prefs } from "@/kit/prefs";
 import { serviceMcpGuides, serviceProgram } from "@/features/market/app-service-routes";
 import { services } from "@/features/market/app-services-index";
 import { dispatch, Document } from "./fake-dom";
@@ -62,6 +62,7 @@ function reviewProgram(entry: (typeof programs)[number], accounts: LocalAccount[
 }
 
 afterEach(() => {
+  prefs.set({ ...prefs.get(), language: "en" });
   fixture.policy = { data: null };
   expect(fixture.call).not.toHaveBeenCalled();
   fixture.call.mockReset();
@@ -149,7 +150,9 @@ it("offers reviewed local program setup for all 8 catalog programs without downl
   for (const entry of programs) {
     const html = reviewProgram(entry);
     const { program, service } = entry;
-    expect(html, service.name).toContain([program.command, ...program.args].join(" "));
+    expect(html, service.name).not.toMatch(/npx|value="-y|~\//);
+    expect(html, service.name).toContain("Enter the full path to an installed program.");
+    if (program.packageName) expect(html).toContain(program.packageName);
     expect(html, service.name).toContain("Sample studio");
     expect(html, service.name).toContain("runs on this computer with your own access");
     expect(html, service.name).toContain("without downloading or running it");
@@ -160,17 +163,20 @@ it("offers reviewed local program setup for all 8 catalog programs without downl
     for (const [key, value] of Object.entries(program.env)) {
       expect(html, service.name).toContain(`${key}=${value}`);
     }
-    if (isUnpinnedRunner(program.command, program.args)) {
-      expect(html, service.name).toContain("Pin a version in Arguments");
-    } else {
-      expect(html, service.name).not.toContain("Pin a version in Arguments");
-    }
   }
   const paper = programs.find((p) => p.service.name === "Paper")!;
-  expect(reviewProgram(paper)).toContain("full path on this computer instead of ~");
+  expect(reviewProgram(paper)).toContain('value="mcp"');
   const apple = programs.find((p) => p.service.name === "Apple apps")!;
   expect(reviewProgram(apple)).toContain("Works on Mac only");
   expect(reviewProgram(apple)).toContain("macOS Automation permission");
+  prefs.set({ ...prefs.get(), language: "hi" });
+  for (const entry of programs) {
+    const html = reviewProgram(entry);
+    expect(html).toContain("इंस्टॉल किए हुए प्रोग्राम का पूरा पता लिखें।");
+    expect(html).toContain("प्रोग्राम जोड़ें");
+    expect(html).toContain("टेक्स्ट की JSON सूची");
+    expect(html).not.toMatch(/>टूल जाँचें<|npx|value="-y/);
+  }
 });
 
 it("withholds local program setup and secrets during pending, failed or restrictive team policy", () => {
@@ -193,7 +199,7 @@ it("requires an explicit choice for saved local programs and guards missing keys
     workspace_id: "here",
     title: "Vault helper",
     name: "obsidian",
-    origin: "owner",
+    origin: "import:service-obsidian",
     enabled: true,
     state: "added",
     signed_in: false,
@@ -203,8 +209,8 @@ it("requires an explicit choice for saved local programs and guards missing keys
     updated_at: 1,
     transport: {
       kind: "stdio",
-      command: "npx",
-      args: ["-y", "obsidian-mcp-server@3.7.2"],
+      command: "/Tools/Notes server",
+      args: ["--vault", "two words"],
       cwd: null,
       env: { OBSIDIAN_BASE_URL: "", OBSIDIAN_API_KEY: "" },
     },
@@ -217,11 +223,28 @@ it("requires an explicit choice for saved local programs and guards missing keys
   const spoof = {
     ...saved,
     id: "mcp_spoof",
+    origin: "owner",
     title: "Obsidian",
     transport: { kind: "stdio" as const, command: "python3", args: ["other.py"] },
   };
   expect(reviewProgram(obsidian, [spoof])).toContain("Add program");
 
+  expect(reviewProgram(obsidian, [spoof], spoof.id)).not.toContain(">Check tools<");
+  const legacy = {
+    ...saved,
+    origin: "owner",
+    transport: { ...saved.transport, command: "npx", args: ["-y", "obsidian-mcp-server@3.7.2"] },
+  };
+  expect(reviewProgram(obsidian, [legacy], legacy.id)).toContain("can download code");
+  expect(reviewProgram(obsidian, [legacy], legacy.id)).not.toContain(">Check tools<");
+  for (const change of [
+    { workspace_id: "elsewhere" },
+    { state: "removed" as const },
+    { offered: { assigned: true, current: false } },
+    { offered: { assigned: false, current: true } },
+  ]) {
+    expect(reviewProgram(obsidian, [{ ...saved, ...change }], saved.id)).not.toContain(">Check tools<");
+  }
   const readyToCheck = reviewProgram(obsidian, [saved], saved.id);
   expect(readyToCheck).toContain(">Check tools<");
   expect(readyToCheck).toContain("Checking starts this local program");
@@ -297,7 +320,7 @@ it("validates paths, clears secret inputs on submit and saves stdio config via m
     );
     const addPaper = host.find((el) => el.tagName === "BUTTON" && el.textContent === "Add program")[0]!;
     await act(() => dispatch(host, addPaper, "click", { button: 0 }));
-    expect(host.textContent).toContain("full path on this computer instead of ~");
+    expect(host.textContent).toContain("Enter the full path to an installed program.");
     expect(calls).toEqual([]);
 
     const obsidian = programs.find((p) => p.service.name === "Obsidian")!;
@@ -319,8 +342,20 @@ it("validates paths, clears secret inputs on submit and saves stdio config via m
         (el.attributes.get("type") === "password" ||
           (el as unknown as { type?: string }).type === "password"),
     )[0] as unknown as HTMLInputElement;
+    const [command, args, cwd] = host.find((el) => el.tagName === "INPUT") as unknown as HTMLInputElement[];
+    expect(command!.value || "").toBe("");
+    expect(args!.value || "").toBe("");
     secret.value = "synthetic-vault-key";
     const addObsidian = host.find((el) => el.tagName === "BUTTON" && el.textContent === "Add program")[0]!;
+    await act(() => dispatch(host, addObsidian, "click", { button: 0 }));
+    expect(calls).toEqual([]);
+    command!.value = "/Tools/Notes server";
+    args!.value = '["--folder",42]';
+    await act(() => dispatch(host, addObsidian, "click", { button: 0 }));
+    expect(calls).toEqual([]);
+    expect(doc.activeElement).toBe(args);
+    args!.value = '["--folder","/My Notes",""]';
+    cwd!.value = "/My Studio";
     await act(async () => {
       dispatch(host, addObsidian, "click", { button: 0 });
       await Promise.resolve();
@@ -333,11 +368,12 @@ it("validates paths, clears secret inputs on submit and saves stdio config via m
         op: "mcp.add",
         input: {
           name: "Obsidian",
+          origin: "import:service-obsidian",
           transport: {
             kind: "stdio",
-            command: "npx",
-            args: ["-y", "obsidian-mcp-server@3.7.2"],
-            cwd: null,
+            command: "/Tools/Notes server",
+            args: ["--folder", "/My Notes", ""],
+            cwd: "/My Studio",
             env: {
               OBSIDIAN_BASE_URL: "https://127.0.0.1:27124",
               OBSIDIAN_API_KEY: "synthetic-vault-key",
@@ -346,8 +382,32 @@ it("validates paths, clears secret inputs on submit and saves stdio config via m
         },
       },
     ]);
-    expect(choose).toHaveBeenCalledWith("mcp_obsidian");
+    expect(choose).toHaveBeenCalledWith("mcp_obsidian", {
+      command: "/Tools/Notes server",
+      args: ["--folder", "/My Notes", ""],
+      cwd: "/My Studio",
+    });
     expect(refresh).toHaveBeenCalledTimes(1);
+
+    fixture.call.mockClear().mockResolvedValueOnce([
+      {
+        id: "existing",
+        workspace_id: "here",
+        state: "added",
+        transport: {
+          kind: "stdio",
+          command: command!.value,
+          args: ["--folder", "/My Notes", ""],
+          cwd: cwd!.value,
+        },
+      },
+    ]);
+    secret.value = "synthetic-duplicate";
+    await act(() => dispatch(host, addObsidian, "click", { button: 0 }));
+    expect(secret.value).toBe("");
+    expect(fixture.call.mock.calls).toEqual([["mcp.list", {}]]);
+    expect(host.textContent).toContain("already saved");
+    expect(choose).toHaveBeenCalledTimes(1);
 
     // Failed mcp.add still clears the private input and reports the alert without retrying.
     calls.length = 0;
@@ -365,6 +425,25 @@ it("validates paths, clears secret inputs on submit and saves stdio config via m
     expect(secret.value).toBe("");
     expect(host.textContent).toContain("Could not confirm the addition");
     expect(calls.map((c) => c.op)).toEqual(["mcp.list", "mcp.add"]);
+
+    // A policy change during the duplicate check cancels the pending addition.
+    const pending = Promise.withResolvers<LocalAccount[]>();
+    fixture.call.mockClear().mockReturnValueOnce(pending.promise);
+    secret.value = "synthetic-pending";
+    await act(() => dispatch(host, addObsidian, "click", { button: 0 }));
+    fixture.policy = { data: { allow_personal_integrations: false } };
+    await act(() =>
+      root.render(
+        <AppLocalSetup key="obsidian" {...obsidian} choose={choose} refresh={refresh} refreshing={false} />,
+      ),
+    );
+    expect(host.textContent).toContain("Personal integrations are switched off");
+    await act(async () => {
+      pending.resolve([]);
+      await pending.promise;
+    });
+    expect(fixture.call.mock.calls).toEqual([["mcp.list", {}]]);
+    expect(choose).toHaveBeenCalledTimes(1);
   } finally {
     await act(() => root.unmount());
     fixture.call.mockReset();

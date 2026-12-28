@@ -67,29 +67,34 @@ export const appHi = {
     "इसके लिए ऐसा चित्रपट चाहिए जिस पर आप काम कर सकें। चैट में यह सुविधा उपलब्ध नहीं है।",
   "HeyReach requires prior app approval. Chausar has no confirmed sign-in route.":
     "HeyReach के लिए ऐप की पहले से मंज़ूरी चाहिए। चौसर में साइन इन का कोई पक्का तरीका नहीं है।",
-  "Needs Node.js (npx) and an Airtable API key.": "इसके लिए Node.js (npx) और Airtable API कुंजी चाहिए।",
+  "Needs an Airtable API key.": "इसके लिए Airtable API कुंजी चाहिए।",
   "Works on Mac only. Uses the community mcp-icloud server and needs macOS Automation permission for Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari. Review writes before approving.":
     "यह सिर्फ़ Mac पर काम करता है। यह सामुदायिक mcp-icloud सर्वर इस्तेमाल करता है और इसके लिए Mail, Calendar, Contacts, Reminders, Notes, Messages और Safari की macOS Automation अनुमति चाहिए। मंज़ूरी देने से पहले हर बदलाव जाँचें।",
-  "Needs Node.js (npx) and a Brave Search API key.": "इसके लिए Node.js (npx) और Brave Search API कुंजी चाहिए।",
+  "Needs a Brave Search API key.": "इसके लिए Brave Search API कुंजी चाहिए।",
   "Uses the community hevy-mcp server and requires a Hevy Pro API key.":
     "यह सामुदायिक hevy-mcp सर्वर इस्तेमाल करता है और इसके लिए Hevy Pro API कुंजी चाहिए।",
   "Use a HubSpot service key or private app access token with only the CRM scopes you want agents to use.":
     "सिर्फ़ उन्हीं CRM अधिकारों वाली HubSpot सेवा कुंजी या निजी ऐप एक्सेस टोकन इस्तेमाल करें जिन्हें आप एजेंट को देना चाहते हैं।",
   "Keep Obsidian open with the Local REST API plugin enabled and enter its API key.":
     "Obsidian को Local REST API प्लगइन चालू करके खुला रखें और उसकी API कुंजी भरें।",
-  "Install Paper Desktop and open a file before checking tools. Replace ~ with the full path to .paper/bin/paper on this computer.":
-    "टूल जाँचने से पहले Paper Desktop इंस्टॉल करें और उसमें एक फ़ाइल खोलें। ~ की जगह इस कंप्यूटर पर .paper/bin/paper का पूरा पता लिखें।",
-  "Needs Node.js (npx) and a Resend API key. Tools can send email, so review each write before approving.":
-    "इसके लिए Node.js (npx) और Resend API कुंजी चाहिए। टूल ईमेल भेज सकते हैं, इसलिए मंज़ूरी देने से पहले हर बदलाव जाँचें।",
+  "Install Paper Desktop and open a file before checking tools. Enter the full path to .paper/bin/paper and use mcp as the argument.":
+    "टूल जाँचने से पहले Paper Desktop इंस्टॉल करें और उसमें एक फ़ाइल खोलें। .paper/bin/paper का पूरा पता लिखें और आर्ग्युमेंट में mcp रखें।",
+  "Needs a Resend API key. Tools can send email, so review each write before approving.":
+    "इसके लिए Resend API कुंजी चाहिए। टूल ईमेल भेज सकते हैं, इसलिए मंज़ूरी देने से पहले हर बदलाव जाँचें।",
   "Local program": "स्थानीय प्रोग्राम",
   "Saved program": "सेव किया हुआ प्रोग्राम",
   "Choose a saved program": "सेव किया हुआ प्रोग्राम चुनें",
   "Adding saves the program settings to this workspace without downloading or running it.":
     "जोड़ने से प्रोग्राम की सेटिंग इस कार्यस्थल में सेव होती हैं। अभी कुछ डाउनलोड या चालू नहीं होता।",
-  "This command fetches the latest package version when it starts. Pin a version in Arguments to stop automatic updates.":
-    "यह कमांड शुरू होने पर पैकेज का नया संस्करण डाउनलोड करती है। अपने आप अपडेट रोकने के लिए आर्ग्युमेंट में पक्का संस्करण लिखें।",
-  "Enter the full path on this computer instead of ~.": "~ की जगह इस कंप्यूटर का पूरा पता लिखें।",
-  "Enter the program command.": "प्रोग्राम की कमांड लिखें।",
+  "Local server package · {name}": "स्थानीय सर्वर पैकेज · {name}",
+  "Enter the full path to an installed program.": "इंस्टॉल किए हुए प्रोग्राम का पूरा पता लिखें।",
+  "Choose the installed server program. Package managers can download code when started.":
+    "इंस्टॉल किया हुआ सर्वर प्रोग्राम चुनें। पैकेज मैनेजर शुरू होते ही कोड डाउनलोड कर सकते हैं।",
+  "Use simple words or a JSON list of strings. Put paths with spaces in the list.":
+    "सादे शब्द या टेक्स्ट की JSON सूची लिखें। स्पेस वाले पते सूची में रखें।",
+  "This program is already saved. Review it in Connections.": "यह प्रोग्राम पहले से सेव है। कनेक्शन में इसकी जाँच करें।",
+  "This setup can download code when started. Review it in Connections.":
+    "इस सेटअप को शुरू करने पर कोड डाउनलोड हो सकता है। कनेक्शन में इसकी जाँच करें।",
   "Enter a full working folder path or leave it blank.": "काम के फ़ोल्डर का पूरा पता लिखें या इसे खाली छोड़ें।",
   "Fixed environment values": "तय एनवायरनमेंट मान",
   "API key ({env})": "API कुंजी ({env})",

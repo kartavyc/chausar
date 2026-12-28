@@ -481,7 +481,7 @@ test("local program review validates paths and saves manifest settings without r
         enabled: true,
         signed_in: false,
         own_client: false,
-        origin: "owner",
+        origin: "import:service-obsidian",
         tools: [],
         created_at: 1,
         updated_at: 1,
@@ -496,15 +496,23 @@ test("local program review validates paths and saves manifest settings without r
   await expect(results.getByRole("heading")).toHaveText("Services 1–8 of 8");
   await results.getByRole("link", { name: /Paper/ }).click();
   const paper = page.getByRole("dialog", { name: "Paper" });
-  await expect(paper).toContainText("~/.paper/bin/paper mcp");
+  await expect(paper.getByLabel("Program", { exact: true })).toHaveValue("");
+  await expect(paper.getByLabel(/Arguments/)).toHaveValue("mcp");
+  await paper.getByLabel("Program", { exact: true }).fill("~/.paper/bin/paper");
   await paper.getByRole("button", { name: "Add program" }).click();
-  await expect(paper).toContainText("full path on this computer instead of ~");
+  await expect(paper.getByLabel("Program", { exact: true })).toBeFocused();
   expect(calls).toEqual([]);
   await page.keyboard.press("Escape");
 
   await results.getByRole("link", { name: /Obsidian/ }).click();
   const obsidian = page.getByRole("dialog", { name: "Obsidian" });
-  await expect(obsidian).toContainText("npx -y obsidian-mcp-server@3.7.2");
+  await expect(obsidian).toContainText("Local server package · obsidian-mcp-server");
+  const command = obsidian.getByLabel("Program", { exact: true });
+  const args = obsidian.getByLabel(/Arguments/);
+  await expect(command).toHaveValue("");
+  await expect(args).toHaveValue("");
+  await command.fill("/Tools/Local notes");
+  await args.fill('["--folder","/My Notes",""]');
   await expect(obsidian).toContainText("OBSIDIAN_BASE_URL=https://127.0.0.1:27124");
   await expect(obsidian).toContainText("without downloading or running it");
   const key = obsidian.getByLabel("API key (OBSIDIAN_API_KEY)");
@@ -517,10 +525,11 @@ test("local program review validates paths and saves manifest settings without r
       op: "mcp.add",
       input: {
         name: "Obsidian",
+        origin: "import:service-obsidian",
         transport: {
           kind: "stdio",
-          command: "npx",
-          args: ["-y", "obsidian-mcp-server@3.7.2"],
+          command: "/Tools/Local notes",
+          args: ["--folder", "/My Notes", ""],
           cwd: null,
           env: {
             OBSIDIAN_BASE_URL: "https://127.0.0.1:27124",

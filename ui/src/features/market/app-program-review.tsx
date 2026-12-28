@@ -15,14 +15,20 @@ import { serviceNeeds } from "./app-service-needs";
 import {
   buildLocalTransport,
   formatProgramArgs,
-  isUnpinnedRunner,
-  parseProgramArgs,
+  packageLauncher,
   sameLocalTransport,
+  type LocalTransport,
   type LocalProgramPlan,
   type LocalTransportProblem,
 } from "./app-service-programs";
-import { matchesProgram } from "./app-service-routes";
+import { matchesProgram, programOrigin } from "./app-service-routes";
 import { categoryNames, taskSuggestion, type Service } from "./app-services-index";
+
+type ReviewedProgram = Pick<LocalTransport, "command" | "args" | "cwd">;
+
+function reviewedProgram({ command, args, cwd }: LocalTransport): ReviewedProgram {
+  return { command, args, cwd };
+}
 
 export function AppProgramReview({
   service,
@@ -48,10 +54,19 @@ export function AppProgramReview({
   onManage?: (id: string) => void;
 }) {
   const ws = useWorkspace();
-  const matches = accounts.filter((s) => matchesProgram(program, s));
-  // Never follow a replacement by title or by command after the review opened.
-  const [chosen, choose] = useState(account);
-  const server = chosen ? accounts.find((s) => s.id === chosen) : undefined;
+  const here = localAccounts(accounts, ws.id);
+  const matches = here.filter((s) => matchesProgram(program, s));
+  const [chosen, setChosen] = useState(() => {
+    const saved = matches.find((s) => s.id === account);
+    return account ? { id: account, config: saved && reviewedProgram(saved.transport) } : undefined;
+  });
+  // Pin the exact command and argument boundaries the owner reviewed, never secret values.
+  function choose(id: string, config: ReviewedProgram) {
+    setChosen({ id, config });
+  }
+  const server = matches.find(
+    (s) => s.id === chosen?.id && chosen.config && sameLocalTransport(s.transport, chosen.config),
+  );
   const needs = serviceNeeds(service.id);
   const example = taskSuggestion(service.category);
   const show = (id: string) => {
@@ -59,17 +74,27 @@ export function AppProgramReview({
     close();
     openPanel("mcp", id);
   };
-  const commandLine = server
-    ? [server.transport.command, ...(server.transport.args ?? [])].join(" ")
-    : [program.command, ...program.args].join(" ");
   return (
     <Dialog open={open} onOpenChange={(v) => !v && close()} title={service.name}>
       <div className="space-y-4">
         <div>
           <div className="font-medium">{t(categoryNames[service.category])}</div>
-          <p className="mt-1 break-all font-mono text-sm text-fg2" dir="ltr">
-            {commandLine}
-          </p>
+          {server ? (
+            <div className="mt-1 break-all font-mono text-sm text-fg2" dir="ltr">
+              <p>
+                {t("Program")} · <bdi>{server.transport.command}</bdi>
+              </p>
+              <p>
+                {t("Arguments")} · <bdi>{JSON.stringify(server.transport.args ?? [])}</bdi>
+              </p>
+            </div>
+          ) : (
+            program.packageName && (
+              <p className="mt-1 break-all text-sm text-fg2">
+                {t("Local server package · {name}", { name: program.packageName })}
+              </p>
+            )
+          )}
           <p className="mt-1 wrap-anywhere text-sm">{t("Workspace · {name}", { name: ws.name })}</p>
         </div>
         {!server && (
@@ -96,7 +121,10 @@ export function AppProgramReview({
             <Select
               value={server?.id ?? null}
               placeholder={t("Choose a saved program")}
-              onChange={choose}
+              onChange={(id) => {
+                const selected = matches.find((s) => s.id === id);
+                if (selected) choose(id, reviewedProgram(selected.transport));
+              }}
               options={matches.map((s) => ({
                 value: s.id,
                 label: cleanText(s.title) + " · " + s.id.slice(-6),
@@ -117,6 +145,7 @@ export function AppProgramReview({
             example={example}
             refresh={refresh}
             show={show}
+            refreshing={refreshing}
           />
         ) : !chosen && !matches.length ? (
           <AppLocalSetup
@@ -126,7 +155,7 @@ export function AppProgramReview({
             refresh={refresh}
             refreshing={refreshing}
           />
-        ) : refreshing ? (
+        ) : refreshing && chosen ? (
           <Waiting />
         ) : (
           chosen && <p role="alert">{t("The account changed. Review it in Connections.")}</p>
@@ -139,11 +168,13 @@ export function AppProgramReview({
 function problemMessage(problem: LocalTransportProblem) {
   switch (problem) {
     case "command":
-      return t("Enter the program command.");
-    case "tilde":
-      return t("Enter the full path on this computer instead of ~.");
+      return t("Enter the full path to an installed program.");
+    case "launcher":
+      return t("Choose the installed server program. Package managers can download code when started.");
+    case "private":
+      return t("Keep keys in environment variables, never in arguments.");
     case "args":
-      return t("Enter a list of text values.");
+      return t("Use simple words or a JSON list of strings. Put paths with spaces in the list.");
     case "cwd":
       return t("Enter a full working folder path or leave it blank.");
     case "env":
@@ -151,21 +182,15 @@ function problemMessage(problem: LocalTransportProblem) {
   }
 }
 
-export function AppLocalSetup({
-  service,
-  program,
-  choose,
-  refresh,
-  refreshing,
-}: {
+type SetupProps = {
   service: Service;
   program: LocalProgramPlan;
-  choose: (id: string) => void;
+  choose: (id: string, config: ReviewedProgram) => void;
   refresh: () => void;
   refreshing: boolean;
-}) {
-  const workspace = useWorkspace().id;
-  const call = useCall();
+};
+
+export function AppLocalSetup(props: SetupProps) {
   const canReadPolicy = useHas("devices.team_integration_policy");
   const policy = useOp(
     "devices.team_integration_policy",
@@ -175,9 +200,29 @@ export function AppLocalSetup({
       topics: ["devices", "mcp_servers"],
     },
   );
-  const [command, setCommand] = useState(program.command);
-  const [args, setArgs] = useState(() => formatProgramArgs(program.args));
-  const [cwd, setCwd] = useState("");
+  if (!canReadPolicy || policy.error)
+    return (
+      <div role="alert">
+        <p>{t("Could not check this workspace’s integration policy.")}</p>
+        {canReadPolicy && <Button onClick={() => void policy.refetch()}>{t("Try again")}</Button>}
+      </div>
+    );
+  // A workspace outside a saved team has a successful null policy.
+  if (policy.isPending || policy.data === undefined) return <Waiting />;
+  if (policy.data?.allow_personal_integrations === false)
+    return <p role="status">{t("Personal integrations are switched off for this team.")}</p>;
+
+  // Losing the policy unmounts the form, clearing keys and cancelling a pending preflight.
+  return <ProgramForm {...props} refreshing={props.refreshing || policy.isFetching} />;
+}
+
+function ProgramForm({ service, program, choose, refresh, refreshing }: SetupProps) {
+  const workspace = useWorkspace().id;
+  const call = useCall();
+  const command = useRef<HTMLInputElement>(null);
+  const args = useRef<HTMLInputElement>(null);
+  const cwd = useRef<HTMLInputElement>(null);
+  const [duplicate, setDuplicate] = useState(false);
   const [problem, setProblem] = useState<LocalTransportProblem>();
   const [invalidField, setInvalidField] = useState<number>();
   const [failed, setFailed] = useState(false);
@@ -191,29 +236,20 @@ export function AppLocalSetup({
       live.current = false;
     };
   }, []);
-
-  if (canReadPolicy && policy.error)
-    return (
-      <div role="alert">
-        <p>{t("Could not check this workspace’s integration policy.")}</p>
-        <Button onClick={() => void policy.refetch()}>{t("Try again")}</Button>
-      </div>
-    );
-  // A workspace outside a saved team has a successful null policy.
-  if (canReadPolicy && policy.isPending) return <Waiting />;
-  if (policy.data?.allow_personal_integrations === false)
-    return <p role="status">{t("Personal integrations are switched off for this team.")}</p>;
-
-  const parsedArgs = parseProgramArgs(args);
-  const unpinned = parsedArgs !== null && isUnpinnedRunner(command, parsedArgs);
   const fixedEnv = Object.entries(program.env);
 
   async function save() {
     if (saving.current || refreshing) return;
+    setDuplicate(false);
+    setFailed(false);
     // Never put private keys in React state, mutation caches, URLs or retried requests.
     const built = buildLocalTransport(
       program,
-      { command, args, cwd },
+      {
+        command: command.current?.value ?? "",
+        args: args.current?.value ?? "",
+        cwd: cwd.current?.value ?? "",
+      },
       inputs.current.map((el) => el?.value ?? ""),
     );
     if ("problem" in built) {
@@ -223,23 +259,36 @@ export function AppLocalSetup({
         inputs.current[built.invalid]?.focus();
       } else {
         setInvalidField(undefined);
+        const input =
+          built.problem === "cwd"
+            ? cwd
+            : built.problem === "args" || built.problem === "private"
+              ? args
+              : command;
+        input.current?.focus();
       }
       return;
     }
     for (const input of inputs.current) if (input) input.value = "";
     saving.current = true;
     setBusy(true);
-    setFailed(false);
     setProblem(undefined);
     setInvalidField(undefined);
     try {
       const current = localAccounts(await call("mcp.list", {}), workspace);
-      if (!live.current || current.some((s) => sameLocalTransport(s.transport, built.transport))) return;
+      if (!live.current) return;
+      if (
+        current.some((s) => sameLocalTransport(s.transport, built.transport) || matchesProgram(program, s))
+      ) {
+        setDuplicate(true);
+        return;
+      }
       const saved = await call("mcp.add", {
         name: service.name,
+        origin: programOrigin(program),
         transport: built.transport,
       });
-      if (live.current) choose(saved.id);
+      if (live.current) choose(saved.id, reviewedProgram(built.transport));
     } catch {
       if (live.current) setFailed(true);
     } finally {
@@ -255,58 +304,53 @@ export function AppLocalSetup({
     <div className="space-y-3">
       <Field
         label={t("Program")}
-        hint={program.needsFullPath ? t("Enter the full path on this computer instead of ~.") : undefined}
-        error={problem === "command" || problem === "tilde" ? problemMessage(problem) : undefined}
+        hint={problemMessage("command")}
+        error={problem === "command" || problem === "launcher" ? problemMessage(problem) : undefined}
       >
         <Input
-          value={command}
+          ref={command}
+          dir="ltr"
           disabled={busy}
           autoComplete="off"
           spellCheck={false}
-          onChange={(e) => {
-            setCommand(e.target.value);
-            if (problem === "command" || problem === "tilde") setProblem(undefined);
-          }}
+          onChange={() => setProblem(undefined)}
         />
       </Field>
       <Field
         label={t("Arguments")}
         optional
-        hint={t("Separate with spaces or use a JSON list for arguments with spaces.")}
-        error={problem === "args" || !parsedArgs ? t("Enter a list of text values.") : undefined}
+        hint={problemMessage("args")}
+        error={problem === "args" || problem === "private" ? problemMessage(problem) : undefined}
       >
         <Input
-          value={args}
+          ref={args}
+          dir="ltr"
+          defaultValue={program.pathSuffix ? formatProgramArgs(program.args) : ""}
+          onPaste={(e) => {
+            // A single-line input would silently join separate lines into one argument.
+            if (/[\r\n\0]/.test(e.clipboardData.getData("text"))) {
+              e.preventDefault();
+              setProblem("args");
+            }
+          }}
           disabled={busy}
           autoComplete="off"
           spellCheck={false}
-          onChange={(e) => {
-            setArgs(e.target.value);
-            if (problem === "args") setProblem(undefined);
-          }}
+          onChange={() => setProblem(undefined)}
         />
       </Field>
-      {unpinned && (
-        <p className="text-sm text-fg2">
-          {t(
-            "This command fetches the latest package version when it starts. Pin a version in Arguments to stop automatic updates.",
-          )}
-        </p>
-      )}
       <Field
         label={t("Working folder")}
         optional
         error={problem === "cwd" ? problemMessage("cwd") : undefined}
       >
         <Input
-          value={cwd}
+          ref={cwd}
+          dir="ltr"
           disabled={busy}
           autoComplete="off"
           spellCheck={false}
-          onChange={(e) => {
-            setCwd(e.target.value);
-            if (problem === "cwd") setProblem(undefined);
-          }}
+          onChange={() => setProblem(undefined)}
         />
       </Field>
       {fixedEnv.length > 0 && (
@@ -346,6 +390,7 @@ export function AppLocalSetup({
       <Button kind="primary" busy={busy} disabled={refreshing} onClick={() => void save()}>
         {t("Add program")}
       </Button>
+      {duplicate && <p role="alert">{t("This program is already saved. Review it in Connections.")}</p>}
       {failed && (
         <p role="alert">{t("Could not confirm the addition. Check Connections before trying again.")}</p>
       )}
@@ -359,18 +404,23 @@ function LocalFollowThrough({
   example,
   refresh,
   show,
+  refreshing,
 }: {
   server: LocalAccount;
   program: LocalProgramPlan;
   example: string;
   refresh: () => void;
   show: (id: string) => void;
+  refreshing: boolean;
 }) {
   const check = useAction("mcp.test", { quiet: true });
   const envKeys = new Set(Object.keys(server.transport.env ?? {}));
   const missingKey = program.fields.some((field) => !envKeys.has(field.env));
-  const blocked = !server.enabled || !!server.asking || server.restricted;
-  const ready = !blocked && !missingKey && !check.isPending && !check.error && server.state === "ready";
+  const withdrawn = server.offered && (!server.offered.assigned || !server.offered.current);
+  const launcher = packageLauncher(server.transport.command);
+  const blocked = !server.enabled || !!server.asking || server.restricted || withdrawn || launcher;
+  const ready =
+    !blocked && !missingKey && !refreshing && !check.isPending && !check.error && server.state === "ready";
   const failure =
     canReviewStartup(server) && server.state === "failed"
       ? (startupRecovery(server.last_error) ?? previousStartupFailure)
@@ -394,9 +444,13 @@ function LocalFollowThrough({
         <p role="status">
           {server.restricted
             ? t("This tool server is unavailable under this workspace’s policy.")
-            : server.asking
-              ? t("The account changed. Review it in Connections.")
-              : t("Switched off")}
+            : withdrawn
+              ? t("Offer withdrawn")
+              : server.asking
+                ? t("The account changed. Review it in Connections.")
+                : !server.enabled
+                  ? t("Switched off")
+                  : t("This setup can download code when started. Review it in Connections.")}
         </p>
       ) : missingKey ? (
         <p role="status">
@@ -416,6 +470,7 @@ function LocalFollowThrough({
             <Button
               kind={ready ? "plain" : "primary"}
               busy={check.isPending}
+              disabled={refreshing}
               onClick={() => check.mutate({ id: server.id }, { onSettled: refresh })}
             >
               {ready ? t("Check again") : t("Check tools")}
