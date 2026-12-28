@@ -1,0 +1,150 @@
+use super::*;
+use tauri::Url;
+
+#[test]
+fn only_the_six_saved_sign_in_calls_and_their_fields_are_accepted() {
+    for (name, input) in [
+        ("list", json!({ "profile": "test-profile" })),
+        ("unlock", json!({ "profile": "test-profile" })),
+        ("lock", json!({ "profile": "test-profile" })),
+        (
+            "create",
+            json!({ "profile": "test-profile", "origin": "https://example.test", "username": "", "password": "fixture" }),
+        ),
+        (
+            "update",
+            json!({ "profile": "test-profile", "id": "test-id", "revision": "test-revision", "origin": "https://example.test", "username": "", "password": "fixture" }),
+        ),
+        ("delete", json!({ "profile": "test-profile", "id": "test-id", "revision": "test-revision" })),
+    ] {
+        let body = json!({ "op": format!("browser.saved_signins_{name}"), "input": input, "workspace": "test-workspace" });
+        let call = Call::parse(&body).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&call.encode().unwrap()).unwrap(), body);
+    }
+
+    for invalid in [
+        json!({ "op": "tools.call", "input": {}, "workspace": null }),
+        json!({ "op": "browser.saved_signins_fill", "input": { "profile": "p" } }),
+        json!({ "op": "browser.saved_signins_list ", "input": { "profile": "p" } }),
+        json!({ "op": "browser_saved_signins_list", "input": { "profile": "p" } }),
+        json!({ "op": "browser.saved_signins_list", "input": [] }),
+        json!({ "op": "browser.saved_signins_list", "input": { "profile": false } }),
+        json!({ "op": "browser.saved_signins_list", "input": { "profile": "p", "password": "fixture" } }),
+        json!({ "op": "browser.saved_signins_update", "input": { "profile": "p", "origin": "https://example.test", "username": "", "password": "fixture" } }),
+        json!({ "op": "browser.saved_signins_delete", "input": { "profile": "p", "id": "i" } }),
+        json!({ "op": "browser.saved_signins_list", "input": { "profile": "p" }, "workspace": [] }),
+        json!({ "op": "browser.saved_signins_list", "input": { "profile": "p" }, "address": "http://127.0.0.1:1234" }),
+        json!({ "op": "browser.saved_signins_list", "input": { "profile": "p" }, "token": "caller-value" }),
+    ] {
+        assert!(Call::parse(&invalid).is_none());
+    }
+    let oversized = json!({ "op": "browser.saved_signins_create", "input": {
+        "profile": "test-profile", "origin": "https://example.test", "username": "", "password": "x".repeat(MAX_REQUEST),
+    } });
+    assert!(Call::parse(&oversized).unwrap().encode().is_none());
+}
+
+#[test]
+fn only_a_trusted_main_window_can_lock_in_the_background() {
+    let installed = Url::parse(if cfg!(target_os = "windows") {
+        "http://tauri.localhost/"
+    } else {
+        "tauri://localhost/"
+    })
+    .unwrap();
+    for label in ["main", "main-2"] {
+        let trusted = crate::permissions::main_local(label, label, &installed);
+        assert!(trusted);
+        for op in
+            [Operation::List, Operation::Unlock, Operation::Create, Operation::Update, Operation::Delete]
+        {
+            assert!(op.allowed(trusted, || true));
+            assert!(!op.allowed(trusted, || false));
+        }
+        assert!(Operation::Lock.allowed(trusted, || false));
+    }
+    let page_app = Url::parse("chausar-page://localhost/index.html").unwrap();
+    let guest = Url::parse("http://127.0.0.1:4680/").unwrap();
+    let external = Url::parse("https://guest.example.test/").unwrap();
+    for (view, window, url) in [
+        ("compact", "compact", &installed),
+        ("main", "main-2", &installed),
+        ("main-preview", "main-preview", &installed),
+        ("page-1", "page-1", &installed),
+        ("main", "main", &page_app),
+        ("main", "main", &guest),
+        ("main", "main", &external),
+    ] {
+        let trusted = crate::permissions::main_local(view, window, url);
+        assert!(!Operation::List.allowed(trusted, || true));
+        assert!(!Operation::Lock.allowed(trusted, || false));
+    }
+}
+
+#[test]
+fn the_request_targets_the_same_loopback_listener_and_uses_only_native_headers() {
+    let mut listener = Listener {
+        pid: 123,
+        addr: "127.0.0.1:4680".parse().unwrap(),
+        url: "http://127.0.0.1:4680".into(),
+        version: "fixture".into(),
+        started_at: 1,
+    };
+    let mut conn = Conn {
+        url: listener.url.clone(),
+        token: "owner-fixture".into(),
+        version: "fixture".into(),
+        pid: 123,
+    };
+    let endpoint = listener.endpoint(&conn).unwrap();
+    assert_eq!(endpoint, "http://127.0.0.1:4680/saved-signins");
+    let agent = agent();
+    assert!(agent.config().proxy().is_none());
+    assert_eq!(agent.config().max_redirects(), 0);
+    let direct = "0a".repeat(32);
+    let request = request(&agent, &endpoint, &conn.token, proof(direct.as_bytes()).unwrap());
+    let headers = request.headers_ref().unwrap();
+    assert_eq!(headers.len(), 3);
+    assert_eq!(headers["authorization"], "Bearer owner-fixture");
+    assert_eq!(headers[PROOF].to_str().unwrap(), direct);
+    assert_eq!(headers["content-type"], "application/json");
+
+    conn.pid = 2;
+    assert!(listener.endpoint(&conn).is_none());
+    conn.pid = listener.pid;
+    for addr in ["0.0.0.0:4680", "192.0.2.1:4680", "127.0.0.1:0"] {
+        listener.addr = addr.parse().unwrap();
+        listener.url = format!("http://{}", listener.addr);
+        conn.url.clone_from(&listener.url);
+        assert!(listener.endpoint(&conn).is_none());
+    }
+    listener.addr = "[::1]:4680".parse().unwrap();
+    listener.url = "http://[::1]:4680".into();
+    conn.url.clone_from(&listener.url);
+    assert_eq!(listener.endpoint(&conn).as_deref(), Some("http://[::1]:4680/saved-signins"));
+    listener.url.push_str("?relay=1");
+    conn.url.clone_from(&listener.url);
+    assert!(listener.endpoint(&conn).is_none());
+}
+
+#[test]
+fn malformed_proofs_and_unexpected_replies_fail_closed() {
+    for value in [
+        "".into(),
+        "a".repeat(63),
+        "a".repeat(65),
+        "A".repeat(64),
+        "g".repeat(64),
+        format!("{}\n", "a".repeat(63)),
+    ] {
+        assert!(proof(value.as_bytes()).is_none());
+    }
+    let success = json!({ "ok": { "locked": true, "entries": [] } });
+    let failure = denied();
+    assert_eq!(reply(200, success.clone()), Some(success.clone()));
+    assert_eq!(reply(403, failure.clone()), Some(failure.clone()));
+    assert!(reply(302, success.clone()).is_none());
+    assert!(reply(200, failure).is_none());
+    assert!(reply(403, success).is_none());
+    assert!(reply(200, json!({ "ok": {}, "extra": "fixture" })).is_none());
+}

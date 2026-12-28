@@ -19,6 +19,7 @@ mod page_apps;
 mod palettes;
 mod permissions;
 mod picture;
+mod saved_signins;
 mod screen;
 mod screen_key;
 mod secure_key;

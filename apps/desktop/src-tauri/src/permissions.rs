@@ -27,6 +27,10 @@ pub fn local(label: &str, url: &Url) -> bool {
     installed(label, url, cfg!(target_os = "windows"))
 }
 
+pub fn main_local(label: &str, window_label: &str, url: &Url) -> bool {
+    label == window_label && label != "compact" && local(label, url)
+}
+
 /// Also check at script execution time, including on engine restart. On WebKit
 /// location.origin can be opaque for custom schemes, so compare protocol + host.
 pub fn local_script(body: &str) -> String {
@@ -39,6 +43,11 @@ pub fn local_script(body: &str) -> String {
 /// Apply the same local boundary to every application command, including future ones.
 pub fn trusted(handler: impl Fn(Invoke) -> bool) -> impl Fn(Invoke) -> bool {
     move |request| {
+        // Saved sign-ins apply a stricter window check before decoding the IPC body.
+        if request.message.command() == crate::saved_signins::COMMAND {
+            crate::saved_signins::dispatch(request);
+            return true;
+        }
         let view = request.message.webview_ref();
         if view.url().is_ok_and(|url| local(view.label(), &url))
             || crate::page_apps::window_command(view, request.message.command())
