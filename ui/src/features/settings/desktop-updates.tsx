@@ -14,11 +14,12 @@ type Status = {
   offer?: number | null;
   prepared: number | null;
   restart_later: boolean;
-  automatic_checks?: { on: boolean; revision: number } | null;
+  automatic_checks?: { on: boolean; revision: number; download?: boolean } | null;
+  downloading?: boolean;
 };
 type Request =
   | { action: "status" | "check" }
-  | { action: "automatic_checks"; consent: { on: boolean; revision: number } }
+  | { action: "automatic_checks"; consent: { on: boolean; revision: number; download?: boolean } }
   | { action: "download"; version: string; offer?: number }
   | { action: "install" | "discard"; version: string; prepared: number };
 type Shell = { core?: { invoke: (command: "desktop_update", args: Request) => Promise<Status> } };
@@ -234,6 +235,7 @@ export function DesktopUpdates() {
       case "discard":
         return t("Removing the download…");
     }
+    if (s.downloading) return t("Downloading and verifying the update in the background…");
     if (version) {
       return ready
         ? t("Version {version} is verified and ready.", { version })
@@ -290,7 +292,7 @@ export function DesktopUpdates() {
                       {t("Restart when work finishes")}
                     </Button>
                   )}
-                  <Button size="sm" busy={busy} onClick={update}>
+                  <Button size="sm" busy={busy} disabled={status.downloading} onClick={update}>
                     {ready ? t("Install update") : version ? t("Download update") : t("Check for updates")}
                   </Button>
                 </>
@@ -302,15 +304,39 @@ export function DesktopUpdates() {
           <div className="mt-4 border-t border-line pt-4">
             <Switch
               label={t("Check for updates at launch")}
-              hint={t(
-                "Starting next time you open Chausar, this device can check the signed release channel once a day. You choose when to download and install.",
-              )}
+              hint={
+                typeof consent.download === "boolean"
+                  ? t(
+                      "Starting next time you open Chausar, this device can check the signed release channel once a day. You choose when to install.",
+                    )
+                  : t(
+                      "Starting next time you open Chausar, this device can check the signed release channel once a day. You choose when to download and install.",
+                    )
+              }
               checked={consent.on}
               disabled={busy || waiting || phase === "restart"}
               onChange={(on) =>
                 request({ action: "automatic_checks", consent: { on, revision: consent.revision } })
               }
             />
+            {consent.on && typeof consent.download === "boolean" && (
+              <div className="mt-4">
+                <Switch
+                  label={t("Download updates in the background")}
+                  hint={t(
+                    "Downloads signed updates up to 256 MiB during the daily launch check. They stay in memory while Chausar is open. You review and install them yourself. Turn this off to stop a download. Manual downloads remain available.",
+                  )}
+                  checked={consent.download}
+                  disabled={busy || waiting || phase === "restart"}
+                  onChange={(download) =>
+                    request({
+                      action: "automatic_checks",
+                      consent: { on: true, revision: consent.revision, download },
+                    })
+                  }
+                />
+              </div>
+            )}
           </div>
         )}
         {status.enabled && consent === null && (

@@ -15,13 +15,18 @@ vi.mock("@/features/settings/target", () => ({
 type Status = {
   current: string;
   enabled: boolean;
-  automatic_checks: { on: boolean; revision: number } | null;
+  automatic_checks: { on: boolean; revision: number; download?: boolean } | null;
+  downloading?: boolean;
   available: string | null;
   offer: number | null;
   prepared: number | null;
   restart_later: boolean;
 };
-type Args = { action: string; consent?: { on: boolean; revision: number }; offer?: number };
+type Args = {
+  action: string;
+  consent?: { on: boolean; revision: number; download?: boolean };
+  offer?: number;
+};
 
 const label = "Check for updates at launch";
 const initialLanguage = prefs.get().language;
@@ -79,7 +84,17 @@ beforeEach(() => {
     if (args.action === "status") return state;
     if (args.action === "automatic_checks" && args.consent) {
       if (args.consent.revision !== state.automatic_checks?.revision) throw "preference_changed";
-      state = { ...state, automatic_checks: { on: args.consent.on, revision: args.consent.revision + 1 } };
+      state = {
+        ...state,
+        downloading: args.consent.on && args.consent.download === true ? state.downloading : false,
+        automatic_checks: {
+          on: args.consent.on,
+          revision: args.consent.revision + 1,
+          ...(state.automatic_checks?.download === undefined
+            ? {}
+            : { download: args.consent.download ?? false }),
+        },
+      };
       return state;
     }
     if (args.action === "install") throw "working";
@@ -143,6 +158,56 @@ describe("desktop launch update consent", () => {
       { action: "automatic_checks", consent: { on: true, revision: 0 } },
       { action: "automatic_checks", consent: { on: false, revision: 1 } },
     ]);
+  });
+
+  it("keeps download consent separate, revocable during a background download, and revision checked", async () => {
+    state = { ...state, automatic_checks: { on: false, revision: 0, download: false } };
+    await render();
+    expect(host.textContent).not.toContain("Download updates in the background");
+    await click(toggle()!);
+    const switches = () => host.find((e) => e.getAttribute("role") === "switch");
+    expect(switches()[1]?.getAttribute("aria-checked")).toBe("false");
+    await click(switches()[1]!);
+    expect(actions()).toEqual([
+      { action: "automatic_checks", consent: { on: true, revision: 0 } },
+      { action: "automatic_checks", consent: { on: true, revision: 1, download: true } },
+    ]);
+    state = { ...state, downloading: true };
+    await act(async () => listener?.());
+    expect(host.textContent).toContain("Downloading and verifying the update in the background");
+    await click(switches()[1]!);
+    expect(actions().at(-1)).toEqual({
+      action: "automatic_checks",
+      consent: { on: true, revision: 2, download: false },
+    });
+    expect(switches()[1]?.getAttribute("aria-checked")).toBe("false");
+    state = { ...state, automatic_checks: { on: true, revision: 4, download: true } };
+    await click(switches()[1]!);
+    expect(host.textContent).toContain("The update preference changed in another window.");
+    expect(switches()[1]?.getAttribute("aria-checked")).toBe("true");
+    await click(switches()[0]!);
+    expect(actions().at(-1)).toEqual({ action: "automatic_checks", consent: { on: false, revision: 4 } });
+    expect(host.textContent).not.toContain("Download updates in the background");
+  });
+
+  it("hides background download on older engines and never installs a prepared offer without approval", async () => {
+    state = { ...state, automatic_checks: { on: true, revision: 1 }, available: "1.2.4", prepared: 8 };
+    await render();
+    expect(host.textContent).not.toContain("Download updates in the background");
+    expect(host.textContent).toContain("Version 1.2.4 is verified and ready.");
+    expect(actions()).toEqual([]);
+    confirm.mockResolvedValueOnce(false);
+    await click(button("Install update")!);
+    expect(actions()).toEqual([]);
+    expect(button("Remove download")).toBeDefined();
+  });
+
+  it("shows background download consent in Hindi", async () => {
+    prefs.set((p) => ({ ...p, language: "hi" }));
+    state = { ...state, automatic_checks: { on: true, revision: 1, download: false } };
+    await render();
+    expect(host.textContent).toContain("बैकग्राउंड में अपडेट डाउनलोड करें");
+    expect(host.textContent).toContain("256 MiB");
   });
 
   it("keeps the latest offer, waits for an explicit download and passes the reviewed offer id", async () => {

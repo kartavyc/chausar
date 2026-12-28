@@ -365,7 +365,6 @@ export const hi = {
   "Show activity above other windows": "दूसरी विंडो के ऊपर गतिविधि दिखाएँ",
   "Activity strip size": "गतिविधि पट्टी का आकार",
   Compact: "सघन",
-  Standard: "मानक",
   "Counts work and approvals across all workspaces on this Mac. No names or messages. Hide it before sharing your screen, since some apps can still capture it.":
     "इस Mac के सभी कार्यस्थलों के काम और मंज़ूरी की संख्या दिखती है। कोई नाम या संदेश नहीं दिखता। स्क्रीन साझा करने से पहले इसे छिपाएँ क्योंकि कुछ ऐप इसे रिकॉर्ड कर सकते हैं।",
   "Drag the strip to move it. Open brings Chausar forward. Hide turns the strip off.":
@@ -428,6 +427,12 @@ export const hi = {
   "Check for updates at launch": "ऐप खोलते समय अपडेट खोजें",
   "Starting next time you open Chausar, this device can check the signed release channel once a day. You choose when to download and install.":
     "अगली बार Chausar खोलने से यह डिवाइस दिन में एक बार हस्ताक्षरित रिलीज़ चैनल पर अपडेट खोज सकता है। डाउनलोड और इंस्टॉल कब करना है, यह आप तय करते हैं।",
+  "Starting next time you open Chausar, this device can check the signed release channel once a day. You choose when to install.":
+    "अगली बार Chausar खोलने से यह डिवाइस दिन में एक बार हस्ताक्षरित रिलीज़ चैनल पर अपडेट खोज सकता है। इंस्टॉल कब करना है, यह आप तय करते हैं।",
+  "Download updates in the background": "बैकग्राउंड में अपडेट डाउनलोड करें",
+  "Downloads signed updates up to 256 MiB during the daily launch check. They stay in memory while Chausar is open. You review and install them yourself. Turn this off to stop a download. Manual downloads remain available.":
+    "रोज़ ऐप खोलने की जाँच में 256 MiB तक के हस्ताक्षरित अपडेट डाउनलोड होते हैं। Chausar खुला रहने तक वे मेमोरी में रहते हैं। आप खुद देखकर इंस्टॉल करते हैं। डाउनलोड रोकने के लिए इसे बंद करें। आप खुद भी डाउनलोड कर सकते हैं।",
+  "Downloading and verifying the update in the background…": "बैकग्राउंड में अपडेट डाउनलोड करके जाँच रहे हैं…",
   "Automatic update checks are on.": "अपडेट की अपने आप जाँच चालू है।",
   "The update preference changed in another window. Review it and try again.":
     "अपडेट की सेटिंग दूसरी विंडो में बदली गई है। उसे देखकर फिर कोशिश करें।",

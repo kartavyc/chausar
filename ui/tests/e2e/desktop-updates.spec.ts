@@ -166,3 +166,82 @@ test("automatic restart waits for work to end and rechecks the same download", a
   await expect(page.getByText(/Update installed. Quit and reopen/)).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole("button", { name: "Install update" })).toHaveCount(0);
 });
+
+test("background downloads require separate consent and await explicit installation", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Background update");
+  await page.addInitScript(() => {
+    let status = {
+      current: "1.0.0",
+      enabled: true,
+      available: null as string | null,
+      prepared: null as number | null,
+      restart_later: false,
+      downloading: false,
+      automatic_checks: { on: true, revision: 1, download: false },
+    };
+    let changed: (() => void) | undefined;
+    Object.assign(window, {
+      __TAURI__: {
+        event: {
+          listen: async (_name: string, callback: () => void) => {
+            changed = callback;
+            return () => {
+              changed = undefined;
+            };
+          },
+        },
+        core: {
+          invoke: async (
+            _name: string,
+            args: { action: string; consent?: { on: boolean; revision: number; download?: boolean } },
+          ) => {
+            if (args.action === "status") return status;
+            const actions = JSON.parse(sessionStorage.getItem("background-updates") ?? "[]");
+            actions.push(args);
+            sessionStorage.setItem("background-updates", JSON.stringify(actions));
+            if (args.action === "automatic_checks" && args.consent) {
+              if (args.consent.revision !== status.automatic_checks.revision) throw "preference_changed";
+              status = {
+                ...status,
+                downloading: args.consent.download === true,
+                automatic_checks: {
+                  on: args.consent.on,
+                  revision: args.consent.revision + 1,
+                  download: args.consent.download ?? false,
+                },
+              };
+              return status;
+            }
+            throw Error("unexpected request");
+          },
+        },
+      },
+      prepareSyntheticUpdate: () => {
+        status = { ...status, downloading: false, available: "1.0.1", prepared: 7 };
+        changed?.();
+      },
+    });
+  });
+  await app.open(page, "/settings/this-device", ws);
+  const download = page.getByRole("switch", { name: "Download updates in the background" });
+  await expect(download).not.toBeChecked();
+  await download.click();
+  await expect(page.getByText(/Downloading and verifying the update in the background/)).toBeVisible();
+  await download.click();
+  await expect(download).not.toBeChecked();
+  await page.evaluate(() =>
+    (window as unknown as { prepareSyntheticUpdate: () => void }).prepareSyntheticUpdate(),
+  );
+  await expect(page.getByText("Version 1.0.1 is verified and ready.")).toBeVisible();
+  await page.getByRole("button", { name: "Install update" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("background-updates") ?? "[]"))).toEqual(
+    [
+      { action: "automatic_checks", consent: { on: true, revision: 1, download: true } },
+      { action: "automatic_checks", consent: { on: true, revision: 2, download: false } },
+    ],
+  );
+});
