@@ -239,25 +239,65 @@ test("a roster change dismisses the review and reloads the revoked folders and n
     ws,
   )) as Agent;
   await set([first]);
+  const reads = new Set<number>();
+  const delayedReads: (() => void)[] = [];
+  let delayReads = false;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const host = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message)) as { id: number; op?: string };
+      if (frame.op === read) reads.add(frame.id);
+      host.send(message);
+    });
+    host.onMessage((message) => {
+      const { id } = JSON.parse(String(message)) as { id?: number };
+      if (id !== undefined && reads.delete(id) && delayReads) {
+        delayedReads.push(() => socket.send(message));
+      } else {
+        socket.send(message);
+      }
+    });
+  });
+
   await app.open(page, "/chat/" + id, ws);
   await button(page, "Channel folders").click();
   await addPath(editor(page), second);
   await button(editor(page), "Review folder access").click();
   await expect(button(review(page), "Save folder access")).toBeEnabled();
+  delayReads = true;
   await app.call(
     "conversations.update",
     { id, expected_agents: [lead.id], agent_ids: [lead.id, teammate.id] },
     ws,
   );
+  await expect.poll(() => delayedReads.length).toBeGreaterThan(0);
   await expect(review(page)).toHaveCount(0);
   await expect(editor(page).getByRole("alert")).toContainText("The folders or team changed");
   await expect(button(editor(page), "Review folder access")).toBeDisabled();
+  await expect(editor(page)).toContainText(first);
+  await expect(editor(page)).toContainText(second);
   expect((await get()).folders).toEqual([]);
+
+  const readsAfterFirstChange = delayedReads.length;
+  await app.call(
+    "conversations.update",
+    { id, expected_agents: [lead.id, teammate.id], agent_ids: [teammate.id, lead.id] },
+    ws,
+  );
+  await expect.poll(() => delayedReads.length).toBeGreaterThan(readsAfterFirstChange);
+
+  delayReads = false;
+  for (const release of delayedReads) release();
   await button(editor(page), "Reload folders").click();
   await expect(editor(page)).toContainText("No channel folders selected.");
   await addPath(editor(page), second);
   await button(editor(page), "Review folder access").click();
   await expect(review(page)).toContainText(teammate.name);
+  const currentAgents = review(page).getByRole("list", { name: "Current channel agents" });
+  await expect(currentAgents.getByRole("listitem")).toHaveText([
+    `${teammate.name} (agent)`,
+    `${lead.name} (agent)`,
+  ]);
   await button(review(page), "Save folder access").click();
   await expect(editor(page)).toHaveCount(0);
   expect((await get()).folders.map(({ path }) => path)).toEqual([second]);

@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Agent, Conversation, Terminal } from "../../src/contracts";
+import type { Agent, Conversation, LinkedFolder, Terminal } from "../../src/contracts";
 import { expect, test, type Stage } from "./fixtures";
 
 async function setup(app: Stage) {
@@ -80,6 +80,9 @@ test("browse only this agent’s own files and explicitly shared folders, then l
     await expect(page.getByText("Agent files are unavailable here.")).toBeVisible();
     await expect(page.getByRole("radio", { name: "Files", exact: true })).toHaveCount(0);
   } finally {
+    // The engine is shared with other tests. Remove its links before deleting their targets.
+    const links = (await app.call("files.linked", {}, ws)) as LinkedFolder[];
+    for (const { name } of links) await app.call("files.unlink_folder", { name }, ws);
     rmSync(home, { recursive: true, force: true });
     rmSync(separate, { recursive: true, force: true });
   }

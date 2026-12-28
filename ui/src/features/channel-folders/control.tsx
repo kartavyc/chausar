@@ -56,7 +56,7 @@ function FolderButton({ id }: { id: string }) {
   );
 }
 
-type Snapshot = ChannelFolders & { agentIds: string[]; agents: Agent[]; open: boolean };
+type Snapshot = ChannelFolders & { agentIds: string[]; agents: Agent[]; open: boolean; rosterEvent: number };
 
 function FolderDialog({
   id,
@@ -70,7 +70,28 @@ function FolderDialog({
   const engine = useEngine();
   const workspace = useWorkspace().id;
   const [version, resetDraft] = useState(0);
+  const [rosterEvent, setRosterEvent] = useState(0);
+  const latestRosterEvent = useRef(0);
   const savingNow = useRef(false);
+  useLayoutEffect(
+    () =>
+      engine.onEvent((event) => {
+        if (event.workspace_id !== workspace || event.topic !== "conversations" || event.entity_id !== id)
+          return;
+        const { data } = event;
+        if (
+          data &&
+          typeof data === "object" &&
+          "audience_changed" in data &&
+          data.audience_changed === true
+        ) {
+          // Revoke the displayed review even if checking the folders on disk is slow.
+          latestRosterEvent.current = event.seq;
+          setRosterEvent(event.seq);
+        }
+      }),
+    [engine, id, workspace],
+  );
   const current = useQuery<Snapshot, EngineError>({
     queryKey: [readFolders, workspace, id],
     meta: { topics: ["conversations", "agents", "devices", "workspaces"] },
@@ -78,6 +99,7 @@ function FolderDialog({
     gcTime: 0,
     queryFn: async ({ signal }) => {
       const options = { workspace, signal, repeatable: true };
+      const rosterEvent = latestRosterEvent.current;
       try {
         // The reviewed revision must be at least as old as the roster shown beside it.
         const folders = await engine.call(readFolders, { id }, options);
@@ -85,7 +107,7 @@ function FolderDialog({
           engine.call("conversations.get", { id }, options),
           engine.call("agents.list", { include_archived: true }, options),
         ]);
-        return { ...folders, agentIds: chat.agent_ids, agents, open: chat.state === "open" };
+        return { ...folders, agentIds: chat.agent_ids, agents, open: chat.state === "open", rosterEvent };
       } catch (error) {
         throw asError(error);
       }
@@ -107,7 +129,12 @@ function FolderDialog({
     if (!savingNow.current) close();
   };
   const commit = (input: SetChannelFolders) => {
-    if (savingNow.current || engine.status.state !== "online") return;
+    if (
+      savingNow.current ||
+      engine.status.state !== "online" ||
+      current.data?.rosterEvent !== latestRosterEvent.current
+    )
+      return;
     savingNow.current = true;
     save.mutate(input, {
       onSuccess: close,
@@ -119,9 +146,12 @@ function FolderDialog({
       },
     });
   };
-  const reload = async () => {
+  const refresh = async () => {
     const result = await current.refetch({ cancelRefetch: false });
-    if (result.isSuccess) {
+    if (result.isSuccess && result.data.rosterEvent === latestRosterEvent.current) return result.data;
+  };
+  const reload = async () => {
+    if (await refresh()) {
       save.reset();
       resetDraft((number) => number + 1);
     }
@@ -143,15 +173,13 @@ function FolderDialog({
           key={version}
           id={id}
           current={current.data}
+          rosterEvent={rosterEvent}
           fetching={current.isFetching}
           readError={current.error}
           saveError={save.error}
           saving={save.isPending}
           retry={() => void current.refetch()}
-          refresh={async () => {
-            const result = await current.refetch({ cancelRefetch: false });
-            if (result.isSuccess) return result.data;
-          }}
+          refresh={refresh}
           reload={() => void reload()}
           close={dismiss}
           savingNow={savingNow}
@@ -170,6 +198,7 @@ function FolderDialog({
 function FolderEditor({
   id,
   current,
+  rosterEvent,
   fetching,
   readError,
   saveError,
@@ -184,6 +213,7 @@ function FolderEditor({
 }: {
   id: string;
   current: Snapshot;
+  rosterEvent: number;
   fetching: boolean;
   readError: EngineError | null;
   saveError: EngineError | null;
@@ -203,6 +233,7 @@ function FolderEditor({
   const [original] = useState(() => ({
     revision: current.revision,
     agentIds: current.agentIds,
+    rosterEvent: current.rosterEvent,
     paths: current.folders.map(({ path }) => path),
   }));
   const [paths, setPaths] = useState(original.paths);
@@ -227,8 +258,10 @@ function FolderEditor({
   );
 
   const changedSince = (snapshot: Snapshot) =>
-    snapshot.revision !== original.revision || !sameList(original.agentIds, snapshot.agentIds);
-  const stale = changedSince(current);
+    snapshot.revision !== original.revision ||
+    snapshot.rosterEvent !== original.rosterEvent ||
+    !sameList(original.agentIds, snapshot.agentIds);
+  const stale = original.rosterEvent !== rosterEvent || changedSince(current);
   const unavailable = new Set(
     current.folders.filter((folder) => folder.available === false).map(({ path }) => path),
   );
