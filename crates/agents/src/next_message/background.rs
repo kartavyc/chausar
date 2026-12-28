@@ -85,7 +85,7 @@ struct ChatSuggestion {
 pub(super) struct Request {
     pub(super) input: SuggestNext,
     revision: Option<Grant>,
-    mark: i64,
+    pub(super) mark: i64,
     #[serde(default)]
     pub(super) review: Option<String>,
     #[serde(default)]
