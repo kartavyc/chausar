@@ -13,8 +13,9 @@ const shell = read("src/lib.rs");
 test("only the app windows can subscribe, unsubscribe and read notification permission", () => {
   const files = readdirSync(new URL("capabilities/", root));
   assert.deepEqual(files, ["default.json"]);
-  const { identifier, windows, permissions, description, $schema, ...extra } =
-    JSON.parse(read("capabilities/default.json"));
+  const { identifier, windows, permissions, description, $schema, ...extra } = JSON.parse(
+    read("capabilities/default.json"),
+  );
   assert.equal(identifier, "default");
   assert.deepEqual(windows.sort(), ["compact", "main", "main-*"]);
   // The notification plugin reads permission on startup. Native Rust code
@@ -75,10 +76,7 @@ test("each bundled native command remains registered behind the same guard", () 
   const registration =
     /\.invoke_handler\(account_passkey::invoke_handler\(permissions::trusted\(tauri::generate_handler!\[([^\]]+)\]\)\)\)/;
   const entries = registration.exec(shell)?.[1];
-  assert.ok(
-    entries,
-    "Install the local-page check before dispatching application commands",
-  );
+  assert.ok(entries, "Install the local-page check before dispatching application commands");
   assert.deepEqual(
     entries
       .split(",")
@@ -88,10 +86,7 @@ test("each bundled native command remains registered behind the same guard", () 
     commands,
   );
   assert.equal(shell.match(/\.invoke_handler\(/g)?.length, 1);
-  assert.match(
-    shell,
-    /\.on_permission_request\(permissions::microphone_only\)/,
-  );
+  assert.match(shell, /\.on_permission_request\(permissions::microphone_only\)/);
   assert.match(shell, /\.on_new_window\([\s\S]*?NewWindowResponse::Deny/);
   assert.equal(shell.match(/permissions::local_script\(/g)?.length, 2);
 });
@@ -124,11 +119,7 @@ test("bundled pages receive the connection on each platform, servers and frames 
     const window = {};
     window.top = frame ? {} : window;
     runInNewContext(
-      "(function(){" +
-        guard +
-        "inChausar(" +
-        windows +
-        ",function(){window.ready = true;});})();",
+      "(function(){" + guard + "inChausar(" + windows + ",function(){window.ready = true;});})();",
       {
         window,
         URL,
@@ -199,16 +190,7 @@ test("the hardened Mac build has only the audio entitlement and explains voice u
 
 test("the Mac menu preserves native editing and keeps the inspector out of releases", () => {
   const menu = read("src/app_menu.rs");
-  for (const action of [
-    "undo",
-    "redo",
-    "copy",
-    "cut",
-    "paste",
-    "select_all",
-    "close_window",
-    "fullscreen",
-  ])
+  for (const action of ["undo", "redo", "copy", "cut", "paste", "select_all", "close_window", "fullscreen"])
     assert.ok(menu.includes(`Native::${action}(app, None)`), action);
   assert.match(menu, /"mac-quit" => quit\(app\)/);
   assert.match(menu, /Some\("Cmd\+Q"\)/);
@@ -222,28 +204,17 @@ test("the Mac menu preserves native editing and keeps the inspector out of relea
 
 test("only the active main window may check screen access or open a fixed privacy pane", () => {
   const screen = read("src/screen.rs");
-  assert.match(
-    screen,
-    /label == "main" && crate::permissions::local\(label, url\) && focused && visible/,
-  );
+  assert.match(screen, /label == "main" && crate::permissions::local\(label, url\) && focused && visible/);
   assert.match(screen, /fn screen_access\([^{]+\{\s*ensure_main\(&window\)\?/);
   assert.match(screen, /fn open_privacy\([^{]+\{\s*ensure_main\(&window\)\?/);
   assert.match(screen, /let url = pane\(&permission\)\?/);
   assert.match(screen, /CGPreflightScreenCaptureAccess\(\)/);
-  assert.doesNotMatch(
-    screen,
-    /CGRequestScreenCaptureAccess|\.arg\(&?permission\)/,
-  );
+  assert.doesNotMatch(screen, /CGRequestScreenCaptureAccess|\.arg\(&?permission\)/);
   assert.deepEqual(
-    [
-      ...screen.matchAll(
-        /"([\w-]+)" => Ok\("x-apple\.systempreferences:[^"]+\?Privacy_(\w+)"\)/g,
-      ),
-    ].map(([, key, pane]) => [key, pane]),
-    [
-      ["microphone", "Microphone"],
-      ["screen", "ScreenCapture"],
-    ],
+    [...screen.matchAll(/"([\w-]+)" => Ok\("x-apple\.systempreferences:[^"]+\?Privacy_(\w+)"\)/g)].map(
+      ([, key, pane]) => [key, pane],
+    ),
+    [["microphone", "Microphone"], ["screen", "ScreenCapture"]],
   );
 });
 
@@ -256,18 +227,12 @@ test("the optional Mac activity strip stays native, aggregate and outside the ca
   assert.match(panel, /NSWorkspaceScreensDidSleepNotification/);
   assert.match(panel, /NSWorkspaceSessionDidResignActiveNotification/);
   assert.match(read("src/screen.rs"), /without_strip\(app,\s*pick_area\)/);
-  assert.doesNotMatch(
-    panel + controls,
-    /Webview|\.call(_in)?\(|token|microphone|\.eval\(/,
-  );
+  assert.doesNotMatch(panel + controls, /Webview|\.call(_in)?\(|token|microphone|\.eval\(/);
 });
 
 test("the floating browser picture has no webview, persistence, credentials or tab controls", () => {
   const panel = read("src/picture/mac.rs");
-  assert.doesNotMatch(
-    panel,
-    /WebviewWindowBuilder|\.call(_in)?\(|token|\.eval\(|std::fs|setFrameAutosave/,
-  );
+  assert.doesNotMatch(panel, /WebviewWindowBuilder|\.call(_in)?\(|token|\.eval\(|std::fs|setFrameAutosave/);
   assert.match(panel, /setRestorable\(false\)/);
   assert.match(panel, /setSharingType\(NSWindowSharingType::None\)/);
   assert.match(panel, /setAllowsCutCopyPaste\(false\)/);
