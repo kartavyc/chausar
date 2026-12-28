@@ -48,8 +48,8 @@
       {
         "id": "OB-agents-008",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-removal.spec.ts",
-        "note": "English and Hindi desktop checks cover cancelled removal, changed work and recreating a name. A replacement gets a fresh folder. The old instructions and linked or shared chats remain. Unlike upstream deletion, Chausar deliberately retains workspace files."
+        "file": "crates/engine/tests/agent_removal_commands.rs",
+        "note": "Reviewed removal stops tracked commands and retries disposal of empty private folders. Linked folders, saved outputs and nonempty scratch space remain. Detached processes may outlive a command."
       },
       {
         "id": "OB-agents-009",
@@ -107,9 +107,9 @@
       },
       {
         "id": "OB-agents-018",
-        "status": "partial",
-        "file": "crates/engine/tests/check_in_ai.rs",
-        "note": "Check-ins can run from a schedule, see a revised agent choice when due and pause before a queued turn. Local tests use simulated providers. Check proactive reporting over multiple unattended days."
+        "status": "tested",
+        "file": "crates/engine/tests/routine_reports.rs",
+        "note": "The real scheduler delivered changed work once over seven simulated days, including a restart and a pause. The provider and clock were local fixtures."
       },
       {
         "id": "OB-agents-019",
@@ -271,7 +271,7 @@
         "id": "OB-messaging-010",
         "status": "partial",
         "file": "ui/tests/e2e/chat-next.spec.ts",
-        "note": "After explicit consent, a suggested question can be prepared while the owner is away. Tab drafts it and Escape dismisses it. Support for every listed provider and low-cost sampling remains open."
+        "note": "With consent, a follow-up can appear without another prompt. Tab drafts it and Escape dismisses it. A changed model invalidates queued samples. Live support and sampling cost across all providers remain unverified."
       },
       {
         "id": "OB-messaging-011",
@@ -630,14 +630,14 @@
       {
         "id": "OB-providers-013",
         "status": "partial",
-        "file": "ui/tests/e2e/ai-accounts.spec.ts",
-        "note": "Owners can name separate OpenAI, Anthropic, Gemini and OpenRouter API accounts, choose one, order backups, or pin one to an agent. There is no automatic quota balancing or pool of CLI sign-ins."
+        "file": "crates/providers/src/models/quota/tests.rs",
+        "note": "Opt-in balancing compares current reported capacity only among allowed shared API accounts. Manual order and pins still apply. CLI account pooling and live limits remain unverified."
       },
       {
         "id": "OB-providers-014",
         "status": "partial",
-        "file": "ui/tests/e2e/ai-accounts.spec.ts",
-        "note": "The owner can compare reported plan limits and reset times when choosing an AI for a chat. Old and unavailable readings are labelled. Automatic checks before a waiting task resumes are unverified."
+        "file": "crates/agents/tests/quota_resume.rs",
+        "note": "Waiting work checks the quota window and workspace access again. A new full window extends the wait. An old undated reading cannot block forever. Live provider refresh and the rail display remain open."
       },
       {
         "id": "OB-providers-015",
@@ -744,8 +744,8 @@
       {
         "id": "OB-browser-006",
         "status": "partial",
-        "file": "docs/browser-saved-signins.md",
-        "note": "Local tests cover HTTPS origins, import, locking, profile deletion, account removal and private attachment replacement. The engine masks logins and contacts. Agent-assisted protected login entry and capture suppression remain open."
+        "file": "crates/browser/tests/checkout_takeover.rs",
+        "note": "Private checkout blocks agent inspection while the owner has the tab. Local tests cover relocking and private capture controls. Protected agent entry of saved credentials remains open."
       },
       {
         "id": "OB-browser-007",
@@ -870,8 +870,8 @@
       {
         "id": "OB-computer_use-005",
         "status": "partial",
-        "file": "ui/src/features/chat/ask-screen.tsx",
-        "note": "The Mac can select and mark up a screen region for chat. The same shortcut and capture path are missing elsewhere."
+        "file": "apps/desktop/src-tauri/src/screen_key.rs",
+        "note": "An opt-in shortcut opens a local selection for markup and a question. The Mac binding tests passed. Windows and Linux have Alt+Q and selected-area adapters. Physical capture, OS shortcut delivery and multi-display placement are unverified."
       },
       {
         "id": "OB-computer_use-006",
@@ -937,7 +937,7 @@
         "id": "OB-marketplace-002",
         "status": "partial",
         "file": "ui/tests/e2e/market-app-directory.spec.ts",
-        "note": "Search 267 pinned services by category or name. At b5aaf5a6, 257 have setup routes. Checks cover keyboard and Hindi review, named accounts, approved addresses, tool checks, keys and workspace policy. Eight local program entries and two withdrawn entries have no setup route in this build. Live sign-in is unverified."
+        "note": "Of 267 pinned services, 250 have web setup, seven have direct routes and eight have local program setup. Excalidraw and HeyReach have no route. Live sign-in and hosted catalogue updates remain unverified."
       },
       {
         "id": "OB-marketplace-003",
@@ -1296,8 +1296,8 @@
       {
         "id": "OB-workflows-009",
         "status": "partial",
-        "file": "crates/workflows/tests/drafts.rs",
-        "note": "Agents can draft and correct a workflow. The live cursor showing each change on the canvas is absent."
+        "file": "ui/tests/unit/workflow-agent-focus.test.tsx",
+        "note": "The canvas highlights a step changed by an agent and offers to focus it. Agent drafting and corrections are supported. End-to-end confirmation of concurrent owner edits remains open."
       },
       {
         "id": "OB-workflows-010",
@@ -1314,8 +1314,8 @@
       {
         "id": "OB-workflows-012",
         "status": "partial",
-        "file": "crates/workflows/tests/surfaces.rs",
-        "note": "Paid media steps wait for approval and run once. Estimates in credits for each model on the canvas are unverified."
+        "file": "ui/tests/e2e/workflow-media-cost.spec.ts",
+        "note": "The canvas shows known dollar estimates, free steps and unknown prices separately after reopening in English or Hindi. Paid steps require review. Provider credit estimates remain open."
       },
       {
         "id": "OB-workflows-013",
@@ -1477,7 +1477,7 @@
         "id": "OB-automation-012",
         "status": "partial",
         "file": "ui/tests/e2e/teach-task.spec.ts",
-        "note": "Chat Tools can teach a task, discard a typed draft or save it as an unpublished manual workflow. Browser recording is separate and arbitrary computer actions are not recorded."
+        "note": "A browser demonstration can become a chat task, unpublished workflow or draft skill. Local checks start with recorded fixtures. Arbitrary desktop recording remains open."
       },
       {
         "id": "OB-automation-013",
@@ -1643,9 +1643,9 @@
       },
       {
         "id": "OB-onboarding-008",
-        "status": "missing",
-        "file": "",
-        "note": "There is no timed commercial licence reminder."
+        "status": "partial",
+        "file": "ui/tests/e2e/billing.spec.ts",
+        "note": "One optional service reminder appears after 14 active UTC days on the device for that billing connection. The local test saw no provider traffic before opening billing. This is a service offer, separate from software licensing."
       },
       {
         "id": "OB-onboarding-009",
@@ -1937,9 +1937,9 @@
       },
       {
         "id": "OB-account-006",
-        "status": "missing",
-        "file": "LICENSE",
-        "note": "Chausar uses the GNU Affero licence. There is no in-app commercial licence upgrade."
+        "status": "partial",
+        "file": "ui/tests/e2e/billing.spec.ts",
+        "note": "Owners can review optional commercial service plans offered by their provider. Chausar keeps the GNU Affero licence and has no commercial software licence upgrade."
       },
       {
         "id": "OB-account-007",
@@ -2330,9 +2330,9 @@
         "id": "RZ-024",
         "area": "Connections",
         "name": "Import selected OpenAPI actions",
-        "status": "partial",
-        "file": "apps/api-tools/tests/forms.test.mjs",
-        "note": "Selected multipart writes now accept bounded file data. Local bridge tests check the selected schema, safe names and file types. Desktop approval for multipart writes and live endpoints remain unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/api-writes.spec.ts",
+        "note": "Selected API actions require review of JSON, form data, files and deletes. A changed request sent nothing. The approved multipart request arrived once on loopback.",
         "upstream": [
           "packages/adapters/src/integrations/installed-api-tools.ts"
         ]
@@ -2341,9 +2341,9 @@
         "id": "RZ-025",
         "area": "Connections",
         "name": "Discover GraphQL queries and mutations",
-        "status": "partial",
+        "status": "tested",
         "file": "apps/api-tools/tests/introspect.test.mjs",
-        "note": "The importer reads schema files or a named endpoint after explicit confirmation. It requires separate selection of queries and mutations. Local tests cover cancellation, malformed schemas, response limits and redirects. Live services remain unverified.",
+        "note": "An owner can confirm a schema source and choose individual queries or mutations. Local GraphQL tests cover cancellation, malformed schemas, response limits and redirects. No external service was contacted.",
         "upstream": [
           "packages/adapters/src/integrations/graphql-connectors.ts"
         ]
@@ -2621,8 +2621,8 @@
         "area": "Desktop",
         "name": "Open a deep link on a second launch",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/src/lib.rs",
-        "note": "The shell handles open and pairing routes on another launch. Choosing a running server by origin and routing an installed page app need separate handling.",
+        "file": "apps/desktop/src-tauri/src/page_apps/launch.rs",
+        "note": "A desktop link is checked against the origin of the running engine and an installed page grant. The Mac unit suite passed. Native link delivery and the other systems remain unverified.",
         "upstream": [
           "apps/desktop/src/main/windows/deep-link.ts",
           "apps/desktop/src/main/windows/second-instance.ts"
@@ -2890,9 +2890,9 @@
         "id": "RZ-073",
         "area": "Connections",
         "name": "Choose default, allow, ask or block for a tool",
-        "status": "partial",
-        "file": "ui/src/features/connections/access.tsx",
-        "note": "Rules can target one agent or all agents and workflows. An allowance is tied to the reviewed definition. The effect of a separate organization restriction on those choices is unverified.",
+        "status": "tested",
+        "file": "crates/connect/tests/mcp_team_access.rs",
+        "note": "Individual and team decisions both apply to reviewed tools. A new restriction closes the session while preserving retry of an undispatched call. Local tools only.",
         "upstream": [
           "apps/web/src/pages/plugins/tool-permissions.tsx",
           "packages/adapters/src/mcp/mcp-tool-permissions.ts"
@@ -3041,9 +3041,9 @@
         "id": "RZ-086",
         "area": "Connections",
         "name": "Inspect nested actions before approving a tool batch",
-        "status": "partial",
-        "file": "crates/connect/tests/mcp_dispatch.rs",
-        "note": "Checks cover nested calls for selected Composio mail, Slack and X actions. Read-only settings and denied inner actions still apply. Editing individual actions and arbitrary provider batches remain open.",
+        "status": "tested",
+        "file": "ui/tests/e2e/mcp-message-review.spec.ts",
+        "note": "Inspect and remove individual nested calls in supported Composio batches before deciding. Only retained Gmail and Slack actions reached the local receiver, once each. Other batch formats are outside this check.",
         "upstream": [
           "packages/adapters/src/providers/integration/composio/composio-batch.ts",
           "packages/adapters/src/mcp/mcp-action-approval.ts"

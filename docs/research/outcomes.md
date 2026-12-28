@@ -5,7 +5,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Entry | Try to break the promise | Test | Minimum | Saved evidence |
 | --- | --- | --- | --- | --- |
 | Agents → First task | Reply with a suggestion or write in Hindi. Restart, reject a duplicate and retry a pending answer after losing write access. | agent-first-task | 3 | |
-| Settings → AI backups | Give three accounts the same model. Exhaust two in order and verify that a pinned selection waits and a refusal stops. | ai-backup-order | 1 | |
+| Settings → AI backups | Give three accounts the same model. Exhaust two in order and verify that a pinned selection waits and a refusal stops. | ai-backup-order | 2 | |
 | Settings → AI usage | Run a model and an agent in one workflow, restart and compare the daily breakdown with the exported costs. | ai-usage | 3 | |
 | Start → Look for AI apps | Delay discovery, fail it and retry. Keep the key option available throughout and never claim that a failed scan found no programs. | provider-discovery | 1 | |
 | Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 5 | codex-copy.png codex-mobile.png progress.png |
@@ -213,7 +213,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 
 See [the product references](feature-sources.md) for the tasks behind these checks and what remains to be demonstrated.
 | Chat → Separate discussions | Change the lead and readers of a group, remove an agent, check drafts and reopen only discussions that were open when the group closed. Set the work limit and continue a held handoff in Hindi. | chat-discussions | 5 | |
-| Chat → Next question | Require consent and show an optional draft after leaving the chat. Verify dismissal survives refresh and accepting never sends it. | chat-next | 4 | suggestion.png |
+| Chat → Next question | Require consent and show an optional draft after leaving the chat. Verify dismissal survives refresh and accepting never sends it. | chat-next | 5 | suggestion.png |
 | Chat → Scheduled research | Handle a missing skill, schedule a report and change AI after restart. Check the exact cited revision against a conflicting later edit. | scheduled-research | 1 | scheduled.png report.png missing-skill.png answer.png provenance.png |
 | Chat → Resume a team | Interrupt one specialist, restore only the unfinished work and have a separate reviewer check the delivered bytes against their sources. | chat-team-recovery | 2 | together.png blocked.png delivery.png replies-hi.png |
 | Chat → Invite to a meeting | Review a link without sending. Cancel a waiting guest, visit again and keep each visit’s transcript and private notes separate. | chat-meeting-invite | 2 | |
@@ -226,7 +226,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Careers → Candidate engagement | Check consent, evidence, job fit, approved CV handoff and the weekly report. Keep a reported application and an unverified receipt distinct from confirmation. | careers-engagement | 1 | confirmed.png weekly-report.png |
 | Careers → Customer payment | Return to a candidate, recheck an unpaid link and reopen the confirmation after restart. Reject a short payment, a different currency and a replacement account. | careers-payments | 5 | provider-confirmed.png |
 | Settings → Customer export | Save a named customer’s data, check the contents and exercise the same path in Hindi. | privacy-export | 2 | |
-| Settings → Billing access | Delay an answer past expiry or disconnect. Remove an owner or reduce access and verify restored privileges do not revive old replies. | billing | 3 | |
+| Settings → Billing access | Delay an answer past expiry or disconnect. Remove an owner or reduce access and verify restored privileges do not revive old replies. | billing | 4 | |
 | Settings → Experiments | Check that background reviews require a supported account and owner consent. Exclude a member from both the control and search results. | server-experiments | 4 | |
 | Desktop → Mac menu | Check the active window, fixed menu entries, view-only restrictions and manual update policy using a simulated native menu. | mac-menu | 2 | |
 | Settings → Verification email | Save from two windows. Refuse a delayed setup and a confirmation based on an old revision. | account-email | 1 | |
@@ -306,7 +306,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Inbox → Telegram groups | Approve a member, decline a second and end access without sending a group reply. | inbox-telegram-groups | 1 | |
 | Settings → Transfer agents | Preview the archive in another local instance before importing selected agents and settings. | instance-transfer | 1 | |
 | Marketplace → Share agent | Review and install a template with selected skills and paused routines. | market-agent-sharing | 2 | |
-| Chat → Review outgoing message | Decline a send and approve an edited draft without changing threads or accounts. | mcp-message-review | 1 | |
+| Chat → Review outgoing message | Decline a send and approve an edited draft without changing threads or accounts. | mcp-message-review | 2 | |
 | Routines → Watch files | Review the files a routine watches and recover from an invalid selection. | routine-file-watch | 2 | |
 | Connections → Team tools | Limit a team to selected tools and restore the original offer. | team-tool-policy | 1 | |
 | Work → Tasks and side chats | Find tasks and side conversations together, then reopen the original item. | work-side-chats | 2 | |
@@ -333,7 +333,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → First responder | Change the lead, reload, reply to the former lead and remove them. Check the recipient for each request. | channel-first-responder | 1 | |
 | Settings → Git commit credit | Turn on optional credit for the server. Override the choice on one agent and restore inheritance. Check Hindi and reload. | commit-attribution | 2 | |
 | Select API tools | Review the saved specification, then check that only the chosen OpenAPI operations and GraphQL queries are offered. | api-tools | 1 | |
-| Review an API change | Decline the first request, allow the next once and check the uncertain receipt after a service error. | api-writes | 3 | |
+| Review an API change | Decline the first request, allow the next once and check the uncertain receipt after a service error. | api-writes | 4 | |
 | Review a standing permission | Compare the current and proposed rule, then change the saved rule before answering in each autonomy setting. | chat-permission-change | 4 | |
 | Recall an old arrangement | Check the source of a disputed memory, settle it and search past notes in English and Hindi. | memory | 2 | |
 | Manage model choices | Pin and hide models, reload and check that the changes stay in one workspace without switching its AI. | model-list | 1 | |
@@ -365,7 +365,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Permissions → Concurrent spending reviews | Settle a pending receipt between reviews. Remove a paired owner and archive an open workspace. | spending-limit-change | 2 | |
 | Team → Owner devices | Review paired owners, cancel, handle a changed list and end only the selected access from the host. | team-owner-access | 1 | |
 | Mail → Member review | Grant and remove one device’s ability to review waiting mail without sending it. | member-mail-permission | 1 | |
-| Chat → Teach a task | Keep the existing draft, discard a lesson safely or save an unpublished manual workflow after review. | teach-task | 3 | |
+| Chat → Teach a task | Keep the existing draft, discard a lesson safely or save an unpublished manual workflow after review. | teach-task | 7 | |
 | App Studio → Share a snapshot | Share saved display values behind a passcode, review an update, stop the link and check expiry. | app-studio-sharing | 1 | |
 | Settings → Memory review model | Confirm the model and spending limit, check access after restart and turn off automatic review. | memory-review-ai | 1 | |
 | Inbox → Slack channel routing | Change the default bot and confirm that pinned channels and individual threads keep their own choices. | inbox-slack-channel | 1 | |
@@ -377,6 +377,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Settings → Diagnostics | Review daily usage, open a redacted draft without sending and check that a viewer cannot read owner information. | support-diagnostics | 2 | |
 | Apps → Open a desktop link | Inspect a package, recover from a withdrawn preview and verify that opening a link installs nothing. | market-desktop-link | 3 | |
 | Workflows → Choose AI for one step | Review and publish a scheduled step without changing the agent or sending a prompt. | workflow-step-ai | 1 | |
+| Workflows → Media cost before a run | Compare known, free and unknown estimates after reopening in English and Hindi. No generation, approval or charge. | workflow-media-cost | 2 | |
 
 ## Repeat locally
 
