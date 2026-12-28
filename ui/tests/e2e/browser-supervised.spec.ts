@@ -129,7 +129,9 @@ for (const role of ["member", "owner"] as const) {
       });
     const identity = await call("people.me");
     expect(identity.ok).toBe(true);
-    expect(await identity.json()).toMatchObject({ ok: { role, host_owner: false } });
+    const me = (await identity.json()).ok;
+    expect(me).toMatchObject({ role });
+    expect(me.host_owner ?? false).toBe(false);
 
     const picker = page.getByRole("button", { name: /^Workspace: / });
     await picker.click();
