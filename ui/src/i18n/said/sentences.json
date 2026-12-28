@@ -625,6 +625,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "A manually entered chart cannot trigger alerts.",
+      "crate": "dashboards"
+    },
+    {
       "text": "A member or viewer can see every workspace. Limit their access in Phones and computers before starting.",
       "crate": "server"
     },
@@ -3663,6 +3667,10 @@
     {
       "text": "Check the candidate file, the agreed price and the original reply before trying again.",
       "crate": "market"
+    },
+    {
+      "text": "Check the chart data and chart type.",
+      "crate": "dashboards"
     },
     {
       "text": "Check the chat and select the open app again.",
@@ -7197,6 +7205,10 @@
       "crate": "agents"
     },
     {
+      "text": "Find the exact package for local review",
+      "crate": "market"
+    },
+    {
       "text": "Find this workspace’s team chat",
       "crate": "agents"
     },
@@ -10115,6 +10127,10 @@
     {
       "text": "Make a new site instead.",
       "crate": "content"
+    },
+    {
+      "text": "Make a public marketplace preview",
+      "crate": "market"
     },
     {
       "text": "Make a sender pairing code",
@@ -14289,6 +14305,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Remove addresses and private details from the public title and summary.",
+      "crate": "market"
+    },
+    {
       "text": "Remove an MCP server",
       "crate": "connect"
     },
@@ -15059,6 +15079,10 @@
     {
       "text": "Revise it first, or make a new offer.",
       "crate": "business"
+    },
+    {
+      "text": "Revoke a marketplace preview link",
+      "crate": "market"
     },
     {
       "text": "Revoke a model client key",
@@ -16683,6 +16707,10 @@
     {
       "text": "Shape",
       "crate": "content"
+    },
+    {
+      "text": "Share a marketplace preview with anyone with the link for one hour",
+      "crate": "market"
     },
     {
       "text": "Share a reviewed excerpt with one agent",
@@ -24355,6 +24383,10 @@
     {
       "text": "Too many files with that name are already there.",
       "crate": "files"
+    },
+    {
+      "text": "Too many preview links. Revoke one or wait an hour.",
+      "crate": "market"
     },
     {
       "text": "Too many tries. Please wait ten minutes.",

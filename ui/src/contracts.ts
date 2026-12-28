@@ -8700,6 +8700,26 @@ export type MarketPower = {
   caution?: string | null;
 };
 
+export type MarketPreviewCreated = {
+  path: string;
+  link: MarketPreviewLink;
+};
+
+export type MarketPreviewLink = {
+  id: string;
+  kind: MarketPackageKind;
+  title: string;
+  version: string;
+  expires_at: number;
+};
+
+export type MarketPreviewTarget = {
+  kind: MarketPackageKind;
+  id: string;
+  source: string;
+  content: string;
+};
+
 export type MarketPublisher = {
   /** Short and lower-case, such as `chausar` or `ledgerline`. */
   id: string;
@@ -8801,6 +8821,8 @@ export type MarketSubmission = {
 export type MarketSubmissions = {
   can_review: boolean;
   items: MarketSubmission[];
+  /** Local management handles, never the secret URLs. */
+  preview_links?: MarketPreviewLink[] | null;
   /** The pending submissions across this service, visible only on the host. */
   review_queue?: QueuedSubmission[] | null;
 };
@@ -20363,7 +20385,7 @@ export type Widget = {
   id?: string;
   kind: string;
   title: string;
-  /** An `objects.query` input (it has `type`), or `{op, input}` for a whitelisted read operation. Text widgets have none. */
+  /** An `objects.query` input (it has `type`), or `{op, input}` for a whitelisted read operation. Text and manually entered charts have none. */
   query?: unknown;
   options?: Record<string, unknown>;
   layout?: Layout;
@@ -23184,6 +23206,12 @@ export interface Ops {
   "market.installation": { input: MarketInstallation; output: MarketInstalled };
   /** What is installed from the marketplace (read) */
   "market.installed": { input: MarketSearch; output: MarketFound };
+  /** Make a public marketplace preview (publish) */
+  "market.preview_link_create": { input: MarketPreviewTarget; output: MarketPreviewCreated };
+  /** Revoke a marketplace preview link (admin) */
+  "market.preview_link_revoke": { input: ById; output: Done };
+  /** Find the exact package for local review (read) */
+  "market.preview_target": { input: ById; output: MarketPreviewTarget };
   /** Remove an installed package (delete) */
   "market.remove": { input: MarketInstallation; output: MarketRemoved };
   /** Preview a pinned repository plugin (fetch) */
