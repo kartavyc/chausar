@@ -230,7 +230,8 @@ async fn review_never_resubmits_invalid_json_or_provider_errors() {
         let i = draft(&chat, &a, &b, "Who can review the poster?");
         let result = d.call(REVIEW, i).await;
         assert_eq!(calls.load(Ordering::SeqCst), 1, "{failure:?}: {result:?}");
-        assert_eq!(result.unwrap_err().code, Code::Uncertain, "{failure:?}");
+        let expected = if failure.is_none() { Code::InvalidInput } else { Code::Uncertain };
+        assert_eq!(result.unwrap_err().code, expected, "{failure:?}");
         assert!(backup.seen().is_empty());
         assert!(messages(&d, &chat).await.is_empty());
         assert_eq!(routed_runs(&d, &chat), 0);

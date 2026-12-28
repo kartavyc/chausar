@@ -73,7 +73,8 @@ pub(crate) async fn review(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
     run(c, t, false, 1, None, Mode::Ordinary).await
 }
-/// One explicit request on the account checked at dispatch.
+/// One explicit request on the account checked at dispatch. A completed
+/// response that fails its schema returns no data and cannot be acted on.
 pub(crate) async fn review_on(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
     t.tools = None;
     run(c, t, false, 1, Some(client), Mode::OneRequest).await
@@ -235,6 +236,12 @@ async fn run(
         };
         match crate::json::fit(e.data, &e.text, schema) {
             Ok(v) => return Ok(Thought { text: e.text, data: Some(v), by, tokens, cost_micros }),
+            // The provider completed the single request. Its receipt is definitive
+            // even if the response was unusable. The caller must validate data
+            // before assigning work. Never resend the prompt for correction.
+            Err(_) if matches!(mode, Mode::OneRequest) => {
+                return Ok(Thought { text: String::new(), data: None, by, tokens, cost_micros });
+            }
             Err(why) => {
                 last = why;
                 prompt = format!("{}\n\nYour last answer did not fit: {last}. Answer again.", t.prompt);

@@ -180,6 +180,50 @@ async fn a_replayed_send_reuses_one_selection_and_two_independent_tasks_in_the_d
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_unusable_completed_selection_is_charged_once_and_never_marked_uncertain() {
+    let d = metered_desk(None).await;
+    let (chat, _) = team(&d).await;
+    enable(&d, &chat, 2).await;
+    d.brain.then([answer("This is not a list of recipients.")]);
+    let request = json!({
+        "conversation_id":chat, "text":"Review the poster.",
+        "request_id":uuid::Uuid::new_v4().to_string()
+    });
+    let sent = d.ok("messages.send", request.clone()).await;
+    let message = text(&sent, "message_id");
+    settled(&d, &message).await;
+    assert_eq!(d.ok("messages.send", request).await, sent);
+    assert!(runs(&d, &chat).await.is_empty());
+    let route = format!("route:{message}");
+    let records =
+        d.k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT r.state, r.attempts, count(u.turn), sum(u.cost_micros)
+             FROM receipts r JOIN usage_records u ON r.key=u.run_id
+             WHERE r.key=? AND r.tool='agents.route_channel' GROUP BY r.id",
+                    [&route],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, i64>(1)?,
+                            r.get::<_, i64>(2)?,
+                            r.get::<_, i64>(3)?,
+                        ))
+                    },
+                )?)
+            })
+            .unwrap();
+    assert_eq!(records, ("confirmed".into(), 1, 1, 50));
+    assert_eq!(d.brain.seen().iter().filter(|s| s.run_id == route).count(), 1);
+    let messages = d.ok("messages.list", json!({"conversation_id":chat})).await;
+    assert_eq!(messages.as_array().unwrap().len(), 2);
+    assert_eq!(messages[0]["sender"]["kind"], "chausar");
+    assert!(messages[0]["parts"][0]["text"].as_str().unwrap().contains("could not choose recipients"));
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn manual_default_mentions_replies_the_only_available_agent_and_zero_limit_use_no_selection() {
     let d = Desk::new(Scripted::replying(|_| vec![answer("Ready.")])).await;
     let (chat, [lead, design, research]) = team(&d).await;
