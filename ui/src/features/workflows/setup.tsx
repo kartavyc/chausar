@@ -8,7 +8,9 @@ import type { Config, Def, Step } from "./model";
 import type { Names } from "./names";
 import { FieldsEditor, Labels, Named, Part, Rules, Span } from "./rows";
 import { StartSetup } from "./start-setup";
+import { toolProblem } from "./tool-input-words";
 import { ToolSetup } from "./tool-setup";
+import type { ToolDrafts } from "./typed-tool-input";
 import { ValueField } from "./values";
 
 type Case = { id: string; label?: string; op?: string; to?: unknown };
@@ -20,6 +22,8 @@ export type SetupProps = {
   workflow: string;
   names: Names;
   problems: WorkflowProblem[];
+  problemFocus?: WorkflowProblem;
+  toolDrafts: Map<string, ToolDrafts>;
   /** Change settings; `undefined` takes one away. */
   set: (change: Config, field?: string) => void;
   /** Change the workflow itself, such as its start form. */
@@ -30,18 +34,19 @@ const beside: Partial<Record<NodeKind, RegExp>> = {
   trigger: /^type$/,
   agent: /^(prompt|context)$/,
   model: /^(prompt|context)$/,
-  tool: /^(tool|input\..+)$/,
-  browser: /^(tool|input\..+)$/,
-  computer: /^(tool|input\..+)$/,
-  media: /^(tool|input\..+)$/,
   switch: /^value$/,
   human: /^(question|details)$/,
   workflow: /^(workflow_id|input\..+)$/,
   http: /^(url|body)$/,
   code: /^code$/,
 };
+const toolKinds = new Set<NodeKind>(["tool", "browser", "computer", "media"]);
 export const elsewhere = (kind: NodeKind, problems: WorkflowProblem[]) =>
-  problems.filter((p) => !p.field || p.code === "unknown_input" || !beside[kind]?.test(p.field));
+  problems.filter(
+    (p) =>
+      !(toolKinds.has(kind) && toolProblem(p)) &&
+      (!p.field || p.code === "unknown_input" || !beside[kind]?.test(p.field)),
+  );
 export const wrong = (problems: WorkflowProblem[], field: string) =>
   problems.find((p) => p.field === field && p.severity === "error")?.message;
 

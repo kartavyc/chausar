@@ -20,6 +20,7 @@ import { useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Popover, SearchField, cx } from "@/kit";
 import type { Def } from "./model";
+import { inputTypeWords } from "./tool-input-words";
 import { valueName } from "./words";
 
 type Values = { groups: WorkflowOfferGroup[]; name: (expr: string) => string };
@@ -110,6 +111,7 @@ export function ValueField({
   mono,
   placeholder,
   bare,
+  whole,
   className,
 }: {
   label: string;
@@ -126,6 +128,8 @@ export function ValueField({
   placeholder?: string;
   /** The label is only read aloud, for fields in a row that already says what they are. */
   bare?: boolean;
+  /** A picked value replaces an input that takes one value. */
+  whole?: boolean;
   className?: string;
 }) {
   const { name } = useValues();
@@ -135,6 +139,7 @@ export function ValueField({
     value === null || value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
   const shown = useRef<string | null>(null);
   const id = useId();
+  const note = `${id}-note`;
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -184,7 +189,8 @@ export function ValueField({
     if (!el) return;
     const c = chip(expr, name);
     const r = caret.current && el.contains(caret.current.startContainer) ? caret.current : null;
-    if (r) {
+    if (whole) el.replaceChildren(c);
+    else if (r) {
       r.deleteContents();
       r.insertNode(c);
     } else el.append(c);
@@ -221,6 +227,7 @@ export function ValueField({
           aria-label={bare ? label : undefined}
           aria-labelledby={bare ? undefined : id}
           aria-invalid={Boolean(error) || undefined}
+          aria-describedby={error || hint ? note : undefined}
           data-placeholder={placeholder}
           onInput={tell}
           onBlur={() => onDone?.(shown.current ?? "")}
@@ -241,7 +248,11 @@ export function ValueField({
           </span>
         )}
       </div>
-      {(error || hint) && <p className={cx("text-sm", error ? "text-fail" : "text-mute")}>{error || hint}</p>}
+      {(error || hint) && (
+        <div id={note} className={cx("text-sm", error ? "text-fail" : "text-mute")}>
+          {error || hint}
+        </div>
+      )}
     </div>
   );
 }
@@ -402,7 +413,7 @@ function Line({
 /** What it held the last time, or what kind of value it is. */
 function sample(o: WorkflowOffer): string {
   const v = o.sample;
-  if (v === null || v === undefined || v === "") return o.type;
+  if (v === null || v === undefined || v === "") return inputTypeWords(o.type);
   if (Array.isArray(v)) return v.length === 1 ? t("1 item") : t("{n} items", { n: v.length });
-  return typeof v === "object" ? o.type : String(v).slice(0, 80);
+  return typeof v === "object" ? inputTypeWords(o.type) : String(v).slice(0, 80);
 }

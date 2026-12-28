@@ -14,6 +14,7 @@ import { Span } from "./rows";
 import { Side } from "./side";
 import { StepIcon } from "./step-icon";
 import { StepResult } from "./step-result";
+import type { ToolDrafts } from "./typed-tool-input";
 import { ValuesProvider } from "./values";
 import { kindNames, nameOf } from "./words";
 
@@ -25,6 +26,8 @@ export function StepPanel({
   workflow,
   names,
   problems,
+  problemFocus,
+  toolDrafts,
   look,
   tab,
   onTab,
@@ -42,6 +45,8 @@ export function StepPanel({
   workflow: string;
   names: Names;
   problems: WorkflowProblem[];
+  problemFocus?: WorkflowProblem;
+  toolDrafts: Map<string, ToolDrafts>;
   look?: RunLook;
   /** Which side of a step to show while a run is looked at. Kept while going from step to step. */
   tab: Tab;
@@ -114,6 +119,8 @@ export function StepPanel({
               workflow={workflow}
               names={names}
               problems={problems}
+              problemFocus={problemFocus}
+              toolDrafts={toolDrafts}
               set={set}
               change={change}
             />

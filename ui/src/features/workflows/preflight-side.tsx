@@ -1,9 +1,8 @@
 import { ChevronRight, ClipboardCheck, FlaskConical, RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { WorkflowChecked, WorkflowEdge, WorkflowView } from "@/contracts";
+import type { WorkflowChecked, WorkflowEdge, WorkflowProblem, WorkflowView } from "@/contracts";
 import { useHas, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
-import { said } from "@/i18n/said";
 import { Button, ErrorNote, IconButton, Segmented, Select, StateIcon, Waiting } from "@/kit";
 import { useMay } from "@/shell/role";
 import { fairName } from "./hands";
@@ -11,10 +10,15 @@ import { type Def, type Step, OUT, portOf, waysOut } from "./model";
 import type { Names } from "./names";
 import { effectOf, external, routes } from "./preflight";
 import { Side } from "./side";
+import { problemWords } from "./tool-input-words";
 import type { Editing } from "./use-editing";
 import { kindNames, nameOf } from "./words";
 
-type Actions = { pick: (id: string) => void; tests: () => void; settings: () => void };
+type Actions = {
+  pick: (id: string, problem?: WorkflowProblem) => void;
+  tests: () => void;
+  settings: () => void;
+};
 type Props = Actions & { editing: Editing; names: Names; workflow: WorkflowView; close: () => void };
 
 export function Preflight({ editing: e, names, workflow, close, ...actions }: Props) {
@@ -89,13 +93,19 @@ export function Preflight({ editing: e, names, workflow, close, ...actions }: Pr
 }
 
 type Mode = "steps" | "actions" | "stops";
-type Row = { step: Step; note?: ReactNode; children?: ReactNode; pick: Actions["pick"] };
-function Jump({ step, pick, note, children }: Row) {
+type Row = {
+  step: Step;
+  note?: ReactNode;
+  children?: ReactNode;
+  pick: Actions["pick"];
+  problem?: WorkflowProblem;
+};
+function Jump({ step, pick, note, children, problem }: Row) {
   return (
     <li className="border-b border-line last:border-0">
       <button
         type="button"
-        onClick={() => pick(step.id)}
+        onClick={() => pick(step.id, problem)}
         className="flex w-full items-center gap-2 rounded-md px-1 py-2 text-left hover:bg-hover"
       >
         <span className="min-w-0 flex-1">
@@ -233,14 +243,15 @@ function Report({
             .sort((a, b) => Number(a.severity === "warning") - Number(b.severity === "warning"))
             .map((p, i) => {
               const step = p.node ? stepsById.get(p.node) : null;
+              const problem = problemWords(p);
               const words = (
                 <>
                   <span className="font-medium">{p.severity === "error" ? t("Fix this") : t("Warning")}</span>{" "}
-                  · {said(p.message)} {said(p.fix)}
+                  · {problem.message} {problem.fix}
                 </>
               );
               return step ? (
-                <Jump key={i} step={step} note={words} pick={pick} />
+                <Jump key={i} step={step} note={words} pick={pick} problem={problem} />
               ) : (
                 <li className="px-1 py-2" key={i}>
                   {words}

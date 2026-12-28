@@ -222,7 +222,7 @@ export function ProblemStrip({
   onPick,
 }: {
   list: WorkflowView["problems"];
-  onPick: (node: string) => void;
+  onPick: (p: WorkflowView["problems"][number]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const errors = list.filter((p) => p.severity === "error").length;
@@ -237,7 +237,7 @@ export function ProblemStrip({
               <button
                 type="button"
                 disabled={!p.node}
-                onClick={() => p.node && onPick(p.node)}
+                onClick={() => onPick(p)}
                 className="flex w-full gap-2 rounded-sm px-2 py-1.5 text-left enabled:hover:bg-hover"
               >
                 <StateIcon tone={p.severity === "error" ? "trouble" : "quiet"} className="mt-0.5" />

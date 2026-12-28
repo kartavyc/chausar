@@ -1,7 +1,7 @@
 /** The workflow editor. The canvas and the list are two views of one definition; the panel beside them is shared. */
 import { Ellipsis, History, Play, Redo2, Undo2, Keyboard } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
-import type { WorkflowView } from "@/contracts";
+import type { WorkflowProblem, WorkflowView } from "@/contracts";
 import { useAction, useCall, useOp } from "@/engine";
 import { t, tn } from "@/i18n";
 import {
@@ -31,6 +31,7 @@ import {
   type Def,
   type NewStep,
   type Place,
+  type Step,
   outlets,
   addStep,
   copy,
@@ -51,6 +52,8 @@ import { SettingsSide } from "./settings-side";
 import { type Ask, StartDialog, ready } from "./start-dialog";
 import { StepPanel, type Tab } from "./step-panel";
 import { TestsSide } from "./tests-side";
+import { problemWords } from "./tool-input-words";
+import type { ToolDrafts } from "./typed-tool-input";
 import { useEditing } from "./use-editing";
 import { VersionsSide } from "./versions-side";
 import { type View, viewing } from "./view";
@@ -80,6 +83,8 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const chosen = useStore(viewing, (s) => s.view);
   const as: View = narrow ? "list" : chosen;
   const [picked, setPicked] = useState<string[]>([]);
+  const [toolDrafts] = useState(() => new Map<string, ToolDrafts>());
+  const [issue, setIssue] = useState<{ problem: WorkflowProblem; config: Step["config"] }>();
   const selected = useMemo(() => picked.filter((id) => find(def, id)), [picked, def]);
   const [side, setSide] = useState<SideName | null>(null);
   const [palette, setPalette] = useState(false);
@@ -101,13 +106,22 @@ function Editor({ view: w }: { view: WorkflowView }) {
   const errors = e.problems.filter((p) => p.severity === "error");
   // A step that was just added is empty, not wrong. What it lacks is said once the person moves on.
   const [fresh, setFresh] = useState<string | null>(null);
-  const shownProblems = e.problems.filter((p) => p.node !== fresh || p.code !== "missing_input");
+  const problems = e.problems.map(problemWords);
+  const shownProblems = problems.filter((p) => p.node !== fresh || p.code !== "missing_input");
 
   const select = useCallback((ids: string[]) => {
     setPicked(ids);
+    setIssue(undefined);
     setFresh((f) => (f && ids.includes(f) ? f : null));
     if (ids.length) setSide(null);
   }, []);
+  const inspect = (id: string, problem?: WorkflowProblem) => {
+    setTab("setup");
+    setFresh(null);
+    select([id]);
+    const target = find(def, id);
+    if (problem && target) setIssue({ problem, config: target.config });
+  };
   const add = (step: NewStep, place: Place) => {
     if (!mayEdit) return;
     if (place && "on" in place && !place.via && outlets(step).length > 1) {
@@ -189,6 +203,19 @@ function Editor({ view: w }: { view: WorkflowView }) {
   useSteps({ def, selected, only, again, drop, change, select });
 
   const step = selected.length === 1 ? find(def, selected[0]) : undefined;
+  const problemFocus =
+    step && issue && issue.problem.node === step.id && issue.config === step.config
+      ? issue.problem
+      : undefined;
+  const stepProblems = step ? shownProblems.filter((p) => p.node === step.id) : [];
+  if (
+    problemFocus &&
+    !stepProblems.some(
+      (p) =>
+        p.field === problemFocus.field && p.code === problemFocus.code && p.message === problemFocus.message,
+    )
+  )
+    stepProblems.push(problemFocus);
   const open = (s: SideName) => {
     setPicked([]);
     setSide(side === s ? null : s);
@@ -200,7 +227,9 @@ function Editor({ view: w }: { view: WorkflowView }) {
       def={def}
       workflow={w.id}
       names={names}
-      problems={shownProblems.filter((p) => p.node === step.id)}
+      problems={stepProblems}
+      problemFocus={problemFocus}
+      toolDrafts={toolDrafts}
       look={look}
       tab={tab}
       onTab={setTab}
@@ -218,11 +247,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
       editing={e}
       names={names}
       workflow={w}
-      pick={(id) => {
-        setTab("setup");
-        setFresh(null);
-        select([id]);
-      }}
+      pick={inspect}
       tests={() => open("tests")}
       settings={() => open("settings")}
       close={() => setSide(null)}
@@ -419,7 +444,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
               checking={side === "check"}
             />
             {!run && e.problems.length > 0 && !step && (
-              <ProblemStrip list={e.problems} onPick={(id) => select([id])} />
+              <ProblemStrip list={problems} onPick={(p) => p.node && inspect(p.node, p)} />
             )}
           </div>
         </div>

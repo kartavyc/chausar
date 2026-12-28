@@ -3,7 +3,8 @@ import { t } from "@/i18n";
 import { Field, Select } from "@/kit";
 import type { NewStep } from "./model";
 import type { Names } from "./names";
-import { wrong, type SetupProps } from "./setup";
+import type { SetupProps } from "./setup";
+import { ToolIssues } from "./typed-tool-input";
 import { ValueField } from "./values";
 
 const email = new Set(["gmail", "mail", "outlook"]);
@@ -46,9 +47,14 @@ export function mailOutput(tool: string, input: Record<string, unknown>) {
 export function MailOutputSetup({
   mode,
   input,
+  issues,
   ...props
-}: SetupProps & { mode: "reply" | "new"; input: Record<string, unknown> }) {
-  const { set, problems } = props;
+}: SetupProps & {
+  mode: "reply" | "new";
+  input: Record<string, unknown>;
+  issues: Map<string, WorkflowProblem[]>;
+}) {
+  const { set } = props;
   const q = useOp("connections.list", {}, { enabled: mode === "new", topics: ["connections"] });
   const accounts = (q.data ?? []).filter(
     (a) =>
@@ -68,11 +74,11 @@ export function MailOutputSetup({
   const setValue = (field: string, v: unknown) => {
     set({ input: { ...input, [field]: v === "" ? undefined : v } }, `input.${field}`);
   };
-  const error = (field: string) => {
-    const message = wrong(problems, `input.${field}`);
-    return message ? t(message) : undefined;
+  const notes = (path: string, severity: WorkflowProblem["severity"]) => {
+    const list = issues.get(path)?.filter((p) => p.severity === severity) ?? [];
+    return list.length ? <ToolIssues issues={list} at={path} /> : undefined;
   };
-  const bindingError = error("thread_id") ?? error("reply_to_message_id") ?? error("route");
+  const error = (field: string) => notes(`input.${field}`, "error");
   return (
     <>
       {mode === "reply" ? (
@@ -80,60 +86,79 @@ export function MailOutputSetup({
           <p className="text-sm text-mute">
             {t("Replies to the email that started this run, from the account that received it.")}
           </p>
-          {bindingError && (
-            <p role="alert" className="text-sm text-fail">
-              {bindingError}
-            </p>
-          )}
+          {["thread_id", "reply_to_message_id", "route"].map((field) => {
+            const path = `input.${field}`;
+            return (
+              issues.has(path) && (
+                <div key={field} data-workflow-input={path} tabIndex={-1}>
+                  {error(field)}
+                  {notes(path, "warning")}
+                </div>
+              )
+            );
+          })}
         </>
       ) : (
         <>
-          <Field label={t("Sending account")} error={error("from")}>
-            <Select
-              label={t("Sending account")}
-              value={selected?.id ?? (missing ? "missing" : undefined)}
-              placeholder={t("Choose an email account")}
-              options={options}
-              onChange={(id) => {
-                const a = accounts.find((row) => row.id === id);
-                if (!a?.account?.id) return;
-                set({
-                  input: {
-                    ...input,
-                    channel: a.connector,
-                    from: { connection_id: a.id, account_id: a.account.id },
-                  },
-                });
-              }}
+          <div data-workflow-input="input.from" tabIndex={-1}>
+            <Field label={t("Sending account")} error={error("from")}>
+              <Select
+                label={t("Sending account")}
+                value={selected?.id ?? (missing ? "missing" : undefined)}
+                placeholder={t("Choose an email account")}
+                options={options}
+                onChange={(id) => {
+                  const a = accounts.find((row) => row.id === id);
+                  if (!a?.account?.id) return;
+                  set({
+                    input: {
+                      ...input,
+                      channel: a.connector,
+                      from: { connection_id: a.id, account_id: a.account.id },
+                    },
+                  });
+                }}
+              />
+            </Field>
+            {missing && !q.isPending && (
+              <p role="alert" className="text-sm text-fail">
+                {t("Reconnect the selected email account or choose another one.")}
+              </p>
+            )}
+            {notes("input.from", "warning")}
+          </div>
+          <div data-workflow-input="input.to" tabIndex={-1}>
+            <ValueField
+              label={t("To")}
+              value={input.to}
+              error={error("to")}
+              onChange={(v) => setValue("to", v)}
             />
-          </Field>
-          {missing && !q.isPending && (
-            <p role="alert" className="text-sm text-fail">
-              {t("Reconnect the selected email account or choose another one.")}
-            </p>
-          )}
-          <ValueField
-            label={t("To")}
-            value={input.to}
-            error={error("to")}
-            onChange={(v) => setValue("to", v)}
-          />
+            {notes("input.to", "warning")}
+          </div>
         </>
       )}
-      <ValueField
-        label={t("Subject")}
-        optional={mode === "reply"}
-        value={input.subject}
-        error={error("subject")}
-        onChange={(v) => setValue("subject", v)}
-      />
-      <ValueField
-        label={t("Message")}
-        long
-        value={input.text}
-        error={error("text")}
-        onChange={(v) => setValue("text", v)}
-      />
+      <div data-workflow-input="input.subject" tabIndex={-1}>
+        <ValueField
+          label={t("Subject")}
+          optional={mode === "reply"}
+          value={input.subject}
+          error={error("subject")}
+          onChange={(v) => setValue("subject", v)}
+        />
+        {notes("input.subject", "warning")}
+      </div>
+      <div data-workflow-input="input.text" tabIndex={-1}>
+        <ValueField
+          label={t("Message")}
+          long
+          value={input.text}
+          error={error("text")}
+          onChange={(v) => setValue("text", v)}
+        />
+        {notes("input.text", "warning")}
+      </div>
     </>
   );
 }
+import type { WorkflowProblem } from "@/contracts";

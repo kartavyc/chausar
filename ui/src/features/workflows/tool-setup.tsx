@@ -1,5 +1,5 @@
 import { Command } from "cmdk";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Effect, PaletteTool, ToolField } from "@/contracts";
 import { useOp } from "@/engine";
 import { t } from "@/i18n";
@@ -9,7 +9,10 @@ import { brief } from "./brief";
 import { MailOutputSetup, mailOutput } from "./mail-output";
 import type { Config } from "./model";
 import { Part } from "./rows";
-import { type SetupProps, wrong } from "./setup";
+import type { SetupProps } from "./setup";
+import { closestInput, inputObject, inputProblems, toolInputFields } from "./tool-input-shape";
+import { toolProblem } from "./tool-input-words";
+import { ToolIssues, type ToolDrafts, TypedToolInput } from "./typed-tool-input";
 import { ValueField } from "./values";
 
 const areas: Record<string, string> = { browser: "browser", computer: "computer", media: "content" };
@@ -23,7 +26,7 @@ const effects: Partial<Record<Effect, string>> = {
 };
 
 export function ToolSetup(props: SetupProps) {
-  const { step, names, set, problems } = props;
+  const { step, names, set, problems, problemFocus, toolDrafts } = props;
   const c = step.config as Config;
   const name = (c.tool as string) || "";
   const tool = useOp(
@@ -31,57 +34,99 @@ export function ToolSetup(props: SetupProps) {
     { name },
     { enabled: Boolean(name), topics: ["connections", "mcp_servers"] },
   );
-  const input = (c.input as Record<string, unknown>) ?? {};
+  const input = inputObject(c.input) ?? {};
   const email = mailOutput(name, input);
-  const put = (field: string, v: unknown) => {
+  const put = (field: string, v: unknown, path: string) => {
     const next = { ...input, [field]: v };
-    if (v === undefined || v === "") delete next[field];
-    set({ input: next }, `input.${field}`);
+    if (v === undefined) delete next[field];
+    set({ input: next }, path);
   };
   const [all, setAll] = useState(false);
-  const fields = tool.data?.fields ?? [];
-  const first = fields.filter(
-    (f) => f.required || input[f.name] !== undefined || wrong(problems, `input.${f.name}`),
-  );
+  const bucket = JSON.stringify([step.id, name]);
+  const drafts = toolDrafts.get(bucket) ?? (new Map() as ToolDrafts);
+  if (!toolDrafts.has(bucket)) toolDrafts.set(bucket, drafts);
+  const fields = toolInputFields(tool.data?.input_schema, tool.data?.fields ?? [], input);
+  const paths = email
+    ? email === "reply"
+      ? ["input.thread_id", "input.reply_to_message_id", "input.route", "input.subject", "input.text"]
+      : ["input.from", "input.to", "input.subject", "input.text"]
+    : fields.map((f) => `input.${f.name}`);
+  const { byPath, rest } = inputProblems(problems.filter(toolProblem), ["tool", ...paths]);
+  const aimed = problemFocus?.field ? closestInput(problemFocus.field, paths) : undefined;
+  const drafted = new Set([...drafts.keys()].map((path) => closestInput(path, paths)));
+  const first = fields.filter((f) => {
+    const path = `input.${f.name}`;
+    return (
+      f.required || Object.hasOwn(input, f.name) || byPath.has(path) || drafted.has(path) || path === aimed
+    );
+  });
   // A tool that asks for nothing still shows what it is mostly about.
   for (const f of fields) if (first.length < 3 && !first.includes(f)) first.push(f);
-  const rest = fields.filter((f) => !first.includes(f));
-  const shown = all || rest.length <= 3 ? [...first, ...rest] : first;
+  const optional = fields.filter((f) => !first.includes(f));
+  const shown = all || optional.length <= 3 ? [...first, ...optional] : first;
   const known = names.tools.get(name);
+  const form = useRef<HTMLDivElement>(null);
+  const waiting = Boolean(name && tool.isLoading);
+  useEffect(() => {
+    if (!problemFocus?.field || waiting) return;
+    const requested = problemFocus.field;
+    const frame = requestAnimationFrame(() => {
+      const inputs = [...(form.current?.querySelectorAll<HTMLElement>("[data-workflow-input]") ?? [])];
+      const path = closestInput(
+        requested,
+        inputs.map((el) => el.dataset.workflowInput ?? ""),
+      );
+      const target = inputs.find((el) => el.dataset.workflowInput === path);
+      const control = target?.querySelector<HTMLElement>("[role=textbox], [role=combobox], textarea, input");
+      (control?.closest("[data-workflow-input]") === target ? control : target)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [problemFocus, waiting]);
   return (
-    <>
-      <Part title={t("Tool")}>
-        <ToolPick
-          tools={names.palette?.tools ?? []}
-          area={areas[step.kind]}
-          value={known?.title ?? name}
-          onPick={(x) => set({ tool: x.name, input: {} })}
-        />
-        {known && <p className="text-sm text-mute">{brief(known.about)}</p>}
-        {tool.data && effects[tool.data.effect] && (
-          <p className="text-sm text-fg2">{t(effects[tool.data.effect] as string)}</p>
-        )}
-        {wrong(problems, "tool") && <p className="text-sm text-fail">{wrong(problems, "tool")}</p>}
-      </Part>
-      {tool.error && <ErrorNote error={tool.error} />}
-      {name && tool.isLoading && <Waiting rows={2} />}
-      {email && <MailOutputSetup {...props} mode={email} input={input} />}
-      {!email &&
-        shown.map((f) => (
-          <ToolInput
-            key={`${name}.${f.name}`}
-            field={f}
-            value={input[f.name]}
-            error={wrong(problems, `input.${f.name}`)}
-            onChange={(v) => put(f.name, v)}
+    <div ref={form} className="flex min-w-0 flex-col gap-5">
+      <div data-workflow-input="tool" tabIndex={-1}>
+        <Part title={t("Tool")}>
+          <ToolPick
+            tools={names.palette?.tools ?? []}
+            area={areas[step.kind]}
+            value={known?.title ?? name}
+            onPick={(x) => {
+              if (x.name !== name) set({ tool: x.name, input: {} });
+            }}
           />
-        ))}
-      {!email && shown.length < fields.length && (
-        <Button kind="ghost" size="sm" className="-ml-2 self-start" onClick={() => setAll(true)}>
-          {t("Show {n} more settings", { n: fields.length - shown.length })}
-        </Button>
-      )}
-    </>
+          {known && <p className="text-sm text-mute">{brief(known.about)}</p>}
+          {tool.data && effects[tool.data.effect] && (
+            <p className="text-sm text-fg2">{t(effects[tool.data.effect] as string)}</p>
+          )}
+          <ToolIssues issues={byPath.get("tool") ?? []} at="tool" />
+        </Part>
+      </div>
+      <div data-workflow-input="input" tabIndex={-1} className="flex min-w-0 flex-col gap-4">
+        <ToolIssues issues={rest} at="input" />
+        {tool.error && <ErrorNote error={tool.error} />}
+        {waiting && <Waiting rows={2} />}
+        {email && <MailOutputSetup {...props} mode={email} input={input} issues={byPath} />}
+        {!email &&
+          !waiting &&
+          shown.map((f) => (
+            <TypedToolInput
+              key={`${name}.${f.name}`}
+              root={tool.data?.input_schema}
+              field={f}
+              path={`input.${f.name}`}
+              value={Object.hasOwn(input, f.name) ? input[f.name] : undefined}
+              problems={byPath.get(`input.${f.name}`) ?? []}
+              drafts={drafts}
+              onChange={(v, path) => put(f.name, v, path)}
+            />
+          ))}
+        {!email && shown.length < fields.length && (
+          <Button kind="ghost" size="sm" className="-ml-2 self-start" onClick={() => setAll(true)}>
+            {t("Show {n} more settings", { n: fields.length - shown.length })}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 
