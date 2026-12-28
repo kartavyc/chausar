@@ -619,7 +619,7 @@
         "id": "OB-providers-011",
         "status": "partial",
         "file": "ui/tests/e2e/codex-copies.spec.ts",
-        "note": "Local checks cover switching private copies, separate review, cancellation and simulated update prompts. The hourly release check is opt-in. Vendor downloads, interrupted checks and live sign-in compatibility still need verification."
+        "note": "Desktop checks cover switching private CLI copies, cancelling a request, recovering a simulated failed update after restart, and separate review for connection. The scheduled check is opt-in. No vendor downloads or live sign-ins were exercised."
       },
       {
         "id": "OB-providers-012",
@@ -745,7 +745,7 @@
         "id": "OB-browser-006",
         "status": "partial",
         "file": "docs/browser-saved-signins.md",
-        "note": "Local tests cover exact-site sign-ins, profile locks, interrupted replacements, revocation when erasing an account, and keeping sign-in details out of agent responses. Agents cannot select and fill saved sign-ins. Protected form entry remains open."
+        "note": "Local tests cover HTTPS origins, import, locking, profile deletion, account removal and private attachment replacement. The engine masks logins and contacts. Agent-assisted protected login entry and capture suppression remain open."
       },
       {
         "id": "OB-browser-007",
@@ -1254,8 +1254,8 @@
       {
         "id": "OB-workflows-002",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-current-retry.spec.ts",
-        "note": "Five desktop checks and eleven engine checks cover retry with current settings and preserving completed work. Fixes for private events, interrupted note creation and uncertain sends await combined verification. Nested and concurrent retries remain open."
+        "file": "crates/workflows/tests/approved_receipt.rs",
+        "note": "All 11 local workflow checks passed after correcting the review wait. Completed work survives retries, private events remain scoped and uncertain sends wait for owner review after restart. Concurrent and nested retries remain open."
       },
       {
         "id": "OB-workflows-003",
@@ -1620,8 +1620,8 @@
       {
         "id": "OB-onboarding-004",
         "status": "partial",
-        "file": "ui/src/features/agents/powers.tsx",
-        "note": "Chausar asks when expanding an agent’s access. It does not start with blanket full-access consent."
+        "file": "ui/tests/e2e/first-program-consent.spec.ts",
+        "note": "Desktop onboarding and provider tests require separate review before adding, signing in or connecting a program, including after cancellation. The product grants access per agent. Coverage across providers and expansion paths remains open."
       },
       {
         "id": "OB-onboarding-005",
@@ -1728,8 +1728,8 @@
       {
         "id": "OB-settings-013",
         "status": "partial",
-        "file": "ui/tests/unit/agent-preferences.test.tsx",
-        "note": "Profiles show browser choice, local voice, script-key access and email approval rules. The desktop checks include changed profile grants and member restrictions. Full notification levels and agent-specific permission coverage need review."
+        "file": "ui/tests/e2e/agent-settings-notifications.spec.ts",
+        "note": "The owner can switch among three notice levels by keyboard in English and Hindi and reload a conflicting change without losing focus. Profiles include browser choice, voice and script and email approval settings. Personal notice choices and permission coverage are under review."
       },
       {
         "id": "OB-settings-014",
@@ -2004,8 +2004,8 @@
       {
         "id": "OB-security-001",
         "status": "partial",
-        "file": "crates/browser/src/saved_signins/tests.rs",
-        "note": "The host owner can unlock and edit masked per-profile HTTPS logins. The encrypted store excludes paired members, agents and workspace transfers. Account removal and disconnect races are under review. Cards, contact forms and CSV import remain open."
+        "file": "apps/desktop/src-tauri/src/saved_signins/import/tests/engine.rs",
+        "note": "The native client imported a synthetic CSV into an encrypted profile on an authenticated local engine. Reconnecting relocked the list and invalidated a previous ticket. Contacts are separately protected. Card storage, agent-mediated filling and the OS picker still need verification or implementation."
       },
       {
         "id": "OB-security-002",
@@ -3744,7 +3744,7 @@
         "name": "Reopen a private side conversation from its parent message",
         "status": "partial",
         "file": "ui/tests/e2e/chat-message-sides.spec.ts",
-        "note": "Independent private replies reopen from their source messages after restart. Clearing the parent removes them. Live revocation, reader identity and erasure of dependent records still need verification.",
+        "note": "Private replies reopen from their source after restart. Tests cover two readers, revocation, deletion of the source, dependent data and scoped usage. Physical paired-device behavior has not been exercised.",
         "upstream": [
           "apps/web/src/pages/shell/side-chat/use-side-chats.tsx",
           "apps/web/src/pages/shell/side-chat/side-chat-panel.tsx",
