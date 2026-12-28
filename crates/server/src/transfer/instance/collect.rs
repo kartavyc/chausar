@@ -1,8 +1,8 @@
 //! Deliberately project fields instead of serializing full agent profiles or engine settings.
 //! The same name can mean a different skill in each workspace.
 
-use super::InstanceAgents;
 use super::archive::{FORMAT, LANGUAGE, MAX_BYTES, Manifest, Profile, Skill, too_large};
+use super::{InstanceAgents, InstanceExport, guidance};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension};
 use chausar_kernel::{Result, base};
 use std::collections::BTreeMap;
@@ -26,19 +26,33 @@ fn current(db: &Connection, ws: &str, id: &str) -> Result<Option<Skill>> {
         .optional()?)
 }
 
-pub(super) fn collect(db: &Connection, bridge: &InstanceAgents, settings: bool) -> Result<Manifest> {
+pub(super) fn collect(db: &Connection, bridge: &InstanceAgents, input: &InstanceExport) -> Result<Manifest> {
     let mut doc = Manifest {
         format: FORMAT.into(),
         version: 1,
         agents: vec![],
         skills: vec![],
         browser_language: None,
+        server_guidance: None,
         skipped: 0,
     };
-    if settings && let Some(language) = base::setting(db, LANGUAGE)? {
+    if input.include_settings
+        && let Some(language) = base::setting(db, LANGUAGE)?
+    {
         if let Some(value @ ("hi" | "en" | "system")) = language.as_str() {
             doc.browser_language = Some(value.to_owned());
         } else {
+            doc.skipped += 1;
+        }
+    }
+    if input.include_guidance
+        && let Some(saved) = guidance::read(db)?
+    {
+        if saved.shared.valid(bridge) {
+            // Keep the original wire format for every ZIP without the new preference.
+            doc.version = 2;
+            doc.server_guidance = Some(saved.shared);
+        } else if !saved.shared.blank() {
             doc.skipped += 1;
         }
     }

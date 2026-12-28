@@ -1,7 +1,7 @@
 //! One stored JSON entry. No archive path, directory, script or file is ever unpacked.
 //! Skill attachments are small text records in the database. The same checks run both ways.
 
-use super::{InstanceAgents, bad_file};
+use super::{InstanceAgents, bad_file, guidance::InstanceGuidance};
 use chausar_kernel::{Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -21,6 +21,8 @@ pub(super) struct Manifest {
     pub agents: Vec<Profile>,
     pub skills: Vec<Skill>,
     pub browser_language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_guidance: Option<InstanceGuidance>,
     pub skipped: u32,
 }
 
@@ -55,7 +57,7 @@ pub struct TextFile {
     pub text: String,
 }
 
-fn shareable(text: &str, bridge: &InstanceAgents) -> bool {
+pub(super) fn shareable(text: &str, bridge: &InstanceAgents) -> bool {
     if text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) || !(bridge.safe)(text) {
         return false;
     }
@@ -129,11 +131,12 @@ impl Skill {
 impl Manifest {
     fn valid(&self, bridge: &InstanceAgents) -> bool {
         if self.format != FORMAT
-            || self.version != 1
+            || self.version != if self.server_guidance.is_some() { 2 } else { 1 }
+            || self.server_guidance.as_ref().is_some_and(|g| !g.valid(bridge))
             || self.skipped > 1_000_000
             || self.agents.len() > 500
             || self.skills.len() > 500
-            || (self.agents.is_empty() && self.browser_language.is_none())
+            || (self.agents.is_empty() && self.browser_language.is_none() && self.server_guidance.is_none())
             || !matches!(self.browser_language.as_deref(), None | Some("en" | "hi" | "system"))
         {
             return false;
@@ -156,7 +159,7 @@ impl Manifest {
     }
 
     pub(super) fn encode(&self) -> Result<Vec<u8>> {
-        if self.agents.is_empty() && self.browser_language.is_none() {
+        if self.agents.is_empty() && self.browser_language.is_none() && self.server_guidance.is_none() {
             return Err(Error::invalid("There are no eligible agents or settings to export."));
         }
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
@@ -224,6 +227,43 @@ mod tests {
         writer.start_file(name, SimpleFileOptions::default().compression_method(compression)).unwrap();
         writer.write_all(&serde_json::to_vec(value).unwrap()).unwrap();
         writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn guidance_archives_allow_only_reviewable_plain_text_and_no_identity_or_authority() {
+        let bridge = InstanceAgents {
+            safe: |text| !text.contains("password="),
+            add_agent: |_, _, _, _| unreachable!(),
+            add_skill: |_, _, _| unreachable!(),
+        };
+        let valid = json!({
+            "format":FORMAT,"version":2,"agents":[],"skills":[],"skipped":0,
+            "server_guidance":{"instructions":"गिनें।","personality":"Keep it short."}
+        });
+        let decode = |v: &Value| Manifest::decode(&zip(ENTRY, v, CompressionMethod::Stored), &bridge);
+        decode(&valid).unwrap();
+        for field in ["revision", "account", "user_id", "access", "history", "network", "credentials"] {
+            let mut forged = valid.clone();
+            forged["server_guidance"][field] = json!("fixture");
+            assert!(decode(&forged).is_err(), "{field}");
+        }
+        let mut forged = valid.clone();
+        forged["settings"] = json!({"agents.server_limit":1});
+        assert!(decode(&forged).is_err());
+        for (pointer, attack) in [
+            ("/version", json!(1)),
+            ("/server_guidance", json!({"instructions":"","personality":""})),
+            ("/server_guidance/instructions", json!(" Leading space")),
+            ("/server_guidance/instructions", json!("password=fixture")),
+            ("/server_guidance/instructions", json!("क".repeat(6001))),
+            ("/server_guidance/personality", json!("x".repeat(1201))),
+            ("/server_guidance/personality", json!("https://example.invalid/private")),
+            ("/server_guidance/personality", json!("a\0b")),
+        ] {
+            let mut forged = valid.clone();
+            *forged.pointer_mut(pointer).unwrap() = attack;
+            assert!(decode(&forged).is_err(), "{pointer}");
+        }
     }
 
     #[test]

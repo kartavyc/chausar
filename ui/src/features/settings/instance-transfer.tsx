@@ -1,7 +1,7 @@
 import { Download, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { InstanceApplied, InstancePreview } from "@/contracts";
-import { asError, useAction, useCall, useCurrentServer, useHasAll, useWorkspace } from "@/engine";
+import type { InstanceApplied, InstanceExported, InstanceGuidance, InstancePreview } from "@/contracts";
+import { asError, useCall, useCurrentServer, useHasAll, useOperations, useWorkspace } from "@/engine";
 import type { EngineError } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Section, bytes } from "@/kit";
@@ -31,13 +31,85 @@ export function InstanceTransfer() {
   );
 }
 
+// Keep the one-use URL and private text out of the query and mutation caches.
+function useTransferRequest<Step extends string>() {
+  const pending = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState<Step>();
+  const [error, setError] = useState<EngineError | { message: string }>();
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function attempt(step: Step, run: (signal: AbortSignal) => Promise<void>) {
+    if (pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    setBusy(step);
+    setError(undefined);
+    try {
+      await run(request.signal);
+    } catch (e) {
+      if (!request.signal.aborted) setError(asError(e));
+    } finally {
+      pending.current = null;
+      if (!request.signal.aborted) setBusy(undefined);
+    }
+  }
+
+  return { busy, error, setError, attempt };
+}
+
+function GuidanceText({ guidance }: { guidance: InstanceGuidance }) {
+  return (
+    <dl className="grid gap-2 border-l-2 border-line pl-3 text-sm">
+      {[
+        [t("Server instructions"), guidance.instructions],
+        [t("Server reply style"), guidance.personality],
+      ].map(
+        ([label, text]) =>
+          text && (
+            <div key={label}>
+              <dt className="font-medium">{label}</dt>
+              <dd dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+                {text}
+              </dd>
+            </div>
+          ),
+      )}
+    </dl>
+  );
+}
+
 function ExportZip() {
+  const schema = useOperations().data?.get("transfer.instance_export")?.input_schema as
+    { properties?: Record<string, unknown> } | undefined;
   const [includeSettings, setIncludeSettings] = useState(false);
+  const [includeGuidance, setIncludeGuidance] = useState(false);
   const [downloadState, setDownloadState] = useState<"ready" | "saving" | "started" | "failed">("ready");
-  const prepare = useAction("transfer.instance_export", { quiet: true });
+  const { busy, error, setError, attempt } = useTransferRequest<"prepare">();
+  const call = useCall();
   const download = useDownload();
-  const archive = prepare.data;
+  const [archive, setArchive] = useState<InstanceExported>();
   const saving = downloadState === "saving";
+
+  function reset() {
+    setDownloadState("ready");
+    setArchive(undefined);
+    setError(undefined);
+  }
+
+  function prepare() {
+    void attempt("prepare", async (signal) => {
+      reset();
+      const zip = await call(
+        "transfer.instance_export",
+        {
+          include_settings: includeSettings,
+          ...(includeGuidance && { include_guidance: true }),
+        },
+        signal,
+      );
+      if (!signal.aborted) setArchive(zip);
+    });
+  }
 
   async function save() {
     if (!archive) return;
@@ -74,31 +146,36 @@ function ExportZip() {
       <Checkbox
         label={t("Include the server’s browser language")}
         checked={includeSettings}
-        disabled={prepare.isPending || saving}
+        disabled={!!busy || saving}
         onChange={(checked) => {
           setIncludeSettings(checked);
-          setDownloadState("ready");
-          prepare.reset();
+          reset();
         }}
       />
-      <div className="flex flex-wrap gap-2">
-        <Button
-          busy={prepare.isPending}
-          disabled={saving}
-          onClick={() => {
-            setDownloadState("ready");
-            prepare.mutate({ include_settings: includeSettings });
-          }}
-        >
+      {!!schema?.properties?.include_guidance && (
+        <>
+          <Checkbox
+            label={t("Include server instructions and reply style")}
+            checked={includeGuidance}
+            disabled={!!busy || saving}
+            onChange={(checked) => {
+              setIncludeGuidance(checked);
+              reset();
+            }}
+          />
+          {includeGuidance && (
+            <p className="text-sm text-fg2">
+              {t("Anyone with the ZIP can read this text. Check it for private details before downloading.")}
+            </p>
+          )}
+        </>
+      )}
+      <div>
+        <Button busy={!!busy} disabled={saving} onClick={prepare}>
           {t("Prepare ZIP")}
         </Button>
-        {archive && !prepare.isPending && downloadState !== "started" && downloadState !== "failed" && (
-          <Button icon={Download} busy={saving} onClick={() => void save()}>
-            {t("Download ZIP")}
-          </Button>
-        )}
       </div>
-      {prepare.error && <ErrorNote error={prepare.error} />}
+      {error && <ErrorNote error={error} />}
       {downloadState === "failed" && (
         <ErrorNote error={{ message: t("The download failed. Prepare a new ZIP and try again.") }} />
       )}
@@ -113,8 +190,25 @@ function ExportZip() {
           </p>
           <Names label={t("Settings in the ZIP")} names={archive.settings} />
           <Skipped count={archive.skipped} />
+          {includeGuidance && !archive.server_guidance && (
+            <p>
+              {t(
+                "Server instructions and reply style were left out. Check for empty text, links or private details.",
+              )}
+            </p>
+          )}
           {downloadState === "started" && <p>{t("Download started.")}</p>}
         </div>
+      )}
+      {archive && (downloadState === "ready" || saving) && (
+        <>
+          {archive.server_guidance && <GuidanceText guidance={archive.server_guidance} />}
+          <div>
+            <Button icon={Download} busy={saving} onClick={() => void save()}>
+              {t("Download ZIP")}
+            </Button>
+          </div>
+        </>
       )}
     </div>
   );
@@ -122,32 +216,14 @@ function ExportZip() {
 
 function ImportZip({ workspace }: { workspace: string }) {
   const input = useRef<HTMLInputElement>(null);
-  const pending = useRef<AbortController | null>(null);
   const call = useCall();
   const send = useSendFile();
-  const [busy, setBusy] = useState<"preview" | "apply">();
-  const [error, setError] = useState<EngineError | { message: string }>();
+  const { busy, error, setError, attempt } = useTransferRequest<"preview" | "apply">();
   const [file, setFile] = useState<{ id: string; name: string; preview: InstancePreview }>();
   const [keys, setKeys] = useState<string[]>([]);
   const [includeSettings, setIncludeSettings] = useState(false);
   const [result, setResult] = useState<InstanceApplied>();
-  useEffect(() => () => pending.current?.abort(), []);
-
-  async function attempt(step: NonNullable<typeof busy>, run: (signal: AbortSignal) => Promise<void>) {
-    if (pending.current) return;
-    const request = new AbortController();
-    pending.current = request;
-    setBusy(step);
-    setError(undefined);
-    try {
-      await run(request.signal);
-    } catch (e) {
-      if (!request.signal.aborted) setError(asError(e));
-    } finally {
-      pending.current = null;
-      if (!request.signal.aborted) setBusy(undefined);
-    }
-  }
+  const [includeGuidance, setIncludeGuidance] = useState(false);
 
   function preview(zip: File) {
     void attempt("preview", async (signal) => {
@@ -155,6 +231,7 @@ function ImportZip({ workspace }: { workspace: string }) {
       setResult(undefined);
       setKeys([]);
       setIncludeSettings(false);
+      setIncludeGuidance(false);
       if (!/\.zip$/i.test(zip.name) || zip.size === 0 || zip.size > maxZipSize) {
         setError({ message: t("Choose a Chausar ZIP file up to 8 MiB.") });
         return;
@@ -166,7 +243,8 @@ function ImportZip({ workspace }: { workspace: string }) {
     });
   }
 
-  const ready = keys.length > 0 || includeSettings;
+  const canImportGuidance = !!file?.preview.server_guidance && file.preview.guidance_blocked === false;
+  const ready = keys.length > 0 || includeSettings || (canImportGuidance && includeGuidance);
   function apply() {
     if (!file || !ready) return;
     void attempt("apply", async (signal) => {
@@ -177,6 +255,7 @@ function ImportZip({ workspace }: { workspace: string }) {
         seen: preview.seen,
         keys,
         include_settings: includeSettings,
+        ...(canImportGuidance && includeGuidance && { include_guidance: true }),
       });
       if (!signal.aborted) setResult(added);
     });
@@ -259,7 +338,31 @@ function ImportZip({ workspace }: { workspace: string }) {
               </p>
             </div>
           )}
-          {!file.preview.agents.length && !file.preview.settings.length && (
+          {file.preview.server_guidance && (
+            <div className="grid gap-2">
+              <h5 className="font-medium">{t("Server instructions and style")}</h5>
+              <GuidanceText guidance={file.preview.server_guidance} />
+              {canImportGuidance ? (
+                <>
+                  <p className="text-sm text-fg2">
+                    {t(
+                      "These instructions and defaults apply to all workspaces on this server from the next reply. AI providers may receive this text and people may see it in replies. Only import text you trust.",
+                    )}
+                  </p>
+                  <Checkbox
+                    label={t("Import instructions and reply style for the whole server")}
+                    checked={includeGuidance}
+                    onChange={setIncludeGuidance}
+                  />
+                </>
+              ) : (
+                <p className="text-sm text-fg2">
+                  {t("This server already has instructions or a reply style. Its text will stay unchanged.")}
+                </p>
+              )}
+            </div>
+          )}
+          {!file.preview.agents.length && !file.preview.settings.length && !canImportGuidance && (
             <p className="text-fg2">{t("This ZIP has nothing available to import here.")}</p>
           )}
           <div>
@@ -275,7 +378,12 @@ function ImportZip({ workspace }: { workspace: string }) {
           <p className="font-medium">{t("Import finished")}</p>
           <Names label={t("Agents added")} names={result.agents} />
           <Names label={t("Skills added")} names={result.skills} />
-          <Names label={t("Settings added")} names={result.settings} />
+          <Names
+            label={t("Settings added")}
+            names={result.settings.map((name) =>
+              name === "agents.server_guidance" ? t("Server instructions and style") : name,
+            )}
+          />
         </div>
       )}
     </div>

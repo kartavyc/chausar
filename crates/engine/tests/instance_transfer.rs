@@ -52,7 +52,11 @@ async fn language(c: &Ctx, value: &str) {
 }
 
 async fn export(c: &Ctx) -> (Value, PathBuf) {
-    let result = ok(c, EXPORT, json!({"include_settings":true})).await;
+    export_with(c, json!({"include_settings":true})).await
+}
+
+async fn export_with(c: &Ctx, input: Value) -> (Value, PathBuf) {
+    let result = ok(c, EXPORT, input).await;
     assert!(result["url"].as_str().unwrap().starts_with("/transfer/out/"));
     assert_eq!(result["name"], "chausar-transfer.zip");
     let id: String = c.read(|db| Ok(db.query_row(
@@ -189,10 +193,13 @@ async fn no_delegated_authority_or_revoked_device_can_read_or_apply_a_transfer()
     let k = engine();
     let owner = joined(&k);
     let a = setup(&owner).await;
-    let (_, path) = export(&owner).await;
+    set_guidance(&owner, "Verify the page count.", "").await;
+    let (_, path) = export_with(&owner, json!({"include_settings":false, "include_guidance":true})).await;
+    set_guidance(&owner, "", "").await;
     let id = upload_to_desk(&k, &path);
     let p = ok(&owner, PREVIEW, json!({"file_id":id})).await;
-    let apply = choice(&id, &p);
+    let mut apply = choice(&id, &p);
+    apply["include_guidance"] = json!(true);
     k.db()
         .write(|tx| {
             tx.execute("UPDATE devices SET revoked_at=1 WHERE id='desk'", [])?;
@@ -208,7 +215,7 @@ async fn no_delegated_authority_or_revoked_device_can_read_or_apply_a_transfer()
         testkit::agent(&k, a["id"].as_str().unwrap()),
     ] {
         for (op, input) in [
-            (EXPORT, json!({"include_settings":false})),
+            (EXPORT, json!({"include_settings":false, "include_guidance":true})),
             (PREVIEW, json!({"file_id":id})),
             (APPLY, apply.clone()),
         ] {
@@ -216,4 +223,133 @@ async fn no_delegated_authority_or_revoked_device_can_read_or_apply_a_transfer()
         }
     }
     assert!(transfer::path_of(&k, &id).unwrap().exists());
+}
+
+const GUIDANCE: &str = "agents.server_guidance";
+
+async fn set_guidance(c: &Ctx, instructions: &str, personality: &str) -> Value {
+    let saved = ok(c, GUIDANCE, json!({})).await;
+    ok(
+        c,
+        "agents.set_server_guidance",
+        json!({
+            "revision":saved["revision"], "shared":{"instructions":instructions,"personality":personality}
+        }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn guidance_is_separate_from_language_in_both_directions_and_gets_a_local_revision() {
+    let from = engine();
+    let source = joined(&from);
+    let saved = set_guidance(&source, "Check the print run.\nपृष्ठ गिनें।", "Use short paragraphs.").await;
+    language(&source, "hi").await;
+    ok(&source, "settings.set", json!({"key":"fixture","value":{
+        "user_id":"local-person","policy":"local-policy","account":"local-account","history":"local-history"
+    }})).await;
+
+    let (legacy, path) = export(&source).await;
+    assert!(legacy.get("server_guidance").is_none());
+    let bytes = std::fs::read(path).unwrap();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(!text.contains("server_guidance") && !text.contains("Check the print run."));
+
+    let (out, path) = export_with(&source, json!({"include_settings":true,"include_guidance":true})).await;
+    assert_eq!(out["server_guidance"], saved["shared"]);
+    let bytes = std::fs::read(&path).unwrap();
+    let text = String::from_utf8_lossy(&bytes);
+    for private in [
+        "local-person",
+        "local-policy",
+        "local-account",
+        "local-history",
+        saved["revision"].as_str().unwrap(),
+    ] {
+        assert!(!text.contains(private));
+    }
+
+    let to = engine();
+    let dest = joined(&to);
+    let id = upload_to_desk(&to, &path);
+    let preview = ok(&dest, PREVIEW, json!({"file_id":id})).await;
+    assert_eq!(preview["server_guidance"], saved["shared"]);
+    assert_eq!(preview["guidance_blocked"], false);
+    let language_only = json!({"file_id":id,"seen":preview["seen"],"keys":[],"include_settings":true});
+    assert_eq!(ok(&dest, APPLY, language_only).await["settings"], json!(["browser.language = hi"]));
+    assert_eq!(ok(&dest, GUIDANCE, json!({})).await["revision"], "");
+
+    let (only, path) = export_with(&source, json!({"include_settings":false,"include_guidance":true})).await;
+    assert_eq!(only["agents"], 0);
+    assert_eq!(only["settings"], json!([]));
+    let id = upload_to_desk(&to, &path);
+    let preview = ok(&dest, PREVIEW, json!({"file_id":id})).await;
+    let mut input = json!({"file_id":id,"seen":preview["seen"],"keys":[],"include_settings":false});
+    assert!(dest.call(APPLY, input.clone()).await.is_err());
+    input["include_guidance"] = json!(true);
+    let result = ok(&dest, APPLY, input).await;
+    assert_eq!(result, json!({"agents":[],"skills":[],"settings":[GUIDANCE]}));
+    let imported = ok(&dest, GUIDANCE, json!({})).await;
+    assert_eq!(imported["shared"], saved["shared"]);
+    assert_ne!(imported["revision"], saved["revision"]);
+    assert_ne!(imported["revision"], "");
+    assert_eq!(ok(&dest, "settings.get", json!({"key":"browser.language"})).await, "hi");
+}
+
+#[tokio::test]
+async fn existing_or_changed_then_cleared_text_requires_a_new_review_and_never_gets_overwritten() {
+    let from = engine();
+    let source = testkit::owner(&from);
+    setup(&source).await;
+    set_guidance(&source, "Count printed pages.", "").await;
+    let (_, path) = export_with(&source, json!({"include_settings":false,"include_guidance":true})).await;
+    let to = engine();
+    let dest = testkit::owner(&to);
+    let id = transfer::receive_file(&to, &path).unwrap();
+    let preview = ok(&dest, PREVIEW, json!({"file_id":id})).await;
+    let mut input = choice(&id, &preview);
+    input["include_guidance"] = json!(true);
+    let changed = set_guidance(&dest, "", "Keep local style.").await;
+    assert_eq!(dest.call(APPLY, input.clone()).await.unwrap_err().code, Code::Conflict);
+    let blocked = ok(&dest, PREVIEW, json!({"file_id":id})).await;
+    assert_eq!(blocked["guidance_blocked"], true);
+    assert_eq!(blocked["skipped"], 1);
+    assert!(!blocked.to_string().contains("Keep local style."));
+    let mut forged = input.clone();
+    forged["seen"] = blocked["seen"].clone();
+    assert_eq!(dest.call(APPLY, forged).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(ok(&dest, GUIDANCE, json!({})).await, changed);
+
+    let blank = set_guidance(&dest, "", "").await;
+    assert_eq!(dest.call(APPLY, input.clone()).await.unwrap_err().code, Code::Conflict);
+    let fresh = ok(&dest, PREVIEW, json!({"file_id":id})).await;
+    assert_ne!(fresh["seen"], preview["seen"]);
+    input["seen"] = fresh["seen"].clone();
+    ok(&dest, "agents.set_server_limit", json!({"limit":1})).await;
+    assert_eq!(dest.call(APPLY, input.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(ok(&dest, GUIDANCE, json!({})).await, blank);
+    ok(&dest, "agents.set_server_limit", json!({"limit":100,"expected_limit":1})).await;
+    assert_eq!(ok(&dest, APPLY, input).await["settings"], json!([GUIDANCE]));
+    assert_eq!(ok(&dest, GUIDANCE, json!({})).await["shared"], preview["server_guidance"]);
+}
+
+#[tokio::test]
+async fn a_private_link_in_one_field_excludes_the_whole_preference() {
+    let from = engine();
+    let owner = testkit::owner(&from);
+    language(&owner, "hi").await;
+    set_guidance(&owner, "See https://example.invalid/private", "Local only.").await;
+    let (out, path) = export_with(&owner, json!({"include_settings":true,"include_guidance":true})).await;
+    assert_eq!(out["skipped"], 1);
+    assert!(out.get("server_guidance").is_none());
+    let bytes = std::fs::read(&path).unwrap();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(!text.contains("example.invalid") && !text.contains("Local only."));
+    let to = engine();
+    let dest = testkit::owner(&to);
+    let id = transfer::receive_file(&to, &path).unwrap();
+    let preview = ok(&dest, PREVIEW, json!({"file_id":id})).await;
+    let input = json!({"file_id":id,"seen":preview["seen"],"keys":[],"include_settings":true,"include_guidance":true});
+    assert_eq!(dest.call(APPLY, input).await.unwrap_err().code, Code::Conflict);
+    assert!(ok(&dest, "settings.get", json!({"key":"browser.language"})).await.is_null());
 }

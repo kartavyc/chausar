@@ -10,6 +10,16 @@ export const instanceTransferHi = {
   "Check agent profiles, instructions and skill text for private information before sharing the ZIP.":
     "ZIP साझा करने से पहले एजेंट की प्रोफ़ाइल, निर्देश और कौशल के टेक्स्ट में निजी जानकारी की जाँच करें।",
   "Include the server’s browser language": "सर्वर के ब्राउज़र की भाषा शामिल करें",
+  "Include server instructions and reply style": "सर्वर के निर्देश और जवाब देने की शैली शामिल करें",
+  "Anyone with the ZIP can read this text. Check it for private details before downloading.":
+    "जिसके पास भी ZIP होगी, वह यह पाठ पढ़ सकेगा। डाउनलोड करने से पहले देख लें कि इसमें निजी जानकारी तो नहीं है।",
+  "Server instructions and reply style were left out. Check for empty text, links or private details.":
+    "सर्वर के निर्देश और जवाब देने की शैली शामिल नहीं हुए। देखें कि पाठ खाली तो नहीं है या उसमें लिंक या निजी जानकारी तो नहीं है।",
+  "These instructions and defaults apply to all workspaces on this server from the next reply. AI providers may receive this text and people may see it in replies. Only import text you trust.":
+    "अगले जवाब से ये निर्देश और डिफ़ॉल्ट शैली इस सर्वर के सभी कार्यक्षेत्रों में लागू होंगे। AI प्रदाताओं को यह पाठ मिल सकता है और लोगों को जवाबों में दिख सकता है। केवल भरोसेमंद पाठ आयात करें।",
+  "Import instructions and reply style for the whole server": "पूरे सर्वर के लिए निर्देश और जवाब देने की शैली आयात करें",
+  "This server already has instructions or a reply style. Its text will stay unchanged.":
+    "इस सर्वर पर निर्देश या जवाब देने की शैली पहले से तय है। यहाँ का पाठ नहीं बदलेगा।",
   "Prepare ZIP": "ZIP तैयार करें",
   "The download failed. Prepare a new ZIP and try again.": "डाउनलोड नहीं हुआ। नई ZIP तैयार करें और फिर कोशिश करें।",
   "{agents} agents · {skills} skills · {size}": "{agents} एजेंट · {skills} कौशल · {size}",

@@ -3,19 +3,28 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { InstanceExported, InstancePreview } from "@/contracts";
 import { EngineError } from "@/engine";
+import { prefs } from "@/kit/prefs";
 import { InstanceTransfer } from "@/features/settings/instance-transfer";
 import { dispatch, Document, type Element } from "./fake-dom";
 
-const { call, sendFile, download, prepare, access } = vi.hoisted(() => ({
+const { call, sendFile, download, access } = vi.hoisted(() => ({
   call: vi.fn(),
   sendFile: vi.fn(),
   download: vi.fn(),
-  prepare: { mutate: vi.fn(), reset: vi.fn(), data: undefined as InstanceExported | undefined },
-  access: { owner: true, supported: true, server: "source", workspace: "Print studio" },
+  access: { owner: true, supported: true, guidance: true, server: "source", workspace: "Print studio" },
 }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
-  useAction: () => prepare,
+  useOperations: () => ({
+    data: new Map([
+      [
+        "transfer.instance_export",
+        {
+          input_schema: { properties: access.guidance ? { include_guidance: { type: "boolean" } } : {} },
+        },
+      ],
+    ]),
+  }),
   useCall: () => call,
   useCurrentServer: () => ({ id: access.server, name: access.server }),
   useHasAll: () => access.supported,
@@ -43,7 +52,21 @@ vi.mock("@/kit", async (original) => ({
   ),
 }));
 
+const originalPrefs = prefs.get();
+const guidance = { instructions: "Keep <notes> literal.\nदो बार जाँचें।", personality: "Use short paragraphs." };
+const exportChoice = "Include server instructions and reply style";
+const importChoice = "Import instructions and reply style for the whole server";
+const archive: InstanceExported = {
+  name: "fixture.zip",
+  url: "/transfer/out/fixture",
+  size: 128,
+  agents: 2,
+  skills: 2,
+  settings: ["browser.language = hi"],
+  skipped: 1,
+};
 const review: InstancePreview = {
+  guidance_blocked: false,
   seen: "checked-zip",
   agents: [
     { key: "first", name: "Proofreader", role: "Checks proofs", skills: ["check-trim"] },
@@ -67,18 +90,23 @@ beforeEach(() => {
   host = doc.createElement("div");
   doc.body.appendChild(host);
   root = createRoot(host as unknown as HTMLElement);
-  Object.assign(access, { owner: true, supported: true, server: "source", workspace: "Print studio" });
+  Object.assign(access, {
+    owner: true,
+    supported: true,
+    guidance: true,
+    server: "source",
+    workspace: "Print studio",
+  });
   sendFile.mockReset().mockResolvedValue("uploaded-zip");
   call.mockReset().mockResolvedValue(review);
   download.mockReset().mockResolvedValue(undefined);
-  prepare.mutate.mockReset();
-  prepare.reset.mockReset();
-  prepare.data = undefined;
+  prefs.set({ ...originalPrefs, language: "en" });
 });
 
 afterEach(async () => {
   await act(() => root.unmount());
   vi.unstubAllGlobals();
+  prefs.set(originalPrefs);
 });
 
 const render = () => act(() => root.render(<InstanceTransfer />));
@@ -104,27 +132,109 @@ it("hides transfer until the server supports it and the device is an owner", asy
   expect(button("Choose ZIP")).toBeDefined();
 });
 
-it("lets the owner review an export before downloading it", async () => {
+it("keeps language-only exports compatible with older servers", async () => {
+  access.guidance = false;
+  call.mockResolvedValue(archive);
   await render();
+  expect(button(exportChoice)).toBeUndefined();
   await click("Prepare ZIP");
-  expect(prepare.mutate).toHaveBeenLastCalledWith({ include_settings: false });
+  expect(call.mock.calls[0]?.[1]).toEqual({ include_settings: false });
   await click("Include the server’s browser language");
+  expect(button("Download ZIP")).toBeUndefined();
   await click("Prepare ZIP");
-  expect(prepare.mutate).toHaveBeenLastCalledWith({ include_settings: true });
-  prepare.data = {
-    name: "fixture.zip",
-    url: "/transfer/out/fixture",
-    size: 128,
-    agents: 2,
-    skills: 2,
-    settings: ["browser.language = hi"],
-    skipped: 1,
-  };
-  await render();
+  expect(call.mock.calls[1]?.[1]).toEqual({ include_settings: true });
   expect(host.textContent).toContain("Settings in the ZIP · browser.language = hi");
   expect(download).not.toHaveBeenCalled();
   await click("Download ZIP");
   expect(download).toHaveBeenCalledWith("/transfer/out/fixture", "fixture.zip");
+});
+
+it("shows only the prepared server text, drops it on changes and explains omissions", async () => {
+  call
+    .mockResolvedValueOnce({ ...archive, settings: [], server_guidance: guidance })
+    .mockResolvedValue(archive);
+  await render();
+  expect(button(exportChoice)?.getAttribute("aria-checked")).toBe("false");
+  await click(exportChoice);
+  expect(host.textContent).toContain("Anyone with the ZIP can read this text.");
+  await click("Prepare ZIP");
+  expect(call.mock.calls[0]?.[1]).toEqual({ include_settings: false, include_guidance: true });
+  expect(host.textContent).toContain(guidance.instructions);
+  expect(host.textContent).toContain(guidance.personality);
+  expect(download).not.toHaveBeenCalled();
+  await click("Include the server’s browser language");
+  expect(host.textContent).not.toContain(guidance.instructions);
+  expect(button("Download ZIP")).toBeUndefined();
+  await click("Prepare ZIP");
+  expect(host.textContent).toContain("Server instructions and reply style were left out.");
+});
+
+it("drops a pending export and its private preview when owner access ends", async () => {
+  const pending = Promise.withResolvers<InstanceExported>();
+  call.mockReturnValueOnce(pending.promise);
+  await render();
+  await click(exportChoice);
+  await click("Prepare ZIP");
+  access.owner = false;
+  await render();
+  expect(call.mock.calls[0]?.[2].aborted).toBe(true);
+  await act(() => pending.resolve({ ...archive, server_guidance: guidance }));
+  access.owner = true;
+  await render();
+  expect(button(exportChoice)?.getAttribute("aria-checked")).toBe("false");
+  expect(button("Download ZIP")).toBeUndefined();
+  expect(host.textContent).not.toContain(guidance.instructions);
+});
+
+it("requires separate consent for the exact incoming text and clears it on a new file", async () => {
+  const incoming = { ...review, agents: [], skills: [], server_guidance: guidance };
+  call
+    .mockResolvedValueOnce(incoming)
+    .mockResolvedValueOnce(incoming)
+    .mockResolvedValueOnce({ agents: [], skills: [], settings: ["agents.server_guidance"] });
+  await render();
+  await choose();
+  expect(host.textContent).toContain(guidance.instructions);
+  expect(host.textContent).toContain(guidance.personality);
+  expect(host.textContent).toContain("AI providers may receive this text");
+  expect(button(importChoice)?.getAttribute("aria-checked")).toBe("false");
+  await click(importChoice);
+  await choose();
+  expect(button(importChoice)?.getAttribute("aria-checked")).toBe("false");
+  expect(button("Import selection")?.getAttribute("disabled")).not.toBeNull();
+  await click(importChoice);
+  await click("Import selection");
+  expect(call.mock.calls[2]).toEqual([
+    "transfer.instance_apply",
+    {
+      file_id: "uploaded-zip",
+      seen: "checked-zip",
+      keys: [],
+      include_settings: false,
+      include_guidance: true,
+    },
+  ]);
+  expect(host.textContent).toContain("Settings added · Server instructions and style");
+  expect(host.textContent).not.toContain(guidance.instructions);
+});
+
+it("shows the Hindi review and keeps existing server text even when guidance is the only item", async () => {
+  prefs.set({ ...originalPrefs, language: "hi" });
+  const incoming = { ...review, agents: [], skills: [], settings: [], server_guidance: guidance };
+  call.mockResolvedValueOnce(incoming).mockResolvedValueOnce({ ...incoming, guidance_blocked: true });
+  await render();
+  expect(button("सर्वर के निर्देश और जवाब देने की शैली शामिल करें")).toBeDefined();
+  await choose();
+  expect(host.textContent).toContain("सर्वर पर जवाब देने की शैली");
+  expect(host.textContent).toContain(guidance.instructions);
+  expect(host.textContent).toContain("AI प्रदाताओं को यह पाठ मिल सकता है");
+  const label = "पूरे सर्वर के लिए निर्देश और जवाब देने की शैली आयात करें";
+  await click(label);
+  expect(button("चुनी हुई चीज़ें आयात करें")?.getAttribute("disabled")).toBeNull();
+  await choose();
+  expect(button(label)).toBeUndefined();
+  expect(host.textContent).toContain("यहाँ का पाठ नहीं बदलेगा।");
+  expect(button("चुनी हुई चीज़ें आयात करें")?.getAttribute("disabled")).not.toBeNull();
 });
 
 it("rejects oversized, empty and non-ZIP files before uploading", async () => {
@@ -167,7 +277,7 @@ it("applies only selected keys against the reviewed ZIP and reports the resultin
 
 it("permits a settings-only choice and requires a fresh preview after a conflict", async () => {
   call
-    .mockResolvedValueOnce({ ...review, agents: [], skills: [] })
+    .mockResolvedValueOnce({ ...review, agents: [], skills: [], server_guidance: guidance })
     .mockRejectedValueOnce(
       new EngineError({ code: "conflict", message: "The transfer changed. Choose the ZIP again." }),
     );

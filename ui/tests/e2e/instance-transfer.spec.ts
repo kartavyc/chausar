@@ -29,6 +29,8 @@ test("copies a selection from a server ZIP into the current workspace for review
   const retired = (await fresh.call("agents.create", { name: "Retired printer" }, source)) as Agent;
   await fresh.call("agents.archive", { id: retired.id }, source);
   await fresh.call("settings.set", { key: "browser.language", value: "hi" });
+  const shared = { instructions: "Check the print run.\nपृष्ठ गिनें।", personality: "Use short paragraphs." };
+  await fresh.call("agents.set_server_guidance", { revision: "", shared });
   const existing = (await second.call("agents.create", { name: "Proofreader" }, target)) as Agent;
 
   await fresh.open(page, "/settings", source);
@@ -40,9 +42,16 @@ test("copies a selection from a server ZIP into the current workspace for review
   const exportSettings = section.getByRole("checkbox", { name: "Include the server’s browser language" });
   await expect(exportSettings).not.toBeChecked();
   await exportSettings.check();
+  const exportGuidance = section.getByRole("checkbox", {
+    name: "Include server instructions and reply style",
+  });
+  await expect(exportGuidance).not.toBeChecked();
+  await exportGuidance.check();
   await section.getByRole("button", { name: "Prepare ZIP" }).click();
   await expect(section.getByText(/2 agents · 2 skills/)).toBeVisible();
   await expect(section.getByText("Settings in the ZIP · browser.language = hi")).toBeVisible();
+  await expect(section.getByText(shared.instructions)).toBeVisible();
+  await expect(section.getByText(shared.personality)).toBeVisible();
   const saving = page.waitForEvent("download");
   await section.getByRole("button", { name: "Download ZIP" }).click();
   const download = await saving;
@@ -59,6 +68,13 @@ test("copies a selection from a server ZIP into the current workspace for review
   const choose = section.getByRole("checkbox", { name: "Proofreader · Checks proofs" });
   const apply = section.getByRole("button", { name: "Import selection" });
   const includeSettings = section.getByRole("checkbox", { name: "Import the browser language" });
+  const importGuidance = section.getByRole("checkbox", {
+    name: "Import instructions and reply style for the whole server",
+  });
+  await expect(importGuidance).not.toBeChecked();
+  await expect(section.getByText(shared.instructions)).toBeVisible();
+  await expect(section.getByText(shared.personality)).toBeVisible();
+  expect(await second.call("agents.server_guidance", {})).toMatchObject({ revision: "" });
   await expect(choose).not.toBeChecked();
   await expect(includeSettings).not.toBeChecked();
   await expect(section.getByRole("checkbox", { name: "Binder", exact: true })).toBeVisible();
@@ -91,5 +107,15 @@ test("copies a selection from a server ZIP into the current workspace for review
   await input.setInputFiles(archive);
   await expect(choose).toBeVisible();
   await expect(includeSettings).toHaveCount(0);
+  await expect(apply).toBeDisabled();
+  await expect(importGuidance).not.toBeChecked();
+  expect(await second.call("agents.server_guidance", {})).toMatchObject({ revision: "" });
+  await importGuidance.check();
+  await apply.click();
+  await expect(section.getByText("Settings added · Server instructions and style")).toBeVisible();
+  expect(await second.call("agents.server_guidance", {})).toMatchObject({ shared });
+  await input.setInputFiles(archive);
+  await expect(section.getByText(/Its text will stay unchanged/)).toBeVisible();
+  await expect(importGuidance).toHaveCount(0);
   await expect(apply).toBeDisabled();
 });

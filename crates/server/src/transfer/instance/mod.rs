@@ -3,11 +3,13 @@
 
 mod archive;
 mod collect;
+mod guidance;
 
 use archive::{LANGUAGE, MAX_BYTES, Manifest};
 pub use archive::{Profile, Skill, TextFile};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Op, Result, Setup, Tx, base, hold, new_id};
+use guidance::InstanceGuidance;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -26,7 +28,11 @@ pub struct InstanceAgents {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct InstanceExport {
+    /// Browser language only, including for older clients.
     include_settings: bool,
+    /// Separately opt in to server instructions and reply style.
+    #[serde(default)]
+    include_guidance: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -37,6 +43,8 @@ struct InstanceExported {
     agents: usize,
     skills: usize,
     settings: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server_guidance: Option<InstanceGuidance>,
     skipped: u32,
 }
 
@@ -51,9 +59,12 @@ struct InstanceAgent {
 #[derive(Serialize, JsonSchema)]
 struct InstancePreview {
     seen: String,
+    guidance_blocked: bool,
     agents: Vec<InstanceAgent>,
     skills: Vec<String>,
     settings: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server_guidance: Option<InstanceGuidance>,
     skipped: u32,
 }
 
@@ -63,7 +74,11 @@ struct InstanceApply {
     file_id: String,
     seen: String,
     keys: Vec<String>,
+    /// Browser language only, including for older clients.
     include_settings: bool,
+    /// Separately opt in to server instructions and reply style.
+    #[serde(default)]
+    include_guidance: bool,
 }
 
 #[derive(Serialize, JsonSchema, Default)]
@@ -115,7 +130,7 @@ fn export(c: Ctx, input: InstanceExport) -> Result<InstanceExported> {
     let manifest = c.read(|db| {
         let snapshot = db.unchecked_transaction()?;
         owner(&c, &snapshot)?;
-        collect::collect(&snapshot, &bridge, input.include_settings)
+        collect::collect(&snapshot, &bridge, &input)
     })?;
     let bytes = manifest.encode()?;
     let id = new_id("xfr");
@@ -153,6 +168,7 @@ fn export(c: Ctx, input: InstanceExport) -> Result<InstanceExported> {
         agents: manifest.agents.len(),
         skills: manifest.skills.len(),
         settings: manifest.settings(),
+        server_guidance: manifest.server_guidance,
         skipped: manifest.skipped,
     })
 }
@@ -209,7 +225,17 @@ impl Received {
             return Err(stale());
         }
         let skip = self.doc.browser_language.is_some() && base::setting(db, LANGUAGE)?.is_some();
-        let bound = serde_json::to_vec(&(id, &self.hash, c.workspace()?, c.authenticated_device(), skip))?;
+        let saved = if self.doc.server_guidance.is_some() { guidance::read(db)? } else { None };
+        let guidance_blocked = saved.as_ref().is_some_and(|g| !g.shared.blank());
+        let bound = serde_json::to_vec(&(
+            id,
+            &self.hash,
+            c.workspace()?,
+            c.authenticated_device(),
+            skip,
+            guidance_blocked,
+            saved.map(|g| g.revision),
+        ))?;
         let agents = self
             .doc
             .agents
@@ -227,7 +253,9 @@ impl Received {
             agents,
             skills: self.doc.skills.iter().map(|s| s.name.clone()).collect(),
             settings: if skip { vec![] } else { self.doc.settings() },
-            skipped: self.doc.skipped + u32::from(skip),
+            server_guidance: self.doc.server_guidance.clone(),
+            guidance_blocked,
+            skipped: self.doc.skipped + u32::from(skip) + u32::from(guidance_blocked),
         })
     }
 }
@@ -250,6 +278,12 @@ fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
             return Err(stale());
         }
         let mut result = InstanceApplied::default();
+        if input.include_guidance {
+            let guidance =
+                preview.server_guidance.as_ref().filter(|_| !preview.guidance_blocked).ok_or_else(stale)?;
+            guidance.add(tx)?;
+            result.settings.push(base::SERVER_GUIDANCE.into());
+        }
         let mut made = BTreeMap::new();
         for (agent, item) in received.doc.agents.iter().zip(&preview.agents) {
             if !keys.contains(&item.key) {
@@ -271,7 +305,7 @@ fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
         }
         if input.include_settings && !preview.settings.is_empty() {
             base::set_setting(tx, LANGUAGE, &json!(received.doc.browser_language))?;
-            result.settings = preview.settings;
+            result.settings.extend(preview.settings);
         }
         if result.agents.is_empty() && result.settings.is_empty() {
             return Err(Error::invalid("Select an agent or a new setting to import."));
