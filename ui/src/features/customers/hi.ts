@@ -19,6 +19,30 @@ export const hi = {
   Signed: "हस्ताक्षर हो गए",
   Ended: "समाप्त",
   "No contracts recorded for this customer.": "इस ग्राहक के लिए कोई अनुबंध दर्ज नहीं है।",
+  "Edit terms": "शर्तें बदलें",
+  "Edit terms for {plan}": "{plan} की शर्तें बदलें",
+  "Edit repeating bill": "दोहराए जाने वाले बिल की शर्तें बदलें",
+  "Day of the month": "महीने का दिन",
+  "If that day is missing, use the last day of the month.":
+    "अगर महीने में वह तारीख़ नहीं है, तो उसका आखिरी दिन चुना जाता है।",
+  "Start date": "शुरू होने की तारीख़",
+  "End date": "ख़त्म होने की तारीख़",
+  "Price of one in {currency}": "एक इकाई का दाम ({currency})",
+  "1 unit": "1 इकाई",
+  "{n} units": "{n} इकाइयाँ",
+  "Enter a billing day from 1 to 31.": "बिल का दिन 1 से 31 के बीच लिखें।",
+  "Enter a valid start date and an end date on or after it, if the plan ends.":
+    "शुरू होने की सही तारीख़ लिखें। अगर बिल बंद होना है, तो उसी दिन या बाद की तारीख़ लिखें।",
+  "Enter each price in the saved currency using digits and a decimal point if needed.":
+    "हर दाम दर्ज मुद्रा में लिखें। अंक और ज़रूरत पड़ने पर दशमलव बिंदु इस्तेमाल करें।",
+  "The prices and quantities add up to an amount that is too large.": "दाम और मात्रा से बनी कुल रकम बहुत बड़ी है।",
+  "The saved terms for this plan cannot be edited here.": "इस बिल की दर्ज शर्तें यहाँ बदली नहीं जा सकतीं।",
+  "This repeating bill is no longer available to edit for this customer.":
+    "इस ग्राहक का यह दोहराया जाने वाला बिल अब बदलाव के लिए उपलब्ध नहीं है।",
+  "This repeating bill changed while you were editing it.": "आपके बदलाव करते समय यह बिल बदल गया।",
+  "Reload the saved terms to start again. Reloading replaces your unsaved changes.":
+    "फिर से शुरू करने के लिए दर्ज शर्तें खोलें। आपके बिना सहेजे बदलाव हट जाएँगे।",
+  "Reload saved terms": "दर्ज शर्तें फिर से खोलें",
   "Payment records": "भुगतान के रिकॉर्ड",
   "No payments recorded for this customer.": "इस ग्राहक के लिए कोई भुगतान दर्ज नहीं है।",
   "Source record": "मूल रिकॉर्ड",

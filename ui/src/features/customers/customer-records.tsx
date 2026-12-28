@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Object as Obj } from "@/contracts";
-import { useOp } from "@/engine";
+import { useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, ErrorNote, List, Load, Row, StateLabel, type StateWords, date, money } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { useMay } from "@/shell/role";
 import { amountOf } from "../money/parts";
 import { WORDS as MONEY } from "../money/words";
 import { placeOf } from "../records/kinds";
+import { PlanEditor } from "./plan-editor";
+import { editablePlan } from "./plan-terms";
 import { LEAD_STATES, leadSource } from "./words";
 
 const states: StateWords = {
@@ -37,7 +40,7 @@ function detail(o: Obj) {
 
 const amounts: Record<string, string> = { payment: "amount", contract: "value", recurring_plan: "total" };
 
-function RecordRow({ record }: { record: Obj }) {
+function RecordRow({ record, edit }: { record: Obj; edit?: (opener: HTMLButtonElement) => void }) {
   const { type, fields, state, id } = record;
   const field = amounts[type];
   const amount = field && amountOf(record, field);
@@ -55,6 +58,18 @@ function RecordRow({ record }: { record: Obj }) {
           {amount && <span className="nums">{money(amount)}</span>}
         </>
       }
+      actions={
+        edit && (
+          <Button
+            size="sm"
+            aria-label={t("Edit terms for {plan}", { plan: title })}
+            onClick={(e) => edit(e.currentTarget)}
+          >
+            {t("Edit terms")}
+          </Button>
+        )
+      }
+      showActions
       onOpen={() => openPanel(placeOf(record), id)}
     />
   );
@@ -67,13 +82,17 @@ function Records({
   type,
   title,
   empty,
+  mayEdit,
 }: {
   customer: Obj;
   type: "lead" | "contract" | "recurring_plan" | "payment";
   title: string;
   empty: string;
+  mayEdit?: boolean;
 }) {
   const [offset, setOffset] = useState(0);
+  const [editing, setEditing] = useState<{ plan: Obj; reloads: number } | null>(null);
+  const editOpener = useRef<HTMLButtonElement | null>(null);
   // Leads have no customer field. Only follow direct links, in either direction.
   // A link to a lead never assigns its payments or agreements to this customer.
   const leads =
@@ -110,7 +129,18 @@ function Records({
             rows?.length ? (
               <List>
                 {rows.map((record) => (
-                  <RecordRow key={record.id} record={record} />
+                  <RecordRow
+                    key={record.id}
+                    record={record}
+                    edit={
+                      mayEdit && editablePlan(record, customer.id)
+                        ? (button) => {
+                            editOpener.current = button;
+                            setEditing({ plan: record, reloads: 0 });
+                          }
+                        : undefined
+                    }
+                  />
                 ))}
               </List>
             ) : (
@@ -133,11 +163,27 @@ function Records({
           </Button>
         </div>
       )}
+      {editing && mayEdit && (
+        <PlanEditor
+          key={`${editing.plan.id}:${editing.reloads}`}
+          plan={editing.plan}
+          customer={customer.id}
+          returnTo={editOpener}
+          reload={(plan) => setEditing({ plan, reloads: editing.reloads + 1 })}
+          close={() => setEditing(null)}
+          saved={() => {
+            setEditing(null);
+            void q.refetch();
+          }}
+        />
+      )}
     </section>
   );
 }
 
 export function CustomerRecords({ customer }: { customer: Obj }) {
+  const hasSave = useHas("money.recurring_save");
+  const maySave = useMay("money.recurring_save");
   return (
     <>
       <Records
@@ -157,6 +203,7 @@ export function CustomerRecords({ customer }: { customer: Obj }) {
         type="recurring_plan"
         title={t("Repeating bills")}
         empty={t("No repeating bills yet")}
+        mayEdit={hasSave && maySave}
       />
       <Records
         customer={customer}

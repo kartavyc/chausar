@@ -199,3 +199,135 @@ test("a paired viewer keeps the existing customer panel without the owner’s re
   await expect(page.getByRole("radio", { name: "Leads", exact: true })).toHaveCount(0);
   await expect(page.getByPlaceholder("Filter by tag")).toHaveCount(0);
 });
+
+test("edit a customer's repeating bill without changing its currency or other line terms", async ({
+  page,
+  app,
+}) => {
+  const ws = await app.workspace("Heron Press");
+  const customer = (await app.call(
+    "objects.create",
+    { type: "customer", fields: { name: "Clay Books" } },
+    ws,
+  )) as Obj;
+  const original = {
+    customer: customer.id,
+    title: "Paper delivery",
+    every: "month",
+    currency: "USD",
+    starts_on: "2099-01-31",
+    ends_on: "2099-12-31",
+    day: 31,
+    due_days: 14,
+    tax_treatment: "single",
+    lines: [
+      { description: "Art paper", qty: 2, unit_minor: 10000, discount_bps: 500, tax_bps: 300, code: "P1" },
+    ],
+  };
+  const plan = (await app.call("money.recurring_save", original, ws)) as Obj;
+  await app.open(page, `/customers?panel=customer:${customer.id}`, ws);
+  const plans = page.getByRole("region", { name: "Repeating bills" });
+  await plans.getByRole("button", { name: "Edit terms for Paper delivery" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit repeating bill" });
+  const save = dialog.getByRole("button", { name: "Save changes" });
+  const price = dialog.getByLabel("Price of one in USD");
+  await expect(price).toHaveValue("100.00");
+  await expect(save).toBeDisabled();
+  await price.fill("₹105.29");
+  await expect(save).toBeDisabled();
+  await price.fill("105.29");
+  await dialog.getByLabel("Day of the month").fill("32");
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel("Day of the month").fill("15");
+  await dialog.getByLabel("End date").fill("2098-12-31");
+  await expect(save).toBeDisabled();
+  await dialog.getByLabel("End date").fill("");
+  await dialog.getByLabel("Start date").fill("2099-02-15");
+  await dialog.getByLabel("Name of the plan").fill("Quarterly paper delivery");
+  await dialog.getByRole("combobox", { name: "How often" }).click();
+  await page.getByRole("option", { name: "Every three months" }).click();
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(plans.getByRole("button", { name: "Quarterly paper delivery", exact: true })).toBeVisible();
+  await expect(plans).toContainText("Every three months");
+
+  const saved = (await app.call("objects.get", { id: plan.id }, ws)) as Obj;
+  expect(saved.version).toBeGreaterThan(plan.version);
+  expect(saved.fields).toMatchObject({
+    ...original,
+    title: "Quarterly paper delivery",
+    every: "quarter",
+    day: 15,
+    starts_on: "2099-02-15",
+    ends_on: null,
+    lines: [{ ...original.lines[0], unit_minor: 10529 }],
+  });
+  await page.reload();
+  await plans.getByRole("button", { name: "Edit terms for Quarterly paper delivery" }).click();
+  await expect(price).toHaveValue("105.29");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(plans.getByRole("button", { name: "Edit terms for Quarterly paper delivery" })).toBeFocused();
+});
+
+test("a narrow Hindi customer panel keeps the draft after a save conflict", async ({ page, app }) => {
+  const ws = await app.workspace("Fable Paper");
+  const customer = (await app.call(
+    "objects.create",
+    { type: "customer", fields: { name: "Aster Paper" } },
+    ws,
+  )) as Obj;
+  const original = {
+    customer: customer.id,
+    title: "Paper plan",
+    every: "month",
+    starts_on: "2099-03-15",
+    lines: [{ description: "Ream", unit_minor: 50000 }],
+  };
+  const plan = (await app.call("money.recurring_save", original, ws)) as Obj;
+  let hideUpdates = false;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    const host = socket.connectToServer();
+    host.onMessage((message) => {
+      const topic = JSON.parse(message.toString()).event?.topic;
+      if (hideUpdates && (topic === "objects" || topic === "money")) return;
+      socket.send(message);
+    });
+  });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await app.open(page, `/customers?panel=customer:${customer.id}`, ws);
+  await page.getByRole("button", { name: "Paper plan की शर्तें बदलें" }).click();
+  const dialog = page.getByRole("dialog", { name: "दोहराए जाने वाले बिल की शर्तें बदलें" });
+  const price = dialog.getByLabel("एक इकाई का दाम (INR)");
+  const save = dialog.getByRole("button", { name: "बदलाव सहेजें" });
+  await price.fill("650.55");
+  await expect(save).toBeEnabled();
+  // Lose the other window's update notification so the version check happens when saving.
+  hideUpdates = true;
+  const changed = (await app.call(
+    "money.recurring_save",
+    {
+      ...original,
+      id: plan.id,
+      version: plan.version,
+      lines: [{ description: "Ream", unit_minor: 52500 }],
+    },
+    ws,
+  )) as Obj;
+
+  await save.click();
+  await expect(dialog.getByRole("alert")).toContainText("आपके बदलाव करते समय यह बिल बदल गया।");
+  await expect(price).toHaveValue("650.55");
+  await expect(save).toBeDisabled();
+  expect(await app.call("objects.get", { id: plan.id }, ws)).toMatchObject({ version: changed.version });
+  hideUpdates = false;
+  await dialog.getByRole("button", { name: "दर्ज शर्तें फिर से खोलें" }).click();
+  await expect(price).toHaveValue("525.00");
+  await expect(save).toBeDisabled();
+
+  await app.call("money.recurring_step", { id: plan.id, version: changed.version, event: "end" }, ws);
+  await expect(dialog.getByRole("alert")).toContainText("अब बदलाव के लिए उपलब्ध नहीं है।");
+  await expect(save).toBeDisabled();
+  await dialog.getByRole("button", { name: "रद्द करें" }).click();
+  await expect(page.getByRole("button", { name: "Paper plan की शर्तें बदलें" })).toHaveCount(0);
+});
