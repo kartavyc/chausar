@@ -190,6 +190,28 @@ impl Desk {
         k.start().await.expect("starts");
         Desk { k, home, clock, brain, world }
     }
+    /// A registered member whose access can be rechecked when a turn starts.
+    pub async fn with_member(brain: Arc<Scripted>, device: &str) -> Self {
+        let (home, clock, world) =
+            (testkit::temp_home(), Clock::manual(testkit::START), Arc::new(World::default()));
+        let mut all = modules(&brain, &world);
+        all.push(Box::new(chausar_server::ServerModule::default()));
+        let k = testkit::open(home.clone(), clock.clone(), all);
+        k.start().await.unwrap();
+        let d = Desk { k, home, clock, brain, world };
+        let ws = testkit::first_workspace(&d.k);
+        d.k.db()
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces)
+             VALUES(?1,'Test','member','synthetic',0,?2)",
+                    [device.to_string(), json!([ws]).to_string()],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        d
+    }
     /// With a runtime of the test's own. It cannot be restarted.
     pub async fn on(hub: ProviderHub, brain: Arc<Scripted>) -> Self {
         let (home, clock, world) = (testkit::temp_home(), Clock::manual(START), Arc::new(World::default()));

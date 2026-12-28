@@ -302,8 +302,10 @@ async fn refusals_cover_reading_too() {
 async fn a_daily_allowance_counts_only_what_was_done() {
     let (k, _) = desk(Clock::default()).await;
     let a = agent(&k, "agt_1");
-    rule(&k, "ask", json!({"tools": ["desk.look", "desk.search"]})).await;
-    let p = json!({"policy": {"title": "One a day", "rule": "allow", "scope": {"tools": ["desk.*"]}, "limits": {"count_per_day": 1}}});
+    // Route reads through the allowance. An exact ask would take precedence over
+    // a wildcard allow and never exercise the limit.
+    rule(&k, "ask", json!({"tools": ["desk.*"]})).await;
+    let p = json!({"policy": {"title": "One a day", "rule": "allow", "scope": {"tools": ["desk.look", "desk.search", "desk.mail"]}, "limits": {"count_per_day": 1}}});
     owner(&k).call("permissions.save", p).await.unwrap();
     for _ in 0..3 {
         a.call("desk.look", json!({})).await.unwrap();

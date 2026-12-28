@@ -197,7 +197,7 @@ async fn a_routine_lends_nobody_its_freedom() {
 async fn a_routine_by_anyone_else_is_never_the_owners_word() {
     for author in ["person:dev_1", "workflow:wfl_2", "import", "unknown", "agent:agt_gone", ""] {
         for op in ["messages.send", "tasks.create", "agents.ask"] {
-            let t = team("autonomous").await;
+            let t = if author == "person:dev_1" { team::paired().await } else { team("autonomous").await };
             let input = match op {
                 "messages.send" => json!({ "conversation_id": t.chat(&t.boss).await, "text": EVIL }),
                 "tasks.create" => json!({ "agent_id": "Boss", "title": "Tidy", "brief": EVIL }),
@@ -243,7 +243,7 @@ async fn a_routine_by_anyone_else_is_never_the_owners_word() {
 /// Someone at a paired device is not the owner either.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_person_at_a_paired_device_does_not_speak_as_the_owner() {
-    let t = team("autonomous").await;
+    let t = team::paired().await;
     let conv = t.chat(&t.boss).await;
     let sent = t.d.ok("messages.send", json!({ "conversation_id": conv, "text": "Hello" })).await;
     let who = Actor::Person { device_id: "dev_1".into(), role: Role::Member };
@@ -255,8 +255,7 @@ async fn a_person_at_a_paired_device_does_not_speak_as_the_owner() {
         let e = c.call(op, json!({ "id": t.boss, "name": "X", "instructions": EVIL })).await;
         assert!(e.is_err(), "{op}");
     }
-    // This desk has no device registry for rechecking a queued member. Finish the owner's
-    // turn first so this exercises the paired sender's authority on a fresh turn every time.
+    // Exercise the paired sender's authority on a fresh turn every time.
     t.d.until(&text(&sent, "run_id"), "done").await;
     let member =
         c.call("messages.send", json!({ "conversation_id": conv, "text": EVIL })).await.expect("may write");

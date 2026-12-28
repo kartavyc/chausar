@@ -1,11 +1,10 @@
 //! A chat can finish while its teammate waits in a separate, durable work thread.
 mod common;
 
-use chausar_kernel::{Actor, Clock, Code, Role, testkit};
+use chausar_kernel::{Actor, Code, Role, testkit};
 use chausar_providers::testkit::{Scripted, Step, answer, call};
 use common::*;
 use serde_json::{Value, json};
-use std::sync::Arc;
 
 const TOOL: &str = "tasks.delegate";
 
@@ -182,24 +181,8 @@ async fn an_approval_cannot_move_to_a_different_teammate_with_the_same_name() {
 async fn a_member_losing_the_helper_after_the_parent_finishes_stops_the_work() {
     let brain = Scripted::new([call(TOOL, request()), answer("Started.")]);
     brain.then([Step::Hang]);
-    let (home, clock, world) =
-        (testkit::temp_home(), Clock::manual(testkit::START), Arc::new(World::default()));
-    let mut all = modules(&brain, &world);
-    all.push(Box::new(chausar_server::ServerModule::default()));
-    let k = testkit::open(home.clone(), clock.clone(), all);
-    k.start().await.unwrap();
-    let d = Desk { k, home, clock, brain, world };
+    let d = Desk::with_member(brain, "dev_sample").await;
     let ws = testkit::first_workspace(&d.k);
-    d.k.db()
-        .write(|tx| {
-            tx.execute(
-                "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces)
-             VALUES('dev_sample','Test','member','synthetic',0,?)",
-                [json!([ws]).to_string()],
-            )?;
-            Ok(())
-        })
-        .unwrap();
     let lead = id(&d.lead().await);
     let helper = d.agent("Nila").await;
     let chat = d.chat().await;

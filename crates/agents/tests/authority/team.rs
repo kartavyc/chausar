@@ -18,6 +18,12 @@ pub struct Team {
 }
 /// Helper is bad. Boss runs its area without asking, and does whatever it reads, as a weak model might.
 pub async fn team(level: &str) -> Team {
+    setup(level, false).await
+}
+pub async fn paired() -> Team {
+    setup("autonomous", true).await
+}
+async fn setup(level: &str, paired: bool) -> Team {
     let plan = Plan::default();
     let next = plan.clone();
     let brain = Scripted::replying(move |s: &Seen| {
@@ -35,10 +41,15 @@ pub async fn team(level: &str) -> Team {
         steps.push(answer("Done."));
         steps
     });
-    let d = Desk::new(brain).await;
+    let d = if paired { Desk::with_member(brain, "dev_1").await } else { Desk::new(brain).await };
     let (bad, boss) = (d.agent("Helper").await, d.agent("Boss").await);
     d.ok("agents.update", json!({ "id": bad, "autonomy": level })).await;
     d.ok("agents.update", json!({ "id": boss, "autonomy": "autonomous" })).await;
+    if paired {
+        let ws = testkit::first_workspace(&d.k);
+        d.ok("devices.set_agents", json!({"id":"dev_1","workspace_id":ws,"agents":{(boss.clone()):"chat"}}))
+            .await;
+    }
     Team { d, plan, bad, boss }
 }
 impl Team {
