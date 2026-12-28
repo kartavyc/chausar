@@ -1,4 +1,49 @@
 export const hi = {
+  "Change mailbox read status": "मेल खाते में पढ़ने की स्थिति बदलें",
+  "Move email": "ईमेल दूसरे फ़ोल्डर में ले जाएँ",
+  "Couldn’t check earlier mailbox changes.": "मेल खाते में पहले किए गए बदलावों की जाँच नहीं हो सकी।",
+  "View approval": "मंज़ूरी देखें",
+  "The mail server confirmed the move to {folder}. The conversation copy stays here.":
+    "मेल सर्वर ने पुष्टि की है कि ईमेल {folder} में चला गया है। बातचीत की कॉपी यहाँ रहेगी।",
+  "The mail server confirmed the email was marked read.": "मेल सर्वर ने पुष्टि की है कि ईमेल पढ़ा हुआ चिह्नित है।",
+  "The mail server confirmed the email was marked unread.": "मेल सर्वर ने पुष्टि की है कि ईमेल अपठित चिह्नित है।",
+  "The result was recorded in Activity.": "नतीजा गतिविधि में दर्ज है।",
+  "Waiting for the mail server to confirm an earlier change.":
+    "पहले किए गए बदलाव की पुष्टि के लिए मेल सर्वर का इंतज़ार है।",
+  "The move to {folder} is unconfirmed. Check Inbox and the destination in your mailbox before recording the result in Activity.":
+    "ईमेल के {folder} में जाने की पुष्टि नहीं हुई। गतिविधि में नतीजा दर्ज करने से पहले अपने मेल खाते का इनबॉक्स और वह फ़ोल्डर देखें।",
+  "The read status change is unconfirmed. Check this email in your mailbox before recording the result in Activity.":
+    "पढ़ने की स्थिति में बदलाव की पुष्टि नहीं हुई। गतिविधि में नतीजा दर्ज करने से पहले अपने मेल खाते में यह ईमेल जाँचें।",
+  "The email, mailbox or folder could not be verified. Check them before opening a new review.":
+    "ईमेल, मेल खाते या फ़ोल्डर की पुष्टि नहीं हो सकी। दोबारा समीक्षा करने से पहले इन्हें जाँचें।",
+  "This mailbox change is waiting for approval.": "मेल खाते के इस बदलाव को मंज़ूरी मिलना बाकी है।",
+  "The mailbox change could not proceed. Check the original mailbox and its permissions.":
+    "मेल खाते में बदलाव नहीं हो सका। मूल मेल खाता और उसकी अनुमतियाँ जाँचें।",
+  "Review email move": "ईमेल को दूसरे फ़ोल्डर में ले जाने की समीक्षा करें",
+  "Review mailbox read status": "मेल खाते में पढ़ने की स्थिति की समीक्षा करें",
+  "This moves one email on the mail server. Chausar keeps its conversation copy.":
+    "इससे मेल सर्वर पर एक ईमेल दूसरे फ़ोल्डर में जाएगा। चौसर में बातचीत की कॉपी रहेगी।",
+  "This changes the email on the mail server. Chausar’s unread badge is separate.":
+    "इससे मेल सर्वर पर ईमेल की पढ़ने की स्थिति बदलेगी। चौसर का अपठित चिह्न अलग है।",
+  "Move this email": "यह ईमेल दूसरे फ़ोल्डर में ले जाएँ",
+  "Mark email as read": "पढ़ा हुआ चिह्नित करें",
+  "Mark email as unread": "अपठित चिह्नित करें",
+  "Confirm read status": "पढ़ने की स्थिति की पुष्टि करें",
+  Mailbox: "मेल खाता",
+  "Source folder": "मूल फ़ोल्डर",
+  "Message-ID": "ईमेल आईडी",
+  "Exact destination": "गंतव्य फ़ोल्डर की सटीक आईडी",
+  "Checking this email and waiting for the mail server…": "यह ईमेल जाँच रहे हैं और मेल सर्वर का इंतज़ार कर रहे हैं…",
+  "This review is out of date. Close it and check the email before continuing.":
+    "यह समीक्षा पुरानी हो गई है। आगे बढ़ने से पहले इसे बंद करें और ईमेल जाँचें।",
+  "Checking folders in this mailbox…": "इस मेल खाते के फ़ोल्डर जाँच रहे हैं…",
+  "Couldn’t verify folders in this mailbox.": "इस मेल खाते के फ़ोल्डर की पुष्टि नहीं हो सकी।",
+  "Check folders again": "फ़ोल्डर फिर से जाँचें",
+  "This mailbox has no selectable destination folders.": "इस मेल खाते में चुनने के लिए कोई गंतव्य फ़ोल्डर नहीं है।",
+  "Destination folder": "गंतव्य फ़ोल्डर",
+  "Set mailbox read status to": "मेल खाते में ईमेल की स्थिति चुनें",
+  "Read on the server": "सर्वर पर पढ़ा हुआ",
+  "Unread on the server": "सर्वर पर अपठित",
   "Microsoft Teams": "Microsoft Teams",
   "Check Teams inbox sync in Connections before replying.": "जवाब देने से पहले कनेक्शन में Teams इनबॉक्स सिंक जाँचें।",
   "Review Teams reply": "Teams का जवाब जाँचें",

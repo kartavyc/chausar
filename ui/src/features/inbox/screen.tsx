@@ -1,10 +1,10 @@
 import { useEffect, useState, useDeferredValue } from "react";
-import type { InboxMessage, ThreadRow, ThreadView } from "@/contracts";
+import type { Connection, InboxMessage, ThreadRow, ThreadView } from "@/contracts";
 import { useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { canOpen, openPanel } from "@/shell/panel";
-import { useMay } from "@/shell/role";
+import { useMay, useOwner } from "@/shell/role";
 import {
   Avatar,
   Button,
@@ -45,6 +45,7 @@ import { SavedReplies } from "./library";
 import { GmailEntry } from "./gmail";
 import { PhoneEntry } from "./phone";
 import { InboxSettings } from "./settings";
+import { MailControls } from "./mail-controls";
 
 export const TOPICS = [
   "inbox",
@@ -265,6 +266,7 @@ export default function InboxScreen() {
                 key={ws + open}
                 id={open}
                 account={account}
+                accounts={accounts}
                 append={append}
                 drafts={drafts}
                 put={put}
@@ -354,8 +356,13 @@ type EditorProps = {
 function Conversation({
   id,
   account,
+  accounts,
   ...editor
-}: { id: string; account: (id?: string | null) => string | undefined } & EditorProps) {
+}: {
+  id: string;
+  account: (id?: string | null) => string | undefined;
+  accounts: Connection[];
+} & EditorProps) {
   const view = useOp("inbox.thread", { id }, { topics: TOPICS });
   const linked =
     view.data?.thread.channel === "whatsapp_device"
@@ -367,8 +374,9 @@ function Conversation({
   const mayClose = useMay("inbox.close");
   const mayReopen = useMay("inbox.reopen");
   const mayWrite = useMay("inbox.send");
+  const owner = useOwner() === true;
   const unread = view.data?.messages.some((m) => m.direction === "in") && view.data.thread.unread > 0;
-  // Opening a conversation is reading it.
+  // Opening a conversation clears Chausar's unread badge. It does not change IMAP flags.
   useEffect(() => {
     if (mayRead && unread) read.mutate({ thread_id: id });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -440,6 +448,16 @@ function Conversation({
                   m={m}
                   linked={linked}
                   teams={v.thread.channel === "teams"}
+                  mailControls={
+                    v.thread.channel === "mail" && m.direction === "in" ? (
+                      <MailControls
+                        owner={owner}
+                        thread={v.thread}
+                        message={m}
+                        account={accounts.find((c) => c.id === v.thread.connection_id)}
+                      />
+                    ) : undefined
+                  }
                   sentCheck={
                     needsImportedReview(m) ? (
                       <ImportedReplyReview id={m.id} refresh={() => void view.refetch()} />
@@ -504,11 +522,13 @@ function Conversation({
 function Bubble({
   m,
   sentCheck,
+  mailControls,
   linked,
   teams,
 }: {
   m: InboxMessage;
   sentCheck?: React.ReactNode;
+  mailControls?: React.ReactNode;
   linked?: Map<string, string>;
   teams?: boolean;
 }) {
@@ -558,6 +578,7 @@ function Bubble({
         )}
       </p>
       {sentCheck}
+      {mailControls}
     </li>
   );
 }
