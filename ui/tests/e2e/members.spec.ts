@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, sendFromHome, test } from "./fixtures";
 
 /** A phone paired as a member (or a viewer) for one workspace, with a key of its own. */
 async function member(
@@ -66,8 +66,7 @@ test("a member walks the owner's things and finds nothing that can only fail", a
   // The owner's own chat makes a request that waits for an answer.
   const own = await browser.newPage();
   await app.open(own, "/", ws);
-  await own.getByRole("textbox").first().fill("Make an advert for the frames");
-  await own.keyboard.press("Enter");
+  await sendFromHome(own, "Make an advert for the frames");
   await expect(own.getByRole("article", { name: /Generate a picture/ })).toBeVisible();
   const [request] = (await app.call("approvals.list", {}, ws)) as { id: string }[];
 
@@ -145,8 +144,7 @@ test("a viewer walks the workspace and is offered nothing to change", async ({ b
   const ws = await app.workspace("Kamal Opticians 4", { gemini: true });
   const own = await browser.newPage();
   await app.open(own, "/", ws);
-  await own.getByRole("textbox").first().fill("Make an advert for the frames");
-  await own.keyboard.press("Enter");
+  await sendFromHome(own, "Make an advert for the frames");
   await expect(own.getByRole("article", { name: /Generate a picture/ })).toBeVisible();
   await app.call("tasks.create", { title: "Count the frames" }, ws);
 

@@ -354,6 +354,10 @@ test("review and retry a nested loop after restart without recording requests tw
   await fresh.kill();
   await fresh.restart();
 
+  await page.addInitScript(
+    (id) => localStorage.setItem("chausar.prefs", JSON.stringify({ lookedAround: [id] })),
+    ws,
+  );
   await fresh.open(page, runPath(id), ws);
   const dialog = await openReview(page);
   await expect(
