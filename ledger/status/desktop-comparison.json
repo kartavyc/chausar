@@ -12,8 +12,8 @@
       {
         "id": "OB-agents-002",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-profile-portrait.spec.ts",
-        "note": "The profile editor preserves a draft through portrait generation, cost confirmation and cropping. The resulting picture is available in Content. Chat requests require owner review. Live image providers and full provider settings remain unverified."
+        "file": "ui/tests/e2e/chat-agent-portrait.spec.ts",
+        "note": "An owner can choose which agent receives a generated portrait, review a fresh crop and save the exact pixels. Member notice choices remain distinct from profile defaults. Full provider settings, live image generation and prompt editing still need checks."
       },
       {
         "id": "OB-agents-003",
@@ -420,8 +420,8 @@
       {
         "id": "OB-workspace-003",
         "status": "partial",
-        "file": "ui/tests/e2e/sidebar-agent-notifications.spec.ts",
-        "note": "Four desktop checks cover muting one agent in English and Hindi, stale changes and paired member restrictions. Three more cover ID copying and duplicate review. Publication and native window switching remain open."
+        "file": "ui/tests/e2e/sidebar-folders.spec.ts",
+        "note": "Agent menus open the Marketplace preview for the chosen agent and cancel without disturbing the chat draft. Separate checks cover personal mute, copying an ID and duplication. Publishing the reviewed agent and switching actual native windows still need checks."
       },
       {
         "id": "OB-workspace-004",
@@ -1051,7 +1051,7 @@
         "id": "OB-communications-009",
         "status": "partial",
         "file": "crates/connect/tests/mail_move.rs",
-        "note": "Local mailbox tests verify selectable IMAP destinations, exact message identity and reviewed read flags. Ambiguous outcomes block duplicate changes. Folder creation, rename and deletion and references after a move remain incomplete."
+        "note": "An agent can reuse the exact message after an approved move and owner rename. Local tests cover folder creation, uncertain writes, revoked access and the reviewed SMTP sender, recipients and single submission after a lost reply. Folder deletion, countdown and live delivery remain open."
       },
       {
         "id": "OB-communications-010",
@@ -1302,8 +1302,8 @@
       {
         "id": "OB-workflows-010",
         "status": "partial",
-        "file": "ui/tests/e2e/routine-history.spec.ts",
-        "note": "Follow a waiting question into a child workflow and back to its original scheduled occurrence. Continuing a failure keeps the requester and diagnosis. Pausing an individual branch at a chosen node is still missing."
+        "file": "ui/tests/e2e/workflow-current-retry.spec.ts",
+        "note": "After restart the review identifies the failed inner and outer passes. Retrying with the new version retains earlier writes once. Local engine checks also cover an approved sibling completing after the failure. Pausing a single branch at a chosen node remains open."
       },
       {
         "id": "OB-workflows-011",
@@ -1728,8 +1728,8 @@
       {
         "id": "OB-settings-013",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-settings-notifications.spec.ts",
-        "note": "The owner can switch among three notice levels by keyboard in English and Hindi and reload a conflicting change without losing focus. Profiles include browser choice, voice and script and email approval settings. Personal notice choices and permission coverage are under review."
+        "file": "ui/tests/e2e/agent-member-notification-preference.spec.ts",
+        "note": "Owners save and reload conflicting notice choices by keyboard in English and Hindi. Members can override the default, return to inheritance and lose access immediately on revocation. A peer keeps their own level. The full chat settings path for permissions, memory and removal still needs verification."
       },
       {
         "id": "OB-settings-014",
