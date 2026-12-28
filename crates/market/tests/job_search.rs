@@ -11,7 +11,10 @@ mod job_search_papers;
 mod written;
 
 use chausar_market::check::{self, CheckReport, Verdict};
-use chausar_market::{Market, Modules, load};
+use chausar_market::format::Playbook;
+use chausar_market::report::Report;
+use chausar_market::{Market, Modules, load, runtime};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -238,19 +241,76 @@ async fn a_letter_that_promises_something_is_held() {
     fails_without("delivery.yaml", "not any_of(text, ['guarantee', 'guaranteed', 'we promise', 'you will get', 'assured', 'money back', 'refund', 'last chance', 'hurry', '100%'])", "true").await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn nobody_is_asked_twice_before_they_answered() {
-    fails_without("delivery.yaml", "and (coalesce(fields.asked, 'nothing') == 'nothing' or empty(fields.asked_on) or days_since(fields.asked_on) >= params.quiet_days)", "").await;
+#[test]
+fn nobody_is_asked_twice_before_they_answered() {
+    let mut report = Report::default();
+    let pb = load::load(&playbook(), &mut report).unwrap_or_else(|| panic!("{:?}", report.problems));
+    assert_eq!(report.errors(), 0, "{:?}", report.problems);
+    let cases = [("may_ask", 0), ("may_resume_papers", 1)];
+    let passes = |pb: &Playbook, (check, waiting): (&str, u32), today: &str| {
+        let ctx = json!({
+            "state": "active",
+            "fields": {
+                "candidate": "cnd_fixture", "email": "leena@example.test", "service_email_confirmed": true,
+                "asked": "choice", "asked_on": "2026-12-16"
+            },
+            "params": {"quiet_days": 3},
+            "outreach": {"waiting": waiting},
+            "today": today
+        });
+        runtime::run_check(pb, check, &ctx).unwrap().pass
+    };
+    let quiet_days = " and (coalesce(fields.asked, 'nothing') == 'nothing' or empty(fields.asked_on) or days_since(fields.asked_on) >= params.quiet_days)";
+    for case @ (id, _) in cases {
+        assert!(!passes(&pb, case, "2026-12-17"), "{id} allows a second question too soon");
+        assert!(passes(&pb, case, "2026-12-19"), "{id} holds a question after the quiet period");
+
+        let mut mutant = pb.clone();
+        let check = mutant.delivery.checks.iter_mut().find(|check| check.id == id).unwrap();
+        let rule = check.rule.as_mut().unwrap();
+        assert_eq!(rule.matches(quiet_days).count(), 1, "{id} needs exactly one quiet-days clause");
+        *rule = rule.replacen(quiet_days, "", 1);
+
+        for other @ (other_id, _) in cases {
+            assert_eq!(
+                passes(&mutant, other, "2026-12-17"),
+                case == other,
+                "Removing the quiet-days clause from {id} should change only that check, saw {other_id}"
+            );
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nobody_is_erased_before_they_were_told() {
-    fails_without(
-        "workflows/forget.json",
-        "\"value\": \"{{ nodes.told.output.pass }}\",\n       \"op\": \"is_true\"",
-        "\"value\": \"{{ nodes.told.output.pass }}\",\n       \"op\": \"not_empty\"",
-    )
-    .await;
+    let mut files = playbook();
+    let workflow = files.get_mut("workflows/forget.json").unwrap();
+    let from = "\"value\": \"{{ nodes.told.output.pass }}\",\n       \"op\": \"is_true\"";
+    let to = "\"value\": \"{{ nodes.told.output.pass }}\",\n       \"op\": \"not_empty\"";
+    assert_eq!(workflow.matches(from).count(), 1, "the forget mutation needs exactly one target");
+    *workflow = workflow.replacen(from, to, 1);
+
+    let report = run(&files).await;
+    // The erasure operation also checks for the receipt. The workflow must stop before it calls it.
+    let misrouted = json!({"steps": [
+        {"node_id": "told", "output": {"pass": false}},
+        {"node_id": "is_told", "output": {"result": true}}
+    ]});
+    assert!(
+        report.problems.iter().any(|problem| {
+            if problem.file != "tests/the-story.yaml" || problem.code != "scenario_failed" {
+                return false;
+            }
+            problem
+                .message
+                .strip_prefix("the-story: the run gave ")
+                .and_then(|message| message.rsplit_once(", which does not contain "))
+                .and_then(|(actual, _)| serde_json::from_str::<Value>(actual).ok())
+                .is_some_and(|actual| check::contains(&actual, &misrouted))
+        }),
+        "The story did not catch the forget workflow accepting a false receipt check.\n{}",
+        shown(&report)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -407,8 +407,14 @@ steps:
       text: "Orbit Labs made me an offer and I accepted it. Please end the service now, and thank you."
       expect: "reply"
   - answer: {"workflow": "client-replies", "step": "stop", "choice": "stop"}
-  # Nothing is erased before the last letter has left.
-  - workflow: {"id": "forget", "expect": {}}
+  # The workflow stops before asking for erasure while the last letter is waiting to be sent.
+  - workflow:
+      id: forget
+      expect:
+        output:
+          steps:
+            - {node_id: is_told, output: {result: false}}
+            - {node_id: not_yet, state: done}
   - call:
       op: "objects.get"
       input: {"id": "$record:js_client:Nisha Rao"}
@@ -431,7 +437,14 @@ steps:
       op: "playbooks.run_check"
       input: {"installation": "$installation", "check": "was_told", "record": "$record:js_client:Nisha Rao"}
       expect: {"output": {"pass": true}}
-  - workflow: {"id": "forget", "choices": {"erase": "approve"}, "expect": {}}
+  - workflow:
+      id: forget
+      choices: {erase: approve}
+      expect:
+        output:
+          steps:
+            - {node_id: is_told, output: {result: true}}
+            - {node_id: gone, state: done}
   - call:
       op: "objects.query"
       input: {"type": "js_client", "where": [{"field": "name", "op": "eq", "value": "Nisha Rao"}], "measures": [{"fn": "count", "as": "n"}]}

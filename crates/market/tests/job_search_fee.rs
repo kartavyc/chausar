@@ -183,6 +183,13 @@ impl Desk {
         let draft = self.prepare().await;
         call(&self.c, "outreach.approve", approve_draft(&draft)).await;
         wait_for(|| async {
+            // Outreach schedules the approved question for its next delivery window.
+            // Drive that window on the fixture clock without bypassing the send guard.
+            let seq = call(&self.c, "outreach.get", json!({"id": draft["id"]})).await;
+            let now = self.c.k.now();
+            if let Some(at) = seq["next_at"].as_i64().filter(|at| *at > now) {
+                self.c.k.clock().advance(at - now + 1);
+            }
             let out = call(&self.c, "sandbox.outbox", json!({"to": EMAIL})).await;
             (out["count"] == 1).then_some(out)
         })
