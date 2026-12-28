@@ -331,9 +331,13 @@ impl Process {
     pub async fn finish(&self, limit: Duration) {
         self.stdin.lock().unwrap_or_else(|p| p.into_inner()).take();
         if tokio::time::timeout(limit, self.gone.cancelled()).await.is_err() {
-            self.stop();
-            let _ = tokio::time::timeout(Duration::from_secs(3), self.gone.cancelled()).await;
+            self.stop_and_wait().await;
         }
+    }
+    /// Ask it to stop and wait for the child to be reaped.
+    pub(crate) async fn stop_and_wait(&self) {
+        self.stop();
+        self.gone.cancelled().await;
     }
     /// What Ctrl-C does: end the current work in an orderly way. Only on Unix; elsewhere it stops.
     pub fn interrupt(&self) {

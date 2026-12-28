@@ -28,9 +28,9 @@ impl Module for FixtureHub {
     }
 }
 
-async fn silent(place: &PrivateDir) -> Desk {
+async fn acp_desk(place: &PrivateDir, role: &str) -> Desk {
     let hub = ProviderHub::empty();
-    hub.add(PROVIDER, "Fixture ACP", acp_permission::runtime("silent-stall", place));
+    hub.add(PROVIDER, "Fixture ACP", acp_permission::runtime(role, place));
     let (home, clock, world) = (testkit::temp_home(), Clock::manual(testkit::START), Arc::default());
     let modules: Vec<Box<dyn Module>> = vec![
         Box::new(FixtureHub(Arc::new(hub))),
@@ -75,7 +75,7 @@ async fn requires_review(d: &Desk, run: &str) {
 async fn stopping_or_restarting_silent_acp_requires_review_before_a_fresh_turn() {
     for explicit_stop in [true, false] {
         let place = PrivateDir::new().unwrap();
-        let d = silent(&place).await;
+        let d = acp_desk(&place, "silent-stall").await;
         let run = text(&d.say(&d.chat().await, ORIGINAL).await, "run_id");
         saw_silent_action(&d, &run, &place).await;
         let d = if explicit_stop {
@@ -104,7 +104,7 @@ async fn stopping_or_restarting_silent_acp_requires_review_before_a_fresh_turn()
 #[tokio::test(flavor = "multi_thread")]
 async fn lowering_agent_autonomy_requires_review_for_silent_acp() {
     let place = PrivateDir::new().unwrap();
-    let d = silent(&place).await;
+    let d = acp_desk(&place, "silent-stall").await;
     let agent = id(&d.lead().await);
     d.ok("agents.update", json!({"id":agent,"autonomy":"autonomous"})).await;
     let run = text(&d.say(&d.chat().await, ORIGINAL).await, "run_id");
@@ -115,10 +115,58 @@ async fn lowering_agent_autonomy_requires_review_for_silent_acp() {
     d.k.shutdown().await;
 }
 
+#[cfg(unix)]
+async fn autonomy_drain_waits_for_exit(role: &str, ready: &str) {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let place = PrivateDir::new().unwrap();
+    let d = acp_desk(&place, role).await;
+    let agent = id(&d.lead().await);
+    d.ok("agents.update", json!({"id":agent,"autonomy":"autonomous"})).await;
+    let run = text(&d.say(&d.chat().await, ORIGINAL).await, "run_id");
+    testkit::eventually("the ACP fixture is ready to be stopped", || {
+        std::fs::read_to_string(place.path().join("outcome")).as_deref().is_ok_and(|s| s == ready)
+    })
+    .await;
+    let owner = d.owner();
+    let mut save =
+        tokio::spawn(
+            async move { owner.call("agents.update", json!({"id":agent,"autonomy":"prepare"})).await },
+        );
+    testkit::eventually("the ACP fixture received TERM", || place.path().join("stopping").is_file()).await;
+    if role == "cancel-drain" {
+        assert!(place.path().join("cancelled").is_file());
+    }
+    assert!(
+        timeout(Duration::from_millis(200), &mut save).await.is_err(),
+        "the settings save returned while the ACP process was still alive"
+    );
+    std::fs::write(place.path().join("exit"), b"exit now").unwrap();
+    assert_eq!(timeout(Duration::from_secs(8), save).await.unwrap().unwrap().unwrap()["autonomy"], "prepare");
+    assert!(place.path().join("exiting").is_file());
+    if role == "cancel-drain" {
+        requires_review(&d, &run).await;
+    }
+    d.k.shutdown().await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn acknowledged_acp_cancellation_drains_until_process_exit() {
+    autonomy_drain_waits_for_exit("cancel-drain", "acted").await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn acp_cancellation_during_initialize_drains_until_process_exit() {
+    autonomy_drain_waits_for_exit("initialize-drain", "initializing").await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn changing_a_member_to_viewer_requires_review_for_their_silent_acp_turn() {
     let place = PrivateDir::new().unwrap();
-    let d = silent(&place).await;
+    let d = acp_desk(&place, "silent-stall").await;
     let ws = testkit::first_workspace(&d.k);
     d.k.db()
         .write(|tx| {

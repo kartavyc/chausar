@@ -73,7 +73,7 @@ struct Live {
     /// Goes with the program.
     _cell: Option<Cell>,
 }
-/// Never leave a program behind, however the turn ends.
+/// Request shutdown even if the future driving the program is dropped.
 impl Drop for Live {
     fn drop(&mut self) {
         self.peer.stop();
@@ -144,8 +144,7 @@ impl Acp {
         fault::not_installed(&self.about.id, &self.about.name)
     }
 
-    /// Start it and introduce ourselves. No session, no account, no effects.
-    async fn open(&self, mut errand: Errand) -> Result<Live> {
+    async fn start(&self, mut errand: Errand) -> Result<Live> {
         let mut l = self.launch().await.ok_or_else(|| self.missing())?;
         l.cwd = errand.cwd.clone().or(l.cwd);
         let (mut tools, mut cell) = (errand.tools.clone(), None);
@@ -158,20 +157,33 @@ impl Acp {
             Code::Missing => self.missing(),
             _ => e,
         })?;
-        let mut live = Live { peer, news, hello: Value::Null, tools, _cell: cell };
+        Ok(Live { peer, news, hello: Value::Null, tools, _cell: cell })
+    }
+
+    /// Start it and introduce ourselves. No session, no account, no effects.
+    async fn open(&self, errand: Errand) -> Result<Live> {
+        let mut live = self.start(errand).await?;
+        if let Err(e) = self.initialize(&mut live).await {
+            live.peer.stop_and_wait().await;
+            return Err(e);
+        }
+        Ok(live)
+    }
+
+    async fn initialize(&self, live: &mut Live) -> Result<()> {
         let hello = json!({
             "protocolVersion": 1,
             // It reads, writes and runs things itself, so we offer no files and no terminal.
             "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
             "clientInfo": { "name": "chausar", "title": "Chausar", "version": env!("CARGO_PKG_VERSION") },
         });
-        live.hello = self.ask(&mut live, "initialize", hello, QUICK).await?;
+        live.hello = self.ask(live, "initialize", hello, QUICK).await?;
         if live.hello["protocolVersion"] != 1 {
             let said = format!("protocol version {}", live.hello["protocolVersion"]);
             return Err(fault::protocol(&self.about.id, &self.about.name, said));
         }
         self.known.lock().unwrap_or_else(|p| p.into_inner()).hello = Some(live.hello.clone());
-        Ok(live)
+        Ok(())
     }
 
     /// Call while nothing else is expected. What it sends meanwhile is the past being repeated.

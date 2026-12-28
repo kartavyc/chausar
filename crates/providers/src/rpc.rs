@@ -214,6 +214,9 @@ impl Peer {
     pub fn stop(&self) {
         self.process.stop();
     }
+    pub(crate) async fn stop_and_wait(&self) {
+        self.process.stop_and_wait().await;
+    }
     pub fn last_words(&self) -> String {
         self.process.last_words()
     }

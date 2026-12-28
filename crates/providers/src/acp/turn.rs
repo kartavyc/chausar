@@ -199,8 +199,7 @@ impl Acp {
                     }
                     _ = tokio::time::sleep_until(give_up) => {
                         asks.withdraw(peer, story).await;
-                        // The turn is over only when the program is: it may have tools of its own.
-                        peer.finish(Duration::ZERO).await;
+                        peer.stop();
                         return Err(fault::stopped());
                     }
                 }
@@ -347,30 +346,55 @@ impl Acp {
         std::fs::create_dir_all(&req.cwd)?;
         // Links in the path would make our own folder look like another.
         req.cwd = req.cwd.canonicalize()?;
+        let attached = Private::new()?;
+        let errand = Errand { read: vec![attached.path().into()], seen: seen.clone(), ..Errand::of(&req) };
+        // Starting may yield while preparing confinement. Once spawned, the child comes straight back here.
+        let mut live = tokio::select! {
+            biased;
+            _ = req.cancel.cancelled() => return Err(fault::stopped()),
+            r = self.start(errand) => r?,
+        };
+        let result = self.run_turn(&mut live, &mut req, &events, seen, &attached).await;
+        // The caller can release the native lease once we return, so wait for the child to exit.
+        if result.is_ok() {
+            // Let it save the conversation before anyone resumes it.
+            live.peer.finish(Duration::from_secs(5)).await;
+        } else {
+            live.peer.stop_and_wait().await;
+        }
+        result
+    }
+
+    async fn run_turn(
+        &self,
+        live: &mut Live,
+        req: &mut TurnRequest,
+        events: &mpsc::Sender<TurnEvent>,
+        seen: &Seen,
+        attached: &Private,
+    ) -> Result<Ended> {
         // A session may or may not keep the mode it was put in. So held work always gets a new one,
         // and ordinary work never goes on in one that was held.
         let given_up = req.session.take_if(|s| !req.own_tools || s.ends_with(HELD));
         let cancel = req.cancel.clone();
-        let attached = Private::new()?;
         let start = async {
-            let errand =
-                Errand { read: vec![attached.path().into()], seen: seen.clone(), ..Errand::of(&req) };
-            let mut live = self.open(errand).await?;
-            let (id, about, knows) = self.session(&mut live, &req, &attached).await?;
+            self.initialize(live).await?;
+            let (id, about, knows) = self.session(live, req, attached).await?;
             let mode = match req.own_tools {
                 true => None,
-                false => Some(self.hold(&mut live, &id, &about).await?),
+                false => Some(self.hold(live, &id, &about).await?),
             };
-            let model = self.choose(&mut live, &id, &about, &req).await?;
+            let model = self.choose(live, &id, &about, req).await?;
             if let Some(old) = given_up.filter(|_| deletes(&live.hello)) {
                 let old = json!({ "sessionId": split(&old).0 });
-                let _ = Self::call(&mut live, "session/delete", old, QUICK).await;
+                let _ = Self::call(live, "session/delete", old, QUICK).await;
             }
-            Ok::<_, Error>((live, id, knows, model, mode))
+            Ok::<_, Error>((id, knows, model, mode))
         };
-        let (mut live, id, knows, model, mode) = tokio::select! {
-            r = start => r?,
+        let (id, knows, model, mode) = tokio::select! {
+            biased;
             _ = cancel.cancelled() => return Err(fault::stopped()),
+            r = start => r?,
         };
         let told = mark(&req.system) + if req.own_tools { "" } else { HELD };
         let able = self.able(&live.hello);
@@ -415,12 +439,12 @@ impl Acp {
         if !knows && let Some(t) = attach::retell(&req.history) {
             first.push(text(t));
         }
-        first.extend(Self::blocks(&req.input, able.images, &attached).await?);
+        first.extend(Self::blocks(&req.input, able.images, attached).await?);
         if let Some(s) = &req.output_schema {
             first.push(text(schema::instruct(s)));
         }
         let data = async {
-            self.prompt(&mut live, &id, first.into(), &req, &events, &mut story).await?;
+            self.prompt(live, &id, first.into(), req, events, &mut story).await?;
             let mut data = None;
             if let Some(s) = &req.output_schema {
                 let mut got = schema::answer(&story.answer(), s);
@@ -430,7 +454,7 @@ impl Acp {
                         let _ = events.send(e).await;
                     }
                     let again = format!("That answer does not fit: {wrong}. {}", schema::instruct(s));
-                    self.prompt(&mut live, &id, json!([text(again)]), &req, &events, &mut story).await?;
+                    self.prompt(live, &id, json!([text(again)]), req, events, &mut story).await?;
                     got = schema::answer(&story.answer(), s);
                 }
                 data = got.inspect_err(|e| tracing::warn!(e, "the answer does not match")).ok();
@@ -453,8 +477,6 @@ impl Acp {
             let _ = events.send(TurnEvent::Notice { text }).await;
         }
         let late = leftover(&mut req.steer);
-        // Let it save the conversation before anyone resumes it.
-        live.peer.finish(Duration::from_secs(5)).await;
         Ok(Ended { session: keep, model, text: answer, data, usage: story.usage, leftover: late })
     }
 }

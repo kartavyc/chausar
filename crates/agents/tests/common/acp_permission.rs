@@ -37,6 +37,25 @@ pub fn runtime(role: &str, place: &PrivateDir) -> Arc<Acp> {
 fn fixture() {
     let Ok(role) = std::env::var(FIXTURE) else { return };
     let outcome = PathBuf::from(std::env::var_os(OUTCOME).unwrap());
+    #[cfg(unix)]
+    let mut delay_exit = matches!(role.as_str(), "cancel-drain" | "initialize-drain").then(|| {
+        use tokio::signal::unix::{SignalKind, signal};
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let mut terminate = runtime.block_on(async { signal(SignalKind::terminate()).unwrap() });
+        move |outcome: &std::path::Path| -> ! {
+            // Tell the test that shutdown began, then let it decide when the child may exit.
+            let exit = outcome.with_file_name("exit");
+            runtime.block_on(async {
+                assert!(terminate.recv().await.is_some());
+                std::fs::write(outcome.with_file_name("stopping"), b"received TERM").unwrap();
+                while !exit.is_file() {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            });
+            std::fs::write(outcome.with_file_name("exiting"), b"exiting").unwrap();
+            std::process::exit(0)
+        }
+    });
     let mut lines = std::io::stdin().lock().lines();
     let send = |message: Value| {
         let mut out = std::io::stdout().lock();
@@ -62,6 +81,11 @@ fn fixture() {
         let msg: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let id = &msg["id"];
         match msg["method"].as_str().unwrap() {
+            #[cfg(unix)]
+            "initialize" if role == "initialize-drain" => {
+                std::fs::write(&outcome, "initializing").unwrap();
+                delay_exit.as_mut().unwrap()(&outcome);
+            }
             "initialize" => reply(id, json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true}})),
             "session/new" => {
                 cwd = Some(PathBuf::from(msg["params"]["cwd"].as_str().unwrap()));
@@ -76,7 +100,7 @@ fn fixture() {
                 std::fs::write(&outcome, "restoring").unwrap();
             }
             "session/set_mode" | "session/delete" => reply(id, json!({})),
-            "session/prompt" if role == "silent-stall" => {
+            "session/prompt" if matches!(role.as_str(), "silent-stall" | "cancel-drain") => {
                 // A local sentinel stands in for a native action, without any ACP tool event.
                 std::fs::write(&outcome, "acted").unwrap();
                 open_prompt = Some(id.clone());
@@ -207,6 +231,10 @@ fn fixture() {
                 if let Some(prompt) = open_prompt.take() {
                     std::fs::write(outcome.with_file_name("cancelled"), b"received").unwrap();
                     reply(&prompt, json!({"stopReason":"cancelled"}));
+                }
+                #[cfg(unix)]
+                if let Some(delay) = delay_exit.as_mut() {
+                    delay(&outcome);
                 }
             }
             method => panic!("unexpected fixture method {method}"),
