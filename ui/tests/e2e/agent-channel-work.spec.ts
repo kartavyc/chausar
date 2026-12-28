@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures";
 
 const wording = {
   en: { one: "1 team request queued", two: "2 team requests queued", unread: "1 unread" },
-  hi: { one: "टीम का 1 अनुरोध कतार में है", two: "टीम के 2 अनुरोध कतार में हैं", unread: "1 बिना पढ़े" },
+  hi: { one: "टीम का 1 अनुरोध कतार में है", two: "टीम के 2 अनुरोध कतार में हैं", unread: "1 अनपढ़े" },
 } as const;
 
 for (const language of ["en", "hi"] as const) {
