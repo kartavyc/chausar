@@ -68,6 +68,15 @@ export function useAgentActions(detail = false) {
   const mayUpdate = (id: string) => can("agents.update") && access([id], "manage");
   const allowChat = (id: string) =>
     can("messages.send") && can("conversations.create") && access([id], "chat");
+  function removalAction(agent: Agent, returnTo: () => RefObject<HTMLElement | null>, sidebar = false) {
+    if (agent.lead || !owner || !can("agents.remove")) return false;
+    return {
+      label: t("Delete"),
+      icon: Trash2,
+      danger: true,
+      onSelect: () => show({ agent, view: "remove", serverId: server.id, sidebar, returnTo: returnTo() }),
+    };
+  }
   function actions(
     a: Agent,
     returnTo: () => RefObject<HTMLElement | null>,
@@ -142,16 +151,7 @@ export function useAgentActions(detail = false) {
               icon: ArchiveRestore,
               onSelect: () => restore.mutate({ id }),
             }),
-      (detail || sidebar) &&
-        !a.lead &&
-        owner &&
-        can("agents.remove") && {
-          label: t("Delete"),
-          icon: Trash2,
-          danger: true,
-          onSelect: () =>
-            show({ agent: a, view: "remove", serverId: server.id, sidebar, returnTo: returnTo() }),
-        },
+      (detail || sidebar) && removalAction(a, returnTo, sidebar),
     ];
     return [
       history && {
@@ -211,6 +211,7 @@ export function useAgentActions(detail = false) {
   }
   return {
     actions,
+    removalAction,
     openAgent,
     allowChat,
     panels:

@@ -1,10 +1,12 @@
-import { useState } from "react";
-import { useCurrentServer, useOp, useWorkspace } from "@/engine";
+import { useRef, useState } from "react";
+import { type Agent, useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { ErrorNote, Segmented, Waiting } from "@/kit";
+import { Button, ErrorNote, Segmented, Waiting } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
 import { useRole } from "@/shell/role";
+import { Link } from "@/shell/router";
+import { useAgentActions } from "./actions";
 import { AgentAbout } from "./agent";
 import { memberNoticeAgent, useMemberNoticeAccess } from "./member-notice-access";
 import { MemberNotificationLevel } from "./member-notification-level";
@@ -18,7 +20,7 @@ export default function AgentSettingsPanel({ id }: PanelProps) {
   const personal = useMemberNoticeAccess()(id);
   const server = useCurrentServer();
   const workspace = useWorkspace().id;
-  const [tab, setTab] = useState<"about" | "preferences" | "notifications">("about");
+  const [tab, setTab] = useState<"about" | "preferences" | "notifications" | "manage">("about");
   const agent = useOp(
     "agents.get",
     { id },
@@ -26,17 +28,17 @@ export default function AgentSettingsPanel({ id }: PanelProps) {
   );
   const a = (owner || personal) && !agent.error ? agent.data : undefined;
   const unavailable =
-    role &&
-    !owner &&
-    (!personal || (a && (a.id !== id || a.workspace_id !== workspace || !memberNoticeAgent(a))));
+    (a && (a.id !== id || a.workspace_id !== workspace)) ||
+    (role && !owner && (!personal || (a && !memberNoticeAgent(a))));
   const key = JSON.stringify([server.id, server.url, workspace, id]);
+  const profile = "/agents/" + encodeURIComponent(id);
   return (
     <Panel
       title={t("Agent settings")}
       tabTitle={a && !unavailable ? agentName(a) + " · " + t("Agent settings") : null}
       openAs={
-        owner && a
-          ? "/agents/" + encodeURIComponent(id) + (tab === "about" ? "" : "?tab=preferences")
+        owner && a && !unavailable && tab !== "manage"
+          ? profile + (tab === "about" ? "" : "?tab=preferences")
           : undefined
       }
     >
@@ -48,7 +50,7 @@ export default function AgentSettingsPanel({ id }: PanelProps) {
         <ErrorNote error={agent.error} onRetry={() => void agent.refetch()} />
       ) : !a ? (
         <Waiting rows={2} />
-      ) : personal ? (
+      ) : !owner ? (
         <MemberNotificationLevel key={key} id={id} workspace={workspace} />
       ) : (
         <>
@@ -61,18 +63,55 @@ export default function AgentSettingsPanel({ id }: PanelProps) {
                 { value: "about", label: t("About") },
                 { value: "preferences", label: t("Preferences") },
                 { value: "notifications", label: t("Notifications") },
+                { value: "manage", label: t("Manage agent") },
               ]}
             />
           </div>
           {tab === "notifications" ? (
-            <AgentNotifications agent={a} />
+            <AgentNotifications key={key} agent={a} />
           ) : tab === "preferences" ? (
             <AgentPreferences key={key} agent={a} showNotifications={false} />
+          ) : tab === "manage" ? (
+            <Manage key={key} agent={a} profile={profile} />
           ) : (
             <AgentAbout key={key} a={a} />
           )}
         </>
       )}
     </Panel>
+  );
+}
+
+function Manage({ agent, profile }: { agent: Agent; profile: string }) {
+  const controls = useAgentActions(true);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const remove = controls.removalAction(agent, () => trigger);
+  const link = "underline decoration-line-strong underline-offset-2 hover:text-fg";
+  return (
+    <>
+      <ul className="space-y-3">
+        <li>
+          <Link className={link} to={profile + "?tab=may"}>
+            {t("What it may do")}
+          </Link>
+        </li>
+        <li>
+          <Link className={link} to={profile + "?tab=knows"}>
+            {t("What it knows")}
+          </Link>
+        </li>
+        <li>
+          <Link className={link} to={profile + "?tab=details"}>
+            {t("Folders it may use")}
+          </Link>
+        </li>
+      </ul>
+      {remove && (
+        <Button ref={trigger} kind="danger" icon={remove.icon} onClick={remove.onSelect} className="mt-5">
+          {remove.label}
+        </Button>
+      )}
+      {controls.panels}
+    </>
   );
 }
