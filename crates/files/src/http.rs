@@ -406,7 +406,7 @@ async fn serve(k: Kernel, id: String, q: DownloadQ, req: Request) -> Result<Resp
     let mime: mime_type::Mime = f.mime.parse().unwrap_or(mime_type::APPLICATION_OCTET_STREAM);
     let get = req.method() == axum::http::Method::GET;
     let mut res = if let Some((size, body)) = body {
-        Response::builder()
+        axum::http::Response::builder()
             .header(header::CONTENT_TYPE, mime.as_ref())
             .header(header::CONTENT_LENGTH, size)
             .body(if get { body } else { Body::empty() })
