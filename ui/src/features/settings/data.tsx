@@ -9,6 +9,7 @@ import { said } from "@/i18n/said";
 import { Button, Code, ErrorNote, Facts, Load, Progress, Section, bytes, date, toast } from "@/kit";
 import { Arrival, PutBack } from "./arrival";
 import { Backups } from "./backups";
+import { InstanceTransfer } from "./instance-transfer";
 import { useDownload, useSendFile } from "./upload";
 import { useCan } from "@/shell/role";
 import { SettingTarget } from "./target";
@@ -63,6 +64,7 @@ export function Data() {
           <BringIn />
         </SettingTarget>
       )}
+      <InstanceTransfer />
       <Engine />
     </>
   );

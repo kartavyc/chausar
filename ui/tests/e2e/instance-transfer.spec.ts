@@ -1,0 +1,93 @@
+import { readFile } from "node:fs/promises";
+import type { Agent, Skill } from "../../src/contracts";
+import { expect, test } from "./fixtures";
+
+test("copies a selection from a server ZIP into the current workspace for review", async ({
+  fresh,
+  second,
+  page,
+}) => {
+  const source = await fresh.workspace("Print studio");
+  const otherSource = await fresh.workspace("Binding studio");
+  const target = await second.workspace("Proofing bench");
+  const makeSkill = (name: string, workspace: string) =>
+    fresh.call(
+      "skills.save",
+      { name, description: "Check a book proof", body: "Check each printed page." },
+      workspace,
+    ) as Promise<Skill>;
+  const proof = await makeSkill("check-trim", source);
+  const binding = await makeSkill("check-binding", otherSource);
+  await fresh.call(
+    "agents.create",
+    { name: "Proofreader", role: "Checks proofs", skills: [proof.id] },
+    source,
+  );
+  await fresh.call("agents.create", { name: "Binder", skills: [binding.id] }, otherSource);
+  const retired = (await fresh.call("agents.create", { name: "Retired printer" }, source)) as Agent;
+  await fresh.call("agents.archive", { id: retired.id }, source);
+  await fresh.call("settings.set", { key: "browser.language", value: "hi" });
+  const existing = (await second.call("agents.create", { name: "Proofreader" }, target)) as Agent;
+
+  await fresh.open(page, "/settings", source);
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await search.fill("Transfer agents between servers");
+  await search.press("Enter");
+  await expect(page.getByRole("group", { name: "Transfer agents between servers" })).toBeFocused();
+  const section = page.getByRole("region", { name: "Transfer agents between servers" });
+  const exportSettings = section.getByRole("checkbox", { name: "Include the server’s browser language" });
+  await expect(exportSettings).not.toBeChecked();
+  await exportSettings.check();
+  await section.getByRole("button", { name: "Prepare ZIP" }).click();
+  await expect(section.getByText(/2 agents · 2 skills/)).toBeVisible();
+  await expect(section.getByText("Settings in the ZIP · browser.language = hi")).toBeVisible();
+  const saving = page.waitForEvent("download");
+  await section.getByRole("button", { name: "Download ZIP" }).click();
+  const download = await saving;
+  const archive = {
+    name: download.suggestedFilename(),
+    mimeType: "application/zip",
+    buffer: await readFile(await download.path()),
+  };
+
+  await second.open(page, "/settings/data", target);
+  await expect(section.getByRole("heading", { name: "Import into Proofing bench" })).toBeVisible();
+  const input = section.getByLabel("Agent transfer ZIP");
+  await input.setInputFiles(archive);
+  const choose = section.getByRole("checkbox", { name: "Proofreader · Checks proofs" });
+  const apply = section.getByRole("button", { name: "Import selection" });
+  const includeSettings = section.getByRole("checkbox", { name: "Import the browser language" });
+  await expect(choose).not.toBeChecked();
+  await expect(includeSettings).not.toBeChecked();
+  await expect(section.getByRole("checkbox", { name: "Binder", exact: true })).toBeVisible();
+  await expect(section.getByText("Retired printer")).toHaveCount(0);
+  await expect(apply).toBeDisabled();
+  const agents = async () =>
+    ((await second.call("agents.list", {}, target)) as Agent[]).filter((agent) => !agent.lead);
+  expect((await agents()).map((agent) => agent.id)).toEqual([existing.id]);
+
+  await choose.check();
+  await includeSettings.check();
+  await apply.click();
+  await expect(section.getByText("Agents added · Proofreader 2")).toBeVisible();
+  await expect(section.getByText("Skills added · check-trim")).toBeVisible();
+  await expect(section.getByText("Settings added · browser.language = hi")).toBeVisible();
+  const team = await agents();
+  expect(team).toHaveLength(2);
+  expect(team.find((agent) => agent.id !== existing.id)).toMatchObject({
+    name: "Proofreader 2",
+    state: "paused",
+    autonomy: "suggest",
+  });
+  const skills = (await second.call("skills.list", {}, target)) as Skill[];
+  expect(skills.find((skill) => skill.name === "check-trim")).toMatchObject({
+    proposed: { body: "Check each printed page." },
+  });
+  expect(skills.some((skill) => skill.name === "check-binding")).toBe(false);
+  expect(await second.call("runs.list", {}, target)).toEqual([]);
+
+  await input.setInputFiles(archive);
+  await expect(choose).toBeVisible();
+  await expect(includeSettings).toHaveCount(0);
+  await expect(apply).toBeDisabled();
+});

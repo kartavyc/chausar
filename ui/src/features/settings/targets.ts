@@ -46,6 +46,12 @@ export type Destination = {
   available?: Availability;
 };
 
+export const instanceTransferOps = [
+  "transfer.instance_export",
+  "transfer.instance_preview",
+  "transfer.instance_apply",
+] as const satisfies readonly OpName[];
+
 export const destinations = [
   { id: "appearance", title: "Appearance", section: "this-device", words: "theme system light dark mode रंग" },
   {
@@ -510,6 +516,14 @@ export const destinations = [
     section: "data",
     words: "transfer import move upload file आयात",
     needs: ["system.backup", "transfer.export", "transfer.inspect", "transfer.import"],
+  },
+  {
+    id: "instance-transfer",
+    title: "Transfer agents between servers",
+    section: "data",
+    words: "zip copy agents server migration एजेंट सर्वर आयात निर्यात",
+    owner: true,
+    needs: ["system.backup", ...instanceTransferOps],
   },
 ] as const satisfies readonly Destination[];
 export type SettingName = (typeof destinations)[number]["id"];

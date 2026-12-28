@@ -4,7 +4,9 @@ import { usageHi } from "./usage-hi";
 import { paletteHi } from "./palette-hi";
 import { clientKeysHi } from "./client-keys-hi";
 import { legacyErasureHi } from "./legacy-erasure-hi";
+import { instanceTransferHi } from "./instance-transfer-hi";
 export const hi = {
+  ...instanceTransferHi,
   "Workspace name": "कार्यक्षेत्र का नाम",
   "Server storage": "सर्वर स्टोरेज",
   "Your chat colour": "आपकी चैट का रंग",
