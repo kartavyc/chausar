@@ -176,7 +176,7 @@ function Inside({ v, again }: { v: View; again: () => void }) {
                 busy={activate.isPending}
                 onClick={() => activate.mutate({ installation: v.installation })}
               >
-                {v.state === "paused" ? t("Carry on") : t("Turn it on")}
+                {v.state === "paused" ? t("Resume playbook") : t("Turn it on")}
               </Button>
             )}
             {v.state !== "active" && mayRemove && (

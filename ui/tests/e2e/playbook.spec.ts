@@ -278,8 +278,8 @@ test("a business from the marketplace to its first reminder, on the screens", as
     await page.goto(business);
     await expect(page.getByRole("heading", { name: TITLE })).toBeVisible();
     await page.getByRole("button", { name: "Pause" }).click();
-    await expect(page.getByRole("button", { name: "Carry on" })).toBeVisible();
-    await page.getByRole("button", { name: "Carry on" }).click();
+    await expect(page.getByRole("button", { name: "Resume playbook" })).toBeVisible();
+    await page.getByRole("button", { name: "Resume playbook" }).click();
     await expect(page.getByText("Running.")).toBeVisible();
     await page.getByRole("button", { name: "Pause" }).click();
     await page.getByRole("button", { name: "Remove" }).click();

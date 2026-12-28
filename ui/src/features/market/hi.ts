@@ -570,7 +570,7 @@ export const hi = {
     "किसी क्लाइंट का रिमाइंडर उसी के मेलबॉक्स से जाता है, कभी किसी दूसरे क्लाइंट के मेलबॉक्स से नहीं।",
   "Whose is {name}?": "{name} किसका है?",
   Pause: "रोकें",
-  "Carry on": "फिर से चलाएँ",
+  "Resume playbook": "प्लेबुक फिर शुरू करें",
   "To remove it, pause it first.": "इसे हटाने के लिए पहले इसे रोकें।",
   Connected: "जुड़ा हुआ",
   "A client's own mailbox is connected in Connections, then marked as theirs here.":

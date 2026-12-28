@@ -210,7 +210,9 @@ for (const language of ["en", "hi"] as const) {
       expect(journal()).toEqual(beforeCrash);
       await note.fill(review);
       await carry.click();
-      await expect(page.getByText("The sample check is recorded.", { exact: true })).toBeVisible({
+      await expect(
+        page.getByRole("log").getByText("The sample check is recorded.", { exact: true }),
+      ).toBeVisible({
         timeout: 25_000,
       });
       await expect.poll(() => run(runId)).toMatchObject({ state: "done", turn: 2 });
