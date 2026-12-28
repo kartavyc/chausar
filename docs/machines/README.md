@@ -1471,10 +1471,16 @@ stateDiagram-v2
     installed --> active: activate
     installed --> installing: resume
     installed --> removing: remove
+    installed --> changing: change_version
     active --> paused: pause
+    active --> changing: change_version
     paused --> active: activate
     paused --> installing: resume
     paused --> removing: remove
+    paused --> changing: change_version
+    changing --> installed: finish_installed
+    changing --> active: finish_active
+    changing --> paused: finish_paused
     removing --> removed: done
     removing --> failed: fail
     removed --> [*]
@@ -1487,6 +1493,7 @@ stateDiagram-v2
 | installed |  | Everything that could be made is made and paused. Nothing runs until you activate it. |
 | active |  | Running. |
 | paused |  | Its workflows and routines are paused and its permissions are off. |
+| changing |  | A version change is in progress or needs recovery. Some parts may still be on. |
 | removing |  | Taking away what it made. Record types and records are kept. |
 | removed | yes | Taken away. Record types and their records were kept. |
 

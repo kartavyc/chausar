@@ -4475,6 +4475,11 @@
         "explain": "Its workflows and routines are paused and its permissions are off."
       },
       {
+        "name": "changing",
+        "terminal": false,
+        "explain": "A version change is in progress or needs recovery. Some parts may still be on."
+      },
+      {
         "name": "removing",
         "terminal": false,
         "explain": "Taking away what it made. Record types and records are kept."
@@ -4492,7 +4497,11 @@
       "activate",
       "pause",
       "remove",
-      "done"
+      "done",
+      "change_version",
+      "finish_installed",
+      "finish_active",
+      "finish_paused"
     ],
     "transitions": [
       [
@@ -4531,9 +4540,19 @@
         "removing"
       ],
       [
+        "installed",
+        "change_version",
+        "changing"
+      ],
+      [
         "active",
         "pause",
         "paused"
+      ],
+      [
+        "active",
+        "change_version",
+        "changing"
       ],
       [
         "paused",
@@ -4549,6 +4568,26 @@
         "paused",
         "remove",
         "removing"
+      ],
+      [
+        "paused",
+        "change_version",
+        "changing"
+      ],
+      [
+        "changing",
+        "finish_installed",
+        "installed"
+      ],
+      [
+        "changing",
+        "finish_active",
+        "active"
+      ],
+      [
+        "changing",
+        "finish_paused",
+        "paused"
       ],
       [
         "removing",
