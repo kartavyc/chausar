@@ -8,6 +8,7 @@ use chausar_providers::{
     testkit::MODEL,
 };
 use std::io::BufRead;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
@@ -61,6 +62,7 @@ fn approval_acp_program() {
 struct ApprovalAcp {
     brain: Arc<Scripted>,
     resumed: Acp,
+    resume_approval: AtomicBool,
 }
 
 #[async_trait::async_trait]
@@ -74,7 +76,7 @@ impl Runtime for ApprovalAcp {
     }
 
     async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
-        if self.brain.last().is_none() {
+        if !self.resume_approval.load(Ordering::SeqCst) {
             self.brain.turn(req, events).await
         } else {
             self.resumed.turn(req, events).await
@@ -110,14 +112,24 @@ async fn approval_note_requires_current_authorship_when_acp_sends_the_prompt() {
         let brain = Scripted::echo();
         let account = Arc::new(ApprovalAcp {
             brain: brain.clone(),
+            resume_approval: AtomicBool::new(false),
             resumed: Acp::new(about, Some(launch), home.root().join("fixture-acp")),
         });
-        let d =
-            open_with(home, Clock::manual(testkit::START), brain, Arc::new(World::default()), account).await;
+        let d = open_with(
+            home,
+            Clock::manual(testkit::START),
+            brain,
+            Arc::new(World::default()),
+            account.clone(),
+        )
+        .await;
         prepare(&d).await;
         let agent = d.agent("Asha").await;
         let (chat, _, _project) = share(&d, &[&agent]).await;
         let (run, approval) = waiting_for_approval(&d, &chat).await;
+        // Provider probes and other scripted turns are unrelated to the approval.
+        // Switch to the real local ACP transport only when this run is ready to resume.
+        account.resume_approval.store(true, Ordering::SeqCst);
         let answerer = if paired_owner { paired(&d) } else { d.owner() };
         answerer
             .call("approvals.answer", json!({"id":approval["id"],"approve":false,"note":ANSWER_NOTE}))
