@@ -64,6 +64,7 @@ struct Turn<'a> {
     began_at: chausar_kernel::Ms,
     usage: Usage,
     calls: u32,
+    tool_activity: bool,
     /// Even a provider-managed command may have changed files without a tool call.
     changed: bool,
     accepted: bool,
@@ -267,6 +268,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         began_at: k.now(),
         usage: Usage::default(),
         calls: 0,
+        tool_activity: false,
         changed: false,
         accepted: false,
         names,
@@ -505,6 +507,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 Some(&t.r),
                 e,
                 t.calls > 0
+                    || t.tool_activity
                     || t.changed
                     || t.accepted && super::reopen::routine(&t.run)
                     // It did not end in good order, so it may have done more than it told.

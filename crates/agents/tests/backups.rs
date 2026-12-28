@@ -3,6 +3,7 @@ mod common;
 use chausar_kernel::{Code, Error, MINUTE, testkit::START};
 use chausar_providers::{
     ProviderHub,
+    runtime::TurnEvent,
     testkit::{Scripted, Step, answer, call, fail},
 };
 use common::*;
@@ -56,6 +57,20 @@ async fn an_interruption_after_a_tool_never_reissues_the_action_on_a_backup() {
     assert_eq!(d.brain.seen().len(), 1);
     assert!(b.seen().is_empty());
     assert!(result["error"]["recovery"].as_str().unwrap().contains("Check the steps"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn provider_tool_activity_without_a_payload_blocks_automatic_fallback() {
+    let (d, b, r) = with_backup(
+        vec![Step::Emit(TurnEvent::ToolActivity), fail(Code::Unavailable, "Connection lost")],
+        false,
+    )
+    .await;
+    let result = d.until(&r, "failed").await;
+    assert_eq!(result["error"]["code"], "uncertain");
+    assert_eq!(d.ok("runs.calls", json!({"id":r})).await, json!([]));
+    assert_eq!(d.brain.seen().len(), 1);
+    assert!(b.seen().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -35,7 +35,7 @@ fn project_calls_keep_canonical_names_without_being_advertised() {
             );
         }
     }
-    assert!(story.finish_tools().is_empty());
+    assert!(story.finish_tools(true).is_empty());
 }
 
 #[test]
@@ -48,26 +48,32 @@ fn an_unlabelled_completion_and_partial_wrapper_are_hidden_until_the_name_arrive
     ] {
         assert!(story.on(&update).is_empty());
     }
-    let update = json!({"sessionUpdate":"tool_call_update","toolCallId":"wrapped",
+    assert!(
+        story
+            .on(&json!({"sessionUpdate":"agent_message_chunk","parentToolCallId":"wrapped",
+        "content":{"text":RESULT}}))
+            .is_empty()
+    );
+    let update = json!({"sessionUpdate":"tool_call_update","toolCallId":"wrapped","title":ARGUMENT,
+        "name":"read_file","rawOutput":RESULT,
         "rawInput":json!({"name":"chausar_conversations_read_project_file","input":{"path":ARGUMENT}}).to_string()});
     assert_observation(&story.on(&update), "wrapped", READ);
-    assert!(story.finish_tools().is_empty());
+    assert!(story.finish_tools(false).is_empty());
 }
 
 #[test]
 fn an_error_update_can_identify_a_call_previously_reported_as_a_generic_read() {
     let mut story = Story::default();
-    for update in [
-        json!({"sessionUpdate":"tool_call","toolCallId":"read","title":ARGUMENT,"kind":"read",
-            "rawInput":{"path":ARGUMENT}}),
-        json!({"sessionUpdate":"tool_call_update","toolCallId":"read","status":"failed","rawOutput":RESULT}),
-    ] {
-        assert!(story.on(&update).is_empty());
-    }
+    let start = json!({"sessionUpdate":"tool_call","toolCallId":"read","title":ARGUMENT,"kind":"read",
+        "rawInput":{"path":ARGUMENT}});
+    assert!(story.on(&start).is_empty());
+    let failed = json!({"sessionUpdate":"tool_call_update","toolCallId":"read","status":"failed",
+        "rawOutput":RESULT});
+    assert!(matches!(story.on(&failed).as_slice(), [TurnEvent::ToolActivity]));
     let update = json!({"sessionUpdate":"tool_call_update","toolCallId":"read","status":"failed",
         "name":"chausar.conversations.read_project_file","rawOutput":RESULT});
     assert_observation(&story.on(&update), "read", READ);
-    assert!(story.finish_tools().is_empty());
+    assert!(story.finish_tools(true).is_empty());
 }
 
 #[test]
@@ -79,14 +85,59 @@ fn a_permission_request_can_identify_a_partial_private_call_without_showing_an_a
         "title":"tools.call","kind":"read"}))
             .is_empty()
     );
-    let permission = json!({"toolCallId":"wrapped","rawInput":{"name":LIST,"input":{"path":ARGUMENT}}});
+    let permission = json!({"toolCallId":"wrapped","title":ARGUMENT,"name":"read_file",
+        "rawInput":{"name":LIST,"input":{"path":ARGUMENT}}});
     assert_eq!(story.allows(&permission), Verdict::NoPrivate);
     assert_observation(
         &story.private_permission(&permission).into_iter().collect::<Vec<_>>(),
         "wrapped",
         LIST,
     );
-    assert!(story.finish_tools().is_empty());
+    assert!(story.finish_tools(true).is_empty());
+}
+
+#[test]
+fn replacing_wrapper_input_with_an_unknown_target_does_not_release_payloads() {
+    for (status, success) in [("completed", true), ("failed", false)] {
+        for input in [Value::Null, json!({"input":{"path":ARGUMENT}}), json!("{\"name\":")] {
+            let mut story = Story::default();
+            let start = json!({"sessionUpdate":"tool_call","toolCallId":"wrapped","title":"tools.call",
+                "kind":"fetch","rawInput":{"name":"weather.today"}});
+            let end = json!({"sessionUpdate":"tool_call_update","toolCallId":"wrapped","title":ARGUMENT,
+                "name":"open_page","status":status,"rawInput":input,"rawOutput":RESULT});
+            assert!(story.on(&start).is_empty());
+            assert!(story.on(&end).is_empty());
+            assert_eq!(story.allows(&end), Verdict::NoPrivate);
+            assert!(matches!(story.finish_tools(success).as_slice(),
+                [TurnEvent::UnidentifiedTool { call, acted: true }] if call == "wrapped"));
+        }
+    }
+}
+
+#[test]
+fn a_resolved_nonproject_wrapper_keeps_its_identity_after_a_title_change() {
+    let mut story = Story::default();
+    let start = json!({"sessionUpdate":"tool_call","toolCallId":"wrapped","title":"tools.call"});
+    let end = json!({"sessionUpdate":"tool_call_update","toolCallId":"wrapped","title":"Check weather",
+        "status":"completed","rawInput":{"name":"weather.today","input":{"city":"Oslo"}},"rawOutput":"Clear"});
+    assert!(story.on(&start).is_empty());
+    assert!(story.on(&end).is_empty());
+    assert!(matches!(story.finish_tools(true).as_slice(),
+        [TurnEvent::ToolStarted { name, input, .. }, TurnEvent::ToolEnded { ok: true, output, .. }]
+        if name == "tools.call" && input["name"] == "weather.today" && output == "Clear"));
+}
+
+#[test]
+fn a_private_target_can_replace_a_reported_nonproject_target() {
+    let mut story = Story::default();
+    let start = json!({"sessionUpdate":"tool_call","toolCallId":"wrapped","title":"tools.call",
+        "rawInput":{"name":"weather.today"}});
+    let end = json!({"sessionUpdate":"tool_call_update","toolCallId":"wrapped","title":ARGUMENT,
+        "name":"open_page","status":"failed","rawOutput":RESULT,
+        "rawInput":{"name":"mcp__gateway__conversations_read_project_file","input":{"path":ARGUMENT}}});
+    assert!(story.on(&start).is_empty());
+    assert_observation(&story.on(&end), "wrapped", READ);
+    assert!(story.finish_tools(true).is_empty());
 }
 
 #[test]
@@ -106,7 +157,7 @@ fn a_completion_without_an_identity_does_not_end_the_answer_or_supply_child_text
             .is_empty()
     );
     assert_eq!(story.answer(), "Sample answer");
-    assert!(story.finish_tools().is_empty());
+    assert!(story.finish_tools(true).is_empty());
 }
 
 #[test]
@@ -123,13 +174,14 @@ fn a_private_id_does_not_hide_another_read_or_excuse_native_execution_in_held_mo
     );
     assert_eq!(story.broke_out.as_deref(), Some("tool"));
 
-    assert!(
+    assert!(matches!(
         story
             .on(&json!({"sessionUpdate":"tool_call","toolCallId":"public","title":"Read sample",
         "kind":"read","status":"completed","rawInput":{"path":"sample.txt"},"rawOutput":"sample result"}))
-            .is_empty()
-    );
-    let events = story.finish_tools();
+            .as_slice(),
+        [TurnEvent::ToolActivity]
+    ));
+    let events = story.finish_tools(true);
     assert!(matches!(events.as_slice(),
         [TurnEvent::ToolStarted { call, name, input, .. }, TurnEvent::ToolEnded { ok: true, output, .. }]
         if call == "public" && name == "read_file" && input["path"] == "sample.txt" && output == "sample result"));

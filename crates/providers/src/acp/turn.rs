@@ -374,25 +374,30 @@ impl Acp {
         if let Some(s) = &req.output_schema {
             first.push(text(schema::instruct(s)));
         }
-        self.prompt(&mut live, &id, first.into(), &req, &events, &mut story).await?;
-        let mut data = None;
-        if let Some(s) = &req.output_schema {
-            let mut got = schema::answer(&story.answer(), s);
-            if let Err(wrong) = &got {
-                // One chance to correct itself.
-                if let Some(e) = story.release(false) {
-                    let _ = events.send(e).await;
+        let data = async {
+            self.prompt(&mut live, &id, first.into(), &req, &events, &mut story).await?;
+            let mut data = None;
+            if let Some(s) = &req.output_schema {
+                let mut got = schema::answer(&story.answer(), s);
+                if let Err(wrong) = &got {
+                    // One chance to correct itself.
+                    if let Some(e) = story.release(false) {
+                        let _ = events.send(e).await;
+                    }
+                    let again = format!("That answer does not fit: {wrong}. {}", schema::instruct(s));
+                    self.prompt(&mut live, &id, json!([text(again)]), &req, &events, &mut story).await?;
+                    got = schema::answer(&story.answer(), s);
                 }
-                let again = format!("That answer does not fit: {wrong}. {}", schema::instruct(s));
-                self.prompt(&mut live, &id, json!([text(again)]), &req, &events, &mut story).await?;
-                got = schema::answer(&story.answer(), s);
+                data = got.inspect_err(|e| tracing::warn!(e, "the answer does not match")).ok();
             }
-            data = got.inspect_err(|e| tracing::warn!(e, "the answer does not match")).ok();
+            Ok::<_, Error>(data)
         }
-        let answer = story.answer();
-        for e in story.finish_tools() {
+        .await;
+        for e in story.finish_tools(data.is_ok()) {
             let _ = events.send(e).await;
         }
+        let data = data?;
+        let answer = story.answer();
         if let Some(e) = story.release(true) {
             let _ = events.send(e).await;
         }

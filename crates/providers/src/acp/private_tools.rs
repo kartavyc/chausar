@@ -11,7 +11,8 @@ const PROJECT_TOOLS: &[&str] = &[
 fn flat(label: &str) -> String {
     let normalized = label.trim().to_ascii_lowercase().replace(['.', '-'], "_");
     let label = normalized.strip_suffix(" (chausar mcp server)").unwrap_or(&normalized);
-    let label = label.strip_prefix("mcp__chausar__").unwrap_or(label);
+    // Tool dispatch also takes the last segment of a namespaced tool name.
+    let label = label.rsplit("__").next().unwrap_or(label);
     let label = label.strip_prefix("chausar_").unwrap_or(label);
     label.into()
 }
@@ -25,24 +26,26 @@ fn project(label: &str) -> Option<&'static str> {
     PROJECT_TOOLS.iter().copied().find(|name| name.replace('.', "_") == flat)
 }
 
-fn wrapped(call: &Value) -> bool {
+pub(super) fn wrapped(call: &Value) -> bool {
     labels(call).any(|label| flat(label) == "tools_call")
 }
 
-fn target(input: &Value) -> Option<String> {
-    if let Some(text) = input.as_str() {
-        let input: Value = serde_json::from_str(text).ok()?;
-        return input["name"].as_str().map(str::to_owned);
-    }
-    input["name"].as_str().map(str::to_owned)
+pub(super) fn target(call: &Value) -> Option<String> {
+    let input = &call["rawInput"];
+    let parsed;
+    let input = if let Some(text) = input.as_str() {
+        parsed = serde_json::from_str::<Value>(text).ok()?;
+        &parsed
+    } else {
+        input
+    };
+    let name = input["name"].as_str()?.trim();
+    (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')))
+        .then(|| name.to_owned())
 }
 
-pub(super) fn unresolved_wrapper(call: &Value) -> bool {
-    wrapped(call) && target(&call["rawInput"]).is_none()
-}
-
-pub(super) fn name(call: &Value) -> Option<&'static str> {
+pub(super) fn name(call: &Value, wrapped: bool) -> Option<&'static str> {
     labels(call)
         .find_map(project)
-        .or_else(|| wrapped(call).then(|| target(&call["rawInput"])).flatten().as_deref().and_then(project))
+        .or_else(|| wrapped.then(|| target(call)).flatten().as_deref().and_then(project))
 }

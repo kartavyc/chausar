@@ -287,6 +287,24 @@ fn fixture() {
                             says(io, "```json\n{\"n\": 4}\n```");
                             end(io, "end_turn");
                         }
+                        "fetch_then_fail" | "pending_fetch_then_fail" => {
+                            update(
+                                io,
+                                "s1",
+                                json!({ "sessionUpdate": "tool_call", "toolCallId": "fetch", "kind": "fetch",
+                                    "title": "Read the sample", "status": "pending",
+                                    "rawInput": { "url": "https://example.test/sample" } }),
+                            );
+                            if role == "fetch_then_fail" {
+                                update(
+                                    io,
+                                    "s1",
+                                    json!({ "sessionUpdate": "tool_call_update", "toolCallId": "fetch",
+                                        "status": "completed", "rawOutput": "Sample fetch result" }),
+                                );
+                            }
+                            refuse(io, &m, -32603, "Service unavailable");
+                        }
                         "limited" => refuse(io, &m, -32603, "429 Too Many Requests: quota exceeded"),
                         "broke" => refuse(io, &m, -32603, "Your credit balance is too low"),
                         "full" => refuse(io, &m, -32603, "prompt is too long: 300000 tokens"),
@@ -787,6 +805,26 @@ async fn failures_are_named() {
     let (mut req, _steer) = request("Go", &p.work(), Tools::none());
     req.model = Some("gone".into());
     assert_eq!(p.acp("fine").turn(req, collect().0).await.unwrap_err().code, Code::NotFound);
+}
+
+#[tokio::test]
+async fn a_failed_prompt_keeps_native_fetch_activity_without_its_payload() {
+    let p = Place::new();
+    for (role, expected) in [("fetch_then_fail", 1), ("pending_fetch_then_fail", 0)] {
+        let (req, _steer) = request("Go", &p.work(), Tools::none());
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let err = p.acp(role).turn(req, tx).await.unwrap_err();
+        assert_eq!(err.code, Code::Unavailable, "{role}: {err:?}");
+        let mut activity = 0;
+        while let Some(event) = rx.recv().await {
+            match event {
+                TurnEvent::Started { .. } => {}
+                TurnEvent::ToolActivity => activity += 1,
+                e => panic!("unexpected event after {role}: {e:?}"),
+            }
+        }
+        assert_eq!(activity, expected, "{role}");
+    }
 }
 
 #[tokio::test]

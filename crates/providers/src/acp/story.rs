@@ -47,6 +47,9 @@ pub struct Story {
     items: u64,
     tools: HashMap<String, Value>,
     pending_identity: Vec<String>,
+    /// Keep wrapper IDs through label changes, including calls seen only in a permission request.
+    wrappers: HashMap<String, bool>,
+    reported_tool_activity: bool,
     /// Private IDs and whether each reported an action forbidden in held mode.
     private_calls: HashMap<String, bool>,
     helpers: Observations,
@@ -66,6 +69,10 @@ impl Story {
         // Commands and edits name themselves freely, so a title proves nothing there.
         if !matches!(call["kind"].as_str(), None | Some("other" | "fetch" | "read" | "search")) {
             return None;
+        }
+        if self.is_wrapper(call) {
+            private_tools::target(call)?;
+            return self.ours.iter().find(|t| t.name == "tools.call");
         }
         // A program's own "WebSearch" must not pass for our `web.search`, so the call has to name our
         // server, or use our exact name.
@@ -136,7 +143,9 @@ impl Story {
         // A late or unknown child must not supply text to the main answer.
         // Keep ordinary provider tools with their own nested steps unchanged.
         if let Some(parent) = u["parentToolCallId"].as_str().filter(|p| !p.is_empty())
-            && (self.helpers.has(parent) || !self.open_tool(parent))
+            && (self.helpers.has(parent)
+                || self.pending_identity.iter().any(|id| id == parent)
+                || !self.open_tool(parent))
         {
             return self.child(parent, u).into_iter().collect();
         }
@@ -194,10 +203,26 @@ impl Story {
         })
     }
 
+    fn is_wrapper(&self, call: &Value) -> bool {
+        private_tools::wrapped(call)
+            || call["toolCallId"].as_str().is_some_and(|id| self.wrappers.contains_key(id))
+    }
+
+    fn remember_wrapper(&mut self, update: &Value) {
+        if self.is_wrapper(update)
+            && let Some(id) = update["toolCallId"].as_str().filter(|id| !id.is_empty())
+        {
+            let resolved = self.wrappers.entry(id.into()).or_default();
+            if update.get("rawInput").is_some() {
+                *resolved = private_tools::target(update).is_some();
+            }
+        }
+    }
+
     /// An update may be the first message with a name, including a failed completion.
     fn private_tool(&mut self, call: &Value) -> Option<TurnEvent> {
-        let id = call["toolCallId"].as_str().unwrap_or_default();
-        let name = private_tools::name(call)?;
+        let id = call["toolCallId"].as_str().filter(|id| !id.is_empty())?;
+        let name = private_tools::name(call, self.is_wrapper(call))?;
         if self.private_calls.contains_key(id) {
             return None;
         }
@@ -213,7 +238,7 @@ impl Story {
 
     fn is_private_tool(&self, u: &Value) -> bool {
         u["toolCallId"].as_str().is_some_and(|id| self.private_calls.contains_key(id))
-            || private_tools::name(u).is_some()
+            || private_tools::name(u, self.is_wrapper(u)).is_some()
     }
 
     fn private_update(&mut self, u: &Value) -> Vec<TurnEvent> {
@@ -230,12 +255,14 @@ impl Story {
     }
 
     fn tool(&mut self, u: &Value) -> Vec<TurnEvent> {
-        if self.is_private_tool(u) {
+        let Some(call) = u["toolCallId"].as_str().filter(|id| !id.is_empty()) else { return vec![] };
+        self.remember_wrapper(u);
+        if self.private_calls.contains_key(call) {
             return self.private_update(u);
         }
-        let Some(call) = u["toolCallId"].as_str().filter(|id| !id.is_empty()) else { return vec![] };
         let known = self.tools.contains_key(call);
         let orphan = !known && u["sessionUpdate"] == "tool_call_update" && u["title"].is_null();
+        let wrapper = self.is_wrapper(u);
         // Updates carry only what changed.
         let all = self.tools.entry(call.into()).or_insert_with(|| json!({}));
         let finished = matches!(all["status"].as_str(), Some("completed" | "failed"));
@@ -243,7 +270,9 @@ impl Story {
             let late_start = finished && u["sessionUpdate"] == "tool_call";
             all.extend(
                 new.iter()
-                    .filter(|(k, v)| !v.is_null() && !(late_start && *k == "status"))
+                    .filter(|(k, v)| {
+                        (!v.is_null() || wrapper && *k == "rawInput") && !(late_start && *k == "status")
+                    })
                     .map(|(k, v)| (k.clone(), v.clone())),
             );
         }
@@ -251,20 +280,27 @@ impl Story {
         if self.is_private_tool(&all) {
             return self.private_update(&all);
         }
-        let helper = self.helpers.has(call) || (!known && self.is_helper(&all));
+        let helper = !wrapper && (self.helpers.has(call) || (!known && self.is_helper(&all)));
+        let own = self.own(&all).is_some();
+        let read = matches!(all["kind"].as_str(), Some("read" | "search" | "fetch"));
+        let read_like = read || matches!(all["kind"].as_str(), None | Some("other"));
         let mut out = vec![];
-        if !known && !helper {
-            let read = matches!(all["kind"].as_str(), None | Some("read" | "search" | "fetch" | "other"));
+        let mut pending = self.pending_identity.iter().any(|id| id == call);
+        if !pending && (wrapper || !known && !helper && (orphan || read_like && !own)) {
             // A generic read can acquire its MCP identity on a later update. Hold its title,
             // input and result until all the updates in this turn have been seen.
-            if orphan || private_tools::unresolved_wrapper(&all) || read && self.own(&all).is_none() {
-                self.pending_identity.push(call.into());
-            }
+            self.pending_identity.push(call.into());
+            pending = true;
         }
         if !known && !orphan {
             out.extend(self.release(false));
         }
-        if self.pending_identity.iter().any(|id| id == call) {
+        if pending {
+            if read && !wrapper && !own && !self.reported_tool_activity && has_acted(&all) {
+                // Only the retry guard needs to know while the payload is held for classification.
+                self.reported_tool_activity = true;
+                out.push(TurnEvent::ToolActivity);
+            }
             if self.held && all["status"] == "completed" && self.unapproved_kind(&all) {
                 self.broke_out = Some("tool".into());
             }
@@ -274,14 +310,31 @@ impl Story {
         out
     }
 
-    pub(super) fn finish_tools(&mut self) -> Vec<TurnEvent> {
+    pub(super) fn finish_tools(&mut self, success: bool) -> Vec<TurnEvent> {
         let mut out = vec![];
-        for call in std::mem::take(&mut self.pending_identity) {
-            let Some(all) = self.tools.remove(&call) else { continue };
-            if all["title"].is_null() && all["name"].is_null() || private_tools::unresolved_wrapper(&all) {
-                continue;
+        for (call, target_known) in &self.wrappers {
+            let tool = self.tools.get(call);
+            if !self.private_calls.contains_key(call)
+                && !tool.map_or(*target_known, |tool| private_tools::target(tool).is_some())
+            {
+                // The runtime may have retained a private request even if its final target is unknown.
+                out.push(TurnEvent::UnidentifiedTool {
+                    call: call.clone(),
+                    acted: tool.is_some_and(has_acted),
+                });
             }
-            out.extend(self.report_tool(&call, &all, false, false));
+        }
+        let pending = std::mem::take(&mut self.pending_identity);
+        if !success {
+            return out;
+        }
+        for call in pending {
+            let Some(all) = self.tools.remove(&call) else { continue };
+            let identified =
+                if self.is_wrapper(&all) { private_tools::target(&all).is_some() } else { has_label(&all) };
+            if identified {
+                out.extend(self.report_tool(&call, &all, false, false));
+            }
         }
         out
     }
@@ -359,6 +412,10 @@ impl Story {
             && self.own(call).is_none()
     }
     fn name(&self, call: &Value) -> (String, String) {
+        if self.is_wrapper(call) {
+            // The agent unwraps the target and input using this canonical name.
+            return ("tools.call".into(), String::new());
+        }
         if let Some(t) = self.own(call) {
             return (t.name.clone(), t.title.clone());
         }
@@ -390,13 +447,19 @@ impl Story {
     fn permission_details(&self, update: &Value) -> Value {
         let id = update["toolCallId"].as_str().unwrap_or_default();
         let mut all = self.tools.get(id).filter(|_| self.open_tool(id)).cloned().unwrap_or_else(|| json!({}));
+        let wrapper = self.is_wrapper(update);
         if let (Some(all), Some(new)) = (all.as_object_mut(), update.as_object()) {
-            all.extend(new.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())));
+            all.extend(
+                new.iter()
+                    .filter(|(k, v)| !v.is_null() || wrapper && *k == "rawInput")
+                    .map(|(k, v)| (k.clone(), v.clone())),
+            );
         }
         all
     }
 
     pub(super) fn private_permission(&mut self, update: &Value) -> Option<TurnEvent> {
+        self.remember_wrapper(update);
         self.private_tool(&self.permission_details(update))
     }
 
@@ -409,8 +472,8 @@ impl Story {
         if self.own(&all).is_some() {
             return Verdict::Yes; // Chausar decides about its own tools when they are called.
         }
-        if self.is_private_tool(&all) || private_tools::unresolved_wrapper(&all) {
-            // Never expose a private permission request as a native action or an owner notice.
+        if self.is_wrapper(&all) || self.is_private_tool(&all) {
+            // A wrapper is never a native tool, even when it adopts a native title or kind.
             return Verdict::NoPrivate;
         }
         let title = s(&all["title"]);
@@ -488,6 +551,14 @@ impl Story {
     }
 }
 
+fn has_label(call: &Value) -> bool {
+    [&call["name"], &call["title"]].into_iter().any(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+}
+
+fn has_acted(call: &Value) -> bool {
+    matches!(call["status"].as_str(), Some("in_progress" | "completed" | "failed"))
+}
+
 #[cfg(test)]
 mod helper_tests {
     use super::*;
@@ -542,7 +613,7 @@ mod helper_tests {
         for (title, kind, name) in [("Agent", "execute", "shell"), ("Task", "other", "tool")] {
             let mut row =
                 story.on(&json!({"sessionUpdate":"tool_call","title":title,"toolCallId":title,"kind":kind}));
-            row.extend(story.finish_tools());
+            row.extend(story.finish_tools(true));
             assert_eq!(json!(row)[0]["name"], name);
         }
     }

@@ -110,3 +110,21 @@ async fn provider_failure_after_private_observation_omits_tool_payloads() {
     assert!(!bound(&d, &chat));
     assert!(disposal_queued(&d, &chat, "scripted_0"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unidentified_wrapper_failure_discards_the_session_and_error_payload() {
+    let brain = Scripted::new([
+        Step::Emit(TurnEvent::UnidentifiedTool { call: "wrapped".into(), acted: true }),
+        Step::Fail(Error::new(Code::Unavailable, ARGUMENT).detail(RESULT)),
+    ]);
+    let d = Desk::new(brain).await;
+    let (run, chat) = ask(&d).await;
+    let saved = d.until(&run, "failed").await;
+    assert_eq!(saved["error"]["code"], "uncertain");
+    let messages = d.ok("messages.list", json!({"conversation_id":chat})).await.to_string();
+    for surface in [saved.to_string(), messages] {
+        assert!(!surface.contains(ARGUMENT) && !surface.contains(RESULT));
+    }
+    assert!(!bound(&d, &chat));
+    assert!(disposal_queued(&d, &chat, "scripted_0"));
+}

@@ -201,6 +201,15 @@ pub enum TurnEvent {
     /// Local refusal of a native private prompt. Carries neither the prompt nor an answer.
     #[serde(skip)]
     PrivateInput,
+    /// A buffered tool began acting. The retry guard needs no tool details.
+    #[serde(skip)]
+    ToolActivity,
+    /// An ACP wrapper whose target could not be identified. Treat its session as private.
+    #[serde(skip)]
+    UnidentifiedTool {
+        call: String,
+        acted: bool,
+    },
     /// The session to pass next time, and the model that is really answering.
     Started {
         session: Option<String>,

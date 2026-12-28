@@ -26,7 +26,14 @@ impl Turn<'_> {
     }
     pub(super) fn event(&mut self, e: TurnEvent, s: &Session, told: &Assembled, late: bool) -> Result<()> {
         if late
-            && !matches!(e, TurnEvent::Started { .. } | TurnEvent::Usage(_) | TurnEvent::ToolStarted { .. })
+            && !matches!(
+                e,
+                TurnEvent::Started { .. }
+                    | TurnEvent::Usage(_)
+                    | TurnEvent::ToolStarted { .. }
+                    | TurnEvent::UnidentifiedTool { .. }
+                    | TurnEvent::ToolActivity
+            )
         {
             return Ok(());
         }
@@ -34,6 +41,11 @@ impl Turn<'_> {
         self.reopen = None;
         match e {
             TurnEvent::PrivateInput => crate::own::private_input::show(&self.writer)?,
+            TurnEvent::ToolActivity => self.tool_activity = true,
+            TurnEvent::UnidentifiedTool { call, acted } => {
+                self.tool_activity |= acted;
+                self.observe_private_tool(call)?;
+            }
             TurnEvent::CodexAccepted(accepted) => {
                 self.accepted = true;
                 if let Some(origin) = self.codex.take() {
@@ -80,18 +92,7 @@ impl Turn<'_> {
                     (name, title, input)
                 };
                 if folder_access::is_tool(&name) {
-                    let first = self.private_calls.is_empty();
-                    self.private_calls.insert(call);
-                    if first {
-                        self.k.db().write(|tx| {
-                            crate::session::release_private(
-                                tx,
-                                &self.run,
-                                &self.r.provider_id,
-                                self.provider_session.as_deref(),
-                            )
-                        })?;
-                    }
+                    self.observe_private_tool(call)?;
                     return Ok(());
                 }
                 if late {
@@ -195,6 +196,22 @@ impl Turn<'_> {
             }
             TurnEvent::Usage(u) => self.usage = u,
             TurnEvent::Notice { text } => self.writer.add(None, Part::Note { text })?,
+        }
+        Ok(())
+    }
+
+    fn observe_private_tool(&mut self, call: String) -> Result<()> {
+        let first = self.private_calls.is_empty();
+        self.private_calls.insert(call);
+        if first {
+            self.k.db().write(|tx| {
+                crate::session::release_private(
+                    tx,
+                    &self.run,
+                    &self.r.provider_id,
+                    self.provider_session.as_deref(),
+                )
+            })?;
         }
         Ok(())
     }
