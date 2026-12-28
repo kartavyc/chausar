@@ -3,8 +3,11 @@ use crate::access::contributor_work;
 use crate::gone::{AgentRemoval, agent_removal};
 use crate::plan::free::Bar;
 use crate::run::flow::agent_removal::fence;
+use crate::run::live::Live;
 use chausar_kernel::shown::{self, Shown};
-use chausar_kernel::{Actor, ById, Code, Ctx, DONE, Done, Effect, Error, NewEvent, Op, Result, Setup};
+use chausar_kernel::{
+    Actor, ById, Code, Ctx, DONE, Done, Effect, Error, Kernel, NewEvent, Op, Result, Setup, Tx,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -56,6 +59,31 @@ fn removed(db: &Connection, ws: &str, id: &str, revision: &str) -> Result<Option
     Ok(runs.map(|runs| serde_json::from_str(&runs)).transpose()?)
 }
 
+fn release_sessions(k: &Kernel, tx: &Tx, ws: &str, agent: &str, leased: &BTreeSet<String>) -> Result<()> {
+    let pending = k.ext::<Live>().map(|live| live.driving()).unwrap_or_default();
+    let pending = serde_json::to_string(&pending.iter().chain(leased).collect::<Vec<_>>())?;
+    let chats = tx
+        .prepare_cached(
+            "SELECT id FROM conversations WHERE workspace_id=?1 AND id IN (
+                SELECT conversation_id FROM agent_sessions WHERE agent_id=?2
+                UNION SELECT conversation_id FROM agent_session_history WHERE agent_id=?2
+             ) ORDER BY id",
+        )?
+        .query_map(params![ws, agent], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut turns = tx.prepare_cached(
+        "SELECT id FROM runs WHERE workspace_id=? AND agent_id=? AND conversation_id=?
+         AND (turn_open=1 OR state='working' OR id IN (SELECT value FROM json_each(?)))",
+    )?;
+    for chat in chats {
+        let runs = turns
+            .query_map(params![ws, agent, chat, pending], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        crate::session::release(tx, &chat, Some(agent), None, &runs, false)?;
+    }
+    Ok(())
+}
+
 fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) -> Result<Done> {
     let ws = c.workspace()?;
     let agreed = c.agreed()?;
@@ -92,6 +120,8 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
             *draining =
                 contributor_work(tx, ws, &a.id, Some(&leased))?.into_iter().map(|(id, _)| id).collect();
         }
+        // Record the turns using these bindings before fencing closes them or chat deletion removes them.
+        release_sessions(&c.k, tx, ws, &a.id, &leased)?;
         fence(&c.k, tx, ws, &plan.runs, &leased)?;
         for id in plan.chats {
             crate::conversation::remove(tx, &id)?;

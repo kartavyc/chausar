@@ -204,12 +204,16 @@ async fn deleting_an_agent_cleans_its_old_sessions_and_preserves_shared_and_unre
     bind(&d, &second, &doomed, "scripted", "shared-id#old");
     bind(&d, &second, &doomed, "scripted", "second");
     bind(&d, &shared, &doomed, "scripted", "shared-id#new");
+    bind(&d, &shared, &other, "scripted", "shared-id#teammate");
     bind(&d, &shared, &other, "scripted", "teammate");
     bind(&d, &unrelated, &other, "scripted", "unrelated");
 
     d.ok("agents.remove", json!({"id":doomed})).await;
     forgotten(&d, &["old", "first", "second"]).await;
-    eventually("shared session is skipped", || cleaning(&d, "shared-id#old").0 == "done").await;
+    eventually("both releases preserve the teammate's reference", || {
+        cleaning(&d, "shared-id#old").0 == "done" && cleaning(&d, "shared-id#new").0 == "done"
+    })
+    .await;
     for chat in [&first, &second] {
         assert_eq!(d.call("conversations.get", json!({"id":chat})).await.unwrap_err().code, Code::NotFound);
     }
@@ -219,10 +223,10 @@ async fn deleting_an_agent_cleans_its_old_sessions_and_preserves_shared_and_unre
     let mut removed = d.brain.forgotten();
     removed.sort();
     assert_eq!(removed, ["first", "old", "second"]);
-    assert_eq!(kept(&d), 3);
+    assert_eq!(kept(&d), 2);
 
     d.ok("conversations.remove", json!({"id":shared})).await;
-    forgotten(&d, &["shared-id#new", "teammate"]).await;
+    forgotten(&d, &["shared-id#teammate", "teammate"]).await;
     assert_eq!(kept(&d), 1);
     assert!(!d.brain.forgotten().iter().any(|s| s == "unrelated"));
 }
@@ -379,6 +383,62 @@ impl Runtime for Stopping {
     async fn forget(&self, session: &str) -> chausar_kernel::Result<bool> {
         self.brain.forget(session).await
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_an_agent_releases_a_stopped_read_only_session_in_a_shared_chat() {
+    let (brain, hub) = (Scripted::echo(), ProviderHub::empty());
+    let runtime = Arc::new(Stopping {
+        brain: brain.clone(),
+        stopped: tokio::sync::Notify::new(),
+        finish: tokio::sync::Notify::new(),
+    });
+    hub.add("stops", "Stops", runtime.clone());
+    let d = Desk::on(hub, brain).await;
+    let doomed = d.agent("Mira").await;
+    let teammate = id(&d.lead().await);
+    let shared = in_chat(&d, &[&doomed, &teammate]).await;
+    let run = text(&d.say(&shared, "@Mira Continue the fictional project").await, "run_id");
+    eventually("the read-only session to bind", || kept(&d) == 1).await;
+    assert_eq!(d.run(&run).await["agent_id"], doomed);
+    d.ok("runs.stop", json!({"id":run})).await;
+    tokio::time::timeout(Duration::from_secs(10), runtime.stopped.notified()).await.unwrap();
+    assert_eq!(d.run(&run).await["state"], "stopped");
+    assert_eq!(kept(&d), 1);
+
+    d.ok("agents.remove", json!({"id":doomed})).await;
+    d.ok("conversations.get", json!({"id":shared})).await;
+    d.k.db()
+        .read(|c| {
+            let remains: bool = c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE agent_id=?1
+                  UNION ALL SELECT 1 FROM agent_session_history WHERE agent_id=?1)",
+                [&doomed],
+                |r| r.get(0),
+            )?;
+            assert!(!remains);
+            Ok(())
+        })
+        .unwrap();
+    eventually("cleanup for the shared chat waits for the stopped worker", || {
+        d.k.db()
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM jobs WHERE kind='agents.leave_session'
+                     AND payload->>'$.conversation_id'=? AND payload->>'$.session'='in-use'
+                     AND state='queued' AND run_at>created_at)",
+                    [&shared],
+                    |r| r.get::<_, bool>(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+    assert!(d.brain.forgotten().is_empty());
+    runtime.finish.notify_one();
+    forgotten(&d, &["in-use"]).await;
+    assert_eq!(kept(&d), 0);
+    d.k.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
