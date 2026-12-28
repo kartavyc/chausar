@@ -497,7 +497,13 @@ fn changed_migrations_stop_startup() {
 fn contracts_are_generated_for_every_operation() {
     let mut s = Setup::default();
     Demo(Arc::default()).register(&mut s);
+    s.ops.add(
+        Op::write("demo.review", "Review once").fixed_approval(),
+        |_: Ctx, _: Mail| async move { Ok(DONE) },
+    );
     let ts = s.ops.typescript();
+    let fixed = ts.split_once("export const fixedApprovalTools:").unwrap().1.split_once("]);").unwrap().0;
+    assert!(fixed.contains("\"demo.review\"") && !fixed.contains("\"demo.send\""));
     assert!(ts.contains("\"demo.send\": { input: Mail; output: Receipt };"), "{ts}");
     assert!(ts.contains("export type ReceiptState ="), "{ts}");
 }
