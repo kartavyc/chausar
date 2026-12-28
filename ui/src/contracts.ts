@@ -239,6 +239,8 @@ export type Add = {
   manual_model?: string | null;
   /** Test this advertised model before saving a Chat Completions server, keeping its full catalogue. */
   test_model?: string | null;
+  /** On the local host, use the tested model if this becomes the only connected AI and no usual AI was chosen. */
+  use_as_first_default?: boolean;
   name: string;
   /** The address of a server that speaks OpenAI's Chat Completions, such as https://example.com/v1. */
   base_url?: string | null;
@@ -365,6 +367,20 @@ export type Agent = {
   unread: number;
   created_at: number;
   updated_at: number;
+};
+
+export type AgentArtifact = {
+  /** Identity within the source message, stable if another part is erased. */
+  key: string;
+  name: string;
+  agent_id: string;
+  agent_name: string;
+  agent_lead: boolean;
+  conversation_id: string;
+  conversation_title: string;
+  message_id: string;
+  created_at: number;
+  target: ArtifactTarget;
 };
 
 /** Agents as a file. Holds settings and skills, never memories, conversations, sign-ins or folders. */
@@ -959,6 +975,39 @@ export type Arrived = {
   replaced: boolean;
   /** It came as part of a move between the owner's own engines. */
   moving: boolean;
+};
+
+export type ArtifactPage = {
+  items: AgentArtifact[];
+  next_cursor?: string | null;
+};
+
+export type ArtifactTarget = {
+  kind: "file";
+  id: string;
+  version: number;
+  sha256: string;
+  mime: string;
+  size: number;
+} | {
+  kind: "chart";
+  part: number;
+  path: number[];
+} | {
+  kind: "table";
+  part: number;
+  path: number[];
+};
+
+export type ArtifactsList = {
+  query?: string | null;
+  agent_id?: string | null;
+  /** The source reply's creation time, inclusive, in Unix milliseconds. */
+  created_from?: number | null;
+  /** The source reply's creation time, exclusive, in Unix milliseconds. */
+  created_before?: number | null;
+  cursor?: string | null;
+  limit?: number | null;
 };
 
 export type AsOf = {
@@ -2323,6 +2372,20 @@ export type ChatActivityQuery = {
   ids: string[];
 };
 
+export type ChatAlertPause = {
+  /** Null follows usual alert settings. Zero is muted. Otherwise a Unix time in milliseconds. */
+  paused_until?: number | null;
+  revision: string;
+};
+
+export type ChatAlertPauseChange = {
+  id: string;
+  mode: ChatAlertPauseMode;
+  revision: string;
+};
+
+export type ChatAlertPauseMode = "resume" | "hour" | "day" | "mute";
+
 export type ChatAudience = {
   workspace_id: string;
   /** Owner devices can read every workspace, and are not counted here. Neither is this caller. */
@@ -3497,6 +3560,8 @@ export type Conversation = {
   channel_id?: string | null;
   channel_state?: ConversationState | null;
   channel_quiet?: boolean;
+  /** The current human reader's exact-chat setting. Zero is muted, otherwise a Unix time in milliseconds. */
+  alerts_paused_until?: number | null;
   about?: About | null;
   pinned: boolean;
   /** Start of the newest message with text. */
@@ -9167,6 +9232,16 @@ export type MessagePurpose = {
   needs_exclusions?: boolean;
 };
 
+export type MessageQuote = {
+  message_id: string;
+  revision: number;
+  part: number;
+  /** Half-open UTF-8 byte range in the source text part. */
+  start: number;
+  end: number;
+  comment?: string;
+};
+
 export type MessageReact = {
   id: string;
   emoji: string;
@@ -9199,7 +9274,7 @@ export type MessageRules = {
 };
 
 export type MessageSend = {
-  /** Reuse the same key to recover the receipt for an automatically routed send. */
+  /** Required with checked passages. Reuse the same key to recover an accepted send. */
   request_id?: string | null;
   /** Ordered team seen while composing. A different lead is a different destination. */
   expected_agents?: string[] | null;
@@ -9213,6 +9288,8 @@ export type MessageSend = {
   expect_files?: AttachmentRevision[] | null;
   mode?: SendMode | null;
   reply_to?: string | null;
+  /** Checked passages, in the order chosen by the writer. */
+  quotes?: MessageQuote[];
   /** Skills to use for this message. */
   skills?: string[];
   /** Exact revision ids in the order of skills. Older callers bind the current versions on send. */
@@ -10455,6 +10532,9 @@ export type Part = {
 } | {
   type: "web_excerpt";
   text: string;
+} | {
+  type: "message_quote";
+  quote: MessageQuote;
 } | {
   type: "thinking";
   text: string;
@@ -21062,6 +21142,8 @@ export interface Ops {
   "content.video_preview": { input: VideoPreview; output: DraftSegment };
   /** Make a walkthrough web page (write) */
   "content.walkthrough_export": { input: WalkthroughExport; output: WebExport };
+  /** See your alert pause for this chat (read) */
+  "conversations.alert_pause": { input: ById; output: ChatAlertPause };
   /** Archive a conversation (write) */
   "conversations.archive": { input: ById; output: Conversation };
   /** Branch a conversation (write) */
@@ -21126,6 +21208,8 @@ export interface Ops {
   "conversations.review_channel_folders": { input: ReviewChannelFolders; output: ChannelFolderReview };
   /** Change AI after this chat finishes its work (write) */
   "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
+  /** Change your alert pause for this chat (write) */
+  "conversations.set_alert_pause": { input: ChatAlertPauseChange; output: ChatAlertPause };
   /** Change team chat settings (write) */
   "conversations.set_channel": { input: ChannelSettings; output: ChannelSettings };
   /** Save your channel alert settings (write) */
@@ -21330,6 +21414,8 @@ export interface Ops {
   "documents.text": { input: TextIn; output: Text };
   /** Take in a file made by Chausar (write) */
   "files.adopt": { input: AdoptIn; output: File };
+  /** Find agent results (read) */
+  "files.agent_results": { input: ArtifactsList; output: ArtifactPage };
   /** Copy a dropped file in (write) */
   "files.bring_in": { input: BringIn; output: Brought };
   /** Copy a file or folder (write) */

@@ -1217,6 +1217,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Add text to send this message, or take it back and choose new passages.",
+      "crate": "agents"
+    },
+    {
       "text": "Add the account to the original tool server.",
       "crate": "connect"
     },
@@ -2817,6 +2821,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change your alert pause for this chat",
+      "crate": "agents"
+    },
+    {
       "text": "Change your follow-up",
       "crate": "server"
     },
@@ -4045,6 +4053,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose a reply to one message or quote specific passages.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a sandbox lifetime between 1 and 120 minutes.",
       "crate": "computer"
     },
@@ -4513,6 +4525,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose the passages again or remove them. Your comments are still in the draft.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose the primary agent and daily updates",
       "crate": "business"
     },
@@ -4591,6 +4607,10 @@
     {
       "text": "Choose up to {most_records} records at a time.",
       "crate": "business"
+    },
+    {
+      "text": "Choose valid dates in order.",
+      "crate": "agents"
     },
     {
       "text": "Choose what to use when the default fails",
@@ -6049,6 +6069,10 @@
       "crate": "connect"
     },
     {
+      "text": "Enter a shorter name to search.",
+      "crate": "agents"
+    },
+    {
       "text": "Enter a username and a password within the allowed lengths.",
       "crate": "browser"
     },
@@ -6487,6 +6511,10 @@
     {
       "text": "Find a tool",
       "crate": "kernel"
+    },
+    {
+      "text": "Find agent results",
+      "crate": "agents"
     },
     {
       "text": "Find and grade roles for a candidate",
@@ -10477,6 +10505,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Only a person writing in the chat can quote passages.",
+      "crate": "agents"
+    },
+    {
       "text": "Only a playbook that is not on and not busy can be removed. Pause it first.",
       "crate": "market"
     },
@@ -12337,6 +12369,10 @@
       "crate": "careers"
     },
     {
+      "text": "Quote up to 10 passages in one message.",
+      "crate": "agents"
+    },
+    {
       "text": "Quote what they said, or leave it as it is.",
       "crate": "plans"
     },
@@ -13059,6 +13095,10 @@
     {
       "text": "Refresh private meeting reminders",
       "crate": "connect"
+    },
+    {
+      "text": "Refresh the agent results to start again.",
+      "crate": "agents"
     },
     {
       "text": "Refresh the calendar list or reconnect the calendar account.",
@@ -14877,6 +14917,10 @@
       "crate": "careers"
     },
     {
+      "text": "See your alert pause for this chat",
+      "crate": "agents"
+    },
+    {
       "text": "See your channel alert settings",
       "crate": "agents"
     },
@@ -14895,6 +14939,10 @@
     {
       "text": "Select this meeting for attendance before reviewing it.",
       "crate": "connect"
+    },
+    {
+      "text": "Select up to 2,000 characters for each passage.",
+      "crate": "agents"
     },
     {
       "text": "Select up to 200 messages totalling at most 256 KB.",
@@ -15609,6 +15657,10 @@
       "crate": "content"
     },
     {
+      "text": "Some quoted passages are no longer available.",
+      "crate": "agents"
+    },
+    {
       "text": "Some widgets do not work yet, so nothing was saved.",
       "crate": "dashboards"
     },
@@ -16115,6 +16167,10 @@
     {
       "text": "Stop writing",
       "crate": "workflows"
+    },
+    {
+      "text": "Stopped looking for agent results.",
+      "crate": "agents"
     },
     {
       "text": "Stopped part way.",
@@ -18989,6 +19045,10 @@
       "crate": "agents"
     },
     {
+      "text": "The message and quote comments are too long.",
+      "crate": "agents"
+    },
+    {
       "text": "The message changed after it was agreed, so nothing was sent.",
       "crate": "connect"
     },
@@ -19706,6 +19766,10 @@
     },
     {
       "text": "The queue changed while you were moving things.",
+      "crate": "agents"
+    },
+    {
+      "text": "The queued passages are no longer available.",
       "crate": "agents"
     },
     {
@@ -23229,6 +23293,10 @@
       "crate": "agents"
     },
     {
+      "text": "Use up to 500 characters for each quote comment.",
+      "crate": "agents"
+    },
+    {
       "text": "Use your personal Open ID instead of the bot's Open ID.",
       "crate": "connect"
     },
@@ -24426,6 +24494,10 @@
     },
     {
       "text": "Your channel alert settings changed. Review them and try again.",
+      "crate": "agents"
+    },
+    {
+      "text": "Your chat alerts changed. Check the current setting and try again.",
       "crate": "agents"
     },
     {
