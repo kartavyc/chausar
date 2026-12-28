@@ -272,7 +272,8 @@ pub fn apply(
     let mtm = MainThreadMarker::new().ok_or("closed")?;
     let app = window.app_handle();
     let source = window.label();
-    if source == "compact" || session.len() != 32 || !session.bytes().all(|x| x.is_ascii_hexdigit()) {
+    if crate::dock::is_dock(source) || session.len() != 32 || !session.bytes().all(|x| x.is_ascii_hexdigit())
+    {
         return Err("local");
     }
     PANEL.with(|cell| {

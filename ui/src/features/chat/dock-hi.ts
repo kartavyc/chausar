@@ -4,6 +4,9 @@ export const dockHi = {
   "Original message unavailable. Remove the reply or choose another message.":
     "मूल संदेश उपलब्ध नहीं है। जवाब हटाएँ या दूसरा संदेश चुनें।",
   "Remove the reply before asking a side question.": "अलग सवाल पूछने से पहले जवाब हटाएँ।",
+  "Finish the upload or resolve unsaved drafts before closing this window.":
+    "विंडो बंद करने से पहले अपलोड पूरा करें या बिना सहेजे ड्राफ़्ट की जाँच करें।",
+  "Close agent window": "एजेंट विंडो बंद करें",
   "Open in agent window": "एजेंट विंडो में खोलें",
   "Open {name} in the agent window": "{name} को एजेंट विंडो में खोलें",
   "This chat is unavailable here. Check the active workspace.": "यह चैट यहाँ उपलब्ध नहीं है। चुना हुआ कार्यस्थान जाँचें।",

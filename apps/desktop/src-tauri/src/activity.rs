@@ -14,7 +14,7 @@ pub fn activity_strip(
         let app = window.app_handle();
         let host = app.state::<std::sync::Arc<crate::Engine>>().conn().ok_or("local")?;
         if host.url != server
-            || window.label() == "compact"
+            || crate::dock::is_dock(window.label())
             || (enabled.is_some() && !window.is_focused().unwrap_or(false))
         {
             return Err("local");

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "What Chausar's own windows may ask of the shell. Only local app pages get these.",
-  "windows": ["main", "main-*", "compact"],
+  "windows": ["main", "main-*", "compact", "compact-*"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",

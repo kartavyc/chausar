@@ -5,7 +5,11 @@
  */
 import { go } from "./router";
 
-type Listen = (event: string, f: (e: { payload: unknown }) => void) => Promise<() => void>;
+type Listen = (
+  event: string,
+  f: (e: { payload: unknown }) => void,
+  options?: { target: string },
+) => Promise<() => void>;
 declare global {
   interface Window {
     __TAURI__?: { event?: { listen?: Listen } };
@@ -26,12 +30,20 @@ export function placeIn(path: unknown): string | null {
 }
 
 export function listenToDesktop(beforeNavigate?: (to: string) => void) {
+  // Only the primary desk follows a shell link. Secondary windows keep their own chat.
+  const api = window.__TAURI__ as { webview?: { getCurrentWebview(): { label: string } } } | undefined;
+  const label = api?.webview?.getCurrentWebview().label;
+  if (label && label !== "main") return;
   const listen = window.__TAURI__?.event?.listen;
   if (!listen) return;
-  void listen("navigate", ({ payload }) => {
-    const to = placeIn(payload);
-    if (!to) return;
-    beforeNavigate?.(to);
-    go(to);
-  });
+  void listen(
+    "navigate",
+    ({ payload }) => {
+      const to = placeIn(payload);
+      if (!to) return;
+      beforeNavigate?.(to);
+      go(to);
+    },
+    { target: "main" },
+  );
 }

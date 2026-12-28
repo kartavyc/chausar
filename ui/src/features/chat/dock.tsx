@@ -1,5 +1,5 @@
 import { ArrowUpRight, ChevronDown, ChevronLeft, MessagesSquare, Plus, Settings2, X } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useState } from "react";
 import { type Agent, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
 import { Face, useAgents, usePeople } from "@/features/agents/use-agents";
 import { agentName } from "@/features/agents/names";
@@ -11,7 +11,6 @@ import {
   IconButton,
   Menu,
   when,
-  toast,
   Segmented,
   Switch,
   Waiting,
@@ -20,13 +19,15 @@ import {
   useStore,
 } from "@/kit";
 import { Asleep, useAsleep } from "@/shell/asleep";
-import { useCan } from "@/shell/role";
+import { useAgentAccess, useCan, useHostDraft } from "@/shell/role";
 import { PanelSlot } from "@/shell/panel-scope";
 import { ConversationView } from "./conversation";
 import { Composer } from "./composer";
 import { Audience } from "./audience";
 import { useStartChat } from "./send";
-import { takeDockTarget, useDockScope } from "./dock-target";
+import { useDockScope } from "./dock-target";
+import { useDraftWriter } from "./draft-writer";
+import { canCloseAgentWindow, canLeaveChat, closeAgentWindow, useDedicatedChat } from "./agent-window";
 import { dockWindow, hasDock, type DockSize, type Side } from "./dock-window";
 
 type DockPrefs = {
@@ -62,62 +63,51 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
   const [menu, setMenu] = useState(false);
   const [selected, select] = useState<string>();
   const [sending, setSending] = useState(false);
+  const access = useAgentAccess();
+  const localDraft = useHostDraft();
+  const dedicated = useDedicatedChat(targetScope, sending);
+  const fixed = !!dedicated.key;
   const pins = team.filter((a) => prefs.pins.includes(a.id));
   const choices = pins.length ? pins : team;
-  const active = team.find((a) => a.id === selected);
-  const chat = active && prefs.threads[active.id];
-  const remember = (id: string, thread: string) =>
-    settings.set((all) => {
-      const existing = all[scope] ?? initial;
-      return { ...all, [scope]: { ...existing, threads: { ...existing.threads, [id]: thread } } };
-    });
+  const active = team.find(
+    (a) => a.workspace_id === ws.id && a.id === (fixed ? dedicated.target?.agent : selected),
+  );
+  const chat = fixed ? dedicated.target?.chat : active && prefs.threads[active.id];
+  const remember = fixed
+    ? dedicated.remember
+    : (id: string, thread: string) =>
+        settings.set((all) => {
+          const existing = all[scope] ?? initial;
+          return { ...all, [scope]: { ...existing, threads: { ...existing.threads, [id]: thread } } };
+        });
   const [concealed, conceal] = useState(false);
-  const request = useEffectEvent(() => {
-    const target = takeDockTarget(targetScope);
-    if (target === null) {
-      setMenu(false);
-      select(undefined);
-      return;
-    }
-    if (!target) return;
-    if (sending || document.querySelector('[data-chat-recording],[role="dialog"],[role="alertdialog"]')) {
-      toast(t("Finish the current action in this window before switching chats."));
-      return;
-    }
-    if (!team.some((a) => a.id === target.agent && a.state === "active")) {
-      select(undefined);
-      toast(t("This chat is unavailable here. Check the active workspace."));
-      return;
-    }
-    if (target.chat) remember(target.agent, target.chat);
-    select(target.agent);
-    setMenu(false);
-  });
   useEffect(() => {
+    if (fixed) return;
     const place = () => dockWindow({ action: "place", side: prefs.side, size: prefs.size });
     place();
     const listen = window.__TAURI__?.event?.listen;
-    const reopen = listen?.("dock-shown", () => {
-      conceal(false);
-      place();
-      request();
-    });
-    // A warm open may arrive while the native listener is registering.
-    let disposed = false;
-    void Promise.resolve(reopen).then(() => {
-      if (!disposed && hasDock()) request();
-    });
-    const hidden = listen?.("dock-hidden", () => {
-      setMenu(false);
-      if (prefs.hideHistory) select(undefined);
-      else conceal(true);
-    });
+    const reopen = listen?.(
+      "dock-shown",
+      () => {
+        conceal(false);
+        place();
+      },
+      { target: "compact" },
+    );
+    const hidden = listen?.(
+      "dock-hidden",
+      () => {
+        setMenu(false);
+        if (prefs.hideHistory) select(undefined);
+        else conceal(true);
+      },
+      { target: "compact" },
+    );
     return () => {
-      disposed = true;
       void reopen?.then((off) => off());
       void hidden?.then((off) => off());
     };
-  }, [prefs.side, prefs.size, prefs.hideHistory]);
+  }, [fixed, prefs.side, prefs.size, prefs.hideHistory]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (
@@ -127,12 +117,30 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
       )
         return;
       if (menu) setMenu(false);
+      else if (fixed) closeAgentWindow(sending);
       else dockWindow({ action: "hide" });
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [menu]);
+  }, [menu, fixed, sending]);
   if (concealed) return null;
+  if (fixed && dedicated.target === undefined) return <Waiting rows={3} />;
+  if (
+    fixed &&
+    (!active ||
+      active.state !== "active" ||
+      (!localDraft &&
+        (!access([active.id], "view") ||
+          !can("conversations.get") ||
+          !can("messages.list") ||
+          !can("agents.list"))))
+  )
+    return (
+      <main className="flex h-dvh flex-col items-center justify-center gap-3 p-5 text-center">
+        <p role="status">{t("This chat is unavailable here. Check the active workspace.")}</p>
+        <Button onClick={() => dockWindow({ action: "close" })}>{t("Close agent window")}</Button>
+      </main>
+    );
   const choose = (agent: Agent) => {
     if (!sending) {
       select(agent.id);
@@ -142,7 +150,7 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
   return (
     <div className="flex h-dvh min-h-0 flex-col bg-page">
       <header className="flex items-center gap-1 border-b border-line bg-surface px-3 py-2">
-        {(menu || active) && (
+        {!fixed && (menu || active) && (
           <IconButton
             icon={ChevronLeft}
             disabled={sending}
@@ -159,15 +167,20 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
             {ws.name} · {server.name}
           </p>
         </div>
-        {chat && active && !menu && can("conversations.create") && can("messages.send") && (
-          <IconButton
-            icon={Plus}
-            disabled={sending}
-            label={t("New chat")}
-            onClick={() => remember(active.id, "")}
-          />
-        )}
-        {!menu && (
+        {chat &&
+          active &&
+          !menu &&
+          access([active.id], "chat") &&
+          can("conversations.create") &&
+          can("messages.send") && (
+            <IconButton
+              icon={Plus}
+              disabled={sending}
+              label={t("New chat")}
+              onClick={() => canLeaveChat(sending) && remember(active.id, "")}
+            />
+          )}
+        {!fixed && !menu && (
           <IconButton
             icon={Settings2}
             disabled={sending}
@@ -175,16 +188,35 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
             onClick={() => setMenu(true)}
           />
         )}
-        <IconButton
-          icon={ArrowUpRight}
-          disabled={sending}
-          label={t("Open full chat")}
-          onClick={() => dockWindow({ action: "full", chat: chat || undefined })}
-        />
-        <IconButton icon={X} label={t("Hide agent dock")} onClick={() => dockWindow({ action: "hide" })} />
+        {(!fixed || chat) && (
+          <IconButton
+            icon={ArrowUpRight}
+            disabled={sending}
+            label={t("Open full chat")}
+            onClick={() => {
+              if (fixed ? !canCloseAgentWindow(sending) : !canLeaveChat(sending)) return;
+              dockWindow({
+                action: "full",
+                chat: chat || undefined,
+                destination:
+                  fixed && active ? { server: server.url, workspace: ws.id, agent: active.id } : undefined,
+              });
+            }}
+          />
+        )}
+        {fixed ? (
+          <IconButton icon={X} label={t("Close agent window")} onClick={() => closeAgentWindow(sending)} />
+        ) : (
+          <IconButton icon={X} label={t("Hide agent dock")} onClick={() => dockWindow({ action: "hide" })} />
+        )}
       </header>
       {active && !menu && (
-        <RecentChats agent={active} chat={chat} disabled={sending} choose={(id) => remember(active.id, id)} />
+        <RecentChats
+          agent={active}
+          chat={chat}
+          disabled={sending}
+          choose={(id) => canLeaveChat(sending) && remember(active.id, id)}
+        />
       )}
       <Asleep />
       {status.state !== "online" && (
@@ -366,6 +398,10 @@ function Direct({
   const asleep = useAsleep();
   const online = useStatus().state === "online";
   const start = useStartChat();
+  const access = useAgentAccess();
+  const writable =
+    online && !asleep && access([agent.id], "chat") && can("messages.send") && can("conversations.create");
+  const writer = useDraftWriter("dock-" + agent.id, !chat && writable);
   const current = useOp(
     "conversations.get",
     { id: chat ?? "" },
@@ -377,7 +413,10 @@ function Direct({
       return <ErrorNote error={current.error} onRetry={() => void current.refetch()} />;
     if (!current.error && !c) return <Waiting rows={3} />;
     if (
+      current.error ||
       !c ||
+      c.id !== chat ||
+      c.agent_access === "none" ||
       c.workspace_id !== ws.id ||
       c.kind !== "direct" ||
       c.state !== "open" ||
@@ -387,9 +426,7 @@ function Direct({
       return (
         <div className="m-auto flex flex-col items-center gap-3 p-5 text-center">
           <p>{t("This conversation is no longer open with just this agent.")}</p>
-          {can("conversations.create") && can("messages.send") && (
-            <Button onClick={() => remember(agent.id, "")}>{t("Start a new chat")}</Button>
-          )}
+          {writable && <Button onClick={() => remember(agent.id, "")}>{t("Start a new chat")}</Button>}
         </div>
       );
     }
@@ -403,9 +440,12 @@ function Direct({
         {agent.role && <p className="text-sm text-fg2">{agent.role}</p>}
         <Audience />
       </div>
-      {online && !asleep && can("messages.send") && can("conversations.create") ? (
+      {writer.separate && writer.owns && (
+        <p className="text-xs text-fg2">{t("Drafts stay separate in this window.")}</p>
+      )}
+      {writer.owns ? (
         <Composer
-          draftKey={"dock-" + agent.id}
+          draftKey={writer.area}
           recipients={[agent]}
           team={[agent]}
           placeholder={t("Message {name}", { name: agentName(agent) })}
@@ -421,6 +461,21 @@ function Direct({
             }
           }}
         />
+      ) : writable ? (
+        <div className="flex flex-col items-center gap-2">
+          <p role="status">
+            {writer.state === "unavailable"
+              ? t("Reopen the chat to edit your draft.")
+              : writer.state === "busy"
+                ? t(
+                    "Finish the send, recording or other action in the other window first. Local attachments stay there.",
+                  )
+                : t("Your draft is open in another window.")}
+          </p>
+          {writer.state !== "unavailable" && (
+            <Button onClick={writer.take}>{t("Continue writing here")}</Button>
+          )}
+        </div>
       ) : (
         <p className="text-sm text-fg2">{t("Chat is unavailable in this workspace right now.")}</p>
       )}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { hasDock } from "./dock-window";
+import { agentWindowId, hasDock } from "./dock-window";
 import { draftStore, needsOriginalWindow, useDraftKey } from "./drafts";
 
 // A native chat can be open in several windows. The browser lock owns the
@@ -112,11 +112,18 @@ export function useDraftWriter(chat: string, enabled: boolean) {
   const desktop = hasDock();
   const supported = supportsLocks();
   const separate = desktop && !supported && new URLSearchParams(location.search).get("compact") === "1";
-  const area = separate ? "dock-chat-" + chat : chat;
+  const windowId = separate && agentWindowId();
+  const area = windowId
+    ? "dock-window-" + windowId + "-" + chat
+    : separate && !chat.startsWith("dock-")
+      ? "dock-chat-" + chat
+      : chat;
   const key = useDraftKey(area);
   const controlled = desktop && supported && enabled;
   const [current, setCurrent] = useState<{ key: string; state: Writer["state"] }>();
   const writer = useRef<Writer | undefined>(undefined);
+  // Returning to a new-chat draft must acquire its lock again.
+  if (current && (!controlled || current.key !== key)) setCurrent(undefined);
   useEffect(() => {
     if (!controlled) return;
     const update = () => setCurrent({ key, state: w.state });

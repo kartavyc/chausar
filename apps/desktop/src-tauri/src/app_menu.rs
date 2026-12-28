@@ -23,7 +23,7 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
-        if window.label() == "compact" || !window.is_focused().unwrap_or(false) {
+        if crate::dock::is_dock(window.label()) || !window.is_focused().unwrap_or(false) {
             return Err("local");
         }
         if available.desk {
@@ -170,7 +170,7 @@ pub mod mac {
             self.reflect(next);
             for view in app.webview_windows().into_values() {
                 // The compact agent dock is fixed-size, not a normal app window.
-                if view.label() != "compact"
+                if !crate::dock::is_dock(view.label())
                     && view.url().is_ok_and(|url| permissions::local(view.label(), &url))
                 {
                     let _ = view.set_zoom(f64::from(next) / 100.);
@@ -217,7 +217,7 @@ pub mod mac {
             })
             .on_page_load(|view, page| {
                 if page.event() == PageLoadEvent::Finished
-                    && view.label() != "compact"
+                    && !crate::dock::is_dock(view.label())
                     && permissions::local(view.label(), page.url())
                 {
                     let zoom = view.state::<Items>().zoom.load(Ordering::Relaxed);
@@ -228,7 +228,7 @@ pub mod mac {
 
     fn focused(app: &AppHandle) -> Option<tauri::WebviewWindow> {
         app.webview_windows().into_values().find(|v| {
-            v.label() != "compact"
+            !crate::dock::is_dock(v.label())
                 && v.is_focused().unwrap_or(false)
                 && v.url().is_ok_and(|url| permissions::local(v.label(), &url))
         })

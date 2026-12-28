@@ -4,7 +4,8 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{Url, Webview, ipc::Invoke};
 
 fn app_label(label: &str) -> bool {
-    matches!(label, "main" | "compact")
+    label == "main"
+        || crate::dock::is_dock(label)
         || label.strip_prefix("main-").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
@@ -28,7 +29,7 @@ pub fn local(label: &str, url: &Url) -> bool {
 }
 
 pub fn main_local(label: &str, window_label: &str, url: &Url) -> bool {
-    label == window_label && label != "compact" && local(label, url)
+    label == window_label && !crate::dock::is_dock(label) && local(label, url)
 }
 
 /// Also check at script execution time, including on engine restart. On WebKit
@@ -102,6 +103,17 @@ mod tests {
                 assert!(!installed("main-preview", &url, windows));
             }
         }
+    }
+
+    #[test]
+    fn agent_windows_have_only_the_same_local_privileges_as_the_dock() {
+        let label = format!("compact-{}", "a".repeat(64));
+        let base = if cfg!(target_os = "windows") { "http://tauri.localhost" } else { "tauri://localhost" };
+        let page = Url::parse(&format!("{base}/index.html?compact=1")).unwrap();
+        assert!(local(&label, &page));
+        assert!(!main_local(&label, &label, &page));
+        assert!(!local("compact-other", &page));
+        assert!(!local(&label, &Url::parse("https://team.example.test/").unwrap()));
     }
 
     #[test]

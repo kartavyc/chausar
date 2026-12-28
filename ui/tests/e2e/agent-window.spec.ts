@@ -3,29 +3,46 @@ import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
 import { test, expect, type Stage } from "./fixtures";
 
-// The two real pages, storage, events, permissions and engine stay intact.
+// The real pages, storage, events, permissions and engine stay intact.
 // Only the shell's native window activation is simulated.
 async function desktop(page: Page, app: Pick<Stage, "token" | "url">, workspace: string) {
   await page.context().addInitScript(
     ({ url, token, workspace }) => {
-      sessionStorage.setItem("chausar.window-workspace." + new URL(url).host, workspace);
-      const events = new Map<string, () => void>();
+      const query = new URLSearchParams(location.search);
+      const key = query.get("fixtureWindow");
+      const label = key ? "compact-" + key : query.has("compact") ? "compact" : "main";
+      sessionStorage.setItem(
+        "chausar.window-workspace." + new URL(url).host,
+        query.get("fixtureWorkspace") ?? workspace,
+      );
+      const events = new Map<string, Set<() => void>>();
       const channel = new BroadcastChannel("test-window");
-      channel.onmessage = (e) => events.get(e.data)?.();
+      const fire = (event: string) => events.get(event)?.forEach((fn) => fn());
+      channel.onmessage = (e) => {
+        if (e.data === label) fire("dock-shown");
+      };
       Object.assign(window, {
         __CHAUSAR__: { url, token, platform: "desktop" },
         __TAURI__: {
+          webview: { getCurrentWebview: () => ({ label }) },
           core: {
-            invoke: async (name: string, args: { action: string }) => {
+            invoke: async (name: string, args: { action: string; key?: string }) => {
               if (name !== "agent_dock") return;
-              if (args.action === "open") channel.postMessage("dock-shown");
-              if (args.action === "hide") events.get("dock-hidden")?.();
+              if (args.action === "open" && args.key) {
+                sessionStorage.setItem("fixture.open", args.key);
+                channel.postMessage("compact-" + args.key);
+              }
+              if (args.action === "close") sessionStorage.setItem("fixture.closed", label);
+              if (args.action === "hide") fire("dock-hidden");
             },
           },
           event: {
-            listen: async (name: string, cb: () => void) => {
-              events.set(name, cb);
-              return () => events.delete(name);
+            listen: async (name: string, cb: () => void, options?: { target?: string }) => {
+              if (options?.target && options.target !== label) return () => {};
+              const listeners = events.get(name) ?? new Set();
+              listeners.add(cb);
+              events.set(name, listeners);
+              return () => listeners.delete(cb);
             },
           },
         },
@@ -36,9 +53,20 @@ async function desktop(page: Page, app: Pick<Stage, "token" | "url">, workspace:
 }
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const editor = (page: Page) => page.locator("textarea[data-message]");
-async function openChat(page: Page) {
-  await button(page, "More for this conversation").click();
+async function openChat(page: Page, agentName?: string) {
+  await page.evaluate(() => sessionStorage.removeItem("fixture.open"));
+  await button(page, agentName ? "Arrange " + agentName : "More for this conversation").click();
   await page.getByRole("menuitem", { name: "Open in agent window" }).click();
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("fixture.open")))
+    .toMatch(/^[a-f0-9]{64}$/);
+  return page.evaluate(() => sessionStorage.getItem("fixture.open")!);
+}
+async function loadAgent(page: Page, dock: Page, workspace?: string) {
+  const key = await page.evaluate(() => sessionStorage.getItem("fixture.open")!);
+  const query = new URLSearchParams({ compact: "1", fixtureWindow: key });
+  if (workspace) query.set("fixtureWorkspace", workspace);
+  await dock.goto(new URL("/?" + query, page.url()).href);
 }
 async function agent(app: Stage, ws: string, name: string) {
   return ((await app.call("agents.create", { name }, ws)) as { id: string }).id;
@@ -47,7 +75,7 @@ async function chat(app: Stage, ws: string, agent: string, title: string) {
   return ((await app.call("conversations.create", { agent_ids: [agent], title }, ws)) as { id: string }).id;
 }
 
-test("one shared chat has one writer, retains attachments, and switches agents without losing a draft", async ({
+test("independent agent windows keep one draft writer, sync with the desk and reopen the right chat", async ({
   app,
   page,
 }, info) => {
@@ -69,10 +97,10 @@ test("one shared chat has one writer, retains attachments, and switches agents w
   ).setFiles({ name: "brief.txt", mimeType: "text/plain", buffer: Buffer.from("Fixture") });
   await expect(button(page, "Remove brief.txt")).toBeVisible();
   await expect(button(page, "Send")).not.toHaveAttribute("aria-disabled", "true");
-  await openChat(page);
+  const firstKey = await openChat(page);
   const dock = await page.context().newPage();
   await dock.setViewportSize({ width: 370, height: 570 });
-  await dock.goto(app.url + "/?compact=1");
+  await loadAgent(page, dock);
   await expect(dock.getByRole("heading", { level: 1, name: "Ira", exact: true })).toBeVisible();
   await expect(editor(dock)).toHaveCount(0);
   await button(dock, "Continue writing here").click();
@@ -87,25 +115,74 @@ test("one shared chat has one writer, retains attachments, and switches agents w
   await editor(dock).fill("Earlier draft");
   await expect(editor(page)).toHaveValue("Reviewed in the dock");
   await page.goto(app.url + "/chat/" + separate);
-  await openChat(page);
-  await expect(dock.getByRole("heading", { level: 1, name: "Dev", exact: true })).toBeVisible();
-  await button(dock, "Continue writing here").click();
-  await editor(dock).fill("A task for Dev");
+  const secondKey = await openChat(page);
+  expect(secondKey).not.toBe(firstKey);
+  const second = await page.context().newPage();
+  await loadAgent(page, second);
+  await expect(second.getByRole("heading", { level: 1, name: "Dev", exact: true })).toBeVisible();
+  await expect(button(second, "Choose an agent")).toHaveCount(0);
+  await button(second, "Continue writing here").click();
+  await editor(second).fill("A task for Dev");
+  await expect(editor(dock)).toHaveValue("Earlier draft");
+  await expect(dock.getByRole("heading", { level: 1, name: "Ira", exact: true })).toBeVisible();
   await page.goto(app.url + "/chat/" + current);
   await expect(editor(page)).toHaveValue("Reviewed in the dock");
   await button(page, "Send").click();
   await expect(page.getByRole("article", { name: "You said" })).toHaveCount(1);
-  await expect(editor(dock)).toHaveValue("A task for Dev");
-  await openChat(page);
+  await expect(editor(second)).toHaveValue("A task for Dev");
+  expect(await openChat(page)).toBe(firstKey);
   await expect(dock.getByRole("article", { name: "You said" })).toContainText("Reviewed in the dock");
   await expect(dock.getByRole("article", { name: "You said" })).toHaveCount(1);
   await page.goto(app.url + "/chat/" + earlier);
   await expect(editor(page)).toHaveValue("Earlier draft");
   await expect(editor(dock)).toHaveValue("");
   await dock.screenshot({ path: info.outputPath("same-chat.png") });
+  await second.reload();
+  await expect(editor(second)).toHaveValue("A task for Dev");
+  await button(second, "Close agent window").click();
+  await expect
+    .poll(() => second.evaluate(() => sessionStorage.getItem("fixture.closed")))
+    .toBe("compact-" + secondKey);
+  await second.close();
+  await page.goto(app.url + "/chat/" + separate);
+  await expect(editor(page)).toHaveValue("A task for Dev");
+  expect(await openChat(page)).toBe(secondKey);
+  const relaunched = await page.context().newPage();
+  await loadAgent(page, relaunched);
+  await button(relaunched, "Continue writing here").click();
+  await expect(editor(relaunched)).toHaveValue("A task for Dev");
+  await expect(dock.getByRole("heading", { level: 1, name: "Ira", exact: true })).toBeVisible();
   await expect
     .poll(async () => ((await app.call("conversations.list", { agent_id: ira }, ws)) as unknown[]).length)
     .toBe(2);
+});
+
+test("the agent menu focuses the same window and shares its new draft with the shortcut dock", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Window drafts");
+  await agent(app, ws, "Ria");
+  await desktop(page, app, ws);
+  await page.goto(app.url + "/agents");
+  const key = await openChat(page, "Ria");
+  const dedicated = await page.context().newPage();
+  await loadAgent(page, dedicated);
+  await editor(dedicated).fill("Unsent plan");
+  const floating = await page.context().newPage();
+  await floating.goto(app.url + "/?compact=1");
+  await floating.getByRole("button", { name: /^Ria/ }).click();
+  await button(floating, "Continue writing here").click();
+  await expect(editor(floating)).toHaveValue("Unsent plan");
+  await expect(editor(dedicated)).toHaveCount(0);
+  await editor(floating).fill("Still a draft");
+  expect(await openChat(page, "Ria")).toBe(key);
+  await button(dedicated, "Continue writing here").click();
+  await expect(editor(dedicated)).toHaveValue("Still a draft");
+  await expect(editor(floating)).toHaveCount(0);
+  await button(floating, "Hide agent dock").click();
+  await expect(floating.getByRole("button", { name: /^Ria/ })).toBeVisible();
+  await expect(editor(dedicated)).toHaveValue("Still a draft");
 });
 
 test("direct handoffs cannot expose another workspace or an agent replaced by a group", async ({
@@ -122,19 +199,15 @@ test("direct handoffs cannot expose another workspace or an agent replaced by a 
   await editor(page).fill("Keep this private");
   await openChat(page);
   const dock = await page.context().newPage();
-  await dock.addInitScript(
-    ({ url, other }) => sessionStorage.setItem("chausar.window-workspace." + new URL(url).host, other),
-    { url: app.url, other },
-  );
-  await dock.goto(app.url + "/?compact=1");
-  await expect(dock.getByText(/Shared office/).first()).toBeVisible();
+  await loadAgent(page, dock, other);
+  await expect(dock.getByText(/This chat is unavailable here/)).toBeVisible();
   await expect(dock.getByText("Ivy", { exact: true })).toHaveCount(0);
   await expect(editor(dock)).toHaveCount(0);
   await dock.close();
   await openChat(page);
   await app.call("conversations.update", { id: current, agent_ids: [ivy, lee] }, ws);
   const fresh = await page.context().newPage();
-  await fresh.goto(app.url + "/?compact=1");
+  await loadAgent(page, fresh);
   await expect(fresh.getByText(/no longer open with just this agent/)).toBeVisible();
   await expect(editor(fresh)).toHaveCount(0);
   await expect(editor(page)).toHaveValue("Keep this private");
@@ -242,7 +315,7 @@ test("an in-flight message cannot be transferred or submitted twice", async ({ a
   await editor(page).fill("Find a studio in Delhi");
   await openChat(page);
   const dock = await page.context().newPage();
-  await dock.goto(app.url + "/?compact=1");
+  await loadAgent(page, dock);
   const move = button(dock, "Continue writing here");
   await expect(move).toBeVisible();
   await button(page, "Send").click();
@@ -274,13 +347,13 @@ test("a paired viewer can open the chat, without writing or stopping anything", 
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name: "Test viewer", code: pair.code }),
   });
-  const { ok } = (await response.json()) as { ok: { token: string } };
+  const { ok } = (await response.json()) as { ok: { token: string; device_id: string } };
   await desktop(page, { url: app.url, token: ok.token }, ws);
   await page.goto(app.url + "/chat/" + c);
   await expect(page.getByRole("article").first()).toContainText("Read-only chat");
   await openChat(page);
   const dock = await page.context().newPage();
-  await dock.goto(app.url + "/?compact=1");
+  await loadAgent(page, dock);
   await expect(dock.getByRole("article").first()).toContainText("Read-only chat");
   for (const surface of [page, dock]) {
     await expect(editor(surface)).toHaveCount(0);
@@ -290,6 +363,13 @@ test("a paired viewer can open the chat, without writing or stopping anything", 
     await expect(surface.getByRole("alertdialog")).toHaveCount(0);
     await expect(surface).not.toHaveURL(/agents/);
   }
+  await app.call("devices.set_agents", { id: ok.device_id, workspace_id: ws, agents: {} }, ws);
+  await expect(dock.getByText(/This chat is unavailable here/)).toBeVisible();
+  await expect(dock.getByText("Read-only chat")).toHaveCount(0);
+  await expect(dock.getByRole("heading", { name: "Ivy" })).toHaveCount(0);
+  await dock.reload();
+  await expect(dock.getByText(/This chat is unavailable here/)).toBeVisible();
+  await expect(dock.getByText("Read-only chat")).toHaveCount(0);
 });
 
 test("a reply draft keeps only its target ID through chat changes, set aside and window handoff", async ({
@@ -333,7 +413,7 @@ test("a reply draft keeps only its target ID through chat changes, set aside and
   await expect(banner(page)).toContainText(words);
   await openChat(page);
   const dock = await page.context().newPage();
-  await dock.goto(app.url + "/?compact=1");
+  await loadAgent(page, dock);
   await button(dock, "Continue writing here").click();
   await expect(banner(dock)).toContainText(words);
   const switcher = dock.getByRole("button", { name: /Switch chat/ });
@@ -404,7 +484,7 @@ test("a browser panel follows the draft writer and never uploads a selection on 
   await editor(page).fill("Check totals");
   await openChat(page);
   const dock = await page.context().newPage();
-  await dock.goto(app.url + "/?compact=1");
+  await loadAgent(page, dock);
   const take = "Continue writing here";
   await expect(button(dock, take)).toBeVisible();
   const site = createServer((_, res) => res.end("<html><body>Sample orders</body></html>"));

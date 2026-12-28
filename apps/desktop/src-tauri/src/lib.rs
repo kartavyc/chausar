@@ -213,7 +213,7 @@ fn show_main(app: &AppHandle) {
     let w = match main {
         Some(w) => {
             if let Some(path) = path {
-                let _ = w.emit("navigate", path);
+                let _ = w.emit_to("main", "navigate", path);
             }
             w
         }
@@ -709,6 +709,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Destroyed => {
+                if dock::is_dock(window.label()) {
+                    window.state::<chat_drop::Drops>().closed(window.label());
+                }
                 if window.label() == "main" {
                     joined_notices::clear(window.app_handle());
                 }

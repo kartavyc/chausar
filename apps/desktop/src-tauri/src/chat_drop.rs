@@ -58,6 +58,12 @@ struct Batch {
 pub struct Drops(Mutex<HashMap<String, Batch>>);
 
 impl Drops {
+    pub fn closed(&self, label: &str) {
+        if let Ok(mut batches) = self.0.lock() {
+            batches.remove(label);
+        }
+    }
+
     pub fn remember(&self, label: &str, paths: &[PathBuf]) {
         let paths = paths.iter().take(64).filter_map(|p| Some((p.to_str()?.to_owned(), p.clone()))).collect();
         if let Ok(mut batches) = self.0.lock() {
@@ -131,6 +137,18 @@ pub async fn take_chat_drop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopening_an_agent_window_cannot_claim_an_earlier_drop() {
+        let drops = Drops::default();
+        for window in ["a", "b"] {
+            drops.remember(window, &[PathBuf::from("fixture.txt")]);
+        }
+        drops.closed("a");
+        let batches = drops.0.lock().unwrap();
+        assert!(!batches.contains_key("a"));
+        assert!(batches.contains_key("b"));
+    }
 
     #[test]
     fn drops_use_the_content_view_at_native_scale() {

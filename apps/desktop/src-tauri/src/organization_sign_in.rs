@@ -194,7 +194,7 @@ pub async fn desktop_organization_sign_in(
     address: String,
     request: Request,
 ) -> Result<ResultState, &'static str> {
-    if !cfg!(desktop) || window.label() == "compact" {
+    if !cfg!(desktop) || crate::dock::is_dock(window.label()) {
         return Err("unavailable");
     }
     let engine = window.state::<Arc<Engine>>().inner().clone();

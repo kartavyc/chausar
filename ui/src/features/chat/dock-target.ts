@@ -1,23 +1,38 @@
 import { useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { toast } from "@/kit/toast";
-import { useCan } from "@/shell/role";
+import { useAgentAccess, useCan } from "@/shell/role";
 import { dockWindow, hasDock } from "./dock-window";
 
-// One short-lived handoff also covers cold starts, before the native event listener exists.
-// This holds only local IDs, never the text, attachments, account label or token.
-const address = "chausar.dock.open.v1";
 const lifetime = 15_000;
-type Target = { agent: string; chat?: string };
+const pending = (key: string) => "chausar.dock.open.v2." + key;
+const resume = (key: string) => "chausar.dock.agent.v1." + key;
+const thread = (key: string) => "chausar.dock.thread.v1." + key;
+const id = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
+export type Target = { agent: string; chat?: string };
+
 export function useDockScope() {
   const server = useCurrentServer();
   const ws = useWorkspace();
-  const me = useOp("people.me", {}).data;
-  return me && JSON.stringify([server.url, ws.id, me.device_id ?? null, me.role]);
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  if (!me.data || me.error || (me.data.workspaces && !me.data.workspaces.includes(ws.id))) return;
+  return JSON.stringify([server.url, ws.id, me.data.device_id ?? null, me.data.role]);
+}
+
+// A label is also the mailbox address. Partition even indistinguishable owner
+// logins without putting credentials, names or paths in window state or IPC.
+export async function agentWindowKey(scope: string, token: string, agent: string) {
+  if (!token || !id(agent)) throw new Error("Invalid agent window");
+  const bytes = new TextEncoder().encode(JSON.stringify(["chausar.agent-window.v1", scope, token, agent]));
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function useAgentWindow() {
   const scope = useDockScope();
+  const server = useCurrentServer();
+  const access = useAgentAccess();
   const can = useCan();
   if (
     !scope ||
@@ -29,40 +44,67 @@ export function useAgentWindow() {
   )
     return;
   return (agent: string, chat?: string) => {
-    const raw = JSON.stringify({ scope, agent, chat, at: Date.now() });
-    try {
-      localStorage.setItem(address, raw);
-    } catch {
-      toast(t("Could not change the agent dock. Try opening it again."));
-      return;
-    }
-    const clear = () => {
-      if (localStorage.getItem(address) === raw) localStorage.removeItem(address);
-    };
-    window.setTimeout(clear, lifetime);
-    dockWindow({ action: "open" }, clear);
+    if (access([agent], "view")) void launchAgent(scope, server.token, { agent, chat });
   };
 }
 
-export function takeDockTarget(scope: string): Target | null | undefined {
+export async function launchAgent(scope: string, token: string, { agent, chat }: Target) {
   try {
-    const raw = localStorage.getItem(address);
-    if (!raw) return;
-    localStorage.removeItem(address);
-    const request = JSON.parse(raw);
-    const id = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
-    if (
-      request.scope === scope &&
-      Number.isSafeInteger(request.at) &&
-      Math.abs(Date.now() - request.at) <= lifetime &&
-      id(request.agent) &&
-      (request.chat === undefined || id(request.chat))
-    ) {
-      return { agent: request.agent, chat: request.chat };
-    }
-    toast(t("This chat is unavailable here. Check the active workspace."));
+    const key = await agentWindowKey(scope, token, agent);
+    const address = pending(key);
+    const raw = JSON.stringify({ agent, chat, at: Date.now(), request: crypto.randomUUID() });
+    localStorage.setItem(address, raw);
+    const clear = () => {
+      try {
+        if (localStorage.getItem(address) === raw) localStorage.removeItem(address);
+      } catch {
+        // Expiry is checked by the receiving window too.
+      }
+    };
+    window.setTimeout(clear, lifetime);
+    dockWindow({ action: "open", key }, clear);
   } catch {
     toast(t("Could not change the agent dock. Try opening it again."));
   }
-  return null;
+}
+
+// The initial handoff survives native startup. A reload may resume only its
+// own window's verified agent. A focus event never replays an old request.
+export async function takeDockTarget(
+  key: string,
+  scope: string,
+  token: string,
+  initial: boolean,
+  live: () => boolean,
+): Promise<Target | null | undefined> {
+  try {
+    const address = pending(key);
+    const raw = localStorage.getItem(address);
+    if (!raw && !initial) return;
+    const request = raw ? JSON.parse(raw) : { agent: sessionStorage.getItem(resume(key)) };
+    if (
+      !id(request.agent) ||
+      (request.chat !== undefined && !id(request.chat)) ||
+      (raw && (!Number.isSafeInteger(request.at) || Math.abs(Date.now() - request.at) > lifetime)) ||
+      (await agentWindowKey(scope, token, request.agent)) !== key
+    )
+      return null;
+    if (!live() || localStorage.getItem(address) !== raw) return;
+    if (raw) localStorage.removeItem(address);
+    sessionStorage.setItem(resume(key), request.agent);
+    const saved = initial ? localStorage.getItem(thread(key)) : null;
+    return { agent: request.agent, chat: request.chat ?? (id(saved) ? saved : undefined) };
+  } catch {
+    return null;
+  }
+}
+
+// Use a separate record for each agent. Updating the floating dock's shared
+// preferences would also move its open chat and race another agent's write.
+export function rememberThread(key: string, chat: string) {
+  try {
+    localStorage.setItem(thread(key), chat);
+  } catch {
+    // The current window still owns its selection in memory.
+  }
 }

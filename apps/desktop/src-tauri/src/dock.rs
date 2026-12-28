@@ -1,6 +1,45 @@
-//! One small chat window, kept in the visible work area of its monitor. It
-//! always loads the bundled interface. No caller can supply a URL or script.
+//! One floating dock and a normal, independently resizable window per agent.
+//! Only the bundled page is loaded. Labels and URLs contain no chat or login details.
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow};
+
+fn valid_key(key: &str) -> bool {
+    key.len() == 64 && key.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+}
+
+pub fn is_dock(label: &str) -> bool {
+    label == "compact" || label.strip_prefix("compact-").is_some_and(valid_key)
+}
+
+fn agent_label(key: &str) -> Option<String> {
+    valid_key(key).then(|| format!("compact-{key}"))
+}
+
+// Serialize concurrent launches from separate desks. Tauri owns the live set:
+// closing a window drops its entry, so the next open builds a fresh webview.
+fn open_agent(app: &AppHandle, key: &str) -> Result<(), String> {
+    static OPEN: Mutex<()> = Mutex::new(());
+    let label = agent_label(key).ok_or("Invalid agent window.")?;
+    let _opening = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    let window = if let Some(w) = app.get_webview_window(&label) {
+        w
+    } else {
+        super::window(app, &label, WebviewUrl::App("index.html?compact=1".into()))
+            .title("Chausar")
+            .inner_size(560.0, 760.0)
+            .min_inner_size(380.0, 480.0)
+            .build()
+            .map_err(|e| e.to_string())?
+    };
+    focus(&window).map_err(|e| e.to_string())
+}
+
+fn focus(w: &WebviewWindow) -> tauri::Result<()> {
+    w.show()?;
+    w.unminimize()?;
+    w.set_focus()?;
+    w.emit_to(w.label(), "dock-shown", ())
+}
 
 pub fn toggle(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("compact")
@@ -16,10 +55,7 @@ pub fn toggle(app: &AppHandle) {
 
 fn open(app: &AppHandle) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("compact") {
-        w.show()?;
-        w.unminimize()?;
-        w.set_focus()?;
-        return w.emit("dock-shown", ());
+        return focus(&w);
     }
     super::window(app, "compact", WebviewUrl::App("index.html?compact=1".into()))
         .title("Chausar · Agent dock")
@@ -33,7 +69,7 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn hide(w: &WebviewWindow) -> tauri::Result<()> {
-    w.emit("dock-hidden", ())?;
+    w.emit_to(w.label(), "dock-hidden", ())?;
     w.hide()
 }
 
@@ -68,17 +104,69 @@ fn valid_chat_id(id: &str) -> bool {
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
+// A different workspace or server may now be active in the main window.
+// Its existing chat-link gate checks the destination and current reader again.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Destination {
+    server: String,
+    workspace: String,
+    agent: String,
+}
+
+impl Destination {
+    fn path(&self, chat: &str) -> Option<String> {
+        let server = tauri::Url::parse(&self.server).ok()?;
+        if !matches!(server.scheme(), "http" | "https")
+            || server.origin().ascii_serialization() != self.server
+            || ![chat, &self.workspace, &self.agent].iter().all(|id| valid_chat_id(id))
+            || matches!(chat, "new" | "people")
+        {
+            return None;
+        }
+        let mut link = tauri::Url::parse(&format!("chausar://open/chat/{chat}")).ok()?;
+        link.query_pairs_mut()
+            .append_pair("chat-link", "1")
+            .append_pair("server", &self.server)
+            .append_pair("workspace", &self.workspace)
+            .append_pair("agent", &self.agent);
+        super::app_path(link.as_str())
+    }
+}
+
 #[tauri::command]
 pub async fn agent_dock(
-    app: AppHandle,
     window: WebviewWindow,
     action: String,
     side: Option<String>,
     size: Option<String>,
     chat: Option<String>,
+    key: Option<String>,
+    destination: Option<Destination>,
 ) -> Result<(), String> {
+    let app = window.app_handle();
+    let label = window.label();
+    if action == "open"
+        && let Some(key) = key
+    {
+        if is_dock(label) {
+            return Err("Open this window from the main desk.".into());
+        }
+        return open_agent(app, &key);
+    }
+    if label != "compact" && is_dock(label) {
+        return match action.as_str() {
+            "close" => window.close().map_err(|e| e.to_string()),
+            "full" => {
+                let path = destination.and_then(|d| d.path(chat.as_deref()?)).ok_or("Invalid chat.")?;
+                super::navigate(app, path);
+                window.close().map_err(|e| e.to_string())
+            }
+            _ => Err("Unknown agent window control.".into()),
+        };
+    }
     let result = match action.as_str() {
-        "open" => open(&app),
+        "open" => open(app),
         _ if window.label() != "compact" => return Err("Use this control in the agent dock.".into()),
         "hide" => hide(&window),
         "place" => place(&window, side.as_deref().unwrap_or("right"), size.as_deref().unwrap_or("normal")),
@@ -88,7 +176,7 @@ pub async fn agent_dock(
                 Some(id) if valid_chat_id(&id) => format!("/chat/{id}"),
                 _ => return Err("Invalid chat.".into()),
             };
-            super::navigate(&app, path);
+            super::navigate(app, path);
             hide(&window)
         }
         _ => return Err("Unknown dock control.".into()),
@@ -99,6 +187,39 @@ pub async fn agent_dock(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn independent_agent_labels_are_stable_and_restricted() {
+        let first = "ab".repeat(32);
+        let second = "cd".repeat(32);
+        let a = agent_label(&first).unwrap();
+        assert_eq!(agent_label(&first).unwrap(), a);
+        assert_ne!(agent_label(&second).unwrap(), a);
+        assert!(is_dock(&a));
+        assert_ne!(a, "compact");
+        for bad in ["", "main", "../chat", &first[..63], &"G".repeat(64), &format!("{first}?x")] {
+            assert!(agent_label(bad).is_none());
+            assert!(!is_dock(&format!("compact-{bad}")));
+        }
+    }
+
+    #[test]
+    fn returning_to_the_main_window_keeps_the_scoped_chat_gate() {
+        let mut d = Destination {
+            server: "https://team.example.test".into(),
+            workspace: "ws_1".into(),
+            agent: "a_1".into(),
+        };
+        assert_eq!(
+            d.path("c_1").unwrap(),
+            "/chat/c_1?chat-link=1&server=https%3A%2F%2Fteam.example.test&workspace=ws_1&agent=a_1"
+        );
+        for bad in ["new", "people", "other?team", "/settings"] {
+            assert!(d.path(bad).is_none());
+        }
+        d.server.push_str("/path");
+        assert!(d.path("c_1").is_none());
+    }
+
     #[test]
     fn only_a_chat_identifier_is_accepted() {
         assert!(valid_chat_id("conv_2-x"));

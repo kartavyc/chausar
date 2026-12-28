@@ -30,7 +30,7 @@ pub async fn screen_shortcut(
             .run_on_main_thread(move || {
                 let result = if !local(&source)
                     || (enabled.is_some() || combo.is_some())
-                        && (source.label() == "compact" || !source.is_focused().unwrap_or(false))
+                        && (crate::dock::is_dock(source.label()) || !source.is_focused().unwrap_or(false))
                 {
                     Err("local")
                 } else {

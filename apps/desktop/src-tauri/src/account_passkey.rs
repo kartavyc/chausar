@@ -321,7 +321,7 @@ pub fn invoke_handler(next: impl Fn(Invoke<Wry>) -> bool) -> impl Fn(Invoke<Wry>
 fn invoke_passkey(Invoke { message, resolver, .. }: Invoke<Wry>) {
     let view = message.webview_ref();
     let window = view.window();
-    if !cfg!(desktop) || view.label() == "compact" || view.label() != window.label() {
+    if !cfg!(desktop) || crate::dock::is_dock(view.label()) || view.label() != window.label() {
         resolver.reject("unavailable");
         return;
     }
