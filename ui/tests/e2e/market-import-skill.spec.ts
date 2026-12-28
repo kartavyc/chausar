@@ -322,7 +322,7 @@ test("a correction that arrives during save wins over the older preview", async 
   });
 });
 
-async function writePack(path: string, folders: Record<string, Record<string, string>>) {
+async function writePack(path: string, folders: Record<string, Record<string, string | Buffer>>) {
   for (const [name, files] of Object.entries(folders)) {
     await mkdir(path + "/" + name, { recursive: true });
     for (const [file, text] of Object.entries(files)) await writeFile(path + "/" + name + "/" + file, text);
@@ -363,7 +363,7 @@ test("review a pack, choose an update and install, and recover each without chan
   const review = page.getByRole("dialog", { name: "Review skill pack" });
   const apply = review.getByRole("button", { name: "Apply selected skills" });
   await expect(apply).toBeDisabled();
-  await expect(review.getByText(/Use plain text or small PNG images/)).toBeVisible();
+  await expect(review.getByText(/Use plain text, small PNG images or small WebP images/)).toBeVisible();
   await review
     .locator("summary")
     .filter({ hasText: /^Handoff/ })
@@ -471,14 +471,23 @@ test("a pack with shared files installs, repairs and restores a separate copy fo
   await app.call("agents.create", { name: "Restricted desk", skills: ["@none"] }, ws);
   const profiles = await app.call("agents.list", {}, ws);
   const pack = info.outputPath("shared-pack");
-  const write = (terms: string) =>
+  // Same dimensions and encoded size, different pixels.
+  const first = "UklGRhgAAABXRUJQVlA4TAwAAAAvAAAAAChHPwvV/wA=";
+  const second = "UklGRhgAAABXRUJQVlA4TAwAAAAvAAAAAKh5K4rb/wA=";
+  // A valid container and dimensions with an undecodable compressed payload.
+  const damaged = Buffer.from(first, "base64").fill(0xff, 25);
+  const image = "shared/proof.webp";
+  const prefix = "data:image/webp;base64,";
+  const write = (terms: string, proof: string) =>
     writePack(pack, {
+      Damaged: { "SKILL.md": document.replace("Project handoff", "Damaged proof"), "proof.webp": damaged },
       Handoff: { "SKILL.md": document + "\nRead [terms](../shared/terms.md)." },
       Launch: {
         "SKILL.md": document.replace("Project handoff", "Launch review") + "\nRead ../shared/terms.md.",
       },
       shared: {
-        "terms.md": terms + " See [dates](dates.txt).",
+        "terms.md": terms + " See [dates](dates.txt) and ![proof](proof.webp).",
+        "proof.webp": Buffer.from(proof, "base64"),
         "dates.txt": "Friday",
         "spare.csv": "Unused",
       },
@@ -500,8 +509,9 @@ test("a pack with shared files installs, repairs and restores a separate copy fo
       .getByRole("listitem")
       .filter({ has: page.locator("summary").filter({ hasText: new RegExp("^" + title) }) });
 
-  await write("First terms.");
+  await write("First terms.", first);
   const review = await choose();
+  await expect(review.getByText(/Use a still WebP/)).toBeVisible();
   for (const [title, name] of [
     ["Handoff", "project-handoff"],
     ["Launch", "launch-review"],
@@ -511,9 +521,14 @@ test("a pack with shared files installs, repairs and restores a separate copy fo
       "shared/terms.md, shared/dates.txt",
     );
     await expect(row(title).getByText("Shared files this skill does not link to · 1")).toBeVisible();
+    const install = row(title).getByRole("checkbox", { name: "Install and enable " + name });
+    await expect(install).toBeDisabled();
+    await expect(row(title).getByText("WebP · 32 bytes · 1 × 1 pixels")).toBeVisible();
+    await expect(row(title).getByRole("img", { name: image })).toHaveAttribute("src", prefix + first);
     await row(title)
-      .getByRole("checkbox", { name: "Install and enable " + name })
+      .getByRole("checkbox", { name: /I reviewed the new or changed images/ })
       .check();
+    await install.check();
   }
   await expect(row("Handoff").locator("pre").first()).toContainText("[terms](shared/terms.md)");
   await page.screenshot({ path: info.outputPath("shared-review.png") });
@@ -521,18 +536,28 @@ test("a pack with shared files installs, repairs and restores a separate copy fo
   await expect(page.getByText("Saved 2 of 2 selected skills.")).toBeVisible();
   const original = await saved("project-handoff");
   expect(original.current?.body).toContain("[terms](shared/terms.md)");
-  expect(original.current?.files.map((f) => f.path)).toEqual(["shared/terms.md", "shared/dates.txt"]);
+  expect(original.current?.files.map((f) => f.path)).toEqual(["shared/terms.md", "shared/dates.txt", image]);
   expect(await text("launch-review")).toContain("First terms.");
 
-  await write("Revised terms.");
+  await write("Revised terms.", second);
   await choose();
   await row("Handoff").locator("summary").first().press("Enter");
   await expect(row("Handoff").getByText("Changed · shared/terms.md")).toBeVisible();
   await expect(row("Handoff").getByText("Unchanged · shared/dates.txt")).toBeVisible();
+  await expect(row("Handoff").getByText("Changed · " + image)).toBeVisible();
+  await expect(row("Handoff").getByRole("img", { name: image })).toHaveCount(2);
+  await row("Handoff")
+    .getByRole("checkbox", { name: /I reviewed the new or changed images/ })
+    .check();
   await row("Handoff").getByRole("checkbox", { name: "Update project-handoff to a new version" }).check();
   await page.getByRole("button", { name: "Apply selected skills" }).click();
   await expect(page.getByText("Saved 1 of 1 selected skills.")).toBeVisible();
   expect(await text("project-handoff")).toContain("Revised terms.");
+  expect((await saved("project-handoff")).current?.files).toContainEqual({
+    path: image,
+    text: prefix + second,
+  });
+  expect((await saved("launch-review")).current?.files).toContainEqual({ path: image, text: prefix + first });
   expect(await text("launch-review")).toContain("First terms.");
 
   await page.getByRole("button", { name: "Review version history" }).click();
@@ -566,7 +591,7 @@ test("review a PNG, replace it with a same-size image from a pack and restore it
     await page.getByRole("button", { name: "Import skill" }).click();
     await page.getByLabel("Skill folder", { exact: true }).setInputFiles(directory);
   };
-  const confirm = page.getByRole("checkbox", { name: /I reviewed the new or changed PNG/ });
+  const confirm = page.getByRole("checkbox", { name: /I reviewed the new or changed images/ });
   await choose(folder);
   const install = page.getByRole("button", { name: "Install and enable", exact: true });
   await expect(install).toBeDisabled();

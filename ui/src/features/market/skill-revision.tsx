@@ -7,7 +7,7 @@ import { agentName } from "../agents/names";
 import { hasSkill } from "../agents/skill-access";
 import { useAgents } from "../agents/use-agents";
 import { safeName, type ImportPlan } from "./skill-file";
-import { inspectPng, isPng } from "./skill-png";
+import { inspectImage, isSkillImage } from "./skill-image";
 import { sameSkillRevision } from "./skill-pack";
 
 export function Plain({ text }: { text: string }) {
@@ -22,28 +22,28 @@ export function Plain({ text }: { text: string }) {
 }
 
 function FileContent({ path, text }: SkillFile) {
-  return isPng(path) ? <PngPreview path={path} text={text} /> : <Plain text={text} />;
+  return isSkillImage(path) ? <ImagePreview key={path} path={path} text={text} /> : <Plain text={text} />;
 }
 
-function PngPreview({ path, text }: SkillFile) {
-  const [result, setResult] = useState<{ text: string; info?: Awaited<ReturnType<typeof inspectPng>> }>();
+function ImagePreview({ path, text }: SkillFile) {
+  const [result, setResult] = useState<{ text: string; info?: Awaited<ReturnType<typeof inspectImage>> }>();
   useEffect(() => {
     let active = true;
-    void inspectPng(text).then(
+    void inspectImage(path, text).then(
       (info) => active && setResult({ text, info }),
       () => active && setResult({ text }),
     );
     return () => {
       active = false;
     };
-  }, [text]);
+  }, [path, text]);
   if (result?.text !== text) return <Waiting />;
-  if (!result.info) return <p role="alert">{t("This PNG could not be verified. Choose another image.")}</p>;
-  const { width, height, size } = result.info;
+  if (!result.info) return <p role="alert">{t("This image could not be verified. Choose another image.")}</p>;
+  const { format, width, height, size } = result.info;
   return (
     <figure className="space-y-1">
       <figcaption className="text-sm text-fg2">
-        {t("PNG · {size} bytes · {width} × {height} pixels", { size, width, height })}
+        {t("{format} · {size} bytes · {width} × {height} pixels", { format, size, width, height })}
       </figcaption>
       <img
         src={text}
@@ -57,7 +57,7 @@ function PngPreview({ path, text }: SkillFile) {
 
 export function SupportingFiles({ files }: { files: SkillFile[] }) {
   return files.map((file) => (
-    <details key={file.path} open={isPng(file.path)} className="border-b border-line py-2">
+    <details key={file.path} open={isSkillImage(file.path)} className="border-b border-line py-2">
       <summary className="cursor-pointer break-all text-sm font-medium">{file.path}</summary>
       <FileContent {...file} />
     </details>
@@ -78,7 +78,7 @@ export function ImageReview({
       checked={checked}
       onChange={onChange}
       disabled={disabled}
-      label={t("I reviewed the new or changed PNG images and agree to share them with this workspace.")}
+      label={t("I reviewed the new or changed images and agree to share them with this workspace.")}
     />
   );
 }
@@ -178,7 +178,7 @@ export function compareFiles(previous: SkillVersion | undefined, plan: ImportPla
 }
 
 export function needsImageReview(rows: ReturnType<typeof compareFiles>) {
-  return rows.some(({ path, old, next }) => isPng(path) && next !== undefined && old !== next);
+  return rows.some(({ path, old, next }) => isSkillImage(path) && next !== undefined && old !== next);
 }
 
 export function SupportingChanges({
@@ -193,7 +193,7 @@ export function SupportingChanges({
     <div>
       <h3 className="font-medium">{t("Supporting files")}</h3>
       {rows.map(({ path, old, next, state }) => (
-        <details key={path} open={isPng(path)} className="border-b border-line py-2">
+        <details key={path} open={isSkillImage(path)} className="border-b border-line py-2">
           <summary className="cursor-pointer text-sm font-medium wrap-anywhere">
             {state} · {path}
           </summary>

@@ -11,7 +11,7 @@ import { useAgents } from "../agents/use-agents";
 import { PackReview } from "./skill-pack-review";
 import { fileSkillOrigin as origin, readPack, type PackEntry } from "./skill-pack";
 import { ImageReview, Inspect, Plain, Revision, SharedFiles, SupportingFiles } from "./skill-revision";
-import { isPng } from "./skill-png";
+import { isSkillImage } from "./skill-image";
 import { readSkill, safeName, skillFolders, type SkillFolder, type ImportPlan } from "./skill-file";
 
 const topics = ["skills", "skill_versions"];
@@ -311,7 +311,7 @@ function Picker({
           </div>
           <p className="mt-3 text-sm text-fg2">
             {t(
-              "Review YAML, HTML, SVG and templates as text. Still PNG images can be up to 200 KB each. Leave out scripts, private files and sign-in details.",
+              "Review YAML, HTML, SVG and templates as text. Still PNG or WebP images can be up to 200 KB each. Leave out scripts, private files and sign-in details.",
             )}
           </p>
         </div>
@@ -341,7 +341,7 @@ function Review({
   done: (id: string) => void;
 }) {
   const [images, setImages] = useState(false);
-  const hasImages = plan.files.some((f) => isPng(f.path));
+  const hasImages = plan.files.some((f) => isSkillImage(f.path));
   const [name, rename] = useState(plan.name);
   const ws = useWorkspace();
   const { team, query } = useAgents();

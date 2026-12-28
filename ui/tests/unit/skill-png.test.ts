@@ -2,7 +2,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import { readSkill, skillFolders } from "@/features/market/skill-file";
 import { packSaveInput, readPack } from "@/features/market/skill-pack";
-import { inspectPng } from "@/features/market/skill-png";
+import { inspectImage, hasSimpleWebpHeader, storedImageSize } from "@/features/market/skill-image";
 import { compareFiles, needsImageReview } from "@/features/market/skill-revision";
 
 const document = "---\nname: Proof\ndescription: Review a proof.\n---\nCheck the colors.";
@@ -50,7 +50,12 @@ it("keeps exact PNG bytes through save input, JSON storage and a document-only r
   const keep = JSON.parse(JSON.stringify(input.files));
   const repaired = await readSkill([local("SKILL.md", document + "\n![icon](assets/icon.png)")], { keep });
   expect(repaired.files).toEqual(plan.files);
-  expect(await inspectPng(repaired.files[0]!.text)).toEqual({ size: bytes.length, width: 1, height: 1 });
+  expect(await inspectImage(path, repaired.files[0]!.text)).toEqual({
+    format: "PNG",
+    size: bytes.length,
+    width: 1,
+    height: 1,
+  });
 });
 
 it("copies only linked shared images, without reading siblings or losing valid pack entries", async () => {
@@ -121,4 +126,57 @@ it("bounds storage including base64 overhead before reading and rejects alias an
     { path: "scripts/start.sh", text: "echo unsafe" },
   ])
     await expect(readSkill([local("SKILL.md", document)], { keep: [file] })).rejects.toThrow();
+});
+
+const webp = "UklGRhgAAABXRUJQVlA4TAwAAAAvAAAAAChHPwvV/wA=";
+const proof = "shared/Proof.WebP";
+const webpData = "data:image/webp;base64," + webp;
+
+it("checks the WebP container before handing a single frame to the image decoder", async () => {
+  const bytes = Buffer.from(webp, "base64");
+  expect(hasSimpleWebpHeader(bytes)).toBe(true);
+  const extra = Buffer.concat([bytes, Buffer.from("EXIF\0\0\0\0")]);
+  extra.writeUInt32LE(extra.length - 8, 4);
+  const extended = Buffer.from(bytes);
+  extended.write("VP8X", 12);
+  const padding = Buffer.from(bytes);
+  padding.writeUInt32LE(11, 16);
+  padding[31] = 1;
+  for (const bad of [
+    extended,
+    extra,
+    padding,
+    png(),
+    bytes.subarray(0, -1),
+    Buffer.from("<svg onload='alert(1)'/>"),
+  ]) {
+    expect(hasSimpleWebpHeader(bad)).toBe(false);
+    await expect(readSkill([main, local("Proof/" + proof, bad, "image/webp")])).rejects.toThrow(/WebP/);
+  }
+  const tooWide = Buffer.from(bytes);
+  tooWide.writeUInt32LE(1024, 21); // VP8L stores width minus one.
+  await expect(readSkill([main, local("Proof/" + proof, tooWide)])).rejects.toThrow(/WebP/);
+  for (const text of [data(png()), webpData + "\n", "https://example.invalid/proof.webp"])
+    await expect(readSkill([local("SKILL.md", document)], { keep: [{ path: proof, text }] })).rejects.toThrow(
+      /WebP/,
+    );
+  await expect(inspectImage("icon.png", webpData)).rejects.toThrow(/PNG/);
+});
+
+it("charges WebP storage before reading and requires review for changed bytes only", async () => {
+  expect(storedImageSize(proof, 32)).toBe(webpData.length);
+  const large = local("Proof/" + proof, new Uint8Array(200001));
+  const read = vi.spyOn(large, "arrayBuffer");
+  await expect(readSkill([main, large])).rejects.toThrow(/WebP/);
+  expect(read).not.toHaveBeenCalled();
+  const files = Array.from({ length: 4 }, (_, i) => local("Proof/" + i + ".webp", new Uint8Array(190000)));
+  await expect(readSkill([main, ...files])).rejects.toThrow(/1 MB/);
+  const row = { path: proof, old: undefined, next: webpData, state: "Added" };
+  expect(needsImageReview([row])).toBe(true);
+  expect(needsImageReview([{ ...row, old: webpData }])).toBe(false);
+  expect(
+    needsImageReview([
+      { ...row, old: "data:image/webp;base64,UklGRhgAAABXRUJQVlA4TAwAAAAvAAAAAKh5K4rb/wA=" },
+    ]),
+  ).toBe(true);
 });

@@ -1,7 +1,7 @@
 import type { SkillFile } from "@/contracts";
 import { t } from "@/i18n";
 import { checkText } from "../agents/exchange";
-import { inspectPng, isPng, readPng, storedPngSize } from "./skill-png";
+import { inspectImage, isSkillImage, readImage, storedImageSize } from "./skill-image";
 import { followLinks, malformed, parentOf, relativePath, resolvePath } from "./skill-links";
 
 export type ImportPlan = {
@@ -14,11 +14,13 @@ export type ImportPlan = {
 
 const unsafe = () =>
   new Error(
-    t("Use plain text or small PNG images. Remove scripts, private files and sign-in details first."),
+    t(
+      "Use plain text, small PNG images or small WebP images. Remove scripts, private files and sign-in details first.",
+    ),
   );
 const large = () =>
   new Error(
-    t("Use one SKILL.md up to 200 KB and up to 50 supporting files totalling 1 MB after PNG encoding."),
+    t("Use one SKILL.md up to 200 KB and up to 50 supporting files totalling 1 MB after image encoding."),
   );
 const clash = () =>
   new Error(t("This skill has a file with the same path as a shared file. Rename one of them first."));
@@ -129,11 +131,11 @@ function checkPath(path: string) {
 }
 // Markup and templates use the same text-only storage as Markdown and checklists.
 const resourceFile = /\.(?:md|txt|csv|json|ya?ml|toml|xml|html?|css|svg|mustache|hbs|liquid|j2|jinja2?)$/i;
-const supported = (path: string) => resourceFile.test(path) || isPng(path);
+const supported = (path: string) => resourceFile.test(path) || isSkillImage(path);
 function storedSize(path: string, file: File) {
   // Only the picker supplies bytes. Never open a path from a document or an alias.
   if (file.name !== path.split("/").at(-1) || /symlink|alias|shortcut/i.test(file.type)) throw unsafe();
-  return isPng(path) ? storedPngSize(file.size) : file.size;
+  return isSkillImage(path) ? storedImageSize(path, file.size) : file.size;
 }
 const packNote = /^(?:readme\.md|licen[cs]e(?:\.txt|\.md)?)$/i;
 const pathKey = (path: string) => path.normalize().toLowerCase();
@@ -149,7 +151,7 @@ export const maxPackFiles = 512;
 const packError = () =>
   new Error(
     t(
-      "Choose one skill folder or a pack with one folder per skill. Use supported text formats or PNG images for shared files.",
+      "Choose one skill folder or a pack with one folder per skill. Shared files can be supported text files, PNGs or WebPs.",
     ),
   );
 
@@ -221,7 +223,7 @@ function checkResourceText(text: string) {
   check(text.replace(/^\uFEFF/u, ""));
 }
 function readResource(path: string, file: File) {
-  return isPng(path) ? readPng(file) : readText(file);
+  return isSkillImage(path) ? readImage(file) : readText(file);
 }
 // Skills in a pack often link to the same file. Read and hold its contents once.
 const sharedContent = new WeakMap<File, Promise<string>>();
@@ -274,7 +276,7 @@ export async function readSkill(
       if (path.length > 320 || path.split("/").length > 10 || !plainPath(path)) throw unsafe();
       claimPath(path);
       if ((total += new Blob([text]).size) > 1000000) throw large();
-      if (isPng(path)) await inspectPng(text);
+      if (isSkillImage(path)) await inspectImage(path, text);
       else checkResourceText(text);
       files.push(file);
     }

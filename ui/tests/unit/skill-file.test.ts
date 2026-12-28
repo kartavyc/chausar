@@ -89,7 +89,7 @@ it("never echoes a suspected credential from the file name, instructions or a re
     [skill(), local("Client/notes.md", sample)],
   ]) {
     await expect(readSkill(files)).rejects.toThrow(
-      /^Use plain text or small PNG images\. Remove scripts, private files and sign-in details first\.$/,
+      /^Use plain text, small PNG images or small WebP images\. Remove scripts, private files and sign-in details first\.$/,
     );
   }
 });

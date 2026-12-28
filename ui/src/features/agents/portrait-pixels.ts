@@ -100,7 +100,7 @@ export async function portraitPreview({ mime, base64 }: Thumbnail) {
   }
 }
 
-async function decodePicture(raw: ArrayBuffer, edge: number) {
+export async function decodePicture(raw: ArrayBuffer, edge: number) {
   const dims = dimensions(raw);
   if (!dims || !within(...dims, edge)) return null;
   const bitmap = await createImageBitmap(new Blob([raw]), { imageOrientation: "from-image" });
