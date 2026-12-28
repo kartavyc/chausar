@@ -7,6 +7,7 @@ import { Button, store, useStore } from "@/kit";
 import { t } from "@/i18n";
 import { canSpeak, useVoices } from "./voice";
 
+const defaultLiveVoice = "marin";
 const picks = store<Record<string, string>>("chausar.voice.choices", {});
 const localVoices = () => (canSpeak ? window.speechSynthesis.getVoices().filter((v) => v.localService) : []);
 const ident = (v: SpeechSynthesisVoice) => JSON.stringify([v.voiceURI, v.name, v.lang]);
@@ -18,10 +19,82 @@ export function useVoiceChoice() {
     const key = (id: string, online = false) => JSON.stringify([host, ws, id, online]);
     return {
       local: (id: string) => localVoices().find((v) => ident(v) === picks.get()[key(id)]),
-      remote: (id: string) => picks.get()[key(id, true)] || "marin",
+      remote: (id: string, available: readonly string[]) => {
+        const saved = picks.get()[key(id, true)] || defaultLiveVoice;
+        if (available.includes(saved)) return saved;
+        return available.includes(defaultLiveVoice) ? defaultLiveVoice : available[0];
+      },
       key,
     };
   }, [host, ws]);
+}
+
+/** Voice mode, the message reader and the agent profile share the same device choices. */
+export function AgentVoiceSelect({
+  agent,
+  label,
+  voices,
+  disabled,
+}: {
+  agent: string;
+  label: string;
+  voices?: readonly string[];
+  disabled?: boolean;
+}) {
+  const { key, remote } = useVoiceChoice();
+  const live = voices !== undefined;
+  const id = key(agent, live);
+  const saved = useStore(picks, (choices) => choices[id]);
+  const local = useVoices().filter((v) => v.localService);
+  const items = live
+    ? voices.map((v) => ({ value: v, label: v.charAt(0).toUpperCase() + v.slice(1) }))
+    : local.map((v) => ({ value: ident(v), label: v.name + " · " + v.lang }));
+  const noLiveOptions = live && !items.length;
+  const missing = !!saved && !noLiveOptions && !items.some((item) => item.value === saved);
+  return (
+    <div>
+      <label className="flex flex-wrap items-center justify-between gap-2">
+        <span>{label}</span>
+        <select
+          className="max-w-full rounded-md border border-line-strong bg-surface p-1 text-sm"
+          value={noLiveOptions ? "" : saved || (live ? (remote(agent, voices) ?? "") : "")}
+          disabled={disabled || noLiveOptions || (!live && !items.length && !saved)}
+          onChange={(e) => {
+            const value = e.target.value;
+            picks.set((old) => ({ ...old, [id]: value }));
+          }}
+        >
+          {!live && <option value="">{t("Match reply language")}</option>}
+          {noLiveOptions && <option value="">{t("Unavailable")}</option>}
+          {missing && (
+            <option value={saved} disabled>
+              {t("Saved voice unavailable")}
+            </option>
+          )}
+          {items.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!live && !items.length && (
+        <p className="mt-1 text-xs text-fg2">
+          {t("No installed voices found. Add a voice in your device settings.")}
+        </p>
+      )}
+      {!live && missing && items.length > 0 && (
+        <p className="mt-1 text-xs text-fg2">
+          {t("Playback matches the reply language while the saved voice is unavailable.")}
+        </p>
+      )}
+      {live && missing && items.length > 0 && (
+        <p className="mt-1 text-xs text-fg2">
+          {t("Playback uses the default live voice while the saved voice is unavailable.")}
+        </p>
+      )}
+    </div>
+  );
 }
 
 export const liveDisclosure = () =>
@@ -43,10 +116,6 @@ export function VoiceChoices({
   connect: () => void;
 }) {
   const [expanded, expand] = useState(false);
-  const { key } = useVoiceChoice();
-  const choices = useStore(picks);
-  useVoices();
-  const available = localVoices();
   return (
     <div className="w-full max-w-md space-y-2 text-sm">
       {options && (
@@ -88,40 +157,15 @@ export function VoiceChoices({
               <p className="text-xs text-fg2">
                 {live ? t("OpenAI voices saved on this device.") : t("Local voices saved on this device.")}
               </p>
-              {agents.map((agent) => {
-                const k = key(agent.id, live);
-                const items = live
-                  ? (options?.voices ?? []).map((v) => ({
-                      value: v,
-                      label: v[0]!.toUpperCase() + v.slice(1),
-                    }))
-                  : available.map((v) => ({ value: ident(v), label: v.name + " · " + v.lang }));
-                return (
-                  <label className="flex items-center justify-between gap-3" key={k}>
-                    <span className="truncate">{agentName(agent)}</span>
-                    <select
-                      className="max-w-[65%] rounded-md border border-line-strong bg-surface p-1 text-sm"
-                      value={choices[k] || (live ? "marin" : "")}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        picks.set((old) => ({ ...old, [k]: value }));
-                      }}
-                    >
-                      {!live && <option value="">{t("Match reply language")}</option>}
-                      {items.map((item, i) => (
-                        <option key={i} value={item.value}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                );
-              })}
-              {!live && !available.length && (
-                <p className="text-xs text-fg2">
-                  {t("No installed voices found. Add a voice in your device settings.")}
-                </p>
-              )}
+              {agents.map((agent) => (
+                <AgentVoiceSelect
+                  key={agent.id}
+                  agent={agent.id}
+                  label={agentName(agent)}
+                  voices={live ? (options?.voices ?? []) : undefined}
+                  disabled={live && !options?.connected}
+                />
+              ))}
             </div>
           )}
         </details>

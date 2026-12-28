@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { useAction, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
+import { type Agent, useAction, useHas, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, Field, Section, Select, toast } from "@/kit";
 import { Link } from "@/shell/router";
 import { useTabProfiles } from "@/features/browser/profile-label";
+import { allowsTool } from "./tool-access";
 
 /** Owner only. The choice affects a new tab without an explicit profile, never a grant. */
-export function DefaultBrowser({ agent }: { agent: string }) {
-  const supported = useHasAll(["browser.profile_default", "browser.profile_default_set", "browser.profiles"]);
+export function DefaultBrowser({ agent }: { agent: Agent }) {
+  const supported = useHasAll(["browser.profile_default", "browser.profiles"]);
+  const writable = useHas("browser.profile_default_set");
   const workspace = useWorkspace();
   if (!supported) return null;
   return (
@@ -19,12 +21,28 @@ export function DefaultBrowser({ agent }: { agent: string }) {
         </Link>
       }
     >
-      <ProfileChoice key={workspace.id + "/" + agent} agent={agent} />
+      <ProfileChoice
+        key={workspace.id + "/" + agent.id}
+        agent={agent.id}
+        archived={agent.state === "archived"}
+        writable={writable}
+        browserTool={allowsTool(agent, "browser.open")}
+      />
     </Section>
   );
 }
 
-function ProfileChoice({ agent }: { agent: string }) {
+function ProfileChoice({
+  agent,
+  archived,
+  writable,
+  browserTool,
+}: {
+  agent: string;
+  archived: boolean;
+  writable: boolean;
+  browserTool: boolean;
+}) {
   const online = useStatus().state === "online";
   const profiles = useTabProfiles();
   const current = useOp("browser.profile_default", { agent }, { topics: ["browser_profiles"] });
@@ -47,6 +65,8 @@ function ProfileChoice({ agent }: { agent: string }) {
   const granted = profiles.query.data.filter((p) => p.kind === "named" && p.agents?.includes(agent));
   const available = (id: string) => id === "shared" || id === "own" || granted.some((p) => p.id === id);
   const unavailable = !saved.available || !available(saved.choice);
+  const readOnly = archived || !writable;
+  const checking = current.isFetching || profiles.query.isFetching;
   const stale = draft && !save.isPending && draft.expected !== saved.choice;
   const choice = draft?.choice ?? saved.choice;
   const missing = !available(choice) || (choice === saved.choice && unavailable);
@@ -56,18 +76,37 @@ function ProfileChoice({ agent }: { agent: string }) {
     { value: "own", label: t("Separate profile for this agent") },
     ...granted.map((p) => ({ value: p.id, label: t("Named · {name}", { name: profiles.label(p.id) }) })),
   ];
+  const effective = unavailable
+    ? t("Profile unavailable")
+    : options.find((option) => option.value === saved.choice)?.label;
   const hint = missing
     ? undefined
     : choice === "shared"
-      ? t("All agents with browser access can use these sign-ins.")
+      ? t("Agents use these shared sign-ins where their browser and site permissions allow.")
       : choice === "own"
-        ? t("Other agents cannot use these sign-ins. You can still open this profile.")
+        ? t("This agent’s sign-ins are kept in a separate profile. You can open it too.")
         : tn(count, "1 agent has access to this profile.", "{n} agents have access to this profile.");
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-fg2">
-        {t("Used for new tabs in Chausar unless another profile is chosen. This grants no extra access.")}
+        {t(
+          "Used when this agent opens a new tab without choosing a profile. Profile access is managed separately.",
+        )}
       </p>
+      <p className="text-sm font-medium">
+        {t("Saved default")} · {effective}
+      </p>
+      {!browserTool && (
+        <p className="text-sm text-fg2">{t("Opening browser tabs is excluded from this agent’s tools.")}</p>
+      )}
+      {archived && (
+        <p className="text-sm text-fg2">{t("Restore this agent to change its browser profile.")}</p>
+      )}
+      {!writable && (
+        <p className="text-sm text-fg2">
+          {t("Update Chausar on the computer hosting this workspace to change the saved profile.")}
+        </p>
+      )}
       {unavailable && (
         <p role="alert" className="rounded-md bg-wait-soft px-3 py-2 text-sm">
           {t(
@@ -78,7 +117,7 @@ function ProfileChoice({ agent }: { agent: string }) {
       <Field label={t("Default for new tabs")} hint={hint}>
         <Select
           value={choice}
-          disabled={save.isPending || !!stale}
+          disabled={readOnly || save.isPending || checking || !!stale}
           options={
             missing
               ? [
@@ -93,7 +132,7 @@ function ProfileChoice({ agent }: { agent: string }) {
           }}
         />
       </Field>
-      {draft && (
+      {draft && !readOnly && (
         <>
           {stale ? (
             <p role="alert" className="text-sm">
@@ -113,6 +152,7 @@ function ProfileChoice({ agent }: { agent: string }) {
                 size="sm"
                 kind="primary"
                 busy={save.isPending}
+                disabled={checking}
                 onClick={() =>
                   save.mutate(
                     { agent, ...draft },

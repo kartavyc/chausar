@@ -3,7 +3,7 @@
  * permissions that name it. Anything that gives it more is said in full before it is saved.
  */
 import { Plus, X } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Budget, OperationInfo, Policy } from "@/contracts";
 import { type Agent, type AgentUpdate, useAction, useOp, useOperations } from "@/engine";
 import { t } from "@/i18n";
@@ -25,7 +25,7 @@ import {
   count,
   toast,
 } from "@/kit";
-import { Link } from "@/shell/router";
+import { Link, useQueryValue } from "@/shell/router";
 import { DefaultBrowser } from "./default-browser";
 import { Grant } from "@/features/permissions/grant";
 import { useOwner } from "@/shell/role";
@@ -71,7 +71,7 @@ export function Powers({ a: given }: { a: Agent }) {
       {owner === false && <p className="mb-6 text-sm text-mute">{t("Only the owner can change this.")}</p>}
       <Level a={a} save={save} />
       <Tools a={a} save={save} />
-      {owner === true && <DefaultBrowser agent={a.id} />}
+      {owner === true && <DefaultBrowser agent={a} />}
       <Skills a={a} />
       <Spend a={a} save={save} />
       <Standing a={a} />
@@ -124,6 +124,16 @@ function Level({ a, save }: { a: Agent; save: Save }) {
 /** Its tools: every operation its permissions allow, or only those chosen here. */
 function Tools({ a, save }: { a: Agent; save: Save }) {
   const { data: ops } = useOperations();
+  const [show] = useQueryValue("show");
+  const target = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (show !== "tools") return;
+    const frame = requestAnimationFrame(() => {
+      target.current?.focus({ preventScroll: true });
+      target.current?.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [show, a.id]);
   const chosen = a.tools ?? [];
   const [find, setFind] = useState("");
   const [adding, setAdding] = useState(false);
@@ -139,8 +149,8 @@ function Tools({ a, save }: { a: Agent; save: Save }) {
         .filter((o) => `${o.title} ${o.name}`.toLowerCase().includes(find.trim().toLowerCase()))
         .slice(0, 12)
     : [];
-  return (
-    <Section title={t("Tools")}>
+  const content = (
+    <>
       {save && (
         <Segmented<"all" | "some">
           label={t("Tools")}
@@ -223,6 +233,19 @@ function Tools({ a, save }: { a: Agent; save: Save }) {
           )}
         </div>
       )}
+    </>
+  );
+  return (
+    <Section title={t("Tools")}>
+      <div
+        ref={target}
+        tabIndex={-1}
+        role="group"
+        aria-label={t("Tools")}
+        className="rounded-md focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        {content}
+      </div>
     </Section>
   );
 }

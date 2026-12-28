@@ -65,7 +65,8 @@ test("changing a profile elsewhere or removing a pending grant cannot overwrite 
   const { id: agent } = (await app.call("agents.create", { name: "Parul" }, ws)) as { id: string };
   const { id } = (await app.call("browser.profile_create", { name: "Customer desk" }, ws)) as { id: string };
   await app.call("browser.profile_agents", { id, agents: [agent] }, ws);
-  await app.open(page, "/agents/" + agent + "?tab=may", ws);
+  await app.open(page, "/agents/" + agent, ws);
+  await page.getByRole("radio", { name: "Preferences" }).click();
   const region = page.getByRole("region", { name: "Browser profile", exact: true });
   const profile = region.getByRole("combobox", { name: "Default for new tabs" });
   const save = region.getByRole("button", { name: "Save profile" });
@@ -75,6 +76,7 @@ test("changing a profile elsewhere or removing a pending grant cannot overwrite 
     await expect(save).toBeEnabled();
   };
   await named();
+  await expect(region.getByText("Saved default · Shared")).toBeVisible();
   await region.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await page.screenshot({ path: info.outputPath("browser-default-granted.png") });
   await app.call("browser.profile_default_set", { agent, expected: "shared", choice: "own" }, ws);
@@ -125,5 +127,9 @@ test("a teammate sees tool restrictions without loading the owner's browser choi
   await page.goto(app.url + "/agents/" + id + "?tab=may");
   await expect(page.getByText("Only the owner can change this.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Browser profile", exact: true })).toHaveCount(0);
+  await page.goto(app.url + "/agents/" + id + "?tab=preferences");
+  await expect(page.getByText("Only the owner can change this.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Preferences" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Reply voices" })).toHaveCount(0);
   expect(reads).toEqual([]);
 });

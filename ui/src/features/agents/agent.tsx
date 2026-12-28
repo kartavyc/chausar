@@ -38,16 +38,18 @@ import { Details } from "./details";
 import { SharedGuidance } from "./guidance";
 import { Knows } from "./memory";
 import { Powers } from "./powers";
+import { AgentPreferences } from "./preferences";
 import { Face } from "./use-agents";
 import { agentName } from "./names";
 import { useCan } from "@/shell/role";
 
-type Tab = "about" | "may" | "work" | "knows" | "details" | "files";
+type Tab = "about" | "preferences" | "may" | "work" | "knows" | "details" | "files";
 export default function AgentScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
   const q = useOp("agents.get", { id }, { topics: ["runs"] });
   const [tab, setTab] = useQueryValue("tab");
-  const now = (tab ?? "about") as Tab;
+  const owner = useOwner();
+  const now = (tab === "preferences" && owner !== true ? "about" : (tab ?? "about")) as Tab;
   const up = { to: "/agents", label: t("Agents") };
   const a = q.error ? undefined : q.data;
   const dir = agentRoot(a, id, useWorkspace().id);
@@ -90,6 +92,7 @@ export default function AgentScreen({ params }: ScreenProps) {
           onChange={(v) => setTab(v === "about" ? null : v)}
           options={[
             { value: "about", label: t("About") },
+            ...(owner ? [{ value: "preferences" as const, label: t("Preferences") }] : []),
             { value: "may", label: t("What it may do") },
             { value: "work", label: t("Work") },
             { value: "knows", label: t("What it knows") },
@@ -102,6 +105,8 @@ export default function AgentScreen({ params }: ScreenProps) {
       {controls.panels}
       {now === "about" ? (
         <AgentAbout key={a.id} a={a} />
+      ) : now === "preferences" ? (
+        <AgentPreferences key={a.workspace_id + "/" + a.id} agent={a} />
       ) : now === "may" ? (
         <Powers a={a} />
       ) : now === "work" ? (

@@ -22,7 +22,12 @@ export type VoiceTarget = {
 
 type Capture = "typing" | "ready" | "starting" | "listening" | "hearing" | "muted" | "idle";
 
-export function useVoiceCall(target: VoiceTarget, live: boolean, nameFirst: boolean) {
+export function useVoiceCall(
+  target: VoiceTarget,
+  live: boolean,
+  nameFirst: boolean,
+  liveVoices?: readonly string[],
+) {
   const [partial, caption] = useState("");
   const call = useCall();
   const startChat = useStartChat();
@@ -65,6 +70,7 @@ export function useVoiceCall(target: VoiceTarget, live: boolean, nameFirst: bool
     lines,
     ear,
     live,
+    liveVoices,
     speed,
     startTime,
     wait,

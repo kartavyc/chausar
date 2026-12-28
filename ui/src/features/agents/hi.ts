@@ -3,6 +3,7 @@ import { copyHi } from "./copy-hi";
 import { defaultBrowserHi } from "./default-browser-hi";
 import { memoryBudgetHi } from "./memory-budget-hi";
 import { actionHi } from "./action-hi";
+import { preferencesHi } from "./preferences-hi";
 import { profileHi } from "./profile-hi";
 import { computerHi } from "./computer-hi";
 import { linuxServerHi } from "./linux-server-hi";
@@ -18,6 +19,7 @@ export const hi = {
   ...memoryBudgetHi,
   ...actionHi,
   ...profileHi,
+  ...preferencesHi,
   ...computerHi,
   ...linuxServerHi,
   Default: "मूल",

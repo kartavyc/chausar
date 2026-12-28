@@ -125,7 +125,10 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
   const [nameFirst, setNameFirst] = useState(false);
   const target = start.home || nameFirst ? start : current;
   const [live, setLive] = useState(false);
-  const v = useVoiceCall(target, live, nameFirst);
+  const owner = useOwner();
+  const options = useOp("voice.live_status", {}, { enabled: owner === true, topics: ["connections"] });
+  const liveOptions = owner && !options.error ? options.data : undefined;
+  const v = useVoiceCall(target, live, nameFirst, liveOptions?.connected ? liveOptions.voices : undefined);
   const [checking, setChecking] = useState(false);
   const [settings, setSettings] = useState(false);
   const { hold } = v.settings;
@@ -139,11 +142,9 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
     /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host);
   const onDevice = useOp("voice.local_status", {});
   const normal = useOp("voice.status", {});
-  const owner = useOwner();
   useLayoutEffect(() => {
     if (start.home && !owner) close();
   }, [start, owner, close]);
-  const options = useOp("voice.live_status", {}, { enabled: owner === true, topics: ["connections"] });
   const [useSettings, chooseSettings] = useState(false);
   const [consented, lock] = useState<{ personal: boolean; settings: NonNullable<typeof normal.data> }>();
   // Changing the language must not silently move transcription to a paid service.
@@ -159,7 +160,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
   };
   const off = v.capture === "muted";
   const denied = (live || consent?.listen === "openai") && !owner;
-  const available = live ? options.data?.connected : canHear(consent, v.language);
+  const available = live ? liveOptions?.connected : canHear(consent, v.language);
   const allowed =
     !onDevice.isPending && !normal.isPending && !!consent && canRecord && available && v.online && !denied;
   const begin = () => {
@@ -318,7 +319,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
               <VoiceChoices
                 agents={target.recipients}
                 live={live}
-                options={owner ? options.data : undefined}
+                options={liveOptions}
                 choose={setLive}
                 connect={() => {
                   end();

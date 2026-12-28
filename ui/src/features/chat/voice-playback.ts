@@ -32,6 +32,7 @@ export function useVoicePlayback({
   ear,
   enabled,
   live,
+  liveVoices,
   speed,
   startTime,
   wait,
@@ -41,6 +42,7 @@ export function useVoicePlayback({
   ear: RefObject<Ear | null>;
   enabled: boolean;
   live: boolean;
+  liveVoices?: readonly string[];
   speed: number;
   startTime: RefObject<number>;
   wait: (value: boolean) => void;
@@ -110,7 +112,8 @@ export function useVoicePlayback({
         if (!text || !readBack) continue;
         const agent = m.sender.agent_id;
         const local = voices.local(agent) ?? voiceFor(languageOf(text));
-        if (!live && !local?.localService) {
+        const onlineVoice = live ? voices.remote(agent, liveVoices ?? []) : undefined;
+        if (!onlineVoice && !local?.localService) {
           notice(t("No local voice for this language. You can read the reply below."));
           if (paused) request(false);
           continue;
@@ -143,8 +146,9 @@ export function useVoicePlayback({
           },
         };
         const localRead = () => speak(m.id, rest, { ...events, rate: speed, voice: local ?? undefined });
-        const play = live
-          ? readLive(call, ctl.signal, rest, voices.remote(agent), speed, events).catch(() => {
+        if (live && !onlineVoice) notice(t("Live playback failed. Reading on this device instead."));
+        const play = onlineVoice
+          ? readLive(call, ctl.signal, rest, onlineVoice, speed, events).catch(() => {
               if (current.current === r && !r.started && local?.localService) {
                 notice(t("Live playback failed. Reading on this device instead."));
                 return localRead();
@@ -174,6 +178,7 @@ export function useVoicePlayback({
     lines,
     reading,
     live,
+    liveVoices,
     voices,
     call,
     ear,

@@ -320,15 +320,16 @@ export function voiceFor(lang: string): SpeechSynthesisVoice | null {
 
 /** Voices arrive late in some browsers. */
 export function useVoices() {
-  const [n, setN] = useState(() => (canSpeak ? window.speechSynthesis.getVoices().length : 0));
+  const [voices, setVoices] = useState(() => (canSpeak ? window.speechSynthesis.getVoices() : []));
   useEffect(() => {
     if (!canSpeak) return;
     const s = window.speechSynthesis;
-    const on = () => setN(s.getVoices().length);
+    const on = () => setVoices([...s.getVoices()]);
     s.addEventListener("voiceschanged", on);
+    on();
     return () => s.removeEventListener("voiceschanged", on);
   }, []);
-  return n;
+  return voices;
 }
 
 /** Sentences with where each ends in the text, so a cut can be told exactly. */
