@@ -115,7 +115,19 @@ pub(crate) fn register(s: &mut Setup) {
             if let Some(t) = i.tried.filter(|t| !t.trim().is_empty()) {
                 why += &format!(" Tried: {t}");
             }
-            c.write(|tx| Ok(tx.execute("UPDATE runs SET stuck=? WHERE id=?", params![brief(&why, 1000), run.id])?))?;
+            c.write(|tx| {
+                if c.actor.agent_id() != Some(run.agent_id.as_str())
+                    || c.workspace()? != run.workspace_id
+                    || !run::holds(tx, &run.id, run.turn)?
+                    || run.task_id.as_deref().is_some_and(|id| {
+                        !crate::task::get(tx, id).is_ok_and(|task| task.is_attempt(&run))
+                    })
+                {
+                    return Err(Error::new(Code::Cancelled, "This work was stopped."));
+                }
+                tx.execute("UPDATE runs SET stuck=? WHERE id=?", params![brief(&why, 1000), run.id])?;
+                Ok(())
+            })?;
             Ok(told("Noted. Tell the owner in a sentence or two and end your turn. You continue when it is cleared."))
         },
     );

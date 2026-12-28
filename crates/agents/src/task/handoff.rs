@@ -1,11 +1,12 @@
-//! A human may carry one specific result into a new attempt. Only a reference crosses
-//! back from the review. No chat, tool output, attachment, or parent history is copied.
+//! A human may carry a specific result or selected workspace files into a new attempt.
+//! Only the references chosen in the review cross into the new work.
 use super::{Task, TaskCreate, TaskDelegate, TaskState, create, delegate, in_workspace, routing};
 use crate::agent;
 use crate::hand::Hand;
 use crate::mark;
 use crate::redact::safe_to_share;
 use crate::run::waits::{self, kind};
+use crate::types::AttachmentRevision;
 use chausar_kernel::{Actor, Ctx, Error, Ms, Op, Result, Setup, Tx};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
@@ -23,6 +24,8 @@ struct HandoffRequest {
 struct HandoffOptions {
     revision: String,
     results: Vec<HandoffResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_limit: Option<usize>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -45,6 +48,9 @@ pub(super) struct HandoffDetails {
     instructions: String,
     /// Completed work stays complete. A title starts a new, linked piece of work.
     follow_up_title: Option<String>,
+    /// Exact revisions of workspace files selected for the replacement's first turn.
+    #[serde(default)]
+    files: Vec<AttachmentRevision>,
 }
 
 fn results(db: &Connection, task: &Task) -> Result<Vec<HandoffResult>> {
@@ -127,16 +133,11 @@ fn options(db: &Connection, task: &Task, target: &str) -> Result<HandoffOptions>
         &results,
         child,
     ))?;
-    Ok(HandoffOptions { revision: hex::encode(Sha256::digest(bytes)), results })
+    Ok(HandoffOptions { revision: hex::encode(Sha256::digest(bytes)), results, file_limit: None })
 }
 
-pub(super) fn accept(
-    tx: &Tx,
-    actor: &Actor,
-    task: Task,
-    target: String,
-    input: HandoffDetails,
-) -> Result<Task> {
+pub(super) fn accept(c: &Ctx, tx: &Tx, task: Task, target: String, input: HandoffDetails) -> Result<Task> {
+    let actor = &c.actor;
     if !matches!(actor, Actor::Owner) {
         return Err(routing::changed());
     }
@@ -195,6 +196,7 @@ pub(super) fn accept(
     let next = delegate(tx, ws, actor, TaskDelegate { id: Some(id), agent: target, ..Default::default() })?;
     let run =
         next.run_id.as_deref().filter(|_| next.state == TaskState::Working).ok_or_else(routing::changed)?;
+    super::handoff_files::record(c, tx, &next, run, &input.files)?;
     // These go only into this run. They never become part of the shared task brief
     // or a message, and the worker cannot see this run until this transaction commits.
     for text in extras {
@@ -216,7 +218,11 @@ pub(super) fn register(s: &mut Setup) {
             }
             c.read(|db| {
                 let tx = db.unchecked_transaction()?;
-                options(&tx, &in_workspace(&tx, ws, &i.id)?, &i.agent_id)
+                let mut choices = options(&tx, &in_workspace(&tx, ws, &i.id)?, &i.agent_id)?;
+                if c.k.ops().get("files.locate").is_some() {
+                    choices.file_limit = Some(super::handoff_files::MAX_FILES);
+                }
+                Ok(choices)
             })
         },
     );

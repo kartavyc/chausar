@@ -191,7 +191,7 @@ pub(super) fn register(s: &mut Setup) {
                         Some(i.expected_agent_update.ok_or_else(changed)?),
                     )?;
                     if let Some(details) = i.details {
-                        return super::handoff::accept(tx, &c.actor, before, agent, details);
+                        return super::handoff::accept(&c, tx, before, agent, details);
                     }
                     delegate(tx, ws, &c.actor, TaskDelegate { id: Some(i.id), agent, ..Default::default() })
                 } else if i.details.is_some() {

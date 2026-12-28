@@ -203,13 +203,18 @@ test("a shared task cannot attach a personal result or be handed off as the owne
   expect(await children()).toHaveLength(0);
 });
 
-test("reassignment leaves the original brief intact and sends only the reviewed directions", async ({
+test("reassignment preserves the brief and sends reviewed directions and files", async ({
   app,
   page,
 }, info) => {
   const ws = await app.workspace("Delivery team");
   const agent = (await app.call("agents.create", { name: "Ravi" }, ws)) as Agent;
   const writer = (await app.call("agents.create", { name: "Asha" }, ws)) as Agent;
+  const file = (await app.call("files.write", { path: "Friday.txt", text: "Two deliveries." }, ws)) as {
+    id: string;
+    version: number;
+    sha256: string;
+  };
   const db = new DatabaseSync(app.home + "/chausar.sqlite");
   db.exec("PRAGMA busy_timeout = 5000");
   db.prepare("INSERT INTO holds(workspace_id, why, since) VALUES(?, ?, ?)").run(ws, "put_back", Date.now());
@@ -231,9 +236,13 @@ test("reassignment leaves the original brief intact and sends only the reviewed 
     await dialog.getByRole("button", { name: "Edit", exact: true }).click();
     const instructions = "Check Friday’s orders first.";
     await dialog.getByLabel(/Directions/).fill(instructions);
+    await dialog.getByRole("button", { name: "Attach files", exact: true }).click();
+    await dialog.getByRole("button", { name: /Friday\.txt/ }).click();
+    await dialog.getByRole("button", { name: "Attach this version" }).click();
     await dialog.getByRole("button", { name: "Preview" }).click();
     await expect(dialog).toContainText(t.brief);
     await expect(dialog).toContainText(instructions);
+    await expect(dialog.getByRole("list", { name: "Attached files" })).toContainText("Friday.txt");
     await page.screenshot({ path: info.outputPath("reassign.png"), animations: "disabled" });
     await dialog.getByRole("button", { name: "Stop and reassign" }).click();
     await expect.poll(async () => (await get()).agent_id).toBe(agent.id);
@@ -244,6 +253,12 @@ test("reassignment leaves the original brief intact and sends only the reviewed 
     const text = JSON.stringify(db.prepare("SELECT text FROM run_inputs WHERE run_id=?").all(after.run_id!));
     expect(text).toContain(instructions);
     expect(text).not.toContain("Check every date.");
+    const attached = db
+      .prepare("SELECT text FROM run_inputs WHERE run_id=? AND kind='task_handoff_files'")
+      .get(after.run_id!);
+    expect(JSON.parse(String(attached?.text))).toEqual([
+      { id: file.id, version: file.version, sha256: file.sha256 },
+    ]);
   } finally {
     db.close();
   }

@@ -24,6 +24,7 @@ pub(crate) mod chat_follow_ups;
 mod chat_jobs;
 mod follow_ups;
 mod handoff;
+pub(crate) mod handoff_files;
 mod ops;
 mod people;
 pub(crate) mod recovery;
@@ -111,6 +112,10 @@ pub struct Task {
     hand: Option<Hand>,
 }
 impl Task {
+    pub(crate) fn is_attempt(&self, run: &Run) -> bool {
+        self.run_id.as_ref() == Some(&run.id) && self.agent_id.as_ref() == Some(&run.agent_id)
+    }
+
     fn hand(&self) -> Hand {
         self.hand.clone().unwrap_or_else(|| Hand { computer_blocked: true, ..Hand::owner() })
     }
@@ -215,8 +220,7 @@ pub fn in_workspace(c: &Connection, ws: &str, id: &str) -> Result<Task> {
 /// A live question belongs to one attempt, on the team the task still belongs to.
 pub(crate) fn still_delegated(db: &Connection, id: &str, child: &Run, parent: &str) -> Result<bool> {
     let t = in_workspace(db, &child.workspace_id, id)?;
-    Ok(t.run_id.as_ref() == Some(&child.id)
-        && t.agent_id.as_ref() == Some(&child.agent_id)
+    Ok(t.is_attempt(child)
         && t.parent_run_id.as_deref() == Some(parent)
         && matches!(t.state, TaskState::Working | TaskState::Stuck)
         && routing::on_team(db, &t.workspace_id, t.about.as_ref(), t.agent_id.as_deref())?)
@@ -487,7 +491,7 @@ fn span(ms: Ms) -> String {
 
 pub fn run_started(tx: &Tx, run: &Run) -> Result<()> {
     let Some(id) = &run.task_id else { return Ok(()) };
-    if get(tx, id).is_ok_and(|t| t.state == TaskState::Stuck && t.run_id.as_deref() == Some(&run.id)) {
+    if get(tx, id).is_ok_and(|t| t.state == TaskState::Stuck && t.is_attempt(run)) {
         tx.advance::<TaskMachine>(id, TaskEvent::Start, None)?;
     }
     Ok(())
@@ -498,9 +502,7 @@ pub fn run_resumed(tx: &Tx, run: &Run) -> Result<()> {
     // It must not run after reassignment, closure, or a newer attempt.
     if let Some(id) = &run.task_id {
         let t = get(tx, id)?;
-        if t.run_id.as_ref() != Some(&run.id)
-            || t.agent_id.as_ref() != Some(&run.agent_id)
-            || !matches!(t.state, TaskState::Working | TaskState::Stuck | TaskState::Failed)
+        if !t.is_attempt(run) || !matches!(t.state, TaskState::Working | TaskState::Stuck | TaskState::Failed)
         {
             return Err(routing::changed());
         }
@@ -521,7 +523,7 @@ pub fn run_resumed(tx: &Tx, run: &Run) -> Result<()> {
 /// A run ended: so did its task, one way or another.
 pub fn run_ended(tx: &Tx, run: &Run) -> Result<()> {
     let Some(t) = run.task_id.as_deref().and_then(|id| get(tx, id).ok()) else { return Ok(()) };
-    if t.run_id.as_deref() != Some(&run.id) || t.state != TaskState::Working {
+    if !t.is_attempt(run) || t.state != TaskState::Working {
         return Ok(());
     }
     let why = flow::why(run);

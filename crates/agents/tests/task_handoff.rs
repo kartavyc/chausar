@@ -205,6 +205,82 @@ async fn replacement_preserves_the_original_author_and_only_one_completion_reach
     assert_eq!(n, 1);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_working_replacement_gets_the_selected_file_and_the_old_attempt_cannot_report() {
+    use chausar_kernel::Clock;
+    use chausar_providers::runtime::Input;
+    use std::sync::Arc;
+
+    let brain = Scripted::new([Step::Hang]);
+    brain.then([Step::AwaitSteer, answer("The replacement checked the dates.")]);
+    let home = testkit::temp_home();
+    let clock = Clock::manual(testkit::START);
+    let world = Arc::new(World::default());
+    let mut all = modules(&brain, &world);
+    all.push(Box::<chausar_files::FilesModule>::default());
+    let k = testkit::open(home.clone(), clock.clone(), all);
+    k.start().await.unwrap();
+    let d = Desk { k, home, clock, brain, world };
+
+    let first = d.lead().await;
+    let second = d.ok("agents.create", json!({"name":"Ravi"})).await;
+    let file = d.ok("files.write", json!({"path":"dates.txt","text":"Tuesday"})).await;
+    let revision = |file: &Value| json!({"id":file["id"],"version":file["version"],"sha256":file["sha256"]});
+    let task = d.ok("tasks.create", json!({"title":"Check the dates","agent_id":first["id"]})).await;
+    let old_run = text(&task, "run_id");
+    d.turns(1).await;
+    let stale = d.owner().with_actor(Actor::Agent { agent_id: id(&first), run_id: old_run.clone() });
+    let mut handoff = review(&d, &task, &second).await;
+    handoff["details"]["files"] = json!([revision(&file)]);
+
+    let newer = d.ok("files.write", json!({"path":"dates.txt","text":"Thursday"})).await;
+    d.ok("files.write", json!({"path":"other.txt","text":"Not selected"})).await;
+    assert_eq!(d.call("tasks.handoff", handoff.clone()).await.unwrap_err().code, Code::Conflict);
+    let get = json!({"id":task["id"]});
+    assert_eq!(d.ok("tasks.get", get.clone()).await, task);
+    assert_eq!(d.run(&old_run).await["state"], "working");
+
+    handoff["details"]["files"] = json!([revision(&newer)]);
+    let replacement = d.ok("tasks.handoff", handoff).await;
+    assert_eq!(replacement["id"], task["id"]);
+    assert_eq!(replacement["attempts"], 2);
+    d.until(&old_run, "stopped").await;
+    d.turns(2).await;
+    let seen = d.brain.last().unwrap();
+    let new_run = text(&replacement, "run_id");
+    assert_eq!(seen.run_id, new_run);
+    let files: Vec<_> = seen
+        .input
+        .iter()
+        .filter_map(|input| match input {
+            Input::File { name, path, .. } => Some((name.as_str(), std::fs::read_to_string(path).unwrap())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(files, [("dates.txt", "Thursday".to_string())]);
+    assert!(!seen.text().contains(text(&newer, "sha256").as_str()));
+
+    assert_eq!(
+        stale.call("runs.report", json!({"blocked":"An old report"})).await.unwrap_err().code,
+        Code::Cancelled
+    );
+    assert_eq!(
+        stale
+            .call("tasks.update", json!({"id":task["id"],"result":"An old result","event":"finish"}))
+            .await
+            .unwrap_err()
+            .code,
+        Code::Conflict
+    );
+    assert_eq!(d.ok("tasks.get", get.clone()).await, replacement);
+    d.ok("runs.steer", json!({"id":new_run,"text":"Finish checking."})).await;
+    d.until(&new_run, "done").await;
+    let done = d.ok("tasks.get", get).await;
+    assert_eq!(done["state"], "done");
+    assert_eq!(done["agent_id"], second["id"]);
+    assert_eq!(done["result"], "The replacement checked the dates.");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn changing_the_agent_never_changes_the_person_accountable_or_forwards_diagnostics() {
     let d = Desk::new(Scripted::new([chausar_providers::testkit::fail(

@@ -34,9 +34,7 @@ export const hi = {
   "Quote from {agent}": "{agent} के नतीजे का अंश",
   "Include result from {agent}": "{agent} का नतीजा जोड़ें",
   "First 1,200 characters": "पहले 1,200 अक्षर",
-  "The quote is for reference. No chats or files are attached.":
-    "नतीजा केवल जानकारी के लिए है। कोई चैट या फ़ाइल नहीं जुड़ी है।",
-  "No earlier attempts, chats or files are attached.": "पिछली कोशिशें, चैट और फ़ाइलें नहीं जुड़ी हैं।",
+  "The selected file versions go with this attempt.": "चुने हुए फ़ाइल संस्करण इस कोशिश के साथ जाएँगे।",
   "Search and filter tasks": "काम खोजें और छाँटें",
   "Shared checklist": "साझा सूची",
   "Everyone with access to Work in {workspace} can see these items. No agent starts when you add one.":

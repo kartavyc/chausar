@@ -18,6 +18,12 @@ use serde_json::json;
 /// Agents may change tasks they asked for, work on, or that nobody has taken.
 fn may_change(c: &Connection, actor: &Actor, t: &Task) -> Result<()> {
     let Actor::Agent { agent_id, run_id } = actor else { return Ok(()) };
+    if let Ok(run) = run::in_workspace(c, &t.workspace_id, run_id)
+        && run.task_id.as_ref() == Some(&t.id)
+        && (!t.is_attempt(&run) || !run.state.is_open())
+    {
+        return Err(super::routing::changed());
+    }
     let mine =
         t.agent_id.as_deref().is_none_or(|a| a == agent_id) || t.parent_run_id.as_deref() == Some(run_id);
     let asked =

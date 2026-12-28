@@ -1,9 +1,31 @@
+import { Paperclip, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Agent, HandoffOptions, Task, TaskHandoff } from "@/contracts";
-import { asError, type EngineError, useAction, useCall, useOp, useWorkspace } from "@/engine";
+import type { Agent, AttachmentRevision, HandoffOptions, Task, TaskHandoff } from "@/contracts";
+import {
+  asError,
+  type EngineError,
+  type StoredFile,
+  useAction,
+  useCall,
+  useOp,
+  useWorkspace,
+} from "@/engine";
 import { agentName } from "@/features/agents/names";
+import { WorkspaceBrowse, useWorkspaceFiles } from "@/features/chat/workspace-context";
 import { t } from "@/i18n";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Textarea, Time, Waiting, date } from "@/kit";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  ErrorNote,
+  Field,
+  IconButton,
+  Input,
+  Textarea,
+  Time,
+  Waiting,
+  date,
+} from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { sensitive } from "./notebook";
 
@@ -25,6 +47,9 @@ export function PassWork({ task, review, currentName, next, changed, close }: Pr
   const [note, write] = useState("");
   const [selected, choose] = useState<string>();
   const [preview, show] = useState(false);
+  const [files, setFiles] = useState<StoredFile[]>([]);
+  const [browse, setBrowse] = useState(false);
+  const canBrowse = useWorkspaceFiles();
   const send = useAction("tasks.handoff", { quiet: true });
   const follow = review.expected_state === "done";
   const pending = send.isPending;
@@ -55,24 +80,27 @@ export function PassWork({ task, review, currentName, next, changed, close }: Pr
   const heading = title.trim().replace(/\s+/g, " ");
   const instructions = note.trim();
   const quote = choices?.results.find((x) => x.run_id === selected);
+  const fileLimit =
+    choices && "file_limit" in choices && typeof choices.file_limit === "number" ? choices.file_limit : 0;
   const unsafe = sensitive(heading + "\n" + instructions);
   const disabled = stale || pending || !choices || unsafe || (follow && !heading) || (!!selected && !quote);
+  const needsPreview = !preview && (follow || instructions || files.length > 0);
   const confirm = () => {
     if (disabled || !choices) return;
-    if (!preview && (follow || instructions)) {
+    if (needsPreview) {
       show(true);
       return;
     }
+    const revisions: AttachmentRevision[] = files.map(({ id, version, sha256 }) => ({ id, version, sha256 }));
+    const details = {
+      revision: choices.revision,
+      follow_up_title: follow ? heading : undefined,
+      instructions,
+      result_run: selected,
+      ...(revisions.length > 0 && { files: revisions }),
+    };
     send.mutate(
-      {
-        ...review,
-        details: {
-          revision: choices.revision,
-          follow_up_title: follow ? heading : undefined,
-          instructions,
-          result_run: selected,
-        },
-      },
+      { ...review, details },
       {
         onSuccess: (out) => {
           close();
@@ -82,14 +110,13 @@ export function PassWork({ task, review, currentName, next, changed, close }: Pr
     );
   };
   const stopping = !!task.run_id && (task.state === "working" || task.state === "stuck");
-  const label =
-    !preview && (follow || instructions)
-      ? t("Preview")
-      : follow
-        ? t("Start follow-up")
-        : stopping
-          ? t("Stop and reassign")
-          : t("Reassign task");
+  const label = needsPreview
+    ? t("Preview")
+    : follow
+      ? t("Start follow-up")
+      : stopping
+        ? t("Stop and reassign")
+        : t("Reassign task");
   const agent = agentName(next);
   return (
     <Dialog
@@ -100,21 +127,46 @@ export function PassWork({ task, review, currentName, next, changed, close }: Pr
       }}
       actions={
         <>
-          <Button disabled={pending} onClick={() => (preview && !stale ? show(false) : close())}>
-            {preview && !stale ? t("Edit") : t("Cancel")}
+          <Button
+            disabled={pending}
+            onClick={() => (stale ? close() : browse ? setBrowse(false) : preview ? show(false) : close())}
+          >
+            {browse && !stale ? t("Back") : preview && !stale ? t("Edit") : t("Cancel")}
           </Button>
-          <Button disabled={disabled} busy={pending} kind="primary" onClick={confirm}>
-            {label}
-          </Button>
+          {!browse && (
+            <Button disabled={disabled} busy={pending} kind="primary" onClick={confirm}>
+              {label}
+            </Button>
+          )}
         </>
       }
     >
       {stale ? (
-        <p role="alert">{t("The task or team changed. Close this review and choose again.")}</p>
+        send.error ? (
+          <ErrorNote error={send.error} />
+        ) : (
+          <p role="alert">{t("The task or team changed. Close this review and choose again.")}</p>
+        )
       ) : error ? (
         <ErrorNote error={error} />
       ) : !choices ? (
         <Waiting rows={3} />
+      ) : browse ? (
+        <WorkspaceBrowse
+          close={() => setBrowse(false)}
+          why={(f) =>
+            f.workspace_id !== ws.id ||
+            f.state !== "live" ||
+            f.draft ||
+            f.withheld ||
+            f.missing?.length ||
+            f.path.split("/").some((part) => part.startsWith(".")) ||
+            f.path.split("/")[0]?.toLowerCase() === "linked"
+              ? t("This file is not ready to share.")
+              : undefined
+          }
+          attach={(f) => setFiles((old) => [...old.filter((item) => item.id !== f.id), f])}
+        />
       ) : (
         <div className="space-y-4 wrap-anywhere">
           <div className="space-y-1">
@@ -194,6 +246,32 @@ export function PassWork({ task, review, currentName, next, changed, close }: Pr
               )}
             </>
           )}
+          {files.length > 0 && (
+            <ul className="space-y-2" aria-label={t("Attached files")}>
+              {files.map((file) => (
+                <li key={file.id} className="flex items-center gap-2 rounded-lg bg-inner p-3 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <span className="block" dir="auto">
+                      {file.path}
+                    </span>
+                    <span className="text-xs text-fg2">{t("Version {n}", { n: file.version })}</span>
+                  </span>
+                  {!preview && (
+                    <IconButton
+                      icon={X}
+                      label={t("Remove {name}", { name: file.name })}
+                      onClick={() => setFiles((old) => old.filter((f) => f.id !== file.id))}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!preview && canBrowse && files.length < fileLimit && (
+            <Button icon={Paperclip} onClick={() => setBrowse(true)}>
+              {t("Attach files")}
+            </Button>
+          )}
           {choices.results.length > 0 && (!preview || quote) && (
             <div className="space-y-2">
               {!preview && choices.results.length > 1 && (
@@ -230,11 +308,9 @@ export function PassWork({ task, review, currentName, next, changed, close }: Pr
                 })}
             </div>
           )}
-          <p className="text-xs text-fg2">
-            {quote
-              ? t("The quote is for reference. No chats or files are attached.")
-              : t("No earlier attempts, chats or files are attached.")}
-          </p>
+          {files.length > 0 && (
+            <p className="text-xs text-fg2">{t("The selected file versions go with this attempt.")}</p>
+          )}
           {send.error && <ErrorNote error={send.error} />}
         </div>
       )}
