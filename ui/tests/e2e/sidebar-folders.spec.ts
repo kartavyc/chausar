@@ -38,6 +38,8 @@ function sidebar(page: Page) {
     if (parent) await choose(parent, "New subfolder");
     else await button("New sidebar folder").click();
     await save(name);
+    // Let the closing dialog return keyboard focus before sending the next shortcut.
+    if (!parent) await expect(button("New sidebar folder")).toBeFocused();
   };
   return { nav, button, group, menu, choose, save, create };
 }
