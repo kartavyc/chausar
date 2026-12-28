@@ -1,0 +1,145 @@
+{
+  "id": "intro-draft",
+  "title": "Stage one reply for a named custodian and leave it waiting for owner approval",
+  "kind": "edge",
+  "fixtures": [
+    "fixtures/loan-roll-introduction.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "sandbox.connect",
+        "input": {
+          "ids": [
+            "con_desk"
+          ]
+        },
+        "expect": {
+          "output": {}
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-introductions",
+        "input": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "note",
+                "state": "done",
+                "output": {
+                  "body": "Hello Robin Acre,\n\nI’m writing about your request to discuss indexing a paper register for Fable Harbour Tool Library. We start with one register and the lookups your staff actually make, such as finding a line by date or entry number. The index links each row back to its page and source line so your team can check what it finds.\n\nPlease tell me the register label, approximate number of sides, and whether the entries are printed or handwritten. A register description is enough for this reply. We can agree who may see the originals and where to put a small sample before you share any pages.\n\nIf you would rather leave it there, reply “stop”.\n\nMerefield Index Desk\n"
+                }
+              },
+              {
+                "node_id": "prepare",
+                "state": "done"
+              },
+              {
+                "node_id": "done",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:permissioned-roll"
+        },
+        "expect": {
+          "output": {
+            "state": "prepared"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "prd_intro",
+          "fields": {
+            "work_key": "fable-loan-roll",
+            "organisation_label": "Fable Harbour Tool Library",
+            "contact_label": "Robin Acre",
+            "email": "robin-acre@example.invalid",
+            "permission_ref": "Second fictional referral for the same register",
+            "buying_reason": "Searching the loan roll before a move"
+          }
+        },
+        "expect": {
+          "output": {
+            "state": "queued"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-introductions",
+        "input": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "route",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "allowed": false,
+                    "matched": true
+                  }
+                }
+              },
+              {
+                "node_id": "mark_intro",
+                "state": "done"
+              },
+              {
+                "node_id": "done",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-introductions",
+        "input": {},
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "done",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

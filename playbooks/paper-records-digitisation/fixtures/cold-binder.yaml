@@ -1,0 +1,35 @@
+{
+  "note": "Fictional binder with missing scope.",
+  "records": [
+    {
+      "ref": "cold-binder",
+      "type": "prd_order",
+      "state": "scoped",
+      "fields": {
+        "work_key": "cold-binder",
+        "organisation_label": "Fable Harbour Workshop",
+        "contact_label": "Mira Holt",
+        "buying_reason": "Staff handover",
+        "classification": "routine",
+        "authority_ref": "",
+        "quote_ref": "Accepted quote P-17",
+        "register_label": "Winter tools roll",
+        "page_plan": "[\"01r\",\"01v\",\"02r\"]",
+        "column_plan": "[{\"key\":\"entry_code\",\"label\":\"Entry code\",\"required\":true,\"kind\":\"code\",\"unique\":true},{\"key\":\"item\",\"label\":\"Item\",\"required\":true},{\"key\":\"count\",\"label\":\"Count\",\"required\":true,\"kind\":\"integer\"}]",
+        "capture_mode": "desk_received",
+        "recipient": "Mira Holt",
+        "route_ref": "Handoff D-17",
+        "retention_ref": "Copy schedule RC-17"
+      }
+    },
+    {
+      "ref": "cold-binder-batch",
+      "type": "prd_batch",
+      "fields": {
+        "batch_label": "cold-binder evidence",
+        "commission": "cold-binder",
+        "intake_ledger": "{\"custody\":{\"mode\":\"desk_received\",\"holder\":\"Lane Frost\",\"location\":\"Locked desk shelf W\",\"received_from\":\"Mira Holt\",\"evidence_ref\":\"Original transfer TX-17\",\"checked_on\":\"2026-12-16\"},\"pdf\":{\"path\":\"registers/cold-binder/capture.pdf\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"captured_on\":\"2026-12-16\",\"captured_by\":\"Lane Frost\"},\"pages\":[{\"label\":\"01r\",\"status\":\"limited\",\"pdf_page\":1,\"lines\":2,\"reason\":\"Second count is smudged\"},{\"label\":\"01v\",\"status\":\"missing\",\"reason\":\"Side absent at intake\",\"decision_ref\":\"Q-17 partial scope accepted\"},{\"label\":\"02r\",\"status\":\"legible\",\"pdf_page\":2,\"lines\":1}],\"rows\":[{\"side\":\"01r\",\"line\":1,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-01\"},\"item\":{\"status\":\"readable\",\"value\":\"Bench vise\"},\"count\":{\"status\":\"readable\",\"value\":\"2\"}}},{\"side\":\"01r\",\"line\":2,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-02\"},\"item\":{\"status\":\"readable\",\"value\":\"Drill press\"},\"count\":{\"status\":\"unreadable\",\"evidence_ref\":\"01r line 2 right column\"}}},{\"side\":\"02r\",\"line\":1,\"status\":\"void\",\"evidence_ref\":\"02r line 1 ruled out\"}],\"keyed_by\":\"Lane Frost\",\"sample\":{\"reviewer\":\"Aster Pike\",\"checked_on\":\"2026-12-16\",\"cells\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"observed\":\"2\"}]},\"corrections\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"before\":\"7\",\"after\":\"2\",\"by\":\"Lane Frost\",\"reviewer\":\"Aster Pike\",\"reviewed_on\":\"2026-12-16\",\"reason\":\"Compared the loop and stroke directly in the scan\",\"evidence_ref\":\"01r line 1 right column\"}]}"
+      }
+    }
+  ]
+}

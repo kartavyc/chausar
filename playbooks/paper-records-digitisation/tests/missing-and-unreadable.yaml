@@ -1,0 +1,295 @@
+{
+  "id": "missing-and-unreadable",
+  "title": "Hold missing authority, a missing-side omission, then an unsupported correction",
+  "kind": "missing_information",
+  "fixtures": [
+    "fixtures/cold-binder.yaml"
+  ],
+  "steps": [
+    {
+      "check": {
+        "id": "authorised_scope",
+        "record": "cold-binder",
+        "expect": "fail"
+      }
+    },
+    {
+      "transition": {
+        "record": "cold-binder",
+        "event": "commission",
+        "expect": "refused"
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-index",
+        "input": {
+          "batch_id": "$fixture:cold-binder-batch"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:cold-binder",
+          "fields": {
+            "authority_ref": "Commission cold-17"
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "authority_ref": "Commission cold-17"
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "customer",
+          "fields": {
+            "name": "Fable Workshop Annex",
+            "address": "19 Fictional Workyard, Pune 411045",
+            "region": "Maharashtra"
+          }
+        },
+        "expect": {
+          "output": {
+            "title": "Fable Workshop Annex"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:cold-binder",
+          "fields": {
+            "customer": "$record:customer:Fable Workshop Annex"
+          }
+        },
+        "expect": {
+          "output": {
+            "state": "scoped"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "playbooks.move",
+        "input": {
+          "installation": "$installation",
+          "record": "$fixture:cold-binder",
+          "event": "commission"
+        },
+        "expect": {
+          "output": {
+            "state": "commissioned"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:cold-binder-batch",
+          "fields": {
+            "customer": "$record:customer:Fable Workshop Annex"
+          }
+        },
+        "expect": {
+          "output": {
+            "state": "collecting"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:cold-binder-batch",
+          "fields": {
+            "intake_ledger": "{\"custody\":{\"mode\":\"desk_received\",\"holder\":\"Lane Frost\",\"location\":\"Locked desk shelf W\",\"received_from\":\"Mira Holt\",\"evidence_ref\":\"Original transfer TX-17\",\"checked_on\":\"2026-12-16\"},\"pdf\":{\"path\":\"registers/cold-binder/capture.pdf\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"captured_on\":\"2026-12-16\",\"captured_by\":\"Lane Frost\"},\"pages\":[{\"label\":\"01r\",\"status\":\"limited\",\"pdf_page\":1,\"lines\":2,\"reason\":\"Second count is smudged\"},{\"label\":\"02r\",\"status\":\"legible\",\"pdf_page\":2,\"lines\":1}],\"rows\":[{\"side\":\"01r\",\"line\":1,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-01\"},\"item\":{\"status\":\"readable\",\"value\":\"Bench vise\"},\"count\":{\"status\":\"readable\",\"value\":\"2\"}}},{\"side\":\"01r\",\"line\":2,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-02\"},\"item\":{\"status\":\"readable\",\"value\":\"Drill press\"},\"count\":{\"status\":\"unreadable\",\"evidence_ref\":\"01r line 2 right column\"}}},{\"side\":\"02r\",\"line\":1,\"status\":\"void\",\"evidence_ref\":\"02r line 1 ruled out\"}],\"keyed_by\":\"Lane Frost\",\"sample\":{\"reviewer\":\"Aster Pike\",\"checked_on\":\"2026-12-16\",\"cells\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"observed\":\"2\"}]},\"corrections\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"before\":\"7\",\"after\":\"2\",\"by\":\"Lane Frost\",\"reviewer\":\"Aster Pike\",\"reviewed_on\":\"2026-12-16\",\"reason\":\"Compared the loop and stroke directly in the scan\",\"evidence_ref\":\"01r line 1 right column\"}]}"
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "intake_ledger": "{\"custody\":{\"mode\":\"desk_received\",\"holder\":\"Lane Frost\",\"location\":\"Locked desk shelf W\",\"received_from\":\"Mira Holt\",\"evidence_ref\":\"Original transfer TX-17\",\"checked_on\":\"2026-12-16\"},\"pdf\":{\"path\":\"registers/cold-binder/capture.pdf\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"captured_on\":\"2026-12-16\",\"captured_by\":\"Lane Frost\"},\"pages\":[{\"label\":\"01r\",\"status\":\"limited\",\"pdf_page\":1,\"lines\":2,\"reason\":\"Second count is smudged\"},{\"label\":\"02r\",\"status\":\"legible\",\"pdf_page\":2,\"lines\":1}],\"rows\":[{\"side\":\"01r\",\"line\":1,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-01\"},\"item\":{\"status\":\"readable\",\"value\":\"Bench vise\"},\"count\":{\"status\":\"readable\",\"value\":\"2\"}}},{\"side\":\"01r\",\"line\":2,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-02\"},\"item\":{\"status\":\"readable\",\"value\":\"Drill press\"},\"count\":{\"status\":\"unreadable\",\"evidence_ref\":\"01r line 2 right column\"}}},{\"side\":\"02r\",\"line\":1,\"status\":\"void\",\"evidence_ref\":\"02r line 1 ruled out\"}],\"keyed_by\":\"Lane Frost\",\"sample\":{\"reviewer\":\"Aster Pike\",\"checked_on\":\"2026-12-16\",\"cells\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"observed\":\"2\"}]},\"corrections\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"before\":\"7\",\"after\":\"2\",\"by\":\"Lane Frost\",\"reviewer\":\"Aster Pike\",\"reviewed_on\":\"2026-12-16\",\"reason\":\"Compared the loop and stroke directly in the scan\",\"evidence_ref\":\"01r line 1 right column\"}]}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-index",
+        "input": {
+          "batch_id": "$fixture:cold-binder-batch"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false,
+                    "message": "List every expected side in the signed order. Give each missing side its own entry."
+                  }
+                }
+              },
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:cold-binder-batch",
+          "fields": {
+            "intake_ledger": "{\"custody\":{\"mode\":\"desk_received\",\"holder\":\"Lane Frost\",\"location\":\"Locked desk shelf W\",\"received_from\":\"Mira Holt\",\"evidence_ref\":\"Original transfer TX-17\",\"checked_on\":\"2026-12-16\"},\"pdf\":{\"path\":\"registers/cold-binder/capture.pdf\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"captured_on\":\"2026-12-16\",\"captured_by\":\"Lane Frost\"},\"pages\":[{\"label\":\"01r\",\"status\":\"limited\",\"pdf_page\":1,\"lines\":2,\"reason\":\"Second count is smudged\"},{\"label\":\"01v\",\"status\":\"missing\",\"reason\":\"Side absent at intake\",\"decision_ref\":\"Q-17 partial scope accepted\"},{\"label\":\"02r\",\"status\":\"legible\",\"pdf_page\":2,\"lines\":1}],\"rows\":[{\"side\":\"01r\",\"line\":1,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-01\"},\"item\":{\"status\":\"readable\",\"value\":\"Bench vise\"},\"count\":{\"status\":\"readable\",\"value\":\"two\"}}},{\"side\":\"01r\",\"line\":2,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-02\"},\"item\":{\"status\":\"readable\",\"value\":\"Drill press\"},\"count\":{\"status\":\"unreadable\",\"evidence_ref\":\"01r line 2 right column\"}}},{\"side\":\"02r\",\"line\":1,\"status\":\"void\",\"evidence_ref\":\"02r line 1 ruled out\"}],\"keyed_by\":\"Lane Frost\",\"sample\":{\"reviewer\":\"Aster Pike\",\"checked_on\":\"2026-12-16\",\"cells\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"observed\":\"2\"}]},\"corrections\":[]}"
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "intake_ledger": "{\"custody\":{\"mode\":\"desk_received\",\"holder\":\"Lane Frost\",\"location\":\"Locked desk shelf W\",\"received_from\":\"Mira Holt\",\"evidence_ref\":\"Original transfer TX-17\",\"checked_on\":\"2026-12-16\"},\"pdf\":{\"path\":\"registers/cold-binder/capture.pdf\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"captured_on\":\"2026-12-16\",\"captured_by\":\"Lane Frost\"},\"pages\":[{\"label\":\"01r\",\"status\":\"limited\",\"pdf_page\":1,\"lines\":2,\"reason\":\"Second count is smudged\"},{\"label\":\"01v\",\"status\":\"missing\",\"reason\":\"Side absent at intake\",\"decision_ref\":\"Q-17 partial scope accepted\"},{\"label\":\"02r\",\"status\":\"legible\",\"pdf_page\":2,\"lines\":1}],\"rows\":[{\"side\":\"01r\",\"line\":1,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-01\"},\"item\":{\"status\":\"readable\",\"value\":\"Bench vise\"},\"count\":{\"status\":\"readable\",\"value\":\"two\"}}},{\"side\":\"01r\",\"line\":2,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-02\"},\"item\":{\"status\":\"readable\",\"value\":\"Drill press\"},\"count\":{\"status\":\"unreadable\",\"evidence_ref\":\"01r line 2 right column\"}}},{\"side\":\"02r\",\"line\":1,\"status\":\"void\",\"evidence_ref\":\"02r line 1 ruled out\"}],\"keyed_by\":\"Lane Frost\",\"sample\":{\"reviewer\":\"Aster Pike\",\"checked_on\":\"2026-12-16\",\"cells\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"observed\":\"2\"}]},\"corrections\":[]}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-index",
+        "input": {
+          "batch_id": "$fixture:cold-binder-batch"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false,
+                    "message": "A readable date or integer does not match the signed column format. Check the source before correcting it."
+                  }
+                }
+              },
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:cold-binder-batch",
+          "fields": {
+            "intake_ledger": "{\"custody\":{\"mode\":\"desk_received\",\"holder\":\"Lane Frost\",\"location\":\"Locked desk shelf W\",\"received_from\":\"Mira Holt\",\"evidence_ref\":\"Original transfer TX-17\",\"checked_on\":\"2026-12-16\"},\"pdf\":{\"path\":\"registers/cold-binder/capture.pdf\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"captured_on\":\"2026-12-16\",\"captured_by\":\"Lane Frost\"},\"pages\":[{\"label\":\"01r\",\"status\":\"limited\",\"pdf_page\":1,\"lines\":2,\"reason\":\"Second count is smudged\"},{\"label\":\"01v\",\"status\":\"missing\",\"reason\":\"Side absent at intake\",\"decision_ref\":\"Q-17 partial scope accepted\"},{\"label\":\"02r\",\"status\":\"legible\",\"pdf_page\":2,\"lines\":1}],\"rows\":[{\"side\":\"01r\",\"line\":1,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-01\"},\"item\":{\"status\":\"readable\",\"value\":\"Bench vise\"},\"count\":{\"status\":\"readable\",\"value\":\"2\"}}},{\"side\":\"01r\",\"line\":2,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-02\"},\"item\":{\"status\":\"readable\",\"value\":\"Drill press\"},\"count\":{\"status\":\"unreadable\",\"evidence_ref\":\"01r line 2 right column\"}}},{\"side\":\"02r\",\"line\":1,\"status\":\"void\",\"evidence_ref\":\"02r line 1 ruled out\"}],\"keyed_by\":\"Lane Frost\",\"sample\":{\"reviewer\":\"Aster Pike\",\"checked_on\":\"2026-12-16\",\"cells\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"observed\":\"2\"}]},\"corrections\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"before\":\"7\",\"after\":\"2\",\"by\":\"Lane Frost\",\"reviewer\":\"Lane Frost\",\"reviewed_on\":\"2026-12-16\",\"reason\":\"Compared the loop and stroke directly in the scan\",\"evidence_ref\":\"01r line 1 right column\"}]}"
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "intake_ledger": "{\"custody\":{\"mode\":\"desk_received\",\"holder\":\"Lane Frost\",\"location\":\"Locked desk shelf W\",\"received_from\":\"Mira Holt\",\"evidence_ref\":\"Original transfer TX-17\",\"checked_on\":\"2026-12-16\"},\"pdf\":{\"path\":\"registers/cold-binder/capture.pdf\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"captured_on\":\"2026-12-16\",\"captured_by\":\"Lane Frost\"},\"pages\":[{\"label\":\"01r\",\"status\":\"limited\",\"pdf_page\":1,\"lines\":2,\"reason\":\"Second count is smudged\"},{\"label\":\"01v\",\"status\":\"missing\",\"reason\":\"Side absent at intake\",\"decision_ref\":\"Q-17 partial scope accepted\"},{\"label\":\"02r\",\"status\":\"legible\",\"pdf_page\":2,\"lines\":1}],\"rows\":[{\"side\":\"01r\",\"line\":1,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-01\"},\"item\":{\"status\":\"readable\",\"value\":\"Bench vise\"},\"count\":{\"status\":\"readable\",\"value\":\"2\"}}},{\"side\":\"01r\",\"line\":2,\"status\":\"entry\",\"cells\":{\"entry_code\":{\"status\":\"readable\",\"value\":\"WT-02\"},\"item\":{\"status\":\"readable\",\"value\":\"Drill press\"},\"count\":{\"status\":\"unreadable\",\"evidence_ref\":\"01r line 2 right column\"}}},{\"side\":\"02r\",\"line\":1,\"status\":\"void\",\"evidence_ref\":\"02r line 1 ruled out\"}],\"keyed_by\":\"Lane Frost\",\"sample\":{\"reviewer\":\"Aster Pike\",\"checked_on\":\"2026-12-16\",\"cells\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"observed\":\"2\"}]},\"corrections\":[{\"side\":\"01r\",\"line\":1,\"column\":\"count\",\"before\":\"7\",\"after\":\"2\",\"by\":\"Lane Frost\",\"reviewer\":\"Lane Frost\",\"reviewed_on\":\"2026-12-16\",\"reason\":\"Compared the loop and stroke directly in the scan\",\"evidence_ref\":\"01r line 1 right column\"}]}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-index",
+        "input": {
+          "batch_id": "$fixture:cold-binder-batch"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false,
+                    "message": "Each correction needs different old and new values, distinct keyer and reviewer, a dated reason and source evidence."
+                  }
+                }
+              },
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:cold-binder-batch"
+        },
+        "expect": {
+          "output": {
+            "state": "collecting"
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

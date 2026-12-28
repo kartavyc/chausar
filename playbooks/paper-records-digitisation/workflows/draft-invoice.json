@@ -1,0 +1,257 @@
+{
+  "id": "draft-invoice",
+  "title": "Prepare one register invoice draft",
+  "summary": "Review the accepted quote and receipted revision. Money drafts once per acknowledged register.",
+  "definition": {
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Register evidence batch record ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the selected register evidence batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 0
+        }
+      },
+      {
+        "id": "receipted",
+        "kind": "condition",
+        "title": "Can this register be billed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "prd_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.delivery_receipt | default(\"\") }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.customer | default(\"\") }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      {
+        "id": "commission",
+        "kind": "tool",
+        "title": "Read the written register commission",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.commission }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Compare the receipt to the accepted quote",
+        "config": {
+          "question": "Confirm the named bill-to customer, signed scope, pilot price and tax treatment against the written quote. Draft only after the acknowledgement month has closed.",
+          "details": "{{ nodes.commission.output.fields.quote_ref }}",
+          "choices": [
+            {
+              "id": "draft",
+              "label": "Draft in Money"
+            },
+            {
+              "id": "hold",
+              "label": "Leave billing on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft or read the once-only register invoice",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "rule": "receipted-pilot"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "draft_ready",
+        "kind": "condition",
+        "title": "Is a register invoice ready to review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.bill.output.installations.0.to_go_on }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 300,
+          "y": 175
+        }
+      },
+      {
+        "id": "invoice",
+        "kind": "tool",
+        "title": "Read the actual invoice draft",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.bill.output.installations.0.to_go_on.0.invoice }}"
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 175
+        }
+      },
+      {
+        "id": "billing_note",
+        "kind": "tool",
+        "title": "Prepare the owner billing review note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "invoice-note",
+            "with": {
+              "invoice": "{{ nodes.invoice.output }}"
+            }
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 175
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the draft in Money before any manual issue",
+        "config": {},
+        "position": {
+          "x": 1200,
+          "y": 175
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep billing on hold or review the Money response",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "receipted"
+      },
+      {
+        "from": "receipted",
+        "to": "commission",
+        "port": "yes"
+      },
+      {
+        "from": "receipted",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "commission",
+        "to": "review"
+      },
+      {
+        "from": "review",
+        "to": "bill",
+        "port": "draft"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "bill",
+        "to": "draft_ready"
+      },
+      {
+        "from": "draft_ready",
+        "to": "invoice",
+        "port": "yes"
+      },
+      {
+        "from": "draft_ready",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "invoice",
+        "to": "billing_note"
+      },
+      {
+        "from": "billing_note",
+        "to": "done"
+      }
+    ]
+  }
+}

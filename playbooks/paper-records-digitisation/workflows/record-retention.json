@@ -1,0 +1,434 @@
+{
+  "id": "record-retention",
+  "title": "Verify originals and digital copy retention",
+  "summary": "Record what is independently evidenced for each copy and physical handback. No file or physical disposition is performed.",
+  "definition": {
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Register evidence batch record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "inventory",
+        "label": "Observed custody and retention inventory (JSON)",
+        "kind": "long_text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the selected register evidence batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 0
+        }
+      },
+      {
+        "id": "receipted",
+        "kind": "condition",
+        "title": "Is a verified delivery available for copy review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "prd_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.delivery_receipt | default(\"\") }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      {
+        "id": "commission",
+        "kind": "tool",
+        "title": "Read the written register commission",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.commission }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 0
+        }
+      },
+      {
+        "id": "inspect",
+        "kind": "code",
+        "title": "Reconcile current physical custody, copy evidence and open follow-up",
+        "config": {
+          "code": "const stop = message => ({ok: false, message});\nconst text = (value, limit = 160) => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= limit && !/[\\u0000-\\u001f\\u007f]/u.test(value);\nconst hash = value => typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);\nconst day = value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/u.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;\nconst same = (left, right) => JSON.stringify(left) === JSON.stringify(right);\n\nconst {batch, order, raw, now} = input;\nconst {prepared_pack: pack, delivery_receipt: delivery, retention_inventory: previous} = batch.fields;\nconst today = new Date(now).toISOString().slice(0, 10);\nlet inventory;\ntry { inventory = JSON.parse(raw); } catch { return stop('Enter the observed copy and originals inventory as JSON.'); }\nif (!['acknowledged','retention_reviewed'].includes(batch.state) || !pack || !delivery ||\n    pack.commission !== order.id || pack.batch !== batch.id || order.archived ||\n    !inventory || inventory.revision !== pack.revision || !text(inventory.checked_by) ||\n    !day(inventory.checked_on) || inventory.checked_on < delivery.received_on || inventory.checked_on > today ||\n    !text(inventory.schedule_ref) || inventory.schedule_ref !== order.fields.retention_ref ||\n    (previous && inventory.checked_on < previous.checked_on)) {\n  return stop('Use the acknowledged revision and current written retention schedule with a dated verification after delivery.');\n}\nconst {originals, copies} = inventory;\nconst needsReturn = pack.capture_mode === 'desk_received';\nconst physicalOptions = needsReturn ? ['returned','desk_held'] : ['client_kept'];\nif (!originals || !physicalOptions.includes(originals.status) || !text(originals.custodian) || !text(originals.location) ||\n    !text(originals.evidence_ref) || !day(originals.observed_on) || originals.observed_on < pack.verification.custody.checked_on ||\n    originals.observed_on > inventory.checked_on ||\n    (originals.status === 'desk_held' && (!day(originals.review_on) || originals.review_on < inventory.checked_on)) ||\n    (previous?.originals.status === 'returned' && originals.status !== 'returned')) {\n  return stop('Record the custodian and verified originals location. Desk-held originals need a dated follow-up or signed return evidence.');\n}\nconst expected = { capture_pdf: pack.assets.pdf.sha256, index_csv: pack.assets.index.sha256,\n  reconciliation: pack.assets.reconciliation.sha256, acknowledgement: delivery.evidence_sha256,\n  working_copies: null, recipient_copy: null, backups: null, workspace_records: null };\nconst labels = {capture_pdf:'Capture PDF', index_csv:'Search index CSV', reconciliation:'Page and row reconciliation',\n  acknowledgement:'Signed acknowledgement PDF', working_copies:'Working copies', recipient_copy:'Recipient package',\n  backups:'Backups', workspace_records:'Workspace records, prior file versions and workflow history'};\nif (!Array.isArray(copies) || copies.length < Object.keys(expected).length || copies.length > 30) {\n  return stop('List the capture, index, reconciliation, signed acknowledgement, working copies, recipient copy, backups and workspace records separately.');\n}\nconst entries = new Map();\nconst reviews = [];\nlet pending = 0;\nfor (const copy of copies) {\n  if (!copy || !text(copy.id, 40) || entries.has(copy.id) || (!Object.hasOwn(expected, copy.id) && !/^extra-[a-z0-9-]+$/u.test(copy.id)) ||\n      !['restricted','client_control','backup_pending','disposition_verified','none_observed'].includes(copy.status) ||\n      !text(copy.location) || !text(copy.evidence_ref) || !text(copy.custodian)) {\n    return stop('Every copy location needs a unique permitted identifier, actual custodian, scope and evidence reference.');\n  }\n  const digest = expected[copy.id];\n  if ((digest && (copy.status === 'none_observed' || copy.sha256 !== digest)) ||\n      (!digest && copy.sha256 != null && !hash(copy.sha256)) ||\n      (copy.id === 'recipient_copy' && copy.status !== 'client_control') ||\n      (copy.id === 'workspace_records' && copy.status !== 'restricted') ||\n      (copy.status === 'backup_pending' && copy.id !== 'backups' && !copy.id.startsWith('extra-'))) {\n    return stop('Pin known files to their acknowledged digests and keep recipient control and backup status explicit.');\n  }\n  if (copy.status === 'disposition_verified' && !text(copy.reason)) return stop('Describe the evidenced disposition and its scope for this exact location.');\n  const follows = ['restricted','backup_pending'].includes(copy.status);\n  if (follows && (!day(copy.review_on) || copy.review_on < inventory.checked_on || !text(copy.reason))) {\n    return stop('Each restricted or pending location needs a reason and a dated review.');\n  }\n  if (follows) reviews.push(copy.review_on);\n  if (copy.status === 'backup_pending') pending++;\n  entries.set(copy.id, {id:copy.id, label:labels[copy.id] || copy.id, status:copy.status, custodian:copy.custodian, location:copy.location, evidence_ref:copy.evidence_ref,\n    ...(copy.sha256 != null ? {sha256:copy.sha256} : {}), ...(follows ? {review_on:copy.review_on} : {}), ...(follows || copy.status === 'disposition_verified' ? {reason:copy.reason} : {})});\n}\nif (!Object.keys(expected).every(id => entries.has(id)) || (previous && !previous.copies.every(copy => entries.has(copy.id)))) {\n  return stop('Include every required and previously recorded copy location. Record what changed at that location.');\n}\nif (originals.status === 'desk_held') { pending++; reviews.push(originals.review_on); }\nconst physical = {status:originals.status,custodian:originals.custodian,location:originals.location,evidence_ref:originals.evidence_ref,\n  observed_on:originals.observed_on,...(originals.review_on ? {review_on:originals.review_on} : {})};\nconst snapshot = {revision:pack.revision,schedule_ref:inventory.schedule_ref,checked_by:inventory.checked_by,checked_on:inventory.checked_on,\n  originals:physical,copies:[...entries.values()].sort((a,b) => a.id.localeCompare(b.id)),pending, next_review:reviews.sort()[0] || null};\nreturn {ok:true, snapshot};\n",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "order": "{{ nodes.commission.output }}",
+            "raw": "{{ trigger.inventory }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 0
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Does every location have current evidence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.inspect.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "Resolve the inventory gaps",
+        "config": {
+          "question": "{{ nodes.inspect.output.result.message }}",
+          "details": "",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the copy inventory"
+            }
+          ]
+        },
+        "position": {
+          "x": 300,
+          "y": 175
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Verify the retention evidence",
+        "config": {
+          "question": "Check the observed locations against the actual evidence, including any dated physical return receipt and outstanding backup. Record only the actions and access conditions you verified.",
+          "details": "{{ nodes.inspect.output.result.snapshot }}",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record the observed inventory"
+            },
+            {
+              "id": "hold",
+              "label": "Keep the inventory open"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 175
+        }
+      },
+      {
+        "id": "scope_current",
+        "kind": "tool",
+        "title": "Re-read authority after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.commission.output.id }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 175
+        }
+      },
+      {
+        "id": "same_scope",
+        "kind": "condition",
+        "title": "Is the commission unchanged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope_current.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.commission.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 175
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save observed custody and copy status",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "retention_inventory": "{{ nodes.inspect.output.result.snapshot }}",
+              "retention_pending": "{{ nodes.inspect.output.result.snapshot.pending }}",
+              "retention_review_on": "{{ nodes.inspect.output.result.snapshot.next_review | default(\"\") }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "inventory_check",
+        "kind": "tool",
+        "title": "Read back the recorded inventory check",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "closed_inventory",
+            "record": "{{ nodes.batch.output.id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 350
+        }
+      },
+      {
+        "id": "saved_inventory",
+        "kind": "condition",
+        "title": "Is the inventory recorded with the receipt?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.inventory_check.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 350
+        }
+      },
+      {
+        "id": "first",
+        "kind": "condition",
+        "title": "Is this the first verified inventory?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "acknowledged"
+            }
+          ]
+        },
+        "position": {
+          "x": 900,
+          "y": 350
+        }
+      },
+      {
+        "id": "mark",
+        "kind": "tool",
+        "title": "Mark the first retention inventory reviewed",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "review_retention"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 350
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Draft the observed copy and custody summary",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "retention-note",
+            "with": {
+              "inventory": "{{ nodes.inspect.output.result.snapshot }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Retention evidence recorded with any pending items still visible",
+        "config": {},
+        "position": {
+          "x": 300,
+          "y": 525
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Leave retention unverified until copy evidence can be reconciled",
+        "config": {},
+        "position": {
+          "x": 600,
+          "y": 525
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "scope_current",
+        "to": "same_scope"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "receipted"
+      },
+      {
+        "from": "receipted",
+        "to": "commission",
+        "port": "yes"
+      },
+      {
+        "from": "receipted",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "commission",
+        "to": "inspect"
+      },
+      {
+        "from": "inspect",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "review",
+        "to": "scope_current",
+        "port": "record"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "same_scope",
+        "to": "save",
+        "port": "yes"
+      },
+      {
+        "from": "same_scope",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "inventory_check"
+      },
+      {
+        "from": "inventory_check",
+        "to": "saved_inventory"
+      },
+      {
+        "from": "saved_inventory",
+        "to": "first",
+        "port": "yes"
+      },
+      {
+        "from": "saved_inventory",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "first",
+        "to": "mark",
+        "port": "yes"
+      },
+      {
+        "from": "first",
+        "to": "note",
+        "port": "no"
+      },
+      {
+        "from": "mark",
+        "to": "note"
+      },
+      {
+        "from": "note",
+        "to": "done"
+      }
+    ]
+  }
+}

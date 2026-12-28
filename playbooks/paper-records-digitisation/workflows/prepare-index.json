@@ -1,0 +1,763 @@
+{
+  "id": "prepare-index",
+  "title": "Approve a reconciled register index",
+  "summary": "Validate page coverage, legibility and source lines, then pin the reviewed PDF, searchable CSV and reconciliation.",
+  "main": true,
+  "definition": {
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Register evidence batch record ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the selected register evidence batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 0
+        }
+      },
+      {
+        "id": "collecting",
+        "kind": "condition",
+        "title": "Can this batch still be reviewed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "prd_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "collecting"
+            },
+            {
+              "value": "{{ nodes.batch.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      {
+        "id": "commission",
+        "kind": "tool",
+        "title": "Read the written register commission",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.commission }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check written authority, scope and custody terms",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authorised_scope",
+            "record": "{{ nodes.commission.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope_passed",
+        "kind": "condition",
+        "title": "Is the commission authorised?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "key_matches",
+        "kind": "tool",
+        "title": "Find commissions using the same private folder key",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "prd_order",
+            "limit": 2,
+            "where": [
+              {
+                "field": "work_key",
+                "op": "eq",
+                "value": "{{ nodes.commission.output.fields.work_key }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 175
+        }
+      },
+      {
+        "id": "siblings",
+        "kind": "tool",
+        "title": "Find active evidence batches for this commission",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "prd_batch",
+            "limit": 2,
+            "where": [
+              {
+                "field": "commission",
+                "op": "eq",
+                "value": "{{ nodes.commission.output.id }}"
+              },
+              {
+                "field": "state",
+                "op": "ne",
+                "value": "stopped"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 175
+        }
+      },
+      {
+        "id": "inspect",
+        "kind": "code",
+        "title": "Reconcile custody, each side and each index cell",
+        "config": {
+          "code": "const stop = message => ({ok: false, message});\nconst text = (value, limit = 160) => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= limit && !/[\\u0000-\\u001f\\u007f]/u.test(value);\nconst hash = value => typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);\nconst day = value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/u.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;\nconst same = (left, right) => JSON.stringify(left) === JSON.stringify(right);\n\nconst {batch, order, keys, siblings, now} = input;\nconst f = order.fields;\nconst today = new Date(now).toISOString().slice(0, 10);\nif (siblings.length !== 1 || siblings[0].id !== batch.id) {\n  return stop('This commission has more than one active batch. Resolve the duplicate before preparing any files.');\n}\nif (keys.length !== 1 || keys[0].id !== order.id) {\n  return stop('This register folder key is shared by more than one commission. Assign a distinct key before capture.');\n}\nif (order.archived || f.customer !== batch.fields.customer || !/^[a-z0-9][a-z0-9-]{2,39}$/u.test(f.work_key)) {\n  return stop('Use the commissioned customer and a distinct lowercase register key of 3 to 40 characters.');\n}\nlet manifest, plan, columns;\ntry {\n  manifest = JSON.parse(batch.fields.intake_ledger);\n  plan = JSON.parse(f.page_plan);\n  columns = JSON.parse(f.column_plan);\n} catch {\n  return stop('Enter a valid JSON page plan, column plan and reconciliation ledger before review.');\n}\nif (!manifest || !Array.isArray(plan) || plan.length < 1 || plan.length > 100 ||\n    !plan.every(label => text(label, 40)) || new Set(plan.map(label => label.toLowerCase())).size !== plan.length ||\n    !Array.isArray(columns) || columns.length < 1 || columns.length > 12 ||\n    !columns.every(col => col && /^[a-z][a-z0-9_]{0,23}$/u.test(col.key || '') && text(col.label, 60) && typeof col.required === 'boolean' && ['text','code','integer','date'].includes(col.kind || 'text') &&\n      (col.unique == null || (col.kind === 'code' && typeof col.unique === 'boolean')) && !['source_side', 'pdf_page', 'source_line', 'row_status', 'exceptions'].includes(col.key)) ||\n    new Set(columns.map(col => col.key)).size !== columns.length) {\n  return stop('The signed scope must name each side once and define distinct approved columns and required fields.');\n}\nconst folder = 'registers/' + f.work_key;\nconst {custody, pdf, pages, rows, sample, corrections} = manifest;\nif (!custody || custody.mode !== f.capture_mode || !text(custody.holder) || !text(custody.location) ||\n    !text(custody.evidence_ref) || !day(custody.checked_on) || custody.checked_on > today ||\n    (custody.mode === 'desk_received' && (!text(custody.received_from) || custody.received_from === custody.holder))) {\n  return stop('Record current physical custody, location, date and evidence. A desk-held register also needs the handing custodian.');\n}\nif (!pdf || pdf.path !== folder + '/capture.pdf' || !hash(pdf.sha256) || !day(pdf.captured_on) ||\n    pdf.captured_on < custody.checked_on || pdf.captured_on > today || !text(pdf.captured_by)) {\n  return stop('Supply the named capture PDF, digest, capturer and a capture date after custody was checked.');\n}\nif (!Array.isArray(pages) || !same(pages.map(page => page?.label), plan)) {\n  return stop('List every expected side in the signed order. Give each missing side its own entry.');\n}\nlet captured = 0;\nconst missing = [], sourceLines = new Map();\nfor (const page of pages) {\n  if (page.status === 'missing') {\n    if (!text(page.reason) || !text(page.decision_ref) || page.pdf_page != null || page.lines != null) {\n      return stop('A missing side needs a reason and custodian decision reference, with no PDF page or claimed rows.');\n    }\n    missing.push({id: 'missing:' + page.label, side: page.label, reason: page.reason, decision_ref: page.decision_ref});\n    continue;\n  }\n  if (!['legible', 'limited'].includes(page.status) || page.pdf_page !== ++captured ||\n      !Number.isSafeInteger(page.lines) || page.lines < 0 || page.lines > 500 ||\n      (page.status === 'limited' && !text(page.reason))) {\n    return stop('Captured sides need consecutive PDF pages, a counted number of index lines and a reason for limited legibility.');\n  }\n  sourceLines.set(page.label, page);\n}\nif (captured < 1 || !Array.isArray(rows) || rows.length < 1 || rows.length > 500 ||\n    rows.length !== Array.from(sourceLines.values()).reduce((total, page) => total + page.lines, 0)) {\n  return stop('The ledger must reconcile every counted source line, with one to 500 indexed rows.');\n}\nif (!text(manifest.keyed_by) || !sample || !text(sample.reviewer) || sample.reviewer.toLowerCase() === manifest.keyed_by.toLowerCase() ||\n    !day(sample.checked_on) || sample.checked_on < pdf.captured_on || sample.checked_on > today || !Array.isArray(sample.cells) ||\n    !Array.isArray(corrections) || corrections.length > rows.length * columns.length) {\n  return stop('Record the keyer, a different sample reviewer, review date, sampled cells and the manual correction list.');\n}\nconst cellKey = (side, line, column) => JSON.stringify([side, line, column]);\nconst changeByCell = new Map();\nfor (const change of corrections) {\n  if (!change || !text(change.side, 40) || !Number.isSafeInteger(change.line) || !text(change.column, 24) ||\n      !text(change.before, 200) || !text(change.after, 200) || change.before === change.after ||\n      !text(change.by) || !text(change.reviewer) || change.reviewer.toLowerCase() === change.by.toLowerCase() ||\n      change.reviewer.toLowerCase() === manifest.keyed_by.toLowerCase() || !day(change.reviewed_on) ||\n      change.reviewed_on < pdf.captured_on || change.reviewed_on > today || !text(change.reason) || !text(change.evidence_ref)) {\n    return stop('Each correction needs different old and new values, distinct keyer and reviewer, a dated reason and source evidence.');\n  }\n  const id = cellKey(change.side, change.line, change.column);\n  if (changeByCell.has(id)) return stop('Two correction entries target the same source cell. Reconcile them before review.');\n  changeByCell.set(id, change);\n}\nconst index = [], readable = new Map(), unreadable = [], exceptions = [...missing];\nconst usedLines = new Set(), applied = new Set();\nconst uniqueValues = new Map(columns.filter(col => col.unique).map(col => [col.key, new Set()]));\nfor (const row of rows) {\n  if (!row) return stop('Every index row needs a source side and line.');\n  const page = sourceLines.get(row.side);\n  const key = JSON.stringify([row.side, row.line]);\n  if (!page || !Number.isSafeInteger(row.line) || row.line < 1 || row.line > page.lines || usedLines.has(key)) {\n    return stop('Every row needs a unique counted line on a captured side. Duplicate or missing source lines need review.');\n  }\n  usedLines.add(key);\n  const result = {source_side: row.side, pdf_page: page.pdf_page, source_line: row.line, row_status: row.status, cells: {}, exceptions: []};\n  if (row.status === 'void') {\n    if (!text(row.evidence_ref) || row.cells != null) return stop('A crossed-out or cancelled line needs an evidence reference and no index values.');\n    const id = 'void:' + row.side + ':' + row.line;\n    exceptions.push({id, side: row.side, line: row.line, evidence_ref: row.evidence_ref});\n    result.exceptions.push(id);\n    index.push(result);\n    continue;\n  }\n  if (row.status !== 'entry' || !row.cells || Object.keys(row.cells).length !== columns.length) {\n    return stop('Use only the signed column plan with one explicit disposition for each cell.');\n  }\n  for (const col of columns) {\n    const cell = row.cells[col.key];\n    const id = cellKey(row.side, row.line, col.key);\n    const change = changeByCell.get(id);\n    if (!cell || !['readable', 'blank', 'unreadable'].includes(cell.status)) return stop('Every expected cell needs a legibility disposition.');\n    if (cell.status === 'readable') {\n      if (!text(cell.value, 200) || (change && change.after !== cell.value)) return stop('A readable cell needs a value. A corrected cell must match the reviewed new value.');\n      if ((col.kind === 'integer' && (!/^-?\\d+$/u.test(cell.value) || !Number.isSafeInteger(Number(cell.value)))) ||\n          (col.kind === 'date' && !day(cell.value))) {\n        return stop('A readable date or integer does not match the signed column format. Check the source before correcting it.');\n      }\n      if (col.unique) {\n        const ids = uniqueValues.get(col.key);\n        const value = cell.value.toLowerCase();\n        if (ids.has(value)) return stop('A readable code is repeated in a column marked unique. Compare both source lines before approving.');\n        ids.add(value);\n      }\n      readable.set(id, cell.value);\n      if (change) applied.add(id);\n      result.cells[col.key] = {status: cell.status, value: cell.value};\n    } else {\n      if (cell.value != null || change || !text(cell.evidence_ref) || (cell.status === 'unreadable' && page.status !== 'limited')) {\n        return stop('A blank or unreadable cell carries an image evidence reference without a value. Mark affected sides limited.');\n      }\n      result.cells[col.key] = {status: cell.status, evidence_ref: cell.evidence_ref};\n      if (cell.status === 'unreadable' || col.required) {\n        const exception = cell.status + ':' + row.side + ':' + row.line + ':' + col.key;\n        if (cell.status === 'unreadable') unreadable.push(exception);\n        exceptions.push({id: exception, side: row.side, line: row.line, column: col.key, evidence_ref: cell.evidence_ref});\n        result.exceptions.push(exception);\n      }\n    }\n  }\n  index.push(result);\n}\nif (applied.size !== changeByCell.size) return stop('A manual correction does not point to a readable cell in this register.');\nif (new Set(exceptions.map(entry => entry.id)).size !== exceptions.length) return stop('Two exception identifiers collide. Use distinct side labels.');\nif (readable.size === 0 || unreadable.length * 10 > (readable.size + unreadable.length) * 3) {\n  return stop('Too much text remains unreadable for this pilot. Ask for a recapture or a qualified transcription desk.');\n}\nconst seen = new Set();\nfor (const compared of sample.cells) {\n  const id = cellKey(compared?.side, compared?.line, compared?.column);\n  const change = changeByCell.get(id);\n  if (seen.has(id) || !readable.has(id) || compared.observed !== readable.get(id) || (change && change.reviewed_on > sample.checked_on)) {\n    return stop('The independent sample contains a duplicate, mismatch, non-readable cell or correction approved after sampling.');\n  }\n  seen.add(id);\n}\nif (seen.size < Math.ceil(readable.size / 20)) return stop('Independently compare at least five percent of readable cells, rounding up.');\nconst orderOf = new Map(plan.map((label, i) => [label, i]));\nindex.sort((a, b) => orderOf.get(a.source_side) - orderOf.get(b.source_side) || a.source_line - b.source_line);\nconst quoteCsv = value => {\n  const text = String(value ?? '');\n  const safe = /^\\s*[=+@-]/u.test(text) && !/^-\\d+$/u.test(text) ? \"'\" + text : text;\n  return '\"' + safe.replace(/\"/g, '\"\"') + '\"';\n};\nconst headers = ['source_side', 'pdf_page', 'source_line', 'row_status', ...columns.map(col => col.key), 'exceptions'];\nconst csv = [headers, ...index.map(row => [row.source_side, row.pdf_page, row.source_line, row.row_status,\n  ...columns.map(col => row.cells[col.key]?.value), row.exceptions.join(' | ')])].map(line => line.map(quoteCsv).join(',')).join('\\r\\n') + '\\r\\n';\nconst revision = f.work_key + '-v' + batch.version;\nconst summary = {revision, register: f.register_label, expected: plan.length, captured, missing: missing.length,\n  rows: index.length, readable: readable.size, unreadable: unreadable.length, corrections: applied.size, sampled: seen.size,\n  exceptions: exceptions.map(item => item.id).sort()};\nconst reconciliation = {summary, pdf: {path: pdf.path, sha256: pdf.sha256}, columns: columns.map(({key, label, required, kind, unique}) => ({key, label, required, kind, unique})),\n  pages: pages.map(({label,status,pdf_page,lines,reason}) => ({label,status,pdf_page,lines,reason})), index,\n  exceptions: exceptions.map(({id,side,line,column}) => ({id,side,line,column})),\n  reviewed_corrections: corrections.map(({side,line,column,reviewed_on}) => ({side,line,column,reviewed_on}))};\nconst verification = {\n  custody: {mode:custody.mode, holder:custody.holder, location:custody.location, evidence_ref:custody.evidence_ref, checked_on:custody.checked_on, received_from:custody.received_from},\n  pdf: {path:pdf.path, sha256:pdf.sha256, captured_on:pdf.captured_on, captured_by:pdf.captured_by}, keyed_by:manifest.keyed_by,\n  sample: {reviewer:sample.reviewer, checked_on:sample.checked_on, cells:sample.cells.map(({side,line,column,observed}) => ({side,line,column,observed}))},\n  corrections: corrections.map(({side,line,column,before,after,by,reviewer,reviewed_on,reason,evidence_ref}) => ({side,line,column,before,after,by,reviewer,reviewed_on,reason,evidence_ref})),\n  missing\n};\nreturn {ok: true, summary, verification, csv, reconciliation: JSON.stringify(reconciliation, null, 2) + '\\n',\n  csv_path: folder + '/' + revision + '/index.csv', qa_path: folder + '/' + revision + '/reconciliation.json',\n  revision, folder, pdf_path: pdf.path, pdf_sha256: pdf.sha256};\n",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "order": "{{ nodes.commission.output }}",
+            "siblings": "{{ nodes.siblings.output.rows }}",
+            "keys": "{{ nodes.key_matches.output.rows }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 175
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Did all the evidence reconcile?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.inspect.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 175
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "Resolve register evidence before approval",
+        "config": {
+          "question": "{{ nodes.inspect.output.result.message }}",
+          "details": "",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the register ledger"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "capture",
+        "kind": "tool",
+        "title": "Read the actual capture PDF digest",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.inspect.output.result.pdf_path }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 350
+        }
+      },
+      {
+        "id": "pdf_matches",
+        "kind": "condition",
+        "title": "Is this the recorded capture PDF?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.capture.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.inspect.output.result.pdf_sha256 }}"
+            },
+            {
+              "value": "{{ nodes.capture.output.mime }}",
+              "op": "eq",
+              "to": "application/pdf"
+            },
+            {
+              "value": "{{ nodes.capture.output.state }}",
+              "op": "eq",
+              "to": "live"
+            },
+            {
+              "value": "{{ nodes.capture.output.draft | default(false) }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.capture.output.withheld | default(\"\") }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.capture.output.missing }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 350
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Approve the register reconciliation",
+        "config": {
+          "question": "Open the matching PDF and compare physical custody, PDF page count and order, every exception and the sample and correction evidence. Check the restricted delivery scope before approval.",
+          "details": "{{ nodes.inspect.output.result.summary }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve the exact inputs"
+            },
+            {
+              "id": "hold",
+              "label": "Hold the register"
+            }
+          ]
+        },
+        "position": {
+          "x": 900,
+          "y": 350
+        }
+      },
+      {
+        "id": "scope_current",
+        "kind": "tool",
+        "title": "Re-read authority after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.commission.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 350
+        }
+      },
+      {
+        "id": "same_scope",
+        "kind": "condition",
+        "title": "Is the commission unchanged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope_current.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.commission.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "batch_current",
+        "kind": "tool",
+        "title": "Re-read the still-collecting batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 525
+        }
+      },
+      {
+        "id": "same_batch",
+        "kind": "condition",
+        "title": "Did the ledger or batch change during review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch_current.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.batch.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 525
+        }
+      },
+      {
+        "id": "capture_current",
+        "kind": "tool",
+        "title": "Re-read the approved capture PDF digest",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.inspect.output.result.pdf_path }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 525
+        }
+      },
+      {
+        "id": "capture_current_matches",
+        "kind": "condition",
+        "title": "Is the PDF unchanged after review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.capture_current.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.inspect.output.result.pdf_sha256 }}"
+            },
+            {
+              "value": "{{ nodes.capture_current.output.state }}",
+              "op": "eq",
+              "to": "live"
+            },
+            {
+              "value": "{{ nodes.capture_current.output.draft | default(false) }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.capture_current.output.withheld | default(\"\") }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.capture_current.output.missing }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 525
+        }
+      },
+      {
+        "id": "index",
+        "kind": "tool",
+        "title": "Write the versioned searchable CSV",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.inspect.output.result.csv_path }}",
+            "text": "{{ nodes.inspect.output.result.csv }}",
+            "note": "Approved page-linked index"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 700
+        }
+      },
+      {
+        "id": "reconciliation",
+        "kind": "tool",
+        "title": "Write the versioned reconciliation",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "{{ nodes.inspect.output.result.qa_path }}",
+            "text": "{{ nodes.inspect.output.result.reconciliation }}",
+            "note": "Approved page and row reconciliation"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 700
+        }
+      },
+      {
+        "id": "pin",
+        "kind": "code",
+        "title": "Pin the reviewed scope, review evidence and file digests",
+        "config": {
+          "code": "const {order, batch, inspect, pdf, csv, qa, now} = input;\nconst pin = file => ({path: file.path, version:file.version, sha256: file.sha256});\nreturn {commission: order.id, order_version: order.version, batch: batch.id, revision: inspect.revision,\n  approved_on: new Date(now).toISOString().slice(0, 10),\n  folder: inspect.folder, recipient: order.fields.recipient, route_ref: order.fields.route_ref,\n  retention_ref: order.fields.retention_ref, capture_mode: order.fields.capture_mode,\n  summary: inspect.summary, verification: inspect.verification,\n  assets: {pdf: pin(pdf), index: pin(csv), reconciliation: pin(qa)}};\n",
+          "input": {
+            "order": "{{ nodes.commission.output }}",
+            "batch": "{{ nodes.batch.output }}",
+            "inspect": "{{ nodes.inspect.output.result }}",
+            "pdf": "{{ nodes.capture_current.output }}",
+            "csv": "{{ nodes.index.output }}",
+            "qa": "{{ nodes.reconciliation.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 700
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save approved package and numerical evidence",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "prepared_pack": "{{ nodes.pin.output.result }}",
+              "expected_sides": "{{ nodes.inspect.output.result.summary.expected }}",
+              "captured_sides": "{{ nodes.inspect.output.result.summary.captured }}",
+              "missing_sides": "{{ nodes.inspect.output.result.summary.missing }}",
+              "indexed_rows": "{{ nodes.inspect.output.result.summary.rows }}",
+              "sampled_cells": "{{ nodes.inspect.output.result.summary.sampled }}",
+              "unreadable_cells": "{{ nodes.inspect.output.result.summary.unreadable }}",
+              "corrected_cells": "{{ nodes.inspect.output.result.summary.corrections }}"
+            }
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 700
+        }
+      },
+      {
+        "id": "balance",
+        "kind": "tool",
+        "title": "Check the saved page and row counts",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "page_balance",
+            "record": "{{ nodes.batch.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 700
+        }
+      },
+      {
+        "id": "balanced",
+        "kind": "condition",
+        "title": "Do expected and handled sides balance?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.balance.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 875
+        }
+      },
+      {
+        "id": "approve_pack",
+        "kind": "tool",
+        "title": "Mark the reviewed package approved",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "approve_pack"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 875
+        }
+      },
+      {
+        "id": "cover",
+        "kind": "tool",
+        "title": "Prepare the private delivery cover",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "delivery-cover",
+            "with": {
+              "pack": "{{ nodes.pin.output.result.summary }}",
+              "assets": "{{ nodes.pin.output.result.assets }}"
+            }
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 875
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "end",
+        "title": "Approved files and a private cover are ready for owner handover",
+        "config": {},
+        "position": {
+          "x": 900,
+          "y": 875
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep handover on hold until the batch, matching PDF and scope are verified",
+        "config": {},
+        "position": {
+          "x": 1200,
+          "y": 875
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "scope_current",
+        "to": "same_scope"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "collecting"
+      },
+      {
+        "from": "collecting",
+        "to": "commission",
+        "port": "yes"
+      },
+      {
+        "from": "collecting",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "commission",
+        "to": "scope"
+      },
+      {
+        "from": "scope",
+        "to": "scope_passed"
+      },
+      {
+        "from": "scope_passed",
+        "to": "key_matches",
+        "port": "yes"
+      },
+      {
+        "from": "scope_passed",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "key_matches",
+        "to": "siblings"
+      },
+      {
+        "from": "siblings",
+        "to": "inspect"
+      },
+      {
+        "from": "inspect",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "capture",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "capture",
+        "to": "pdf_matches"
+      },
+      {
+        "from": "pdf_matches",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "pdf_matches",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "scope_current",
+        "port": "approve"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "same_scope",
+        "to": "batch_current",
+        "port": "yes"
+      },
+      {
+        "from": "same_scope",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "batch_current",
+        "to": "same_batch"
+      },
+      {
+        "from": "same_batch",
+        "to": "capture_current",
+        "port": "yes"
+      },
+      {
+        "from": "same_batch",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "capture_current",
+        "to": "capture_current_matches"
+      },
+      {
+        "from": "capture_current_matches",
+        "to": "index",
+        "port": "yes"
+      },
+      {
+        "from": "capture_current_matches",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "index",
+        "to": "reconciliation"
+      },
+      {
+        "from": "reconciliation",
+        "to": "pin"
+      },
+      {
+        "from": "pin",
+        "to": "save"
+      },
+      {
+        "from": "save",
+        "to": "balance"
+      },
+      {
+        "from": "balance",
+        "to": "balanced"
+      },
+      {
+        "from": "balanced",
+        "to": "approve_pack",
+        "port": "yes"
+      },
+      {
+        "from": "balanced",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "approve_pack",
+        "to": "cover"
+      },
+      {
+        "from": "cover",
+        "to": "ready"
+      }
+    ]
+  }
+}

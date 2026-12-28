@@ -1,0 +1,66 @@
+channels:
+  - id: requested-pilot
+    title: Administrators who ask for an indexing pilot
+    why: An audit, move or staff handover gives the buyer a register and a specific retrieval problem to discuss.
+    steps:
+      - Show the fictional package to an administrator who asks about register lookup. Ask which entries currently require opening more than one folder.
+      - Stage their reply request in the introduction queue with one stable organisation and register key and the dated permission.
+    limits:
+      - Prepare one reply to the requested private address. Leave later contact with the client and respect any stop request.
+    messages: [first-reply, scope-offer]
+  - id: custodian-referrals
+    title: Introductions from accountants and operations support providers
+    why: These providers encounter organisations that can find an old binder but cannot search it.
+    steps:
+      - Give the partner the fictional sample. Ask them to obtain the custodian's permission to make a named introduction about one register.
+      - Add the request to the same queue and reuse the register key if the custodian asked directly as well.
+    limits:
+      - Enter only dated, named introductions. Keep register contents, audit details and private file links out of the first correspondence.
+    messages: [first-reply]
+research:
+  - id: confirm-buyer
+    step: Ask which administrator can commission work and what search or retrieval the register currently delays.
+    source: Permissioned inquiry or named referral.
+    fills: [prd_intro.permission_ref, prd_intro.email, prd_intro.contact_label, prd_intro.buying_reason, prd_intro.organisation_label, prd_intro.work_key, prd_order.buying_reason]
+    rule: Record the response in the custodian's words and do not treat a referral alone as processing authority.
+  - id: identify-physical-scope
+    step: Ask for the physical label, ordered page-side inventory, capture method and a representative sample the custodian approves.
+    source: Custodian's inventory and a sample shared through the approved route.
+    fills: [prd_order.register_label, prd_order.page_plan, prd_order.capture_mode, prd_order.classification]
+    rule: Record skips and unlabeled sides explicitly. Decline scripts nobody on the desk can independently read.
+  - id: map-authorization
+    step: Record the written authority, searchable fields, recipient, delivery route, accepted quote and expected location of each copy.
+    source: Signed commission and custodian's copy schedule.
+    fills: [prd_order.authority_ref, prd_order.column_plan, prd_order.recipient, prd_order.route_ref, prd_order.retention_ref, prd_order.quote_ref, prd_order.customer]
+    rule: Confirm that each column and recipient is in scope before accepting pages. Flag new categories for owner review.
+qualification:
+  type: prd_order
+  rules:
+    - {id: routine-material, when: "fields.classification == 'routine'", points: 2, reason: The pilot is scoped for routine authorised registers.}
+    - {id: known-inventory, when: "not empty(fields.page_plan) and not empty(fields.register_label)", points: 2, reason: A named register and expected order allow page reconciliation.}
+    - {id: named-authority, when: "not empty(fields.authority_ref) and not empty(fields.recipient) and not empty(fields.retention_ref)", points: 2, reason: "The custodian has identified authority, recipient and copy schedule."}
+  disqualify:
+    - {id: excluded-register, when: "in(fields.classification, ['restricted', 'fragile', 'unsupported_script', 'destruction_request'])", reason: "This desk cannot accept restricted or fragile originals, unreadable scripts or a destruction commission."}
+  tiers:
+    - {id: ready, min: 6, action: Confirm the exact indexed columns and accepted price before collecting any pages.}
+    - {id: clarify, min: 0, action: "Confirm the register, written authority or approved retention schedule before capture."}
+process:
+  - {id: enquiry, state: prd_order.enquiry, goal: Identify the binder and what staff need to retrieve., actions: [Confirm one-reply permission and the records custodian's role.], owner: owner, messages: [first-reply], exit: Scope after the buyer confirms who owns the record and why it is needed.}
+  - {id: scope, state: prd_order.scoped, goal: "Set the page plan, approved columns and custody before accepting any material.", actions: [Review the sample with the custodian and confirm a private route and fixed fee.], owner: owner, messages: [scope-offer, intake-guide], exit: Commission when the exact scope and price are accepted in writing.}
+  - {id: commissioned, state: prd_order.commissioned, goal: Reconcile pages and source lines and document delivery and the copy inventory., actions: [Confirm the exact received package before drafting the pilot charge.], owner: owner, messages: [delivery-cover, delivery-receipt, retention-note], exit: Close after verifying copy status and assigning a follow-up for any open condition.}
+onboarding:
+  type: prd_order
+  message: intake-guide
+  form:
+    - {field: register_label, label: What label is on the register?, sample: Winter tools roll, missing: Please identify the physical register.}
+    - {field: page_plan, label: Which side labels should exist in physical order?, sample: '["01r","01v","02r"]', missing: Please list the expected sides in order., sensitive: true}
+    - {field: authority_ref, label: Where is your signed processing authority?, sample: Commission A-17, missing: Please give the signed authority reference., sensitive: true}
+    - {field: recipient, label: Who may acknowledge the three files?, sample: Mira Holt, missing: Please name the authorised recipient., sensitive: true}
+    - {field: retention_ref, label: Where is the agreed copy schedule?, sample: Copy schedule RC-17, missing: Please identify the approved schedule., sensitive: true}
+  required:
+    - {id: column-list, what: Approved field labels and which fields are required., why: The index must include only fields the buyer approved., how: Transcribe the signed field list into the column plan., until: Hold transcription and ask the custodian to confirm the fields.}
+    - {id: transfer-plan, what: Custody mode and a private route for the named recipient., why: An approved receipt must distinguish physical originals and copies., how: Record the agreed locations and refs before collecting pages., until: Leave the originals with the current custodian.}
+retention:
+  - {id: copy-recheck, type: prd_batch, when: "state == 'retention_reviewed' and (coalesce(fields.retention_pending, 0) > 0 or (not empty(fields.retention_review_on) and days_until(fields.retention_review_on) <= 0))", every: once, action: Recheck each due location and verify current access or disposition evidence with the named custodian.}
+upsell:
+  - {id: new-register, type: prd_order, when: "state == 'complete'", every: once, action: "If asked, scope the next register or a paper-to-form pilot using the observed review time and the actual source fields."}

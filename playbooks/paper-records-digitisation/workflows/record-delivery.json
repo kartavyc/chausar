@@ -1,0 +1,598 @@
+{
+  "id": "record-delivery",
+  "title": "Record the exact private delivery",
+  "summary": "Check the named custodian, signed acknowledgement and live file digests before recording handover.",
+  "definition": {
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Register evidence batch record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "receipt",
+        "label": "Verified acknowledgement details (JSON)",
+        "kind": "long_text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the selected register evidence batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 0
+        }
+      },
+      {
+        "id": "approved",
+        "kind": "condition",
+        "title": "Is this an approved register pack awaiting acknowledgement?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "prd_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "approved"
+            },
+            {
+              "value": "{{ nodes.batch.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      {
+        "id": "commission",
+        "kind": "tool",
+        "title": "Read the written register commission",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.commission }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check written authority, scope and custody terms",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authorised_scope",
+            "record": "{{ nodes.commission.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope_passed",
+        "kind": "condition",
+        "title": "Is the commission authorised?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "verify",
+        "kind": "code",
+        "title": "Match the acknowledgement to the recipient, package and exceptions",
+        "config": {
+          "code": "const stop = message => ({ok: false, message});\nconst text = (value, limit = 160) => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= limit && !/[\\u0000-\\u001f\\u007f]/u.test(value);\nconst hash = value => typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);\nconst day = value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/u.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;\nconst same = (left, right) => JSON.stringify(left) === JSON.stringify(right);\n\nconst {batch, order, raw, now} = input;\nconst pack = batch.fields.prepared_pack;\nconst today = new Date(now).toISOString().slice(0, 10);\nlet proposed;\ntry { proposed = JSON.parse(raw); } catch { return stop('Enter the signed acknowledgement details as JSON.'); }\nif (!pack || pack.batch !== batch.id || pack.commission !== order.id || pack.order_version !== order.version || !pack.assets ||\n    order.archived || order.fields.customer !== batch.fields.customer) {\n  return stop('The approved pack or written commission has changed. Resolve the scope before private handover.');\n}\nif (!proposed || proposed.revision !== pack.revision || proposed.recipient !== pack.recipient || proposed.route_ref !== pack.route_ref ||\n    !day(proposed.received_on) || proposed.received_on < pack.approved_on || proposed.received_on > today ||\n    !text(proposed.evidence_path) || proposed.evidence_path !== pack.folder + '/acknowledgement.pdf' || !hash(proposed.evidence_sha256) ||\n    !Array.isArray(proposed.exceptions) || !same([...proposed.exceptions].sort(), pack.summary.exceptions)) {\n  return stop('The signed receipt must identify this revision, named recipient, agreed route and every open exception.');\n}\nconst expected = {pdf: pack.assets.pdf.sha256, index: pack.assets.index.sha256, reconciliation: pack.assets.reconciliation.sha256};\nif (!proposed.digests || !Object.entries(expected).every(([file, digest]) => proposed.digests[file] === digest) || Object.keys(proposed.digests).length !== 3) {\n  return stop('The signed acknowledgement must identify all three exact file digests.');\n}\nconst verified = {revision:pack.revision, recipient:pack.recipient, route_ref:pack.route_ref, received_on:proposed.received_on,\n  evidence_path:proposed.evidence_path, evidence_sha256:proposed.evidence_sha256, exceptions:pack.summary.exceptions, digests:expected};\nconst saved = batch.fields.delivery_receipt;\nif (saved && (!Object.entries(verified).filter(([key]) => key !== 'digests').every(([key, value]) => same(saved[key], value)) ||\n    !Object.entries(expected).every(([key, value]) => saved.digests?.[key] === value))) {\n  return stop('A different acknowledgement is already recorded. Reconcile the saved receipt before changing the stage.');\n}\nreturn {ok:true, verified};\n",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "order": "{{ nodes.commission.output }}",
+            "raw": "{{ trigger.receipt }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 300,
+          "y": 175
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Does the receipt match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.verify.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 600,
+          "y": 175
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "Check the submitted acknowledgement",
+        "config": {
+          "question": "{{ nodes.verify.output.result.message }}",
+          "details": "",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the acknowledgement"
+            }
+          ]
+        },
+        "position": {
+          "x": 900,
+          "y": 175
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Inspect the signed acknowledgement",
+        "config": {
+          "question": "Compare the actual signed PDF, recipient identity and receipt date to the three delivered files and all declared exceptions. Confirm the private route and authority before recording.",
+          "details": "{{ nodes.verify.output.result.verified }}",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record verified acknowledgement"
+            },
+            {
+              "id": "hold",
+              "label": "Leave handover pending"
+            }
+          ]
+        },
+        "position": {
+          "x": 1200,
+          "y": 175
+        }
+      },
+      {
+        "id": "scope_current",
+        "kind": "tool",
+        "title": "Re-read authority after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.commission.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "same_scope",
+        "kind": "condition",
+        "title": "Is the commission unchanged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope_current.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.commission.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 300,
+          "y": 350
+        }
+      },
+      {
+        "id": "pdf",
+        "kind": "tool",
+        "title": "Read the current capture PDF",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.batch.output.fields.prepared_pack.assets.pdf.path }}"
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 350
+        }
+      },
+      {
+        "id": "csv",
+        "kind": "tool",
+        "title": "Read the current searchable index",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.batch.output.fields.prepared_pack.assets.index.path }}"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 350
+        }
+      },
+      {
+        "id": "qa",
+        "kind": "tool",
+        "title": "Read the current reconciliation",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.batch.output.fields.prepared_pack.assets.reconciliation.path }}"
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 350
+        }
+      },
+      {
+        "id": "receipt",
+        "kind": "tool",
+        "title": "Read the signed acknowledgement file",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.verify.output.result.verified.evidence_path }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "files_match",
+        "kind": "condition",
+        "title": "Do all four files still have the reviewed digests?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.pdf.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.batch.output.fields.prepared_pack.assets.pdf.sha256 }}"
+            },
+            {
+              "value": "{{ nodes.csv.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.batch.output.fields.prepared_pack.assets.index.sha256 }}"
+            },
+            {
+              "value": "{{ nodes.qa.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.batch.output.fields.prepared_pack.assets.reconciliation.sha256 }}"
+            },
+            {
+              "value": "{{ nodes.receipt.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.verify.output.result.verified.evidence_sha256 }}"
+            },
+            {
+              "value": "{{ nodes.receipt.output.mime }}",
+              "op": "eq",
+              "to": "application/pdf"
+            },
+            {
+              "value": "{{ nodes.pdf.output.state }}",
+              "op": "eq",
+              "to": "live"
+            },
+            {
+              "value": "{{ nodes.pdf.output.draft | default(false) }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.pdf.output.withheld | default(\"\") }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.pdf.output.missing }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.csv.output.state }}",
+              "op": "eq",
+              "to": "live"
+            },
+            {
+              "value": "{{ nodes.csv.output.draft | default(false) }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.csv.output.withheld | default(\"\") }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.csv.output.missing }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.qa.output.state }}",
+              "op": "eq",
+              "to": "live"
+            },
+            {
+              "value": "{{ nodes.qa.output.draft | default(false) }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.qa.output.withheld | default(\"\") }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.qa.output.missing }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.receipt.output.state }}",
+              "op": "eq",
+              "to": "live"
+            },
+            {
+              "value": "{{ nodes.receipt.output.draft | default(false) }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.receipt.output.withheld | default(\"\") }}",
+              "op": "empty"
+            },
+            {
+              "value": "{{ nodes.receipt.output.missing }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 300,
+          "y": 525
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the verified private delivery receipt",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "delivery_receipt": "{{ nodes.verify.output.result.verified }}"
+            }
+          }
+        },
+        "position": {
+          "x": 600,
+          "y": 525
+        }
+      },
+      {
+        "id": "acknowledge",
+        "kind": "tool",
+        "title": "Mark this register accepted by the named recipient",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "acknowledge"
+          }
+        },
+        "position": {
+          "x": 900,
+          "y": 525
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Prepare an acknowledgement summary",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "delivery-receipt",
+            "with": {
+              "receipt": "{{ nodes.verify.output.result.verified }}",
+              "pack": "{{ nodes.batch.output.fields.prepared_pack.summary }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1200,
+          "y": 525
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Acknowledgement of the exact register files is recorded",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 700
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep the register awaiting a matching private receipt",
+        "config": {},
+        "position": {
+          "x": 300,
+          "y": 700
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "scope_current",
+        "to": "same_scope"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "approved"
+      },
+      {
+        "from": "approved",
+        "to": "commission",
+        "port": "yes"
+      },
+      {
+        "from": "approved",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "commission",
+        "to": "scope"
+      },
+      {
+        "from": "scope",
+        "to": "scope_passed"
+      },
+      {
+        "from": "scope_passed",
+        "to": "verify",
+        "port": "yes"
+      },
+      {
+        "from": "scope_passed",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "verify",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "review",
+        "to": "scope_current",
+        "port": "record"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "same_scope",
+        "to": "pdf",
+        "port": "yes"
+      },
+      {
+        "from": "same_scope",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "pdf",
+        "to": "csv"
+      },
+      {
+        "from": "csv",
+        "to": "qa"
+      },
+      {
+        "from": "qa",
+        "to": "receipt"
+      },
+      {
+        "from": "receipt",
+        "to": "files_match"
+      },
+      {
+        "from": "files_match",
+        "to": "save",
+        "port": "yes"
+      },
+      {
+        "from": "files_match",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "acknowledge"
+      },
+      {
+        "from": "acknowledge",
+        "to": "note"
+      },
+      {
+        "from": "note",
+        "to": "done"
+      }
+    ]
+  }
+}

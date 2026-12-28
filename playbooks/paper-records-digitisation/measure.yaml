@@ -1,0 +1,33 @@
+metrics:
+  - {id: verified_deliveries, title: Verified register deliveries, definition: Registers with an acknowledgement of the exact three-file package., query: {type: prd_batch, where: [{field: state, op: in, value: [acknowledged, retention_reviewed]}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: missing_sides, title: Missing approved sides, definition: Number of expected sides explicitly omitted across approved packages., query: {type: prd_batch, measures: [{fn: sum, field: missing_sides, as: total}]}, unit: count, good: down}
+  - {id: unreadable_cells, title: Unreadable indexed cells, definition: Cells confirmed unreadable in approved packages., query: {type: prd_batch, measures: [{fn: sum, field: unreadable_cells, as: total}]}, unit: count, good: down}
+  - {id: corrected_cells, title: Independently reviewed corrections, definition: Corrected values with prior value and evidence in approved packages., query: {type: prd_batch, measures: [{fn: sum, field: corrected_cells, as: total}]}, unit: count, good: down}
+  - {id: pending_retention, title: Copies or originals awaiting follow-up, definition: Open backup or physical custody follow-ups in the latest verified inventory., query: {type: prd_batch, measures: [{fn: sum, field: retention_pending, as: total}]}, unit: count, good: down}
+  - {id: unreviewed_retention, title: Acknowledged packages with no copy review, definition: Registers delivered with the first copy inventory still outstanding., query: {type: prd_batch, where: [{field: state, op: eq, value: acknowledged}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+dashboards:
+  - id: register-desk
+    title: Register desk
+    pages:
+      - id: custody-and-quality
+        title: Custody and index quality
+        widgets:
+          - {id: deliveries, title: Acknowledged, kind: stat, metric: verified_deliveries, layout: {x: 0, y: 0, w: 4, h: 2}}
+          - {id: missing, title: Missing sides, kind: stat, metric: missing_sides, layout: {x: 4, y: 0, w: 4, h: 2}}
+          - {id: unreadable, title: Unreadable cells, kind: stat, metric: unreadable_cells, layout: {x: 8, y: 0, w: 4, h: 2}}
+          - {id: corrections, title: Corrected cells, kind: stat, metric: corrected_cells, layout: {x: 0, y: 2, w: 4, h: 2}}
+          - {id: pending, title: Pending follow-up, kind: stat, metric: pending_retention, layout: {x: 4, y: 2, w: 4, h: 2}}
+          - {id: copy-review, title: Copy review waiting, kind: stat, metric: unreviewed_retention, layout: {x: 8, y: 2, w: 4, h: 2}}
+improvement:
+  - id: capture-and-reading
+    cadence: monthly
+    reads: [missing_sides, unreadable_cells, corrected_cells]
+    question: Which intake inventory, capture setup or source columns account for repeat gaps and independent corrections?
+    who: owner
+    may_change: [Revise your capture guide and time a representative pilot. Preserve the approved source and existing correction evidence.]
+  - id: custody-evidence
+    cadence: monthly
+    reads: [verified_deliveries, pending_retention, unreviewed_retention]
+    question: Which receipt, originals return or backup location delayed the documented handoff?
+    who: owner
+    may_change: [Clarify the named custodian, private route and due date in the next commission. Require new evidence for the outstanding item.]

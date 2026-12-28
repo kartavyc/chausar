@@ -1,0 +1,17 @@
+{
+  "note": "Fictional introduction and stand-in desk mailbox. No delivery is authorised by this test.",
+  "records": [
+    {
+      "ref": "permissioned-roll",
+      "type": "prd_intro",
+      "fields": {
+        "work_key": "fable-loan-roll",
+        "organisation_label": "Fable Harbour Tool Library",
+        "contact_label": "Robin Acre",
+        "email": "robin-acre@example.invalid",
+        "permission_ref": "Synthetic permission to reply once",
+        "buying_reason": "Searching the loan roll before a move"
+      }
+    }
+  ]
+}

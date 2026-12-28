@@ -1,0 +1,85 @@
+steps:
+  - id: scope
+    title: Commission one known register
+    owner: owner
+    consumes: [prd_order.work_key]
+    produces: [prd_order.classification, prd_order.authority_ref, prd_order.quote_ref, prd_order.register_label, prd_order.page_plan, prd_order.column_plan, prd_order.capture_mode, prd_order.recipient, prd_order.route_ref, prd_order.retention_ref, prd_order.customer]
+    checks: [authorised_scope]
+    how: Confirm authority and bill-to organisation. Walk the side inventory with the custodian and agree columns, capture, recipient, copy locations and the accepted quote before commissioning.
+    if_fails: Hold intake. Decline material outside the pilot scope and ask the records custodian to resolve unknown rights or a conflicting side inventory.
+  - id: capture
+    title: Register physical custody and capture the ordered sides
+    owner: owner
+    consumes: [prd_order.page_plan, prd_order.capture_mode]
+    produces: [prd_batch.batch_label, prd_batch.commission, prd_batch.customer, prd_batch.intake_ledger]
+    how: Check the binder label and page sides under the authorised holder. File the dated transfer receipt or client-side custody reference. Preserve the images and register the capture PDF digest before transcription.
+    if_fails: Pause on a physical count disagreement or damaged original. Record each missing side, obtain the custodian's decision and request a new capture if the image can be improved.
+  - id: verify-index
+    title: Check the page-to-row ledger and the independent comparison sample
+    owner: owner
+    consumes: [prd_batch.intake_ledger]
+    produces: []
+    workflow: prepare-index#inspect
+    checks: [visual_review]
+    how: Count intended data lines on each received side, including void lines. Enter a source pointer for each line, mark unreadable cells and obtain a second review for corrections. Check at least five percent of readable cells against spread-out pages and columns.
+    if_fails: Return duplicate lines, unsupported values or conflicting corrections for review. Leave unknown text unfilled and make the exception visible to the custodian.
+  - id: approve-pack
+    title: Approve exact pack inputs and the private delivery scope
+    owner: owner
+    consumes: [prd_batch.intake_ledger]
+    workflow: prepare-index#review
+    approval: true
+    produces: [prd_batch.prepared_pack, prd_batch.expected_sides, prd_batch.captured_sides, prd_batch.missing_sides, prd_batch.indexed_rows, prd_batch.sampled_cells, prd_batch.unreadable_cells, prd_batch.corrected_cells]
+    checks: [page_balance, visual_review]
+    how: Open the PDF and verify that the stored page count, sequence and edge margins match the ledger. Compare the named recipient and actual resolution records before approval. Open both generated files before handover.
+    if_fails: Hold the files. Confirm the physical side order and recapture or cancel the pack if input evidence changed after review.
+  - id: receive
+    title: Verify the custodian's acknowledgement for the exact delivered files
+    owner: owner
+    workflow: record-delivery#review
+    approval: true
+    consumes: [prd_batch.prepared_pack]
+    produces: [prd_batch.delivery_receipt]
+    how: Share privately through the agreed route. Compare the signed receipt with the authorisation, revision, PDF, CSV and reconciliation digests and the exception list before recording it.
+    if_fails: Hold acknowledgement and billing. Ask the authorised recipient for a receipt naming the exact files and all unresolved exceptions.
+  - id: inventory
+    title: Verify physical handback and every known digital copy
+    owner: owner
+    workflow: record-retention#review
+    approval: true
+    consumes: [prd_batch.delivery_receipt]
+    produces: [prd_batch.retention_inventory, prd_batch.retention_pending, prd_batch.retention_review_on]
+    checks: [closed_inventory]
+    how: Check the retained original or its signed return receipt. Compare each working, delivered and backup location to the written schedule and actual evidence. Assign dates to restricted and pending locations.
+    if_fails: Keep the inventory open. Identify which holder must confirm access, return or disposition and leave pending copies visible until the owner rechecks them.
+checks:
+  - {id: authorised_scope, title: The routine register has a written commission and custody terms, applies_to: prd_order, kind: rule, severity: block, rule: "state == 'commissioned' and fields.classification == 'routine' and not empty(fields.authority_ref) and not empty(fields.quote_ref) and not empty(fields.customer) and not empty(fields.recipient) and not empty(fields.route_ref) and not empty(fields.retention_ref) and not empty(fields.register_label) and not empty(fields.capture_mode) and not empty(fields.page_plan) and not empty(fields.column_plan)", fail: Confirm written authority and the exact scope with the named custodian before proceeding.}
+  - {id: page_balance, title: Approved package counts balance with the source inventory, applies_to: prd_batch, kind: rule, severity: block, rule: "not empty(fields.prepared_pack) and coalesce(fields.captured_sides, 0) > 0 and fields.expected_sides == fields.captured_sides + fields.missing_sides and coalesce(fields.indexed_rows, 0) > 0 and coalesce(fields.sampled_cells, 0) > 0", fail: Reconcile the expected sides and independently checked rows before handover.}
+  - {id: closed_inventory, title: Verified disposition evidence is recorded with the acknowledged revision, applies_to: prd_batch, kind: rule, severity: block, rule: "not empty(fields.delivery_receipt) and not empty(fields.retention_inventory) and coalesce(fields.retention_pending, -1) >= 0", fail: Get the matching package receipt and the location-by-location inventory before recording copy review.}
+  - id: visual_review
+    title: Physical sources and independent checks agree with the approved index
+    applies_to: prd_batch
+    kind: judge
+    severity: warn
+    rubric:
+      - Read the exact captured sides and compare their order, margins and notes with the custodian's expected side inventory.
+      - Trace sample and correction values to their image, side, line and approved column. Check that two people performed the evidenced review where required.
+      - Compare the privately signed delivery and physical custody receipts with the named persons and files they actually cover.
+    fail: Hold the handover and ask the custodian or reviewer for the missing evidence.
+evidence:
+  - {id: custody-record, what: "Register label, ordered side plan, observed holder, location, date and transfer reference when relevant.", proves: The physical register and expected sides at the point of capture., kind: record, required_for: [capture, approve-pack]}
+  - {id: comparison, what: "Signed column plan, page and line references, sample observations and before and after correction records.", proves: How each index entry and exception can be reviewed from its actual source., kind: record, required_for: [verify-index, approve-pack]}
+  - {id: file-reconciliation, what: "Reviewed capture PDF, generated CSV and page reconciliation tied to SHA-256 digests.", proves: The exact reviewed files and where each row can be located., kind: file, required_for: [approve-pack, receive]}
+  - {id: receipts, what: Dated signed acknowledgement file and a separately observed copy and originals inventory., proves: Which recipient acknowledged the exact revision and which locations still need follow-up., kind: record, required_for: [receive, inventory]}
+exceptions:
+  - {id: missing-side, when: A side in the signed inventory has no corresponding capture., handled_by: owner, action: Check the binder with its custodian and enter the specific missing side with their permission to proceed before offering a partial pack.}
+  - {id: unclear-line, when: A cell is unreadable or a required source field is blank., handled_by: owner, action: Log the image pointer and leave the value empty. Request a recapture or have the custodian acknowledge the exception.}
+  - {id: duplicated-line, when: Two entries claim the same captured side and source line or two corrections target one cell., handled_by: owner, action: Return to the paper and have the independent reviewer verify the selected value before rerunning the ledger.}
+  - {id: disputed-custody, when: Originals or copies cannot be matched to the named custodian or approved location., handled_by: owner, action: "Stop capture and sharing, preserve the transfer evidence and use the agreed private incident route with the records custodian."}
+  - {id: unsigned-delivery, when: The authorised recipient has not acknowledged the exact files., handled_by: owner, action: Keep the pack unbilled and ask for the signed revision and matching exceptions via the agreed private route., raise_after_hours: 72, detect: {type: prd_batch, state: approved, if: "empty(fields.delivery_receipt)"}}
+  - {id: pending-copy-review, when: A backup or original transfer remains pending or a retained location comes due., handled_by: owner, action: Recheck each open location and record current custody evidence separately from the delivery receipt., raise_after_hours: 24, detect: {type: prd_batch, state: retention_reviewed, if: "coalesce(fields.retention_pending, 0) > 0 or (not empty(fields.retention_review_on) and days_until(fields.retention_review_on) <= 0)"}}
+first_delivery:
+  - Count the register sides with the authorised holder and agree an ordered inventory, location and written copy schedule.
+  - Capture the sides in order and compare the actual PDF page count, edge margins and each missing side decision.
+  - Verify the independent comparison and every corrected cell. Open the generated CSV and reconciliation and follow a row back to the matching PDF page and source line.
+  - Privately hand over the pinned version, collect a receipt listing all three digests and exceptions, and observe the originals and copy locations before recording retention.

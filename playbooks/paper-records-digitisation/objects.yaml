@@ -1,0 +1,95 @@
+types:
+  - name: prd_intro
+    title: Register introduction
+    plural: Register introductions
+    icon: list
+    description: A one-time reply request from the records custodian or a documented introduction.
+    title_field: work_key
+    fields:
+      - {name: work_key, title: Agreed organisation and register key, kind: text, required: true}
+      - {name: organisation_label, title: Organisation, kind: text, required: true}
+      - {name: contact_label, title: Requesting custodian, kind: text, sensitive: true}
+      - {name: email, title: Requested reply address, kind: email, sensitive: true}
+      - {name: permission_ref, title: One-reply permission reference, kind: text, sensitive: true}
+      - {name: buying_reason, title: Reason the custodian gave, kind: text}
+    states:
+      states:
+        - {name: queued, explain: Waiting for the desk to verify the one-reply request.}
+        - {name: prepared, explain: The request was used to prepare the first reply or matched to a processed request., final: true}
+        - {name: declined, explain: The owner could not confirm permission or fit., final: true}
+      transitions:
+        - {from: queued, event: prepare, to: prepared, by: [owner, system]}
+        - {from: queued, event: decline, to: declined, by: [owner]}
+  - name: prd_order
+    title: Register commission
+    plural: Register commissions
+    icon: document
+    description: Written authority, named recipient and a scope for exactly one physical register.
+    title_field: work_key
+    fields:
+      - {name: work_key, title: Organisation and register key, kind: text, required: true}
+      - {name: organisation_label, title: Organisation, kind: text, required: true}
+      - {name: contact_label, title: Records custodian, kind: text, sensitive: true}
+      - {name: buying_reason, title: Reason for indexing, kind: text}
+      - {name: introduction, title: Originating one-reply request, kind: relation, to: prd_intro}
+      - {name: classification, title: Work classification, kind: select, options: [routine, restricted, fragile, unsupported_script, destruction_request]}
+      - {name: authority_ref, title: Written authority and scope reference, kind: text, sensitive: true}
+      - {name: quote_ref, title: Accepted fixed-fee quote reference, kind: text, sensitive: true}
+      - {name: register_label, title: Label on the physical register, kind: text}
+      - {name: page_plan, title: Ordered expected side labels in JSON, kind: long_text, sensitive: true}
+      - {name: column_plan, title: Approved searchable fields in JSON, kind: long_text, sensitive: true}
+      - {name: capture_mode, title: Physical custody arrangement, kind: select, options: [client_kept, desk_received]}
+      - {name: recipient, title: Authorised acknowledgement signer, kind: text, sensitive: true}
+      - {name: route_ref, title: Agreed private delivery route reference, kind: text, sensitive: true}
+      - {name: retention_ref, title: Approved copy and retention schedule reference, kind: text, sensitive: true}
+      - {name: customer, title: Billed customer, kind: relation, to: customer}
+    states:
+      states:
+        - {name: enquiry, explain: A permissioned request is waiting for the scope discussion.}
+        - {name: scoped, explain: "The owner is gathering the approved page plan, columns and private terms."}
+        - {name: commissioned, explain: The named custodian authorised this exact register.}
+        - {name: complete, explain: The owner closed the commission after the register and copy review., final: true}
+        - {name: declined, explain: The owner declined a request or stopped it before commissioning., final: true}
+      transitions:
+        - {from: enquiry, event: scope, to: scoped, by: [owner]}
+        - {from: enquiry, event: decline, to: declined, by: [owner]}
+        - {from: scoped, event: decline, to: declined, by: [owner]}
+        - {from: scoped, event: commission, to: commissioned, guard: "fields.classification == 'routine' and not empty(fields.authority_ref) and not empty(fields.quote_ref) and not empty(fields.customer) and not empty(fields.recipient) and not empty(fields.route_ref) and not empty(fields.retention_ref) and not empty(fields.register_label) and not empty(fields.capture_mode) and not empty(fields.page_plan) and not empty(fields.column_plan)", by: [owner]}
+        - {from: commissioned, event: finish, to: complete, by: [owner]}
+  - name: prd_batch
+    title: Register evidence batch
+    plural: Register evidence batches
+    icon: list
+    description: One physical register and its versioned index, acknowledged handover and verified copy inventory.
+    title_field: batch_label
+    fields:
+      - {name: batch_label, title: Desk batch label, kind: text, required: true}
+      - {name: commission, title: Register commission, kind: relation, to: prd_order, required: true}
+      - {name: customer, title: Billed customer, kind: relation, to: customer}
+      - {name: intake_ledger, title: Page and row reconciliation JSON, kind: long_text, sensitive: true}
+      - {name: prepared_pack, title: Immutable approved package references, kind: json, sensitive: true}
+      - {name: expected_sides, title: Expected page sides, kind: integer}
+      - {name: captured_sides, title: Captured page sides, kind: integer}
+      - {name: missing_sides, title: Missing page sides, kind: integer}
+      - {name: indexed_rows, title: Indexed source lines, kind: integer}
+      - {name: sampled_cells, title: Independently compared cells, kind: integer}
+      - {name: unreadable_cells, title: Unreadable cells, kind: integer}
+      - {name: corrected_cells, title: Approved manual corrections, kind: integer}
+      - {name: delivery_receipt, title: Verified acknowledgement, kind: json, sensitive: true}
+      - {name: retention_inventory, title: Latest verified copy and originals inventory, kind: json, sensitive: true}
+      - {name: retention_review_on, title: Earliest copy or originals review, kind: date}
+      - {name: retention_pending, title: Copy locations awaiting follow-up, kind: integer}
+    states:
+      states:
+        - {name: collecting, explain: "The owner is reconciling pages, custody and source lines."}
+        - {name: approved, explain: "An exact PDF, index and reconciliation have been approved for private handover."}
+        - {name: acknowledged, explain: The named custodian acknowledged the actual approved files. Copy review is outstanding.}
+        - {name: retention_reviewed, explain: A verified disposition or an explicit hold is recorded for each known copy., final: true}
+        - {name: stopped, explain: Intake stopped before there was a verified handover., final: true}
+      transitions:
+        - {from: collecting, event: approve_pack, to: approved, guard: "not empty(fields.prepared_pack) and fields.expected_sides == fields.captured_sides + fields.missing_sides and fields.indexed_rows > 0", by: [system, owner]}
+        - {from: collecting, event: stop, to: stopped, by: [owner]}
+        - {from: approved, event: revise_pack, to: collecting, guard: "empty(fields.delivery_receipt)", by: [owner]}
+        - {from: approved, event: acknowledge, to: acknowledged, guard: "not empty(fields.delivery_receipt)", by: [system, owner]}
+        - {from: approved, event: stop, to: stopped, guard: "empty(fields.delivery_receipt)", by: [owner]}
+        - {from: acknowledged, event: review_retention, to: retention_reviewed, guard: "not empty(fields.retention_inventory)", by: [system, owner]}

@@ -1,0 +1,859 @@
+{
+  "id": "acknowledged-package",
+  "title": "Reconcile missing and unreadable material, then verify exact delivery and copy status",
+  "kind": "normal",
+  "fixtures": [
+    "fixtures/fictional-workshop.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "customer",
+          "fields": {
+            "name": "Fable Harbour Workshop",
+            "address": "19 Fictional Workyard, Pune 411045",
+            "region": "Maharashtra"
+          }
+        },
+        "expect": {
+          "output": {
+            "title": "Fable Harbour Workshop"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:fable-tools",
+          "fields": {
+            "customer": "$record:customer:Fable Harbour Workshop"
+          }
+        },
+        "expect": {
+          "output": {
+            "state": "scoped"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "playbooks.move",
+        "input": {
+          "installation": "$installation",
+          "record": "$fixture:fable-tools",
+          "event": "commission"
+        },
+        "expect": {
+          "output": {
+            "state": "commissioned"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:fable-tools-batch",
+          "fields": {
+            "customer": "$record:customer:Fable Harbour Workshop"
+          }
+        },
+        "expect": {
+          "output": {
+            "state": "collecting"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "playbooks.run_check",
+        "input": {
+          "installation": "$installation",
+          "check": "authorised_scope",
+          "record": "$fixture:fable-tools"
+        },
+        "expect": {
+          "output": {
+            "pass": true
+          }
+        }
+      }
+    },
+    {
+      "qualify": {
+        "record": "fable-tools",
+        "expect": {
+          "tier": "ready",
+          "points": 6
+        }
+      }
+    },
+    {
+      "render": {
+        "message": "scope-offer",
+        "record": "fable-tools",
+        "expect": {
+          "contains": [
+            "fixed fee",
+            "one agreed register",
+            "recipient"
+          ]
+        }
+      }
+    },
+    {
+      "render": {
+        "message": "intake-guide",
+        "record": "fable-tools",
+        "expect": {
+          "contains": [
+            "absent sides",
+            "copy schedule"
+          ]
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "registers/fable-tools/capture.pdf",
+          "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFs0IDAgUiA2IDAgUl0gL0NvdW50IDIgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago0IDAgb2JqCjw8IC9UeXBlIC9QYWdlIC9QYXJlbnQgMiAwIFIgL01lZGlhQm94IFswIDAgNjEyIDc5Ml0gL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgMyAwIFIgPj4gPj4gL0NvbnRlbnRzIDUgMCBSID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggMTUyID4+CnN0cmVhbQpCVCAvRjEgMTIgVGYgMTQgVEwgNDAgNzQwIFRkIChGYWJsZSBIYXJib3VyIFdvcmtzaG9wIC0gV2ludGVyIHRvb2xzIHJvbGwgLSAwMXIpIFRqIFQqIChXVC0wMSBCZW5jaCB2aXNlIDIpIFRqIFQqIChXVC0wMiBEcmlsbCBwcmVzcyBbc211ZGdlZF0pIFRqIFQqIEVUCmVuZHN0cmVhbQplbmRvYmoKNiAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDYxMiA3OTJdIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDMgMCBSID4+ID4+IC9Db250ZW50cyA3IDAgUiA+PgplbmRvYmoKNyAwIG9iago8PCAvTGVuZ3RoIDEyOSA+PgpzdHJlYW0KQlQgL0YxIDEyIFRmIDE0IFRMIDQwIDc0MCBUZCAoRmFibGUgSGFyYm91ciBXb3Jrc2hvcCAtIFdpbnRlciB0b29scyByb2xsIC0gMDJyKSBUaiBUKiAoT25lIGxpbmUgY2FuY2VsbGVkIGJ5IGN1c3RvZGlhbikgVGogVCogRVQKZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgOAowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTIxIDAwMDAwIG4gCjAwMDAwMDAxOTEgMDAwMDAgbiAKMDAwMDAwMDMxNyAwMDAwMCBuIAowMDAwMDAwNTE5IDAwMDAwIG4gCjAwMDAwMDA2NDUgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA4IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgo4MjQKJSVFT0YK"
+        },
+        "expect": {
+          "output": {
+            "path": "registers/fable-tools/capture.pdf",
+            "sha256": "62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616",
+            "version": 1
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-introductions",
+        "input": {},
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "done",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-index",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch"
+        },
+        "choices": {
+          "review": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true,
+                    "summary": {
+                      "revision": "fable-tools-v2",
+                      "register": "Winter tools roll",
+                      "expected": 3,
+                      "captured": 2,
+                      "missing": 1,
+                      "rows": 3,
+                      "readable": 5,
+                      "unreadable": 1,
+                      "corrections": 1,
+                      "sampled": 1,
+                      "exceptions": [
+                        "missing:01v",
+                        "unreadable:01r:2:count",
+                        "void:02r:1"
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "node_id": "cover",
+                "state": "done",
+                "output": {
+                  "body": "Register Winter tools roll · revision fable-tools-v2\n\nExpected sides: 3. Captured: 2. Missing: 1.\nIndexed source lines: 3. Independently sampled cells: 1. Reviewed corrections: 1. Unreadable cells: 1.\n\nThe CSV has the original side label, PDF page and source line for each row. Open the reconciliation to see the expected side order and the status of an empty field or void line. Compare the source image before using a value in another system.\n\n\nPlease check these exception identifiers against the reconciliation.\n- missing:01v\n- unreadable:01r:2:count\n- void:02r:1\n\nPlease include the revision and the exception identifiers above in your signed acknowledgement using the agreed private route. Record these SHA-256 digests as well.\n\n- Capture PDF 62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\n- Search index CSV d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\n- Page and row reconciliation 8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\n\nMerefield Index Desk\n"
+                }
+              },
+              {
+                "node_id": "ready",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-index",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "playbooks.run_check",
+        "input": {
+          "installation": "$installation",
+          "check": "page_balance",
+          "record": "$fixture:fable-tools-batch"
+        },
+        "expect": {
+          "output": {
+            "pass": true
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:fable-tools-batch"
+        },
+        "expect": {
+          "output": {
+            "state": "approved",
+            "fields": {
+              "missing_sides": 1,
+              "captured_sides": 2,
+              "unreadable_cells": 1,
+              "sampled_cells": 1,
+              "corrected_cells": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "draft-invoice",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "invoice"
+        },
+        "expect": {
+          "output": {
+            "total": 0
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.read",
+        "input": {
+          "path": "registers/fable-tools/fable-tools-v2/index.csv"
+        },
+        "expect": {
+          "output": {
+            "text": "\"source_side\",\"pdf_page\",\"source_line\",\"row_status\",\"entry_code\",\"item\",\"count\",\"exceptions\"\r\n\"01r\",\"1\",\"1\",\"entry\",\"WT-01\",\"Bench vise\",\"2\",\"\"\r\n\"01r\",\"1\",\"2\",\"entry\",\"WT-02\",\"Drill press\",\"\",\"unreadable:01r:2:count\"\r\n\"02r\",\"2\",\"1\",\"void\",\"\",\"\",\"\",\"void:02r:1\"\r\n",
+            "file": {
+              "sha256": "d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66",
+              "version": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.read",
+        "input": {
+          "path": "registers/fable-tools/fable-tools-v2/reconciliation.json"
+        },
+        "expect": {
+          "output": {
+            "text": "{\n  \"summary\": {\n    \"revision\": \"fable-tools-v2\",\n    \"register\": \"Winter tools roll\",\n    \"expected\": 3,\n    \"captured\": 2,\n    \"missing\": 1,\n    \"rows\": 3,\n    \"readable\": 5,\n    \"unreadable\": 1,\n    \"corrections\": 1,\n    \"sampled\": 1,\n    \"exceptions\": [\n      \"missing:01v\",\n      \"unreadable:01r:2:count\",\n      \"void:02r:1\"\n    ]\n  },\n  \"pdf\": {\n    \"path\": \"registers/fable-tools/capture.pdf\",\n    \"sha256\": \"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\"\n  },\n  \"columns\": [\n    {\n      \"key\": \"entry_code\",\n      \"label\": \"Entry code\",\n      \"required\": true,\n      \"kind\": \"code\",\n      \"unique\": true\n    },\n    {\n      \"key\": \"item\",\n      \"label\": \"Item\",\n      \"required\": true\n    },\n    {\n      \"key\": \"count\",\n      \"label\": \"Count\",\n      \"required\": true,\n      \"kind\": \"integer\"\n    }\n  ],\n  \"pages\": [\n    {\n      \"label\": \"01r\",\n      \"status\": \"limited\",\n      \"pdf_page\": 1,\n      \"lines\": 2,\n      \"reason\": \"Second count is smudged\"\n    },\n    {\n      \"label\": \"01v\",\n      \"status\": \"missing\",\n      \"reason\": \"Side absent at intake\"\n    },\n    {\n      \"label\": \"02r\",\n      \"status\": \"legible\",\n      \"pdf_page\": 2,\n      \"lines\": 1\n    }\n  ],\n  \"index\": [\n    {\n      \"source_side\": \"01r\",\n      \"pdf_page\": 1,\n      \"source_line\": 1,\n      \"row_status\": \"entry\",\n      \"cells\": {\n        \"entry_code\": {\n          \"status\": \"readable\",\n          \"value\": \"WT-01\"\n        },\n        \"item\": {\n          \"status\": \"readable\",\n          \"value\": \"Bench vise\"\n        },\n        \"count\": {\n          \"status\": \"readable\",\n          \"value\": \"2\"\n        }\n      },\n      \"exceptions\": []\n    },\n    {\n      \"source_side\": \"01r\",\n      \"pdf_page\": 1,\n      \"source_line\": 2,\n      \"row_status\": \"entry\",\n      \"cells\": {\n        \"entry_code\": {\n          \"status\": \"readable\",\n          \"value\": \"WT-02\"\n        },\n        \"item\": {\n          \"status\": \"readable\",\n          \"value\": \"Drill press\"\n        },\n        \"count\": {\n          \"status\": \"unreadable\",\n          \"evidence_ref\": \"01r line 2 right column\"\n        }\n      },\n      \"exceptions\": [\n        \"unreadable:01r:2:count\"\n      ]\n    },\n    {\n      \"source_side\": \"02r\",\n      \"pdf_page\": 2,\n      \"source_line\": 1,\n      \"row_status\": \"void\",\n      \"cells\": {},\n      \"exceptions\": [\n        \"void:02r:1\"\n      ]\n    }\n  ],\n  \"exceptions\": [\n    {\n      \"id\": \"missing:01v\",\n      \"side\": \"01v\"\n    },\n    {\n      \"id\": \"unreadable:01r:2:count\",\n      \"side\": \"01r\",\n      \"line\": 2,\n      \"column\": \"count\"\n    },\n    {\n      \"id\": \"void:02r:1\",\n      \"side\": \"02r\",\n      \"line\": 1\n    }\n  ],\n  \"reviewed_corrections\": [\n    {\n      \"side\": \"01r\",\n      \"line\": 1,\n      \"column\": \"count\",\n      \"reviewed_on\": \"2026-12-16\"\n    }\n  ]\n}\n",
+            "file": {
+              "sha256": "8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c",
+              "version": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-delivery",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch",
+          "receipt": "{\"revision\":\"fable-tools-v2\",\"recipient\":\"A substitute custodian\",\"route_ref\":\"Handoff D-17\",\"received_on\":\"2026-12-16\",\"evidence_path\":\"registers/fable-tools/acknowledgement.pdf\",\"evidence_sha256\":\"7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243\",\"exceptions\":[\"missing:01v\",\"unreadable:01r:2:count\",\"void:02r:1\"],\"digests\":{\"pdf\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"index\":\"d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\",\"reconciliation\":\"8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\"}}"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "verify",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false
+                  }
+                }
+              },
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-delivery",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch",
+          "receipt": "{\"revision\":\"fable-tools-v2\",\"recipient\":\"Mira Holt\",\"route_ref\":\"Handoff D-17\",\"received_on\":\"2026-12-16\",\"evidence_path\":\"registers/fable-tools/acknowledgement.pdf\",\"evidence_sha256\":\"7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243\",\"exceptions\":[\"unreadable:01r:2:count\",\"void:02r:1\"],\"digests\":{\"pdf\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"index\":\"d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\",\"reconciliation\":\"8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\"}}"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "verify",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false
+                  }
+                }
+              },
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "registers/fable-tools/acknowledgement.pdf",
+          "base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFs0IDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago0IDAgb2JqCjw8IC9UeXBlIC9QYWdlIC9QYXJlbnQgMiAwIFIgL01lZGlhQm94IFswIDAgNjEyIDc5Ml0gL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgMyAwIFIgPj4gPj4gL0NvbnRlbnRzIDUgMCBSID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNDM2ID4+CnN0cmVhbQpCVCAvRjEgMTIgVGYgMTQgVEwgNDAgNzQwIFRkIChNaXJhIEhvbHQgYWNrbm93bGVkZ2VzIGZhYmxlLXRvb2xzLXYyIHZpYSBIYW5kb2ZmIEQtMTcgb24gMjAyNi0xMi0xNi4pIFRqIFQqIChDYXB0dXJlIFBERiA2MjY1NWQ2M2I3MTBmNWEzYWNkNGYwZDgyNjI5ZTQxYmFiNGI4MGFmNDNlYzcxMTQzZWZlYWMzZWQ5ZDczNjE2KSBUaiBUKiAoU2VhcmNoIGluZGV4IGQyNTkzMjMzYzgxMGRjNDhkNmE5MmI4NDQxMWI2YTdmY2M4ZmYyMTZlMTkzMGNhYjEzYzI0OGZjMDM4M2JiNjYpIFRqIFQqIChSZWNvbmNpbGlhdGlvbiA4MTE3ZGM5MDkwNzkyMDFjYTkyMTQ1ZmE1MDg2YzVjYjE5NjhjMzZhNzA3MzJlOWMwMjBlZTlmNWY2ZGVjNTRjKSBUaiBUKiAoRXhjZXB0aW9ucyBtaXNzaW5nOjAxdiwgdW5yZWFkYWJsZTowMXI6Mjpjb3VudCwgdm9pZDowMnI6MSkgVGogVCogRVQKZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAxODUgMDAwMDAgbiAKMDAwMDAwMDMxMSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjc5NwolJUVPRgo="
+        },
+        "expect": {
+          "output": {
+            "path": "registers/fable-tools/acknowledgement.pdf",
+            "sha256": "7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243",
+            "version": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "registers/fable-tools/fable-tools-v2/index.csv",
+          "text": "Temporary fictional mismatch",
+          "expect_version": 1
+        },
+        "expect": {
+          "output": {
+            "version": 2
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-delivery",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch",
+          "receipt": "{\"revision\":\"fable-tools-v2\",\"recipient\":\"Mira Holt\",\"route_ref\":\"Handoff D-17\",\"received_on\":\"2026-12-16\",\"evidence_path\":\"registers/fable-tools/acknowledgement.pdf\",\"evidence_sha256\":\"7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243\",\"exceptions\":[\"missing:01v\",\"unreadable:01r:2:count\",\"void:02r:1\"],\"digests\":{\"pdf\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"index\":\"d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\",\"reconciliation\":\"8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\"}}"
+        },
+        "choices": {
+          "review": "record"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "files_match",
+                "state": "done"
+              },
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:fable-tools-batch"
+        },
+        "expect": {
+          "output": {
+            "state": "approved"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "files.write",
+        "input": {
+          "path": "registers/fable-tools/fable-tools-v2/index.csv",
+          "text": "\"source_side\",\"pdf_page\",\"source_line\",\"row_status\",\"entry_code\",\"item\",\"count\",\"exceptions\"\r\n\"01r\",\"1\",\"1\",\"entry\",\"WT-01\",\"Bench vise\",\"2\",\"\"\r\n\"01r\",\"1\",\"2\",\"entry\",\"WT-02\",\"Drill press\",\"\",\"unreadable:01r:2:count\"\r\n\"02r\",\"2\",\"1\",\"void\",\"\",\"\",\"\",\"void:02r:1\"\r\n",
+          "expect_version": 2
+        },
+        "expect": {
+          "output": {
+            "sha256": "d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66",
+            "version": 3
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-delivery",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch",
+          "receipt": "{\"revision\":\"fable-tools-v2\",\"recipient\":\"Mira Holt\",\"route_ref\":\"Handoff D-17\",\"received_on\":\"2026-12-16\",\"evidence_path\":\"registers/fable-tools/acknowledgement.pdf\",\"evidence_sha256\":\"7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243\",\"exceptions\":[\"missing:01v\",\"unreadable:01r:2:count\",\"void:02r:1\"],\"digests\":{\"pdf\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"index\":\"d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\",\"reconciliation\":\"8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\"}}"
+        },
+        "choices": {
+          "review": "record"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "files_match",
+                "state": "done"
+              },
+              {
+                "node_id": "note",
+                "state": "done",
+                "output": {
+                  "body": "Mira Holt acknowledged Winter tools roll, revision fable-tools-v2, on 2026-12-16 under the agreed delivery reference Handoff D-17.\n\nThe recorded SHA-256 digests are:\n\n- Capture PDF 62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\n- Search index CSV d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\n- Page and row reconciliation 8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\n- Signed acknowledgement 7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243\n\n\nThe acknowledgement includes these exceptions:\n- missing:01v\n- unreadable:01r:2:count\n- void:02r:1\n\nThe originals and the locations of copies are recorded separately in the custody review.\n\nMerefield Index Desk\n"
+                }
+              },
+              {
+                "node_id": "done",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:fable-tools-batch"
+        },
+        "expect": {
+          "output": {
+            "state": "acknowledged",
+            "fields": {
+              "delivery_receipt": {
+                "revision": "fable-tools-v2",
+                "recipient": "Mira Holt",
+                "route_ref": "Handoff D-17",
+                "received_on": "2026-12-16",
+                "evidence_path": "registers/fable-tools/acknowledgement.pdf",
+                "evidence_sha256": "7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243",
+                "exceptions": [
+                  "missing:01v",
+                  "unreadable:01r:2:count",
+                  "void:02r:1"
+                ],
+                "digests": {
+                  "pdf": "62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616",
+                  "index": "d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66",
+                  "reconciliation": "8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-retention",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch",
+          "inventory": "{\"revision\":\"fable-tools-v2\",\"schedule_ref\":\"Copy schedule RC-17\",\"checked_by\":\"Lane Frost\",\"checked_on\":\"2026-12-16\",\"originals\":{\"status\":\"returned\",\"custodian\":\"Mira Holt\",\"location\":\"Workshop binder cupboard\",\"evidence_ref\":\"Signed originals return TX-18\",\"observed_on\":\"2026-12-16\"},\"copies\":[{\"id\":\"capture_pdf\",\"status\":\"restricted\",\"location\":\"Desk capture area\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-1\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"review_on\":\"2027-01-10\",\"reason\":\"Agreed review window\"},{\"id\":\"index_csv\",\"status\":\"restricted\",\"location\":\"Desk delivery area\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-2\",\"sha256\":\"d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\",\"review_on\":\"2027-01-10\",\"reason\":\"Agreed review window\"},{\"id\":\"reconciliation\",\"status\":\"restricted\",\"location\":\"Desk delivery area\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-3\",\"sha256\":\"8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\",\"review_on\":\"2027-01-10\",\"reason\":\"Agreed review window\"},{\"id\":\"acknowledgement\",\"status\":\"restricted\",\"location\":\"Desk signed receipts\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-4\",\"sha256\":\"7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243\",\"review_on\":\"2027-02-10\",\"reason\":\"Agreed receipt review window\"},{\"id\":\"working_copies\",\"status\":\"none_observed\",\"location\":\"Desk temporary scan folder\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Folder check WK-17\"},{\"id\":\"recipient_copy\",\"status\":\"client_control\",\"location\":\"Workshop private records area\",\"custodian\":\"Mira Holt\",\"evidence_ref\":\"Signed acknowledgement D-17\"},{\"id\":\"workspace_records\",\"status\":\"restricted\",\"location\":\"Restricted desk workspace and local version store\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Workspace access review WA-17\",\"review_on\":\"2027-02-10\",\"reason\":\"Retained evidence and history under the agreed schedule\"}]}"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false
+                  }
+                }
+              },
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-retention",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch",
+          "inventory": "{\"revision\":\"fable-tools-v2\",\"schedule_ref\":\"Copy schedule RC-17\",\"checked_by\":\"Lane Frost\",\"checked_on\":\"2026-12-16\",\"originals\":{\"status\":\"returned\",\"custodian\":\"Mira Holt\",\"location\":\"Workshop binder cupboard\",\"evidence_ref\":\"Signed originals return TX-18\",\"observed_on\":\"2026-12-16\"},\"copies\":[{\"id\":\"capture_pdf\",\"status\":\"restricted\",\"location\":\"Desk capture area\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-1\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"review_on\":\"2027-01-10\",\"reason\":\"Agreed review window\"},{\"id\":\"index_csv\",\"status\":\"restricted\",\"location\":\"Desk delivery area\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-2\",\"sha256\":\"d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\",\"review_on\":\"2027-01-10\",\"reason\":\"Agreed review window\"},{\"id\":\"reconciliation\",\"status\":\"restricted\",\"location\":\"Desk delivery area\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-3\",\"sha256\":\"8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\",\"review_on\":\"2027-01-10\",\"reason\":\"Agreed review window\"},{\"id\":\"acknowledgement\",\"status\":\"restricted\",\"location\":\"Desk signed receipts\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-4\",\"sha256\":\"7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243\",\"review_on\":\"2027-02-10\",\"reason\":\"Agreed receipt review window\"},{\"id\":\"working_copies\",\"status\":\"none_observed\",\"location\":\"Desk temporary scan folder\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Folder check WK-17\"},{\"id\":\"recipient_copy\",\"status\":\"client_control\",\"location\":\"Workshop private records area\",\"custodian\":\"Mira Holt\",\"evidence_ref\":\"Signed acknowledgement D-17\"},{\"id\":\"backups\",\"status\":\"backup_pending\",\"location\":\"Desk offsite backup rotation\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Rotation ticket BK-17\",\"review_on\":\"2026-12-24\",\"reason\":\"Rotation has not been observed\"},{\"id\":\"workspace_records\",\"status\":\"restricted\",\"location\":\"Restricted desk workspace and local version store\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Workspace access review WA-17\",\"review_on\":\"2027-02-10\",\"reason\":\"Retained evidence and history under the agreed schedule\"}]}"
+        },
+        "choices": {
+          "review": "record"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true,
+                    "snapshot": {
+                      "pending": 1,
+                      "next_review": "2026-12-24"
+                    }
+                  }
+                }
+              },
+              {
+                "node_id": "note",
+                "state": "done",
+                "output": {
+                  "body": "Copy review for fable-tools-v2 on 2026-12-16 by Lane Frost. The agreed schedule reference is Copy schedule RC-17.\n\nPhysical originals: signed return verified. Holder Mira Holt. Location Workshop binder cupboard. Evidence Signed originals return TX-18, observed on 2026-12-16.\n\n- Signed acknowledgement PDF at Desk signed receipts, holder Lane Frost. Restricted copy retained. Evidence Access check AC-4. SHA-256 7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243. Review on 2027-02-10. Detail Agreed receipt review window.\n- Backups at Desk offsite backup rotation, holder Lane Frost. Backup follow-up pending. Evidence Rotation ticket BK-17. Review on 2026-12-24. Detail Rotation has not been observed.\n- Capture PDF at Desk capture area, holder Lane Frost. Restricted copy retained. Evidence Access check AC-1. SHA-256 62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616. Review on 2027-01-10. Detail Agreed review window.\n- Search index CSV at Desk delivery area, holder Lane Frost. Restricted copy retained. Evidence Access check AC-2. SHA-256 d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66. Review on 2027-01-10. Detail Agreed review window.\n- Recipient package at Workshop private records area, holder Mira Holt. Under client control. Evidence Signed acknowledgement D-17.\n- Page and row reconciliation at Desk delivery area, holder Lane Frost. Restricted copy retained. Evidence Access check AC-3. SHA-256 8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c. Review on 2027-01-10. Detail Agreed review window.\n- Working copies at Desk temporary scan folder, holder Lane Frost. No copy observed in this location. Evidence Folder check WK-17.\n- Workspace records, prior file versions and workflow history at Restricted desk workspace and local version store, holder Lane Frost. Restricted copy retained. Evidence Workspace access review WA-17. Review on 2027-02-10. Detail Retained evidence and history under the agreed schedule.\n\nPending backup or originals follow-ups: 1. The earliest review date for a restricted copy or pending location is 2026-12-24.\n\nMerefield Index Desk\n"
+                }
+              },
+              {
+                "node_id": "done",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "playbooks.run_check",
+        "input": {
+          "installation": "$installation",
+          "check": "closed_inventory",
+          "record": "$fixture:fable-tools-batch"
+        },
+        "expect": {
+          "output": {
+            "pass": true
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:fable-tools-batch"
+        },
+        "expect": {
+          "output": {
+            "state": "retention_reviewed",
+            "fields": {
+              "retention_pending": 1,
+              "retention_review_on": "2026-12-24"
+            }
+          }
+        }
+      }
+    },
+    {
+      "next_day": {
+        "days": 17
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-index",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-delivery",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch",
+          "receipt": "{\"revision\":\"fable-tools-v2\",\"recipient\":\"Mira Holt\",\"route_ref\":\"Handoff D-17\",\"received_on\":\"2026-12-16\",\"evidence_path\":\"registers/fable-tools/acknowledgement.pdf\",\"evidence_sha256\":\"7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243\",\"exceptions\":[\"missing:01v\",\"unreadable:01r:2:count\",\"void:02r:1\"],\"digests\":{\"pdf\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"index\":\"d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\",\"reconciliation\":\"8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\"}}"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-retention",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch",
+          "inventory": "{\"revision\":\"fable-tools-v2\",\"schedule_ref\":\"Copy schedule RC-17\",\"checked_by\":\"Lane Frost\",\"checked_on\":\"2027-01-02\",\"originals\":{\"status\":\"returned\",\"custodian\":\"Mira Holt\",\"location\":\"Workshop binder cupboard\",\"evidence_ref\":\"Signed originals return TX-18\",\"observed_on\":\"2026-12-16\"},\"copies\":[{\"id\":\"capture_pdf\",\"status\":\"restricted\",\"location\":\"Desk capture area\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-1\",\"sha256\":\"62655d63b710f5a3acd4f0d82629e41bab4b80af43ec71143efeac3ed9d73616\",\"review_on\":\"2027-01-10\",\"reason\":\"Agreed review window\"},{\"id\":\"index_csv\",\"status\":\"restricted\",\"location\":\"Desk delivery area\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-2\",\"sha256\":\"d2593233c810dc48d6a92b84411b6a7fcc8ff216e1930cab13c248fc0383bb66\",\"review_on\":\"2027-01-10\",\"reason\":\"Agreed review window\"},{\"id\":\"reconciliation\",\"status\":\"restricted\",\"location\":\"Desk delivery area\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-3\",\"sha256\":\"8117dc909079201ca92145fa5086c5cb1968c36a70732e9c020ee9f5f6dec54c\",\"review_on\":\"2027-01-10\",\"reason\":\"Agreed review window\"},{\"id\":\"acknowledgement\",\"status\":\"restricted\",\"location\":\"Desk signed receipts\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Access check AC-4\",\"sha256\":\"7460a3c64821fb3ebae0fe60d06734f4c6bdd4ac2ceafcbe6d42372fb85d2243\",\"review_on\":\"2027-02-10\",\"reason\":\"Agreed receipt review window\"},{\"id\":\"working_copies\",\"status\":\"none_observed\",\"location\":\"Desk temporary scan folder\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Folder check WK-17\"},{\"id\":\"recipient_copy\",\"status\":\"client_control\",\"location\":\"Workshop private records area\",\"custodian\":\"Mira Holt\",\"evidence_ref\":\"Signed acknowledgement D-17\"},{\"id\":\"backups\",\"status\":\"restricted\",\"location\":\"Desk offsite backup rotation\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Verified restricted backup BK-18\",\"review_on\":\"2027-01-15\",\"reason\":\"Restricted access confirmed for current generation\"},{\"id\":\"workspace_records\",\"status\":\"restricted\",\"location\":\"Restricted desk workspace and local version store\",\"custodian\":\"Lane Frost\",\"evidence_ref\":\"Workspace access review WA-17\",\"review_on\":\"2027-02-10\",\"reason\":\"Retained evidence and history under the agreed schedule\"}]}"
+        },
+        "choices": {
+          "review": "record"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true,
+                    "snapshot": {
+                      "pending": 0,
+                      "next_review": "2027-01-10"
+                    }
+                  }
+                }
+              },
+              {
+                "node_id": "done",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:fable-tools-batch"
+        },
+        "expect": {
+          "output": {
+            "state": "retention_reviewed",
+            "fields": {
+              "retention_pending": 0,
+              "retention_review_on": "2027-01-10"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "draft-invoice",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch"
+        },
+        "choices": {
+          "review": "draft"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "invoice",
+                "state": "done",
+                "output": {
+                  "state": "draft",
+                  "fields": {
+                    "total": {
+                      "minor": 240000,
+                      "currency": "INR"
+                    }
+                  }
+                }
+              },
+              {
+                "node_id": "billing_note",
+                "state": "done",
+                "output": {
+                  "body": "Money shows this invoice as draft. Compare the bill-to customer, line description, due date and tax treatment with the accepted quote. Confirm that the named records custodian acknowledged the exact package revision before using Money to issue the draft.\n"
+                }
+              },
+              {
+                "node_id": "done",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "draft-invoice",
+        "input": {
+          "batch_id": "$fixture:fable-tools-batch"
+        },
+        "choices": {
+          "review": "draft"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "invoice",
+                "state": "done",
+                "output": {
+                  "state": "draft",
+                  "fields": {
+                    "total": {
+                      "minor": 240000,
+                      "currency": "INR"
+                    }
+                  }
+                }
+              },
+              {
+                "node_id": "done",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "invoice"
+        },
+        "expect": {
+          "output": {
+            "total": 1
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

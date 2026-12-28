@@ -1,0 +1,61 @@
+format: 1
+id: paper-records-digitisation
+version: 1.0.0
+title: Paper register digitisation
+summary: Reconcile an authorised register against its page inventory, produce a reviewable index, and record the exact private delivery and remaining copies.
+category: operations
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+icon: list
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards, files]
+parameters:
+  - {id: trading_name, kind: text, question: What desk name should appear on documents?, sample: Merefield Index Desk, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which mailbox handles permissioned introductions?, sample: con_desk}
+  - {id: pilot_fee, kind: money, question: What is your fee for one authorised pilot register?, sample: "2400", shareable: false}
+  - {id: due_days, kind: integer, question: How many days after issue is payment due?, default: 14}
+  - {id: tax_treatment, kind: select, options: [none, igst, cgst_sgst], question: What tax treatment does your accountant use?, default: none}
+  - {id: tax_rate, kind: percent, question: What rate applies when GST is charged?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: What service code did your accountant confirm?, required: false, sample: "998599"}
+  - {id: reverse_charge, kind: boolean, question: Has your accountant advised reverse charge?, default: false}
+permissions:
+  - id: no-independent-sending
+    title: Keep communications with the desk owner
+    why: Neither evidence reviewer needs a mailbox or the authority to contact a records custodian.
+    rule: deny
+    tools: [inbox.send, outreach.start]
+    agents: [custody-reader, index-reviewer]
+  - id: review-invoice-issue
+    title: Require the owner's review before issuing an invoice
+    why: The desk compares the written quote, delivery receipt and tax treatment before issuing in Money.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - id: capture-offers
+    title: Document digitisation service listings
+    publisher: IndiaMART
+    url: https://m.indiamart.com/omrindiaoutsourcesagra/document-digitization-services.html
+    review_by: "2027-06-30"
+    supports: The supplied note records advertised scanning and data-entry offers at different rates. They are vendor claims and need a like-for-like local quotation.
+  - id: tender-scope
+    title: Listed government digitisation tender
+    publisher: Comptroller and Auditor General of India
+    url: https://cag.gov.in/uploads/tenders/tenders-RevisedNITDigitisation-05fd9ee83a524b5-42356095.pdf
+    review_by: "2027-06-30"
+    supports: The supplied research records scanning, indexing, quality review and storage as distinct scope items in a listed tender. The full tender was not reviewed.
+  - id: tesseract
+    title: Tesseract project
+    publisher: Tesseract OCR contributors
+    url: https://github.com/tesseract-ocr/tesseract
+    review_by: "2027-06-30"
+    supports: The supplied note identifies an Apache-2.0 local OCR option. Script support and accuracy for the actual type of register need a pilot.
+  - id: processing-research
+    title: Secondary overview of Indian data protection rules
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    review_by: "2027-06-30"
+    supports: The supplied note identifies processing authority and privacy as topics for the customer's adviser. It does not establish the rules for a particular register.
+changes: ["1.0.0: Add custody reconciliation, reviewable page and row indexing, receipted delivery and retention inventory."]

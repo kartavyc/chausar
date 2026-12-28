@@ -1,0 +1,19 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: receipted-pilot
+    title: Fixed fee for one acknowledged pilot register
+    every: once
+    for: {type: prd_batch, bill_to: customer, if: "in(state, ['acknowledged', 'retention_reviewed']) and not empty(fields.delivery_receipt) and coalesce(fields.indexed_rows, 0) > 0"}
+    components: [pilot]
+    message: invoice-note
+    approval: true
+terms: Draft after the acknowledgement month ends. The owner compares the buyer, written scope, agreed fee and tax treatment before issuing in Money.
+late:
+  - Review the issue date, due date and recorded payments before discussing a balance with the custodian's billing contact.
+  - Hold collection if the customer disputes the revision, agreed exceptions or amount.
+disputes: Compare the accepted quote and actual signed receipt with the draft or invoice. The owner records any agreed correction in Money.
+tax: Confirm treatment and service code with your accountant before issuing.

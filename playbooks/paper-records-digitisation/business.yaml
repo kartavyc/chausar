@@ -1,0 +1,75 @@
+customer:
+  who: School administrators, cooperatives and small operations offices with routine registers or forms and an identifiable records custodian.
+  size: One authorised pilot register at a time, up to 100 page sides and 500 index entries.
+  where: Start with nearby organisations that can capture in place or document both physical transfers and private access.
+  buyer: The administrator or records officer commissioning a searchable register and approving the page exceptions.
+  signals:
+    - An audit, relocation or staff handover has created a deadline for retrieving entries from paper.
+    - Staff already have scans but still open several files to find a dated entry or confirm that a page is missing.
+  not_for:
+    - Restricted or classified material, clinical or identity records, unstable originals requiring conservation or records of uncertain authority.
+    - An originals-destruction commission, a bulk scanning plant job or a register in a script the reviewer cannot read.
+problem:
+  statement: An unindexed scan can preserve the picture while leaving pages out of order and entries difficult to find or verify.
+  cost: Staff reopen folders and recount pages during reviews, and an unsupported transcription can be mistaken for a register fact.
+  alternatives:
+    - Obtain a scan-only quote and price the remaining indexing, custody and quality work separately.
+    - Scan in-house and keep a manually maintained index. Compare the time spent on double-checking entries and recovering missing pages.
+outcome:
+  statement: Give the custodian a searchable index whose entries can be checked against exact PDF pages and lines, with every expected side and exception explained.
+  measured_by: [verified_deliveries, missing_sides, unreadable_cells, corrected_cells, pending_retention]
+offer:
+  name: Searchable register pilot
+  summary: Produce a page-linked index for one authorised register and record the custodian's exact acknowledgement.
+  deliverables:
+    - {what: "A reviewed PDF paired with a searchable CSV and a reconciliation file showing expected sides, source lines, sampled cells and exceptions.", by: [capture, prepare-index]}
+    - {what: A record of the approved revision and named recipient's acknowledgement plus a separately verified custody and copy inventory., by: [record-delivery, record-retention]}
+  includes:
+    - {what: A bounded correction review with an old value and evidence reference for each approved change., by: [verify-index]}
+  excludes:
+    - Original destruction, conservation, legal retention advice, live database imports and unsupported handwriting interpretation.
+    - Medical, identity and formally restricted registers, specialist scanning hardware and unattended OCR or private delivery.
+  cycle: Intake, capture and index, independent review, private handover, acknowledgement, then copy reconciliation.
+  pilot: Start with one representative register. Review one sample together and use actual capture and verification time to quote a later register.
+pricing:
+  model: One fixed pilot-register fee after acknowledgement, including the agreed correction review. Quote each new register separately.
+  components:
+    - {id: pilot, label: Authorised register indexing pilot, kind: fixed, price: pilot_fee, when: After the named custodian acknowledges the approved pack.}
+  guidance:
+    - Fix scope around page sides, fields, scripts, handling and review effort before quoting. Keep cap overruns and specialist handling outside the accepted scope.
+    - The workspace price is the pilot price on the written quote. The Money draft must be checked against that quote before issue.
+economics:
+  assumptions:
+    - {id: sides, label: Page sides in a first pilot, value: 40, unit: sides, source: estimate, note: Count the approved sample and proposed page inventory before quoting.}
+    - {id: capture_minutes, label: Capture and initial indexing minutes per side, value: 2, unit: minutes, source: estimate, note: Time separate printed and handwritten samples with the same scanner.}
+    - {id: review_minutes, label: Comparison and correction minutes per side, value: 2, unit: minutes, source: estimate, note: Log the time spent checking sampled cells and closing each correction.}
+    - {id: desk_rate, label: Desk labour cost per hour, value: 450, unit: rupees, source: estimate, note: Replace with the actual fully loaded rate of the people who capture and review.}
+    - {id: handling, label: Per-pilot supplies and restricted storage cost, value: 250, unit: rupees, source: estimate, note: Record actual handling receipts and the storage allocation for the retention period.}
+  formulas:
+    - {id: desk_minutes, label: Pilot desk time, expr: a.sides * (a.capture_minutes + a.review_minutes), unit: minutes}
+    - {id: direct_cost, label: Direct work and handling, expr: f.desk_minutes / 60 * a.desk_rate + a.handling, unit: rupees}
+    - {id: contribution, label: Contribution before tax, expr: params.pilot_fee - f.direct_cost, unit: rupees}
+  sensitivity:
+    - Recapture and manual review of handwriting tend to add work in different places. Time them separately and use the pilot observations to quote the next register.
+limits:
+  - id: authority-and-minimisation
+    kind: privacy
+    rule: Scope capture, access, indexing and recipients in writing. Exclude restricted material and collect only the agreed columns.
+    handling: The owner checks the named custodian's authority, identifies restricted file areas and agrees the input and output fields before capture.
+    sources: [processing-research, tender-scope]
+    enforced_by: [authorised_scope, visual_review]
+  - id: transcription-boundary
+    kind: ethics
+    rule: Preserve blank, unclear and missing evidence as distinct outcomes and require a second person to support a manual correction.
+    handling: Reconcile each expected side, require every counted source line and point changes back to the preserved image. Route unreadable entries to the custodian.
+    sources: [tender-scope, tesseract]
+    enforced_by: [page_balance, visual_review]
+  - id: originals-and-copies
+    kind: professional
+    rule: Keep the customer's physical originals and each digital copy in the documented custody and retention scope.
+    handling: Verify an originals location or return receipt separately from access and verified copy dispositions. Refer any statutory holding period to the customer's adviser.
+    sources: [processing-research, tender-scope]
+    enforced_by: [closed_inventory, visual_review]
+check_before_relying:
+  - Confirm current privacy, confidentiality and statutory retention duties with the customer's adviser. The supplied secondary note cannot establish a duty for an individual register.
+  - Published scanning offers are promotional and differ in what they include. Get a written quote for the exact scope and measure handwriting review in a pilot.

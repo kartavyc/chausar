@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Desk enquiry mailbox
+    why: Holds one reviewed reply to a records custodian who asked for contact.
+    tools: []
+    optional: true
+    manual: Leave the introduction routine paused without a connected mailbox. Discuss scope by the mutually agreed private route. Keep capture PDFs and entry values out of first contact.
