@@ -12,7 +12,7 @@ import { pictureUrl } from "./portrait-pixels";
 
 /** Everyone on the team, put-away ones included so old conversations keep their names. */
 export function useAgents() {
-  const q = useOp("agents.list", { include_archived: true }, { topics: ["runs", "messages"] });
+  const q = useOp("agents.list", { include_archived: true });
   return useMemo(() => {
     const all = q.data ?? [];
     const byId = new Map(all.map((a) => [a.id, a]));

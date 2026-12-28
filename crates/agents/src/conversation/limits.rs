@@ -5,6 +5,13 @@ use chausar_kernel::{Result, Tx};
 use rusqlite::{Connection, OptionalExtension};
 
 const ACTIVE: &str = "('working','checking')";
+// Admission checks shared by the scheduler and the queue count. Capacity and an
+// agent's busy session are reasons to queue, so the count does not apply them.
+const CANDIDATES: &str = "FROM agent_channel_runs r
+    JOIN conversations c ON c.id=r.conversation_id AND c.state='open'
+    JOIN conversations root ON root.id=r.channel_id AND root.state<>'archived'
+    JOIN agents a ON a.id=r.agent_id AND a.state='active'
+    JOIN conversation_agents ca ON ca.conversation_id=r.channel_id AND ca.agent_id=r.agent_id";
 
 pub(crate) fn channel(chat: &Conversation) -> Option<&str> {
     (chat.kind == ConversationKind::Group && chat.parent_id.is_none() && chat.origin != "history_import")
@@ -44,14 +51,16 @@ pub(crate) fn may_start(tx: &Tx, channel: &str, run: &Run) -> Result<bool> {
         return Ok(false);
     }
     Ok(tx
-        .prepare_cached(
-            "SELECT 1 FROM agent_channel_runs r
-         JOIN conversations c ON c.id=r.conversation_id AND c.state='open'
-         JOIN agents a ON a.id=r.agent_id AND a.state='active'
-         JOIN conversation_agents ca ON ca.conversation_id=r.channel_id AND ca.agent_id=r.agent_id
-         WHERE r.id=? AND r.room_state='open'",
-        )?
+        .prepare_cached(&format!("SELECT 1 {CANDIDATES} WHERE r.id=? AND r.room_state='open'"))?
         .exists([&run.id])?)
+}
+
+pub(crate) fn queued_runs(db: &Connection, ws: &str) -> Result<Vec<(String, String, String)>> {
+    let mut q = db.prepare_cached(&format!(
+        "SELECT r.id,r.conversation_id,r.room_id {CANDIDATES}
+         WHERE r.workspace_id=? AND r.state='queued' AND r.room_state='open' AND NOT a.hidden"
+    ))?;
+    Ok(q.query_map([ws], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Kick one eligible run. Its admission transaction schedules the next, so two wakeups cannot
@@ -63,10 +72,7 @@ pub(crate) fn schedule(tx: &Tx, ws: &str, channel: &str) -> Result<()> {
     for _ in 0..50 {
         let candidates: Vec<(String, bool)> = tx
             .prepare_cached(&format!(
-                "SELECT r.id, r.state='queued' FROM agent_channel_runs r
-             JOIN conversations c ON c.id=r.conversation_id AND c.state='open'
-             JOIN agents a ON a.id=r.agent_id AND a.state='active'
-             JOIN conversation_agents ca ON ca.conversation_id=r.channel_id AND ca.agent_id=r.agent_id
+                "SELECT r.id, r.state='queued' {CANDIDATES}
              WHERE r.workspace_id=?1 AND r.channel_id=?2 AND r.room_state='open'
                AND (r.state='queued' OR (r.state IN ('waiting','blocked') AND EXISTS(
                  SELECT 1 FROM run_inputs i WHERE i.run_id=r.id AND i.turn IS NULL)))

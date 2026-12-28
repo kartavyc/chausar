@@ -5,6 +5,7 @@
  */
 const ALSO: Record<string, string[]> = {
   "people.list": ["devices"],
+  "agents.list": ["runs", "messages", "queued_messages", "conversations", "tasks", "devices", "skills"],
   "content.assets": ["content_assets"],
   "content.asset_get": ["content_assets"],
   permissions: ["policies"],

@@ -415,6 +415,7 @@ pub(crate) fn register(s: &mut Setup) {
             c.read(|db| {
                 let cursor = read_key(&c, db)?;
                 let mut agents = list_for(db, &ws, i.include_archived, cursor.as_deref())?;
+                crate::queue::channel_work::apply(&c, db, &ws, &mut agents)?;
                 crate::run::notices::apply_reader_levels(&c, db, cursor.as_deref(), &mut agents)?;
                 let mut by_agent = std::collections::HashMap::new();
                 for wait in crate::run::delays::current(&c, db)?.into_values() {

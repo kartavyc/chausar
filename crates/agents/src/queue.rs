@@ -20,6 +20,7 @@ use serde_json::json;
 
 pub(crate) mod browser_excerpt;
 pub(crate) mod channel_routing;
+pub(crate) mod channel_work;
 pub(crate) mod computer;
 mod handoff;
 pub(crate) mod openai;
@@ -287,7 +288,7 @@ fn available(tx: &Connection, c: &Conversation, to: &[String], sender: Option<&s
     Ok(true)
 }
 
-fn check_recipient(tx: &Tx, c: &Conversation, to: &[String], sender: Option<&str>) -> Result<()> {
+fn check_recipient(tx: &Connection, c: &Conversation, to: &[String], sender: Option<&str>) -> Result<()> {
     if !available(tx, c, to, sender)? {
         return Err(Error::conflict("The agent for this message changed. Check the chat again."));
     }
@@ -491,6 +492,38 @@ pub(crate) fn after_stop(tx: &Tx, ws: &str, conversation: &str) -> Result<()> {
     Ok(())
 }
 
+fn requesters(db: &Connection, m: &QueuedMessage) -> Result<Vec<String>> {
+    match (&m.sender, &m.actor) {
+        (Sender::Person { device_id }, _) => Ok(vec![device_id.clone()]),
+        (_, Some(actor)) => Ok(Hand::of(db, actor)?.people()),
+        _ => Ok(vec![]),
+    }
+}
+
+fn unavailable_reason(
+    db: &Connection,
+    c: &Conversation,
+    m: &QueuedMessage,
+    tool_unavailable: impl FnOnce() -> bool,
+) -> Result<Option<&'static str>> {
+    Ok(
+        if !available(db, c, &m.to, m.sender.agent_id())?
+            || !reply_available(db, c, m.reply_to.as_deref())?
+            || !channel_routing::follow_up::still_current(db, c, m)?
+        {
+            Some("recipient_unavailable")
+        } else if skills::unavailable(db, c, m)? {
+            Some("skill_unavailable")
+        } else if tool_unavailable() {
+            Some("tool_unavailable")
+        } else if m.text.is_empty() && quotes::held_without_content(db, c, &m.files)? {
+            Some("quote_unavailable")
+        } else {
+            None
+        },
+    )
+}
+
 /// Deliver the next queued message. Skip stopped messages but still respect edit ordering.
 pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
     for m in list(tx, &c.id)? {
@@ -501,11 +534,7 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
             Sender::Person { device_id } => !tx.member_can_write(device_id, &c.workspace_id)?,
             _ => false,
         };
-        let people = match (&m.sender, &m.actor) {
-            (Sender::Person { device_id }, _) => vec![device_id.clone()],
-            (_, Some(actor)) => Hand::of(tx, actor)?.people(),
-            _ => vec![],
-        };
+        let people = requesters(tx, &m)?;
         if gone || !crate::access::may_write(tx, &c.workspace_id, &people, &c.id)? {
             tx.advance::<QueueMachine>(&m.id, QueueEvent::Cancel, None)?;
             changed(tx, &c.workspace_id, &c.id)?;
@@ -525,20 +554,7 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
                     changed(tx, &c.workspace_id, &c.id)?;
                     continue;
                 }
-                let reason = if !available(tx, c, &m.to, m.sender.agent_id())?
-                    || !reply_available(tx, c, m.reply_to.as_deref())?
-                    || !channel_routing::follow_up::still_current(tx, c, &m)?
-                {
-                    Some("recipient_unavailable")
-                } else if skills::unavailable(tx, c, &m)? {
-                    Some("skill_unavailable")
-                } else if request::check(tx, c, &m).is_err() {
-                    Some("tool_unavailable")
-                } else if m.text.is_empty() && quotes::held_without_content(tx, c, &m.files)? {
-                    Some("quote_unavailable")
-                } else {
-                    None
-                };
+                let reason = unavailable_reason(tx, c, &m, || request::check(tx, c, &m).is_err())?;
                 if let Some(reason) = reason {
                     tx.advance::<QueueMachine>(&m.id, QueueEvent::Stop, None)?;
                     tx.execute("UPDATE queued_messages SET reason=? WHERE id=?", [reason, m.id.as_str()])?;

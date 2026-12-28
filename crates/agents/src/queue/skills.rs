@@ -5,6 +5,7 @@ use crate::{agent, chat_ai, conversation, run::flow, skill, types::AttachmentRev
 use chausar_kernel::tool_choice::RequestedTool;
 use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, Setup, Tx};
 use chausar_providers::Choice;
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -110,7 +111,12 @@ fn changed() -> Error {
     Error::conflict("This skill or the agent’s access changed. Choose the skill again before sending.")
 }
 
-fn inspect(tx: &Tx, c: &Conversation, m: &QueuedMessage, who: &[String]) -> Result<Vec<(String, String)>> {
+fn inspect(
+    tx: &Connection,
+    c: &Conversation,
+    m: &QueuedMessage,
+    who: &[String],
+) -> Result<Vec<(String, String)>> {
     let expected = m.expect_skills.as_deref();
     if expected.is_some_and(|v| v.len() != m.skills.len() || v.is_empty()) || m.skills.len() > 32 {
         return Err(changed());
@@ -160,7 +166,7 @@ pub(super) fn bind(tx: &Tx, c: &Conversation, m: &mut QueuedMessage, who: &[Stri
     }
     Ok(())
 }
-pub(super) fn verify(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<()> {
+pub(super) fn verify(tx: &Connection, c: &Conversation, m: &QueuedMessage) -> Result<()> {
     if m.skills.is_empty() && m.expect_skills.is_none() {
         return Ok(());
     }
@@ -168,7 +174,7 @@ pub(super) fn verify(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<()>
     inspect(tx, c, m, &who).map(|_| ())
 }
 
-pub(super) fn unavailable(tx: &Tx, c: &Conversation, m: &QueuedMessage) -> Result<bool> {
+pub(super) fn unavailable(tx: &Connection, c: &Conversation, m: &QueuedMessage) -> Result<bool> {
     match verify(tx, c, m) {
         Ok(()) => Ok(false),
         Err(e) if matches!(e.code, Code::Conflict | Code::NotFound) => Ok(true),

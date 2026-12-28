@@ -40,6 +40,8 @@ export const actionHi = {
   "One agent": "एक एजेंट",
   Archived: "संग्रह में",
   "{n} unread": "{n} बिना पढ़े",
+  "1 team request queued": "टीम का 1 अनुरोध कतार में है",
+  "{n} team requests queued": "टीम के {n} अनुरोध कतार में हैं",
   "History and AI usage for {chat}": "{chat} का इतिहास और एआई इस्तेमाल",
   "Show more chats": "और चैट दिखाएँ",
 };

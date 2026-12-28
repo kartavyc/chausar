@@ -134,6 +134,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Db {
+    /// Check a device's current write grant on the connection used for a read.
+    pub fn member_can_write_in(&self, c: &Connection, device: &str, workspace: &str) -> Result<bool> {
+        self.member_write.map_or(Ok(false), |check| check(c, device, workspace))
+    }
+
     pub fn open(path: &Path, clock: Clock) -> Result<Self> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;

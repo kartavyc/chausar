@@ -200,6 +200,7 @@ function Member({
   // Anyone working here may pause one; setting it going again is the owner's, and a viewer looks.
   const can = useCan();
   const access = useAgentAccess();
+  const channelWork = can("messages.send") && access([a.id], "chat") ? (a.queued_channel_work ?? 0) : 0;
   const { openAgent } = controls;
   const [show, setShow] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
@@ -231,6 +232,11 @@ function Member({
           <>
             {a.unread > 0 && (
               <span className="mr-2 text-accent-text">{t("{n} unread", { n: a.unread })}</span>
+            )}
+            {channelWork > 0 && (
+              <span className="mr-2 text-mute">
+                {tn(channelWork, "1 team request queued", "{n} team requests queued")}
+              </span>
             )}
             {delay ? (
               <>

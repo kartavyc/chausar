@@ -233,7 +233,7 @@ fn link(tx: &Tx, ws: &str, id: &str, needs: &[String]) -> Result<()> {
     }
     Ok(())
 }
-fn needs_met(c: &Connection, id: &str) -> Result<bool> {
+pub(crate) fn needs_met(c: &Connection, id: &str) -> Result<bool> {
     Ok(c.query_row(
         "SELECT NOT EXISTS(SELECT 1 FROM task_links l JOIN tasks t ON t.id=l.needs_id WHERE l.task_id=? AND t.state<>'done')",
         [id],

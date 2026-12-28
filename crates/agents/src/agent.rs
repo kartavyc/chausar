@@ -163,6 +163,9 @@ pub struct Agent {
     /// Work still waiting, even when a different run has the floor. From agents.list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<chausar_kernel::kernel::AgentWait>,
+    /// Eligible shared channel work awaiting a turn, from agents.list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued_channel_work: Option<u32>,
     /// Messages from it that the current reader has not read.
     pub unread: u32,
     pub created_at: Ms,
@@ -217,6 +220,7 @@ fn load(r: &Row) -> rusqlite::Result<Agent> {
         },
         run_id: r.get("run_id")?,
         waiting: vec![],
+        queued_channel_work: None,
         unread: r.get("unread")?,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,

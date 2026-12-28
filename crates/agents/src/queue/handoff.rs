@@ -4,11 +4,11 @@ use crate::conversation::{self, Conversation, ConversationKind, ConversationStat
 use crate::run::{self, Run, RunKind, RunState, flow, waits::kind};
 use crate::{agent, mark, message, types::Sender};
 use chausar_kernel::{Actor, Code, Result, Tx, new_id};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 pub(super) const LIMIT: &str = "handoff_limit";
 
-fn request(tx: &Tx, run: &Run) -> Result<String> {
+fn request(tx: &Connection, run: &Run) -> Result<String> {
     Ok(tx
         .query_row("SELECT coalesce(channel_request_id, id) FROM runs WHERE id=?", [&run.id], |r| r.get(0))?)
 }
@@ -47,11 +47,16 @@ fn relay(
     Ok(())
 }
 
-fn authored_here(tx: &Tx, chat: &Conversation, request: &str) -> Result<bool> {
-    match message::get(tx, request) {
+fn authored_here(
+    db: &Connection,
+    chat: &Conversation,
+    request: &str,
+    can_write: impl Fn(&str) -> Result<bool>,
+) -> Result<bool> {
+    match message::get(db, request) {
         Ok(message) if message.conversation_id == chat.id && message.workspace_id == chat.workspace_id => {
             if let Sender::Person { device_id } = message.sender {
-                return tx.member_can_write(&device_id, &chat.workspace_id);
+                return can_write(&device_id);
             }
         }
         Err(e) if e.code != Code::NotFound => return Err(e),
@@ -60,7 +65,7 @@ fn authored_here(tx: &Tx, chat: &Conversation, request: &str) -> Result<bool> {
     Ok(true)
 }
 
-fn source(tx: &Tx, chat: &Conversation, queued: &QueuedMessage) -> Result<Option<Run>> {
+fn source(tx: &Connection, chat: &Conversation, queued: &QueuedMessage) -> Result<Option<Run>> {
     let Some(Actor::Agent { agent_id, run_id }) = &queued.actor else { return Ok(None) };
     let run = match run::in_workspace(tx, &chat.workspace_id, run_id) {
         Ok(run) => run,
@@ -74,20 +79,37 @@ fn source(tx: &Tx, chat: &Conversation, queued: &QueuedMessage) -> Result<Option
 }
 
 pub(super) fn check_held(tx: &Tx, chat: &Conversation, queued: &QueuedMessage) -> Result<bool> {
+    held_eligible(
+        tx,
+        chat,
+        queued,
+        |device| tx.member_can_write(device, &chat.workspace_id),
+        |people, target| crate::access::may_give(tx, &chat.workspace_id, people, target),
+    )
+}
+
+pub(super) fn held_eligible(
+    db: &Connection,
+    chat: &Conversation,
+    queued: &QueuedMessage,
+    can_write: impl Fn(&str) -> Result<bool>,
+    may_give: impl Fn(&[String], &str) -> Result<bool>,
+) -> Result<bool> {
     if chat.kind != ConversationKind::Group
         || chat.state == ConversationState::Archived
         || chat.channel_state == Some(ConversationState::Archived)
     {
         return Ok(false);
     }
-    let Some(run) = source(tx, chat, queued)? else { return Ok(false) };
-    let people = crate::access::of_run(tx, &run.id)?;
+    let Some(run) = source(db, chat, queued)? else { return Ok(false) };
+    let people = crate::access::of_run(db, &run.id)?;
     for target in &queued.to {
-        if !crate::access::may_give(tx, &chat.workspace_id, &people, target)? {
+        if !may_give(&people, target)? {
             return Ok(false);
         }
     }
-    Ok(available(tx, chat, &queued.to, Some(&run.agent_id))? && authored_here(tx, chat, &request(tx, &run)?)?)
+    Ok(available(db, chat, &queued.to, Some(&run.agent_id))?
+        && authored_here(db, chat, &request(db, &run)?, can_write)?)
 }
 
 pub(super) fn continue_held(tx: &Tx, chat: &Conversation, queued: &QueuedMessage) -> Result<()> {
@@ -121,7 +143,7 @@ pub(crate) fn pass_floor(tx: &Tx, run: &Run) -> Result<()> {
         return Ok(());
     }
     let request = request(tx, run)?;
-    if !authored_here(tx, &chat, &request)? {
+    if !authored_here(tx, &chat, &request, |device| tx.member_can_write(device, &chat.workspace_id))? {
         return Ok(());
     }
     let limit: u32 = tx.query_row(
