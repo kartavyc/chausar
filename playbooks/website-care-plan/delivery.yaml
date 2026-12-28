@@ -1,0 +1,133 @@
+steps:
+  - id: record-introduction
+    title: Record a permissioned website care request
+    owner: owner
+    consumes: []
+    produces: [wcp_intro.site_label, wcp_intro.host_key, wcp_intro.email, wcp_intro.origin_kind, wcp_intro.buying_signal, wcp_intro.request_ref]
+    how: Enter the hostname, original request and authorized reply address from an inbound request or a dated referral.
+    if_fails: Leave the request waiting if it has no permission or if another inquiry already covers the site.
+  - id: confirm-site
+    title: Approve the site and access register
+    owner: owner
+    consumes: []
+    produces: [wcp_site.profile, wcp_site.risk, wcp_site.customer, wcp_site.authority_ref, wcp_site.scope_ref, wcp_site.surfaces_ref, wcp_site.access_register, wcp_site.term_from, wcp_site.term_through, wcp_site.renewal_due]
+    workflow: review-care-site#screen
+    checks: [scope_ready, inspect_handoff]
+    approval: true
+    how: Verify the hostname and account holder against the client's written authorization. Obtain named staging access through the host, record the expiry and redacted grant receipt, and leave production, backup and domain control with the client.
+    if_fails: Leave the site scoped until the owner has resolved licence status, staging isolation and control of its host and DNS.
+  - id: approve-change
+    title: Approve one recoverable action
+    owner: owner
+    consumes: [confirm-site]
+    produces: [wcp_change.change_key, wcp_change.month, wcp_change.kind, wcp_change.target, wcp_change.prior, wcp_change.proposed, wcp_change.minutes, wcp_change.window_on, wcp_change.window_ref, wcp_change.staging_ref, wcp_change.recovery_ref, wcp_change.rollback, wcp_change.packet]
+    workflow: review-care-change#prepare
+    checks: [change_packet, inspect_handoff]
+    approval: true
+    how: Compare the observed version or text with its replacement and run the relevant smoke tests on staging. Record a complete usable recovery point, prove it restores on staging, and record the authorized window and rollback action before approving.
+    if_fails: Hold the ticket for a recoverable scope, a separate quote or a fresh authorization. Record an excluded request as declined.
+  - id: confirm-outcome
+    title: Verify production or a tested rollback
+    owner: client
+    consumes: [approve-change]
+    produces: [wcp_change.result_on, wcp_change.observed, wcp_change.smoke, wcp_change.result_ref]
+    workflow: review-care-change#outcome
+    approval: true
+    how: The named client operator checks the approved packet, current prior value and backup just before applying the change manually. If a critical check fails, stop, preserve any newer form data and restore the approved prior state. Check routes and the designated synthetic form again and record the outcome receipt.
+    if_fails: Keep the ticket open if the known prior state or any required smoke check cannot be confirmed. Escalate restoration to the account holder and defer other production changes for the site.
+  - id: reconcile-month
+    title: Reconcile and review monthly observations
+    owner: owner
+    consumes: [confirm-outcome]
+    produces: [wcp_month.label, wcp_month.site, wcp_month.period_from, wcp_month.period_through, wcp_month.quote_ref, wcp_month.monitor_ref, wcp_month.probes_expected, wcp_month.probes_observed, wcp_month.probes_ok, wcp_month.observations, wcp_month.customer, wcp_month.snapshot]
+    workflow: review-care-month#score
+    checks: [monitor_counts, inspect_handoff]
+    approval: true
+    how: Record the probe denominator and coverage from the dated export, then the backup, restore, form, expiry, speed, link and defensive check results. Reconcile the ticket ledger and review the exact client copy and route.
+    if_fails: Resolve conflicting windows or duplicate months first. Where a check could not run, record why beside its date and reference and agree on the next check.
+  - id: release-month
+    title: Release the reviewed report privately
+    owner: owner
+    consumes: [reconcile-month]
+    produces: [wcp_month.delivery_ref]
+    workflow: review-care-month#queue
+    approval: true
+    how: Approve the exact waiting outreach message, then check that it reached the agreed route. Record a receipt and mark the month delivered only when the handoff is confirmed.
+    if_fails: Check the sequence for a stopped, bounced or uncertain result. Leave billing pending until the owner has confirmed delivery, and avoid retrying uncertain sends.
+  - id: invoice-month
+    title: Issue the accepted invoice
+    owner: owner
+    consumes: [release-month]
+    produces: []
+    workflow: bill-care-month#review
+    approval: true
+    how: Reconcile Money's single draft to the written agreement and delivery reference. Approve issue separately, then share the complete issued PDF and cover through the agreed private channel.
+    if_fails: Keep the draft open if the agreed fee, client, tax, delivery evidence or finished PDF is unclear. Resolve the disagreement before handing off an invoice.
+  - id: finish-term
+    title: Renew or reconcile and close
+    owner: owner
+    consumes: [confirm-site]
+    produces: [wcp_site.renewal_offer, wcp_site.close_requested, wcp_site.close_evidence]
+    workflow: review-care-site#lifecycle
+    approval: true
+    how: Put the next term and written consent up for separate review. If the client leaves, stop approving work and queued notices, transfer current evidence, stop or transfer the monitor, reconcile pending tickets and bills, and verify each maintainer grant with the provider.
+    if_fails: Keep the site in offboarding while any grant, evidence transfer, lead responsibility or monitoring receipt is unresolved.
+checks:
+  - id: scope_ready
+    title: A supported site with written authority and an access register
+    applies_to: wcp_site
+    kind: rule
+    rule: "fields.profile == 'wordpress_brochure' and fields.risk == 'ordinary' and not empty(fields.authority_ref) and not empty(fields.access_register)"
+    severity: block
+    fail: Confirm client control, licensed software and a named expiring access inventory before work.
+  - id: change_packet
+    title: A bounded action with a staging and recovery receipt
+    applies_to: wcp_change
+    kind: rule
+    rule: "fields.kind != 'excluded' and not empty(fields.staging_ref) and not empty(fields.recovery_ref) and not empty(fields.window_ref) and fields.prior != fields.proposed"
+    severity: block
+    fail: Obtain the exact prior and proposed values, staging test, recovery point and approved window.
+  - id: monitor_counts
+    title: Observed probes fit the scheduled population
+    applies_to: wcp_month
+    kind: rule
+    rule: "not empty(fields.monitor_ref) and fields.probes_expected > 0 and fields.probes_observed >= 0 and fields.probes_ok >= 0 and fields.probes_ok <= fields.probes_observed and fields.probes_observed <= fields.probes_expected"
+    severity: block
+    fail: Reconcile the dated monitoring source and leave unavailable opportunities as gaps.
+  - id: inspect_handoff
+    title: Human evidence review for safe changes and private handoff
+    applies_to: message
+    kind: judge
+    severity: warn
+    rubric:
+      - Verify the hostname, period, authorized route and whether any page values or references need redaction.
+      - Check the recovery claim against a dated staging restore and the operator's separate production receipt.
+      - Check that the report distinguishes missing samples, approved work and verified outcomes.
+    fail: Review the handoff beside the source records before sharing it.
+evidence:
+  - {id: permission, what: Dated authority and provider grant receipts scoped to the canonical site., proves: The client controls the assets and authorized a particular access role and report route., kind: receipt, required_for: [confirm-site, finish-term]}
+  - {id: recoverable, what: Staging smoke evidence and a dated tested recovery-point reference., proves: The approved operation has an observed way back and an explicit stop trigger., kind: file, required_for: [approve-change, confirm-outcome]}
+  - {id: observation, what: Dated monitor export and ticket-linked before and after observations., proves: The monthly totals relate to the agreed site and actual coverage., kind: file, required_for: [reconcile-month, release-month]}
+  - {id: handoff, what: Authorized private delivery receipt for the frozen report., proves: The delivered month may be considered for one service invoice., kind: receipt, required_for: [invoice-month]}
+exceptions:
+  - {id: access-missing, when: Staging is unavailable or the holder cannot document account control., handled_by: owner, action: Leave the site scoped and ask the client to recover access through its provider.}
+  - {id: failed-change, when: A critical route or test form fails after a reviewed change., handled_by: owner, action: Stop further changes. Ask the client operator to follow the approved rollback and capture both the recovered prior value and repeated smoke checks.}
+  - {id: incident, when: There is a suspected compromise or unexplained material production change., handled_by: owner, action: Stop care actions and have the owner contact the host or incident responder. Record a private reference and treat deep recovery as separate work.}
+  - {id: excluded-change, when: A request exceeds allowance or asks for new functionality or a redesign., handled_by: owner, action: Decline the request under the existing plan and offer a separate written quote if it fits.}
+  - id: renewal-window
+    when: An active term is up for review or beyond end.
+    handled_by: owner
+    action: Ask the authorized owner for a written renewal or an end-of-care decision and keep production work outside the commissioned dates on hold.
+    detect: {type: wcp_site, state: active, if: "not empty(fields.renewal_due) and days_since(fields.renewal_due) >= 0"}
+  - id: handoff-pending
+    when: Offboarding is awaiting provider confirmations.
+    handled_by: owner
+    action: Compare the current access inventory to transfer, revocation and monitor receipts and reopen the offboarding review when resolved.
+    raise_after_hours: 48
+    detect: {type: wcp_site, state: offboarding}
+first_delivery:
+  - Agree one existing WordPress site, its test destinations and an authorized private reporting recipient.
+  - Inspect the staging grant and a successful restoration drill with the client before a live window is agreed.
+  - Review one bounded request and inspect the exact receipt for the result the operator verified.
+  - Reconcile the first closed month's coverage, review the exact report and record confirmed delivery.
+  - Compare the first Money draft with the written terms, approve issue and check the finished PDF before handoff.

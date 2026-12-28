@@ -1,0 +1,217 @@
+{
+  "note": "Fictional WordPress dates, synthetic role receipts and fictional evidence labels only.",
+  "records": [
+    {
+      "ref": "inquiry",
+      "type": "wcp_intro",
+      "fields": {
+        "site_label": "Birch Frame Repair",
+        "host_key": "birch-frame.example",
+        "email": "owner@birch-frame.example",
+        "origin_kind": "referral",
+        "buying_signal": "Backup ownership unclear",
+        "request_ref": "BIRCH-INTRO-01"
+      }
+    },
+    {
+      "ref": "alder",
+      "type": "wcp_site",
+      "fields": {
+        "site_label": "Alder Dental Studio",
+        "host_key": "alder-dental.example",
+        "email": "owner@alder-dental.example",
+        "origin_kind": "inquiry",
+        "buying_signal": "The old maintainer left after a failed form check.",
+        "request_ref": "ALD-INQUIRY",
+        "profile": "wordpress_brochure",
+        "risk": "ordinary",
+        "authority_ref": "ALD-AUTH",
+        "scope_ref": "ALD-QUOTE",
+        "surfaces_ref": "ALD-SURFACES",
+        "access_register": [
+          {
+            "id": "STG",
+            "role": "staging_editor",
+            "holder": "maintainer",
+            "principal": "Care staging editor",
+            "scope": "Alder staging only",
+            "receipt": "ALD-GRANT-STG",
+            "expires": "2027-03-31"
+          },
+          {
+            "id": "PROD",
+            "role": "production_operator",
+            "holder": "client",
+            "principal": "Mira site publisher",
+            "scope": "Alder production only",
+            "receipt": "ALD-GRANT-PROD",
+            "expires": "2027-03-31"
+          },
+          {
+            "id": "BACK",
+            "role": "backup_operator",
+            "holder": "client",
+            "principal": "Mira host operator",
+            "scope": "Alder backups only",
+            "receipt": "ALD-GRANT-BACK",
+            "expires": "2027-03-31"
+          },
+          {
+            "id": "DNS",
+            "role": "domain_owner",
+            "holder": "client",
+            "principal": "Alder domain holder",
+            "scope": "Alder registrar only",
+            "receipt": "ALD-GRANT-DNS",
+            "expires": "2027-03-31"
+          }
+        ],
+        "term_from": "2026-11-01",
+        "term_through": "2026-12-31",
+        "renewal_due": "2026-12-20"
+      },
+      "state": "scoped"
+    },
+    {
+      "ref": "nov",
+      "type": "wcp_month",
+      "fields": {
+        "label": "Alder Dental Studio, December",
+        "site": "alder",
+        "period_from": "2026-12-01",
+        "period_through": "2026-12-31",
+        "quote_ref": "ALD-QUOTE",
+        "monitor_ref": "ALD-DEC-MONITOR",
+        "probes_expected": 744,
+        "probes_observed": 710,
+        "probes_ok": 708,
+        "observations": {
+          "backup": {
+            "status": "observed",
+            "on": "2026-12-16",
+            "ref": "ALD-BACK-27",
+            "detail": "A dated files and database snapshot is in the owner-controlled backup store."
+          },
+          "restore": {
+            "status": "observed",
+            "on": "2026-12-16",
+            "ref": "ALD-RESTORE-27",
+            "detail": "The snapshot opened on staging and the home and contact routes passed."
+          },
+          "pages": {
+            "status": "observed",
+            "on": "2026-12-16",
+            "ref": "ALD-PAGES-27",
+            "detail": "Home and contact returned HTTP 200 before and after the window."
+          },
+          "form": {
+            "status": "issue",
+            "on": "2026-12-16",
+            "ref": "ALD-FORM-27",
+            "detail": "The updated form failed the synthetic test. The previous version delivered the test message after rollback."
+          },
+          "expiry": {
+            "status": "observed",
+            "on": "2026-12-16",
+            "ref": "ALD-EXPIRY-25",
+            "detail": "Certificate expires 2027-02-18 and the domain registration expires 2027-06-10."
+          },
+          "speed": {
+            "status": "observed",
+            "on": "2026-12-16",
+            "ref": "ALD-SPEED-27",
+            "detail": "The mobile home-page score was 72 at baseline and 75 on the same test setup."
+          },
+          "links": {
+            "status": "observed",
+            "on": "2026-12-16",
+            "ref": "ALD-LINKS-27",
+            "detail": "Zero broken links in the six agreed public pages."
+          },
+          "scan": {
+            "status": "unavailable",
+            "on": "2026-12-16",
+            "ref": "ALD-SCAN-GAP",
+            "detail": "The host health summary was unavailable for this export. Ask the account holder for a dated copy."
+          }
+        }
+      }
+    },
+    {
+      "ref": "hours",
+      "type": "wcp_change",
+      "fields": {
+        "change_key": "ALD-11",
+        "site": "alder",
+        "month": "nov",
+        "kind": "content",
+        "target": "Opening hours on contact page",
+        "prior": "Friday 09:00 to 16:00",
+        "proposed": "Friday 09:00 to 17:00",
+        "minutes": 35,
+        "window_on": "2026-12-16",
+        "window_ref": "ALD-WINDOW-27",
+        "staging_ref": "ALD-11-STAGE",
+        "recovery_ref": "ALD-11-RECOVERY",
+        "rollback": "If critical routes or the test form fail, preserve new enquiries, restore the prior component and recheck both routes and synthetic delivery."
+      }
+    },
+    {
+      "ref": "form",
+      "type": "wcp_change",
+      "fields": {
+        "change_key": "ALD-12",
+        "site": "alder",
+        "month": "nov",
+        "kind": "licensed_update",
+        "target": "Enquiry form add-on",
+        "prior": "2.4.1",
+        "proposed": "2.5.0",
+        "minutes": 0,
+        "window_on": "2026-12-16",
+        "window_ref": "ALD-WINDOW-27",
+        "staging_ref": "ALD-12-STAGE",
+        "recovery_ref": "ALD-12-RECOVERY",
+        "rollback": "If critical routes or the test form fail, preserve new enquiries, restore the prior component and recheck both routes and synthetic delivery."
+      }
+    },
+    {
+      "ref": "checkout",
+      "type": "wcp_change",
+      "fields": {
+        "change_key": "ALD-13",
+        "site": "alder",
+        "month": "nov",
+        "kind": "excluded",
+        "target": "Online checkout",
+        "prior": "No checkout",
+        "proposed": "Add checkout",
+        "minutes": 0,
+        "window_on": "2026-12-16",
+        "window_ref": "ALD-WINDOW-27",
+        "staging_ref": "ALD-13-STAGE",
+        "recovery_ref": "ALD-13-RECOVERY",
+        "rollback": "If critical routes or the test form fail, preserve new enquiries, restore the prior component and recheck both routes and synthetic delivery."
+      }
+    },
+    {
+      "ref": "overflow",
+      "type": "wcp_change",
+      "fields": {
+        "change_key": "ALD-14",
+        "site": "alder",
+        "month": "nov",
+        "kind": "content",
+        "target": "Homepage service summary",
+        "prior": "Existing summary",
+        "proposed": "New extended copy",
+        "minutes": 100,
+        "window_on": "2026-12-16",
+        "window_ref": "ALD-WINDOW-27",
+        "staging_ref": "ALD-14-STAGE",
+        "recovery_ref": "ALD-14-RECOVERY",
+        "rollback": "If critical routes or the test form fail, preserve new enquiries, restore the prior component and recheck both routes and synthetic delivery."
+      }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+channels:
+  - id: inbound
+    title: Inbound WordPress maintenance requests
+    why: A buyer asking about a broken form or interrupted updates already has a specific job to scope.
+    steps: [Invite owners to request a care check, record the site they name and reply through the channel they authorized.]
+    limits: [Send one requested reply and respect a stop. Use no form submission as a prospecting probe.]
+    messages: [first-reply, care-offer]
+  - id: partners
+    title: Web builders with an ongoing maintenance gap
+    why: A builder can introduce the account holder after completing a site or ending support.
+    steps: [Ask the builder to get approval for the specific introduction and have them provide the reported hostname and reply route.]
+    limits: [Use a dated introduction reference and write only to the address that was agreed. Keep each client's site records private.]
+    messages: [first-reply]
+research:
+  - {id: hostname, step: Confirm the canonical hostname with the person requesting care., source: Owner inquiry and public URL supplied by the owner., fills: [wcp_site.host_key], rule: Treat sites with disputed redirects or custody as unresolved.}
+  - {id: platform, step: "Verify WordPress, licensed software and whether the site takes payments.", source: Owner-supplied inventory and initial account review., fills: [wcp_site.profile, wcp_site.risk], rule: Do not guess the platform or test the site's access controls.}
+  - {id: authority, step: Verify who can agree to the work and receive the private report., source: Dated consent and intake record., fills: [wcp_site.authority_ref, wcp_site.email], rule: "Require approval for the specific site, role and route."}
+qualification:
+  type: wcp_site
+  rules:
+    - {id: appropriate-platform, when: "fields.profile == 'wordpress_brochure'", points: 2, reason: The site fits the narrow WordPress scope.}
+    - {id: identifiable-owner, when: "not empty(fields.authority_ref) and not empty(fields.email)", points: 2, reason: A person with documented authority can review work.}
+    - {id: concrete-need, when: "not empty(fields.buying_signal)", points: 2, reason: There is a specific care issue to resolve.}
+  disqualify:
+    - {id: outside-care, when: "in(fields.profile, ['commerce', 'unsupported']) or in(fields.risk, ['unlicensed', 'account_dispute', 'active_incident'])", reason: Resolve control or licensing first or take the site to the appropriate specialist.}
+  tiers:
+    - {id: fit, min: 6, action: Review the signed scope and staging register for the first month.}
+    - {id: needs-intake, min: 0, action: Ask for the missing scope or authority evidence before quoting.}
+process:
+  - {id: inquiry, state: wcp_site.inquiry, goal: Discuss the request with the authorized contact., actions: [Review the introduction and inspect the exact first reply.], owner: owner, messages: [first-reply], exit: Scope a suitable request or decline it.}
+  - {id: scope, state: wcp_site.scoped, goal: Agree the site and reversible care scope., actions: [Review the written offer and verify control of the public hostname and the grant register.], owner: owner, messages: [care-offer], exit: Activate once the site review passes or decline unsupported work.}
+  - {id: commissioned, state: wcp_site.active, goal: Review changes and hand over a closed-month report., actions: [Record exact reversible changes and monitor the term end.], owner: owner, messages: [monthly-report, invoice-handoff], exit: Review renewal consent or open offboarding.}
+  - {id: closing, state: wcp_site.offboarding, goal: Reconcile handoff and revocations., actions: [Verify the transfer receipt and every named maintainer grant.], owner: owner, messages: [term-handoff], exit: Close after the outstanding receipts are available.}
+onboarding:
+  type: wcp_site
+  message: care-offer
+  form:
+    - {field: host_key, label: "Which production hostname does the care plan cover?", sample: alder-dental.example, missing: Provide the canonical hostname without a path.}
+    - {field: profile, label: "What platform and kind of site is it?", sample: wordpress_brochure, missing: Confirm WordPress and whether the site takes payments.}
+    - {field: email, label: "Who may receive the private report?", sample: owner@alder-dental.example, missing: Provide the approved recipient address., sensitive: true}
+    - {field: authority_ref, label: "Where is the signed scope and publishing authority recorded?", sample: Client authority ALD-01, missing: Provide a redacted evidence reference., sensitive: true}
+    - {field: surfaces_ref, label: "Where are the maintenance window, critical pages and test form recorded?", sample: Smoke and window ALD-01, missing: Record the critical checks and approved test destination., sensitive: true}
+  required:
+    - {id: scope, what: "Written site, responsible operator and current commission.", why: A public link gives no access or publication authority., how: "Reconcile ownership, the quote, test destinations and window to the site record.", until: Leave the site scoped.}
+    - {id: access, what: "Staging access, verified restore and client-controlled production and recovery.", why: An approved request still needs a safe way back., how: Capture named limited grants and rehearsal evidence through the provider., until: Schedule no production work.}
+retention:
+  - {id: renew, type: wcp_site, when: "state == 'active' and days_since(fields.renewal_due) >= 0", every: once, action: Review the latest report and obtain a written renewal or start custody and access handoff.}
+upsell:
+  - {id: separate-speed, type: wcp_month, when: "state == 'delivered'", every: once, action: "If repeated like-for-like speed checks show a problem, offer a separately scoped performance project with its own measurement and acceptance."}

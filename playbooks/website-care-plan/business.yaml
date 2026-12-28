@@ -1,0 +1,71 @@
+customer:
+  who: Owner-operated local services, practices and independent shops with an existing public WordPress brochure site or enquiry form.
+  size: One site with an owner-controlled host and domain, a staging environment and a small set of critical pages.
+  where: Start in India with owner-approved referrals from web designers and requests for WordPress upkeep.
+  buyer: The business owner or their named publishing delegate.
+  signals:
+    - An update broke the booking or enquiry form, or test mail has stopped arriving.
+    - The original maintainer has left and the owner cannot say who controls the domain, staging or backups.
+    - An expiry notice or an outdated backup has made the next routine change hard to approve.
+  not_for:
+    - Stores with active checkout, heavily customized applications, unsupported or unlicensed software, active compromises and sites with disputed account control.
+problem:
+  statement: Small site changes can interrupt enquiries when the person approving them has no tested recovery point or current account inventory.
+  cost: The owner can lose enquiries or spend staff time reconstructing what changed and finding who can restore the site.
+  alternatives:
+    - Maintain a copy of the site and a change log in-house, or buy a hosting support package and check whether it covers forms and restore drills.
+    - Compare the WordPress upkeep packages in the supplied Indian agency and freelancer sources, including their allowance and recovery scope.
+outcome:
+  statement: Give the owner a dated record of observed site health, recoverability, verified changes and decisions for the next month.
+  measured_by: [reports_delivered, verified_changes, rolled_back_changes, observed_availability, renewals_due]
+offer:
+  name: Monthly WordPress website care
+  summary: One commissioned reporting month for an existing site, including routine checks and bounded changes with a tested recovery path.
+  deliverables:
+    - {what: A site and account-access review with an expiry and removal plan., by: [review-care-site]}
+    - {what: A reversible change record with staging evidence and a verified production or restoration outcome., by: [review-care-change]}
+    - {what: "A private monthly report of dated health checks, scope usage, changes and next actions.", by: [review-care-month]}
+  includes:
+    - {what: "The agreed small-edit allocation, licensed updates in scope and the agreed rollback of a maintenance change.", by: [review-care-change]}
+    - {what: A renewal decision or a closing handoff with access and monitoring reconciliation., by: [review-care-site]}
+  excludes:
+    - Redesigns, new features, hosting or domain purchases, migrations, plugin licence purchases, and e-commerce or checkout changes.
+    - Around-the-clock response, emergency rescue of existing compromises, forensics, security certification, search placement work and legal advice.
+  cycle: Agree a fixed calendar month before work begins. Renew only with written approval for the next term.
+  pilot: Start with one closed month, one synthetic form test and one staged change that has a tested rollback.
+pricing:
+  model: Fixed fee for each complete commissioned calendar month. Exceptional work is separately quoted and excluded from this invoice rule.
+  components:
+    - {id: care-month, label: Commissioned monthly website care, kind: fixed, price: monthly_fee, when: After the reviewed report is handed over for an agreed complete month.}
+  guidance:
+    - Compare competitor scope before quoting. State the included edit minutes, exclusions, due terms and tax treatment in the written agreement.
+    - If a site changes hands mid-month, start the routine plan next calendar month or contract a separate one-off cleanup. Resolve a partial or disputed month manually before enabling billing.
+economics:
+  assumptions:
+    - {id: minutes, label: Routine service time per site, value: 150, unit: minutes, source: estimate, note: "Time checks, report preparation and included edits separately on the first five sites."}
+    - {id: hour, label: Loaded time cost, value: 700, unit: rupees per hour, source: estimate, note: Replace with actual staff cost or owner time valuation.}
+    - {id: tools, label: Reporting and monitoring allocation, value: 300, unit: rupees, source: estimate, note: Allocate actual monitor and tool receipts per active site-month.}
+    - {id: reserve, label: Recovery allowance, value: 500, unit: rupees, source: estimate, note: Record intervention frequency and actual restoration time across the first five sites.}
+    - {id: model, label: Optional model allocation, value: 50, unit: rupees, source: estimate, note: Divide paid model usage by delivered months and enter zero when no model is used.}
+  formulas:
+    - {id: labour_cost, label: Desk time cost, expr: a.minutes / 60 * a.hour, unit: rupees}
+    - {id: care_cost, label: Direct monthly cost, expr: f.labour_cost + a.tools + a.reserve + a.model, unit: rupees}
+    - {id: care_margin, label: Monthly contribution before tax, expr: params.monthly_fee - f.care_cost, unit: rupees}
+  sensitivity:
+    - Unplanned restoration time and open-ended content requests can consume the margin. Log both separately and narrow the next quote when they recur.
+limits:
+  - id: authority
+    kind: privacy
+    rule: Use named expiring access and store only permission, scope and receipt references. The client retains production, hosting and domain control.
+    handling: Review the staged access register and transfer evidence with the owner, using synthetic form payloads and a designated test recipient.
+    sources: [care-coverage, maintenance-cost]
+    enforced_by: [scope_ready, inspect_handoff]
+  - id: licensed-scope
+    kind: platform
+    rule: Work only with licensed software and a recoverable staging and production scope agreed with the client.
+    handling: Reject unsupported or unlicensed cases and require a named recovery point and matched staging smoke test for each change.
+    sources: [care-coverage, amc-cost]
+    enforced_by: [change_packet, inspect_handoff]
+check_before_relying:
+  - Confirm host-specific staging, restore, monitoring and access terms, licence status and any form-data obligations before accepting a site. The supplied research mentions privacy-law timing which has not been independently verified.
+  - Confirm tax configuration with the owner's accountant and verify quoted vendor scopes and rates before using the supplied benchmarks.

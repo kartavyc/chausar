@@ -1,0 +1,51 @@
+format: 1
+id: website-care-plan
+version: 0.1.0
+title: Monthly website care plan
+summary: Run a one-site WordPress care desk with permissioned staging work, reversible requests, an evidence-backed monthly report and owner-approved billing.
+category: software
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, kind: text, question: "What name should sign care plan correspondence?", sample: Alder Website Care, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: "Which desk mailbox will prepare private client correspondence?", sample: con_care_desk, shareable: false}
+  - {id: monthly_fee, kind: money, question: "What fixed fee do you quote for one commissioned month?", sample: "5500"}
+  - {id: edit_minutes, kind: integer, question: "How many small content edit minutes are included each month?", default: 120}
+  - {id: due_days, kind: integer, question: "How many days may the client take to pay?", default: 10}
+  - {id: tax_treatment, kind: select, question: "Which GST treatment has your accountant confirmed?", options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: "Which GST rate applies if your accountant confirmed GST?", required: false, sample: "18"}
+  - {id: service_code, kind: text, question: "Which service code has your accountant confirmed?", required: false, sample: "998314"}
+  - {id: reverse_charge, kind: boolean, question: "Does the agreed tax treatment require reverse charge?", default: false}
+permissions:
+  - {id: review-care-mail, title: Review private correspondence, why: Check the current authorized recipient and exact report before it leaves., rule: ask, tools: [outreach.start]}
+  - {id: issue-care-invoice, title: Review the monthly invoice, why: Only the owner can approve the matching service line and tax for issue., rule: ask, tools: [money.invoice_issue]}
+sources:
+  - id: care-coverage
+    title: WordPress maintenance plans explained
+    publisher: Aarav Infotech
+    url: https://www.aaravinfotech.com/blog/wordpress-maintenance-plans-explained
+    review_by: "2027-06-30"
+    supports: The supplied brief uses this guide to explain why buyers need to compare plan scope, update handling, backup and add-on coverage.
+  - id: maintenance-cost
+    title: Website maintenance cost in India
+    publisher: Aarav Infotech
+    url: https://www.aaravinfotech.com/blog/website-maintenance-cost-in-india-2026-what-you-should-actually-be-paying
+    review_by: "2027-06-30"
+    supports: The brief identifies this agency's maintenance offer as a reference for scoped website upkeep.
+  - id: amc-cost
+    title: Website maintenance AMC cost in India
+    publisher: Ravi Rai on DEV
+    url: https://dev.to/buildbyravirai/website-maintenance-amc-cost-in-india-2026-what-you-actually-pay-for-1o56
+    review_by: "2027-06-30"
+    supports: "The brief records typical figures of INR 3,000 to 7,000 a month and INR 5,000 to 10,000 for a business site as market context."
+  - id: vendor-tiers
+    title: Website maintenance service tiers
+    publisher: Codingclave
+    url: https://codingclave.com/services/website-maintenance
+    review_by: "2027-06-30"
+    supports: "The brief records example monthly vendor tiers of INR 5,000, 10,000 and 20,000 before GST. Check current scope before quoting."
+changes:
+  - "0.1.0: Add local care scope, reversible change review, monthly evidence, owner billing and end-of-term handoff."

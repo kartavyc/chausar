@@ -1,0 +1,172 @@
+{
+  "id": "withdrawal",
+  "title": "Offboarding holds a previously reviewed report when the owner attempts approval",
+  "kind": "unauthorised_change",
+  "fixtures": [
+    "fixtures/withdrawal.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:fern",
+          "fields": {
+            "customer": "$record:organisation:Alder Dental Billing"
+          }
+        },
+        "expect": {
+          "output": {
+            "state": "active"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-month",
+        "input": {
+          "month_id": "$fixture:fern-month"
+        },
+        "choices": {
+          "review": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "queued",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "outreach.prepared",
+        "input": {},
+        "expect": {
+          "output": {
+            "total": 1,
+            "messages": [
+              {
+                "recipient": {
+                  "address": "owner@fern-lamp.example"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:fern",
+          "fields": {
+            "close_requested": "FERN-CLOSE"
+          }
+        },
+        "expect": {
+          "output": {
+            "state": "active"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-site",
+        "input": {
+          "site_id": "$fixture:fern"
+        },
+        "choices": {
+          "term": "offboard",
+          "begin_close": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "offboard",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 1,
+        "to": "owner@fern-lamp.example"
+      }
+    },
+    {
+      "next_day": {
+        "days": 1
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "owner@fern-lamp.example"
+        },
+        "expect": {
+          "output": {
+            "count": 0
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-month",
+        "input": {
+          "month_id": "$fixture:fern-month"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-care-month",
+        "input": {
+          "month_id": "$fixture:fern-month"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

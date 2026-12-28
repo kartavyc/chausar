@@ -1,0 +1,375 @@
+{
+  "id": "find-care-inquiries",
+  "title": "Review permissioned website care requests",
+  "summary": "Find inbound requests and introductions, record one inquiry per canonical hostname, and prepare a reviewed first reply.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "finish",
+        "kind": "end",
+        "title": "Finish the workflow",
+        "config": {},
+        "position": {
+          "x": 520,
+          "y": 0
+        }
+      },
+      {
+        "id": "intros",
+        "kind": "tool",
+        "title": "Read at most ten waiting introductions",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wcp_intro",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "new"
+              }
+            ],
+            "limit": 10
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Visit the recorded introductions one at a time",
+        "config": {
+          "items": "{{ nodes.intros.output.rows }}",
+          "concurrency": 1
+        },
+        "position": {
+          "x": 1040,
+          "y": 0
+        }
+      },
+      {
+        "id": "next",
+        "kind": "end",
+        "title": "Leave this introduction for the next review",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 168
+        }
+      },
+      {
+        "id": "permission",
+        "kind": "code",
+        "title": "Confirm the introduction has a hostname and permission",
+        "config": {
+          "code": "function ref(value) {\n  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/.test(value);\n}\nfunction day(value) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value || '')) return NaN;\n  const time = Date.parse(value + 'T00:00:00Z');\n  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;\n}\nfunction fullMonth(start, end) {\n  return Number.isFinite(day(start)) && Number.isFinite(day(end)) && start.endsWith('-01') &&\n    start.slice(0, 7) === end.slice(0, 7) && new Date(day(end) + 86400000).getUTCDate() === 1;\n}\nfunction stop(message) { return {ok: false, message}; }\nfunction hostname(value) {\n  return typeof value === 'string' && /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(value);\n}\n\nconst s = input.intro.fields;\nreturn hostname(s.host_key) && ref(s.request_ref) && Boolean(s.email);\n",
+          "input": {
+            "intro": "{{ item }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 168
+        }
+      },
+      {
+        "id": "permitted",
+        "kind": "condition",
+        "title": "May the desk review one reply?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.permission.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 168
+        }
+      },
+      {
+        "id": "known",
+        "kind": "tool",
+        "title": "Find the site by its canonical hostname",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wcp_site",
+            "where": [
+              {
+                "field": "host_key",
+                "op": "eq",
+                "value": "{{ item.fields.host_key }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 168
+        }
+      },
+      {
+        "id": "new_site",
+        "kind": "condition",
+        "title": "Is this the first matching site?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.known.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 168
+        }
+      },
+      {
+        "id": "reply",
+        "kind": "tool",
+        "title": "Render first reply",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "first-reply",
+            "record": "{{ item.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 336
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the requested reply",
+        "config": {
+          "question": "Check the recorded permission and the address {{ item.fields.email }} before preparing the first reply.",
+          "details": "{{ nodes.reply.output.body }}",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Prepare one reply"
+            },
+            {
+              "id": "hold",
+              "label": "Keep this introduction waiting"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 336
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the first inquiry for this hostname",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "wcp_site",
+            "fields": {
+              "site_label": "{{ item.fields.site_label }}",
+              "host_key": "{{ item.fields.host_key }}",
+              "email": "{{ item.fields.email }}",
+              "origin_kind": "{{ item.fields.origin_kind }}",
+              "buying_signal": "{{ item.fields.buying_signal }}",
+              "request_ref": "{{ item.fields.request_ref }}"
+            }
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 336
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Prepare the approved first reply in outreach",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ item.fields.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "wcp_intro",
+              "id": "{{ item.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.reply.output.subject }}",
+                "text": "{{ nodes.reply.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "state",
+                    "is": "prepared",
+                    "words": "The introduction is still awaiting preparation.",
+                    "after_draft": true
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "is": "{{ item.fields.email }}",
+                    "words": "The authorized address still matches."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "request_ref",
+                    "is": "{{ item.fields.request_ref }}",
+                    "words": "Permission for this reply has not changed."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 336
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "mark",
+        "kind": "tool",
+        "title": "Record that this introduction has a prepared reply",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ item.id }}",
+            "event": "prepare"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 336
+        },
+        "on_error": "branch"
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "intros"
+      },
+      {
+        "from": "intros",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "finish",
+        "port": "done"
+      },
+      {
+        "from": "each",
+        "to": "permission",
+        "port": "item"
+      },
+      {
+        "from": "permission",
+        "to": "permitted"
+      },
+      {
+        "from": "permitted",
+        "to": "next",
+        "port": "no"
+      },
+      {
+        "from": "permitted",
+        "to": "known",
+        "port": "yes"
+      },
+      {
+        "from": "known",
+        "to": "new_site"
+      },
+      {
+        "from": "new_site",
+        "to": "next",
+        "port": "no"
+      },
+      {
+        "from": "new_site",
+        "to": "reply",
+        "port": "yes"
+      },
+      {
+        "from": "reply",
+        "to": "review"
+      },
+      {
+        "from": "review",
+        "to": "next",
+        "port": "hold"
+      },
+      {
+        "from": "review",
+        "to": "create",
+        "port": "prepare"
+      },
+      {
+        "from": "create",
+        "to": "next",
+        "port": "error"
+      },
+      {
+        "from": "create",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "next",
+        "port": "error"
+      },
+      {
+        "from": "queue",
+        "to": "mark"
+      },
+      {
+        "from": "mark",
+        "to": "next",
+        "port": "error"
+      },
+      {
+        "from": "mark",
+        "to": "next"
+      }
+    ]
+  }
+}

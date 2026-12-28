@@ -1,0 +1,811 @@
+{
+  "id": "review-care-month",
+  "title": "Review the website care month",
+  "summary": "Reconcile the closed window, freeze the exact client report and queue one copy for separate approval.",
+  "definition": {
+    "inputs": [
+      {
+        "id": "month_id",
+        "label": "Website care month record ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Select the website care record",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep the current record held for review",
+        "config": {},
+        "position": {
+          "x": 260,
+          "y": 0
+        }
+      },
+      {
+        "id": "finish",
+        "kind": "end",
+        "title": "Finish this review",
+        "config": {},
+        "position": {
+          "x": 520,
+          "y": 0
+        }
+      },
+      {
+        "id": "month",
+        "kind": "tool",
+        "title": "Read the requested care month",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.month_id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "care_month",
+        "kind": "condition",
+        "title": "Is a care month ready to review or queue?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.month.output.type }}",
+              "op": "eq",
+              "to": "wcp_month"
+            },
+            {
+              "value": "{{ nodes.month.output.state }}",
+              "op": "in",
+              "to": [
+                "collecting",
+                "reviewed"
+              ]
+            },
+            {
+              "value": "{{ nodes.month.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 0
+        }
+      },
+      {
+        "id": "site",
+        "kind": "tool",
+        "title": "Read the site and approved reporting route",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.month.output.fields.site }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "active",
+        "kind": "condition",
+        "title": "Is the site authorized for this report?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.site.output.state }}",
+              "op": "eq",
+              "to": "active"
+            },
+            {
+              "value": "{{ nodes.site.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.site.output.fields.authority_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.site.output.fields.email }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 170
+        }
+      },
+      {
+        "id": "months",
+        "kind": "tool",
+        "title": "Read the site’s full month register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wcp_month",
+            "limit": 500,
+            "where": [
+              {
+                "field": "site",
+                "op": "eq",
+                "value": "{{ nodes.site.output.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 170
+        }
+      },
+      {
+        "id": "changes",
+        "kind": "tool",
+        "title": "Read the month’s full change register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wcp_change",
+            "limit": 500,
+            "where": [
+              {
+                "field": "month",
+                "op": "eq",
+                "value": "{{ nodes.month.output.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 170
+        }
+      },
+      {
+        "id": "counts",
+        "kind": "tool",
+        "title": "Check that source counts reconcile",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "monitor_counts",
+            "record": "{{ nodes.month.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 170
+        }
+      },
+      {
+        "id": "counts_ok",
+        "kind": "condition",
+        "title": "Can the monitoring counts be used?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.counts.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "count_fix",
+        "kind": "human",
+        "title": "Monitor evidence needs correction",
+        "config": {
+          "question": "Record expected, observed and successful probes from a dated source. Unknown observations stay gaps.",
+          "details": "{{ nodes.month.output.title }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the month"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 340
+        }
+      },
+      {
+        "id": "score",
+        "kind": "code",
+        "title": "Reconcile a complete observation window and its ticket ledger",
+        "config": {
+          "code": "const {month, site, months, changes, today} = input;\nconst m = month.fields, s = site.fields;\nconst cap = Number(input.cap);\nfunction stop(message) { return {ok:false, message}; }\nfunction ref(value) { return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/.test(value); }\nfunction day(value) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value || '')) return NaN;\n  const time = Date.parse(value + 'T00:00:00Z');\n  return Number.isFinite(time) && new Date(time).toISOString().slice(0,10) === value ? time : NaN;\n}\nif (months.total !== months.rows.length || changes.total !== changes.rows.length) {\n  return stop('The record set exceeds the report limit. Reconcile the whole set before reporting.');\n}\nif (!Number.isFinite(day(m.period_from)) || !Number.isFinite(day(m.period_through)) ||\n    !m.period_from.endsWith('-01') || m.period_from.slice(0,7) !== m.period_through.slice(0,7) ||\n    new Date(day(m.period_through) + 86400000).getUTCDate() !== 1 || m.period_through >= today ||\n    m.period_from < s.term_from || m.period_through > s.term_through || m.quote_ref !== s.scope_ref || !s.customer) {\n  return stop('Use a closed, commissioned calendar month and its accepted quote and billing organization.');\n}\nif (months.rows.some(row => row.id !== month.id && row.state !== 'cancelled' &&\n    row.fields.period_from <= m.period_through && row.fields.period_through >= m.period_from)) {\n  return stop('Two records claim this reporting window. Reconcile them before preparing correspondence.');\n}\nif (months.rows.some(row => row.id !== month.id && row.state !== 'cancelled' &&\n    (row.fields.snapshot?.monitor_ref || row.fields.monitor_ref) === m.monitor_ref)) {\n  return stop('The same monitoring reference is already assigned to another month.');\n}\nif (!ref(m.monitor_ref) || !Number.isInteger(cap) || cap < 0) return stop('Check the monitoring reference and included minute allowance.');\nconst names = {\n  backup:'Backup captured', restore:'Restore rehearsal', pages:'Critical routes', form:'Synthetic enquiry form',\n  expiry:'Certificate and domain dates', speed:'Page performance', links:'Broken links', scan:'Defensive health check'\n};\nconst evidence = m.observations || {};\nconst health = [];\nconst concerns = [];\nfor (const [key, label] of Object.entries(names)) {\n  const o = evidence[key];\n  if (!o || !['observed','issue','unavailable'].includes(o.status) || !Number.isFinite(day(o.on)) ||\n      o.on < m.period_from || o.on > m.period_through || !ref(o.ref) ||\n      typeof o.detail !== 'string' || !o.detail.trim() || o.detail.length > 260 || /[\\r\\n]/.test(o.detail)) {\n    return stop('Add a dated result or an explicit availability reason and evidence reference for ' + label + '.');\n  }\n  health.push(label + ' (' + o.on + ', ' + o.status + ', ' + o.ref + '): ' + o.detail);\n  if (o.status !== 'observed') concerns.push(label.toLowerCase());\n}\nconst lines = [];\nlet used = 0, verified = 0, restored = 0;\nfor (const row of changes.rows) {\n  const c = row.fields;\n  if (c.site !== site.id) return stop('A ticket belongs to a different website.');\n  if (['verified','rolled_back','approved'].includes(row.state)) {\n    const p = c.packet;\n    if (!p || p.site !== site.id || p.host !== s.host_key || p.month !== month.id) return stop('Reconcile the exact approved ticket packet.');\n    if (p.kind === 'content') used += p.minutes;\n    const summary = p.key + ' (' + p.target + '): ' + p.prior + ' → ' + p.proposed;\n    if (row.state === 'approved') {\n      lines.push(summary + '. Awaiting a verified production result.');\n      continue;\n    }\n    const recovery = row.state === 'rolled_back';\n    if (!ref(c.result_ref) || c.observed !== (recovery ? p.prior : p.proposed) || c.smoke !== 'passed' ||\n        !Number.isFinite(day(c.result_on)) || c.result_on < m.period_from ) {\n      return stop('A closed ticket needs matching dated production or recovery evidence.');\n    }\n    const late = c.result_on > m.period_through;\n    if (!late) {\n      if (recovery) restored++; else verified++;\n    }\n    lines.push(summary + '. ' + (recovery ? 'Restored to ' : 'Verified as ') + c.observed +\n      ' on ' + c.result_on + ' (' + c.result_ref + ').' + (late ? ' Confirmed after this reporting period.' : ''));\n  } else {\n    lines.push(c.change_key + (row.state === 'declined' ? ': Closed without an authorized production change.' : ': Proposed; execution has no verified outcome.'));\n  }\n}\nif (!Number.isInteger(used) || used < 0 || used > cap) return stop('The saved ticket reservations exceed the agreed edit allowance.');\nconst missing = m.probes_expected - m.probes_observed;\nconst percent = m.probes_observed ? (m.probes_ok * 100 / m.probes_observed).toFixed(2) : null;\nconst success = percent !== null\n  ? percent + '% successful among observed probes.'\n  : 'Successful share unavailable because no probes were observed.';\nconst availability = m.probes_ok + ' successful of ' + m.probes_observed + ' observed checks. ' +\n  m.probes_expected + ' expected and ' + missing + ' unobserved. ' + success;\nconst next = concerns.length\n  ? 'Review these unresolved checks with the site owner: ' + concerns.join(', ') + '. Agree the next check before scheduling related work.'\n  : restored ? 'Review the restored ticket and its compatibility evidence before attempting the change again.'\n  : 'Confirm the next maintenance window and review the expiry dates before the next set of changes.';\nconst report = {period:m.period_from.slice(0,7), host:s.host_key, from:m.period_from, through:m.period_through,\n  availability, monitor:m.monitor_ref, health, changes:lines.length ? lines : ['No change tickets were recorded in this period.'],\n  verified, restored, used, cap, remaining:cap-used, next};\nreturn {ok:true, availability_percent:percent === null ? null : Number(percent), snapshot:{report, site:site.id, customer:s.customer, quote_ref:m.quote_ref, monitor_ref:m.monitor_ref,\n  email:s.email, authority_ref:s.authority_ref}, host:s.host_key};\n",
+          "input": {
+            "month": "{{ nodes.month.output }}",
+            "site": "{{ nodes.site.output }}",
+            "months": "{{ nodes.months.output }}",
+            "changes": "{{ nodes.changes.output }}",
+            "today": "{{ today }}",
+            "cap": "{{ settings.params.edit_minutes }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 340
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Is the evidence ready to review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.score.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 340
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "Correct the monthly evidence",
+        "config": {
+          "question": "{{ nodes.score.output.result.message }}",
+          "details": "{{ nodes.month.output.title }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the month"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 340
+        }
+      },
+      {
+        "id": "needs_review",
+        "kind": "condition",
+        "title": "Does this month need a first owner review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.month.output.state }}",
+              "op": "eq",
+              "to": "collecting"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        }
+      },
+      {
+        "id": "preview",
+        "kind": "tool",
+        "title": "Render monthly report",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "monthly-report",
+            "record": "{{ nodes.month.output.id }}",
+            "with": {
+              "brief": "{{ nodes.score.output.result.snapshot.report }}"
+            }
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 510
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the exact monthly report",
+        "config": {
+          "question": "Check dated evidence and confirm the private recipient {{ nodes.site.output.fields.email }}. Confirm that the report includes only safe references and public before/after values.",
+          "details": "{{ nodes.preview.output.body }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve this report for preparation"
+            },
+            {
+              "id": "hold",
+              "label": "Leave it collecting"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 510
+        }
+      },
+      {
+        "id": "fresh_site",
+        "kind": "tool",
+        "title": "Re-read the site after report review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.site.output.id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh",
+        "kind": "condition",
+        "title": "Is the report route still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh_site.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.site.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 510
+        }
+      },
+      {
+        "id": "freeze",
+        "kind": "tool",
+        "title": "Save the reviewed report and billing identity",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.month.output.id }}",
+            "version": "{{ nodes.month.output.version }}",
+            "fields": {
+              "snapshot": "{{ nodes.score.output.result.snapshot }}",
+              "customer": "{{ nodes.site.output.fields.customer }}",
+              "availability_percent": "{{ nodes.score.output.result.availability_percent }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "mark",
+        "kind": "tool",
+        "title": "Mark the report reviewed",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ nodes.month.output.id }}",
+            "event": "review"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "current",
+        "kind": "tool",
+        "title": "Read the stored reviewed report",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.month.output.id }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 680
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "saved",
+        "kind": "condition",
+        "title": "Does the saved review still match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.month.output.fields.snapshot }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 680
+        }
+      },
+      {
+        "id": "compare",
+        "kind": "code",
+        "title": "Reconcile the frozen report with evidence and present authority",
+        "config": {
+          "code": "const selected = input.current.fields.snapshot;\nconst expected = input.expected;\nfunction same(a,b) {\n  if (a === b) return true;\n  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;\n  const keys = Object.keys(a);\n  return keys.length === Object.keys(b).length && keys.every(k => same(a[k],b[k]));\n}\nreturn input.current.state === 'reviewed' && same(selected,expected) && input.current.fields.customer === expected.customer;\n",
+          "input": {
+            "current": "{{ nodes.current.output }}",
+            "expected": "{{ nodes.score.output.result.snapshot }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 680
+        }
+      },
+      {
+        "id": "same",
+        "kind": "condition",
+        "title": "Is the frozen report and route unchanged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.compare.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 850
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Render monthly report",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "monthly-report",
+            "record": "{{ nodes.month.output.id }}",
+            "with": {
+              "brief": "{{ nodes.current.output.fields.snapshot.report }}"
+            }
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 850
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Prepare the frozen report for the separate send approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.site.output.fields.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "wcp_month",
+              "id": "{{ nodes.month.output.id }}"
+            },
+            "basis": {
+              "type": "wcp_site",
+              "id": "{{ nodes.site.output.id }}"
+            },
+            "purpose": "service",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.note.output.subject }}",
+                "text": "{{ nodes.note.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ nodes.month.output.id }}",
+                    "field": "state",
+                    "is": "queued",
+                    "after_draft": true,
+                    "words": "The approved report remains queued for first handoff."
+                  },
+                  {
+                    "id": "{{ nodes.site.output.id }}",
+                    "field": "state",
+                    "is": "active",
+                    "words": "The site is still authorized for care."
+                  },
+                  {
+                    "id": "{{ nodes.site.output.id }}",
+                    "field": "email",
+                    "is": "{{ nodes.site.output.fields.email }}",
+                    "words": "The approved reporting address is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.site.output.id }}",
+                    "field": "authority_ref",
+                    "is": "{{ nodes.site.output.fields.authority_ref }}",
+                    "words": "The written authorization is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.site.output.id }}",
+                    "field": "host_key",
+                    "is": "{{ nodes.site.output.fields.host_key }}",
+                    "words": "The same hostname still identifies this care site."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 850
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "queued",
+        "kind": "tool",
+        "title": "Confirm the report is now waiting in outreach",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ nodes.month.output.id }}",
+            "event": "queue"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 850
+        },
+        "on_error": "branch"
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "month"
+      },
+      {
+        "from": "month",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "month",
+        "to": "care_month"
+      },
+      {
+        "from": "care_month",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "care_month",
+        "to": "site",
+        "port": "yes"
+      },
+      {
+        "from": "site",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "site",
+        "to": "active"
+      },
+      {
+        "from": "active",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "active",
+        "to": "months",
+        "port": "yes"
+      },
+      {
+        "from": "months",
+        "to": "changes"
+      },
+      {
+        "from": "changes",
+        "to": "counts"
+      },
+      {
+        "from": "counts",
+        "to": "counts_ok"
+      },
+      {
+        "from": "counts_ok",
+        "to": "count_fix",
+        "port": "no"
+      },
+      {
+        "from": "count_fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "counts_ok",
+        "to": "score",
+        "port": "yes"
+      },
+      {
+        "from": "score",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "valid",
+        "to": "needs_review",
+        "port": "yes"
+      },
+      {
+        "from": "needs_review",
+        "to": "saved",
+        "port": "no"
+      },
+      {
+        "from": "needs_review",
+        "to": "preview",
+        "port": "yes"
+      },
+      {
+        "from": "preview",
+        "to": "review"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "review",
+        "to": "fresh_site",
+        "port": "approve"
+      },
+      {
+        "from": "fresh_site",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "fresh_site",
+        "to": "fresh"
+      },
+      {
+        "from": "fresh",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "fresh",
+        "to": "freeze",
+        "port": "yes"
+      },
+      {
+        "from": "freeze",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "freeze",
+        "to": "mark"
+      },
+      {
+        "from": "mark",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "mark",
+        "to": "current"
+      },
+      {
+        "from": "current",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "saved",
+        "to": "current",
+        "port": "yes"
+      },
+      {
+        "from": "saved",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "current",
+        "to": "compare"
+      },
+      {
+        "from": "compare",
+        "to": "same"
+      },
+      {
+        "from": "same",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "same",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "note",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "queue",
+        "to": "queued"
+      },
+      {
+        "from": "queued",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "queued",
+        "to": "finish"
+      }
+    ]
+  },
+  "main": true
+}

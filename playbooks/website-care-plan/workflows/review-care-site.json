@@ -1,0 +1,927 @@
+{
+  "id": "review-care-site",
+  "title": "Run site, renewal or closing review",
+  "summary": "Check permissions and the commissioned term, extend it on written consent, or reconcile account-holder handoff receipts.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Leave the work enclosed in its present stage",
+        "config": {},
+        "position": {
+          "x": 260,
+          "y": 0
+        }
+      },
+      {
+        "id": "finish",
+        "kind": "end",
+        "title": "Finish the workflow",
+        "config": {},
+        "position": {
+          "x": 520,
+          "y": 0
+        }
+      },
+      {
+        "id": "site",
+        "kind": "tool",
+        "title": "Read the selected site",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.site_id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 0
+        }
+      },
+      {
+        "id": "care_site",
+        "kind": "condition",
+        "title": "Is the selected record a care site?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.site.output.type }}",
+              "op": "eq",
+              "to": "wcp_site"
+            },
+            {
+              "value": "{{ nodes.site.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 0
+        }
+      },
+      {
+        "id": "lifecycle",
+        "kind": "switch",
+        "title": "Choose the review from the saved stage",
+        "config": {
+          "value": "{{ nodes.site.output.state }}",
+          "cases": [
+            {
+              "id": "scoped",
+              "label": "Site approval",
+              "op": "eq",
+              "to": "scoped"
+            },
+            {
+              "id": "active",
+              "label": "Renew or begin offboarding",
+              "op": "eq",
+              "to": "active"
+            },
+            {
+              "id": "offboarding",
+              "label": "Review transfer and revocations",
+              "op": "eq",
+              "to": "offboarding"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 168
+        }
+      },
+      {
+        "id": "scope_check",
+        "kind": "tool",
+        "title": "Run the scope ready check",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "scope_ready",
+            "record": "{{ nodes.site.output.id }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 168
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is the site suitable for supported care?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope_check.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 168
+        }
+      },
+      {
+        "id": "sites",
+        "kind": "tool",
+        "title": "Look up the canonical site in the register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wcp_site",
+            "where": [
+              {
+                "field": "host_key",
+                "op": "eq",
+                "value": "{{ nodes.site.output.fields.host_key }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 168
+        }
+      },
+      {
+        "id": "screen",
+        "kind": "code",
+        "title": "Check the canonical site, term and access inventory",
+        "config": {
+          "code": "function ref(value) {\n  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/.test(value);\n}\nfunction day(value) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value || '')) return NaN;\n  const time = Date.parse(value + 'T00:00:00Z');\n  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;\n}\nfunction fullMonth(start, end) {\n  return Number.isFinite(day(start)) && Number.isFinite(day(end)) && start.endsWith('-01') &&\n    start.slice(0, 7) === end.slice(0, 7) && new Date(day(end) + 86400000).getUTCDate() === 1;\n}\nfunction stop(message) { return {ok: false, message}; }\nfunction hostname(value) {\n  return typeof value === 'string' && /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(value);\n}\n\nfunction grantsValid(grants, through) {\n  if (!Array.isArray(grants) || grants.length < 3 || grants.length > 30) return false;\n  const roles = {staging_editor:'maintainer', production_operator:'client', backup_operator:'client', domain_owner:'client'};\n  const keys = ['id','role','holder','scope','receipt','expires','principal'];\n  const ids = new Set();\n  for (const g of grants) {\n    if (!g || Object.keys(g).length !== keys.length || !keys.every(k => k in g) ||\n        roles[g.role] !== g.holder || !ref(g.id) || ids.has(g.id) || !ref(g.principal) || !ref(g.scope) ||\n        !ref(g.receipt) || !Number.isFinite(day(g.expires)) || g.expires < through) return false;\n    ids.add(g.id);\n  }\n  return Object.keys(roles).every(role => grants.some(g => g.role === role));\n}\n\nconst {site, sites, today} = input;\nconst s = site.fields;\nif (!hostname(s.host_key) || sites.total !== 1) return stop('Resolve the canonical hostname conflict before proceeding.');\nif (!s.customer || !s.email || !ref(s.authority_ref) || !ref(s.scope_ref) || !ref(s.surfaces_ref)) {\n  return stop('Record the authorized recipient, billing identity, signed scope and critical checks.');\n}\nif (!Number.isFinite(day(s.term_from)) || !s.term_from.endsWith('-01') ||\n    !Number.isFinite(day(s.term_through)) || new Date(day(s.term_through) + 86400000).getUTCDate() !== 1) {\n  return stop('A new term must comprise complete calendar months.');\n}\nif (!Number.isFinite(day(s.renewal_due)) || s.term_from > s.term_through || s.term_through < today ||\n    s.renewal_due < s.term_from || s.renewal_due > s.term_through || !grantsValid(s.access_register, s.term_through)) {\n  return stop('Record the decision date and valid named staging, production, backup and domain grants through the term.');\n}\nreturn {ok: true};\n",
+          "input": {
+            "site": "{{ nodes.site.output }}",
+            "sites": "{{ nodes.sites.output }}",
+            "today": "{{ today }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 168
+        }
+      },
+      {
+        "id": "screen_ok",
+        "kind": "condition",
+        "title": "Is the scope ready for the owner?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.screen.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 336
+        }
+      },
+      {
+        "id": "scope_fix",
+        "kind": "human",
+        "title": "Scope needs attention",
+        "config": {
+          "question": "{{ nodes.screen.output.result.message }}",
+          "details": "{{ nodes.site.output.title }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to scope review"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 336
+        }
+      },
+      {
+        "id": "offer",
+        "kind": "tool",
+        "title": "Render care offer",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "care-offer",
+            "record": "{{ nodes.site.output.id }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 336
+        }
+      },
+      {
+        "id": "activate",
+        "kind": "human",
+        "title": "Approve the exact care scope",
+        "config": {
+          "question": "Compare the written scope, four account roles and private recipient with the supplied grant receipts.",
+          "details": "{{ nodes.offer.output.body }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Activate the site"
+            },
+            {
+              "id": "hold",
+              "label": "Keep it scoped"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 336
+        }
+      },
+      {
+        "id": "site_fresh",
+        "kind": "tool",
+        "title": "Read the site again after scope review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.site.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 336
+        }
+      },
+      {
+        "id": "site_same",
+        "kind": "condition",
+        "title": "Does the approved scope still match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.site_fresh.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.site.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 504
+        }
+      },
+      {
+        "id": "active",
+        "kind": "tool",
+        "title": "Activate the reviewed site",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ nodes.site.output.id }}",
+            "event": "activate"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 504
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "term",
+        "kind": "human",
+        "title": "Choose how to handle the active term",
+        "config": {
+          "question": "Review the client’s written instructions, current end date and outstanding care.",
+          "details": "{{ nodes.site.output.fields.term_through }}",
+          "choices": [
+            {
+              "id": "renew",
+              "label": "Review a written renewal"
+            },
+            {
+              "id": "offboard",
+              "label": "Review a closing request"
+            },
+            {
+              "id": "hold",
+              "label": "Keep the current term"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 504
+        }
+      },
+      {
+        "id": "renewal",
+        "kind": "code",
+        "title": "Validate written renewal and date continuity",
+        "config": {
+          "code": "function ref(value) {\n  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/.test(value);\n}\nfunction day(value) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value || '')) return NaN;\n  const time = Date.parse(value + 'T00:00:00Z');\n  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;\n}\nfunction fullMonth(start, end) {\n  return Number.isFinite(day(start)) && Number.isFinite(day(end)) && start.endsWith('-01') &&\n    start.slice(0, 7) === end.slice(0, 7) && new Date(day(end) + 86400000).getUTCDate() === 1;\n}\nfunction stop(message) { return {ok: false, message}; }\n\nfunction grantsValid(grants, through) {\n  if (!Array.isArray(grants) || grants.length < 3 || grants.length > 30) return false;\n  const roles = {staging_editor:'maintainer', production_operator:'client', backup_operator:'client', domain_owner:'client'};\n  const keys = ['id','role','holder','scope','receipt','expires','principal'];\n  const ids = new Set();\n  for (const g of grants) {\n    if (!g || Object.keys(g).length !== keys.length || !keys.every(k => k in g) ||\n        roles[g.role] !== g.holder || !ref(g.id) || ids.has(g.id) || !ref(g.principal) || !ref(g.scope) ||\n        !ref(g.receipt) || !Number.isFinite(day(g.expires)) || g.expires < through) return false;\n    ids.add(g.id);\n  }\n  return Object.keys(roles).every(role => grants.some(g => g.role === role));\n}\n\nconst s = input.site.fields;\nconst r = s.renewal_offer || {};\nif (!ref(r.consent_ref) || !Number.isFinite(day(r.from)) || !Number.isFinite(day(r.through)) ||\n    r.from > r.through || day(r.from) - day(s.term_through) !== 86400000 ||\n    r.from < input.today || new Date(day(r.through) + 86400000).getUTCDate() !== 1 ||\n    !Number.isFinite(day(r.decision_on)) || r.decision_on < r.from || r.decision_on > r.through ||\n    !grantsValid(s.access_register, r.through)) {\n  return stop('Provide written consent, contiguous complete dates, a decision date and valid grant receipts through the extension.');\n}\nreturn {ok:true, through:r.through, decision_on:r.decision_on, consent_ref:r.consent_ref};\n",
+          "input": {
+            "site": "{{ nodes.site.output }}",
+            "today": "{{ today }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 504
+        }
+      },
+      {
+        "id": "renew_ready",
+        "kind": "condition",
+        "title": "Can this extension be reviewed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.renewal.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 504
+        }
+      },
+      {
+        "id": "renew_fix",
+        "kind": "human",
+        "title": "Resolve the extension before continuing",
+        "config": {
+          "question": "{{ nodes.renewal.output.result.message }}",
+          "details": "{{ nodes.site.output.title }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the site"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 672
+        }
+      },
+      {
+        "id": "renew_confirm",
+        "kind": "human",
+        "title": "Review the agreed extension",
+        "config": {
+          "question": "Confirm unchanged fee and scope, the next decision date, the private recipient and the client’s written approval.",
+          "details": "{{ nodes.renewal.output.result }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Extend the term"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the term unchanged"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 672
+        }
+      },
+      {
+        "id": "extend",
+        "kind": "tool",
+        "title": "Keep the consent with the extended term",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.site.output.id }}",
+            "version": "{{ nodes.site.output.version }}",
+            "fields": {
+              "term_through": "{{ nodes.renewal.output.result.through }}",
+              "renewal_due": "{{ nodes.renewal.output.result.decision_on }}"
+            }
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 672
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "request",
+        "kind": "condition",
+        "title": "Is a written closing request on file?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.site.output.fields.close_requested }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 672
+        }
+      },
+      {
+        "id": "begin_close",
+        "kind": "human",
+        "title": "Stop routine care for this site",
+        "config": {
+          "question": "Confirm the closing date and move to offboarding. Pause queued messages and reconcile outstanding changes and billing.",
+          "details": "{{ nodes.site.output.fields.close_requested }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Begin offboarding"
+            },
+            {
+              "id": "hold",
+              "label": "Keep the current term"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 672
+        }
+      },
+      {
+        "id": "offboard",
+        "kind": "tool",
+        "title": "Mark the site as offboarding",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ nodes.site.output.id }}",
+            "event": "begin_close"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 840
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "open_changes",
+        "kind": "tool",
+        "title": "Check for an approved change still awaiting a result",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wcp_change",
+            "where": [
+              {
+                "field": "site",
+                "op": "eq",
+                "value": "{{ nodes.site.output.id }}"
+              },
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "approved"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 840
+        }
+      },
+      {
+        "id": "close_check",
+        "kind": "code",
+        "title": "Reconcile each maintainer grant and the transfer receipts",
+        "config": {
+          "code": "function ref(value) {\n  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/.test(value);\n}\nfunction day(value) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value || '')) return NaN;\n  const time = Date.parse(value + 'T00:00:00Z');\n  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;\n}\nfunction fullMonth(start, end) {\n  return Number.isFinite(day(start)) && Number.isFinite(day(end)) && start.endsWith('-01') &&\n    start.slice(0, 7) === end.slice(0, 7) && new Date(day(end) + 86400000).getUTCDate() === 1;\n}\nfunction stop(message) { return {ok: false, message}; }\n\nconst s = input.site.fields;\nconst evidence = s.close_evidence || {};\nconst grants = s.access_register;\nconst revoked = evidence.revoked;\nif (input.open.total || (s.change_lock && s.change_lock !== 'available')) return stop('Reconcile approved work and clear the active change reservation before closing.');\nif (![evidence.transfer_ref, evidence.monitor_ref, evidence.ledger_ref].every(ref) ||\n    !Array.isArray(grants) || !Array.isArray(revoked)) return stop('Record the handoff, monitor and ledger references and reconcile the access inventory.');\nconst ids = grants.filter(g => g.holder === 'maintainer').map(g => g.id);\nif (revoked.length !== ids.length || ids.some(id => revoked.filter(row => row && row.id === id && ref(row.receipt)).length !== 1)) {\n  return stop('Record exactly one revocation receipt for each maintainer grant.');\n}\nreturn {ok:true, ...evidence, count:ids.length};\n",
+          "input": {
+            "site": "{{ nodes.site.output }}",
+            "open": "{{ nodes.open_changes.output }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 840
+        }
+      },
+      {
+        "id": "close_ready",
+        "kind": "condition",
+        "title": "Does the handoff reconcile?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.close_check.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 840
+        }
+      },
+      {
+        "id": "close_fix",
+        "kind": "human",
+        "title": "Closing evidence is incomplete",
+        "config": {
+          "question": "{{ nodes.close_check.output.result.message }}",
+          "details": "{{ nodes.site.output.title }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Keep the site in offboarding"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 840
+        }
+      },
+      {
+        "id": "handoff",
+        "kind": "tool",
+        "title": "Render term handoff",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "term-handoff",
+            "record": "{{ nodes.site.output.id }}",
+            "with": {
+              "close": "{{ nodes.close_check.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 1008
+        }
+      },
+      {
+        "id": "close",
+        "kind": "human",
+        "title": "Review the custody handoff",
+        "config": {
+          "question": "Confirm the authorized recipient accepted the handoff and each receipt matches the provider inventory. Then close the site.",
+          "details": "{{ nodes.handoff.output.body }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Close the site"
+            },
+            {
+              "id": "hold",
+              "label": "Keep offboarding open"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 1008
+        }
+      },
+      {
+        "id": "close_fresh",
+        "kind": "tool",
+        "title": "Read current offboarding evidence",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.site.output.id }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 1008
+        }
+      },
+      {
+        "id": "close_same",
+        "kind": "condition",
+        "title": "Is the reviewed closing record unchanged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.close_fresh.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.site.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 1008
+        }
+      },
+      {
+        "id": "closed",
+        "kind": "tool",
+        "title": "Close the reconciled site",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ nodes.site.output.id }}",
+            "event": "close"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 1008
+        },
+        "on_error": "branch"
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "site"
+      },
+      {
+        "from": "site",
+        "to": "care_site"
+      },
+      {
+        "from": "care_site",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "care_site",
+        "to": "lifecycle",
+        "port": "yes"
+      },
+      {
+        "from": "lifecycle",
+        "to": "hold",
+        "port": "other"
+      },
+      {
+        "from": "lifecycle",
+        "to": "scope_check",
+        "port": "scoped"
+      },
+      {
+        "from": "scope_check",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "eligible",
+        "to": "sites",
+        "port": "yes"
+      },
+      {
+        "from": "sites",
+        "to": "screen"
+      },
+      {
+        "from": "screen",
+        "to": "screen_ok"
+      },
+      {
+        "from": "screen_ok",
+        "to": "scope_fix",
+        "port": "no"
+      },
+      {
+        "from": "scope_fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "screen_ok",
+        "to": "offer",
+        "port": "yes"
+      },
+      {
+        "from": "offer",
+        "to": "activate"
+      },
+      {
+        "from": "activate",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "activate",
+        "to": "site_fresh",
+        "port": "approve"
+      },
+      {
+        "from": "site_fresh",
+        "to": "site_same"
+      },
+      {
+        "from": "site_same",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "site_same",
+        "to": "active",
+        "port": "yes"
+      },
+      {
+        "from": "active",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "active",
+        "to": "finish"
+      },
+      {
+        "from": "lifecycle",
+        "to": "term",
+        "port": "active"
+      },
+      {
+        "from": "term",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "term",
+        "to": "renewal",
+        "port": "renew"
+      },
+      {
+        "from": "renewal",
+        "to": "renew_ready"
+      },
+      {
+        "from": "renew_ready",
+        "to": "renew_fix",
+        "port": "no"
+      },
+      {
+        "from": "renew_fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "renew_ready",
+        "to": "renew_confirm",
+        "port": "yes"
+      },
+      {
+        "from": "renew_confirm",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "renew_confirm",
+        "to": "extend",
+        "port": "approve"
+      },
+      {
+        "from": "extend",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "extend",
+        "to": "finish"
+      },
+      {
+        "from": "term",
+        "to": "request",
+        "port": "offboard"
+      },
+      {
+        "from": "request",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "request",
+        "to": "begin_close",
+        "port": "yes"
+      },
+      {
+        "from": "begin_close",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "begin_close",
+        "to": "offboard",
+        "port": "approve"
+      },
+      {
+        "from": "offboard",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "offboard",
+        "to": "finish"
+      },
+      {
+        "from": "lifecycle",
+        "to": "open_changes",
+        "port": "offboarding"
+      },
+      {
+        "from": "open_changes",
+        "to": "close_check"
+      },
+      {
+        "from": "close_check",
+        "to": "close_ready"
+      },
+      {
+        "from": "close_ready",
+        "to": "close_fix",
+        "port": "no"
+      },
+      {
+        "from": "close_fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "close_ready",
+        "to": "handoff",
+        "port": "yes"
+      },
+      {
+        "from": "handoff",
+        "to": "close"
+      },
+      {
+        "from": "close",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "close",
+        "to": "close_fresh",
+        "port": "approve"
+      },
+      {
+        "from": "close_fresh",
+        "to": "close_same"
+      },
+      {
+        "from": "close_same",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "close_same",
+        "to": "closed",
+        "port": "yes"
+      },
+      {
+        "from": "closed",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "closed",
+        "to": "finish"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "site_id",
+        "label": "Website care site record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

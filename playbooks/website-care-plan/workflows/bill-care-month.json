@@ -1,0 +1,581 @@
+{
+  "id": "bill-care-month",
+  "title": "Bill a delivered website care month",
+  "summary": "Review a single earned fee, ask separately to issue it in Money and prepare the issued PDF and cover for private handoff.",
+  "definition": {
+    "inputs": [
+      {
+        "id": "month_id",
+        "label": "Delivered website care month record ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Select the website care record",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep the current record held for review",
+        "config": {},
+        "position": {
+          "x": 260,
+          "y": 0
+        }
+      },
+      {
+        "id": "finish",
+        "kind": "end",
+        "title": "Finish this review",
+        "config": {},
+        "position": {
+          "x": 520,
+          "y": 0
+        }
+      },
+      {
+        "id": "month",
+        "kind": "tool",
+        "title": "Read the month to invoice",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.month_id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "delivered",
+        "kind": "condition",
+        "title": "Was this reviewed month handed off?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.month.output.type }}",
+              "op": "eq",
+              "to": "wcp_month"
+            },
+            {
+              "value": "{{ nodes.month.output.state }}",
+              "op": "eq",
+              "to": "delivered"
+            },
+            {
+              "value": "{{ nodes.month.output.fields.snapshot }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.month.output.fields.delivery_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.month.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 0
+        }
+      },
+      {
+        "id": "months",
+        "kind": "tool",
+        "title": "Check the delivered period is unique",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wcp_month",
+            "limit": 50,
+            "where": [
+              {
+                "field": "site",
+                "op": "eq",
+                "value": "{{ nodes.month.output.fields.site }}"
+              },
+              {
+                "field": "period_from",
+                "op": "eq",
+                "value": "{{ nodes.month.output.fields.period_from }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 170
+        }
+      },
+      {
+        "id": "agreement",
+        "kind": "code",
+        "title": "Compare the billing request to the reviewed agreement",
+        "config": {
+          "code": "const {month, months} = input;\nconst m = month.fields, saved = m.snapshot;\nreturn months.rows.length === months.total &&\n  months.rows.filter(r => r.state !== 'cancelled').length === 1 &&\n  saved?.site === m.site && saved?.customer === m.customer && saved?.quote_ref === m.quote_ref &&\n  saved?.report?.from === m.period_from && saved?.report?.through === m.period_through;\n",
+          "input": {
+            "month": "{{ nodes.month.output }}",
+            "months": "{{ nodes.months.output }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 170
+        }
+      },
+      {
+        "id": "same",
+        "kind": "condition",
+        "title": "Does the fee refer to the exact reviewed service period?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.agreement.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 170
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Find or create the single draft for this delivered month",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.month.output.id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 170
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "complete",
+        "kind": "condition",
+        "title": "Are the billing details complete?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.bill.output.installations.0.problems }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 170
+        }
+      },
+      {
+        "id": "fix_billing",
+        "kind": "human",
+        "title": "Correct the missing billing details",
+        "config": {
+          "question": "Review the details Money needs before it can draft the agreed fee.",
+          "details": "{{ nodes.bill.output.installations.0.problems }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the billing record"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 340
+        }
+      },
+      {
+        "id": "available",
+        "kind": "condition",
+        "title": "Did Money find an invoice?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.bill.output.installations.0.to_go_on }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 340
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Read the draft or previously issued charge",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.bill.output.installations.0.to_go_on.0.invoice }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 340
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "is_draft",
+        "kind": "condition",
+        "title": "Is owner review still needed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.draft.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 340
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Compare the draft to the approved quote",
+        "config": {
+          "question": "Confirm the signed charge, delivered month, tax settings and billing details. Leave the draft open if anything is disputed.",
+          "details": "{{ nodes.draft.output.fields }}",
+          "choices": [
+            {
+              "id": "issue",
+              "label": "Request issue in Money"
+            },
+            {
+              "id": "hold",
+              "label": "Leave this as a draft"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 340
+        }
+      },
+      {
+        "id": "issue",
+        "kind": "tool",
+        "title": "Ask Money to issue the approved invoice",
+        "config": {
+          "tool": "money.invoice_issue",
+          "input": {
+            "id": "{{ nodes.draft.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "invoice",
+        "kind": "tool",
+        "title": "Read the current invoice and issue status",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.draft.output.id }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "issued",
+        "kind": "condition",
+        "title": "Has Money issued the document?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.invoice.output.state }}",
+              "op": "eq",
+              "to": "issued"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 510
+        }
+      },
+      {
+        "id": "pdf",
+        "kind": "tool",
+        "title": "Obtain the PDF from Money",
+        "config": {
+          "tool": "money.document_file",
+          "input": {
+            "id": "{{ nodes.invoice.output.id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 510
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "ready_pdf",
+        "kind": "condition",
+        "title": "Is there a complete, issued PDF?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.pdf.output.draft }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.pdf.output.format }}",
+              "op": "eq",
+              "to": "pdf"
+            },
+            {
+              "value": "{{ nodes.pdf.output.missing }}",
+              "op": "empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 510
+        }
+      },
+      {
+        "id": "fix_pdf",
+        "kind": "human",
+        "title": "The issued PDF needs attention",
+        "config": {
+          "question": "Review the missing details or PDF output before sharing the cover and issued document.",
+          "details": "{{ nodes.pdf.output.missing }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Keep handoff pending"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 680
+        }
+      },
+      {
+        "id": "cover",
+        "kind": "tool",
+        "title": "Render invoice handoff",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "invoice-handoff",
+            "record": "{{ nodes.month.output.id }}",
+            "with": {
+              "invoice": "{{ nodes.invoice.output }}"
+            }
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 680
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "month"
+      },
+      {
+        "from": "month",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "month",
+        "to": "delivered"
+      },
+      {
+        "from": "delivered",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "delivered",
+        "to": "months",
+        "port": "yes"
+      },
+      {
+        "from": "months",
+        "to": "agreement"
+      },
+      {
+        "from": "agreement",
+        "to": "same"
+      },
+      {
+        "from": "same",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "same",
+        "to": "bill",
+        "port": "yes"
+      },
+      {
+        "from": "bill",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "bill",
+        "to": "complete"
+      },
+      {
+        "from": "complete",
+        "to": "fix_billing",
+        "port": "no"
+      },
+      {
+        "from": "fix_billing",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "complete",
+        "to": "available",
+        "port": "yes"
+      },
+      {
+        "from": "available",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "available",
+        "to": "draft",
+        "port": "yes"
+      },
+      {
+        "from": "draft",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "draft",
+        "to": "is_draft"
+      },
+      {
+        "from": "is_draft",
+        "to": "invoice",
+        "port": "no"
+      },
+      {
+        "from": "is_draft",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "review",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "review",
+        "to": "issue",
+        "port": "issue"
+      },
+      {
+        "from": "issue",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "issue",
+        "to": "invoice"
+      },
+      {
+        "from": "invoice",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "invoice",
+        "to": "issued"
+      },
+      {
+        "from": "issued",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "issued",
+        "to": "pdf",
+        "port": "yes"
+      },
+      {
+        "from": "pdf",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "pdf",
+        "to": "ready_pdf"
+      },
+      {
+        "from": "ready_pdf",
+        "to": "fix_pdf",
+        "port": "no"
+      },
+      {
+        "from": "fix_pdf",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "ready_pdf",
+        "to": "cover",
+        "port": "yes"
+      },
+      {
+        "from": "cover",
+        "to": "finish"
+      }
+    ]
+  }
+}

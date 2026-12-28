@@ -1,0 +1,131 @@
+{
+  "id": "duplicate-month",
+  "title": "Two records claiming one closed month cannot produce correspondence or invoices",
+  "kind": "duplicate",
+  "fixtures": [
+    "fixtures/duplicate.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:elm",
+          "fields": {
+            "customer": "$record:organisation:Alder Dental Billing"
+          }
+        },
+        "expect": {
+          "output": {
+            "state": "active"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-month",
+        "input": {
+          "month_id": "$fixture:original"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "score",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false,
+                    "message": "Two records claim this reporting window. Reconcile them before preparing correspondence."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-month",
+        "input": {
+          "month_id": "$fixture:repeat"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "score",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-care-month",
+        "input": {
+          "month_id": "$fixture:repeat"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:original"
+        },
+        "expect": {
+          "output": {
+            "state": "collecting"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:repeat"
+        },
+        "expect": {
+          "output": {
+            "state": "collecting"
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

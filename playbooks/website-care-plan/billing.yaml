@@ -1,0 +1,18 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: care-report-invoice
+    title: Accepted monthly website care
+    every: once
+    for: {type: wcp_month, bill_to: customer, if: "state == 'delivered' and not empty(fields.delivery_ref) and not empty(fields.snapshot)"}
+    components: [care-month]
+    message: invoice-handoff
+    approval: true
+terms: One fixed charge for a completed commissioned calendar month after the handoff month closes in Money. Reconcile the accepted quote and delivered report before requesting issue.
+late:
+  - Check Money for an allocated payment before writing to the authorized billing contact. Handle overdue follow-up privately and pause it while a dispute is open.
+disputes: Compare the signed month, delivery receipt and issued line. Resolve exceptional work and changes to issued charges in Money using the owner's approval and accountant's direction.
+tax: Confirm the owner's tax treatment and required document details before issue.

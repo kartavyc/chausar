@@ -1,0 +1,129 @@
+{
+  "note": "Fictional site and absent November captures for the queued-report withdrawal test.",
+  "records": [
+    {
+      "ref": "fern",
+      "type": "wcp_site",
+      "state": "active",
+      "fields": {
+        "site_label": "Fern Lamp Repairs",
+        "host_key": "fern-lamp.example",
+        "email": "owner@fern-lamp.example",
+        "origin_kind": "inquiry",
+        "buying_signal": "The old maintainer left after a failed form check.",
+        "request_ref": "ELM-INQUIRY",
+        "profile": "wordpress_brochure",
+        "risk": "ordinary",
+        "authority_ref": "FERN-AUTH",
+        "scope_ref": "FERN-QUOTE",
+        "surfaces_ref": "ELM-SURFACES",
+        "access_register": [
+          {
+            "id": "STG",
+            "role": "staging_editor",
+            "holder": "maintainer",
+            "principal": "Care staging editor",
+            "scope": "Alder staging only",
+            "receipt": "ALD-GRANT-STG",
+            "expires": "2027-03-31"
+          },
+          {
+            "id": "PROD",
+            "role": "production_operator",
+            "holder": "client",
+            "principal": "Mira site publisher",
+            "scope": "Alder production only",
+            "receipt": "ALD-GRANT-PROD",
+            "expires": "2027-03-31"
+          },
+          {
+            "id": "BACK",
+            "role": "backup_operator",
+            "holder": "client",
+            "principal": "Mira host operator",
+            "scope": "Alder backups only",
+            "receipt": "ALD-GRANT-BACK",
+            "expires": "2027-03-31"
+          },
+          {
+            "id": "DNS",
+            "role": "domain_owner",
+            "holder": "client",
+            "principal": "Alder domain holder",
+            "scope": "Alder registrar only",
+            "receipt": "ALD-GRANT-DNS",
+            "expires": "2027-03-31"
+          }
+        ],
+        "term_from": "2026-11-01",
+        "term_through": "2026-11-30",
+        "renewal_due": "2026-11-20"
+      }
+    },
+    {
+      "ref": "fern-month",
+      "type": "wcp_month",
+      "fields": {
+        "label": "Fern November",
+        "site": "fern",
+        "period_from": "2026-11-01",
+        "period_through": "2026-11-30",
+        "quote_ref": "FERN-QUOTE",
+        "monitor_ref": "FERN-GAP",
+        "probes_expected": 720,
+        "probes_observed": 0,
+        "probes_ok": 0,
+        "observations": {
+          "backup": {
+            "status": "unavailable",
+            "on": "2026-11-27",
+            "ref": "FERN-BACKUP",
+            "detail": "No record supplied for this reporting window."
+          },
+          "restore": {
+            "status": "unavailable",
+            "on": "2026-11-27",
+            "ref": "FERN-RESTORE",
+            "detail": "No record supplied for this reporting window."
+          },
+          "pages": {
+            "status": "unavailable",
+            "on": "2026-11-27",
+            "ref": "FERN-PAGES",
+            "detail": "No record supplied for this reporting window."
+          },
+          "form": {
+            "status": "unavailable",
+            "on": "2026-11-27",
+            "ref": "FERN-FORM",
+            "detail": "No record supplied for this reporting window."
+          },
+          "expiry": {
+            "status": "unavailable",
+            "on": "2026-11-27",
+            "ref": "FERN-EXPIRY",
+            "detail": "No record supplied for this reporting window."
+          },
+          "speed": {
+            "status": "unavailable",
+            "on": "2026-11-27",
+            "ref": "FERN-SPEED",
+            "detail": "No record supplied for this reporting window."
+          },
+          "links": {
+            "status": "unavailable",
+            "on": "2026-11-27",
+            "ref": "FERN-LINKS",
+            "detail": "No record supplied for this reporting window."
+          },
+          "scan": {
+            "status": "unavailable",
+            "on": "2026-11-27",
+            "ref": "FERN-SCAN",
+            "detail": "No record supplied for this reporting window."
+          }
+        }
+      }
+    }
+  ]
+}

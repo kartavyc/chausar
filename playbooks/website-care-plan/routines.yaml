@@ -1,0 +1,6 @@
+routines:
+  - id: care-inquiry-review
+    title: Check the permissioned website care queue
+    schedule: {weekly: tuesday, at: "09:30"}
+    do: {workflow: find-care-inquiries}
+    why: Find owner-recorded inbound requests and authorized referrals with one private first reply awaiting review.

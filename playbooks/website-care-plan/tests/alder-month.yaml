@@ -1,0 +1,1021 @@
+{
+  "id": "alder-month",
+  "title": "Permissioned first reply, verified edit, rollback, monthly handoff, billing, renewal and offboarding",
+  "kind": "normal",
+  "today": "2026-12-16",
+  "fixtures": [
+    "fixtures/alder.yaml"
+  ],
+  "steps": [
+    {
+      "economics": {
+        "expect": {
+          "labour_cost": 1750,
+          "care_cost": 2600,
+          "care_margin": 2900
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "find-care-inquiries",
+        "input": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "mark",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "qualify": {
+        "record": "alder",
+        "expect": {
+          "tier": "fit",
+          "points": 6
+        }
+      }
+    },
+    {
+      "render": {
+        "message": "care-offer",
+        "record": "alder",
+        "expect": {
+          "contains": [
+            "5,500",
+            "120 minutes",
+            "outside this scope"
+          ],
+          "absent": [
+            "GST of"
+          ]
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "organisation",
+          "fields": {
+            "name": "Alder Dental Billing",
+            "address": "1 Fictional Walk, Pune 411045",
+            "region": "Maharashtra"
+          }
+        },
+        "expect": {
+          "output": {
+            "title": "Alder Dental Billing"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:alder",
+          "fields": {
+            "customer": "$record:organisation:Alder Dental Billing"
+          }
+        },
+        "expect": {
+          "output": {
+            "state": "scoped"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-site",
+        "input": {
+          "site_id": "$fixture:alder"
+        },
+        "choices": {
+          "activate": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "active",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:alder"
+        },
+        "expect": {
+          "output": {
+            "state": "active"
+          }
+        }
+      }
+    },
+    {
+      "check": {
+        "id": "change_packet",
+        "record": "hours",
+        "expect": "pass"
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-change",
+        "input": {
+          "change_id": "$fixture:hours"
+        },
+        "choices": {
+          "approve": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "approved",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:hours"
+        },
+        "expect": {
+          "output": {
+            "state": "approved"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-change",
+        "input": {
+          "change_id": "$fixture:form"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "prepare",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:form"
+        },
+        "expect": {
+          "output": {
+            "state": "proposed"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:hours",
+          "fields": {
+            "result_on": "2026-12-16",
+            "observed": "Friday 09:00 to 17:00",
+            "smoke": "passed",
+            "result_ref": "ALD-LIVE-11"
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "result_on": "2026-12-16",
+              "observed": "Friday 09:00 to 17:00",
+              "smoke": "passed",
+              "result_ref": "ALD-LIVE-11"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-change",
+        "input": {
+          "change_id": "$fixture:hours"
+        },
+        "choices": {
+          "record": "confirm"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "verify",
+                "state": "done"
+              },
+              {
+                "node_id": "release",
+                "state": "done",
+                "output": {
+                  "fields": {
+                    "change_lock": "available"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:hours"
+        },
+        "expect": {
+          "output": {
+            "state": "verified"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-change",
+        "input": {
+          "change_id": "$fixture:overflow"
+        },
+        "choices": {
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "prepare",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-change",
+        "input": {
+          "change_id": "$fixture:form"
+        },
+        "choices": {
+          "approve": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "approved",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:form",
+          "fields": {
+            "result_on": "2026-12-16",
+            "observed": "2.5.0",
+            "smoke": "failed",
+            "result_ref": "ALD-FORM-FAIL"
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "result_on": "2026-12-16",
+              "observed": "2.5.0",
+              "smoke": "failed",
+              "result_ref": "ALD-FORM-FAIL"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-change",
+        "input": {
+          "change_id": "$fixture:form"
+        },
+        "choices": {
+          "outcome_fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "outcome",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:form"
+        },
+        "expect": {
+          "output": {
+            "state": "approved"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:form",
+          "fields": {
+            "observed": "2.4.1",
+            "smoke": "passed",
+            "result_ref": "ALD-REVERT-12"
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "observed": "2.4.1",
+              "smoke": "passed",
+              "result_ref": "ALD-REVERT-12"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-change",
+        "input": {
+          "change_id": "$fixture:form"
+        },
+        "choices": {
+          "record": "confirm"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "restore",
+                "state": "done"
+              },
+              {
+                "node_id": "release",
+                "state": "done",
+                "output": {
+                  "fields": {
+                    "change_lock": "available"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:form"
+        },
+        "expect": {
+          "output": {
+            "state": "rolled_back"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-change",
+        "input": {
+          "change_id": "$fixture:checkout"
+        },
+        "choices": {
+          "exclude": "decline"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "declined",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:alder",
+          "fields": {
+            "renewal_offer": {
+              "from": "2027-01-01",
+              "through": "2027-01-31",
+              "decision_on": "2027-01-21",
+              "consent_ref": "ALD-EXT-01"
+            }
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "renewal_offer": {
+                "from": "2027-01-01",
+                "through": "2027-01-31",
+                "decision_on": "2027-01-21",
+                "consent_ref": "ALD-EXT-01"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-site",
+        "input": {
+          "site_id": "$fixture:alder"
+        },
+        "choices": {
+          "term": "renew",
+          "renew_confirm": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "extend",
+                "state": "done",
+                "output": {
+                  "fields": {
+                    "term_through": "2027-01-31",
+                    "renewal_due": "2027-01-21"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "next_day": {
+        "days": 20
+      }
+    },
+    {
+      "check": {
+        "id": "monitor_counts",
+        "record": "nov",
+        "expect": "pass"
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-care-month",
+        "input": {
+          "month_id": "$fixture:nov"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-month",
+        "input": {
+          "month_id": "$fixture:nov"
+        },
+        "choices": {
+          "review": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "queued",
+                "state": "done"
+              },
+              {
+                "node_id": "freeze",
+                "state": "done",
+                "output": {
+                  "fields": {
+                    "availability_percent": 99.72
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-month",
+        "input": {
+          "month_id": "$fixture:nov"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "next_day": {
+        "days": 1
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-month",
+        "input": {
+          "month_id": "$fixture:nov"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 2
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "owner@alder-dental.example",
+          "contains": "708 successful of 710 observed checks. 744 expected and 34 unobserved. 99.72%"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "owner@alder-dental.example",
+          "contains": "Restored to 2.4.1 on 2026-12-16 (ALD-REVERT-12)"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "owner@alder-dental.example",
+          "contains": "35 of 120 included minutes"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:nov",
+          "fields": {
+            "delivery_ref": "ALD-HANDOFF-DEC"
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "delivery_ref": "ALD-HANDOFF-DEC"
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:nov",
+          "event": "deliver"
+        },
+        "expect": {
+          "output": {
+            "state": "delivered"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-care-month",
+        "input": {
+          "month_id": "$fixture:nov"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "invoice"
+        },
+        "expect": {
+          "output": {
+            "total": 0
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:alder",
+          "fields": {
+            "close_requested": "ALD-CLOSE-01"
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "close_requested": "ALD-CLOSE-01"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-site",
+        "input": {
+          "site_id": "$fixture:alder"
+        },
+        "choices": {
+          "term": "offboard",
+          "begin_close": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "offboard",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-site",
+        "input": {
+          "site_id": "$fixture:alder"
+        },
+        "choices": {
+          "close_fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "close_fix",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:alder",
+          "fields": {
+            "close_evidence": {
+              "transfer_ref": "ALD-HANDOFF-01",
+              "monitor_ref": "ALD-MONITOR-STOP",
+              "ledger_ref": "ALD-LEDGER-01",
+              "revoked": [
+                {
+                  "id": "STG",
+                  "receipt": "ALD-REVOKE-STG"
+                }
+              ]
+            }
+          }
+        },
+        "expect": {
+          "output": {
+            "fields": {
+              "close_evidence": {
+                "transfer_ref": "ALD-HANDOFF-01",
+                "monitor_ref": "ALD-MONITOR-STOP",
+                "ledger_ref": "ALD-LEDGER-01",
+                "revoked": [
+                  {
+                    "id": "STG",
+                    "receipt": "ALD-REVOKE-STG"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-site",
+        "input": {
+          "site_id": "$fixture:alder"
+        },
+        "choices": {
+          "close": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "closed",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:alder"
+        },
+        "expect": {
+          "output": {
+            "state": "closed"
+          }
+        }
+      }
+    },
+    {
+      "next_day": {
+        "days": 31
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-care-month",
+        "input": {
+          "month_id": "$fixture:nov"
+        },
+        "choices": {
+          "review": "hold"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "invoice"
+        },
+        "expect": {
+          "output": {
+            "total": 1
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-care-month",
+        "input": {
+          "month_id": "$fixture:nov"
+        },
+        "choices": {
+          "review": "issue",
+          "issue": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "cover",
+                "state": "done"
+              },
+              {
+                "node_id": "invoice",
+                "state": "done",
+                "output": {
+                  "state": "issued",
+                  "fields": {
+                    "total": {
+                      "minor": 550000,
+                      "currency": "INR"
+                    }
+                  }
+                }
+              },
+              {
+                "node_id": "pdf",
+                "state": "done",
+                "output": {
+                  "format": "pdf",
+                  "draft": false,
+                  "missing": []
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-care-month",
+        "input": {
+          "month_id": "$fixture:nov"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "cover",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "invoice"
+        },
+        "expect": {
+          "output": {
+            "total": 1
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 2
+      }
+    }
+  ]
+}

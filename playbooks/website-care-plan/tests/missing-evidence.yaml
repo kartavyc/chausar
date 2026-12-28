@@ -1,0 +1,112 @@
+{
+  "id": "missing-evidence",
+  "title": "Undocumented site access, impossible probe counts and missing recovery evidence stop work",
+  "kind": "missing_information",
+  "fixtures": [
+    "fixtures/missing.yaml"
+  ],
+  "steps": [
+    {
+      "check": {
+        "id": "scope_ready",
+        "record": "marsh",
+        "expect": "fail"
+      }
+    },
+    {
+      "check": {
+        "id": "monitor_counts",
+        "record": "missing",
+        "expect": "fail"
+      }
+    },
+    {
+      "check": {
+        "id": "change_packet",
+        "record": "unsafe",
+        "expect": "fail"
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-site",
+        "input": {
+          "site_id": "$fixture:marsh"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-change",
+        "input": {
+          "change_id": "$fixture:unsafe"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "review-care-month",
+        "input": {
+          "month_id": "$fixture:missing"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-care-month",
+        "input": {
+          "month_id": "$fixture:missing"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

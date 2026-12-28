@@ -1,0 +1,887 @@
+{
+  "id": "review-care-change",
+  "title": "Review one reversible website request",
+  "summary": "Reserve one in-scope production packet and record an exact live result or a confirmed restoration.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start the workflow",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Leave the work enclosed in its present stage",
+        "config": {},
+        "position": {
+          "x": 260,
+          "y": 0
+        }
+      },
+      {
+        "id": "finish",
+        "kind": "end",
+        "title": "Finish the workflow",
+        "config": {},
+        "position": {
+          "x": 520,
+          "y": 0
+        }
+      },
+      {
+        "id": "change",
+        "kind": "tool",
+        "title": "Read the selected website change",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.change_id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 0
+        }
+      },
+      {
+        "id": "ticket",
+        "kind": "condition",
+        "title": "Is the selected record a website ticket?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.change.output.type }}",
+              "op": "eq",
+              "to": "wcp_change"
+            },
+            {
+              "value": "{{ nodes.change.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 0
+        }
+      },
+      {
+        "id": "month",
+        "kind": "tool",
+        "title": "Read the commissioned month",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.change.output.fields.month }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 168
+        }
+      },
+      {
+        "id": "site",
+        "kind": "tool",
+        "title": "Read the linked website",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.change.output.fields.site }}"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 168
+        }
+      },
+      {
+        "id": "ledger",
+        "kind": "tool",
+        "title": "Read the complete site ticket register",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "wcp_change",
+            "where": [
+              {
+                "field": "site",
+                "op": "eq",
+                "value": "{{ nodes.site.output.id }}"
+              }
+            ],
+            "limit": 500
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 168
+        }
+      },
+      {
+        "id": "screen",
+        "kind": "code",
+        "title": "Determine authority, ticket stage and safe re-entry",
+        "config": {
+          "code": "const {change, month, site} = input;\nconst c = change.fields, m = month.fields;\nif (site.archived || month.archived || m.site !== site.id || c.site !== site.id) return 'hold';\nif (change.state === 'proposed' && c.kind === 'excluded') return 'excluded';\nif (change.state === 'proposed' && site.state === 'active' && month.state === 'collecting') return 'prepare';\nif (change.state === 'approved' && site.fields.change_lock === change.id &&\n    ['active','offboarding'].includes(site.state)) return 'record';\nif (['verified','rolled_back','declined'].includes(change.state) && site.fields.change_lock === change.id) return 'release';\nreturn 'hold';\n",
+          "input": {
+            "change": "{{ nodes.change.output }}",
+            "month": "{{ nodes.month.output }}",
+            "site": "{{ nodes.site.output }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 168
+        }
+      },
+      {
+        "id": "lifecycle",
+        "kind": "switch",
+        "title": "Choose the next valid ticket action",
+        "config": {
+          "value": "{{ nodes.screen.output.result }}",
+          "cases": [
+            {
+              "id": "excluded",
+              "label": "Excluded",
+              "op": "eq",
+              "to": "excluded"
+            },
+            {
+              "id": "prepare",
+              "label": "Prepare",
+              "op": "eq",
+              "to": "prepare"
+            },
+            {
+              "id": "record",
+              "label": "Record",
+              "op": "eq",
+              "to": "record"
+            },
+            {
+              "id": "release",
+              "label": "Release",
+              "op": "eq",
+              "to": "release"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 168
+        }
+      },
+      {
+        "id": "exclude",
+        "kind": "human",
+        "title": "Decline a request outside the care plan",
+        "config": {
+          "question": "This ticket is outside routine care. Decide whether to discuss separate work with the owner.",
+          "details": "{{ nodes.change.output.title }}",
+          "choices": [
+            {
+              "id": "decline",
+              "label": "Decline this care request"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the request unresolved"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 336
+        }
+      },
+      {
+        "id": "declined",
+        "kind": "tool",
+        "title": "Mark the request declined",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ nodes.change.output.id }}",
+            "event": "decline"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 336
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "check",
+        "kind": "tool",
+        "title": "Run the change packet check",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "change_packet",
+            "record": "{{ nodes.change.output.id }}"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 336
+        }
+      },
+      {
+        "id": "check_ok",
+        "kind": "condition",
+        "title": "Do the required planning references exist?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.check.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 780,
+          "y": 336
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "code",
+        "title": "Check the exact reversible packet, duplicate key and allowance",
+        "config": {
+          "code": "function ref(value) {\n  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/.test(value);\n}\nfunction day(value) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value || '')) return NaN;\n  const time = Date.parse(value + 'T00:00:00Z');\n  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;\n}\nfunction fullMonth(start, end) {\n  return Number.isFinite(day(start)) && Number.isFinite(day(end)) && start.endsWith('-01') &&\n    start.slice(0, 7) === end.slice(0, 7) && new Date(day(end) + 86400000).getUTCDate() === 1;\n}\nfunction stop(message) { return {ok: false, message}; }\n\nfunction packet(change, month, site) {\n  const c = change.fields, s = site.fields;\n  return {site:site.id, host:s.host_key, authority:s.authority_ref, scope:s.scope_ref, month:month.id,\n    key:c.change_key, kind:c.kind, target:c.target, prior:c.prior, proposed:c.proposed, minutes:c.minutes,\n    window_on:c.window_on, window_ref:c.window_ref, staging_ref:c.staging_ref, recovery_ref:c.recovery_ref, rollback:c.rollback};\n}\n\nconst {change, month, site, ledger, today} = input;\nconst c = change.fields, m = month.fields, s = site.fields;\nconst cap = Number(input.cap);\nif (ledger.rows.length !== ledger.total) return stop('Reconcile the full ticket register before approving another change.');\nif (ledger.rows.some(row => row.id !== change.id && row.state !== 'declined' &&\n    row.fields.change_key.trim().toLowerCase() === c.change_key.trim().toLowerCase())) {\n  return stop('This ticket key is already in use for the site.');\n}\nif (s.change_lock && s.change_lock !== 'available' && s.change_lock !== change.id) return stop('Reconcile the currently reserved production ticket first.');\nif (s.profile !== 'wordpress_brochure' || s.risk !== 'ordinary' || !ref(s.authority_ref) ||\n    !ref(s.surfaces_ref) || s.close_requested || !Array.isArray(s.access_register) ||\n    !['staging_editor','production_operator','backup_operator','domain_owner'].every(role =>\n      s.access_register.some(g => g?.role === role && ref(g.receipt) && Number.isFinite(day(g.expires)) &&\n        g.expires >= c.window_on && g.holder === (role === 'staging_editor' ? 'maintainer' : 'client')))) {\n  return stop('Reconfirm the supported scope, current client authority and valid provider grants before scheduling.');\n}\nif (!ref(c.change_key) || !c.target?.trim() || !c.prior?.trim() || !c.proposed?.trim() ||\n    ![c.window_ref,c.staging_ref,c.recovery_ref].every(ref) || (c.rollback || '').trim().length < 30 ||\n    !Number.isFinite(day(c.window_on)) || c.window_on < today || c.window_on < m.period_from || c.window_on > m.period_through ||\n    m.period_from < s.term_from || m.period_through > s.term_through || m.quote_ref !== s.scope_ref) {\n  return stop('Confirm the scoped month and window, exact before and after, staging result and tested rollback.');\n}\nif (!fullMonth(m.period_from,m.period_through)) return stop('Select a complete commissioned month.');\nconst used = ledger.rows\n  .filter(row => row.id !== change.id && row.fields.month === month.id && ['approved','verified','rolled_back'].includes(row.state) && row.fields.kind === 'content')\n  .reduce((sum,row) => sum + row.fields.packet.minutes, 0);\nif (!Number.isInteger(cap) || cap < 0 || !Number.isInteger(c.minutes) ||\n    (c.kind === 'content' ? c.minutes <= 0 || used + c.minutes > cap : c.minutes !== 0)) {\n  return stop('The requested edit time exceeds the remaining allowance or the recorded minutes are invalid for this kind of change.');\n}\nreturn {ok:true, packet:packet(change,month,site)};\n",
+          "input": {
+            "change": "{{ nodes.change.output }}",
+            "month": "{{ nodes.month.output }}",
+            "site": "{{ nodes.site.output }}",
+            "ledger": "{{ nodes.ledger.output }}",
+            "today": "{{ today }}",
+            "cap": "{{ settings.params.edit_minutes }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 336
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "May the owner review the production packet?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.prepare.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 504
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "The request needs correction",
+        "config": {
+          "question": "{{ nodes.prepare.output.result.message }}",
+          "details": "{{ nodes.change.output.title }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the request"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 504
+        }
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Approve the exact reversible change",
+        "config": {
+          "question": "Confirm matching staged tests, client operator, maintenance window and recovery rehearsal. The client must recheck the prior value and backup before applying it.",
+          "details": "{{ nodes.prepare.output.result.packet }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Reserve this exact change"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the request proposed"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 504
+        }
+      },
+      {
+        "id": "change_fresh",
+        "kind": "tool",
+        "title": "Re-read the change after review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.change.output.id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 504
+        }
+      },
+      {
+        "id": "month_fresh",
+        "kind": "tool",
+        "title": "Re-read the scope after review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.month.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 504
+        }
+      },
+      {
+        "id": "same",
+        "kind": "condition",
+        "title": "Do the reviewed ticket and month still match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.change_fresh.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.change.output.version }}"
+            },
+            {
+              "value": "{{ nodes.month_fresh.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.month.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 672
+        }
+      },
+      {
+        "id": "reserve",
+        "kind": "tool",
+        "title": "Reserve this website for the exact reviewed ticket",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.site.output.id }}",
+            "version": "{{ nodes.site.output.version }}",
+            "fields": {
+              "change_lock": "{{ nodes.change.output.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 672
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "freeze",
+        "kind": "tool",
+        "title": "Freeze what the owner approved",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.change.output.id }}",
+            "version": "{{ nodes.change.output.version }}",
+            "fields": {
+              "packet": "{{ nodes.prepare.output.result.packet }}"
+            }
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 672
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "approved",
+        "kind": "tool",
+        "title": "Record the exact packet as approved",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ nodes.change.output.id }}",
+            "event": "approve"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 672
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "outcome",
+        "kind": "code",
+        "title": "Match live or restored values to the approved evidence",
+        "config": {
+          "code": "function ref(value) {\n  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$/.test(value);\n}\nfunction day(value) {\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value || '')) return NaN;\n  const time = Date.parse(value + 'T00:00:00Z');\n  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? time : NaN;\n}\nfunction fullMonth(start, end) {\n  return Number.isFinite(day(start)) && Number.isFinite(day(end)) && start.endsWith('-01') &&\n    start.slice(0, 7) === end.slice(0, 7) && new Date(day(end) + 86400000).getUTCDate() === 1;\n}\nfunction stop(message) { return {ok: false, message}; }\n\nfunction packet(change, month, site) {\n  const c = change.fields, s = site.fields;\n  return {site:site.id, host:s.host_key, authority:s.authority_ref, scope:s.scope_ref, month:month.id,\n    key:c.change_key, kind:c.kind, target:c.target, prior:c.prior, proposed:c.proposed, minutes:c.minutes,\n    window_on:c.window_on, window_ref:c.window_ref, staging_ref:c.staging_ref, recovery_ref:c.recovery_ref, rollback:c.rollback};\n}\n\nconst {change, month, site, today} = input;\nconst c = change.fields;\nconst sealed = c.packet;\nconst current = packet(change, month, site);\nif (!sealed || Object.keys(current).some(key => sealed[key] !== current[key])) {\n  return stop('The ticket differs from its approved packet. Reconcile the original before recording an outcome.');\n}\nif (!ref(c.result_ref) || c.smoke !== 'passed' || !Number.isFinite(day(c.result_on)) ||\n    c.result_on < c.window_on || c.result_on > today) {\n  return stop('Keep the outcome pending until dated production evidence and a successful smoke recheck are available.');\n}\nif (c.observed === sealed.proposed) return {ok:true, status:'verify'};\nif (c.observed === sealed.prior) return {ok:true, status:'restore'};\nreturn stop('The observed value matches neither the approved change nor the recovery baseline.');\n",
+          "input": {
+            "change": "{{ nodes.change.output }}",
+            "month": "{{ nodes.month.output }}",
+            "site": "{{ nodes.site.output }}",
+            "today": "{{ today }}"
+          }
+        },
+        "position": {
+          "x": 1040,
+          "y": 672
+        }
+      },
+      {
+        "id": "outcome_ready",
+        "kind": "condition",
+        "title": "Can the operator confirm the result?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.outcome.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 840
+        }
+      },
+      {
+        "id": "outcome_fix",
+        "kind": "human",
+        "title": "Leave the incident open",
+        "config": {
+          "question": "{{ nodes.outcome.output.result.message }}",
+          "details": "{{ nodes.change.output.title }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the production ticket"
+            }
+          ]
+        },
+        "position": {
+          "x": 260,
+          "y": 840
+        }
+      },
+      {
+        "id": "record",
+        "kind": "human",
+        "title": "Review the observed production result",
+        "config": {
+          "question": "Confirm the exact observed value, outcome date, and live smoke evidence or recovery receipt.",
+          "details": "{{ nodes.change.output.fields }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record the observed result"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the result open"
+            }
+          ]
+        },
+        "position": {
+          "x": 520,
+          "y": 840
+        }
+      },
+      {
+        "id": "result_fresh",
+        "kind": "tool",
+        "title": "Re-read the observed result after review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.change.output.id }}"
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 840
+        }
+      },
+      {
+        "id": "result_same",
+        "kind": "condition",
+        "title": "Does the production receipt still match the owner’s review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.result_fresh.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.change.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1040,
+          "y": 840
+        }
+      },
+      {
+        "id": "restored",
+        "kind": "condition",
+        "title": "Does the receipt show successful restoration?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.outcome.output.result.status }}",
+              "op": "eq",
+              "to": "restore"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 1008
+        }
+      },
+      {
+        "id": "restore",
+        "kind": "tool",
+        "title": "Record a verified rollback",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ nodes.change.output.id }}",
+            "event": "restore"
+          }
+        },
+        "position": {
+          "x": 260,
+          "y": 1008
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "verify",
+        "kind": "tool",
+        "title": "Record a verified change",
+        "config": {
+          "tool": "objects.move",
+          "input": {
+            "id": "{{ nodes.change.output.id }}",
+            "event": "verify"
+          }
+        },
+        "position": {
+          "x": 520,
+          "y": 1008
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "release",
+        "kind": "tool",
+        "title": "Release the production ticket reservation",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.site.output.id }}",
+            "version": "{{ nodes.site.output.version }}",
+            "fields": {
+              "change_lock": "available"
+            }
+          }
+        },
+        "position": {
+          "x": 780,
+          "y": 1008
+        },
+        "on_error": "branch"
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "change"
+      },
+      {
+        "from": "change",
+        "to": "ticket"
+      },
+      {
+        "from": "ticket",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "ticket",
+        "to": "month",
+        "port": "yes"
+      },
+      {
+        "from": "month",
+        "to": "site"
+      },
+      {
+        "from": "site",
+        "to": "ledger"
+      },
+      {
+        "from": "ledger",
+        "to": "screen"
+      },
+      {
+        "from": "screen",
+        "to": "lifecycle"
+      },
+      {
+        "from": "lifecycle",
+        "to": "hold",
+        "port": "other"
+      },
+      {
+        "from": "lifecycle",
+        "to": "exclude",
+        "port": "excluded"
+      },
+      {
+        "from": "exclude",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "exclude",
+        "to": "declined",
+        "port": "decline"
+      },
+      {
+        "from": "declined",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "declined",
+        "to": "finish"
+      },
+      {
+        "from": "lifecycle",
+        "to": "check",
+        "port": "prepare"
+      },
+      {
+        "from": "check",
+        "to": "check_ok"
+      },
+      {
+        "from": "check_ok",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "check_ok",
+        "to": "prepare",
+        "port": "yes"
+      },
+      {
+        "from": "prepare",
+        "to": "ready"
+      },
+      {
+        "from": "ready",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "ready",
+        "to": "approve",
+        "port": "yes"
+      },
+      {
+        "from": "approve",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "approve",
+        "to": "change_fresh",
+        "port": "approve"
+      },
+      {
+        "from": "change_fresh",
+        "to": "month_fresh"
+      },
+      {
+        "from": "month_fresh",
+        "to": "same"
+      },
+      {
+        "from": "same",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "same",
+        "to": "reserve",
+        "port": "yes"
+      },
+      {
+        "from": "reserve",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "reserve",
+        "to": "freeze"
+      },
+      {
+        "from": "freeze",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "freeze",
+        "to": "approved"
+      },
+      {
+        "from": "approved",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "approved",
+        "to": "finish"
+      },
+      {
+        "from": "lifecycle",
+        "to": "outcome",
+        "port": "record"
+      },
+      {
+        "from": "outcome",
+        "to": "outcome_ready"
+      },
+      {
+        "from": "outcome_ready",
+        "to": "outcome_fix",
+        "port": "no"
+      },
+      {
+        "from": "outcome_fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "outcome_ready",
+        "to": "record",
+        "port": "yes"
+      },
+      {
+        "from": "record",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "record",
+        "to": "result_fresh",
+        "port": "confirm"
+      },
+      {
+        "from": "result_fresh",
+        "to": "result_same"
+      },
+      {
+        "from": "result_same",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "result_same",
+        "to": "restored",
+        "port": "yes"
+      },
+      {
+        "from": "restored",
+        "to": "verify",
+        "port": "no"
+      },
+      {
+        "from": "restored",
+        "to": "restore",
+        "port": "yes"
+      },
+      {
+        "from": "restore",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "lifecycle",
+        "to": "release",
+        "port": "release"
+      },
+      {
+        "from": "release",
+        "to": "hold",
+        "port": "error"
+      },
+      {
+        "from": "restore",
+        "to": "release"
+      },
+      {
+        "from": "verify",
+        "to": "release"
+      },
+      {
+        "from": "release",
+        "to": "finish"
+      },
+      {
+        "from": "verify",
+        "to": "hold",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "change_id",
+        "label": "Website change request record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

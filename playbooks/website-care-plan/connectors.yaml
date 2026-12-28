@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Desk mailbox for private care correspondence
+    why: The desk queues a permissioned first reply or a reviewed monthly report through its own mailbox.
+    tools: []
+    optional: true
+    manual: Keep the correspondence routine paused without the desk mailbox. Have the authorized owner review the exact document and use the separately agreed private channel once. Record the confirmed handoff before billing.

@@ -1,0 +1,194 @@
+{
+  "records": [
+    {
+      "ref": "elm",
+      "type": "wcp_site",
+      "fields": {
+        "site_label": "Elm Picture Repair",
+        "host_key": "elm-picture.example",
+        "email": "owner@elm-picture.example",
+        "origin_kind": "inquiry",
+        "buying_signal": "The old maintainer left after a failed form check.",
+        "request_ref": "ELM-INQUIRY",
+        "profile": "wordpress_brochure",
+        "risk": "ordinary",
+        "authority_ref": "ELM-AUTH",
+        "scope_ref": "ELM-QUOTE",
+        "surfaces_ref": "ELM-SURFACES",
+        "access_register": [
+          {
+            "id": "STG",
+            "role": "staging_editor",
+            "holder": "maintainer",
+            "principal": "Care staging editor",
+            "scope": "Alder staging only",
+            "receipt": "ALD-GRANT-STG",
+            "expires": "2027-03-31"
+          },
+          {
+            "id": "PROD",
+            "role": "production_operator",
+            "holder": "client",
+            "principal": "Mira site publisher",
+            "scope": "Alder production only",
+            "receipt": "ALD-GRANT-PROD",
+            "expires": "2027-03-31"
+          },
+          {
+            "id": "BACK",
+            "role": "backup_operator",
+            "holder": "client",
+            "principal": "Mira host operator",
+            "scope": "Alder backups only",
+            "receipt": "ALD-GRANT-BACK",
+            "expires": "2027-03-31"
+          },
+          {
+            "id": "DNS",
+            "role": "domain_owner",
+            "holder": "client",
+            "principal": "Alder domain holder",
+            "scope": "Alder registrar only",
+            "receipt": "ALD-GRANT-DNS",
+            "expires": "2027-03-31"
+          }
+        ],
+        "term_from": "2026-11-01",
+        "term_through": "2026-12-31",
+        "renewal_due": "2026-12-20"
+      },
+      "state": "active"
+    },
+    {
+      "ref": "original",
+      "type": "wcp_month",
+      "fields": {
+        "label": "Elm November",
+        "site": "elm",
+        "period_from": "2026-11-01",
+        "period_through": "2026-11-30",
+        "quote_ref": "ELM-QUOTE",
+        "monitor_ref": "ELM-NOV-MONITOR",
+        "probes_expected": 720,
+        "probes_observed": 710,
+        "probes_ok": 708,
+        "observations": {
+          "backup": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-BACK-27",
+            "detail": "A dated files and database snapshot is in the owner-controlled backup store."
+          },
+          "restore": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-RESTORE-27",
+            "detail": "The snapshot opened on staging and the home and contact routes passed."
+          },
+          "pages": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-PAGES-27",
+            "detail": "Home and contact returned HTTP 200 before and after the window."
+          },
+          "form": {
+            "status": "issue",
+            "on": "2026-11-27",
+            "ref": "ALD-FORM-27",
+            "detail": "The updated form failed the synthetic test. The previous version delivered the test message after rollback."
+          },
+          "expiry": {
+            "status": "observed",
+            "on": "2026-11-25",
+            "ref": "ALD-EXPIRY-25",
+            "detail": "Certificate expires 2027-02-18 and the domain registration expires 2027-06-10."
+          },
+          "speed": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-SPEED-27",
+            "detail": "The mobile home-page score was 72 at baseline and 75 on the same test setup."
+          },
+          "links": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-LINKS-27",
+            "detail": "Zero broken links in the six agreed public pages."
+          },
+          "scan": {
+            "status": "unavailable",
+            "on": "2026-11-26",
+            "ref": "ALD-SCAN-GAP",
+            "detail": "The host health summary was unavailable for this export. Ask the account holder for a dated copy."
+          }
+        }
+      }
+    },
+    {
+      "ref": "repeat",
+      "type": "wcp_month",
+      "fields": {
+        "label": "Elm November repeated",
+        "site": "elm",
+        "period_from": "2026-11-01",
+        "period_through": "2026-11-30",
+        "quote_ref": "ELM-QUOTE",
+        "monitor_ref": "ELM-NOV-MONITOR",
+        "probes_expected": 720,
+        "probes_observed": 710,
+        "probes_ok": 708,
+        "observations": {
+          "backup": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-BACK-27",
+            "detail": "A dated files and database snapshot is in the owner-controlled backup store."
+          },
+          "restore": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-RESTORE-27",
+            "detail": "The snapshot opened on staging and the home and contact routes passed."
+          },
+          "pages": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-PAGES-27",
+            "detail": "Home and contact returned HTTP 200 before and after the window."
+          },
+          "form": {
+            "status": "issue",
+            "on": "2026-11-27",
+            "ref": "ALD-FORM-27",
+            "detail": "The updated form failed the synthetic test. The previous version delivered the test message after rollback."
+          },
+          "expiry": {
+            "status": "observed",
+            "on": "2026-11-25",
+            "ref": "ALD-EXPIRY-25",
+            "detail": "Certificate expires 2027-02-18 and the domain registration expires 2027-06-10."
+          },
+          "speed": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-SPEED-27",
+            "detail": "The mobile home-page score was 72 at baseline and 75 on the same test setup."
+          },
+          "links": {
+            "status": "observed",
+            "on": "2026-11-27",
+            "ref": "ALD-LINKS-27",
+            "detail": "Zero broken links in the six agreed public pages."
+          },
+          "scan": {
+            "status": "unavailable",
+            "on": "2026-11-26",
+            "ref": "ALD-SCAN-GAP",
+            "detail": "The host health summary was unavailable for this export. Ask the account holder for a dated copy."
+          }
+        }
+      }
+    }
+  ],
+  "note": "Synthetic website care records and evidence references only."
+}

@@ -1,0 +1,136 @@
+types:
+  - name: wcp_site
+    title: Website care site
+    plural: Website care sites
+    icon: globe
+    description: One commissioned domain and the records the owner needs to control access, renewal and handoff.
+    title_field: site_label
+    fields:
+      - {name: site_label, title: Client site label, kind: text, required: true}
+      - {name: host_key, title: Canonical production hostname without a path, kind: text, required: true}
+      - {name: email, title: Authorized private reporting address, kind: email, sensitive: true}
+      - {name: origin_kind, title: Introduction origin, kind: select, options: [inquiry, referral]}
+      - {name: buying_signal, title: Reason the owner is asking, kind: text}
+      - {name: request_ref, title: Dated permission for one reply, kind: text, sensitive: true}
+      - {name: profile, title: Type of site, kind: select, options: [wordpress_brochure, unsupported, commerce]}
+      - {name: risk, title: Current intake risk, kind: select, options: [ordinary, account_dispute, unlicensed, active_incident]}
+      - {name: customer, title: Billing organisation, kind: relation, to: organisation}
+      - {name: authority_ref, title: Written approver and report route reference, kind: text, sensitive: true}
+      - {name: scope_ref, title: Signed term and agreed fee reference, kind: text, sensitive: true}
+      - {name: surfaces_ref, title: "Critical pages, form test destination and window reference", kind: text, sensitive: true}
+      - {name: access_register, title: Named staging and client-controlled production grant receipts, kind: json, sensitive: true}
+      - {name: term_from, title: First commissioned date, kind: date}
+      - {name: term_through, title: Current term end, kind: date}
+      - {name: renewal_due, title: Renewal decision date, kind: date}
+      - {name: change_lock, title: Ticket reserved for one production change, kind: text}
+      - {name: renewal_offer, title: Proposed extension and written consent reference, kind: json, sensitive: true}
+      - {name: close_requested, title: End-of-care authorization reference, kind: text, sensitive: true}
+      - {name: close_evidence, title: "Transfer, monitor stop and grant revocation receipts", kind: json, sensitive: true}
+    states:
+      states:
+        - {name: inquiry, explain: A reported maintenance issue awaits private discussion.}
+        - {name: scoped, explain: "Site identity, term and access evidence await review."}
+        - {name: active, explain: The owner accepted a defined term and recognized access roles.}
+        - {name: offboarding, explain: Work has stopped and the owner is reconciling transfer and revocations.}
+        - {name: closed, explain: The owner confirmed offboarding or declined the inquiry., final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoped, by: [owner]}
+        - {from: inquiry, event: decline, to: closed, by: [owner]}
+        - {from: scoped, event: activate, to: active, by: [owner, system], guard: "fields.profile == 'wordpress_brochure' and fields.risk == 'ordinary' and not empty(fields.authority_ref) and not empty(fields.access_register) and not empty(fields.scope_ref)"}
+        - {from: scoped, event: decline, to: closed, by: [owner]}
+        - {from: active, event: begin_close, to: offboarding, by: [owner, system], guard: "not empty(fields.close_requested)"}
+        - {from: offboarding, event: close, to: closed, by: [owner, system], guard: "not empty(fields.close_evidence)"}
+  - name: wcp_month
+    title: Website care month
+    plural: Website care months
+    icon: calendar
+    description: The closed observation window, monitor evidence, revision reviewed for private handoff and billing proof.
+    title_field: label
+    fields:
+      - {name: label, title: Client and month, kind: text, required: true}
+      - {name: site, title: Care site, kind: relation, to: wcp_site, required: true}
+      - {name: period_from, title: First calendar day, kind: date, required: true}
+      - {name: period_through, title: Last calendar day, kind: date, required: true}
+      - {name: quote_ref, title: Agreed fee and servicing scope reference, kind: text, required: true, sensitive: true}
+      - {name: monitor_ref, title: Dated monitoring export or gap reference, kind: text, sensitive: true}
+      - {name: probes_expected, title: Checks expected on the agreed schedule, kind: integer}
+      - {name: probes_observed, title: Checks actually recorded, kind: integer}
+      - {name: probes_ok, title: Checks with a successful observed result, kind: integer}
+      - {name: availability_percent, title: Successful share of observed probes, kind: number}
+      - {name: observations, title: Reviewed health observations with dated source references, kind: json, sensitive: true}
+      - {name: customer, title: Billing organisation from the reviewed site, kind: relation, to: organisation}
+      - {name: snapshot, title: Reviewed monthly report and delivery scope, kind: json, sensitive: true}
+      - {name: delivery_ref, title: Receipt for private report handoff, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: collecting, explain: Evidence awaits reconciliation and review.}
+        - {name: reviewed, explain: Exact evidence and recipient have been frozen for outreach.}
+        - {name: queued, explain: Private report awaits separate sending approval or delivery proof.}
+        - {name: delivered, explain: The owner recorded the private handoff receipt., final: true}
+        - {name: cancelled, explain: This draft was replaced or the handoff was stopped., final: true}
+      transitions:
+        - {from: collecting, event: review, to: reviewed, by: [owner, system], guard: "not empty(fields.snapshot) and not empty(fields.customer)"}
+        - {from: collecting, event: cancel, to: cancelled, by: [owner]}
+        - {from: reviewed, event: queue, to: queued, by: [owner, system], guard: "not empty(fields.snapshot)"}
+        - {from: reviewed, event: cancel, to: cancelled, by: [owner]}
+        - {from: queued, event: deliver, to: delivered, by: [owner], guard: "not empty(fields.delivery_ref) and not empty(fields.snapshot)"}
+        - {from: queued, event: cancel, to: cancelled, by: [owner]}
+  - name: wcp_change
+    title: Website change request
+    plural: Website change requests
+    icon: pencil
+    description: One reversible production action with an independently recorded staged rehearsal and production outcome.
+    title_field: change_key
+    fields:
+      - {name: change_key, title: Unique change ticket for this site, kind: text, required: true}
+      - {name: site, title: Care site, kind: relation, to: wcp_site, required: true}
+      - {name: month, title: Commissioned care month, kind: relation, to: wcp_month, required: true}
+      - {name: kind, title: Request category, kind: select, options: [content, licensed_update, excluded], required: true}
+      - {name: target, title: Exact component or page, kind: text}
+      - {name: prior, title: Observed prior value or version, kind: text}
+      - {name: proposed, title: Exact proposed value or version, kind: text}
+      - {name: minutes, title: Reserved edit minutes including incident handling, kind: integer}
+      - {name: window_on, title: Approved production window date, kind: date}
+      - {name: window_ref, title: "Written time zone, start and end and approver reference", kind: text, sensitive: true}
+      - {name: staging_ref, title: Staging smoke result and before/after evidence reference, kind: text, sensitive: true}
+      - {name: recovery_ref, title: Recovery point and successful staging restore receipt, kind: text, sensitive: true}
+      - {name: rollback, title: "Rollback trigger, action and checks including recent data", kind: long_text, sensitive: true}
+      - {name: packet, title: Frozen change approved for the client operator, kind: json, sensitive: true}
+      - {name: result_on, title: Date of live verification or rollback, kind: date}
+      - {name: observed, title: Exact observed production value or version after recovery, kind: text}
+      - {name: smoke, title: Critical route or synthetic form result, kind: select, options: [passed, failed]}
+      - {name: result_ref, title: Production check and restoration receipt reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: proposed, explain: The request is awaiting review of scope and reversibility.}
+        - {name: approved, explain: The owner approved one exact proposed change and recovery packet.}
+        - {name: verified, explain: Production evidence confirms the exact approved result., final: true}
+        - {name: rolled_back, explain: Evidence confirms that the prior state was restored and checked., final: true}
+        - {name: declined, explain: The owner cancelled or excluded the request., final: true}
+      transitions:
+        - {from: proposed, event: approve, to: approved, by: [owner, system], guard: "not empty(fields.packet) and not empty(fields.recovery_ref) and fields.kind != 'excluded'"}
+        - {from: proposed, event: decline, to: declined, by: [owner, system]}
+        - {from: approved, event: verify, to: verified, by: [owner, system], guard: "not empty(fields.result_ref) and fields.observed == fields.proposed and fields.smoke == 'passed'"}
+        - {from: approved, event: restore, to: rolled_back, by: [owner, system], guard: "not empty(fields.result_ref) and fields.observed == fields.prior and fields.smoke == 'passed'"}
+        - {from: approved, event: cancel, to: declined, by: [owner]}
+  - name: wcp_intro
+    title: Website care introduction
+    plural: Website care introductions
+    icon: inbox
+    description: An inbound request or a permissioned referral awaiting one reply.
+    title_field: site_label
+    fields:
+      - {name: site_label, title: Referred business and site, kind: text, required: true}
+      - {name: host_key, title: Reported hostname, kind: text, required: true}
+      - {name: email, title: Address supplied for this reply, kind: email, sensitive: true}
+      - {name: origin_kind, title: How this introduction arrived, kind: select, options: [inquiry, referral], required: true}
+      - {name: buying_signal, title: Reported maintenance problem, kind: text}
+      - {name: request_ref, title: Dated permission reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: new, explain: A desk owner has yet to check the introduction.}
+        - {name: prepared, explain: One reply was placed in outreach for the owner., final: true}
+        - {name: withdrawn, explain: This introduction must not be used for contact., final: true}
+      transitions:
+        - {from: new, event: prepare, to: prepared, by: [owner, system]}
+        - {from: new, event: withdraw, to: withdrawn, by: [owner]}
