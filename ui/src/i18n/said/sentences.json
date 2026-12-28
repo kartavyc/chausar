@@ -1769,6 +1769,10 @@
       "crate": "agents"
     },
     {
+      "text": "Approval defaults changed. Reload them before saving.",
+      "crate": "kernel"
+    },
+    {
       "text": "Approve",
       "crate": "workflows"
     },
@@ -2771,6 +2775,10 @@
     {
       "text": "Change an event that was not found",
       "crate": "connect"
+    },
+    {
+      "text": "Change approval defaults",
+      "crate": "kernel"
     },
     {
       "text": "Change automatic follow-up suggestions",
@@ -3829,6 +3837,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Check the workspace time zone before opening your recap.",
+      "crate": "agents"
+    },
+    {
       "text": "Check the workspace time zone before reviewing the year.",
       "crate": "agents"
     },
@@ -4011,6 +4023,10 @@
     {
       "text": "Choose a change check without other conditions.",
       "crate": "workflows"
+    },
+    {
+      "text": "Choose a complete Chausar server transfer ZIP without private or unsupported data.",
+      "crate": "server"
     },
     {
       "text": "Choose a confirmed team member device and a different email account already verified on this server.",
@@ -4205,6 +4221,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose a period starting on or after January 1, 1970.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a photo in your library.",
       "crate": "content"
     },
@@ -4333,6 +4353,10 @@
       "crate": "connect"
     },
     {
+      "text": "Choose a valid approval setting for this workspace.",
+      "crate": "kernel"
+    },
+    {
       "text": "Choose a value that is a list.",
       "crate": "workflows"
     },
@@ -4457,6 +4481,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose an end date up to today using YYYY-MM-DD.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose an existing mail folder other than Inbox.",
       "crate": "connect"
     },
@@ -4563,6 +4591,10 @@
     {
       "text": "Choose between 1 and 25 received emails to move.",
       "crate": "connect"
+    },
+    {
+      "text": "Choose between 1 and 366 days.",
+      "crate": "agents"
     },
     {
       "text": "Choose between 1 and 42 days.",
@@ -6733,6 +6765,10 @@
       "crate": "business"
     },
     {
+      "text": "Export server agents and settings",
+      "crate": "server"
+    },
+    {
       "text": "Export the agent from Agents to keep its skill settings.",
       "crate": "market"
     },
@@ -7985,8 +8021,16 @@
       "crate": "content"
     },
     {
+      "text": "Import chats on the computer that runs Chausar.",
+      "crate": "agents"
+    },
+    {
       "text": "Import it again.",
       "crate": "content"
+    },
+    {
+      "text": "Import paused agents and new settings",
+      "crate": "server"
     },
     {
       "text": "Import records from CSV",
@@ -11749,6 +11793,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the server owner can transfer agents and settings.",
+      "crate": "server"
+    },
+    {
       "text": "Only the workspace owner can finish a past candidate erasure.",
       "crate": "market"
     },
@@ -14257,6 +14305,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Review a server transfer",
+      "crate": "server"
+    },
+    {
       "text": "Review a shared workspace naming offer",
       "crate": "server"
     },
@@ -14534,6 +14586,10 @@
     },
     {
       "text": "Review which AI writes a temporary draft",
+      "crate": "agents"
+    },
+    {
+      "text": "Review your activity across agents",
       "crate": "agents"
     },
     {
@@ -15449,6 +15505,10 @@
       "crate": "agents"
     },
     {
+      "text": "See approval defaults",
+      "crate": "kernel"
+    },
+    {
       "text": "See automated senders in a room",
       "crate": "agents"
     },
@@ -15663,6 +15723,10 @@
     {
       "text": "Select a browser tab",
       "crate": "browser"
+    },
+    {
+      "text": "Select an agent or a new setting to import.",
+      "crate": "server"
     },
     {
       "text": "Select an empty visible contact field on the confirmed site.",
@@ -19029,6 +19093,10 @@
       "crate": "agents"
     },
     {
+      "text": "The approval setting for this workspace asks first.",
+      "crate": "kernel"
+    },
+    {
       "text": "The assigned remote computer changed.",
       "crate": "computer"
     },
@@ -21325,6 +21393,10 @@
       "crate": "agents"
     },
     {
+      "text": "There are no eligible agents or settings to export.",
+      "crate": "server"
+    },
+    {
       "text": "There are no files there to export.",
       "crate": "files"
     },
@@ -23129,6 +23201,10 @@
       "crate": "outreach"
     },
     {
+      "text": "This server cannot transfer agents.",
+      "crate": "server"
+    },
+    {
       "text": "This server did not identify the mail folder safely.",
       "crate": "connect"
     },
@@ -23139,6 +23215,10 @@
     {
       "text": "This server has reached its agent limit.",
       "crate": "kernel"
+    },
+    {
+      "text": "This server transfer exceeds the limit of 8 MB, 500 agents or 500 skills.",
+      "crate": "server"
     },
     {
       "text": "This server's tools changed since you looked.",
@@ -23267,6 +23347,10 @@
     {
       "text": "This tool, account or agent’s access changed. Choose the tool again before sending.",
       "crate": "kernel"
+    },
+    {
+      "text": "This transfer changed or expired. Open the ZIP again.",
+      "crate": "server"
     },
     {
       "text": "This turn stopped because the agent’s autonomy was lowered.",

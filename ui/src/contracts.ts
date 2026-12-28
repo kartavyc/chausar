@@ -1018,6 +1018,18 @@ export type Approval3 = {
   level: ApprovalLevel;
 };
 
+export type ApprovalDefaultAction = "set_default" | "customize" | "set_workspace" | "rejoin";
+
+export type ApprovalDefaultMode = "standard" | "ask_external" | "ask_changes";
+
+export type ApprovalDefaults = {
+  workspace_id: string;
+  revision: string;
+  account: ApprovalDefaultMode;
+  effective: ApprovalDefaultMode;
+  customized: boolean;
+};
+
 export type ApprovalLevel = "each" | "sequence";
 
 export type ApprovalMode = "each" | "sequence";
@@ -6870,7 +6882,7 @@ export type ImportLines = {
   total: number;
 };
 
-export type ImportProvider = "codex" | "claude" | "chatgpt";
+export type ImportProvider = "codex" | "claude" | "chatgpt" | "grok";
 
 export type ImportResult = {
   headers: string[];
@@ -7058,6 +7070,48 @@ export type InstallInput = {
   answers: Record<string, unknown>;
   /** The fingerprint of the preview the owner agreed to. */
   fingerprint: string;
+};
+
+export type InstanceAgent = {
+  key: string;
+  name: string;
+  role: string;
+  skills: string[];
+};
+
+export type InstanceApplied = {
+  agents: string[];
+  skills: string[];
+  settings: string[];
+};
+
+export type InstanceApply = {
+  file_id: string;
+  seen: string;
+  keys: string[];
+  include_settings: boolean;
+};
+
+export type InstanceExport = {
+  include_settings: boolean;
+};
+
+export type InstanceExported = {
+  name: string;
+  url: string;
+  size: number;
+  agents: number;
+  skills: number;
+  settings: string[];
+  skipped: number;
+};
+
+export type InstancePreview = {
+  seen: string;
+  agents: InstanceAgent[];
+  skills: string[];
+  settings: string[];
+  skipped: number;
 };
 
 export type IntegrationInventory = {
@@ -13612,6 +13666,48 @@ export type ReasonIn = {
   expected_revision?: number | null;
 };
 
+export type Recap = {
+  start: string;
+  through: string;
+  today: string;
+  timezone: string;
+  /** This reader's complete messages, oldest day first. */
+  daily: number[];
+  messages: number;
+  active_days: number;
+  active_agents: number;
+  /** The busiest twenty. Totals include all visible agents. */
+  agents: RecapAgent[];
+  runs: number;
+  done: number;
+  failed: number;
+  /** Stopped by request or at a budget limit. */
+  stopped: number;
+  /** Includes blocked work and work waiting for a reply. */
+  open: number;
+  replies: number;
+};
+
+export type RecapAgent = {
+  agent_id: string;
+  name: string;
+  runs: number;
+  done: number;
+  failed: number;
+  /** Stopped by request or at a budget limit. */
+  stopped: number;
+  /** Includes blocked work and work waiting for a reply. */
+  open: number;
+  replies: number;
+};
+
+export type RecapPeriod = {
+  /** One to 366 local calendar days. */
+  days: number;
+  /** Inclusive YYYY-MM-DD, defaulting to today in this workspace. */
+  through?: string | null;
+};
+
 export type Receipt = {
   id: string;
   workspace_id?: string | null;
@@ -16077,6 +16173,13 @@ export type SetAgents = {
   workspace_id: string;
   /** The agents it may use there and how far. One left out is hidden from it. Without a list this device limit is removed, and its paired role and any custom role decide again. */
   agents?: Record<string, AgentLevel> | null;
+};
+
+export type SetApprovalDefaults = {
+  workspace_id: string;
+  revision: string;
+  action: ApprovalDefaultAction;
+  mode?: ApprovalDefaultMode | null;
 };
 
 export type SetAsideSetting = {
@@ -21974,6 +22077,8 @@ export interface Ops {
   "conversations.read": { input: ConversationRead; output: Conversation };
   /** Read a project file for this chat (read) */
   "conversations.read_project_file": { input: ReadProjectFile; output: ProjectFileText };
+  /** Review your activity across agents (read) */
+  "conversations.recap": { input: RecapPeriod; output: Recap };
   /** Delete a conversation (delete) */
   "conversations.remove": { input: ById; output: Done };
   /** Start fresh in a conversation (write) */
@@ -22928,6 +23033,8 @@ export interface Ops {
   "people.set_chat_colour": { input: ChatColourChange; output: ChatColourPreference };
   /** Open my team and personal chats (read) */
   "people.team_rooms": { input: Empty; output: MemberRooms | null };
+  /** See approval defaults (read) */
+  "permissions.approval_defaults": { input: Empty; output: ApprovalDefaults };
   /** Recent permission decisions (read) */
   "permissions.decisions": { input: Empty; output: DecisionRow[] };
   /** List standing permissions (read) */
@@ -22936,6 +23043,8 @@ export interface Ops {
   "permissions.remove": { input: PolicyRemove; output: Done };
   /** Save a standing permission (admin) */
   "permissions.save": { input: PolicySave; output: Policy };
+  /** Change approval defaults (admin) */
+  "permissions.set_approval_defaults": { input: SetApprovalDefaults; output: ApprovalDefaults };
   /** Abandon an unverified phone attempt (write) */
   "phone.abandon": { input: Abandon; output: Done };
   /** Review an unverified phone attempt (read) */
@@ -23496,6 +23605,12 @@ export interface Ops {
   "transfer.import": { input: FileInput; output: Imported };
   /** Look inside a workspace file (admin) */
   "transfer.inspect": { input: FileInput; output: Inspected };
+  /** Import paused agents and new settings (admin) */
+  "transfer.instance_apply": { input: InstanceApply; output: InstanceApplied };
+  /** Export server agents and settings (admin) */
+  "transfer.instance_export": { input: InstanceExport; output: InstanceExported };
+  /** Review a server transfer (read) */
+  "transfer.instance_preview": { input: FileInput; output: InstancePreview };
   /** What travels with a workspace (read) */
   "transfer.plan": { input: Empty; output: PlanOut };
   /** Whether this data was put back from an older copy (read) */
