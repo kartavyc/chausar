@@ -39,6 +39,7 @@ async function desktop(page: Page, reason: string) {
           starts: 0,
         });
       if (f.op === "computer.apps" || f.op === "computer.history") return reply([]);
+      if (f.op === "computer.activity") return reply({ items: [], more: false });
       if (f.op === "computer.machine_list")
         return reply({ configured: false, machines: [], assignments: [] });
       if (f.op === "computer.hand_back") {
