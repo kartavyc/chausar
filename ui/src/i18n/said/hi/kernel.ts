@@ -139,7 +139,6 @@ export const hi: Words = {
   "That receipt no longer exists.": "वह रसीद अब नहीं है।",
   "That request is not complete{place}.": "वह अनुरोध पूरा नहीं है{place}।",
   "That request no longer exists.": "वह अनुरोध अब नहीं है।",
-  "That workspace no longer exists.": "वह कार्यक्षेत्र अब नहीं है।",
   "The disk is full, so Chausar cannot save anything.": "डिस्क भर गई है, इसलिए Chausar कुछ भी सहेज नहीं सकता।",
   "The owner can look at the workflow and save it as their own.": "मालिक वर्कफ़्लो देखकर उसे अपना बना सकते हैं।",
   "The owner can look at what would start and switch it on in Settings, Data.":

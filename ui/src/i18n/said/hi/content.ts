@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "That workspace no longer exists.": "वह कार्यक्षेत्र अब नहीं है।",
   "Convert a voice note on this computer": "इस कंप्यूटर पर वॉइस नोट का फ़ॉर्मैट बदलें",
   "Only the owner on this computer can convert voice notes.":
     "सिर्फ़ इस कंप्यूटर का मालिक वॉइस नोट का फ़ॉर्मैट बदल सकता है।",
