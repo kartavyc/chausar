@@ -138,8 +138,9 @@ async fn restart_reports_an_unconfirmed_rollback_removal_and_blocks_a_retry() {
     let c = testkit::owner(&k);
     let lock = lease::existing(&c, INSTALLATION, true).unwrap();
     let mut j = begin(&c, Direction::Rollback, &old, vec![]);
-    j.start_action(&c, &old.item, "permissions.remove", old.id.as_deref()).unwrap();
-    j.guarded(&c, c.workspace().unwrap()).call("permissions.remove", json!({"id": old.id})).await.unwrap();
+    j.start_action(&c, &old.item, "permissions.remove", old.id.as_deref(), "fixture".into()).unwrap();
+    let (guarded, _) = j.guarded(&c, c.workspace().unwrap()).unwrap();
+    guarded.call("permissions.remove", json!({"id": old.id})).await.unwrap();
     // The owner transaction committed. The engine died before recording the result.
     drop(lock);
     drop(c);
@@ -150,6 +151,7 @@ async fn restart_reports_an_unconfirmed_rollback_removal_and_blocks_a_retry() {
     assert_eq!(r["status"], "needs_owner", "{r:#}");
     assert_eq!(r["can_discard"], false);
     assert_eq!(r["actions"][0]["status"], "unconfirmed");
+    assert_eq!(r["actions"][0]["write"], "committed");
     assert_eq!(r["actions"][0]["operation"], "permissions.remove");
     assert_eq!(r["actions"][0]["id"], json!(old.id));
     assert_eq!(state(&c).await["state"], "changing");
@@ -168,6 +170,11 @@ async fn restart_reports_an_unconfirmed_rollback_removal_and_blocks_a_retry() {
         };
         assert_eq!(c.call(op, input).await.unwrap_err().code, Code::Conflict, "{op}");
     }
+    for action in ["discard", "resolve"] {
+        let mut input = json!({"installation": INSTALLATION, "fingerprint": r["fingerprint"]});
+        input[action] = json!(true);
+        assert_eq!(c.call("playbooks.change_continue", input).await.unwrap_err().code, Code::Conflict);
+    }
     assert!(
         !c.call("permissions.list", json!({}))
             .await
@@ -185,18 +192,125 @@ async fn a_write_checks_for_edits_after_the_intent_even_at_the_same_time() {
     let (k, old) = fixture().await;
     let c = testkit::owner(&k);
     let mut j = begin(&c, Direction::Rollback, &old, vec![]);
-    j.start_action(&c, &old.item, "permissions.remove", old.id.as_deref()).unwrap();
+    j.start_action(&c, &old.item, "permissions.remove", old.id.as_deref(), "fixture".into()).unwrap();
+    let in_flight = review(&c).await;
+    assert_eq!(in_flight["status"], "needs_owner");
+    assert_eq!(in_flight["can_discard"], false);
+    assert_eq!(in_flight["resolution"], Value::Null);
     for title in ["Owner's edit", "Old permission"] {
         c.call("permissions.save", json!({"id": old.id, "policy": permission(title)})).await.unwrap();
     }
     let ws = c.workspace().unwrap();
-    let err = j.guarded(&c, ws).call("permissions.remove", json!({"id": old.id})).await.unwrap_err();
+    let (guarded, _) = j.guarded(&c, ws).unwrap();
+    let err = guarded.call("permissions.remove", json!({"id": old.id})).await.unwrap_err();
     assert_eq!(err.code, Code::Conflict);
     assert!(!c.read(|db| j.wrote(db, ws)).unwrap());
     let r = review(&c).await;
     assert_eq!(r["status"], "needs_owner");
+    assert_eq!(r["can_discard"], false);
+    assert_eq!(r["resolution"], Value::Null);
     assert!(r["actions"].as_array().unwrap().iter().any(|a| a["status"] == "changed_since"));
     k.shutdown().await;
+}
+
+#[tokio::test]
+async fn crash_after_a_returned_write_before_the_part_checkpoint_stays_visible() {
+    let (k, old) = fixture().await;
+    let c = testkit::owner(&k);
+    let p = item("permission:next", "New permission");
+    let mut j = begin(&c, Direction::Update, &old, vec![p.clone()]);
+    let saved = j.call(&c, &p, &p.op, p.input.clone(), None).await.unwrap();
+    drop(c);
+    let k = reopen(k).await;
+    let c = testkit::owner(&k);
+    let r = review(&c).await;
+    assert_eq!(r["status"], "needs_owner");
+    assert_eq!(r["can_discard"], false);
+    assert_eq!(r["resolution"], Value::Null);
+    assert_eq!(r["actions"][0]["status"], "recorded");
+    assert_eq!(r["actions"][0]["write"], "committed");
+    assert_eq!(r["actions"][0]["id"], saved["id"]);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_accepted_retry_fences_a_different_request_for_the_same_part() {
+    let (k, old) = fixture().await;
+    let c = testkit::owner(&k);
+    let lock = lease::existing(&c, INSTALLATION, true).unwrap();
+    let ws = c.workspace().unwrap();
+    let p = item("permission:next", "New permission");
+    let mut j = begin(&c, Direction::Update, &old, vec![p.clone()]);
+    let digest = crate::catalog::package::sha256(&serde_json::to_string(&(None::<&str>, &p.input)).unwrap());
+    j.start_action(&c, &p, &p.op, None, digest).unwrap();
+    let failed = j.actions.last_mut().unwrap();
+    failed.status = ActionStatus::Failed;
+    failed.write = Some(WriteEvidence::Unwritten);
+    c.write(|tx| j.persist(&c, tx, ws)).unwrap();
+    drop(lock);
+    let r = review(&c).await;
+    assert_eq!(r["resolution"]["kind"], "unwritten_step");
+    let lock = lease::recover(&c, INSTALLATION, true).unwrap();
+    let (_, mut j) = Journal::recover(
+        &c,
+        ws,
+        &super::super::RecoverInput {
+            installation: INSTALLATION.into(),
+            fingerprint: r["fingerprint"].as_str().unwrap().into(),
+            resolve: true,
+            discard: false,
+        },
+    )
+    .unwrap();
+    let wrong = json!({"policy": permission("Unreviewed permission"), "origin": "playbook:tidy-books"});
+    assert_eq!(j.call(&c, &p, &p.op, wrong, None).await.unwrap_err().code, Code::Conflict);
+    assert!(!c.read(|db| j.wrote(db, ws)).unwrap());
+    assert_eq!(j.actions.len(), 1);
+    assert!(j.call(&c, &p, &p.op, p.input.clone(), None).await.is_ok());
+    drop(lock);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_old_journal_can_resolve_a_completed_prefix_but_cannot_prove_a_failed_tail_unwritten() {
+    for failed_tail in [false, true] {
+        let (k, old) = fixture().await;
+        let c = testkit::owner(&k);
+        let p = item("permission:next", "New permission");
+        let mut j = begin(&c, Direction::Update, &old, vec![p.clone()]);
+        let saved = j.call(&c, &p, &p.op, p.input.clone(), None).await.unwrap();
+        j.checkpoint(&c, placed(p, &run::id_in(&saved).unwrap())).unwrap();
+        if failed_tail {
+            j.start_action(&c, &old.item, "permissions.remove", old.id.as_deref(), "fixture".into()).unwrap();
+            j.actions.last_mut().unwrap().status = ActionStatus::Failed;
+        }
+        j.checkpoint_actions = None;
+        for action in &mut j.actions {
+            action.request = None;
+            action.write = None;
+        }
+        j.progress = Progress::NeedsOwner { error: "Synthetic failure".into(), correctable: false };
+        c.write(|tx| j.persist(&c, tx, c.workspace()?)).unwrap();
+        let r = review(&c).await;
+        assert_eq!(r["status"], "needs_owner");
+        assert_eq!(r["can_discard"], false);
+        let result = c
+            .call(
+                "playbooks.change_continue",
+                json!({
+                    "installation": INSTALLATION, "fingerprint": r["fingerprint"], "resolve": true
+                }),
+            )
+            .await;
+        if failed_tail {
+            assert_eq!(r["resolution"], Value::Null);
+            assert_eq!(result.unwrap_err().code, Code::Conflict);
+        } else {
+            assert_eq!(r["resolution"]["kind"], "verified_prefix");
+            assert_eq!(result.unwrap()["outcome"], "updated");
+        }
+        k.shutdown().await;
+    }
 }
 
 #[tokio::test]
@@ -306,7 +420,7 @@ async fn rollback_can_finish_after_the_final_transaction_rolled_back() {
     super::super::reconcile::apply(&c, INSTALLATION, &[old], &mut j).await.unwrap();
     let ws = c.workspace().unwrap();
     let failed = c.write(|tx| {
-        j.finish(tx, ws, |tx, _| {
+        j.finish(&c, tx, ws, |tx, _| {
             tx.execute("UPDATE market_installations SET version='0.9.0' WHERE id=?", [INSTALLATION])?;
             Err(Error::internal("synthetic failure before final commit"))
         })

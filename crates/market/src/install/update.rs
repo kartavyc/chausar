@@ -328,7 +328,7 @@ fn finish(c: &Ctx, head: &Head, old: &[Placed], journal: &Journal) -> Result<()>
     let items = serde_json::to_string(&journal.items)?;
     let prev = serde_json::to_string(&before)?;
     c.write(|tx| {
-        journal.finish(tx, ws, |tx, locked| {
+        journal.finish(c, tx, ws, |tx, locked| {
             if let Some(r) = &retire {
                 r.apply(tx, ws)?;
             }
@@ -594,6 +594,9 @@ struct RecoverInput {
     fingerprint: String,
     #[serde(default)]
     discard: bool,
+    /// Explicitly accept the resolution shown in the current recovery review.
+    #[serde(default)]
+    resolve: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -604,22 +607,8 @@ struct Recovered {
 
 async fn recover(c: &Ctx, input: RecoverInput) -> Result<Recovered> {
     let ws = c.workspace()?;
-    let (head, mut journal) = c.read(|db| {
-        let head = Head::read(db, ws, &input.installation)?;
-        let journal = Journal::read(db, ws, &input.installation)?.ok_or_else(lease::stale)?;
-        let review = journal.review(c, db, ws)?;
-        if review.fingerprint != input.fingerprint {
-            return Err(lease::stale());
-        }
-        if (input.discard && !review.can_discard) || (!input.discard && !review.can_continue()) {
-            return Err(Error::conflict("This version change needs you to check its parts.").recovery(
-                "Open the recovery review and check the listed operations before changing those parts.",
-            ));
-        }
-        Ok((head, journal))
-    })?;
+    let (head, mut journal) = Journal::recover(c, ws, &input)?;
     if input.discard {
-        journal.discard(c, ws)?;
         return Ok(Recovered { outcome: "discarded".into(), error: None });
     }
     let old = run::items_of(&head.inst);

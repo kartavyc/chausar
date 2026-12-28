@@ -18,12 +18,30 @@ export const hi = {
   "Roll back from {from} to {to}": "{from} से {to} पर वापस जाएँ",
   "Some parts may still be on.": "कुछ हिस्से अब भी चालू हो सकते हैं।",
   "You can continue from the last completed part.": "आप आख़िरी पूरा हुआ हिस्सा छोड़कर आगे बढ़ सकते हैं।",
+  "Chausar cannot safely resume this version change.":
+    "चौसर इस संस्करण बदलाव को सुरक्षित ढंग से फिर शुरू नहीं कर सकता।",
   "Check the parts below in their own screens. Compare them with the reviewed change and keep any edits you made since then.":
     "नीचे दिए हिस्सों को उनकी स्क्रीन पर जाँचें। उनसे समीक्षा किए गए बदलाव का मिलान करें और उसके बाद किए अपने बदलाव रखें।",
+  "Chausar verified the changes already saved. Resuming keeps them and applies the rest of the reviewed change.":
+    "चौसर ने पहले से सहेजे गए बदलावों की पुष्टि की है। फिर शुरू करने पर वे बने रहेंगे और समीक्षा किए गए बाकी बदलाव लागू होंगे।",
+  "Chausar verified that the interrupted step saved no changes. Resuming tries that part again and applies the rest of the reviewed change.":
+    "चौसर ने पुष्टि की है कि रुके हुए चरण में कोई बदलाव सहेजा नहीं गया। फिर शुरू करने पर उस हिस्से को दोबारा आज़माया जाएगा और समीक्षा किए गए बाकी बदलाव लागू होंगे।",
+  "Next part": "अगला हिस्सा",
+  "Interrupted part": "रुका हुआ हिस्सा",
+  "Interrupted operation": "रुकी हुई कार्रवाई",
+  "This review is out of date. Check the current changes before you continue.":
+    "यह समीक्षा अब पुरानी है। आगे बढ़ने से पहले मौजूदा बदलाव जाँचें।",
+  "Check the current changes before you try again.": "दोबारा कोशिश करने से पहले मौजूदा बदलाव जाँचें।",
+  "Check current changes": "मौजूदा बदलाव जाँचें",
+  "Current changes checked. Review the details above before resuming.":
+    "मौजूदा बदलाव जाँच लिए गए हैं। फिर शुरू करने से पहले ऊपर दी गई जानकारी की समीक्षा करें।",
+  "Resume interrupted change": "रुका हुआ बदलाव फिर शुरू करें",
   "Open part": "हिस्सा खोलें",
   "What the version change was going to do": "संस्करण बदलने पर क्या होने वाला था",
   "Continue reviewed change": "समीक्षा किया गया बदलाव जारी रखें",
   "Keep installed version": "इंस्टॉल किया गया संस्करण रखें",
+  "Keeping the installed version ends this version change and leaves its parts as they are.":
+    "इंस्टॉल किया गया संस्करण रखने पर यह संस्करण बदलाव समाप्त हो जाएगा और उसके हिस्से जैसे हैं वैसे ही रहेंगे।",
   "The set or agent changed. Reopen the set to check access and versions. Your message was not sent.":
     "समूह या एजेंट बदल गया है। पहुँच और संस्करण जाँचने के लिए समूह फिर खोलें। आपका संदेश नहीं भेजा गया।",
   "Use set in chat": "समूह के साथ चैट करें",

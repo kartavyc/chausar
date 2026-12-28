@@ -1,7 +1,7 @@
 //! A version change owns the installation until its final transaction. An operation with no
 //! durable result is evidence for the owner, never a request to call that operation again.
 
-use super::witness::{Part, Witness};
+use super::witness::Witness;
 use super::{Do, Head, ItemKind, PartChange, Placed, Snapshot, lease, plan};
 use crate::install::{InstallEvent, InstallMachine};
 use chausar_kernel::{Code, Ctx, Error, NewEvent, Result, Secret, Tx, Vault, new_id};
@@ -11,6 +11,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+#[path = "action.rs"]
+mod action;
+#[path = "resolution.rs"]
+mod resolution;
+use resolution::{Resolution, Retry, WriteEvidence, correctable};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Direction {
@@ -18,7 +24,7 @@ pub(super) enum Direction {
     Rollback,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Change {
     pub(super) direction: Direction,
     pub(super) target: Snapshot,
@@ -37,6 +43,12 @@ pub(super) struct Action {
     operation: String,
     status: ActionStatus,
     error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    write: Option<WriteEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resolved_by: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -49,7 +61,7 @@ enum ActionStatus {
     NotStarted,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Journal {
     id: String,
     installation: String,
@@ -61,6 +73,14 @@ pub(super) struct Journal {
     actions: Vec<Action>,
     progress: Progress,
     finish_error: Option<String>,
+    /// Length of the action log at the last fully completed part. Older journals lack this proof.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkpoint_actions: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retry: Option<Retry>,
+    /// Set only within the delegated write transaction. An unresolved intent always stays blocked.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pending_write: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,7 +88,15 @@ pub(super) struct Journal {
 enum Progress {
     BetweenParts,
     ApplyingPart,
-    NeedsOwner { error: String },
+    NeedsOwner {
+        error: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        correctable: bool,
+    },
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -79,6 +107,7 @@ pub(super) struct Review {
     to_version: String,
     status: RecoveryStatus,
     pub(super) can_discard: bool,
+    resolution: Option<Resolution>,
     actions: Vec<Action>,
     parts: Vec<PartChange>,
     error: Option<String>,
@@ -122,6 +151,9 @@ impl Journal {
                 actions: vec![],
                 progress: Progress::BetweenParts,
                 finish_error: None,
+                checkpoint_actions: Some(0),
+                retry: None,
+                pending_write: false,
             };
             tx.execute(
                 "INSERT INTO market_install_changes(installation,workspace_id,id,body) VALUES (?1,?2,?3,?4)",
@@ -159,6 +191,13 @@ impl Journal {
     }
 
     fn binding(&self, ws: &str) -> Result<String> {
+        // The marker is written with the delegated operation. A crashed call retains its original
+        // local binding for inspection, but the marker alone never authorizes re-dispatch.
+        if self.pending_write {
+            let mut intent = self.clone();
+            intent.pending_write = false;
+            return intent.binding(ws);
+        }
         let value = serde_json::to_string(&(ws, self))?;
         Ok(crate::catalog::package::sha256(&value))
     }
@@ -182,118 +221,65 @@ impl Journal {
         c.k.vault().put(tx, &self.local_key(), &Secret::new(self.binding(ws)?))
     }
 
-    /// Called before each owner operation, including switches and removals. The write check runs
-    /// on the delegated transaction's connection, so another editor cannot slip in after the check.
-    pub(super) async fn call(
-        &mut self,
-        c: &Ctx,
-        item: &plan::Item,
-        op: &str,
-        input: Value,
-        id: Option<&str>,
-    ) -> Result<Value> {
-        let ws = c.workspace()?;
-        if !can_call(item.kind, op) {
-            return Err(Error::conflict("The saved playbook change names an unexpected operation."));
-        }
-        self.start_action(c, item, op, id)?;
-
-        let guarded = self.guarded(c, ws);
-        let result = guarded.call(op, input).await;
-        let action = self.actions.last_mut().expect("just recorded");
-        match &result {
-            Ok(out) => {
-                action.id = id.map(str::to_owned).or_else(|| super::run::id_in(out));
-                action.status = ActionStatus::Recorded;
-            }
-            Err(e) => {
-                if !matches!(e.code, Code::Timeout | Code::Cancelled | Code::Uncertain | Code::Internal) {
-                    action.status = ActionStatus::Failed;
-                }
-                action.error = Some(e.message.clone());
-            }
-        }
-        let target = action.id.as_deref().map(|id| Part::id(item, id));
-        c.write(|tx| {
-            self.check_head(tx, ws)?;
-            if result.is_ok() {
-                for w in self.watched.iter_mut().filter(|w| w.part.key == item.key) {
-                    *w = Witness::read(tx, ws, w.part.clone())?;
-                }
-                if let Some(p) = target.filter(|p| !self.watched.iter().any(|w| &w.part == p)) {
-                    self.watched.push(Witness::read(tx, ws, p)?);
-                }
-            }
-            self.persist(c, tx, ws)
-        })?;
-        result
+    fn is_local(&self, c: &Ctx, db: &Connection, ws: &str) -> Result<bool> {
+        let binding = self.binding(ws)?;
+        Ok(c.k.vault().versioned_in(db, &self.local_key())?.is_some_and(|(s, _)| s.expose() == binding))
     }
 
-    fn guarded(&self, c: &Ctx, ws: &str) -> Ctx {
-        let expected = self.watched.clone();
-        let head = self.head.clone();
-        let (change, installation, ws_check) = (self.id.clone(), self.installation.clone(), ws.to_string());
-        c.clone().without_optional_fetches().with_write_check(move |db| {
-            if Head::read(db, &ws_check, &installation)?.fingerprint(())? != head {
-                return Err(lease::stale());
-            }
-            check_parts(db, &ws_check, &expected)?;
-            let n = db.execute(
-                "UPDATE market_install_changes SET wrote=1 WHERE workspace_id=?1 AND installation=?2 AND id=?3",
-                params![ws_check, installation, change],
-            )?;
-            if n != 1 {
-                return Err(lease::stale());
-            }
-            Ok(())
-        })
+    fn stored_body(&self, db: &Connection, ws: &str) -> Result<String> {
+        db.query_row(
+            "SELECT body FROM market_install_changes WHERE workspace_id=?1 AND installation=?2 AND id=?3",
+            params![ws, self.installation, self.id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(lease::stale)
     }
 
-    fn start_action(&mut self, c: &Ctx, item: &plan::Item, op: &str, id: Option<&str>) -> Result<()> {
-        let ws = c.workspace()?;
-        let count = self.actions.len();
-        let progress = self.progress.clone();
-        c.write(|tx| {
-            self.check_head(tx, ws)?;
-            check_parts(tx, ws, &self.watched)?;
-            self.progress = Progress::ApplyingPart;
-            self.actions.push(Action {
-                key: item.key.clone(),
-                title: item.title.clone(),
-                kind: item.kind,
-                id: id.map(str::to_owned).or_else(|| Part::name(item).map(|p| p.id)),
-                operation: op.into(),
-                status: ActionStatus::Unconfirmed,
-                error: None,
-            });
-            self.persist(c, tx, ws)
-        })
-        .inspect_err(|_| {
-            self.actions.truncate(count);
-            self.progress = progress;
-        })
+    fn check_current(&self, c: &Ctx, db: &Connection, ws: &str) -> Result<Head> {
+        if self.stored_body(db, ws)? != serde_json::to_string(self)? || !self.is_local(c, db, ws)? {
+            return Err(lease::stale());
+        }
+        self.check_head(db, ws)
     }
 
     pub(super) fn checkpoint(&mut self, c: &Ctx, placed: Placed) -> Result<()> {
         let ws = c.workspace()?;
-        self.items.push(placed);
-        self.progress = Progress::BetweenParts;
-        c.write(|tx| {
-            self.check_head(tx, ws)?;
+        *self = c.write(|tx| {
+            self.check_current(c, tx, ws)?;
             check_parts(tx, ws, &self.watched)?;
-            self.persist(c, tx, ws)
-        })
+            if self.retry.is_some() || self.ambiguous() {
+                return Err(lease::stale());
+            }
+            let mut checkpoint = self.clone();
+            checkpoint.items.push(placed);
+            checkpoint.progress = Progress::BetweenParts;
+            checkpoint.checkpoint_actions = Some(checkpoint.actions.len());
+            checkpoint.persist(c, tx, ws)?;
+            Ok(checkpoint)
+        })?;
+        Ok(())
     }
 
-    pub(super) fn failed(&mut self, c: &Ctx, error: &Error) -> Result<bool> {
+    pub(super) fn failed(&self, c: &Ctx, error: &Error) -> Result<bool> {
         let ws = c.workspace()?;
-        self.progress = Progress::NeedsOwner { error: error.message.clone() };
         // A failed validation with no committed owner transaction leaves nothing to undo.
         // An operation that wrote, timed out, or lost its result always needs a review.
         c.write(|tx| {
-            let head = self.check_head(tx, ws)?;
-            let wrote = self.wrote(tx, ws)?;
-            if !wrote && error.code == Code::InvalidInput && check_parts(tx, ws, &self.watched).is_ok() {
+            let mut stopped = self.clone();
+            if matches!(self.progress, Progress::ApplyingPart)
+                && self.actions.last().is_some_and(|a| a.status == ActionStatus::Unconfirmed)
+                && self.stored_body(tx, ws)? != serde_json::to_string(self)?
+            {
+                // Saving the result can fail after the delegated transaction has committed.
+                // Preserve its exact marker and leave the incomplete result unconfirmed.
+                stopped.pending_write = true;
+            }
+            let head = stopped.check_current(c, tx, ws)?;
+            if matches!(error.code, Code::InvalidInput)
+                && stopped.discardable(tx, ws)?
+                && check_parts(tx, ws, &self.watched).is_ok()
+            {
                 tx.execute(
                     "UPDATE market_installations SET error=?1 WHERE id=?2 AND workspace_id=?3",
                     params![error.message, self.installation, ws],
@@ -301,7 +287,9 @@ impl Journal {
                 self.close(tx, ws, head.inst.updated_at)?;
                 return Ok(true);
             }
-            self.persist(c, tx, ws)?;
+            stopped.progress =
+                Progress::NeedsOwner { error: error.message.clone(), correctable: correctable(error.code) };
+            stopped.persist(c, tx, ws)?;
             tx.emit(NewEvent::new(ws, "playbooks", "change_needs_review", &self.installation, json!({})))?;
             Ok(false)
         })
@@ -315,9 +303,24 @@ impl Journal {
         )?)
     }
 
+    fn ambiguous(&self) -> bool {
+        self.pending_write || self.actions.iter().any(|a| a.status == ActionStatus::Unconfirmed)
+    }
+
+    fn discardable(&self, db: &Connection, ws: &str) -> Result<bool> {
+        Ok(!self.ambiguous()
+            && self.actions.iter().all(|a| a.write == Some(WriteEvidence::Unwritten))
+            && !self.wrote(db, ws)?)
+    }
+
     pub(super) fn review(&self, c: &Ctx, db: &Connection, ws: &str) -> Result<Review> {
         let head = Head::read(db, ws, &self.installation)?;
         let mut actions = self.actions.clone();
+        if self.pending_write
+            && let Some(action) = actions.last_mut()
+        {
+            action.write = Some(WriteEvidence::Committed);
+        }
         let mut seen = vec![];
         let mut changed = false;
         for w in &self.watched {
@@ -333,6 +336,9 @@ impl Journal {
                         operation: String::new(),
                         status: ActionStatus::ChangedSince,
                         error: None,
+                        request: None,
+                        write: None,
+                        resolved_by: None,
                     });
                 }
             }
@@ -350,57 +356,60 @@ impl Journal {
                     operation: String::new(),
                     status: ActionStatus::NotStarted,
                     error: None,
+                    request: None,
+                    write: None,
+                    resolved_by: None,
                 });
             }
         }
-        let binding = self.binding(ws)?;
-        let local =
-            c.k.vault().versioned_in(db, &self.local_key())?.is_some_and(|(s, _)| s.expose() == binding);
+        let local = self.is_local(c, db, ws)?;
         let same_head = self.check_head(db, ws).is_ok();
         let wrote = self.wrote(db, ws)?;
-        let can_continue = local && same_head && !changed && matches!(self.progress, Progress::BetweenParts);
+        let verified = local && same_head && !changed && !self.ambiguous();
+        let resolution = if verified { self.resolution(&old) } else { None };
+        let can_continue = verified
+            && self.retry.is_none()
+            && resolution.is_none()
+            && self.finish_error.is_none()
+            && matches!(self.progress, Progress::BetweenParts);
         let error = match (&self.progress, local) {
             (_, false) => {
                 Some("The original review is available only on the engine where this change started.".into())
             }
-            (Progress::NeedsOwner { error }, _) => Some(error.clone()),
+            (Progress::NeedsOwner { error, .. }, _) => Some(error.clone()),
             _ => self.finish_error.clone(),
         };
         Ok(Review {
-            fingerprint: head.fingerprint((self, local, wrote, &actions))?,
+            fingerprint: head.fingerprint((self, local, wrote, &actions, &resolution))?,
             direction: self.change.direction,
             from_version: head.inst.version,
             to_version: self.change.target.version.clone(),
             status: if can_continue { RecoveryStatus::CanContinue } else { RecoveryStatus::NeedsOwner },
-            can_discard: local && same_head && !wrote,
+            can_discard: local && same_head && self.discardable(db, ws)?,
+            resolution,
             actions,
             error,
             parts: self.change.parts.clone(),
         })
     }
 
-    pub(super) fn discard(&self, c: &Ctx, ws: &str) -> Result<()> {
-        c.write(|tx| {
-            let head = self.check_head(tx, ws)?;
-            if self.wrote(tx, ws)? {
-                return Err(lease::stale());
-            }
-            self.close(tx, ws, head.inst.updated_at)
-        })
-    }
-
     pub(super) fn finish(
         &self,
+        c: &Ctx,
         tx: &Tx,
         ws: &str,
         apply: impl FnOnce(&Tx, &Head) -> Result<()>,
     ) -> Result<()> {
-        let head = self.check_head(tx, ws)?;
+        let head = self.check_current(c, tx, ws)?;
         check_parts(tx, ws, &self.watched)?;
         let old = super::run::items_of(&head.inst);
         let expected = self.change.next.len()
             + old.iter().filter(|p| !self.change.next.iter().any(|i| i.key == p.item.key)).count();
-        if !matches!(self.progress, Progress::BetweenParts) || self.items.len() != expected {
+        if !matches!(self.progress, Progress::BetweenParts)
+            || self.retry.is_some()
+            || self.ambiguous()
+            || self.items.len() != expected
+        {
             return Err(lease::stale());
         }
         apply(tx, &head)?;
@@ -409,12 +418,15 @@ impl Journal {
 
     pub(super) fn finish_failed(&mut self, c: &Ctx, error: &Error) -> Result<()> {
         let ws = c.workspace()?;
-        self.finish_error = Some(error.message.clone());
-        c.write(|tx| {
-            self.persist(c, tx, ws)?;
+        *self = c.write(|tx| {
+            self.check_current(c, tx, ws)?;
+            let mut stopped = self.clone();
+            stopped.finish_error = Some(error.message.clone());
+            stopped.persist(c, tx, ws)?;
             tx.emit(NewEvent::new(ws, "playbooks", "change_needs_review", &self.installation, json!({})))?;
-            Ok(())
-        })
+            Ok(stopped)
+        })?;
+        Ok(())
     }
 
     fn close(&self, tx: &Tx, ws: &str, revision: i64) -> Result<()> {
@@ -435,24 +447,6 @@ impl Journal {
         Vault::remove_named(tx, &self.local_key())?;
         tx.emit(NewEvent::new(ws, "playbooks", "change_finished", &self.installation, json!({})))?;
         Ok(())
-    }
-}
-
-fn can_call(kind: ItemKind, op: &str) -> bool {
-    match kind {
-        ItemKind::ObjectType => op == "objects.type_save",
-        ItemKind::Skill => matches!(op, "skills.save" | "skills.accept" | "skills.remove"),
-        ItemKind::Agent => {
-            matches!(op, "agents.create" | "agents.update" | "agents.pause" | "agents.archive")
-        }
-        ItemKind::Workflow => {
-            matches!(op, "workflows.save" | "workflows.publish" | "workflows.pause" | "workflows.archive")
-        }
-        ItemKind::Routine => {
-            matches!(op, "routines.save" | "routines.resume" | "routines.pause" | "routines.remove")
-        }
-        ItemKind::Dashboard => matches!(op, "dashboards.save" | "dashboards.archive"),
-        ItemKind::Permission => matches!(op, "permissions.save" | "permissions.remove"),
     }
 }
 
