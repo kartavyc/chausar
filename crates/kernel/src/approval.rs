@@ -576,6 +576,22 @@ pub(crate) fn still_covers(
 
 /// Runs the stored call after a yes.
 pub(crate) struct ApprovedCall;
+
+pub(crate) fn complete(tx: &Tx, id: &str, out: &Result<Value>) -> Result<()> {
+    // A transactional operation may already have committed its result alongside its changes.
+    if get(tx, id)?.state != ApprovalState::Approved {
+        return Ok(());
+    }
+    let (event, value) = match out {
+        Ok(v) => (ApprovalEvent::Succeed, v.clone()),
+        Err(e) => (ApprovalEvent::Fail, serde_json::to_value(e)?),
+    };
+    tx.execute("UPDATE approvals SET result=? WHERE id=?", params![value.to_string(), id])?;
+    tx.advance::<ApprovalMachine>(id, event, out.as_ref().err().map(|e| e.message.as_str()))?;
+    tx.wake_jobs(&format!("approval:{id}"))?;
+    Ok(())
+}
+
 #[async_trait::async_trait]
 impl JobHandler for ApprovedCall {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
@@ -586,16 +602,7 @@ impl JobHandler for ApprovedCall {
         }
         let ctx = job.k.ctx(req.actor.clone(), Some(&req.workspace_id)).under(&id);
         let out = run_approved(&ctx, &req).await;
-        job.k.db().write(|tx| {
-            let (event, value) = match &out {
-                Ok(v) => (ApprovalEvent::Succeed, v.clone()),
-                Err(e) => (ApprovalEvent::Fail, serde_json::to_value(e)?),
-            };
-            tx.execute("UPDATE approvals SET result=? WHERE id=?", params![value.to_string(), id])?;
-            tx.advance::<ApprovalMachine>(&id, event, out.as_ref().err().map(|e| e.message.as_str()))?;
-            tx.wake_jobs(&format!("approval:{id}"))?;
-            Ok(())
-        })?;
+        job.k.db().write(|tx| complete(tx, &id, &out))?;
         Outcome::done()
     }
 }

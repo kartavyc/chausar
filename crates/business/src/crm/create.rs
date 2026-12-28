@@ -5,6 +5,7 @@ use crate::objects::{self, Fields, Managed, NewObject, Object, Source};
 use crate::ops_objects::crm_guard::ids;
 use crate::types::{self, FieldKind};
 use crate::writers;
+use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::op::parse;
 use chausar_kernel::shown::{Shown, input_in_words};
 use chausar_kernel::{Code, Ctx, Error, Op, RecordStage, Result, Setup};
@@ -21,7 +22,7 @@ pub(super) fn review_error() -> Error {
     Error::new(Code::Denied, "The owner reviews each new customer or lead.")
 }
 
-#[derive(Deserialize, Serialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct CustomerCreate {
     #[serde(rename = "type")]
@@ -51,14 +52,22 @@ pub(super) fn register(s: &mut Setup) {
             }),
         |c: Ctx, i: CustomerCreate| async move {
             let ws = c.workspace()?;
-            let agreed = c.agreed()?;
-            if agent_work(&c) && agreed.is_none() {
+            if agent_work(&c) && c.approval().is_none() {
                 return Err(review_error());
             }
-            c.write(|tx| {
+            c.write_with_approval_result(CREATE, |tx| {
+                // Two executions may both have read the approval before either took the writer.
+                let agreed = c.approval().map(|id| approval::get(tx, id)).transpose()?;
+                if let Some(approval) = &agreed
+                    && (approval.state != ApprovalState::Approved || approval.tool != CREATE
+                        || approval.workspace_id != ws || approval.actor != c.actor
+                        || !parse::<CustomerCreate>(approval.input.clone()).is_ok_and(|input| input == i))
+                {
+                    return Err(review_error());
+                }
                 let Proposal { fields, state, shown } = checked(&c, tx, ws, &i)?;
                 if let Some(approval) = agreed.as_ref()
-                    && !approval.shown.iter().any(|line| line.label == KIND && line.digest == shown[0].digest)
+                    && !approval.facts.shown.iter().any(|line| line.label == KIND && line.digest == shown[0].digest)
                 {
                     return Err(Error::conflict("The new record changed. Ask for approval again."));
                 }
@@ -105,8 +114,10 @@ fn checked(c: &Ctx, db: &Connection, ws: &str, i: &CustomerCreate) -> Result<Pro
             targets.push((target.id, target.version));
         }
     }
-    // Include normalized values, inherited defaults and the records they point at.
-    let digest = Sha256::digest(json!([t.name, t.version, fields, state, targets]).to_string().as_bytes());
+    // Require a fresh review for requests from before the insert and its result committed together.
+    // A record inserted by an older interrupted job cannot reliably be tied back to its approval.
+    let digest =
+        Sha256::digest(json!([CREATE, t.name, t.version, fields, state, targets]).to_string().as_bytes());
     let mut shown = vec![Shown { digest: Some(hex::encode(digest)), ..Shown::new(KIND, &t.title) }];
     shown.extend(input_in_words(&json!(fields)));
     shown.extend(links);

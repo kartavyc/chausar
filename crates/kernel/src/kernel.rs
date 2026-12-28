@@ -1114,6 +1114,24 @@ impl Ctx {
         self.write_guarded(f, || Ok(()))
     }
 
+    /// Commit an operation wholly performed in this transaction together with its approved result.
+    /// A restart can then distinguish a committed change from one that still needs to run.
+    pub fn write_with_approval_result<T: serde::Serialize>(
+        &self,
+        tool: &str,
+        f: impl FnOnce(&crate::db::Tx) -> Result<T>,
+    ) -> Result<T> {
+        self.write(|tx| {
+            let result = f(tx)?;
+            if let Some(id) = &self.yes
+                && crate::approval::get(tx, id)?.tool == tool
+            {
+                crate::approval::complete(tx, id, &Ok(serde_json::to_value(&result)?))?;
+            }
+            Ok(result)
+        })
+    }
+
     /// Check an interactive write again after its rollback marks have reached disk.
     pub fn write_saved_signins<T>(
         &self,
