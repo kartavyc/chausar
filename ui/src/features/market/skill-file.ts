@@ -1,6 +1,7 @@
 import type { SkillFile } from "@/contracts";
 import { t } from "@/i18n";
 import { checkText } from "../agents/exchange";
+import { inspectPng, isPng, readPng, storedPngSize } from "./skill-png";
 import { followLinks, malformed, parentOf, relativePath, resolvePath } from "./skill-links";
 
 export type ImportPlan = {
@@ -12,9 +13,13 @@ export type ImportPlan = {
 };
 
 const unsafe = () =>
-  new Error(t("Use plain text only. Remove scripts, private files and sign-in details first."));
+  new Error(
+    t("Use plain text or small PNG images. Remove scripts, private files and sign-in details first."),
+  );
 const large = () =>
-  new Error(t("Use one SKILL.md up to 200 KB and up to 50 supporting files totalling 1 MB."));
+  new Error(
+    t("Use one SKILL.md up to 200 KB and up to 50 supporting files totalling 1 MB after PNG encoding."),
+  );
 const clash = () =>
   new Error(t("This skill has a file with the same path as a shared file. Rename one of them first."));
 
@@ -124,6 +129,12 @@ function checkPath(path: string) {
 }
 // Markup and templates use the same text-only storage as Markdown and checklists.
 const resourceFile = /\.(?:md|txt|csv|json|ya?ml|toml|xml|html?|css|svg|mustache|hbs|liquid|j2|jinja2?)$/i;
+const supported = (path: string) => resourceFile.test(path) || isPng(path);
+function storedSize(path: string, file: File) {
+  // Only the picker supplies bytes. Never open a path from a document or an alias.
+  if (file.name !== path.split("/").at(-1) || /symlink|alias|shortcut/i.test(file.type)) throw unsafe();
+  return isPng(path) ? storedPngSize(file.size) : file.size;
+}
 const packNote = /^(?:readme\.md|licen[cs]e(?:\.txt|\.md)?)$/i;
 const pathKey = (path: string) => path.normalize().toLowerCase();
 
@@ -138,7 +149,7 @@ export const maxPackFiles = 512;
 const packError = () =>
   new Error(
     t(
-      "Choose one skill folder or a pack with one folder per skill. Use supported text formats for shared files.",
+      "Choose one skill folder or a pack with one folder per skill. Use supported text formats or PNG images for shared files.",
     ),
   );
 
@@ -182,7 +193,7 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
     if (!matches.length) {
       const name = path.slice(root.length + 1);
       if (packNote.test(name) && !resourceFile.test(name)) continue;
-      if (parts.length > 10 || !plainPath(name) || !resourceFile.test(name) || paths.has(pathKey(path)))
+      if (parts.length > 10 || !plainPath(name) || !supported(name) || paths.has(pathKey(path)))
         throw packError();
       checkPath(name);
       paths.add(pathKey(path));
@@ -209,11 +220,14 @@ function checkResourceText(text: string) {
   // Keep a UTF-8 BOM in the saved resource, while scanning all the source that follows it.
   check(text.replace(/^\uFEFF/u, ""));
 }
-// Skills in a pack often link to the same file. Read and hold its text once.
-const sharedText = new WeakMap<File, Promise<string>>();
-function readShared(file: File) {
-  const text = sharedText.get(file) ?? readText(file);
-  sharedText.set(file, text);
+function readResource(path: string, file: File) {
+  return isPng(path) ? readPng(file) : readText(file);
+}
+// Skills in a pack often link to the same file. Read and hold its contents once.
+const sharedContent = new WeakMap<File, Promise<string>>();
+function readShared(path: string, file: File) {
+  const text = sharedContent.get(file) ?? readResource(path, file);
+  sharedContent.set(file, text);
   return text;
 }
 
@@ -226,37 +240,45 @@ export async function readSkill(
   const root = options.folder ?? input[0]?.webkitRelativePath?.split("/")[0];
   const seen = new Set<string>();
   let total = 0;
+  function claimPath(path: string) {
+    checkPath(path);
+    const key = pathKey(path);
+    if (!supported(path) || /\/skill\.md$/i.test(path) || seen.has(key)) throw unsafe();
+    seen.add(key);
+  }
   const selected = input.map((file) => {
     const relative = file.webkitRelativePath || file.name;
     if (relative.length > 320 || (root ? !relative.startsWith(root + "/") : !!file.webkitRelativePath))
       throw unsafe();
     if (relative.split("/").length > 10 || !plainPath(relative)) throw unsafe();
     const path = root ? relative.slice(root.length + 1) : relative;
-    checkPath(path);
-    if (seen.has(pathKey(path))) throw unsafe();
-    seen.add(pathKey(path));
+    claimPath(path);
     const main = /^skill\.md$/i.test(path);
-    if (!main && (!resourceFile.test(path) || /\/skill\.md$/i.test(path))) throw unsafe();
-    if (main ? file.size > 200000 : (total += file.size) > 1000000) throw large();
+    const size = storedSize(path, file);
+    if (main ? size > 200000 : (total += size) > 1000000) throw large();
     return { file, path, main };
   });
   if (!seen.has("skill.md")) throw malformed();
   const files: SkillFile[] = [];
   let entry = "";
   for (const { file, path, main } of selected) {
-    const text = await readText(file);
+    const text = await readResource(path, file);
     if (main) entry = text;
     else files.push({ path, text });
   }
   // A document-only correction leaves the installed references intact.
   if (!root && input.length === 1 && options.keep) {
+    if (options.keep.length > 50) throw large();
     for (const file of options.keep) {
-      check(file.path);
-      checkResourceText(file.text);
+      const { path, text } = file;
+      if (path.length > 320 || path.split("/").length > 10 || !plainPath(path)) throw unsafe();
+      claimPath(path);
+      if ((total += new Blob([text]).size) > 1000000) throw large();
+      if (isPng(path)) await inspectPng(text);
+      else checkResourceText(text);
       files.push(file);
     }
   }
-  if (files.length > 50) throw large();
 
   const own = new Set(files.map((file) => file.path));
   const { name = "", shared = new Map<string, File>() } = options;
@@ -280,8 +302,8 @@ export async function readSkill(
   // Files found on the way join the end of the set and are visited too.
   for (const path of copied) {
     const file = shared.get(path)!;
-    if (files.length + copied.size > 50 || (total += file.size) > 1000000) throw large();
-    const text = await readShared(file);
+    if (files.length + copied.size > 50 || (total += storedSize(path, file)) > 1000000) throw large();
+    const text = await readShared(path, file);
     if (/\.md$/i.test(path))
       followLinks(text, (to) => {
         const target = resolvePath(parentOf(path), to);
@@ -292,6 +314,8 @@ export async function readSkill(
       });
     linked.push({ path, text });
   }
+  // Rewritten links can also grow when a path needs escaping.
+  if (new Blob(linked.map((file) => file.text)).size > 1000000) throw large();
   const unlinked = Array.from(shared.keys()).filter((path) => !copied.has(path) && !packNote.test(path));
   return plan(
     instructions,

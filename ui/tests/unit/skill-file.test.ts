@@ -89,7 +89,7 @@ it("never echoes a suspected credential from the file name, instructions or a re
     [skill(), local("Client/notes.md", sample)],
   ]) {
     await expect(readSkill(files)).rejects.toThrow(
-      /^Use plain text only\. Remove scripts, private files and sign-in details first\.$/,
+      /^Use plain text or small PNG images\. Remove scripts, private files and sign-in details first\.$/,
     );
   }
 });
@@ -125,7 +125,7 @@ it("rejects nested packs, shared scripts and references that escape the selected
   const other = local("Client/other/SKILL.md", text);
   const first = local("Client/first/SKILL.md", text + "\nSee ../other/SKILL.md");
   expect(() => skillFolders([skill(), other])).toThrow();
-  for (const path of ["shared/run.sh", "scripts/notes.md", "shared/.env", "shared/credentials.json", "a.png"])
+  for (const path of ["shared/run.sh", "scripts/notes.md", "shared/.env", "shared/credentials.json", "a.jpg"])
     expect(() => skillFolders([first, other, local("Client/" + path)])).toThrow();
   expect(() => skillFolders([first, other, local("Client/A.md"), local("Client/a.md")])).toThrow();
   const picked = skillFolders([first, other])[0]!;

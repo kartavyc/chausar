@@ -8,7 +8,15 @@ import { hasSkill } from "../agents/skill-access";
 import { SkillWindow } from "../agents/skills";
 import { useAgents } from "../agents/use-agents";
 import { safeName, type ImportPlan } from "./skill-file";
-import { compareFiles, Current, Plain, SharedFiles, SupportingChanges } from "./skill-revision";
+import {
+  compareFiles,
+  Current,
+  ImageReview,
+  needsImageReview,
+  Plain,
+  SharedFiles,
+  SupportingChanges,
+} from "./skill-revision";
 import {
   packSaveInput,
   packTarget,
@@ -32,8 +40,8 @@ export function PackReview(props: PackProps) {
   );
 }
 
-type Choice = { name: string; selected: boolean; removed: boolean };
-const initial = (name: string): Choice => ({ name, selected: false, removed: false });
+type Choice = { images: boolean; name: string; selected: boolean; removed: boolean };
+const initial = (name: string): Choice => ({ name, selected: false, removed: false, images: false });
 
 function Review({
   entries,
@@ -80,13 +88,14 @@ function Review({
     !query.error &&
     !!selected.length &&
     !duplicates &&
-    selected.every(
-      ({ name, target, plan, choice }) =>
-        name &&
-        (target.kind === "install" ||
-          (target.kind === "update" &&
-            (choice.removed || !compareFiles(target.skill.current, plan).some((f) => f.next === undefined)))),
-    );
+    selected.every(({ name, target, plan, choice }) => {
+      if (!name || (target.kind !== "install" && target.kind !== "update")) return false;
+      const changes = compareFiles(target.kind === "update" ? target.skill.current : undefined, plan);
+      return (
+        (choice.removed || !changes.some((f) => f.next === undefined)) &&
+        (choice.images || !needsImageReview(changes))
+      );
+    });
 
   async function apply() {
     const pendingScope = scope.current;
@@ -303,6 +312,13 @@ function PackRow({
           </div>
           <SharedFiles plan={plan} />
           <SupportingChanges rows={changes} version={current?.version} />
+          {needsImageReview(changes) && (
+            <ImageReview
+              checked={choice.images}
+              disabled={disabled}
+              onChange={(images) => change({ ...choice, images, selected: choice.selected && images })}
+            />
+          )}
           {removes && (
             <Checkbox
               label={t("Leave out the files marked as removed in this version.")}
@@ -319,7 +335,10 @@ function PackRow({
                 disabled ||
                 !name ||
                 (!choice.selected &&
-                  (target.kind === "collision" || target.kind === "stale" || (removes && !choice.removed)))
+                  (target.kind === "collision" ||
+                    target.kind === "stale" ||
+                    (removes && !choice.removed) ||
+                    (needsImageReview(changes) && !choice.images)))
               }
               onChange={(selected) => change({ ...choice, selected })}
             />

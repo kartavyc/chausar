@@ -10,7 +10,8 @@ import { SkillWindow } from "../agents/skills";
 import { useAgents } from "../agents/use-agents";
 import { PackReview } from "./skill-pack-review";
 import { fileSkillOrigin as origin, readPack, type PackEntry } from "./skill-pack";
-import { Inspect, Plain, Revision, SharedFiles } from "./skill-revision";
+import { ImageReview, Inspect, Plain, Revision, SharedFiles, SupportingFiles } from "./skill-revision";
+import { isPng } from "./skill-png";
 import { readSkill, safeName, skillFolders, type SkillFolder, type ImportPlan } from "./skill-file";
 
 const topics = ["skills", "skill_versions"];
@@ -310,7 +311,7 @@ function Picker({
           </div>
           <p className="mt-3 text-sm text-fg2">
             {t(
-              "Review supporting files as text, including YAML, HTML, SVG and template files. Leave out scripts and sign-in details.",
+              "Review YAML, HTML, SVG and templates as text. Still PNG images can be up to 200 KB each. Leave out scripts, private files and sign-in details.",
             )}
           </p>
         </div>
@@ -339,6 +340,8 @@ function Review({
   close: () => void;
   done: (id: string) => void;
 }) {
+  const [images, setImages] = useState(false);
+  const hasImages = plan.files.some((f) => isPng(f.path));
   const [name, rename] = useState(plan.name);
   const ws = useWorkspace();
   const { team, query } = useAgents();
@@ -351,7 +354,15 @@ function Review({
   const uncertain = failed && failed.code !== "conflict" && failed.code !== "invalid_input";
   const slug = safeName(name);
   const exists = !uncertain && (list.data?.some((s) => s.name === slug) || failed?.code === "conflict");
-  const ready = !!slug && !exists && !failed && !!list.data && !!query.data && !query.error && !list.error;
+  const ready =
+    (!hasImages || images) &&
+    !!slug &&
+    !exists &&
+    !failed &&
+    !!list.data &&
+    !!query.data &&
+    !query.error &&
+    !list.error;
   async function install() {
     if (!ready || lock.current) return;
     lock.current = true;
@@ -396,6 +407,7 @@ function Review({
             value={name}
             onChange={(e) => {
               rename(e.target.value);
+              setImages(false);
               setFailed(undefined);
             }}
           />
@@ -414,12 +426,10 @@ function Review({
           <p className="mb-1 text-sm font-medium">{t("Instructions to install")}</p>
           <Plain text={plan.instructions(slug || plan.name || "skill")} />
           <SharedFiles plan={plan} />
-          {plan.files.map((f) => (
-            <details key={f.path} className="border-b border-line py-2">
-              <summary className="cursor-pointer break-all text-sm font-medium">{f.path}</summary>
-              <Plain text={f.text} />
-            </details>
-          ))}
+          <SupportingFiles files={plan.files} />
+          {hasImages && (
+            <ImageReview checked={images} onChange={setImages} disabled={saving || !!uncertain} />
+          )}
         </div>
         <div className="space-y-1.5 rounded-lg bg-wash p-3 text-sm">
           <p className="font-medium">

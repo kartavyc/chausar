@@ -363,7 +363,7 @@ test("review a pack, choose an update and install, and recover each without chan
   const review = page.getByRole("dialog", { name: "Review skill pack" });
   const apply = review.getByRole("button", { name: "Apply selected skills" });
   await expect(apply).toBeDisabled();
-  await expect(review.getByText(/Use plain text only/)).toBeVisible();
+  await expect(review.getByText(/Use plain text or small PNG images/)).toBeVisible();
   await review
     .locator("summary")
     .filter({ hasText: /^Handoff/ })
@@ -540,4 +540,76 @@ test("a pack with shared files installs, repairs and restores a separate copy fo
   await expect.poll(async () => (await saved("project-handoff")).current).toEqual(original.current);
   expect(await text("project-handoff")).toContain("First terms.");
   expect(await app.call("agents.list", {}, ws)).toEqual(profiles);
+});
+
+test("review a PNG, replace it with a same-size image from a pack and restore its original bytes", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Print shop");
+  const path = "assets/icon.png";
+  const source = document + "\n![Icon](assets/icon.png)";
+  // Two one-pixel RGB files, with identical dimensions and byte counts.
+  const first =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4r8MAAAMpARxs92ORAAAAAElFTkSuQmCC";
+  const second =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4v5EBAARjAbFBspY0AAAAAElFTkSuQmCC";
+  const pack = info.outputPath("print-pack");
+  const folder = pack + "/Handoff";
+  await mkdir(folder + "/assets", { recursive: true });
+  await writeFile(folder + "/SKILL.md", source);
+  await writeFile(folder + "/" + path, Buffer.from(first, "base64"));
+  const read = async () =>
+    ((await app.call("skills.read", { name: "project-handoff", file: path }, ws)) as { text: string }).text;
+  const choose = async (directory: string) => {
+    await app.open(page, "/market?kind=skill", ws);
+    await page.getByRole("button", { name: "Import skill" }).click();
+    await page.getByLabel("Skill folder", { exact: true }).setInputFiles(directory);
+  };
+  const confirm = page.getByRole("checkbox", { name: /I reviewed the new or changed PNG/ });
+  await choose(folder);
+  const install = page.getByRole("button", { name: "Install and enable", exact: true });
+  await expect(install).toBeDisabled();
+  await expect(page.getByText("PNG · 69 bytes · 1 × 1 pixels")).toBeVisible();
+  await expect(page.getByRole("img", { name: path })).toHaveAttribute(
+    "src",
+    "data:image/png;base64," + first,
+  );
+  await confirm.check();
+  await install.click();
+  await expect(page.getByRole("dialog", { name: "project-handoff", exact: true })).toBeVisible();
+  expect(await read()).toBe("data:image/png;base64," + first);
+  await page.goto(app.url + "/market?view=installed");
+  await page.getByRole("button", { name: "Review files" }).click();
+  await expect(page.getByRole("img", { name: path })).toHaveAttribute(
+    "src",
+    "data:image/png;base64," + first,
+  );
+  await page.keyboard.press("Escape");
+
+  await writeFile(folder + "/" + path, Buffer.from(second, "base64"));
+  await writePack(pack, { Other: { "SKILL.md": document.replace("Project handoff", "Second proof") } });
+  await choose(pack);
+  await page.getByRole("button", { name: "Review all skills in this pack" }).click();
+  const review = page.getByRole("dialog", { name: "Review skill pack" });
+  await review
+    .locator("summary")
+    .filter({ hasText: /^Handoff/ })
+    .press("Enter");
+  await expect(review.getByText("Changed · " + path)).toBeVisible();
+  await expect(review.getByRole("img", { name: path })).toHaveCount(2);
+  const update = review.getByRole("checkbox", { name: "Update project-handoff to a new version" });
+  await expect(update).toBeDisabled();
+  await confirm.check();
+  await update.check();
+  const apply = review.getByRole("button", { name: "Apply selected skills" });
+  await confirm.uncheck();
+  await expect(apply).toBeDisabled();
+  await confirm.check();
+  await update.check();
+  await apply.click();
+  await page.getByRole("button", { name: "Review version history" }).click();
+  expect(await read()).toBe("data:image/png;base64," + second);
+  await page.getByRole("button", { name: "Go back to this one" }).click();
+  await expect.poll(read).toBe("data:image/png;base64," + first);
 });

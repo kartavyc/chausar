@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import type { Skill, SkillVersion } from "@/contracts";
+import { useEffect, useRef, useState } from "react";
+import type { Skill, SkillFile, SkillVersion } from "@/contracts";
 import { asError, useCall, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Waiting } from "@/kit";
@@ -7,6 +7,7 @@ import { agentName } from "../agents/names";
 import { hasSkill } from "../agents/skill-access";
 import { useAgents } from "../agents/use-agents";
 import { safeName, type ImportPlan } from "./skill-file";
+import { inspectPng, isPng } from "./skill-png";
 import { sameSkillRevision } from "./skill-pack";
 
 export function Plain({ text }: { text: string }) {
@@ -17,6 +18,68 @@ export function Plain({ text }: { text: string }) {
     >
       {text}
     </pre>
+  );
+}
+
+function FileContent({ path, text }: SkillFile) {
+  return isPng(path) ? <PngPreview path={path} text={text} /> : <Plain text={text} />;
+}
+
+function PngPreview({ path, text }: SkillFile) {
+  const [result, setResult] = useState<{ text: string; info?: Awaited<ReturnType<typeof inspectPng>> }>();
+  useEffect(() => {
+    let active = true;
+    void inspectPng(text).then(
+      (info) => active && setResult({ text, info }),
+      () => active && setResult({ text }),
+    );
+    return () => {
+      active = false;
+    };
+  }, [text]);
+  if (result?.text !== text) return <Waiting />;
+  if (!result.info) return <p role="alert">{t("This PNG could not be verified. Choose another image.")}</p>;
+  const { width, height, size } = result.info;
+  return (
+    <figure className="space-y-1">
+      <figcaption className="text-sm text-fg2">
+        {t("PNG · {size} bytes · {width} × {height} pixels", { size, width, height })}
+      </figcaption>
+      <img
+        src={text}
+        alt={path}
+        loading="lazy"
+        className="max-h-56 max-w-full rounded-md bg-inner object-contain"
+      />
+    </figure>
+  );
+}
+
+export function SupportingFiles({ files }: { files: SkillFile[] }) {
+  return files.map((file) => (
+    <details key={file.path} open={isPng(file.path)} className="border-b border-line py-2">
+      <summary className="cursor-pointer break-all text-sm font-medium">{file.path}</summary>
+      <FileContent {...file} />
+    </details>
+  ));
+}
+
+export function ImageReview({
+  checked,
+  onChange,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Checkbox
+      checked={checked}
+      onChange={onChange}
+      disabled={disabled}
+      label={t("I reviewed the new or changed PNG images and agree to share them with this workspace.")}
+    />
   );
 }
 
@@ -86,12 +149,7 @@ export function Inspect(props: Target & { choose: () => void }) {
         {base.current && (
           <>
             <Current version={base.current} />
-            {base.current.files.map((f) => (
-              <details key={f.path} className="border-b border-line py-2">
-                <summary className="cursor-pointer break-all text-sm font-medium">{f.path}</summary>
-                <Plain text={f.text} />
-              </details>
-            ))}
+            <SupportingFiles files={base.current.files} />
           </>
         )}
       </div>
@@ -119,6 +177,10 @@ export function compareFiles(previous: SkillVersion | undefined, plan: ImportPla
     .sort((a, b) => Number(a.old === a.next) - Number(b.old === b.next));
 }
 
+export function needsImageReview(rows: ReturnType<typeof compareFiles>) {
+  return rows.some(({ path, old, next }) => isPng(path) && next !== undefined && old !== next);
+}
+
 export function SupportingChanges({
   rows,
   version,
@@ -131,7 +193,7 @@ export function SupportingChanges({
     <div>
       <h3 className="font-medium">{t("Supporting files")}</h3>
       {rows.map(({ path, old, next, state }) => (
-        <details key={path} className="border-b border-line py-2">
+        <details key={path} open={isPng(path)} className="border-b border-line py-2">
           <summary className="cursor-pointer text-sm font-medium wrap-anywhere">
             {state} · {path}
           </summary>
@@ -139,15 +201,15 @@ export function SupportingChanges({
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="min-w-0 space-y-2">
                 <p className="text-sm text-fg2">{t("Current version {n}", { n: version })}</p>
-                <Plain text={old} />
+                <FileContent path={path} text={old} />
               </div>
               <div className="min-w-0 space-y-2">
                 <p className="text-sm text-fg2">{t("Replacement file")}</p>
-                <Plain text={next} />
+                <FileContent path={path} text={next} />
               </div>
             </div>
           ) : (
-            <Plain text={next ?? old ?? ""} />
+            <FileContent path={path} text={next ?? old ?? ""} />
           )}
         </details>
       ))}
@@ -196,6 +258,7 @@ export function Revision(
   const call = useCall();
   const can = useHas("skills.save");
   const { team, query } = useAgents();
+  const [images, setImages] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [renamed, setRenamed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -213,6 +276,7 @@ export function Revision(
     !!query.data &&
     !query.error &&
     (!removed.length || confirmed) &&
+    (!needsImageReview(rows) || images) &&
     (!rename || renamed);
   async function update() {
     if (lock.current || !ready) return;
@@ -285,6 +349,7 @@ export function Revision(
         )}
         <SharedFiles plan={plan} />
         <SupportingChanges rows={rows} version={current.version} />
+        {needsImageReview(rows) && <ImageReview checked={images} onChange={setImages} disabled={busy} />}
         {!!removed.length && (
           <Checkbox
             checked={confirmed}
