@@ -2,6 +2,25 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Receive direct messages on a dedicated Sendblue number and reply by text from Inbox.":
+    "अलग Sendblue नंबर पर निजी संदेश पाएँ और इनबॉक्स से लिखकर जवाब दें।",
+  "Your Sendblue plan and carrier charges apply.": "Sendblue प्लान और मोबाइल सेवा के शुल्क लागू होंगे।",
+  "Check the original Sendblue number and credentials in Connections.":
+    "कनेक्शन में मूल Sendblue नंबर और उसकी कुंजियाँ जाँचें।",
+  "Set up Sendblue using its connection form.": "Sendblue के कनेक्शन फ़ॉर्म से इसका सेटअप करें।",
+  "Only the owner can set up or reply through Sendblue.":
+    "सिर्फ़ मालिक Sendblue सेट कर सकते हैं या उससे जवाब भेज सकते हैं।",
+  "Open the original direct conversation in Inbox and check the Sendblue number.":
+    "इनबॉक्स में मूल निजी बातचीत खोलें और Sendblue नंबर जाँचें।",
+  "140 Sendblue messages have gone unanswered. Wait for this person to reply.":
+    "Sendblue पर लगातार 140 संदेशों का जवाब नहीं मिला है। इस व्यक्ति के जवाब का इंतज़ार करें।",
+  "After they reply, review the saved text in Inbox and send it again.":
+    "उनका जवाब आने के बाद इनबॉक्स में सहेजा हुआ संदेश जाँचें और दोबारा भेजें।",
+  "Check the earlier Sendblue message and settle its receipt in Activity first.":
+    "पहले Sendblue पर पिछला संदेश जाँचें और गतिविधि में उसकी रसीद पर नतीजा दर्ज करें।",
+  "Send a Sendblue message to {to}": "{to} को Sendblue पर संदेश भेजें",
+  "Sendblue checks these credentials when you send a reply from Inbox.":
+    "जब आप इनबॉक्स से जवाब भेजते हैं, तब Sendblue इन कुंजियों को जाँचता है।",
   "Check sender verification for agent mail": "एजेंट के ईमेल के लिए भेजने वाले की पुष्टि की सुविधा जाँचें",
   "Only the owner can check sender verification.": "सिर्फ़ मालिक भेजने वाले की पुष्टि की सुविधा जाँच सकते हैं।",
   "Check voice note writing": "वॉइस नोट को लिखने की सेटिंग देखें",

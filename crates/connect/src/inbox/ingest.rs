@@ -64,6 +64,10 @@ struct Source {
 
 fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, from: Source) -> Result<Filed> {
     let Source { polled, verified } = from;
+    // Only a receive webhook authenticated for this line can end the hold.
+    if c.connector == crate::adapters::sendblue::ID && (!verified || polled) {
+        return Ok(Filed::default());
+    }
     let ws = c.workspace_id.as_str();
     let src = source(c);
     let mailbox = polled.then(|| super::direct_email::mailbox_hash(c)).flatten();

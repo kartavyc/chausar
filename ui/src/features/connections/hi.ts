@@ -7,6 +7,25 @@ import { offersHi } from "./offers-hi";
 import { mailFoldersHi } from "./mail-folders-hi";
 
 export const hi = {
+  "Sendblue receive webhook": "Sendblue पर संदेश पाने का वेबहुक",
+  "Use your public HTTPS relay and the same webhook secret in Sendblue. Wait for the person to write first.":
+    "Sendblue में अपने सार्वजनिक HTTPS रिले और इसी वेबहुक सीक्रेट का इस्तेमाल करें। पहले सामने वाले का संदेश आने दें।",
+  "Setup checks the saved fields only. Sendblue checks the API credentials on the first send.":
+    "सेटअप के समय सिर्फ़ भरी हुई जानकारी जाँची जाती है। पहला संदेश भेजते समय Sendblue API की कुंजियाँ जाँचता है।",
+  "Sendblue number": "Sendblue नंबर",
+  "Include + and the country code, without spaces.": "बिना खाली जगह छोड़े + और देश का कोड लिखें।",
+  "API key ID": "API कुंजी की आईडी",
+  "Copy the key ID from Sendblue.": "Sendblue से कुंजी की आईडी कॉपी करें।",
+  "API secret": "API सीक्रेट",
+  "Copy the API secret from Sendblue.": "Sendblue से API सीक्रेट कॉपी करें।",
+  "Webhook secret": "वेबहुक सीक्रेट",
+  "Use a different secret for each receive webhook.": "संदेश पाने वाले हर वेबहुक के लिए अलग सीक्रेट रखें।",
+  "Set up a dedicated line in Sendblue. The service may use iMessage, SMS or RCS.":
+    "Sendblue में एक अलग नंबर सेट करें। सेवा iMessage, SMS या RCS का इस्तेमाल कर सकती है।",
+  "Save the credentials here, then add the HTTPS callback and matching secret to the receive webhook in Sendblue.":
+    "यहाँ कुंजियाँ सहेजें। फिर Sendblue में संदेश पाने के वेबहुक पर HTTPS कॉलबैक और वही सीक्रेट डालें।",
+  "Wait for the person to write first. After 140 unanswered messages, wait for another reply.":
+    "पहले सामने वाले का संदेश आने दें। लगातार 140 संदेशों का जवाब न मिले तो अगले जवाब का इंतज़ार करें।",
   "Sign out, then sign in again to restore access.": "ऐक्सेस वापस पाने के लिए साइन आउट करें, फिर से साइन इन करें।",
   "Microsoft Teams has not been checked with a live account.":
     "Microsoft Teams को किसी असली खाते के साथ जाँचा नहीं गया है।",

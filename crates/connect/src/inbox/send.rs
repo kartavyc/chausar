@@ -1,6 +1,8 @@
 //! Sending: one message per key, checked by outreach at the moment it leaves, held during quiet
 //! hours, inside WhatsApp's service window, and recorded with a receipt.
 
+mod sendblue;
+
 use super::outgoing::pinned;
 use super::rules::{self, Quiet};
 use super::{Message, OutboxEvent, OutboxMachine, OutboxState, Thread};
@@ -160,6 +162,12 @@ fn place(ctx: &Ctx, i: &SendInput) -> Result<Thread> {
     if let Some(t) = &i.thread_id {
         let t = ctx.read(|c| super::thread(c, &ws, t))?;
         ctx.read(|c| super::ingest::deny_unless_owner(&ctx.actor, c, t.person_id.as_deref()))?;
+        if t.channel == crate::adapters::sendblue::ID
+            && (i.channel.as_ref().is_some_and(|channel| channel != &t.channel)
+                || i.to.as_ref().is_some_and(|to| to != &t.external_thread))
+        {
+            return Err(sendblue::changed());
+        }
         if let Some(f) = &i.from
             && t.connection_id.as_deref() != Some(f.connection_id.as_str())
         {
@@ -243,6 +251,9 @@ pub async fn ready(ctx: &Ctx, i: &SendInput) -> Result<()> {
             return Err(Error::invalid(
                 "A reply leaves from the account the conversation came in on, which is not the one given.",
             ));
+        }
+        if t.channel == crate::adapters::sendblue::ID && !ctx.is_host_owner() {
+            return Err(crate::adapters::sendblue::owner_required());
         }
         if t.channel == crate::adapters::whatsapp_device::ID {
             return Err(crate::adapters::whatsapp_device::read_only());
@@ -605,6 +616,16 @@ async fn dispatch_as(
     email_grant: Option<&chausar_kernel::policy::AgentEmailGrant>,
 ) -> Result<SendResult> {
     let result = try_dispatch(ctx, id, scheduled, email_grant).await;
+    if let Err(e) = &result
+        && e.data.as_ref().is_some_and(|d| d["sendblue_hold"] == true)
+    {
+        let ws = ctx.workspace()?;
+        ctx.write(|tx| {
+            tx.execute("UPDATE inbox_outbox SET error=? WHERE workspace_id=? AND id=? AND state IN ('draft','failed')",
+                params![e.message,ws,id])?;
+            Ok(())
+        })?;
+    }
     // Otherwise the dispatcher would finish while the message still looked queued.
     // Never change a send already claimed by another worker or an uncertain receipt.
     if let Err(e) = &result
@@ -649,6 +670,13 @@ async fn try_dispatch(
         OutboxState::Draft | OutboxState::Queued | OutboxState::Failed => {}
         OutboxState::Uncertain => {
             let r = m.receipt_id.clone().unwrap_or_default();
+            if t.channel == crate::adapters::sendblue::ID {
+                return Err(Error::new(
+                    Code::Uncertain,
+                    "Check the earlier Sendblue message and settle its receipt in Activity first.",
+                )
+                .data(json!({ "receipt_id": r, "message_id": m.id })));
+            }
             return Err(Error::new(Code::Uncertain, "We can't tell whether this message was sent.")
                 .recovery("Check the sent folder (inbox.check_sent), then settle it. It will not be sent again until then.")
                 .data(json!({ "receipt_id": r, "message_id": m.id })));
@@ -713,7 +741,7 @@ async fn try_dispatch(
     }
     // Check before outreach and again, atomically with claiming the send. A long
     // preparation can outlast an active conversation or cross into quiet hours.
-    let hold = |tx: &chausar_kernel::Tx| -> Result<bool> {
+    let hold = |tx: &chausar_kernel::Tx, stamp: Option<&mut Value>| -> Result<bool> {
         if let Some(grant) = email_grant {
             grant.check(ctx, tx, &t.channel, &to)?;
         }
@@ -727,8 +755,12 @@ async fn try_dispatch(
         } else {
             None
         };
-        let s = super::settings(tx, &ws)?;
         let latest = super::thread(tx, &ws, &t.id)?;
+        if t.channel == crate::adapters::sendblue::ID {
+            sendblue::gate(ctx, tx, &latest, &m, &to, stamp)?;
+            return Ok(false);
+        }
+        let s = super::settings(tx, &ws)?;
         let active = latest
             .last_inbound_at
             .is_some_and(|l| tx.now.saturating_sub(l) < s.active_minutes as i64 * MINUTE);
@@ -801,7 +833,7 @@ async fn try_dispatch(
         }
         Ok(true)
     };
-    if ctx.write(hold)? {
+    if ctx.write(|tx| hold(tx, None))? {
         return done(ctx.read(|c| super::message(c, &ws, id))?);
     }
     // Outreach decides consent, do-not-contact, content rules and limits, now, not when drafted.
@@ -885,7 +917,7 @@ async fn try_dispatch(
         input["attachments"] = serde_json::to_value(&loaded.files)?;
     }
     let queued=ctx.write(|tx| {
-        if hold(tx)? {return Ok(true);}
+        if hold(tx, Some(&mut meta))? {return Ok(true);}
         super::reminders::guard(tx,&t,&m)?;
         super::sent::avoid_duplicate(tx,&t,&m,&to,&loaded)?;
         if rules::has_service_window(&t.channel) && template.is_none() && !rules::in_service_window(t.last_inbound_at,tx.now){
@@ -928,7 +960,11 @@ async fn try_dispatch(
         let _ = linked_receipt.set(receipt);
         Ok(())
     };
-    let result = crate::tools::run_checked(ctx, &hub, row, "send", input, &still).await;
+    let result = if t.channel == crate::adapters::sendblue::ID {
+        sendblue::submit(ctx, &row, &m, &to, &input, &linked_receipt).await
+    } else {
+        crate::tools::run_checked(ctx, &hub, row, "send", input, &still).await
+    };
     ctx.write(|tx| {
         match &result {
             Ok(v) => {
@@ -943,6 +979,13 @@ async fn try_dispatch(
             }
             Err(e) => {
                 let rid = e.data.as_ref().and_then(|d| d.get("receipt_id")).and_then(Value::as_str);
+                if t.channel == crate::adapters::sendblue::ID
+                    && e.code == Code::Uncertain
+                    && let Some(receipt) = rid
+                {
+                    // The receipt subscriber may already have handled this.
+                    return super::completion::interrupted(tx, &ws, receipt);
+                }
                 tx.execute(
                     "UPDATE inbox_outbox SET error=?, receipt_id=coalesce(?,receipt_id) WHERE id=?",
                     params![e.message, rid, id],

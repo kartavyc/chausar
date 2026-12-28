@@ -73,7 +73,7 @@ function Card({ c, required, fixed }: { c: ConnectorCard; required: boolean; fix
   const duplicate =
     recall && c.connections.some((x) => x.label.trim().toLowerCase() === label.trim().toLowerCase());
   const device = c.id === "whatsapp_device";
-  const personalBot = c.id === "lark";
+  const personalBot = c.id === "lark" || c.id === "sendblue";
   const route = forConnector(c.id);
   const page = accountPages[c.id];
   const pending = c.connections.some((x) => x.state === "signing_in");
@@ -290,7 +290,11 @@ function Account({
             sub={
               <>
                 {(x.problem && said(x.problem)) ||
-                  (x.last_ok_at ? (
+                  (x.connector === "sendblue" && x.state === "ready" ? (
+                    t(
+                      "Setup checks the saved fields only. Sendblue checks the API credentials on the first send.",
+                    )
+                  ) : x.last_ok_at ? (
                     <>
                       {t("Last worked")} <Time at={x.last_ok_at} />
                     </>
@@ -306,18 +310,21 @@ function Account({
               )
             }
           >
-            {x.state === "ready" && x.connector !== "lark" && <Belongs x={x} />}
+            {x.state === "ready" && x.connector !== "lark" && x.connector !== "sendblue" && <Belongs x={x} />}
             {x.connector === "lark" && x.state === "ready" && <LarkCallback id={x.id} />}
+            {x.connector === "sendblue" && x.state === "ready" && <SendblueCallback id={x.id} />}
             {x.connector === "whatsapp_device" && x.state === "ready" && !x.orphaned && (
               <WhatsAppChats key={JSON.stringify([x.workspace_id, id, x.account?.id])} id={id} />
             )}
             <div className="-mt-1 flex flex-wrap gap-1.5 pb-2">
-              {(x.state === "ready" || (x.state === "needs_attention" && x.account)) && (
-                <Button size="sm" busy={test.isPending} onClick={() => test.mutate({ id })}>
-                  {t("Check")}
-                </Button>
-              )}
-              {(x.state === "signing_in" ||
+              {x.connector !== "sendblue" &&
+                (x.state === "ready" || (x.state === "needs_attention" && x.account)) && (
+                  <Button size="sm" busy={test.isPending} onClick={() => test.mutate({ id })}>
+                    {t("Check")}
+                  </Button>
+                )}
+              {((x.connector === "sendblue" && x.state === "ready") ||
+                x.state === "signing_in" ||
                 (x.connector !== "whatsapp_device" && ["needs_attention", "expired"].includes(x.state))) && (
                 <Button
                   kind={x.state === "signing_in" ? "plain" : "primary"}
@@ -367,6 +374,26 @@ function Account({
         </Dialog>
       )}
     </>
+  );
+}
+
+function SendblueCallback({ id }: { id: string }) {
+  const server = useCurrentServer();
+  const path = `/hooks/connect/sendblue/${id}`;
+  const address = URL.canParse(server.url) ? new URL(server.url) : undefined;
+  return (
+    <Field
+      label={t("Sendblue receive webhook")}
+      hint={t(
+        "Use your public HTTPS relay and the same webhook secret in Sendblue. Wait for the person to write first.",
+      )}
+    >
+      <Input
+        readOnly
+        value={address?.protocol === "https:" ? address.origin + path : path}
+        onFocus={(event) => event.currentTarget.select()}
+      />
+    </Field>
   );
 }
 
@@ -633,15 +660,22 @@ export function SignIn({
           <StateLabel state={shown.connection.state} />
           <p>
             {shown.connection.problem ??
-              (shown.connection.state !== "ready"
-                ? t("Sign-in did not finish.")
-                : t("Connected as {who}.", {
-                    who:
-                      shown.connection.account?.email ??
-                      shown.connection.account?.name ??
-                      shown.connection.label,
-                  }))}
+              (c.id === "sendblue" && shown.connection.state === "ready"
+                ? t(
+                    "Setup checks the saved fields only. Sendblue checks the API credentials on the first send.",
+                  )
+                : shown.connection.state !== "ready"
+                  ? t("Sign-in did not finish.")
+                  : t("Connected as {who}.", {
+                      who:
+                        shown.connection.account?.email ??
+                        shown.connection.account?.name ??
+                        shown.connection.label,
+                    }))}
           </p>
+          {c.id === "sendblue" && shown.connection.state === "ready" && (
+            <SendblueCallback id={shown.connection_id} />
+          )}
           {c.id === "lark" && shown.connection.state === "ready" && <LarkCallback id={shown.connection_id} />}
           {shown.ask_allowance && shown.connection.state === "ready" ? (
             <AllowanceForm id={shown.connection_id} onDone={onClose} />

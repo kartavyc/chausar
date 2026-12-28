@@ -232,14 +232,16 @@ impl chausar_kernel::Subscriber for OwnerDecision {
         };
         k.db().write_as("system:inbox", |tx| {
             let candidate: Option<(String, String, String, i64)> = tx.query_row(
-                "SELECT o.id,t.id,t.connection_id,r.created_at FROM receipts r
+                "SELECT o.id,t.id,t.connection_id,CASE WHEN t.channel='sendblue'
+                   THEN json_extract(m.meta,'$.sendblue_attempt') ELSE r.created_at END FROM receipts r
                  JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.receipt_id=r.id
                  JOIN inbox_messages m ON m.id=o.id AND m.workspace_id=o.workspace_id AND m.thread_id=o.thread_id
                  JOIN inbox_threads t ON t.id=m.thread_id AND t.workspace_id=m.workspace_id
                  WHERE r.workspace_id=? AND r.id=? AND r.state=? AND r.updated_at=?
-                 AND ((t.channel IN ('gmail','mail','outlook') AND r.tool=t.channel||'.send'
+                 AND ((t.channel IN ('gmail','mail','outlook','sendblue') AND r.tool=t.channel||'.send'
                  AND r.key=r.tool||':inbox:'||t.connection_id||':'||o.id
-                 AND json_extract(r.request,'$.message_id')=json_extract(m.meta,'$.message_id'))
+                 AND json_extract(r.request,'$.message_id')=CASE WHEN t.channel='sendblue' THEN o.id
+                   ELSE json_extract(m.meta,'$.message_id') END)
                  OR (((t.channel='whatsapp_device' AND r.tool='inbox.whatsapp_reply')
                        OR (t.channel='teams' AND r.tool='inbox.teams_reply')
                    OR (t.channel='lark' AND r.tool='inbox.lark_reply'))

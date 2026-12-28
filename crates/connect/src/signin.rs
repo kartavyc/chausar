@@ -2,7 +2,7 @@
 
 mod native;
 mod yes;
-use crate::adapters::{lark, teams, whatsapp_device};
+use crate::adapters::{lark, sendblue, teams, whatsapp_device};
 use crate::connection::{self, Connection, ConnectionEvent, ConnectionMachine, ConnectionState, secret_name};
 use crate::hub::Hub;
 use crate::manifest::{Field, Manifest, SignIn, SignInKind};
@@ -109,6 +109,14 @@ pub async fn start(ctx: &Ctx, i: ConnectionStart) -> Result<Step> {
     let hub = hub(ctx)?;
     let (_, m) = hub.connector(&i.connector)?;
     let how = method(&m, i.method)?.clone();
+    if m.id == sendblue::ID {
+        if !ctx.is_host_owner() {
+            return Err(sendblue::owner_required());
+        }
+        if i.belongs_to.is_some() || i.config.as_ref().is_some_and(|config| config != &json!({})) {
+            return Err(Error::invalid("Set up Sendblue using its connection form."));
+        }
+    }
     if m.id == whatsapp_device::ID {
         whatsapp_device::owner(ctx)?;
         if i.config.as_ref().is_some_and(|config| config != &json!({})) {
@@ -222,6 +230,9 @@ async fn proceed(
     if c.connector == lark::ID {
         lark::owner(ctx)?;
     }
+    if c.connector == sendblue::ID && !ctx.is_host_owner() {
+        return Err(sendblue::owner_required());
+    }
     let lock = hub.sign_in_lock(&c.id);
     let _attempt = lock.lock().await;
     let lark_ctx =
@@ -251,7 +262,7 @@ async fn proceed(
     };
     if how.fields.iter().any(|f| f.required && !have(f)) {
         let mut fields = how.fields.clone();
-        if c.connector == lark::ID {
+        if matches!(c.connector.as_str(), lark::ID | sendblue::ID) {
             for field in fields.iter_mut().filter(|f| !f.secret) {
                 field.default = c.config[&field.name].as_str().map(str::to_owned);
             }
@@ -278,6 +289,12 @@ async fn proceed(
     }
     if c.connector == lark::ID {
         lark::check_form(&c, &values)?;
+    }
+    if c.connector == sendblue::ID
+        && let Some(account) = &c.account
+        && values.get("line").is_some_and(|line| line.trim() != account.id)
+    {
+        return Err(sendblue::auth());
     }
     // Store what was given: secrets in the vault, the rest in config.
     let c = ctx.write(|tx| {
@@ -351,11 +368,17 @@ pub async fn test(ctx: &Ctx, id: &str) -> Result<Connection> {
     let ws = ctx.workspace()?;
     let hub = hub(ctx)?;
     let row = ctx.read(|db| connection::get(db, ws, id))?;
+    if row.connector == sendblue::ID && !ctx.is_host_owner() {
+        return Err(sendblue::owner_required());
+    }
     if row.connector == whatsapp_device::ID {
         whatsapp_device::owner(ctx)?;
     }
     if row.connector == teams::ID {
         teams::owner(ctx)?;
+    }
+    if row.connector == sendblue::ID {
+        return Err(Error::invalid("Sendblue checks these credentials when you send a reply from Inbox."));
     }
     let _bot = if row.connector == lark::ID {
         lark::owner(ctx)?;
@@ -388,6 +411,9 @@ pub async fn repair(ctx: &Ctx, id: &str) -> Result<Step> {
     let ws = ctx.workspace()?.to_string();
     let hub = hub(ctx)?;
     let row = ctx.read(|db| connection::get(db, &ws, id))?;
+    if row.connector == sendblue::ID && !ctx.is_host_owner() {
+        return Err(sendblue::owner_required());
+    }
     if row.connector == whatsapp_device::ID {
         whatsapp_device::owner(ctx)?;
         if row.state != ConnectionState::SigningIn {
@@ -446,6 +472,9 @@ pub async fn remove(ctx: &Ctx, id: &str) -> Result<Done> {
     let hub = hub(ctx)?;
     let row = ctx.read(|db| connection::get(db, &ws, id))?;
     let (adapter, _) = hub.connector(&row.connector)?;
+    if row.connector == sendblue::ID && !ctx.is_host_owner() {
+        return Err(sendblue::owner_required());
+    }
     if row.connector == whatsapp_device::ID {
         return whatsapp_device::remove(ctx, id).await;
     }
@@ -495,6 +524,9 @@ pub fn settings(ctx: &Ctx, i: ConnectionSettings) -> Result<Connection> {
             return Err(Error::invalid(
                 "Disconnect this bot before changing its service, app or personal account.",
             ));
+        }
+        if c.connector == sendblue::ID {
+            return Err(Error::invalid("Set up Sendblue using its connection form."));
         }
         let secret = |k: &str| m.sign_in.iter().flat_map(|s| &s.fields).any(|f| f.secret && f.name == k);
         let mut config = c.config.clone();

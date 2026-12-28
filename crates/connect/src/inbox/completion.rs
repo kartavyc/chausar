@@ -194,7 +194,15 @@ pub(super) fn interrupted(tx: &Tx, ws: &str, receipt: &str) -> Result<()> {
         .query_row(
             "SELECT o.id FROM receipts r JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.key=r.key
          WHERE r.id=? AND r.workspace_id=? AND r.tool IN ('inbox.whatsapp_reply','inbox.teams_reply','inbox.lark_reply') AND o.state='sending'
-         AND json_extract(r.request,'$.message_id')=o.id AND r.state IN ('uncertain','confirmed','not_done')",
+         AND json_extract(r.request,'$.message_id')=o.id AND r.state IN ('uncertain','confirmed','not_done')
+         UNION ALL
+         SELECT o.id FROM receipts r
+         JOIN inbox_outbox o ON o.workspace_id=r.workspace_id AND o.id=json_extract(r.request,'$.message_id')
+         JOIN inbox_threads t ON t.workspace_id=o.workspace_id AND t.id=o.thread_id
+         WHERE r.id=?1 AND r.workspace_id=?2 AND r.tool='sendblue.send' AND t.channel='sendblue'
+           AND r.key=r.tool||':inbox:'||t.connection_id||':'||o.id
+           AND (o.receipt_id IS NULL OR o.receipt_id=r.id) AND o.state='sending'
+           AND r.state IN ('uncertain','confirmed','not_done')",
             params![receipt, ws],
             |r| r.get(0),
         )
