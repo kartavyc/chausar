@@ -1093,6 +1093,10 @@
       "crate": "server"
     },
     {
+      "text": "Active requests have reached OpenRouter's temporary spending limit.",
+      "crate": "providers"
+    },
+    {
       "text": "Add a claim about a candidate",
       "crate": "careers"
     },
@@ -3417,6 +3421,10 @@
       "crate": "billing"
     },
     {
+      "text": "Check the browser tool's {key} field.",
+      "crate": "agents"
+    },
+    {
       "text": "Check the candidate file, the agreed price and the original reply before trying again.",
       "crate": "market"
     },
@@ -3507,6 +3515,10 @@
     {
       "text": "Check the interview with {company} before counting it.",
       "crate": "careers"
+    },
+    {
+      "text": "Check the key limit in OpenRouter or choose a lower-cost model.",
+      "crate": "providers"
     },
     {
       "text": "Check the latest Feishu or Lark conversation and review the reply again.",
@@ -3627,6 +3639,10 @@
     {
       "text": "Check the required fields and limits. Leave out any private details.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the saved key's limit and the credit balance in OpenRouter, or choose a lower-cost model.",
+      "crate": "providers"
     },
     {
       "text": "Check the saved sign-in fields and try again.",
@@ -3955,6 +3971,10 @@
     {
       "text": "Choose a listed review interval.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose a listed speed or a different model.",
+      "crate": "providers"
     },
     {
       "text": "Choose a local package.json up to 256 KiB.",
@@ -7119,6 +7139,14 @@
     {
       "text": "Give it the workspace first, then choose its agents.",
       "crate": "server"
+    },
+    {
+      "text": "Give one browser click target using a ref, a role and name, or both x and y.",
+      "crate": "agents"
+    },
+    {
+      "text": "Give one browser typing target using a ref or a role and name.",
+      "crate": "agents"
     },
     {
       "text": "Give one file: file_id, text or base64.",
@@ -11705,6 +11733,10 @@
       "crate": "content"
     },
     {
+      "text": "OpenRouter refused this request because of a credit or spending limit.",
+      "crate": "providers"
+    },
+    {
       "text": "Opened by",
       "crate": "files"
     },
@@ -15221,6 +15253,10 @@
       "crate": "content"
     },
     {
+      "text": "Send the browser tool's arguments as an object with the fields from its description.",
+      "crate": "agents"
+    },
+    {
       "text": "Send the enquiry from the contact page.",
       "crate": "content"
     },
@@ -16429,6 +16465,10 @@
       "crate": "server"
     },
     {
+      "text": "Supply {to} only. Remove {from}.",
+      "crate": "agents"
+    },
+    {
       "text": "Supported: PDF, Word, Excel, PowerPoint, web pages, Markdown, CSV and plain text.",
       "crate": "files"
     },
@@ -16759,6 +16799,10 @@
     {
       "text": "That MCP task or agent is unavailable.",
       "crate": "server"
+    },
+    {
+      "text": "That OpenRouter speed is no longer available for this model.",
+      "crate": "providers"
     },
     {
       "text": "That Shared page no longer exists.",
@@ -20241,14 +20285,6 @@
       "crate": "agents"
     },
     {
-      "text": "The tab could not be opened.",
-      "crate": "browser"
-    },
-    {
-      "text": "The tab could not be restored.",
-      "crate": "browser"
-    },
-    {
       "text": "The tab has been handed to the owner. Wait for them to hand it back, then take a new snapshot.",
       "crate": "browser"
     },
@@ -22149,6 +22185,10 @@
       "crate": "kernel"
     },
     {
+      "text": "This request exceeds the spending limit on the saved OpenRouter key.",
+      "crate": "providers"
+    },
+    {
       "text": "This request is already waiting for the owner.",
       "crate": "kernel"
     },
@@ -23409,6 +23449,10 @@
       "crate": "browser"
     },
     {
+      "text": "Use the element ref from the latest browser snapshot.",
+      "crate": "agents"
+    },
+    {
       "text": "Use the job search workflow to erase a departing candidate.",
       "crate": "market"
     },
@@ -23690,6 +23734,10 @@
     },
     {
       "text": "Wait for the limit to reset, or choose another provider.",
+      "crate": "providers"
+    },
+    {
+      "text": "Wait for the other requests to finish, then try again.",
       "crate": "providers"
     },
     {
