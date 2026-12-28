@@ -14249,6 +14249,44 @@ export type Saved = {
   removed_roles: number;
 };
 
+export type SavedSigninCreate = {
+  profile: string;
+  origin: string;
+  username: string;
+  password: string;
+};
+
+export type SavedSigninDelete = {
+  profile: string;
+  id: string;
+  revision: string;
+};
+
+export type SavedSigninEntry = {
+  id: string;
+  revision: string;
+  origin: string;
+  updated_at: number;
+};
+
+export type SavedSigninList = {
+  locked: boolean;
+  entries: SavedSigninEntry[];
+};
+
+export type SavedSigninUpdate = {
+  profile: string;
+  id: string;
+  revision: string;
+  origin: string;
+  username: string;
+  password: string;
+};
+
+export type SavedSigninsProfile = {
+  profile: string;
+};
+
 export type Scan = {
   found: number;
   new: string[];
@@ -19567,6 +19605,18 @@ export interface Ops {
   "browser.replay": { input: ReplayIn; output: unknown };
   /** Run steps on one page (act) */
   "browser.run_steps": { input: BrowserSequence; output: BrowserReport };
+  /** Create a saved sign-in (write) */
+  "browser.saved_signins_create": { input: SavedSigninCreate; output: SavedSigninEntry };
+  /** Delete a saved sign-in (delete) */
+  "browser.saved_signins_delete": { input: SavedSigninDelete; output: Done };
+  /** List saved sign-ins (read) */
+  "browser.saved_signins_list": { input: SavedSigninsProfile; output: SavedSigninList };
+  /** Lock saved sign-ins (write) */
+  "browser.saved_signins_lock": { input: SavedSigninsProfile; output: Done };
+  /** Unlock saved sign-ins (write) */
+  "browser.saved_signins_unlock": { input: SavedSigninsProfile; output: Done };
+  /** Update a saved sign-in (write) */
+  "browser.saved_signins_update": { input: SavedSigninUpdate; output: SavedSigninEntry };
   /** Picture of the page (read) */
   "browser.screenshot": { input: ShotIn; output: Shot };
   /** Scroll the page (act) */

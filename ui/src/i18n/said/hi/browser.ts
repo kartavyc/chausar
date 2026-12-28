@@ -2,6 +2,23 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Enter a username and a password within the allowed lengths.":
+    "उपयोगकर्ता नाम और पासवर्ड तय लंबाई की सीमा में दर्ज करें।",
+  "Only the owner on this computer can erase a browser profile.":
+    "ब्राउज़र प्रोफ़ाइल सिर्फ़ मालिक इसी कंप्यूटर पर मिटा सकते हैं।",
+  "Saved sign-ins": "सहेजे गए साइन-इन",
+  "Saved sign-ins are unavailable. Lock and open them again.":
+    "सहेजे गए साइन-इन अभी उपलब्ध नहीं हैं। उन्हें लॉक करके फिर से खोलें।",
+  "Saved sign-ins for this profile are also deleted.": "इस प्रोफ़ाइल के सहेजे गए साइन-इन भी मिट जाते हैं।",
+  "That browser profile is unavailable in this workspace.": "यह ब्राउज़र प्रोफ़ाइल इस कार्यस्थान में उपलब्ध नहीं है।",
+  "That saved sign-in reference is invalid.": "सहेजे गए साइन-इन का यह संदर्भ मान्य नहीं है।",
+  "This browser profile already has a sign-in for that site.":
+    "इस ब्राउज़र प्रोफ़ाइल में उस साइट का साइन-इन पहले से सहेजा हुआ है।",
+  "This browser profile has too many saved sign-ins.":
+    "इस ब्राउज़र प्रोफ़ाइल में साइन-इन सहेजने की सीमा पूरी हो गई है।",
+  "This saved sign-in changed, or is no longer available in this profile.":
+    "यह सहेजा गया साइन-इन बदल गया है या अब इस प्रोफ़ाइल में उपलब्ध नहीं है।",
+  "Unlock saved sign-ins for this browser profile first.": "पहले इस ब्राउज़र प्रोफ़ाइल के सहेजे गए साइन-इन अनलॉक करें।",
   "Browser requests in this chat": "इस चैट के ब्राउज़र अनुरोध",
   "This browser request is no longer current.": "यह ब्राउज़र अनुरोध अब लागू नहीं है।",
   "Enter an exact HTTPS origin, including the port if needed.":

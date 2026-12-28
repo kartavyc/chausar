@@ -3373,6 +3373,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the saved sign-in request and try again.",
+      "crate": "server"
+    },
+    {
       "text": "Check the search words and account details.",
       "crate": "connect"
     },
@@ -5663,6 +5667,10 @@
     {
       "text": "Enter a short app name to search the public directory.",
       "crate": "connect"
+    },
+    {
+      "text": "Enter a username and a password within the allowed lengths.",
+      "crate": "browser"
     },
     {
       "text": "Enter a web address without a username or password.",
@@ -8893,6 +8901,10 @@
       "crate": "providers"
     },
     {
+      "text": "Manage saved browser sign-ins in the desktop app on this computer.",
+      "crate": "kernel"
+    },
+    {
       "text": "Managed server order",
       "crate": "billing"
     },
@@ -9459,6 +9471,10 @@
     {
       "text": "Nobody agreed in time to: {summary}",
       "crate": "workflows"
+    },
+    {
+      "text": "Nobody answered the tool request in time.",
+      "crate": "providers"
     },
     {
       "text": "Nobody but an assistant says they said this, so it cannot count as their answer.",
@@ -10551,6 +10567,10 @@
     {
       "text": "Only the owner on this Mac can manage Codex copies.",
       "crate": "providers"
+    },
+    {
+      "text": "Only the owner on this computer can erase a browser profile.",
+      "crate": "browser"
     },
     {
       "text": "Only the owner on this computer can hand off shared workspace naming.",
@@ -13341,6 +13361,18 @@
       "crate": "workflows"
     },
     {
+      "text": "Saved sign-ins",
+      "crate": "browser"
+    },
+    {
+      "text": "Saved sign-ins are unavailable. Lock and open them again.",
+      "crate": "browser"
+    },
+    {
+      "text": "Saved sign-ins for this profile are also deleted.",
+      "crate": "browser"
+    },
+    {
       "text": "Saved steps of work under way.",
       "crate": "server"
     },
@@ -15661,6 +15693,10 @@
       "crate": "business"
     },
     {
+      "text": "That browser profile is unavailable in this workspace.",
+      "crate": "browser"
+    },
+    {
       "text": "That browser profile no longer exists.",
       "crate": "browser"
     },
@@ -16465,6 +16501,10 @@
       "crate": "agents"
     },
     {
+      "text": "That saved sign-in reference is invalid.",
+      "crate": "browser"
+    },
+    {
       "text": "That saved team no longer exists.",
       "crate": "server"
     },
@@ -17091,6 +17131,10 @@
     {
       "text": "The application form of \"{slug}\" on {p} ({link})",
       "crate": "careers"
+    },
+    {
+      "text": "The approval answer is no longer available. Review the request again.",
+      "crate": "agents"
     },
     {
       "text": "The assigned remote computer changed.",
@@ -18099,6 +18143,10 @@
     {
       "text": "The owner confirmed this message was not sent.",
       "crate": "connect"
+    },
+    {
+      "text": "The owner declined the tool request.",
+      "crate": "providers"
     },
     {
       "text": "The owner has been asked. If they agree it runs exactly as requested and you will be told. Do not repeat it; continue with anything that does not depend on it.",
@@ -19769,7 +19817,15 @@
       "crate": "browser"
     },
     {
+      "text": "This browser profile already has a sign-in for that site.",
+      "crate": "browser"
+    },
+    {
       "text": "This browser profile could not reach its company network.",
+      "crate": "browser"
+    },
+    {
+      "text": "This browser profile has too many saved sign-ins.",
       "crate": "browser"
     },
     {
@@ -20577,6 +20633,18 @@
       "crate": "agents"
     },
     {
+      "text": "This request was not allowed because it could reach outside the work folder.",
+      "crate": "providers"
+    },
+    {
+      "text": "This request was not allowed because this agent may not use the web.",
+      "crate": "providers"
+    },
+    {
+      "text": "This request was not allowed because this work may not use its own tools.",
+      "crate": "providers"
+    },
+    {
       "text": "This request would exceed the paid picture and video limit for this run.",
       "crate": "content"
     },
@@ -20615,6 +20683,10 @@
     {
       "text": "This run is working for a different candidate, so it cannot see this one.",
       "crate": "careers"
+    },
+    {
+      "text": "This saved sign-in changed, or is no longer available in this profile.",
+      "crate": "browser"
     },
     {
       "text": "This secret was already shown.",
@@ -21331,6 +21403,10 @@
     {
       "text": "Unlink this device before linking a new one.",
       "crate": "connect"
+    },
+    {
+      "text": "Unlock saved sign-ins for this browser profile first.",
+      "crate": "browser"
     },
     {
       "text": "Unlock your keychain and try again. On a server, start Chausar with CHAUSAR_KEY=file.",

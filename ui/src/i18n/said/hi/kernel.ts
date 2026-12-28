@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Manage saved browser sign-ins in the desktop app on this computer.":
+    "सहेजे गए ब्राउज़र साइन-इन का प्रबंधन इसी कंप्यूटर के डेस्कटॉप ऐप में करें।",
   "Only the owner can access automatic review settings.":
     "अपने आप होने वाली समीक्षा की सेटिंग सिर्फ़ मालिक खोल सकते हैं।",
   "Choose one to three different review models and a daily spending limit from $0.01 to $10.00.":
