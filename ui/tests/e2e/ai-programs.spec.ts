@@ -270,6 +270,11 @@ for (const language of ["en", "hi"] as const)
             .poll(async () => (await one("opencode")).state, { timeout: 30_000 })
             .toBe("needs_sign_in");
           await signIn("OpenCode").click();
+          await expect(dialog).toContainText("This is a connection test");
+          await expect(dialog.locator("code, pre")).toHaveCount(0);
+          await dialog
+            .getByRole("button", { name: words ? "Agree and sign in" : "सहमति दें और साइन इन करें", exact: true })
+            .click();
           await expect(dialog.locator("code, pre").first()).toContainText("opencode auth login");
           await shoot("4-sign-in-command");
           writeFileSync(join(log, "opencode.signed"), "yes"); // what running the command does

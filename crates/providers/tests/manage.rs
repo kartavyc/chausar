@@ -590,10 +590,13 @@ async fn nothing_is_started_before_the_owner_agreed_to_what_it_does() {
         ("providers.connect", json!({ "id": "a", "agreed": true })),
         ("providers.connect", json!({ "id": "a", "agreed": false, "reviewed_access": WHAT })),
         ("providers.set_default", json!({ "id": "a" })),
-        ("providers.sign_in", json!({ "id": "a", "agreed": true })),
+        ("providers.sign_in", json!({ "id": "a" })),
     ] {
         assert_review_required(op(&k, name, input).await.unwrap_err(), WHAT);
     }
+    // Sign-in has its own review. A connect-style flag isn't a valid field.
+    let wrong = op(&k, "providers.sign_in", json!({ "id": "a", "agreed": true })).await.unwrap_err();
+    assert_eq!(wrong.code, Code::InvalidInput);
     a.change_warning(UPDATED);
     for (name, input) in [
         ("providers.connect", json!({ "id": "a", "agreed": true, "reviewed_access": WHAT })),
