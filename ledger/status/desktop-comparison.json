@@ -12,8 +12,8 @@
       {
         "id": "OB-agents-002",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-profile-request.spec.ts",
-        "note": "The editor opens an unsent request with the intended agent. English and Hindi checks cover explicit owner review, stale changes and draft preservation. Generating a portrait from chat still needs work."
+        "file": "ui/tests/e2e/agent-profile-portrait.spec.ts",
+        "note": "The profile editor preserves a draft through portrait generation, cost confirmation and cropping. The resulting picture is available in Content. Chat requests require owner review. Live image providers and full provider settings remain unverified."
       },
       {
         "id": "OB-agents-003",
@@ -54,8 +54,8 @@
       {
         "id": "OB-agents-009",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-powers.spec.ts",
-        "note": "Higher autonomy and removing a cost limit require separate review. Cancelling a cost change and trying again passed ten desktop repeats. Earlier requests still require an individual decision. Current native restrictions and active-run revocation need integrated verification."
+        "file": "crates/agents/tests/goal_review_acp.rs",
+        "note": "Higher autonomy and cost changes require separate review. Local checks cover ACP restrictions, goal review and revoking tools during a run. Final handoff and approval recovery across providers still need verification."
       },
       {
         "id": "OB-agents-010",
@@ -306,8 +306,8 @@
       {
         "id": "OB-messaging-016",
         "status": "partial",
-        "file": "crates/engine/tests/chat_browser_handoff.rs",
-        "note": "The requesting chat shows a takeover and hand-back card for the active request and tab. Native permission cards distinguish recorded approval from execution. Per-request delivery after interruption and phone push still need verification."
+        "file": "ui/tests/e2e/chat-permission-recovery.spec.ts",
+        "note": "English and Hindi desktops handle two interrupted ACP requests without combining their cards. Browser handoff and return were tested locally. Delivery to actual phones remains unverified."
       },
       {
         "id": "OB-messaging-017",
@@ -331,7 +331,7 @@
         "id": "OB-messaging-020",
         "status": "partial",
         "file": "ui/tests/e2e/chat-usage.spec.ts",
-        "note": "See measured input and reuse, and choose when the agent condenses older turns. Missing provider limits are left unknown. Other providers may report different numbers."
+        "note": "The desktop shows measured input, reuse and a configurable threshold. Local compaction checks include invalidation of summaries when quoted text changes. Background preparation and thresholds across all providers remain unverified."
       },
       {
         "id": "OB-messaging-021",
@@ -420,8 +420,8 @@
       {
         "id": "OB-workspace-003",
         "status": "partial",
-        "file": "ui/tests/e2e/sidebar-folders.spec.ts",
-        "note": "Wide and compact menus cover pinning, marking a chat read or unread, and keeping a draft while asking a side question. The publish action opened a marketplace review. Submission and native window switching are unverified."
+        "file": "ui/tests/e2e/sidebar-agent-identity.spec.ts",
+        "note": "Three desktop checks cover copying the intended agent ID. Earlier checks cover wide and compact menus, pins, read state and marketplace review. Direct mute, publication and native window switching remain open."
       },
       {
         "id": "OB-workspace-004",
@@ -486,8 +486,8 @@
       {
         "id": "OB-workspace-014",
         "status": "partial",
-        "file": "ui/tests/e2e/money-documents.spec.ts",
-        "note": "Local checks cover owner review of agent-created customers, invoice allocation, receipt reuse, split approvals, bank reversals and settlement of a retained invoice after erasure. Historical reversal links, connected payment sync and full cross-module erasure still need verification."
+        "file": "ui/tests/e2e/bank-reversal.spec.ts",
+        "note": "Two desktop checks cover historical bank reversals and matching totals after restart. Local checks also cover customer review, allocation and retained invoices. Erasure through fee review and connected payment sync remain open."
       },
       {
         "id": "OB-workspace-015",
@@ -1255,7 +1255,7 @@
         "id": "OB-workflows-002",
         "status": "partial",
         "file": "ui/tests/e2e/workflow-current-retry.spec.ts",
-        "note": "The owner can review a failed run against current settings. Local checks covered a corrected tool input, a fresh approval and reuse of a previous send. Changed reviews were refused. Trials with different answers stayed separate. Wider provider and recovery checks remain open."
+        "note": "Five desktop checks and eleven engine checks cover retry with current settings, a fresh review and reuse of completed work. A sequential loop preserves two notes across restart without repeating writes. Nested and concurrent retries remain unsupported."
       },
       {
         "id": "OB-workflows-003",
@@ -3743,8 +3743,8 @@
         "area": "Conversation",
         "name": "Reopen a private side conversation from its parent message",
         "status": "partial",
-        "file": "ui/tests/e2e/side-chat.spec.ts",
-        "note": "A keyboard flow opens and closes a side chat. Reopening multiple independent branches at the originating messages and clearing them with the parent remain unverified.",
+        "file": "ui/tests/e2e/chat-message-sides.spec.ts",
+        "note": "Independent private replies reopen from their source messages after restart. Clearing the parent removes them. Live revocation, reader identity and erasure of dependent records still need verification.",
         "upstream": [
           "apps/web/src/pages/shell/side-chat/use-side-chats.tsx",
           "apps/web/src/pages/shell/side-chat/side-chat-panel.tsx",
@@ -3767,9 +3767,9 @@
         "id": "RZ-147",
         "area": "Conversation",
         "name": "Quote multiple verified passages in one reply",
-        "status": "partial",
-        "file": "crates/agents/tests/quoted_context.rs",
-        "note": "Quoted text retains its boundaries and cannot direct the run. Checking every selected passage against its original message and keeping individual comments after an edit remains unverified.",
+        "status": "tested",
+        "file": "ui/tests/e2e/chat-multiple-quotes.spec.ts",
+        "note": "The desktop restores two selections with separate comments. It checks the originals before sending. Local engine tests cover edited and removed sources, remapping in a branch and removing stale summaries.",
         "upstream": [
           "apps/api/src/threads/reply-quotes.ts",
           "packages/core/src/messages/message-quote.ts"
@@ -3848,9 +3848,9 @@
         "id": "RZ-154",
         "area": "Conversation",
         "name": "Search a space-wide list of bot artifacts by date",
-        "status": "partial",
-        "file": "ui/src/features/chat/results-picker.tsx",
-        "note": "The chat results picker searches earlier messages and filters result kinds in a conversation. A date-filtered index of bot-made files across chats is missing from this flow.",
+        "status": "tested",
+        "file": "ui/tests/e2e/files-agent-results.spec.ts",
+        "note": "Four desktop checks and five engine checks cover date search across chats, paged results, workspace isolation and download refusal after access changes. Evidence uses synthetic files.",
         "upstream": [
           "apps/web/src/pages/space/Artifacts.tsx"
         ]
