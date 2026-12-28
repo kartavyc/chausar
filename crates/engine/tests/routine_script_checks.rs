@@ -250,10 +250,11 @@ async fn a_check_reads_only_this_workspace_and_only_what_was_approved() {
     }
     #[cfg(unix)]
     {
-        let outside = tempfile::tempdir().unwrap();
-        std::fs::write(outside.path().join("check.js"), "return { wake: true }").unwrap();
+        let outside = b.k.home().root().join("outside-script");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("check.js"), "return { wake: true }").unwrap();
         let ws = b.k.home().root().join("files").join(b.c.workspace().unwrap());
-        std::os::unix::fs::symlink(outside.path(), ws.join("Outside")).unwrap();
+        std::os::unix::fs::symlink(&outside, ws.join("Outside")).unwrap();
         let check = json!({"script": {"path": "Outside/check.js"}});
         assert_eq!(b.no("routines.save", routine(check, true)).await.code, Code::Denied);
     }

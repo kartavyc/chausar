@@ -39,7 +39,7 @@ fn fixture() {
             let text = p["prompt"].as_array().and_then(|b| b.last()).map(|b| b["text"].clone());
             let models = |now: &str| {
                 json!([{ "category": "model", "id": "model", "type": "select", "currentValue": now,
-                    "options": [USUAL, CHOSEN].map(|id| json!({ "value": id, "name": id })) }])
+                    "options": ([USUAL, CHOSEN].map(|id| json!({ "value": id, "name": id }))) }])
             };
             let method = m["method"].as_str().unwrap();
             let result = match method {
