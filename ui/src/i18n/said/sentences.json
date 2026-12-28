@@ -693,6 +693,10 @@
       "crate": "business"
     },
     {
+      "text": "A page can have up to 6 routine buttons.",
+      "crate": "dashboards"
+    },
+    {
       "text": "A paired device already has access to this personal workspace. Review its access first.",
       "crate": "server"
     },
@@ -1149,6 +1153,10 @@
       "crate": "careers"
     },
     {
+      "text": "Add a routine to a page",
+      "crate": "workflows"
+    },
+    {
       "text": "Add a source of packages",
       "crate": "market"
     },
@@ -1203,6 +1211,10 @@
     {
       "text": "Add it to the brand kit, or use a colour code.",
       "crate": "content"
+    },
+    {
+      "text": "Add it to the page first.",
+      "crate": "dashboards"
     },
     {
       "text": "Add it to the role first.",
@@ -4157,6 +4169,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose a routine of the same agent that reports in that chat.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose a sandbox lifetime between 1 and 120 minutes.",
       "crate": "computer"
     },
@@ -5599,6 +5615,10 @@
     {
       "text": "Dashboards",
       "crate": "dashboards"
+    },
+    {
+      "text": "Dashboards are not available on this engine.",
+      "crate": "workflows"
     },
     {
       "text": "Dates in the check",
@@ -9401,6 +9421,10 @@
       "crate": "plans"
     },
     {
+      "text": "Look at the page again, then approve the routine for this version.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Look at the plan",
       "crate": "plans"
     },
@@ -11805,6 +11829,10 @@
       "crate": "agents"
     },
     {
+      "text": "Open the page again, then run the routine.",
+      "crate": "workflows"
+    },
+    {
       "text": "Open the page again.",
       "crate": "browser"
     },
@@ -12099,6 +12127,10 @@
     {
       "text": "Pause all sending",
       "crate": "outreach"
+    },
+    {
+      "text": "Pause it in Routines, then read it and switch it on yourself.",
+      "crate": "workflows"
     },
     {
       "text": "Pause, resume or end a recurring plan",
@@ -14253,8 +14285,16 @@
       "crate": "market"
     },
     {
+      "text": "Routine buttons you approved work with a private chat on this engine.",
+      "crate": "server"
+    },
+    {
       "text": "Routines are not available here.",
       "crate": "agents"
+    },
+    {
+      "text": "Routines on a dashboard's pages",
+      "crate": "dashboards"
     },
     {
       "text": "Routing stopped because the request or team changed. Send a new message with an @mention.",
@@ -14305,6 +14345,10 @@
       "crate": "market"
     },
     {
+      "text": "Run a routine from a page",
+      "crate": "workflows"
+    },
+    {
       "text": "Run a routine now",
       "crate": "workflows"
     },
@@ -14351,6 +14395,10 @@
     {
       "text": "Run the playbooks' daily clock",
       "crate": "market"
+    },
+    {
+      "text": "Run the routine from Routines instead.",
+      "crate": "dashboards"
     },
     {
       "text": "Run the whole of it, or try the part with dry_run.",
@@ -16089,6 +16137,10 @@
       "crate": "business"
     },
     {
+      "text": "Someone else wrote part of this routine.",
+      "crate": "workflows"
+    },
+    {
       "text": "Someone else, or it is not stated",
       "crate": "outreach"
     },
@@ -16769,6 +16821,10 @@
       "crate": "cli"
     },
     {
+      "text": "Take a routine off a page",
+      "crate": "dashboards"
+    },
+    {
       "text": "Take a snapshot",
       "crate": "files"
     },
@@ -17226,6 +17282,10 @@
     },
     {
       "text": "That dashboard no longer exists.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "That dashboard page no longer exists.",
       "crate": "dashboards"
     },
     {
@@ -19869,6 +19929,10 @@
       "crate": "browser"
     },
     {
+      "text": "The page changed since you approved this routine on it.",
+      "crate": "dashboards"
+    },
+    {
       "text": "The page changed. Check the new page before continuing.",
       "crate": "browser"
     },
@@ -22269,6 +22333,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "This page has no open private chat with the agent that made it.",
+      "crate": "dashboards"
+    },
+    {
       "text": "This part could not be read, so it could not be checked.",
       "crate": "market"
     },
@@ -22537,12 +22605,20 @@
       "crate": "server"
     },
     {
+      "text": "This routine does not belong to the chat this page came from.",
+      "crate": "workflows"
+    },
+    {
       "text": "This routine has ended.",
       "crate": "workflows"
     },
     {
       "text": "This routine is already on the list.",
       "crate": "workflows"
+    },
+    {
+      "text": "This routine is not on this page.",
+      "crate": "dashboards"
     },
     {
       "text": "This routine now needs the full workflow editor.",

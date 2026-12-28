@@ -10595,6 +10595,33 @@ export type PageMeasure = {
   registration_shown: boolean;
 };
 
+/** Who made a page, and in which private chat. */
+export type PageOrigin = {
+  agent_id: string;
+  conversation_id: string;
+};
+
+export type PageRoutine = {
+  routine_id: string;
+  /** The version the owner approved it on. */
+  version: number;
+  /** The page, its agent and its chat are still the ones that were approved. */
+  current: boolean;
+};
+
+export type PageRoutineList = {
+  page: string;
+  /** Left out when no private chat made the page, or that chat is closed or shared by now. */
+  origin?: PageOrigin | null;
+  routines: PageRoutine[];
+};
+
+export type PageRoutineRef = {
+  id: string;
+  page: string;
+  routine_id: string;
+};
+
 export type PageStatus = {
   live: boolean;
   expires_at?: number | null;
@@ -14711,6 +14738,16 @@ export type RoutineFollowed = {
   added: boolean;
 };
 
+export type RoutineFromPage = {
+  dashboard_id: string;
+  page: string;
+  version: number;
+  routine_id: string;
+  expected: string;
+  /** One press, one key. Sent again after a lost answer, it finds the run it started. */
+  key: string;
+};
+
 export type RoutineHandoff = {
   run_id: string;
   node_id: string;
@@ -14743,6 +14780,17 @@ export type RoutineLog = {
   handoffs?: RoutineHandoff[];
   recovery?: string | null;
   provenance?: RoutineProvenance | null;
+};
+
+/** A routine and the page, both as they were on screen. */
+export type RoutineOnPage = {
+  dashboard_id: string;
+  page: string;
+  /** The version of the dashboard that was read. */
+  version: number;
+  routine_id: string;
+  /** `revision` of the routine that was read. */
+  expected: string;
 };
 
 export type RoutineOutcome = "done" | "failed" | "stopped" | "completed" | "cutoff" | "started" | "nothing_new" | "quiet" | "skipped" | "missed";
@@ -21699,6 +21747,10 @@ export interface Ops {
   "dashboards.list": { input: Empty; output: Dashboard[] };
   /** Margins by customer (read) */
   "dashboards.margins": { input: Window; output: unknown };
+  /** Take a routine off a page (write) */
+  "dashboards.page_routine_remove": { input: PageRoutineRef; output: Done };
+  /** Routines on a dashboard's pages (read) */
+  "dashboards.page_routines": { input: Id3; output: PageRoutineList[] };
   /** Publish a snapshot (publish) */
   "dashboards.publish": { input: Publish; output: Published };
   /** See what publishing would share (read) */
@@ -22753,10 +22805,14 @@ export interface Ops {
   "routines.move_timezone": { input: MoveTimezone; output: number };
   /** Pause a routine (write) */
   "routines.pause": { input: RoutineChange; output: Routine };
+  /** Add a routine to a page (write) */
+  "routines.put_on_page": { input: RoutineOnPage; output: Done };
   /** Remove a routine (write) */
   "routines.remove": { input: RoutineChange; output: Routine };
   /** Switch a routine on (admin) */
   "routines.resume": { input: RoutineSwitchOn; output: Routine };
+  /** Run a routine from a page (act) */
+  "routines.run_from_page": { input: RoutineFromPage; output: WorkflowRun };
   /** Run a routine now (write) */
   "routines.run_now": { input: RoutineRunNow; output: WorkflowRun };
   /** Save a routine (write) */
