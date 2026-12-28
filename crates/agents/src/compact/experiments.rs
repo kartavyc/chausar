@@ -1,10 +1,9 @@
 //! Consent stays on this engine. A new revision on every change invalidates
 //! both stale settings screens and queued work from an earlier opt-in.
 use chausar_kernel::{Actor, Code, Ctx, Effect, Empty, Error, Op, Result, Setup, base, new_id};
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 const KEY: &str = "experiments.background_summaries";
 
@@ -39,7 +38,7 @@ fn owner(c: &Ctx) -> Result<()> {
 
 pub(super) fn register(s: &mut Setup) {
     s.ops.add(
-        Op::read("servers.experiments", "See experimental features on this server").ui_only(),
+        Op::read("servers.experiments", "See experimental features on this server").ui_only().owner_only(),
         |c: Ctx, _: Empty| async move {
             owner(&c)?;
             c.read(|db| Ok(ServerExperiments { background_summaries: false, ..read(db)? }))
@@ -47,7 +46,8 @@ pub(super) fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::new(Effect::Admin, "servers.set_experiments", "Change experimental features on this server")
-            .ui_only(),
+            .ui_only()
+            .owner_only(),
         |c: Ctx, i: SetServerExperiments| async move {
             owner(&c)?;
             if i.background_summaries || i.allow_ai_costs {
@@ -67,7 +67,11 @@ pub(super) fn register(s: &mut Setup) {
                     background_summaries: i.background_summaries,
                     revision: new_id("experiment"),
                 };
-                base::set_setting(tx, KEY, &json!(next))?;
+                tx.execute(
+                    "INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3)
+                     ON CONFLICT(key) DO UPDATE SET value=?2,updated_at=?3",
+                    params![KEY, serde_json::to_string(&next)?, tx.now],
+                )?;
                 Ok(next)
             })
         },

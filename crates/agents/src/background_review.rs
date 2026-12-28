@@ -105,13 +105,17 @@ fn day(db: &Connection, ws: &str, now: Ms) -> Result<Day> {
     Ok(value)
 }
 
-fn set_day(tx: &Tx, ws: &str, day: &Day) -> Result<()> {
+fn write_setting(tx: &Tx, key: &str, value: &impl Serialize) -> Result<()> {
     tx.execute(
         "INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3)
          ON CONFLICT(key) DO UPDATE SET value=?2,updated_at=?3",
-        params![key(ws, "day"), serde_json::to_string(day)?, tx.now],
+        params![key, serde_json::to_string(value)?, tx.now],
     )?;
     Ok(())
+}
+
+fn set_day(tx: &Tx, ws: &str, day: &Day) -> Result<()> {
+    write_setting(tx, &key(ws, "day"), day)
 }
 
 fn owner(c: &Ctx) -> Result<&str> {
@@ -213,7 +217,7 @@ pub(crate) fn invalidate(tx: &Tx, ws: &str, agent_id: Option<&str>) -> Result<()
 }
 
 fn save(tx: &Tx, ws: &str, settings: &Settings) -> Result<()> {
-    base::set_setting(tx, &key(ws, "consent"), &json!(settings))?;
+    write_setting(tx, &key(ws, "consent"), settings)?;
     tx.emit(NewEvent::new(ws, "background_reviews", "changed", ws, json!({})))?;
     Ok(())
 }
@@ -348,7 +352,7 @@ pub(crate) async fn sample(
 
 pub(crate) fn register(s: &mut Setup) {
     s.ops.add(
-        Op::read("agents.background_reviews", "See background review settings").ui_only(),
+        Op::read("agents.background_reviews", "See background review settings").ui_only().owner_only(),
         |c: Ctx, i: ReadReviews| async move {
             let ws = owner(&c)?;
             c.read(|db| status(db, &c, ws, i.agent_id.as_deref(), c.k.now()))
@@ -356,7 +360,8 @@ pub(crate) fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::new(Effect::Admin, "agents.set_background_reviews", "Change background review settings")
-            .ui_only(),
+            .ui_only()
+            .owner_only(),
         |c: Ctx, i: SetReviews| async move {
             let ws = owner(&c)?;
             c.write(|tx| {

@@ -431,3 +431,124 @@ async fn a_short_history_or_private_text_never_reaches_an_extra_model_call() {
         assert!(summary(&d, &chat).await.is_null());
     }
 }
+
+async fn assert_member_denied(d: &Desk, input: &Value, protected_keys: &[String]) {
+    for role in [Role::Member, Role::Viewer] {
+        let person = d.owner().with_actor(Actor::Person { device_id: format!("dev_{role:?}"), role });
+        let me = person.call("people.me", json!({})).await.unwrap();
+        let may: Vec<&str> = me["may"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        for op in
+            [GET, SET, "agents.background_review_notice", "servers.experiments", "servers.set_experiments"]
+        {
+            assert!(!may.contains(&op), "{role:?} should not see {op} in people.me");
+        }
+        denied(person.clone(), input).await;
+        assert!(person.call("servers.experiments", json!({})).await.is_err());
+        assert!(
+            person
+                .call(
+                    "servers.set_experiments",
+                    json!({"previous": "", "background_summaries": false, "allow_ai_costs": false}),
+                )
+                .await
+                .is_err()
+        );
+        assert!(
+            person.call("agents.background_review_notice", json!({"conversation_id": "c"})).await.is_err()
+        );
+        assert!(person.call("settings.get", json!({"key": KEY})).await.is_err());
+        for key in protected_keys {
+            assert!(person.call("settings.get", json!({"key": key})).await.is_err());
+            assert!(person.call("settings.set", json!({"key": key, "value": null})).await.is_err());
+        }
+    }
+}
+
+fn experiment_setting_events(d: &Desk) -> i64 {
+    d.k.db()
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT count(*) FROM events WHERE topic='settings' AND entity_id LIKE 'experiments.%'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_opt_in_out_survives_restart_without_exposing_consent_or_settings_events_to_members() {
+    let d = Desk::new(Scripted::echo()).await;
+    for op in [GET, SET, "servers.experiments", "servers.set_experiments"] {
+        assert!(d.k.ops().get(op).unwrap().owners_only(), "{op} must be owner-only");
+    }
+    assert_eq!(d.ok("servers.experiments", json!({})).await["background_summaries"], false);
+
+    let other_ws = id(&d.ok("workspaces.create", json!({"kind": "business", "name": "Other studio"})).await);
+    let lead = d.review_agent().await;
+    let shown = d.ok(GET, json!({"agent_id": lead})).await;
+    let enable_input = json!({
+        "previous": shown["revision"],
+        "enable": {
+            "agent_id": lead,
+            "seen": shown["selection"]["seen"],
+            "daily_limit": {"minor": 50, "currency": "USD"},
+            "allow_reviews": true,
+            "proactive_messages": true,
+            "reserve_percent": 20,
+            "suggest_in_chat": true
+        }
+    });
+
+    assert_member_denied(&d, &enable_input, &[]).await;
+
+    let enabled = d.ok(SET, enable_input.clone()).await;
+    assert_eq!(enabled["agent_id"], lead);
+    assert_eq!(enabled["daily_limit"], json!({"minor": 50, "currency": "USD"}));
+    assert_eq!(enabled["proactive_messages"], true);
+    assert_eq!(enabled["reserve_percent"], 20);
+    assert_eq!(enabled["suggest_in_chat"], true);
+    assert_eq!(enabled["needs_consent"], false);
+    assert_eq!(experiment_setting_events(&d), 0);
+
+    let other_owner = d.k.ctx(Actor::Owner, Some(&other_ws));
+    let other_status = other_owner.call(GET, json!({})).await.unwrap();
+    assert!(other_status["agent_id"].is_null());
+    assert_eq!(other_status["proactive_messages"], false);
+    assert_eq!(other_status["suggest_in_chat"], false);
+
+    let protected_keys: Vec<String> =
+        d.k.db()
+            .read(|db| {
+                let mut q = db.prepare("SELECT key FROM settings WHERE key LIKE 'experiments.%'")?;
+                Ok(q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+            })
+            .unwrap();
+    assert!(!protected_keys.is_empty());
+    assert_member_denied(&d, &enable_input, &protected_keys).await;
+
+    // First restart: persisted opt-in stays active, workspace-scoped, and hidden from members.
+    let d = d.restart().await;
+    let after_on_restart = d.ok(GET, json!({})).await;
+    assert_eq!(after_on_restart, enabled);
+    assert!(d.k.ctx(Actor::Owner, Some(&other_ws)).call(GET, json!({})).await.unwrap()["agent_id"].is_null());
+    assert_member_denied(&d, &enable_input, &protected_keys).await;
+
+    // Owner opts out: consent clears without emitting a global settings event.
+    let disabled = d.ok(SET, json!({"previous": after_on_restart["revision"]})).await;
+    assert!(disabled["agent_id"].is_null());
+    assert!(disabled["daily_limit"].is_null());
+    assert_eq!(disabled["proactive_messages"], false);
+    assert_eq!(disabled["reserve_percent"], 0);
+    assert_eq!(disabled["suggest_in_chat"], false);
+    assert_ne!(disabled["revision"], enabled["revision"]);
+    assert_eq!(experiment_setting_events(&d), 0);
+
+    // Second restart: persisted opt-out remains off and stale re-enable revisions fail.
+    let d = d.restart().await;
+    let after_off_restart = d.ok(GET, json!({})).await;
+    assert_eq!(after_off_restart, disabled);
+    assert!(d.call(SET, enable_input.clone()).await.is_err());
+    assert_member_denied(&d, &enable_input, &protected_keys).await;
+    assert!(d.brain.seen().is_empty());
+}
