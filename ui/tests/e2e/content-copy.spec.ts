@@ -7,8 +7,10 @@ import { picture } from "./pictures";
 /** A completed, local test response with an attached media card, as produced by show. */
 async function showAsset(app: Stage, page: Page, ws: string, id: string) {
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill("Show the poster");
-  await page.keyboard.press("Enter");
+  const request = page.getByRole("textbox", { name: /Ask .+ to do something/ });
+  await request.fill("Show the poster");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await request.press("Enter");
   await page.waitForURL(/\/chat\//);
   const conversation = new URL(page.url()).pathname.split("/").pop() ?? "";
   const db = new DatabaseSync(app.home + "/chausar.sqlite");
