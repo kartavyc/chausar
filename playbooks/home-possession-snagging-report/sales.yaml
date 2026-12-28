@@ -1,0 +1,89 @@
+channels:
+  - id: buyer-inquiry
+    title: Buyers who ask for help with a possession visit
+    why: The dated possession offer gives them a specific visit and flat to document.
+    steps:
+      - Share the fictional sample in response to a request through your own inquiry channel.
+      - Record the supplied reply address and permission for one note in the introduction queue.
+    limits:
+      - Write once to the supplied private address. Leave follow-up with the buyer, especially after silence or a stop request.
+    messages: [first-reply, scope-quote]
+  - id: permitted-referral
+    title: Introductions through local inspection or buyer-support partners
+    why: A referral can reach a buyer while the walkthrough is still being arranged.
+    steps:
+      - Ask the partner to let the buyer decide whether to share contact details for a one-time introduction.
+      - Record the dated permission and use the same request key if the same buyer asks about the same flat through a second channel.
+    limits:
+      - Use a consented introduction only. Keep any referral fee disclosed and share the fictional sample instead of a client's photos.
+    messages: [first-reply]
+research:
+  - id: contact-permission
+    step: Enter the buyer and flat key and transcribe the consent that allows one reply. Ask whether the buyer wants documentation or a regulated outcome.
+    source: Inbound request or partner introduction with dated consent.
+    fills: [hp_intro.unit_label, hp_intro.email, hp_intro.request_key, hp_intro.via, hp_intro.permission_ref, hp_case.risk]
+    rule: Use the same key for duplicate introductions and close requests for regulated outcomes.
+  - id: read-letter
+    step: Ask the buyer to confirm the project, unit and date on the possession offer. Store the private document reference.
+    source: Possession letter supplied by the buyer.
+    fills: [hp_case.unit_label, hp_case.possession_on, hp_case.letter_ref]
+    rule: Confirm any spelling or unit mismatch before quoting.
+  - id: confirm-access
+    step: Record who can open each room and which utilities and fixtures will be available to the authorized collector.
+    source: Buyer's or authorized representative's access confirmation.
+    fills: [hp_case.access_ref, hp_case.collector]
+    rule: Never imply inaccessible rooms or unpowered fixtures can be assessed.
+  - id: inventory
+    step: Use the supplied layout and specification to give each agreed room or area one stable identifier.
+    source: Buyer-supplied floor plan and specification sheet.
+    fills: [hp_case.room_plan]
+    rule: Confirm the room inventory with the buyer. Exclude common areas.
+qualification:
+  type: hp_case
+  rules:
+    - {id: possession, when: "not empty(fields.possession_on) and not empty(fields.letter_ref)", points: 2, reason: A dated offer ties the work to the correct unit.}
+    - {id: access, when: "not empty(fields.access_ref)", points: 2, reason: The buyer has a practical way to arrange an authorized visit.}
+    - {id: collector, when: "not empty(fields.collector)", points: 2, reason: Someone responsible has been identified for the evidence.}
+  disqualify:
+    - {id: outside-scope, when: "in(fields.risk, ['certification', 'legal_claim', 'concealment'])", reason: "Decline certification, advice on claims or requests to omit known concerns."}
+  tiers:
+    - {id: ready, min: 6, action: "Agree the room inventory, private channel and signed receipt before commissioning."}
+    - {id: clarify, min: 0, action: "Ask for the possession reference, site access or the collector's identity."}
+process:
+  - id: inquiry
+    state: hp_case.inquiry
+    goal: Establish the exact flat and why the walkthrough is needed now.
+    actions: [Review permission and identify the project and unit.]
+    owner: owner
+    messages: [first-reply]
+    exit: Scope only when the dated possession letter and access are identified.
+  - id: scope
+    state: hp_case.scoped
+    goal: Agree access limits, room inventory, fee and written privacy terms.
+    actions: [Review the quote and confirm the private evidence agreement and billing identity.]
+    owner: owner
+    messages: [scope-quote, photo-guide]
+    exit: Commission only once the buyer agrees in writing and there is a named collector.
+  - id: commission
+    state: hp_case.commissioned
+    goal: Work from supplied evidence and arrange private handover of each approved revision.
+    actions: [Prepare the report and record the signed receipt before arranging any reinspection.]
+    owner: owner
+    messages: [client-report, buyer-cover]
+    exit: Close when the handover or agreed follow-up ends and note any outstanding referrals separately.
+onboarding:
+  type: hp_case
+  message: scope-quote
+  form:
+    - {field: possession_on, label: What date is on your possession letter?, sample: "2026-12-14", missing: Please give the date written on the offer.}
+    - {field: letter_ref, label: Where can we find the private possession letter?, sample: Buyer folder letter A, missing: Please provide the letter reference., sensitive: true}
+    - {field: access_ref, label: Who can open the flat and what utilities will be available?, sample: Buyer has keys and will confirm water access, missing: Please confirm access and available utilities., sensitive: true}
+    - {field: collector, label: Who is collecting the walkthrough evidence?, sample: Buyer representative Isha, missing: Please give the name of the authorized collector., sensitive: true}
+    - {field: private_ref, label: Where did you approve scope and private evidence custody?, sample: Written scope FL-204, missing: Please send a dated copy or reference to the accepted scope., sensitive: true}
+  required:
+    - {id: layout, what: Buyer-confirmed floor plan and included rooms., why: Every planned room needs a coverage result., how: Record the room IDs and labels from the agreed plan., until: Hold commissioning until the scope is clear.}
+    - {id: private-rights, what: Agreement naming photo custody and the recipient for the private handoff., why: Access to the flat alone grants no right to send photographs to third parties., how: Save a named written permission reference and ask separately before any onward sharing., until: Keep the files private.}
+retention:
+  - {id: book-recheck, type: hp_register, when: "state == 'signed'", every: once, action: Ask the buyer whether the builder has given a written update and whether they want to schedule the agreed reinspection.}
+upsell:
+  - {id: further-visit, type: hp_register, when: "state == 'signed' and coalesce(fields.signed_rounds, 0) >= 2", every: once, action: "If the buyer asks for a later visit, quote the extra visit in writing with its precise room and issue scope."}

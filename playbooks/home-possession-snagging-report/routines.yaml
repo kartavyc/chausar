@@ -1,0 +1,6 @@
+routines:
+  - id: review-introductions
+    title: Review permissioned possession inquiries
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: queue-inquiries}
+    why: Turn locally staged introductions into scoped buyer inquiries before the possession visit. A person reviews the permission and approves every reply.

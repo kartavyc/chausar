@@ -1,0 +1,69 @@
+customer:
+  who: Buyers of a newly built flat arranging a possession walkthrough before accepting the keys or shortly after taking them.
+  size: One flat and one authorized buyer or representative per engagement.
+  where: Start where the owner can arrange a qualified local referral and an agreed private evidence channel.
+  buyer: The purchaser paying for a documented walkthrough and a record of what the builder says it has addressed.
+  signals:
+    - The buyer has a dated possession offer and one opportunity to walk the flat before handover.
+    - A remote buyer needs their authorized representative to document specific rooms and return with comparable evidence.
+  not_for:
+    - Requests for structural or electrical clearance, legal notices, compensation advice, invented evidence, or common-area and building-wide audits.
+problem:
+  statement: A hurried walkthrough leaves scattered photos, vague defect descriptions and verbal repair promises that are hard to match to the right place later.
+  cost: The buyer spends extra time matching photos to rooms and disputing which items were actually rechecked.
+  alternatives:
+    - Use a consumer handover checklist and compile your own dated photo register.
+    - Ask a local inspection firm for a scoped quote, with its inspection method and reinspection terms in writing.
+outcome:
+  statement: A dated room inventory and numbered snag register with traceable photo pairs, visible coverage gaps, qualified referrals and a written handover record for each revision.
+  measured_by: [signed_registers, waiting_signature, qualified_holds, reopened_registers]
+offer:
+  name: Home possession snagging report
+  summary: Document one agreed flat from a buyer or inspector walkthrough, with a private report, signed receipt and one optional reinspection of recorded items.
+  deliverables:
+    - {what: Dated room coverage and a private report reconciling outstanding items with reviewed photographs and any referral holds., by: [prepare-report]}
+    - {what: Verified signed receipt of the exact report revision and a follow-up showing what is fixed, still open or reopened., by: [record-handover, prepare-report]}
+  includes:
+    - {what: A factual repair cover note the buyer may use after separately authorizing the named recipient and scope., by: [private-handoff]}
+  excludes:
+    - Professional or legal certification, destructive tests, repair work, statutory notices and any undertaking that a builder will perform repairs.
+    - Building systems or common areas outside the private flat. A separate qualified provider quotes and carries out specialist work.
+  cycle: Baseline and agreed reinspection visits each have a separately reviewed and receipted report. Further visits require a fresh scope.
+  pilot: Start with one flat, record time per room and review the first report with the buyer before offering reinspection to a larger property.
+pricing:
+  model: One fixed fee per commissioned flat after signed baseline report handover. The agreed follow-up allowance is included in the fee.
+  components:
+    - {id: baseline, label: Home possession documentation, kind: fixed, price: report_fee, when: Once the signed baseline packet is recorded.}
+  guidance:
+    - Quote the number of rooms, access arrangements and whether the buyer brings a collector. Confirm the travel and follow-up allowance in writing.
+    - A queued or held draft is never an invoiceable delivery. Quote further visits separately before work starts.
+economics:
+  assumptions:
+    - {id: rooms, label: Rooms in the first scoped flat, value: 5, unit: rooms, source: estimate, note: Replace with the room inventory on each signed scope.}
+    - {id: minutes_per_room, label: Desk evidence review minutes per room, value: 12, unit: minutes, source: estimate, note: Time evidence matching and redaction on the first three reports.}
+    - {id: owner_hour, label: Owner time value per hour, value: 600, unit: rupees, source: estimate, note: Use the actual hourly labor allocation from completed cases.}
+    - {id: site_cost, label: Collector and travel cost for the first visit, value: 1700, unit: rupees, source: estimate, note: Obtain written quotes and log the actual collector and travel receipts.}
+    - {id: revisit_reserve, label: Expected included follow-up cost per flat, value: 900, unit: rupees, source: estimate, note: Divide actual follow-up costs across the flats that included a revisit.}
+  formulas:
+    - {id: desk_minutes, label: Desk review time, expr: a.rooms * a.minutes_per_room, unit: minutes}
+    - {id: direct_cost, label: Contribution cost, expr: f.desk_minutes / 60 * a.owner_hour + a.site_cost + a.revisit_reserve, unit: rupees}
+    - {id: margin, label: Contribution before tax, expr: params.report_fee - f.direct_cost, unit: rupees}
+  sensitivity:
+    - Missing images and extra visits consume the quote's margin. Track both as separate causes before adjusting the room allowance and price.
+limits:
+  - id: visual-boundary
+    kind: ethics
+    rule: Document what an authorized person saw. Keep uncertain and safety-critical findings out of the ordinary repair list and route them to a qualified reviewer.
+    handling: Report the location and referral status only. Record the qualified person's decision separately and require current evidence before treating a held snag as resolved.
+    sources: [room-checklist, dispute-example]
+    enforced_by: [report_boundary, evidence_review]
+  - id: private-handover
+    kind: privacy
+    rule: Private photos and site documents need an agreed custody and recipient scope.
+    handling: Record permission, review photo provenance and redact identifying detail before private handoff. Get separate written permission before the buyer or owner shares a report with a builder.
+    sources: [room-checklist, local-note]
+    enforced_by: [commissioned_scope, evidence_review]
+check_before_relying:
+  - The supplied research did not verify current local statutory remedies or deadlines from primary material. Refer legal questions to the buyer's lawyer and omit them from client materials.
+  - Posted prices are secondary or promotional. Obtain local quotes for a collector and a repeat visit before using any market comparison.
+  - Ask the buyer to confirm access and the local qualified reviewer to confirm their discipline and role. Have the owner's accountant confirm invoicing treatment.

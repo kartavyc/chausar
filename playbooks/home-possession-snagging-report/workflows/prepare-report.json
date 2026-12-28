@@ -1,0 +1,642 @@
+{
+  "id": "prepare-report",
+  "title": "Prepare the room-by-room report",
+  "summary": "Reconcile room coverage and repairs against dated photo evidence and the previous signed revision.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the possession desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "register",
+        "kind": "tool",
+        "title": "Read the selected snag register",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.register_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "collecting",
+        "kind": "condition",
+        "title": "Is this register accepting visit evidence?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.register.output.type }}",
+              "op": "eq",
+              "to": "hp_register"
+            },
+            {
+              "value": "{{ nodes.register.output.state }}",
+              "op": "eq",
+              "to": "collecting"
+            },
+            {
+              "value": "{{ nodes.register.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "case_registers",
+        "kind": "tool",
+        "title": "Look for competing registers for this flat",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "hp_register",
+            "limit": 2,
+            "where": [
+              {
+                "field": "engagement",
+                "op": "eq",
+                "value": "{{ nodes.register.output.fields.engagement }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "unique_register",
+        "kind": "condition",
+        "title": "Is there just one register for this engagement?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.case_registers.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.case_registers.output.rows.0.id }}",
+              "op": "eq",
+              "to": "{{ nodes.register.output.id }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "case",
+        "kind": "tool",
+        "title": "Read the commissioned flat",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.register.output.fields.engagement }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check the dated private commission",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "commissioned_scope",
+            "record": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "scope_valid",
+        "kind": "condition",
+        "title": "Does the flat have an agreed private scope?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "inspect",
+        "kind": "code",
+        "title": "Check rooms, evidence and stable issue identities",
+        "config": {
+          "code": "const {register, engagement, now} = input;\nconst nowUtc = new Date(now).toISOString();\nconst f = register.fields;\nconst scope = engagement.fields;\nconst fail = message => ({ok: false, message});\nconst text = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\\p{C}]/u.test(value);\nconst token = value => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/u.test(value);\nconst normalize = value => value.normalize('NFKC').trim().toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();\nconst md = value => String(value).replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;')\n  .replace(/[\\\\\\[\\]()`*_#!|]/gu, char => '\\\\' + char).replace(/:/gu, '&#58;');\nconst date = value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/u.test(value) &&\n  Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;\nconst utc = value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$/u.test(value) &&\n  Number.isFinite(Date.parse(value)) && new Date(value).toISOString().replace('.000Z', 'Z') === value;\nconst same = (a, b) => JSON.stringify(a) === JSON.stringify(b);\nconst categories = {\n  finishes: 'Finishes', joinery: 'Joinery', plumbing: 'Plumbing', glazing: 'Glazing',\n  electrical: 'Electrical', structure: 'Structural assessment', fire: 'Fire safety',\n  gas: 'Gas safety', guarding: 'Balcony or stair guarding', unknown: 'Appropriate qualified trade'\n};\nconst specialist = new Set(['electrical', 'structure', 'fire', 'gas', 'guarding', 'unknown']);\nconst held = issue => issue.risk !== 'routine' || specialist.has(issue.category);\nconst statuses = {seen: 'Observed', limited: 'Limited', unseen: 'Unobserved'};\nconst issueLabels = {open: 'Open', held: 'Qualified review hold', fixed: 'Fixed when last observed', reopened: 'Reopened'};\nconst plan = scope.room_plan;\nconst history = f.signed_history ?? [];\nconst previous = history[history.length - 1]?.snapshot;\nconst round = history.length + 1;\nconst revision = 'R' + round + '-V' + register.version;\nif (register.archived || engagement.type !== 'hp_case' || engagement.archived ||\n    f.engagement !== engagement.id || f.customer !== scope.customer) {\n  return fail('The register and commissioned flat must have the same billing identity.');\n}\nif (!Array.isArray(plan) || !plan.length || plan.length > 24 ||\n    plan.some(room => !room || !token(room.id) || !text(room.label, 100)) ||\n    new Set(plan.map(room => room.id)).size !== plan.length ||\n    new Set(plan.map(room => normalize(room.label))).size !== plan.length) {\n  return fail('Give each of the agreed rooms one distinct ID and label, up to 24 rooms.');\n}\nconst inventory = plan.map(({id, label}) => ({id, label}));\nif (round > 3 || (previous && (previous.engagement !== engagement.id ||\n    previous.unit !== scope.unit_label || previous.possession_day !== scope.possession_on ||\n    !same(previous.inventory, inventory)))) {\n  return fail('This visit must use the signed flat and room inventory. Agree any larger scope separately.');\n}\nlet batch;\nif (typeof f.visit_input === 'string' && f.visit_input.length > 120000) {\n  return fail('The visit ledger is too large. Review the agreed scope before preparing a report.');\n}\ntry {\n  batch = JSON.parse(f.visit_input ?? '');\n} catch {\n  return fail('Supply the current visit ledger as valid JSON.');\n}\nif (!batch || !date(batch.visit_day) || batch.visit_day > nowUtc.slice(0, 10) ||\n    (previous && batch.visit_day <= previous.visit_day) || !Array.isArray(batch.rooms) ||\n    !Array.isArray(batch.issues) || !Array.isArray(batch.photos) || batch.rooms.length !== plan.length ||\n    batch.issues.length > 60 || batch.photos.length > 150) {\n  return fail('Supply one dated room result per planned room, up to 60 issues and 150 photos. A reinspection needs a later visit day.');\n}\nif (round === 3 && !text(batch.extra_visit_ref, 180)) {\n  return fail('Record the accepted extra-visit scope before preparing a third report.');\n}\nconst byRoom = new Map(inventory.map(room => [room.id, room]));\nconst roomRows = new Map();\nconst byPhoto = new Map();\nconst photoIds = new Set(previous?.photo_ids ?? []);\nconst refs = new Set(previous?.photo_refs ?? []);\nconst digests = new Set(previous?.photo_digests ?? []);\nconst usedPhotos = new Set();\nfor (const photo of batch.photos) {\n  if (!photo || !token(photo.id) || !byRoom.has(photo.room) || !['wide', 'close'].includes(photo.view) ||\n      !text(photo.by, 80) || !text(photo.ref, 160) || !/^[A-Za-z0-9][A-Za-z0-9._/-]+$/u.test(photo.ref) ||\n      photo.ref.split('/').some(part => !part || part === '.' || part === '..') ||\n      typeof photo.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(photo.sha256) || !utc(photo.at) ||\n      photo.at.slice(0, 10) !== batch.visit_day || Date.parse(photo.at) > Date.parse(nowUtc)) {\n    return fail('A photo needs a room and view, private locator, photographer, SHA-256 and UTC capture on the visit day.');\n  }\n  const ref = photo.ref.toLowerCase();\n  if (photoIds.has(photo.id) || refs.has(ref) || digests.has(photo.sha256)) {\n    return fail('Photo ID, file reference or digest is reused. Supply distinct current captures.');\n  }\n  byPhoto.set(photo.id, photo);\n  photoIds.add(photo.id);\n  refs.add(ref);\n  digests.add(photo.sha256);\n}\nfor (const room of batch.rooms) {\n  if (!room || !byRoom.has(room.id) || roomRows.has(room.id) || !Object.hasOwn(statuses, room.status) ||\n      (room.status !== 'seen' && !text(room.limit, 250)) || (room.status === 'seen' && room.limit)) {\n    return fail('Each planned room needs one coverage status and any access or utility limit.');\n  }\n  if (room.status !== 'unseen') {\n    const overview = byPhoto.get(room.overview);\n    if (overview?.room !== room.id || overview.view !== 'wide') {\n      return fail('Room ' + room.id + ' needs its own dated overview photo.');\n    }\n    usedPhotos.add(room.overview);\n  } else if (room.overview) {\n    return fail('An unobserved room cannot use a photo as current inspection evidence.');\n  }\n  roomRows.set(room.id, {id: room.id, label: byRoom.get(room.id).label, status: room.status,\n    limit: room.limit ?? '', overview: room.overview ?? ''});\n}\nconst rooms = inventory.map(({id}) => roomRows.get(id));\nconst countRooms = status => rooms.filter(room => room.status === status).length;\nconst rooms_seen = countRooms('seen'), rooms_limited = countRooms('limited'), rooms_unseen = countRooms('unseen');\nif (rooms_seen + rooms_limited === 0) return fail('The visit has no observed rooms. Confirm site access and collect current evidence.');\n\nconst priorIssues = new Map((previous?.issues ?? []).map(issue => [issue.key, issue]));\nconst issues = new Map();\nconst issuePhotos = new Set();\nlet nextIssue = priorIssues.size + 1;\nconst unsafeWording = /\\b(?:structurally sound|structural failure|safe to occupy|meets code|certif\\w*|compensation|legally compliant)\\b/iu;\nfor (const row of batch.issues) {\n  const room = row && roomRows.get(row.room);\n  if (!room || room.status === 'unseen' || !text(row.location, 120) || !normalize(row.location) ||\n      !token(row.component) || !token(row.defect) || !Object.hasOwn(categories, row.category) ||\n      !['routine', 'uncertain', 'safety'].includes(row.risk) || !['present', 'fixed'].includes(row.result) ||\n      !text(row.note, 420) || (row.risk === 'routine' && !specialist.has(row.category) && unsafeWording.test(row.note))) {\n    return fail('Use an observed room, physical location, component, defect code, discipline, risk and factual observation.');\n  }\n  const key = JSON.stringify([row.room, normalize(row.location), row.component, row.defect]);\n  if (issues.has(key)) return fail('Competing entries describe the same room, location, component and defect. Reconcile them before continuing.');\n  const old = priorIssues.get(key);\n  if ((old && (row.issue_id !== old.id || row.category !== old.category)) || (!old && row.issue_id)) {\n    return fail('An existing issue must keep its signed ID, location, component, defect code and discipline.');\n  }\n  const wide = byPhoto.get(row.wide);\n  const close = byPhoto.get(row.close);\n  if (wide?.room !== row.room || wide.view !== 'wide' || close?.room !== row.room || close.view !== 'close' ||\n      issuePhotos.has(row.wide) || issuePhotos.has(row.close)) {\n    return fail('Each issue needs distinct current wide and close-up photos from the declared room.');\n  }\n  for (const id of [row.wide, row.close]) {\n    issuePhotos.add(id);\n    usedPhotos.add(id);\n  }\n  const requiresReview = held(row) || old?.status === 'held' || Boolean(old?.qualified_review);\n  const review = row.qualified_review;\n  if (row.result === 'fixed' && (!old || (requiresReview && (\n      !review || !text(review.reviewer, 100) || !text(review.role, 100) || !text(review.ref, 180) ||\n      !date(review.on) || review.on < batch.visit_day || review.on > nowUtc.slice(0, 10) ||\n      review.decision !== 'resolved' || (old.qualified_review && old.qualified_review.ref === review.ref))))) {\n    return fail('Fixing an issue needs a prior signed issue and fresh photos. A held or safety-critical item also needs a dated qualified resolution reference.');\n  }\n  if (review && (row.result !== 'fixed' || !requiresReview)) {\n    return fail('Keep qualified resolution references for a current documented resolution of a held or safety-critical item.');\n  }\n  const returned = row.result === 'present' && (old?.status === 'fixed' || old?.returned === true);\n  const status = row.result === 'fixed' ? 'fixed' : requiresReview ? 'held' : returned ? 'reopened' : 'open';\n  const issue = {id: old?.id ?? 'SG-' + String(nextIssue).padStart(3, '0'), key, room: row.room,\n    location: old?.location ?? row.location.trim(), component: row.component, defect: row.defect,\n    category: row.category, status, returned, checked: true, last_seen: batch.visit_day, evidence_revision: revision,\n    note: row.note, wide: row.wide, close: row.close, qualified_review: review ?? null};\n  if (!old) nextIssue++;\n  issues.set(key, issue);\n}\nfor (const old of priorIssues.values()) {\n  if (!issues.has(old.key)) issues.set(old.key, {...old, checked: false});\n}\nif (issues.size > 60) return fail('This register exceeds 60 distinct issues. Agree an additional scope before processing it.');\nif (usedPhotos.size !== byPhoto.size) return fail('The ledger has unassigned photos. Link each capture to one room overview or an issue.');\n\nconst rows = [...issues.values()].sort((a, b) => a.id.localeCompare(b.id));\nconst snapshot = {revision, engagement: engagement.id, unit: scope.unit_label, possession_day: scope.possession_on,\n  visit_day: batch.visit_day, extra_visit_ref: batch.extra_visit_ref ?? null, inventory, issues: rows, photo_ids: [...photoIds], photo_refs: [...refs], photo_digests: [...digests]};\nconst room_lines = rooms.map(room => '- **' + md(room.label) + '** (' + room.id + '): ' + statuses[room.status] +\n  (room.limit ? ' — ' + md(room.limit) : '') + (room.overview ? ' · overview ' + room.overview : '') + '.').join('\\n');\nconst issue_lines = rows.map(issue => {\n  const label = '**' + issue.id + ' · ' + md(byRoom.get(issue.room).label) + ', ' + md(issue.location) +\n    ' · ' + issueLabels[issue.status] + '**';\n  const timing = issue.checked ? 'Evidence ' + issue.wide + ' / ' + issue.close + '.' :\n    'Not rechecked on this visit. Last observed ' + issue.last_seen + ', evidence ' + issue.wide + ' / ' + issue.close +\n    ' in ' + issue.evidence_revision + '.';\n  const detail = issue.status === 'held' ? 'Qualified review needed · ' + categories[issue.category] +\n    '.' + (issue.returned ? ' The concern recurred after an earlier fix.' : '') :\n    md(issue.note) + ' · ' + categories[issue.category] + '.';\n  const resolution = issue.qualified_review ? ' A qualified resolution reference was reviewed.' : '';\n  return '- ' + label + ' — ' + detail + ' ' + timing + resolution;\n}).join('\\n') || 'No snags were recorded in the observed areas at this visit.';\nconst csv = value => {\n  const string = String(value ?? '');\n  return '\"' + (/^[\\s]*[=+@-]/u.test(string) ? \"'\" : '') + string.replace(/\"/gu, '\"\"') + '\"';\n};\nconst ledger = [['revision', 'photo_id', 'room', 'view', 'capture_utc', 'photographer', 'private_original_ref', 'sha256', 'used_for']];\nfor (const photo of batch.photos) {\n  const use = rooms.filter(room => room.overview === photo.id).map(room => 'overview ' + room.id);\n  for (const issue of rows.filter(row => row.checked && (row.wide === photo.id || row.close === photo.id))) use.push(issue.id);\n  ledger.push([revision, photo.id, photo.room, photo.view, photo.at, photo.by, photo.ref, photo.sha256, use.join(' / ')]);\n}\nconst open_count = rows.filter(issue => issue.status === 'open').length;\nconst held_count = rows.filter(issue => issue.status === 'held').length;\nconst fixed_count = rows.filter(issue => issue.status === 'fixed').length;\nconst reopened_count = rows.filter(issue => issue.status === 'reopened').length;\nconst referral_queue = rows.filter(issue => issue.status === 'held').map(issue =>\n  '- ' + issue.id + ' · ' + md(byRoom.get(issue.room).label) + ', ' + md(issue.location) +\n  ' · ' + categories[issue.category] + ' · private observation: ' + md(issue.note) +\n  ' · evidence ' + issue.wide + ' / ' + issue.close + ' from ' + issue.last_seen).join('\\n') ||\n  'No issues are on qualified review hold.';\nconst exceptions = [...rooms.filter(room => room.status !== 'seen').map(room => 'room:' + room.id),\n  ...rows.filter(issue => issue.status !== 'fixed' || !issue.checked).map(issue => issue.id)].sort();\nreturn {ok: true, revision, round, snapshot, exceptions, receipt_exceptions: exceptions.join(', ') || 'None listed',\n  unit: md(scope.unit_label), visit_day: batch.visit_day, possession_day: scope.possession_on,\n  visit_label: previous ? 'Reinspection after ' + previous.revision : 'Baseline visit',\n  rooms_total: rooms.length, rooms_seen, rooms_limited, rooms_unseen, room_lines, issue_lines,\n  issue_total: rows.length, open_count, held_count, fixed_count, reopened_count,\n  referral_queue, not_rechecked: rows.filter(issue => !issue.checked).length,\n  ledger: ledger.map(row => row.map(csv).join(',')).join('\\n') + '\\n'};\n",
+          "input": {
+            "register": "{{ nodes.register.output }}",
+            "engagement": "{{ nodes.case.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Can this evidence support a report?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.inspect.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "needs_evidence",
+        "kind": "human",
+        "title": "Correct the evidence before preparing the report",
+        "config": {
+          "question": "{{ nodes.inspect.output.result.message }}",
+          "details": "",
+          "choices": [
+            {
+              "id": "acknowledged",
+              "label": "Return to the visit ledger"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Render the exact client report",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.register.output.id }}",
+            "message": "client-report",
+            "with": {
+              "result": "{{ nodes.inspect.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "wording",
+        "kind": "tool",
+        "title": "Check the rendered report language",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "report_boundary",
+            "record": "{{ nodes.register.output.id }}",
+            "text": "{{ nodes.report.output.body }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "wording_valid",
+        "kind": "condition",
+        "title": "Does the report state its limits and qualified holds?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.wording.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Review the exact report and evidence references",
+        "config": {
+          "question": "Check the original files, referral holds, custody and recipient. Confirm any scope limits with the buyer before approving the private pack.",
+          "details": "{{ nodes.report.output.body }}\n\nOwner only · qualified referral list\n{{ nodes.inspect.output.result.referral_queue }}",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve private report pack"
+            },
+            {
+              "id": "hold",
+              "label": "Hold for review"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "case_after_review",
+        "kind": "tool",
+        "title": "Check the flat again after review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 350
+        }
+      },
+      {
+        "id": "same_scope",
+        "kind": "condition",
+        "title": "Is the reviewed scope still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.case_after_review.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.case.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 350
+        }
+      },
+      {
+        "id": "reserve",
+        "kind": "tool",
+        "title": "Reserve the revision against the reviewed register version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.register.output.id }}",
+            "version": "{{ nodes.register.output.version }}",
+            "fields": {
+              "rooms_total": "{{ nodes.inspect.output.result.rooms_total }}",
+              "rooms_seen": "{{ nodes.inspect.output.result.rooms_seen }}",
+              "rooms_limited": "{{ nodes.inspect.output.result.rooms_limited }}",
+              "rooms_unseen": "{{ nodes.inspect.output.result.rooms_unseen }}",
+              "held_count": "{{ nodes.inspect.output.result.held_count }}",
+              "reopened_count": "{{ nodes.inspect.output.result.reopened_count }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 350
+        }
+      },
+      {
+        "id": "coverage",
+        "kind": "tool",
+        "title": "Verify the saved coverage counts",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "coverage_totals",
+            "record": "{{ nodes.register.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "coverage_valid",
+        "kind": "condition",
+        "title": "Do the saved counts reconcile?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.coverage.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 525
+        }
+      },
+      {
+        "id": "write_report",
+        "kind": "tool",
+        "title": "Save the private report Markdown",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Possession/{{ nodes.register.output.id }}/{{ nodes.inspect.output.result.revision }}/report.md",
+            "text": "{{ nodes.report.output.body }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 525
+        }
+      },
+      {
+        "id": "write_index",
+        "kind": "tool",
+        "title": "Save the private provenance index",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Possession/{{ nodes.register.output.id }}/{{ nodes.inspect.output.result.revision }}/evidence.csv",
+            "text": "{{ nodes.inspect.output.result.ledger }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 525
+        }
+      },
+      {
+        "id": "save_pack",
+        "kind": "tool",
+        "title": "Record the report and index checksums",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.register.output.id }}",
+            "version": "{{ nodes.reserve.output.version }}",
+            "fields": {
+              "pending_pack": {
+                "round": "{{ nodes.inspect.output.result.round }}",
+                "report_path": "Possession/{{ nodes.register.output.id }}/{{ nodes.inspect.output.result.revision }}/report.md",
+                "index_path": "Possession/{{ nodes.register.output.id }}/{{ nodes.inspect.output.result.revision }}/evidence.csv",
+                "report_hash": "{{ nodes.write_report.output.sha256 }}",
+                "index_hash": "{{ nodes.write_index.output.sha256 }}",
+                "exceptions": "{{ nodes.inspect.output.result.exceptions }}",
+                "snapshot": "{{ nodes.inspect.output.result.snapshot }}"
+              }
+            }
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 525
+        }
+      },
+      {
+        "id": "approve_pack",
+        "kind": "tool",
+        "title": "Record the approved private revision",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.register.output.id }}",
+            "event": "approve_pack"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 525
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Leave the report unapproved and the evidence private",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 700
+        }
+      },
+      {
+        "id": "already",
+        "kind": "end",
+        "title": "The register has no new visit awaiting report preparation",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 700
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "end",
+        "title": "The approved report is ready for the owner to hand over privately",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 700
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "register"
+      },
+      {
+        "from": "register",
+        "to": "collecting"
+      },
+      {
+        "from": "collecting",
+        "to": "case_registers",
+        "port": "yes"
+      },
+      {
+        "from": "collecting",
+        "to": "already",
+        "port": "no"
+      },
+      {
+        "from": "case_registers",
+        "to": "unique_register"
+      },
+      {
+        "from": "unique_register",
+        "to": "case",
+        "port": "yes"
+      },
+      {
+        "from": "unique_register",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "case",
+        "to": "scope"
+      },
+      {
+        "from": "scope",
+        "to": "scope_valid"
+      },
+      {
+        "from": "scope_valid",
+        "to": "inspect",
+        "port": "yes"
+      },
+      {
+        "from": "scope_valid",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "inspect",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "report",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "needs_evidence",
+        "port": "no"
+      },
+      {
+        "from": "needs_evidence",
+        "to": "held",
+        "port": "acknowledged"
+      },
+      {
+        "from": "report",
+        "to": "wording"
+      },
+      {
+        "from": "wording",
+        "to": "wording_valid"
+      },
+      {
+        "from": "wording_valid",
+        "to": "approve",
+        "port": "yes"
+      },
+      {
+        "from": "wording_valid",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "approve",
+        "to": "case_after_review",
+        "port": "approve"
+      },
+      {
+        "from": "approve",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "case_after_review",
+        "to": "same_scope"
+      },
+      {
+        "from": "same_scope",
+        "to": "reserve",
+        "port": "yes"
+      },
+      {
+        "from": "same_scope",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "reserve",
+        "to": "coverage"
+      },
+      {
+        "from": "coverage",
+        "to": "coverage_valid"
+      },
+      {
+        "from": "coverage_valid",
+        "to": "write_report",
+        "port": "yes"
+      },
+      {
+        "from": "coverage_valid",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "write_report",
+        "to": "write_index"
+      },
+      {
+        "from": "write_index",
+        "to": "save_pack"
+      },
+      {
+        "from": "save_pack",
+        "to": "approve_pack"
+      },
+      {
+        "from": "approve_pack",
+        "to": "ready"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "register_id",
+        "label": "Snag register record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: signed-baseline
+    title: One flat after its first signed report handover
+    every: once
+    for: {type: hp_register, bill_to: customer, if: "coalesce(fields.signed_rounds, 0) > 0"}
+    components: [baseline]
+    message: invoice-handoff
+    approval: true
+terms: Draft once after the signed baseline handover month has closed. Compare the invoice and due date with the accepted quote before issuing it.
+late:
+  - Check the invoice, due date and recorded payments before asking about an unpaid balance through the agreed private channel.
+  - If the buyer disputes the work or fee, pause collection and review the scope and exact signed revision.
+disputes: Compare the acknowledged revision and written allowance with the issued invoice, and have the owner handle any agreed correction in Money.
+tax: The owner confirms treatment and service code with their accountant before issuing an invoice.

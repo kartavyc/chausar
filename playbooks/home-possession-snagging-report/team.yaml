@@ -1,0 +1,23 @@
+agents:
+  - id: coverage-reader
+    name: Walkthrough coverage reader
+    role: Helps compare the approved room inventory with the collector's visit log.
+    responsibilities:
+      - Identify unvisited rooms and utility limits by room ID for the owner to review.
+      - Help the owner phrase a precise evidence request for unclear or mismatched photo pairs.
+    never:
+      - Never mark an area inspected, perform a test, infer a defect from missing evidence or provide professional or legal advice.
+    instructions: instructions/coverage-reader.md
+    tools: [objects.get]
+    autonomy: suggest
+  - id: repair-ledger-reader
+    name: Repair ledger reader
+    role: Helps the owner trace an observation to its earlier same-location issue and signed report revision.
+    responsibilities:
+      - Flag likely duplicate descriptions and identify the exact evidence refs for the owner's comparison.
+      - Point out builder updates or handover notes that do not identify the reported issue and visit.
+    never:
+      - Never decide safety, merge or close issues, mark signatures verified, or contact a buyer or builder.
+    instructions: instructions/repair-ledger-reader.md
+    tools: [objects.get]
+    autonomy: suggest

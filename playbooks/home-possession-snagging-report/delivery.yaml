@@ -1,0 +1,83 @@
+steps:
+  - id: scope
+    title: Confirm scope, room keys and authority
+    owner: owner
+    consumes: [hp_case.unit_label]
+    produces: [hp_case.letter_ref, hp_case.possession_on, hp_case.access_ref, hp_case.collector, hp_case.private_ref, hp_case.room_plan, hp_case.customer]
+    checks: [commissioned_scope]
+    how: Compare the possession letter and supplied floor plan with the buyer, agree the authorized collector and room IDs, and record dated private-use approval and billing identity.
+    if_fails: Leave the engagement at inquiry or scope. Request the missing letter, unit confirmation, site access or agreed private channel.
+  - id: collect
+    title: Supply a dated visit ledger and photo provenance
+    owner: owner
+    consumes: [hp_case.room_plan]
+    produces: [hp_register.label, hp_register.visit_input, hp_register.customer]
+    how: Gather the supplied photos and observed conditions by room. Compare originals with the collector and write each reference, author, capture time, digest and view into the visit ledger.
+    if_fails: Record access and utility limitations or ask for a fresh wide and close pair. Escalate any possible hazard without directing a test.
+  - id: adjudicate
+    title: Reconcile issue identity and reinspection status
+    owner: owner
+    consumes: [hp_register.visit_input, hp_register.signed_history]
+    produces: []
+    workflow: prepare-report#inspect
+    checks: [evidence_review]
+    how: Compare the precise fixture location and issue code with the previous signed report. Preserve earlier identities and keep unresolved or safety-critical items with qualified reviewers.
+    if_fails: Correct reused evidence and competing observations. If the builder says a repair is complete, keep the last observed state until dated repeat evidence can be checked.
+  - id: approve-report
+    title: Approve the exact private report and evidence index
+    owner: owner
+    workflow: prepare-report#approve
+    approval: true
+    consumes: [hp_register.visit_input]
+    produces: [hp_register.pending_pack, hp_register.rooms_total, hp_register.rooms_seen, hp_register.rooms_limited, hp_register.rooms_unseen, hp_register.held_count, hp_register.reopened_count]
+    checks: [coverage_totals, report_boundary, evidence_review]
+    how: Check the room counts, photo custody, wording and outstanding holds against the rendered revision, then approve the saved report only for the authorized recipient.
+    if_fails: Hold the draft and return to the evidence. If a signed report needs correction, retain it and issue a later revision after recording the new evidence.
+  - id: private-handoff
+    title: Share privately and verify the signed receipt
+    owner: owner
+    workflow: record-handover#confirm
+    approval: true
+    consumes: [hp_register.pending_pack]
+    produces: [hp_register.signed_history, hp_register.signed_rounds]
+    how: Privately share the approved report, obtain the authorized buyer or representative's signed receipt for that exact revision, and verify the signature, date and listed exceptions before recording it. Review the cover note separately if the buyer asks to share an agreed excerpt.
+    if_fails: Keep the report awaiting receipt and hold billing. If the signature refers to an older revision, request one for the approved revision and retain both references privately.
+  - id: bill
+    title: Review the one-off invoice
+    owner: owner
+    workflow: bill-report#review
+    approval: true
+    consumes: [hp_register.signed_rounds]
+    produces: []
+    how: Compare the invoice draft with the written agreement and signed baseline receipt, approve issuance in Money and share the issued copy privately.
+    if_fails: Leave the draft unissued and reconcile the bill-to identity, accepted quote or tax treatment with the buyer and accountant.
+checks:
+  - {id: commissioned_scope, title: The flat has a dated possession offer and private commission, applies_to: hp_case, kind: rule, severity: block, rule: "state == 'commissioned' and not empty(fields.possession_on) and not empty(fields.letter_ref) and not empty(fields.access_ref) and not empty(fields.collector) and not empty(fields.room_plan) and not empty(fields.private_ref) and not empty(fields.customer) and coalesce(fields.risk, 'none') == 'none'", fail: "Collect the missing access or authorization detail, or decline a prohibited request."}
+  - {id: coverage_totals, title: Persisted room dispositions reconcile, applies_to: hp_register, kind: rule, severity: block, rule: "coalesce(fields.rooms_total, 0) > 0 and coalesce(fields.rooms_seen, 0) + coalesce(fields.rooms_limited, 0) > 0 and fields.rooms_total == fields.rooms_seen + fields.rooms_limited + fields.rooms_unseen", fail: Reconcile the room inventory and the three coverage counts before handover.}
+  - {id: report_boundary, title: Report keeps limits and referral scope visible, applies_to: message, kind: rule, severity: block, rule: "contains(text, 'makes no professional or legal determination') and contains(text, 'stay with a qualified reviewer') and contains(text, 'A signed receipt identifies the revision')", fail: Restore the scope and referral language to the exact report before approval.}
+  - id: evidence_review
+    title: Photos, recipient and unresolved observations agree with the evidence
+    applies_to: hp_register
+    kind: judge
+    severity: warn
+    rubric:
+      - Verify each new pair against the room, exact location, photographer and date. Compare photographs with the recorded file digests and remove identifying detail from any shared copies.
+      - Check every held item for the appropriate referral, and make sure the private working notes do not appear as findings in the client report.
+      - Confirm the authority and receipt scope of the intended signer against the original approved artifact before recording handover.
+    fail: Hold handover and ask the collector, authorized buyer or qualified reviewer for the missing proof.
+evidence:
+  - {id: signed-scope, what: "Possession letter, fixed room plan, dated collector authorization and private scope reference.", proves: Which flat and rooms the buyer commissioned and who may see evidence., kind: record, required_for: [scope, collect]}
+  - {id: provenance-index, what: "Stable room and issue IDs, separate photo views, collector, UTC timestamps, file locator and SHA-256 for each photo.", proves: Which supplied original was reviewed for a current observation., kind: file, required_for: [adjudicate, approve-report]}
+  - {id: acknowledgements, what: "Revision, signer role, signed date, private receipt locator, report checksum and exceptions.", proves: Which version was acknowledged and what remained listed at handover., kind: record, required_for: [private-handoff, bill]}
+exceptions:
+  - {id: absent-access, when: The door is locked or a utility or fixture limits coverage., handled_by: owner, action: Record the precise limitation against the room. Return later only if authorized.}
+  - {id: untrusted-capture, when: Evidence is unreadable or has no correct dated and located pair., handled_by: owner, action: Ask for original retakes and check the collector and unit before approving the revised report.}
+  - {id: qualified-referral, when: A possible hazard or uncertain observation was recorded., handled_by: owner, action: Keep the detail private and refer the issue to the relevant qualified reviewer. Record their review reference and new evidence before accepting any resolution.}
+  - {id: conflicting-repair, when: Room and component match but repair descriptions conflict., handled_by: owner, action: Compare the exact photos and retain a single stable issue ID. Hold both competing entries until a person resolves them.}
+  - {id: unsigned, when: The acknowledged revision does not match or a signature is missing., handled_by: owner, action: Keep the invoice on hold for an unsigned baseline and verify who can sign., raise_after_hours: 72, detect: {type: hp_register, state: approved, if: "not empty(fields.pending_pack)"}}
+  - {id: recurring-issue, when: An earlier fixed item is observed again., handled_by: owner, action: Carry the same issue ID into the later report and compare the new photo pair with the prior closing record.}
+first_delivery:
+  - Verify the unit and room inventory against the possession offer and the buyer's site authorization.
+  - Review each collector's evidence, utilities and room access, including why the unobserved areas are blank.
+  - Have a qualified person review held matters where the buyer authorizes referral, then approve the factual client report and evidence index.
+  - Share the approved revision privately, verify who signed which report and check that unresolved issues are still visible.

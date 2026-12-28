@@ -1,0 +1,507 @@
+{
+  "id": "record-handover",
+  "title": "Verify and record the signed handover",
+  "summary": "Match the manual receipt and locally saved artifacts to the exact approved revision.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the possession desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "register",
+        "kind": "tool",
+        "title": "Read the selected register and approved pack",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.register_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "approved",
+        "kind": "condition",
+        "title": "Is the report awaiting a signed receipt?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.register.output.type }}",
+              "op": "eq",
+              "to": "hp_register"
+            },
+            {
+              "value": "{{ nodes.register.output.state }}",
+              "op": "eq",
+              "to": "approved"
+            },
+            {
+              "value": "{{ nodes.register.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "case",
+        "kind": "tool",
+        "title": "Check the authorized flat",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.register.output.fields.engagement }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check permission remains current",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "commissioned_scope",
+            "record": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope_valid",
+        "kind": "condition",
+        "title": "Can the owner record a private handover?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "verify",
+        "kind": "code",
+        "title": "Match the receipt to the approved revision and exceptions",
+        "config": {
+          "code": "const {register, engagement, now} = input;\nlet receipt;\ntry {\n  receipt = JSON.parse(input.receipt);\n} catch {\n  return {ok: false, message: 'Provide the verified receipt details as valid JSON.'};\n}\nconst f = register.fields;\nconst pack = f.pending_pack;\nconst history = f.signed_history ?? [];\nconst stop = message => ({ok: false, message});\nconst same = (a, b) => JSON.stringify(a) === JSON.stringify(b);\nconst text = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/[\\p{C}]/u.test(value);\nconst day = value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/u.test(value) &&\n  Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;\nif (!pack || !pack.snapshot || engagement.archived || engagement.state !== 'commissioned' ||\n    f.engagement !== pack.snapshot.engagement || f.customer !== engagement.fields.customer ||\n    pack.snapshot.unit !== engagement.fields.unit_label || pack.snapshot.possession_day !== engagement.fields.possession_on ||\n    !same(pack.snapshot.inventory, engagement.fields.room_plan?.map(({id, label}) => ({id, label})))) {\n  return stop('Use the currently approved pack and verify authority for the commissioned flat.');\n}\nif (!receipt || receipt.revision !== pack.snapshot.revision || !text(receipt.signed_ref, 180) || typeof receipt.signed_sha256 !== 'string' ||\n    !/^[a-f0-9]{64}$/u.test(receipt.signed_sha256) ||\n    !text(receipt.signer, 120) || !['buyer', 'authorized_representative'].includes(receipt.role) ||\n    (receipt.role === 'authorized_representative' && !text(receipt.authority_ref, 180)) ||\n    !day(receipt.signed_on) || receipt.signed_on < pack.snapshot.visit_day || receipt.signed_on > now.slice(0, 10) ||\n    !Array.isArray(receipt.exceptions) || !same([...receipt.exceptions].sort(), pack.exceptions)) {\n  return stop('The receipt must identify this revision, authorized signer, dated signed copy and every outstanding issue or room exception.');\n}\nconst signed = {revision: receipt.revision, signed_ref: receipt.signed_ref.trim(), signed_sha256: receipt.signed_sha256, signer: receipt.signer.trim(),\n  role: receipt.role, authority_ref: receipt.authority_ref || '', signed_on: receipt.signed_on,\n  exceptions: pack.exceptions, report_hash: pack.report_hash, index_hash: pack.index_hash,\n  report_path: pack.report_path, index_path: pack.index_path, snapshot: pack.snapshot};\nconst existing = history[history.length - 1];\nif (existing?.revision === signed.revision) {\n  return same(existing, signed) ? {ok: true, retry: true, signed, history} :\n    stop('A receipt was already recorded for this revision. Review the saved receipt before making another entry.');\n}\nif (history.length !== pack.round - 1 || (existing && existing.signed_on > signed.signed_on) ||\n    history.some(entry => entry.signed_ref.toLowerCase() === signed.signed_ref.toLowerCase() ||\n      entry.signed_sha256 === signed.signed_sha256)) {\n  return stop('The signed copy duplicates an earlier receipt or is out of sequence with signed history.');\n}\nreturn {ok: true, retry: false, signed, history: [...history, signed]};\n",
+          "input": {
+            "register": "{{ nodes.register.output }}",
+            "engagement": "{{ nodes.case.output }}",
+            "receipt": "{{ trigger.receipt }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "valid",
+        "kind": "condition",
+        "title": "Does the signed receipt match?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.verify.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "needs_receipt",
+        "kind": "human",
+        "title": "The receipt needs to be corrected",
+        "config": {
+          "question": "{{ nodes.verify.output.result.message }}",
+          "details": "",
+          "choices": [
+            {
+              "id": "acknowledged",
+              "label": "Return to the receipt"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Read the report file checksum",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.register.output.fields.pending_pack.report_path }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "index",
+        "kind": "tool",
+        "title": "Read the evidence index checksum",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.register.output.fields.pending_pack.index_path }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "files_match",
+        "kind": "condition",
+        "title": "Do both files still match approval?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.report.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.register.output.fields.pending_pack.report_hash }}"
+            },
+            {
+              "value": "{{ nodes.index.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.register.output.fields.pending_pack.index_hash }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Verify the signature and the retained copy",
+        "config": {
+          "question": "Compare the original signed copy and authority against this receipt, exact approved revision and exceptions. Record it only if they match.",
+          "details": "{{ nodes.verify.output.result.signed }}",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record verified receipt"
+            },
+            {
+              "id": "hold",
+              "label": "Hold the handover"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "case_after_review",
+        "kind": "tool",
+        "title": "Check authorization again before saving the receipt",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.case.output.id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "same_scope",
+        "kind": "condition",
+        "title": "Is the authorized scope unchanged?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.case_after_review.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.case.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "retry",
+        "kind": "condition",
+        "title": "Was this exact receipt saved before the status advanced?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.verify.output.result.retry }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 350
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the signed revision to history",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.register.output.id }}",
+            "version": "{{ nodes.register.output.version }}",
+            "fields": {
+              "signed_history": "{{ nodes.verify.output.result.history }}",
+              "signed_rounds": "{{ nodes.register.output.fields.pending_pack.round }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 350
+        }
+      },
+      {
+        "id": "sign",
+        "kind": "tool",
+        "title": "Mark the revision signed",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.register.output.id }}",
+            "event": "sign_pack"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 350
+        }
+      },
+      {
+        "id": "cover",
+        "kind": "tool",
+        "title": "Render an optional buyer cover note for a separately agreed share",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.case.output.id }}",
+            "message": "buyer-cover",
+            "with": {
+              "handoff": {
+                "revision": "{{ nodes.verify.output.result.signed.revision }}",
+                "visit_day": "{{ nodes.verify.output.result.signed.snapshot.visit_day }}"
+              }
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Keep private handover pending while the receipt or file needs review",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 525
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Receipt recorded and optional cover note available for buyer review",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 525
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "register"
+      },
+      {
+        "from": "register",
+        "to": "approved"
+      },
+      {
+        "from": "approved",
+        "to": "case",
+        "port": "yes"
+      },
+      {
+        "from": "approved",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "case",
+        "to": "scope"
+      },
+      {
+        "from": "scope",
+        "to": "scope_valid"
+      },
+      {
+        "from": "scope_valid",
+        "to": "verify",
+        "port": "yes"
+      },
+      {
+        "from": "scope_valid",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "verify",
+        "to": "valid"
+      },
+      {
+        "from": "valid",
+        "to": "confirm",
+        "port": "yes"
+      },
+      {
+        "from": "valid",
+        "to": "needs_receipt",
+        "port": "no"
+      },
+      {
+        "from": "needs_receipt",
+        "to": "held",
+        "port": "acknowledged"
+      },
+      {
+        "from": "report",
+        "to": "index"
+      },
+      {
+        "from": "index",
+        "to": "files_match"
+      },
+      {
+        "from": "files_match",
+        "to": "retry",
+        "port": "yes"
+      },
+      {
+        "from": "files_match",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "confirm",
+        "to": "case_after_review",
+        "port": "record"
+      },
+      {
+        "from": "confirm",
+        "to": "held",
+        "port": "hold"
+      },
+      {
+        "from": "case_after_review",
+        "to": "same_scope"
+      },
+      {
+        "from": "same_scope",
+        "to": "report",
+        "port": "yes"
+      },
+      {
+        "from": "same_scope",
+        "to": "held",
+        "port": "no"
+      },
+      {
+        "from": "retry",
+        "to": "sign",
+        "port": "yes"
+      },
+      {
+        "from": "retry",
+        "to": "save",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "sign"
+      },
+      {
+        "from": "sign",
+        "to": "cover"
+      },
+      {
+        "from": "cover",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "register_id",
+        "label": "Snag register record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "receipt",
+        "label": "Verified receipt details (JSON)",
+        "kind": "long_text",
+        "required": true
+      }
+    ]
+  }
+}

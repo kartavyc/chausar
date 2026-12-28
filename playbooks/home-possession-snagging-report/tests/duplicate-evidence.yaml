@@ -1,0 +1,216 @@
+{
+  "id": "duplicate-evidence",
+  "title": "Reject duplicate snags and reused photo evidence without a second reply",
+  "kind": "duplicate",
+  "fixtures": [
+    "fixtures/duplicate-evidence.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "customer",
+          "fields": {
+            "name": "Ira Lark",
+            "address": "19 Fictional Court, Pune 411045",
+            "region": "Maharashtra"
+          }
+        },
+        "expect": {
+          "output": {
+            "title": "Ira Lark"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:elm",
+          "fields": {
+            "customer": "$record:customer:Ira Lark"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:elm",
+          "event": "commission"
+        },
+        "expect": {
+          "output": {
+            "state": "commissioned"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:elm-register",
+          "fields": {
+            "customer": "$record:customer:Ira Lark"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "queue-inquiries",
+        "input": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "expect": {
+          "output": {
+            "state": "done"
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:elm-register"
+        },
+        "choices": {
+          "needs_evidence": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false,
+                    "message": "Competing entries describe the same room, location, component and defect. Reconcile them before continuing."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:elm-register",
+          "fields": {
+            "visit_input": "{\"visit_day\":\"2026-12-16\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"reuse-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"reuse-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"living\",\"location\":\"North wall, left of window\",\"component\":\"wall\",\"defect\":\"paint-chip\",\"category\":\"finishes\",\"risk\":\"routine\",\"result\":\"present\",\"note\":\"Paint missing in a small patch\",\"wide\":\"reuse-paint-wide\",\"close\":\"reuse-paint-close\"},{\"room\":\"kitchen\",\"location\":\"Socket beside the kitchen entry\",\"component\":\"socket\",\"defect\":\"visible-gap\",\"category\":\"electrical\",\"risk\":\"safety\",\"result\":\"present\",\"note\":\"Private collector concern about the socket faceplate\",\"wide\":\"reuse-socket-wide\",\"close\":\"reuse-socket-close\"}],\"photos\":[{\"id\":\"reuse-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/reuse-living.jpg\",\"sha256\":\"7cf674321bca0da1722d221c07d731a26af44d1b0742e44fac23fc2b3d0a0fda\"},{\"id\":\"reuse-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/reuse-kitchen.jpg\",\"sha256\":\"05e4b7571ebbb7db6368609ed35c0c69f1a38a9a025bff225ec11e30a26e426d\"},{\"id\":\"reuse-paint-wide\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/reuse-paint-wide.jpg\",\"sha256\":\"38ea3d370a78bf3590d79af9ae0c61950b1025fbe53edf58f79dafa104ad46bf\"},{\"id\":\"reuse-paint-close\",\"room\":\"living\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/reuse-paint-close.jpg\",\"sha256\":\"9f144e5c5dda29a3fcfc883dfca617da4c3193546d69137ac946916c46eb84bb\"},{\"id\":\"reuse-socket-wide\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/reuse-socket-wide.jpg\",\"sha256\":\"8d79c24f3f0508b9b33823fcde62008be2239e0609a8a6d69339cd65d7309e2e\"},{\"id\":\"reuse-socket-close\",\"room\":\"kitchen\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/reuse-socket-close.jpg\",\"sha256\":\"8d79c24f3f0508b9b33823fcde62008be2239e0609a8a6d69339cd65d7309e2e\"}]}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:elm-register"
+        },
+        "choices": {
+          "needs_evidence": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false,
+                    "message": "Photo ID, file reference or digest is reused. Supply distinct current captures."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:elm-register"
+        },
+        "expect": {
+          "output": {
+            "state": "collecting",
+            "fields": {}
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "hp_register",
+          "fields": {
+            "label": "Second Elm register",
+            "engagement": "$fixture:elm"
+          }
+        },
+        "expect": {
+          "output": {
+            "title": "Second Elm register"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:elm-register"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "unique_register",
+                "state": "done",
+                "output": {
+                  "result": false
+                }
+              },
+              {
+                "node_id": "held",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

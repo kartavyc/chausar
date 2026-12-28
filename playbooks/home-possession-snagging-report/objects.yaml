@@ -1,0 +1,84 @@
+types:
+  - name: hp_intro
+    title: Permission to discuss a walkthrough
+    plural: Walkthrough introductions
+    description: Inbound or separately authorized introductions to one person about one flat.
+    title_field: unit_label
+    fields:
+      - {name: unit_label, title: Project and unit label, kind: text, required: true, sensitive: true}
+      - {name: email, title: Private reply address, kind: email, required: true, sensitive: true}
+      - {name: request_key, title: Same buyer and unit request key, kind: text, required: true}
+      - {name: via, title: How they asked, kind: select, options: [inquiry, introduction], required: true}
+      - {name: permission_ref, title: Dated permission for one reply, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: queued, explain: An inbound or permissioned introduction is waiting for owner review.}
+        - {name: processed, explain: The reply was prepared or the same buyer and unit was already logged., final: true}
+        - {name: withdrawn, explain: This contact will not receive a reply., final: true}
+      transitions:
+        - {from: queued, event: process, to: processed, by: [system, owner]}
+        - {from: queued, event: withdraw, to: withdrawn, by: [owner]}
+  - name: hp_case
+    title: Flat possession engagement
+    plural: Flat possession engagements
+    description: One flat and the buyer-approved boundaries for documenting its possession visit.
+    title_field: unit_label
+    fields:
+      - {name: unit_label, title: Project and unit label, kind: text, required: true, sensitive: true}
+      - {name: email, title: Buyer's agreed private address, kind: email, required: true, sensitive: true}
+      - {name: request_key, title: Same buyer and unit request key, kind: text, required: true}
+      - {name: introduction, title: Original introduction, kind: relation, to: hp_intro}
+      - {name: via, title: How they asked, kind: select, options: [inquiry, introduction], required: true}
+      - {name: possession_on, title: Date on the possession letter, kind: date}
+      - {name: letter_ref, title: Possession letter reference, kind: text, sensitive: true}
+      - {name: access_ref, title: Authorized access and utility availability, kind: text, sensitive: true}
+      - {name: collector, title: Named walkthrough collector, kind: text, sensitive: true}
+      - {name: private_ref, title: Accepted scope and private evidence permission, kind: text, sensitive: true}
+      - {name: room_plan, title: Fixed room inventory JSON, kind: json}
+      - {name: risk, title: Prohibited request, kind: select, options: [none, certification, legal_claim, concealment]}
+      - {name: customer, title: Billing identity, kind: relation, to: customer}
+    states:
+      states:
+        - {name: inquiry, explain: The buyer has asked about documenting this flat.}
+        - {name: scoped, explain: Possession and site access were identified and the owner can quote.}
+        - {name: commissioned, explain: The collecting and private handover scope has been agreed.}
+        - {name: closed, explain: "The request was declined, withdrawn or completed.", final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoped, guard: "not empty(fields.letter_ref) and not empty(fields.possession_on) and not empty(fields.access_ref) and coalesce(fields.risk, 'none') == 'none'", by: [owner]}
+        - {from: scoped, event: commission, to: commissioned, guard: "not empty(fields.private_ref) and not empty(fields.collector) and not empty(fields.room_plan) and not empty(fields.customer) and coalesce(fields.risk, 'none') == 'none'", by: [owner]}
+        - {from: inquiry, event: close, to: closed, by: [owner]}
+        - {from: scoped, event: close, to: closed, by: [owner]}
+        - {from: commissioned, event: close, to: closed, by: [owner]}
+  - name: hp_register
+    title: Snag register
+    plural: Snag registers
+    description: Current visit material and a series of signed reports preserving issue identities.
+    title_field: label
+    fields:
+      - {name: label, title: Flat report register label, kind: text, required: true}
+      - {name: engagement, title: Flat possession engagement, kind: relation, to: hp_case, required: true}
+      - {name: customer, title: Matching billing identity, kind: relation, to: customer}
+      - {name: visit_input, title: Current dated walkthrough evidence JSON, kind: long_text, sensitive: true}
+      - {name: pending_pack, title: Approved revision for handover, kind: json, sensitive: true}
+      - {name: signed_history, title: Signed revision receipts and issue snapshots, kind: json, sensitive: true}
+      - {name: signed_rounds, title: Signed report revisions, kind: integer}
+      - {name: rooms_total, title: Rooms in the current report, kind: integer}
+      - {name: rooms_seen, title: Rooms observed in the current report, kind: integer}
+      - {name: rooms_limited, title: Rooms with observation limits, kind: integer}
+      - {name: rooms_unseen, title: Rooms not observed, kind: integer}
+      - {name: held_count, title: Snags on qualified review hold, kind: integer}
+      - {name: reopened_count, title: Previously fixed snags now outstanding, kind: integer}
+    states:
+      states:
+        - {name: collecting, explain: The latest dated evidence is waiting for review.}
+        - {name: approved, explain: The owner approved a private report revision for handover and must verify its signed receipt.}
+        - {name: signed, explain: The signed acknowledgement was verified and logged for the current report.}
+        - {name: ended, explain: The owner closed or cancelled the documentation engagement., final: true}
+      transitions:
+        - {from: collecting, event: approve_pack, to: approved, guard: "not empty(fields.pending_pack) and coalesce(fields.rooms_seen, 0) + coalesce(fields.rooms_limited, 0) > 0", by: [system, owner]}
+        - {from: approved, event: sign_pack, to: signed, guard: "not empty(fields.signed_history) and not empty(fields.pending_pack) and coalesce(fields.signed_rounds, 0) > 0", by: [system, owner]}
+        - {from: approved, event: return_for_correction, to: collecting, guard: "not empty(fields.pending_pack)", by: [owner]}
+        - {from: signed, event: start_reinspection, to: collecting, by: [owner]}
+        - {from: collecting, event: end, to: ended, by: [owner]}
+        - {from: approved, event: end, to: ended, by: [owner]}
+        - {from: signed, event: end, to: ended, by: [owner]}

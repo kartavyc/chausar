@@ -1,0 +1,281 @@
+{
+  "id": "qualified-review",
+  "title": "Keep a held issue open until a qualified reviewer confirms resolution",
+  "kind": "edge",
+  "fixtures": [
+    "fixtures/qualified-review.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "customer",
+          "fields": {
+            "name": "Mila Finch",
+            "address": "19 Fictional Court, Pune 411045",
+            "region": "Maharashtra"
+          }
+        },
+        "expect": {
+          "output": {
+            "title": "Mila Finch"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:hazel",
+          "fields": {
+            "customer": "$record:customer:Mila Finch"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:hazel",
+          "event": "commission"
+        },
+        "expect": {
+          "output": {
+            "state": "commissioned"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:hazel-register",
+          "fields": {
+            "customer": "$record:customer:Mila Finch"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:hazel-register"
+        },
+        "choices": {
+          "approve": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true,
+                    "held_count": 1
+                  }
+                }
+              },
+              {
+                "node_id": "approve_pack",
+                "state": "done",
+                "output": {
+                  "state": "approved"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-handover",
+        "input": {
+          "register_id": "$fixture:hazel-register",
+          "receipt": "{\"revision\":\"R1-V2\",\"signed_on\":\"2026-12-16\",\"exceptions\":[\"room:kitchen\",\"room:balcony\",\"SG-001\",\"SG-002\"],\"signed_ref\":\"receipts/hazel-r1.pdf\",\"signed_sha256\":\"06f72638a463184f3677ada1f24d56e70832b5637b6b20c385e56f035b733b2b\",\"signer\":\"Tavi Finch\",\"role\":\"authorized_representative\"}"
+        },
+        "choices": {
+          "needs_receipt": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "verify",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-handover",
+        "input": {
+          "register_id": "$fixture:hazel-register",
+          "receipt": "{\"revision\":\"R1-V2\",\"signed_on\":\"2026-12-16\",\"exceptions\":[\"room:kitchen\",\"room:balcony\",\"SG-001\",\"SG-002\"],\"signed_ref\":\"receipts/hazel-r1.pdf\",\"signed_sha256\":\"06f72638a463184f3677ada1f24d56e70832b5637b6b20c385e56f035b733b2b\",\"signer\":\"Tavi Finch\",\"role\":\"authorized_representative\",\"authority_ref\":\"Synthetic authorization HU-405\"}"
+        },
+        "choices": {
+          "confirm": "record"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "sign",
+                "state": "done",
+                "output": {
+                  "state": "signed"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:hazel-register",
+          "event": "start_reinspection"
+        },
+        "expect": {
+          "output": {
+            "state": "collecting"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:hazel-register",
+          "fields": {
+            "visit_input": "{\"visit_day\":\"2026-12-17\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"qualified-repeat-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"qualified-repeat-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"kitchen\",\"location\":\"Socket beside the kitchen entry\",\"component\":\"socket\",\"defect\":\"visible-gap\",\"category\":\"electrical\",\"risk\":\"routine\",\"result\":\"fixed\",\"note\":\"Faceplate was seated flush against the frame\",\"wide\":\"qualified-repeat-socket-wide\",\"close\":\"qualified-repeat-socket-close\",\"issue_id\":\"SG-002\"}],\"photos\":[{\"id\":\"qualified-repeat-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/qualified-repeat-living.jpg\",\"sha256\":\"213dee14e2e81d9e1bacffbf24907c388bbcf0f9cf4412f43c66c3a1dcae4cda\"},{\"id\":\"qualified-repeat-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/qualified-repeat-kitchen.jpg\",\"sha256\":\"8388ed0e9f1ad10dbf52ae3410e8e5486be7c3d0f1a85e6f06d8b1d7405729f7\"},{\"id\":\"qualified-repeat-socket-wide\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/qualified-repeat-socket-wide.jpg\",\"sha256\":\"0476e1798927a98ac2dadb21e72f59b8ee48e0c91399fb520c2543823fb7e7cb\"},{\"id\":\"qualified-repeat-socket-close\",\"room\":\"kitchen\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/qualified-repeat-socket-close.jpg\",\"sha256\":\"31ef3615875a52932f5142cdf67674e6cf823b8d86d37b027987467292d2d7b2\"}]}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:hazel-register"
+        },
+        "choices": {
+          "needs_evidence": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false,
+                    "message": "Fixing an issue needs a prior signed issue and fresh photos. A held or safety-critical item also needs a dated qualified resolution reference."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:hazel-register",
+          "fields": {
+            "visit_input": "{\"visit_day\":\"2026-12-17\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"qualified-repeat-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"qualified-repeat-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"kitchen\",\"location\":\"Socket beside the kitchen entry\",\"component\":\"socket\",\"defect\":\"visible-gap\",\"category\":\"electrical\",\"risk\":\"routine\",\"result\":\"fixed\",\"note\":\"Faceplate was seated flush against the frame\",\"wide\":\"qualified-repeat-socket-wide\",\"close\":\"qualified-repeat-socket-close\",\"issue_id\":\"SG-002\",\"qualified_review\":{\"reviewer\":\"R. Kestrel, fictional specialist\",\"role\":\"Qualified electrical reviewer\",\"ref\":\"review/fictional-sg-002\",\"on\":\"2026-12-17\",\"decision\":\"resolved\"}}],\"photos\":[{\"id\":\"qualified-repeat-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/qualified-repeat-living.jpg\",\"sha256\":\"213dee14e2e81d9e1bacffbf24907c388bbcf0f9cf4412f43c66c3a1dcae4cda\"},{\"id\":\"qualified-repeat-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/qualified-repeat-kitchen.jpg\",\"sha256\":\"8388ed0e9f1ad10dbf52ae3410e8e5486be7c3d0f1a85e6f06d8b1d7405729f7\"},{\"id\":\"qualified-repeat-socket-wide\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/qualified-repeat-socket-wide.jpg\",\"sha256\":\"0476e1798927a98ac2dadb21e72f59b8ee48e0c91399fb520c2543823fb7e7cb\"},{\"id\":\"qualified-repeat-socket-close\",\"room\":\"kitchen\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/qualified-repeat-socket-close.jpg\",\"sha256\":\"31ef3615875a52932f5142cdf67674e6cf823b8d86d37b027987467292d2d7b2\"}]}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:hazel-register"
+        },
+        "choices": {
+          "approve": "approve"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true,
+                    "held_count": 0,
+                    "fixed_count": 1,
+                    "open_count": 1,
+                    "not_rechecked": 1
+                  }
+                }
+              },
+              {
+                "node_id": "approve_pack",
+                "state": "done",
+                "output": {
+                  "state": "approved"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:hazel-register"
+        },
+        "expect": {
+          "output": {
+            "state": "approved",
+            "fields": {
+              "signed_rounds": 1,
+              "held_count": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+metrics:
+  - {id: signed_registers, title: Flats with acknowledged reports, definition: Registers with a verified signed receipt for at least one revision., query: {type: hp_register, where: [{field: signed_rounds, op: gt, value: 0}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: waiting_signature, title: Approved packs awaiting receipt, definition: Registers awaiting verification of the signed receipt., query: {type: hp_register, where: [{field: state, op: eq, value: approved}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+  - {id: qualified_holds, title: Flats with qualified referral holds, definition: Registers with at least one held issue in their latest prepared report., query: {type: hp_register, where: [{field: held_count, op: gt, value: 0}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+  - {id: reopened_registers, title: Flats with reopened items, definition: Registers with at least one previously fixed issue outstanding after its latest report., query: {type: hp_register, where: [{field: reopened_count, op: gt, value: 0}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+dashboards:
+  - id: possession-desk
+    title: Possession report desk
+    pages:
+      - id: delivery
+        title: Report and reinspection status
+        widgets:
+          - {id: signed, kind: stat, title: Signed reports, metric: signed_registers, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: waiting, kind: stat, title: Awaiting receipt, metric: waiting_signature, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: holds, kind: stat, title: Qualified holds, metric: qualified_holds, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: reopened, kind: stat, title: Reopened items, metric: reopened_registers, layout: {x: 9, y: 0, w: 3, h: 2}}
+improvement:
+  - id: compare-returns
+    cadence: monthly
+    reads: [signed_registers, qualified_holds, reopened_registers]
+    question: Which room areas repeatedly need a recheck or an earlier referral to a qualified person?
+    who: owner
+    may_change:
+      - Clarify the evidence guide and which referrals you can actually support. Preserve the history on signed reports.
+  - id: handover-friction
+    cadence: monthly
+    reads: [signed_registers, waiting_signature]
+    question: Which missing receipt or scope detail delayed handover, and how much time did it use?
+    who: owner
+    may_change:
+      - Ask for missing signer authority earlier and compare review and travel costs with the quote assumptions.

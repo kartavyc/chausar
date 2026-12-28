@@ -1,0 +1,76 @@
+{
+  "note": "Fictional names and records. Photo hashes are synthetic test data.",
+  "records": [
+    {
+      "ref": "ash",
+      "type": "hp_case",
+      "state": "scoped",
+      "fields": {
+        "unit_label": "Ash Quay 127",
+        "email": "ash@example.test",
+        "request_key": "ash",
+        "via": "inquiry",
+        "possession_on": "2026-12-14",
+        "letter_ref": "Private synthetic letter FL-127",
+        "access_ref": "Authorized buyer present. No power on first visit.",
+        "collector": "Jaya, synthetic collector",
+        "private_ref": "Synthetic private scope ash",
+        "room_plan": [
+          {
+            "id": "living",
+            "label": "Living room"
+          },
+          {
+            "id": "kitchen",
+            "label": "Kitchen"
+          },
+          {
+            "id": "balcony",
+            "label": "Balcony"
+          }
+        ],
+        "risk": "none"
+      }
+    },
+    {
+      "ref": "declined",
+      "type": "hp_case",
+      "state": "inquiry",
+      "fields": {
+        "unit_label": "Willow Loft 227",
+        "email": "willow@example.test",
+        "request_key": "declined",
+        "via": "inquiry",
+        "possession_on": "2026-12-14",
+        "letter_ref": "Private synthetic letter FL-227",
+        "access_ref": "Authorized buyer present. No power on first visit.",
+        "collector": "Jaya, synthetic collector",
+        "private_ref": "Synthetic private scope declined",
+        "room_plan": [
+          {
+            "id": "living",
+            "label": "Living room"
+          },
+          {
+            "id": "kitchen",
+            "label": "Kitchen"
+          },
+          {
+            "id": "balcony",
+            "label": "Balcony"
+          }
+        ],
+        "risk": "certification"
+      }
+    },
+    {
+      "ref": "ash-register",
+      "type": "hp_register",
+      "state": "collecting",
+      "fields": {
+        "label": "ash-register",
+        "engagement": "ash"
+      }
+    }
+  ]
+}

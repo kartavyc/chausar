@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Owner inquiry mailbox
+    why: Queues one reviewed reply to a buyer who asked for it or allowed a named introduction.
+    tools: []
+    optional: true
+    manual: Keep the inquiry routine paused without a mailbox. Render the reply locally and use the buyer's agreed private route after reviewing their permission.

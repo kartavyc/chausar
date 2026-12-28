@@ -1,0 +1,57 @@
+{
+  "note": "Fictional names and records. Photo hashes are synthetic test data.",
+  "records": [
+    {
+      "ref": "reply-intro",
+      "type": "hp_intro",
+      "fields": {
+        "unit_label": "Juniper Courtyard 304",
+        "email": "nila.parn@example.test",
+        "request_key": "reply-304",
+        "via": "inquiry",
+        "permission_ref": "2026-12-16 buyer asked for a reply."
+      }
+    },
+    {
+      "ref": "juniper",
+      "type": "hp_case",
+      "state": "scoped",
+      "fields": {
+        "unit_label": "Juniper Courtyard 304",
+        "email": "buyer-304@example.test",
+        "request_key": "juniper",
+        "via": "inquiry",
+        "possession_on": "2026-12-14",
+        "letter_ref": "Private synthetic letter FL-304",
+        "access_ref": "Authorized buyer present. No power on first visit.",
+        "collector": "Jaya, synthetic collector",
+        "private_ref": "Synthetic private scope juniper",
+        "room_plan": [
+          {
+            "id": "living",
+            "label": "Living room"
+          },
+          {
+            "id": "kitchen",
+            "label": "Kitchen"
+          },
+          {
+            "id": "balcony",
+            "label": "Balcony"
+          }
+        ],
+        "risk": "none"
+      }
+    },
+    {
+      "ref": "juniper-register",
+      "type": "hp_register",
+      "state": "collecting",
+      "fields": {
+        "label": "juniper-register",
+        "engagement": "juniper",
+        "visit_input": "{\"visit_day\":\"2026-12-16\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"base-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"base-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"living\",\"location\":\"North wall, left of window\",\"component\":\"wall\",\"defect\":\"paint-chip\",\"category\":\"finishes\",\"risk\":\"routine\",\"result\":\"present\",\"note\":\"Paint missing in a small patch\",\"wide\":\"base-paint-wide\",\"close\":\"base-paint-close\"},{\"room\":\"kitchen\",\"location\":\"Socket beside the kitchen entry\",\"component\":\"socket\",\"defect\":\"visible-gap\",\"category\":\"electrical\",\"risk\":\"safety\",\"result\":\"present\",\"note\":\"Private collector concern about the socket faceplate\",\"wide\":\"base-socket-wide\",\"close\":\"base-socket-close\"}],\"photos\":[{\"id\":\"base-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/base-living.jpg\",\"sha256\":\"f5d10d2e5b127539f7dcc096ec633c22ecb2465bd4518e31208fe260edc1e2c8\"},{\"id\":\"base-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/base-kitchen.jpg\",\"sha256\":\"1b5a20ff12d93716f02b7bfe0ee06b4cf91e81b2772db44be97e340dbb707c16\"},{\"id\":\"base-paint-wide\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/base-paint-wide.jpg\",\"sha256\":\"4218e2f4fd92c1a97e00fa542c12c3f085ac8ed9f8643fe7d9044fc764496ee6\"},{\"id\":\"base-paint-close\",\"room\":\"living\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/base-paint-close.jpg\",\"sha256\":\"85573959ff5fce3daf684d2a8c97b95278ce02530fbf8bfeaf27fd25a300f205\"},{\"id\":\"base-socket-wide\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/base-socket-wide.jpg\",\"sha256\":\"3deca9f845d888dc7263944b0d21ac7f13602817903cb06b05772de9da68fbd7\"},{\"id\":\"base-socket-close\",\"room\":\"kitchen\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/base-socket-close.jpg\",\"sha256\":\"6885e453f9e2da79c3a98d8a3351cbd0e2ecbc17ce3ca5156dac53cbebea5cbc\"}]}"
+      }
+    }
+  ]
+}

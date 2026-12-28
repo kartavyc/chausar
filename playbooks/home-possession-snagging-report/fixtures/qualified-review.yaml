@@ -1,0 +1,46 @@
+{
+  "note": "Fictional names and records. Photo hashes are synthetic test data.",
+  "records": [
+    {
+      "ref": "hazel",
+      "type": "hp_case",
+      "state": "scoped",
+      "fields": {
+        "unit_label": "Hazel Yard 405",
+        "email": "hazel@example.test",
+        "request_key": "hazel",
+        "via": "inquiry",
+        "possession_on": "2026-12-14",
+        "letter_ref": "Private synthetic letter FL-405",
+        "access_ref": "Authorized buyer present. No power on first visit.",
+        "collector": "Jaya, synthetic collector",
+        "private_ref": "Synthetic private scope hazel",
+        "room_plan": [
+          {
+            "id": "living",
+            "label": "Living room"
+          },
+          {
+            "id": "kitchen",
+            "label": "Kitchen"
+          },
+          {
+            "id": "balcony",
+            "label": "Balcony"
+          }
+        ],
+        "risk": "none"
+      }
+    },
+    {
+      "ref": "hazel-register",
+      "type": "hp_register",
+      "state": "collecting",
+      "fields": {
+        "label": "hazel-register",
+        "engagement": "hazel",
+        "visit_input": "{\"visit_day\":\"2026-12-16\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"qualified-baseline-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"qualified-baseline-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"living\",\"location\":\"North wall, left of window\",\"component\":\"wall\",\"defect\":\"paint-chip\",\"category\":\"finishes\",\"risk\":\"routine\",\"result\":\"present\",\"note\":\"Paint missing in a small patch\",\"wide\":\"qualified-baseline-paint-wide\",\"close\":\"qualified-baseline-paint-close\"},{\"room\":\"kitchen\",\"location\":\"Socket beside the kitchen entry\",\"component\":\"socket\",\"defect\":\"visible-gap\",\"category\":\"electrical\",\"risk\":\"safety\",\"result\":\"present\",\"note\":\"Private collector concern about the socket faceplate\",\"wide\":\"qualified-baseline-socket-wide\",\"close\":\"qualified-baseline-socket-close\"}],\"photos\":[{\"id\":\"qualified-baseline-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/qualified-baseline-living.jpg\",\"sha256\":\"02df7aa6b7854fc144f61e163c70d6cbefc552a1cb9e26a4977742c72cf90431\"},{\"id\":\"qualified-baseline-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/qualified-baseline-kitchen.jpg\",\"sha256\":\"58cc93b9527c0d17d296541d8ad553a9a112c863f3953cdee67874645e683465\"},{\"id\":\"qualified-baseline-paint-wide\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/qualified-baseline-paint-wide.jpg\",\"sha256\":\"29e58be744fc26eac7c45abbb8f61ae9faee480843667a3d7fc30ee7d8c2a495\"},{\"id\":\"qualified-baseline-paint-close\",\"room\":\"living\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/qualified-baseline-paint-close.jpg\",\"sha256\":\"4dabdaa9acc21841196c608241288398fd667cd881a0ef18a9529f47c888dac1\"},{\"id\":\"qualified-baseline-socket-wide\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/qualified-baseline-socket-wide.jpg\",\"sha256\":\"d0bd1ba53c0be6a5f4522ecb78fbc9b2a03dd2382635e6de80b3ebb553694c30\"},{\"id\":\"qualified-baseline-socket-close\",\"room\":\"kitchen\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/qualified-baseline-socket-close.jpg\",\"sha256\":\"14c978935b91b9415686bf6b60d75bcfcf17d9861e5ee1606ebcf6149abaaf3d\"}]}"
+      }
+    }
+  ]
+}

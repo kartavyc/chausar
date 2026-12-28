@@ -1,0 +1,774 @@
+{
+  "id": "signed-and-reopened",
+  "title": "Approve baseline, verify receipts and reopen a previously fixed issue",
+  "kind": "normal",
+  "fixtures": [
+    "fixtures/signed-and-reopened.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "customer",
+          "fields": {
+            "name": "Nila Parn",
+            "address": "19 Fictional Court, Pune 411045",
+            "region": "Maharashtra"
+          }
+        },
+        "expect": {
+          "output": {
+            "title": "Nila Parn"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:juniper",
+          "fields": {
+            "customer": "$record:customer:Nila Parn"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:juniper",
+          "event": "commission"
+        },
+        "expect": {
+          "output": {
+            "state": "commissioned"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:juniper-register",
+          "fields": {
+            "customer": "$record:customer:Nila Parn"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "economics": {
+        "expect": {
+          "desk_minutes": 60,
+          "direct_cost": 3200,
+          "margin": 2000
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "queue-inquiries",
+        "input": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "expect": {
+          "output": {
+            "state": "done"
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "sent": {
+        "expect": 1
+      }
+    },
+    {
+      "qualify": {
+        "record": "juniper",
+        "expect": {
+          "tier": "ready",
+          "points": 6
+        }
+      }
+    },
+    {
+      "render": {
+        "message": "scope-quote",
+        "record": "juniper",
+        "expect": {
+          "contains": [
+            "5,200",
+            "one reinspection",
+            "signed baseline handover"
+          ]
+        }
+      }
+    },
+    {
+      "render": {
+        "message": "photo-guide",
+        "record": "juniper",
+        "expect": {
+          "contains": [
+            "wide photo",
+            "same room and issue ID"
+          ]
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "playbooks.run_check",
+        "input": {
+          "installation": "$installation",
+          "check": "commissioned_scope",
+          "record": "$fixture:juniper"
+        },
+        "expect": {
+          "output": {
+            "pass": true
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-report",
+        "input": {
+          "register_id": "$fixture:juniper-register"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "hold",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:juniper-register"
+        },
+        "choices": {
+          "approve": "approve",
+          "needs_evidence": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true,
+                    "revision": "R1-V2",
+                    "issue_total": 2,
+                    "open_count": 1,
+                    "held_count": 1,
+                    "rooms_seen": 1,
+                    "rooms_limited": 1,
+                    "rooms_unseen": 1
+                  }
+                }
+              },
+              {
+                "node_id": "approve_pack",
+                "state": "done",
+                "output": {
+                  "state": "approved"
+                }
+              },
+              {
+                "node_id": "write_report",
+                "state": "done",
+                "output": {
+                  "sha256": "4bdf21bee2011c54fc57a6cb090a72c921dec35c2c385766e75146837ee49370"
+                }
+              },
+              {
+                "node_id": "write_index",
+                "state": "done",
+                "output": {
+                  "sha256": "f98159dedd1a984960e59c737872f946732137a44fd7405b18dfcbe0961c937d"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:juniper-register"
+        },
+        "expect": {
+          "output": {
+            "state": "approved",
+            "fields": {
+              "rooms_total": 3,
+              "rooms_seen": 1,
+              "rooms_limited": 1,
+              "rooms_unseen": 1,
+              "held_count": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:juniper-register"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "already",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-handover",
+        "input": {
+          "register_id": "$fixture:juniper-register",
+          "receipt": "{\"revision\":\"R0-V1\",\"signed_on\":\"2026-12-16\",\"exceptions\":[\"room:kitchen\",\"room:balcony\",\"SG-001\",\"SG-002\"],\"signed_ref\":\"receipts/R0-V1.pdf\",\"signed_sha256\":\"24d670e048f454d4e2d2f65505939fe02f5cf2d504ace27f1b348751ce4d8af7\",\"signer\":\"Nila Parn\",\"role\":\"buyer\"}"
+        },
+        "choices": {
+          "needs_receipt": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "verify",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-handover",
+        "input": {
+          "register_id": "$fixture:juniper-register",
+          "receipt": "{\"revision\":\"R1-V2\",\"signed_on\":\"2026-12-16\",\"exceptions\":[\"room:kitchen\",\"room:balcony\",\"SG-002\"],\"signed_ref\":\"receipts/R1-V2.pdf\",\"signed_sha256\":\"06f72638a463184f3677ada1f24d56e70832b5637b6b20c385e56f035b733b2b\",\"signer\":\"Nila Parn\",\"role\":\"buyer\"}"
+        },
+        "choices": {
+          "needs_receipt": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "verify",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-handover",
+        "input": {
+          "register_id": "$fixture:juniper-register",
+          "receipt": "{\"revision\":\"R1-V2\",\"signed_on\":\"2026-12-16\",\"exceptions\":[\"room:kitchen\",\"room:balcony\",\"SG-001\",\"SG-002\"],\"signed_ref\":\"receipts/R1-V2.pdf\",\"signed_sha256\":\"06f72638a463184f3677ada1f24d56e70832b5637b6b20c385e56f035b733b2b\",\"signer\":\"Nila Parn\",\"role\":\"buyer\"}"
+        },
+        "choices": {
+          "confirm": "record"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "verify",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true
+                  }
+                }
+              },
+              {
+                "node_id": "sign",
+                "state": "done",
+                "output": {
+                  "state": "signed"
+                }
+              },
+              {
+                "node_id": "cover",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:juniper-register"
+        },
+        "expect": {
+          "output": {
+            "state": "signed",
+            "fields": {
+              "signed_rounds": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "next_day": {
+        "days": 1
+      }
+    },
+    {
+      "next_hours": {
+        "hours": 5
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:juniper-register"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "already",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 1
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:juniper-register",
+          "event": "start_reinspection"
+        },
+        "expect": {
+          "output": {
+            "state": "collecting"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:juniper-register",
+          "fields": {
+            "visit_input": "{\"visit_day\":\"2026-12-17\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"repair-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"repair-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"living\",\"location\":\"North wall, left of window\",\"component\":\"wall\",\"defect\":\"paint-chip\",\"category\":\"finishes\",\"risk\":\"routine\",\"result\":\"fixed\",\"note\":\"Paint covering the previously chipped area was visible\",\"wide\":\"repair-paint-wide\",\"close\":\"repair-paint-close\",\"issue_id\":\"SG-001\"}],\"photos\":[{\"id\":\"repair-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/repair-living.jpg\",\"sha256\":\"31d37a25bdb143a1355c445e8cf3bdd1a7a575e2762cbfcaa14af4c04f3f3166\"},{\"id\":\"repair-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/repair-kitchen.jpg\",\"sha256\":\"0ae9d3c50aa6f78ad8b7105b87ae9768ce340882dac2e8feee2f7278eab632c0\"},{\"id\":\"repair-paint-wide\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/repair-paint-wide.jpg\",\"sha256\":\"0ec1348c1047e4b8147907dfb09c544eee13a4354b2abe251464c61f12b06ca4\"},{\"id\":\"repair-paint-close\",\"room\":\"living\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-17T08:30:00Z\",\"ref\":\"private/repair-paint-close.jpg\",\"sha256\":\"9b31b99a0d72d80ac446d873ef343bcea4d545728aee5b1ef8fa65acd179fb90\"}]}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:juniper-register"
+        },
+        "choices": {
+          "approve": "approve",
+          "needs_evidence": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true,
+                    "revision": "R2-V9",
+                    "issue_total": 2,
+                    "fixed_count": 1,
+                    "held_count": 1,
+                    "not_rechecked": 1,
+                    "reopened_count": 0
+                  }
+                }
+              },
+              {
+                "node_id": "approve_pack",
+                "state": "done",
+                "output": {
+                  "state": "approved"
+                }
+              },
+              {
+                "node_id": "write_report",
+                "state": "done",
+                "output": {
+                  "sha256": "57fea0ec7ca184f00583c1965986198b8c3fb240f5bebf89f3f4a1c3dc725f22"
+                }
+              },
+              {
+                "node_id": "write_index",
+                "state": "done",
+                "output": {
+                  "sha256": "3c3686d9037ed381fe2e78d929fd696c02394fc3b15fd9b562f61464af5f51a4"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-handover",
+        "input": {
+          "register_id": "$fixture:juniper-register",
+          "receipt": "{\"revision\":\"R2-V9\",\"signed_on\":\"2026-12-17\",\"exceptions\":[\"room:kitchen\",\"room:balcony\",\"SG-002\"],\"signed_ref\":\"receipts/R2-V9.pdf\",\"signed_sha256\":\"3a177e2d43964f44d5b505108cd40d2a6643df694af4b848221e5caad2cd3222\",\"signer\":\"Nila Parn\",\"role\":\"buyer\"}"
+        },
+        "choices": {
+          "confirm": "record"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "verify",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true
+                  }
+                }
+              },
+              {
+                "node_id": "sign",
+                "state": "done",
+                "output": {
+                  "state": "signed"
+                }
+              },
+              {
+                "node_id": "cover",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:juniper-register"
+        },
+        "expect": {
+          "output": {
+            "state": "signed",
+            "fields": {
+              "signed_rounds": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "next_day": {
+        "days": 1
+      }
+    },
+    {
+      "next_hours": {
+        "hours": 5
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:juniper-register",
+          "event": "start_reinspection"
+        },
+        "expect": {
+          "output": {
+            "state": "collecting"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:juniper-register",
+          "fields": {
+            "visit_input": "{\"visit_day\":\"2026-12-18\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"return-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"return-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"living\",\"location\":\"North wall, left of window\",\"component\":\"wall\",\"defect\":\"paint-chip\",\"category\":\"finishes\",\"risk\":\"routine\",\"result\":\"present\",\"note\":\"Paint chipped in the same location\",\"wide\":\"return-paint-wide\",\"close\":\"return-paint-close\",\"issue_id\":\"SG-001\"}],\"photos\":[{\"id\":\"return-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-18T08:30:00Z\",\"ref\":\"private/return-living.jpg\",\"sha256\":\"23d57f9aaa005a1e4ba7e84862dca42f2f0dbfb9cbaf0f7e362f9900d52cdc44\"},{\"id\":\"return-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-18T08:30:00Z\",\"ref\":\"private/return-kitchen.jpg\",\"sha256\":\"2a30fda32ec34b96af722d1197a275f139edcdd03c411c7d17119153dc01a2ec\"},{\"id\":\"return-paint-wide\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-18T08:30:00Z\",\"ref\":\"private/return-paint-wide.jpg\",\"sha256\":\"078a342722a870d103fa80c8566246fff0d0fc5483f00e437b13521407959424\"},{\"id\":\"return-paint-close\",\"room\":\"living\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-18T08:30:00Z\",\"ref\":\"private/return-paint-close.jpg\",\"sha256\":\"0e5a3064e402efca3d2d3fde1c1f790e191e7343d75fd0e105c82e2dcaa310ff\"}],\"extra_visit_ref\":\"Synthetic acceptance of a separately scoped extra visit\"}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:juniper-register"
+        },
+        "choices": {
+          "approve": "approve",
+          "needs_evidence": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true,
+                    "revision": "R3-V15",
+                    "issue_total": 2,
+                    "fixed_count": 0,
+                    "held_count": 1,
+                    "not_rechecked": 1,
+                    "reopened_count": 1
+                  }
+                }
+              },
+              {
+                "node_id": "approve_pack",
+                "state": "done",
+                "output": {
+                  "state": "approved"
+                }
+              },
+              {
+                "node_id": "write_report",
+                "state": "done",
+                "output": {
+                  "sha256": "484c204e41ad4e2612eff51ba91e8cea09b3f4bd42686a9070f1e3d5ed629d1d"
+                }
+              },
+              {
+                "node_id": "write_index",
+                "state": "done",
+                "output": {
+                  "sha256": "14200447e9b37216ed26fb15b4c38c8755d009e0ae1178f10a6d5a7636fba8b4"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-handover",
+        "input": {
+          "register_id": "$fixture:juniper-register",
+          "receipt": "{\"revision\":\"R3-V15\",\"signed_on\":\"2026-12-18\",\"exceptions\":[\"room:kitchen\",\"room:balcony\",\"SG-001\",\"SG-002\"],\"signed_ref\":\"receipts/R3-V15.pdf\",\"signed_sha256\":\"dd4a497a4d490fe2ec0f80008f42ee67afe62d8bdf6821805a799b38a4d06af5\",\"signer\":\"Nila Parn\",\"role\":\"buyer\"}"
+        },
+        "choices": {
+          "confirm": "record"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "verify",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true
+                  }
+                }
+              },
+              {
+                "node_id": "sign",
+                "state": "done",
+                "output": {
+                  "state": "signed"
+                }
+              },
+              {
+                "node_id": "cover",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:juniper-register"
+        },
+        "expect": {
+          "output": {
+            "state": "signed",
+            "fields": {
+              "signed_rounds": 3,
+              "reopened_count": 1,
+              "held_count": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "next_day": {
+        "days": 14
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-report",
+        "input": {
+          "register_id": "$fixture:juniper-register"
+        },
+        "choices": {
+          "review": "issue",
+          "issue": "approve",
+          "fix": "noted"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "invoice",
+                "state": "done",
+                "output": {
+                  "state": "issued",
+                  "fields": {
+                    "total": {
+                      "minor": 520000,
+                      "currency": "INR"
+                    }
+                  }
+                }
+              },
+              {
+                "node_id": "cover",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "bill-report",
+        "input": {
+          "register_id": "$fixture:juniper-register"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "cover",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "invoice"
+        },
+        "expect": {
+          "output": {
+            "total": 1
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 1
+      }
+    }
+  ]
+}

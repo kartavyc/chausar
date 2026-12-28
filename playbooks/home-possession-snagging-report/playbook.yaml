@@ -1,0 +1,45 @@
+format: 1
+id: home-possession-snagging-report
+version: 0.1.0
+title: Home possession snagging report
+summary: Turn authorized walkthrough evidence into a private room-by-room report, track qualified holds and match each reinspection to the signed revision that came before it.
+category: real-estate
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: clipboard
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards, files]}
+parameters:
+  - {id: desk_name, kind: text, question: What name goes on private reports and replies?, sample: Cedarstep Walkthrough Desk, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which mailbox may prepare permissioned inquiry replies?, sample: con_desk, shareable: false}
+  - {id: report_fee, kind: money, question: What fixed fee do you quote for the agreed flat and follow-up allowance?, sample: "5200"}
+  - {id: due_days, kind: integer, question: How many days does the client have to pay the issued invoice?, default: 7}
+  - {id: tax_treatment, kind: select, question: What tax treatment has your accountant confirmed?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What rate applies if GST is added?, sample: "18", required: false}
+  - {id: service_code, kind: text, question: What service code did your accountant confirm?, sample: "998399", required: false}
+  - {id: reverse_charge, kind: boolean, question: Did your accountant confirm reverse charge applies?, default: false}
+permissions:
+  - {id: inquiry-reply-review, title: Approve one permissioned inquiry reply, why: Confirm the specific buyer and reply address before an introductory note leaves., rule: ask, tools: [outreach.start]}
+  - {id: invoice-issue-review, title: Approve an invoice for signed handover, why: Check the private service quote and applicable tax before issue., rule: ask, tools: [money.invoice_issue]}
+sources:
+  - id: room-checklist
+    title: Checklist for a home inspection before flat possession
+    publisher: NoBroker
+    url: https://www.nobroker.in/blog/checklist-home-inspection-before-flat-possession
+    review_by: "2027-06-30"
+    supports: The supplied research uses this consumer checklist to identify what buyers ask to document by room and trade. Its suggestions are not adopted as professional test instructions.
+  - id: dispute-example
+    title: Coverage of a Borivali repair dispute
+    publisher: Free Press Journal
+    url: https://www.freepressjournal.in/mumbai/maharera-directs-borivali-developer-to-fix-structural-defects-in-flats-within-30-days
+    review_by: "2027-06-30"
+    supports: The supplied secondary report is an example of a dispute over whether reported damage was maintenance or a defect. It does not establish a rule for the buyer.
+  - id: local-note
+    title: Home inspection overview
+    publisher: ASBL
+    url: https://asbl.in/blog/?p=8115
+    review_by: "2027-06-30"
+    supports: The supplied commercial overview identifies a competing walk-through service and a broad price range. Its coverage is indicative and local quotes remain necessary.
+changes:
+  - "0.1.0: private room evidence, qualified review holds, signed receipts and reinspection history."

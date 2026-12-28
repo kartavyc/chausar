@@ -1,0 +1,7 @@
+"revision","photo_id","room","view","capture_utc","photographer","private_original_ref","sha256","used_for"
+"R1-V2","base-living","living","wide","2026-12-16T08:30:00Z","Jaya, collector","private/base-living.jpg","f5d10d2e5b127539f7dcc096ec633c22ecb2465bd4518e31208fe260edc1e2c8","overview living"
+"R1-V2","base-kitchen","kitchen","wide","2026-12-16T08:30:00Z","Jaya, collector","private/base-kitchen.jpg","1b5a20ff12d93716f02b7bfe0ee06b4cf91e81b2772db44be97e340dbb707c16","overview kitchen"
+"R1-V2","base-paint-wide","living","wide","2026-12-16T08:30:00Z","Jaya, collector","private/base-paint-wide.jpg","4218e2f4fd92c1a97e00fa542c12c3f085ac8ed9f8643fe7d9044fc764496ee6","SG-001"
+"R1-V2","base-paint-close","living","close","2026-12-16T08:30:00Z","Jaya, collector","private/base-paint-close.jpg","85573959ff5fce3daf684d2a8c97b95278ce02530fbf8bfeaf27fd25a300f205","SG-001"
+"R1-V2","base-socket-wide","kitchen","wide","2026-12-16T08:30:00Z","Jaya, collector","private/base-socket-wide.jpg","3deca9f845d888dc7263944b0d21ac7f13602817903cb06b05772de9da68fbd7","SG-002"
+"R1-V2","base-socket-close","kitchen","close","2026-12-16T08:30:00Z","Jaya, collector","private/base-socket-close.jpg","6885e453f9e2da79c3a98d8a3351cbd0e2ecbc17ce3ca5156dac53cbebea5cbc","SG-002"

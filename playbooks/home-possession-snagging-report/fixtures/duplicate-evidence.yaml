@@ -1,0 +1,57 @@
+{
+  "note": "Fictional names and records. Photo hashes are synthetic test data.",
+  "records": [
+    {
+      "ref": "duplicate-intro",
+      "type": "hp_intro",
+      "fields": {
+        "unit_label": "Juniper Courtyard 304",
+        "email": "nila.parn@example.test",
+        "request_key": "reply-304",
+        "via": "introduction",
+        "permission_ref": "Repeat of the earlier request."
+      }
+    },
+    {
+      "ref": "elm",
+      "type": "hp_case",
+      "state": "scoped",
+      "fields": {
+        "unit_label": "Elm Bank 402",
+        "email": "elm@example.test",
+        "request_key": "elm",
+        "via": "inquiry",
+        "possession_on": "2026-12-14",
+        "letter_ref": "Private synthetic letter FL-402",
+        "access_ref": "Authorized buyer present. No power on first visit.",
+        "collector": "Jaya, synthetic collector",
+        "private_ref": "Synthetic private scope elm",
+        "room_plan": [
+          {
+            "id": "living",
+            "label": "Living room"
+          },
+          {
+            "id": "kitchen",
+            "label": "Kitchen"
+          },
+          {
+            "id": "balcony",
+            "label": "Balcony"
+          }
+        ],
+        "risk": "none"
+      }
+    },
+    {
+      "ref": "elm-register",
+      "type": "hp_register",
+      "state": "collecting",
+      "fields": {
+        "label": "elm-register",
+        "engagement": "elm",
+        "visit_input": "{\"visit_day\":\"2026-12-16\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"dup-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"dup-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"living\",\"location\":\"North wall, left of window\",\"component\":\"wall\",\"defect\":\"paint-chip\",\"category\":\"finishes\",\"risk\":\"routine\",\"result\":\"present\",\"note\":\"Paint missing in a small patch\",\"wide\":\"dup-paint-wide\",\"close\":\"dup-paint-close\"},{\"room\":\"kitchen\",\"location\":\"Socket beside the kitchen entry\",\"component\":\"socket\",\"defect\":\"visible-gap\",\"category\":\"electrical\",\"risk\":\"safety\",\"result\":\"present\",\"note\":\"Private collector concern about the socket faceplate\",\"wide\":\"dup-socket-wide\",\"close\":\"dup-socket-close\"},{\"room\":\"living\",\"location\":\"  north WALL left of WINDOW \",\"component\":\"wall\",\"defect\":\"paint-chip\",\"category\":\"finishes\",\"risk\":\"routine\",\"result\":\"present\",\"note\":\"Paint missing in a small patch\",\"wide\":\"dup-paint-wide\",\"close\":\"dup-paint-close\"}],\"photos\":[{\"id\":\"dup-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/dup-living.jpg\",\"sha256\":\"1111b77f017a48a891e68a9904bc581b6184d32790ac49596f7bcdaf558c1473\"},{\"id\":\"dup-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/dup-kitchen.jpg\",\"sha256\":\"f3a7835f742e10b3af30421e8574a4a76b879d52594aff24b07c4b53695375fd\"},{\"id\":\"dup-paint-wide\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/dup-paint-wide.jpg\",\"sha256\":\"ae60a036ed86747643d8c7c86fd9641694f352cdd336922c882bbeddccd318f8\"},{\"id\":\"dup-paint-close\",\"room\":\"living\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/dup-paint-close.jpg\",\"sha256\":\"c5bd57234f9c90b108a180dde358e061e99e5875337598019cd8da51c3ca1280\"},{\"id\":\"dup-socket-wide\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/dup-socket-wide.jpg\",\"sha256\":\"4aa772db0fff4901494471d11216e841adf11d2628811969328bc6a0d84f520b\"},{\"id\":\"dup-socket-close\",\"room\":\"kitchen\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/dup-socket-close.jpg\",\"sha256\":\"6a55a4960e5874cd74ab4442c84045f6fb10421f30cc27da38accd71adf65ca0\"}]}"
+      }
+    }
+  ]
+}

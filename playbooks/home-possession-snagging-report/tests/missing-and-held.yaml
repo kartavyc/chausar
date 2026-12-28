@@ -1,0 +1,248 @@
+{
+  "id": "missing-and-held",
+  "title": "Block incomplete provenance and keep uncertain observations private",
+  "kind": "missing_information",
+  "fixtures": [
+    "fixtures/missing-and-held.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "customer",
+          "fields": {
+            "name": "Veda Marr",
+            "address": "19 Fictional Court, Pune 411045",
+            "region": "Maharashtra"
+          }
+        },
+        "expect": {
+          "output": {
+            "title": "Veda Marr"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:ash",
+          "fields": {
+            "customer": "$record:customer:Veda Marr"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:ash",
+          "event": "commission"
+        },
+        "expect": {
+          "output": {
+            "state": "commissioned"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:ash-register",
+          "fields": {
+            "customer": "$record:customer:Veda Marr"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "form": {
+        "answers": {},
+        "expect": {
+          "missing": [
+            "possession_on",
+            "letter_ref",
+            "access_ref",
+            "collector",
+            "private_ref"
+          ]
+        }
+      }
+    },
+    {
+      "qualify": {
+        "record": "declined",
+        "expect": {
+          "disqualified": "outside-scope"
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:ash-register"
+        },
+        "choices": {
+          "needs_evidence": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false,
+                    "message": "Supply the current visit ledger as valid JSON."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:ash-register",
+          "fields": {
+            "visit_input": "{\"visit_day\":\"2026-12-16\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"bad-photo-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"bad-photo-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"living\",\"location\":\"North wall, left of window\",\"component\":\"wall\",\"defect\":\"paint-chip\",\"category\":\"finishes\",\"risk\":\"routine\",\"result\":\"present\",\"note\":\"Paint missing in a small patch\",\"wide\":\"bad-photo-paint-wide\",\"close\":\"bad-photo-paint-close\"},{\"room\":\"kitchen\",\"location\":\"Socket beside the kitchen entry\",\"component\":\"socket\",\"defect\":\"visible-gap\",\"category\":\"electrical\",\"risk\":\"safety\",\"result\":\"present\",\"note\":\"Private collector concern about the socket faceplate\",\"wide\":\"bad-photo-socket-wide\",\"close\":\"bad-photo-socket-close\"}],\"photos\":[{\"id\":\"bad-photo-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-15T08:30:00Z\",\"ref\":\"private/bad-photo-living.jpg\",\"sha256\":\"423af664e0983fbe2687d8d00e540f20d68b2449db664377caaabc61dcfae690\"},{\"id\":\"bad-photo-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/bad-photo-kitchen.jpg\",\"sha256\":\"4ead0913f5b124a446dd933d00dfa99cdc44cb9d43e9ca5f1a1ce4c7468e1a8b\"},{\"id\":\"bad-photo-paint-wide\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/bad-photo-paint-wide.jpg\",\"sha256\":\"f63721bdf3e4996b7e6bf1a02560f47f47ffdd5a2c87034115b05fcca111e98b\"},{\"id\":\"bad-photo-paint-close\",\"room\":\"living\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/bad-photo-paint-close.jpg\",\"sha256\":\"4164b15cda33cd1a20fb57e209bbd40003f10ff0fbc389ee1af9f6b26512d940\"},{\"id\":\"bad-photo-socket-wide\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/bad-photo-socket-wide.jpg\",\"sha256\":\"805a5d3945ed9534e3f7341edc66b336e1cf4164f7e84153834b136ad06c0d34\"},{\"id\":\"bad-photo-socket-close\",\"room\":\"kitchen\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/bad-photo-socket-close.jpg\",\"sha256\":\"ca45f99c56e557b7fba603e6d1d58c21b30cddb2a07322cfe5f5e1be48d9aca3\"}]}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:ash-register"
+        },
+        "choices": {
+          "needs_evidence": "acknowledged"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": false,
+                    "message": "A photo needs a room and view, private locator, photographer, SHA-256 and UTC capture on the visit day."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:ash-register",
+          "fields": {
+            "visit_input": "{\"visit_day\":\"2026-12-16\",\"rooms\":[{\"id\":\"living\",\"status\":\"seen\",\"overview\":\"uncertain-living\"},{\"id\":\"kitchen\",\"status\":\"limited\",\"overview\":\"uncertain-kitchen\",\"limit\":\"Power unavailable for fixture observations\"},{\"id\":\"balcony\",\"status\":\"unseen\",\"limit\":\"Door locked at the visit\"}],\"issues\":[{\"room\":\"living\",\"location\":\"North wall, left of window\",\"component\":\"wall\",\"defect\":\"paint-chip\",\"category\":\"finishes\",\"risk\":\"uncertain\",\"result\":\"present\",\"note\":\"Private uncertainty about the surface near the window\",\"wide\":\"uncertain-paint-wide\",\"close\":\"uncertain-paint-close\"},{\"room\":\"kitchen\",\"location\":\"Socket beside the kitchen entry\",\"component\":\"socket\",\"defect\":\"visible-gap\",\"category\":\"electrical\",\"risk\":\"safety\",\"result\":\"present\",\"note\":\"Private collector concern about the socket faceplate\",\"wide\":\"uncertain-socket-wide\",\"close\":\"uncertain-socket-close\"}],\"photos\":[{\"id\":\"uncertain-living\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/uncertain-living.jpg\",\"sha256\":\"39d87a78d950c02ba3568598e2d0ddaed99307c5788f28381d9c4222fb56824a\"},{\"id\":\"uncertain-kitchen\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/uncertain-kitchen.jpg\",\"sha256\":\"ffda4d095462c4a3696eb94bf0bc897ab925b9803087ba0c7aae045614821faf\"},{\"id\":\"uncertain-paint-wide\",\"room\":\"living\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/uncertain-paint-wide.jpg\",\"sha256\":\"c6e82c02a8bd479b6d4ba335ebbdde2f89017dfcd90f25f89bb7f6eafa00a438\"},{\"id\":\"uncertain-paint-close\",\"room\":\"living\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/uncertain-paint-close.jpg\",\"sha256\":\"70952e8b56f228c291e5284940c51ff6710482a74583c4fd9b1018e61400682f\"},{\"id\":\"uncertain-socket-wide\",\"room\":\"kitchen\",\"view\":\"wide\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/uncertain-socket-wide.jpg\",\"sha256\":\"cbae04012e5568b3eeb13f4b78fb0f1a293d7ac6ca68acc5a2a70ea53b74fdb0\"},{\"id\":\"uncertain-socket-close\",\"room\":\"kitchen\",\"view\":\"close\",\"by\":\"Jaya, collector\",\"at\":\"2026-12-16T08:30:00Z\",\"ref\":\"private/uncertain-socket-close.jpg\",\"sha256\":\"5cb7ccffc9fd1d95f4099e0bf3bbac9609f36b5adef9cc674f87b3a4fba42cc8\"}]}"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-report",
+        "input": {
+          "register_id": "$fixture:ash-register"
+        },
+        "choices": {
+          "approve": "hold"
+        },
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "inspect",
+                "state": "done",
+                "output": {
+                  "result": {
+                    "ok": true,
+                    "held_count": 2,
+                    "open_count": 0
+                  }
+                }
+              },
+              {
+                "node_id": "write_report",
+                "state": "skipped"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:ash-register"
+        },
+        "expect": {
+          "output": {
+            "state": "collecting",
+            "fields": {}
+          }
+        }
+      }
+    },
+    {
+      "check": {
+        "id": "coverage_totals",
+        "record": "ash-register",
+        "expect": "fail"
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-handover",
+        "input": {
+          "register_id": "$fixture:ash-register",
+          "receipt": "{}"
+        },
+        "choices": {},
+        "expect": {
+          "output": {
+            "state": "done",
+            "steps": [
+              {
+                "node_id": "held",
+                "state": "done"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}
