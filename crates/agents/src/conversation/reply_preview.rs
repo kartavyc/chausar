@@ -226,7 +226,7 @@ mod tests {
             ]}}),
         ];
         for (index, part) in parts.iter().enumerate() {
-            db.execute("INSERT INTO message_parts VALUES ('fixture',?,?)", (index, part.to_string()))
+            db.execute("INSERT INTO message_parts VALUES ('fixture',?,?)", (index as i64, part.to_string()))
                 .unwrap();
         }
         assert_eq!(message_title(&db, "fixture").unwrap().as_deref(), Some("Fixture totals"));

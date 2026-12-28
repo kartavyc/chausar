@@ -43,12 +43,14 @@ fn unavailable() -> Error {
     Error::new(Code::NotAllowedNow, "This piece of work may not use that tool.")
 }
 
+const REDACTED_REASON: &str = "The agent could not finish this.";
+
 fn clean_reason(reason: &str) -> String {
     let redacted = crate::redact::text(reason);
     if crate::redact::safe_to_share(&redacted) {
         crate::types::brief(&redacted, 240)
     } else {
-        "The agent could not finish this.".into()
+        REDACTED_REASON.into()
     }
 }
 

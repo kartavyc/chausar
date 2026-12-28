@@ -19225,6 +19225,10 @@
       "crate": "workflows"
     },
     {
+      "text": "The agent could not finish this.",
+      "crate": "agents"
+    },
+    {
       "text": "The agent did not return a dashboard.",
       "crate": "dashboards"
     },
