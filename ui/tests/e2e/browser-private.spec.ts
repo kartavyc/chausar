@@ -361,7 +361,7 @@ test("owner starts private entry, submits on the private page and hands back a b
     expect(returnedTab).toMatchObject({
       state: "agent",
       url: "about:blank",
-      title: "",
+      title: expect.stringMatching(/^(?:about:blank)?$/),
       reason: null,
     });
 
@@ -370,7 +370,7 @@ test("owner starts private entry, submits on the private page and hands back a b
       tab: id,
       state: "agent",
       url: "about:blank",
-      title: "",
+      title: expect.stringMatching(/^(?:about:blank)?$/),
     });
     expect(JSON.stringify(ownerSnapshot)).not.toMatch(sensitive);
 

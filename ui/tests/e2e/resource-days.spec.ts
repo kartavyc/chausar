@@ -2,12 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ResourceDay } from "../../src/contracts";
 import { viewer } from "./dashboard-viewer";
-import { expect, test } from "./fixtures";
+import { KEYS, expect, test } from "./fixtures";
 
 test("owner opts in to local machine history, which survives restart and stays out of support export", async ({
   fresh: app,
   page,
 }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
   const workspace = await app.workspace("Synthetic Resource Workspace");
   const historyPath = join(app.home, "resource-days.json");
   const resourceCalls: unknown[] = [];
