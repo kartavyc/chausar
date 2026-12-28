@@ -5,8 +5,8 @@ use chausar_business::money::{
     docs::{self, InvoiceInput},
 };
 use chausar_business::objects::{self, Fields, Object};
-use chausar_business::ops_money::InvoiceBilling;
-use chausar_kernel::{Error, Result, Setup, Tx};
+use chausar_business::{ops_money::InvoiceBilling, ops_objects::JOB_SEARCH_FEE_REVIEW_SOURCE};
+use chausar_kernel::{Code, Error, Money, Result, Setup, Tx};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -25,6 +25,8 @@ pub(super) fn changed() -> Error {
 
 pub(super) const RECONCILE: &str =
     "An interrupted bill could not be linked to an invoice. Review the customer's invoices in Money.";
+pub(super) const REVIEW_ISSUED_FEE: &str =
+    "Review the original fee letter, the reply and the issued invoice in Money before sending this invoice.";
 
 fn reconcile() -> Error {
     Error::conflict(RECONCILE)
@@ -121,7 +123,7 @@ fn issued(state: Option<&str>) -> bool {
 
 /// As issued, with the draft's original supply date. Issuing can fill in an omitted supply
 /// date. Its recorded change is the only difference allowed in the original terms.
-fn issued_terms(db: &Connection, ws: &str, invoice: &Object) -> Result<String> {
+fn issued_terms(db: &Connection, ws: &str, invoice: &Object) -> Result<(String, i64)> {
     if invoice.type_ != "invoice"
         || !issued(invoice.state.as_deref())
         || invoice.archived
@@ -129,8 +131,8 @@ fn issued_terms(db: &Connection, ws: &str, invoice: &Object) -> Result<String> {
     {
         return Err(reconcile());
     }
-    let issue: Option<String> = db.query_row(
-        "SELECT min(terms.changes) FROM object_changes issued
+    let issue = db.query_row(
+        "SELECT min(terms.changes), min(terms.id) FROM object_changes issued
          JOIN object_changes terms ON terms.workspace_id=issued.workspace_id AND terms.object_id=issued.object_id
             AND terms.version=issued.version-1 AND terms.at=issued.at
             AND terms.kind='updated' AND terms.source='money.invoice_issue'
@@ -142,9 +144,10 @@ fn issued_terms(db: &Connection, ws: &str, invoice: &Object) -> Result<String> {
                   AND later.version>issued.version AND later.kind='updated'
                   AND changed.key IN (SELECT value FROM json_each(?3)))
          HAVING count(*)=1",
-        params![ws, invoice.id, json!(TERM_FIELDS).to_string()], |r| r.get(0),
+        params![ws, invoice.id, json!(TERM_FIELDS).to_string()], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)),
     ).optional()?;
-    let issue: Value = serde_json::from_str(issue.as_deref().ok_or_else(reconcile)?)?;
+    let (issue, issue_change) = issue.ok_or_else(reconcile)?;
+    let issue: Value = serde_json::from_str(&issue)?;
     for field in ["number", "issue_date"] {
         let value = docs::text(&invoice.fields, field).filter(|v| !v.is_empty());
         if value.is_none() || value != issue[field]["to"].as_str() {
@@ -161,7 +164,7 @@ fn issued_terms(db: &Connection, ws: &str, invoice: &Object) -> Result<String> {
         }
         fields.remove("supply_date");
     }
-    Ok(fingerprint(&fields))
+    Ok((fingerprint(&fields), issue_change))
 }
 
 struct Claim {
@@ -201,17 +204,61 @@ fn fee_record(db: &Connection, ws: &str, key: &str) -> Result<Option<String>> {
 
 fn verify_fee(db: &Connection, ws: &str, key: &str, invoice: &Object) -> Result<()> {
     if let Some(record) = fee_record(db, ws, key)? {
-        let client = objects::load(db, ws, &record)?;
-        let buyer = docs::text(&client.fields, "customer");
-        if client.type_ != "js_client"
-            || client.archived
-            || client.merged_into.is_some()
-            || buyer.is_none()
-            || buyer != docs::text(&invoice.fields, "customer")
-        {
-            return Err(reconcile());
-        }
-        crate::job_search_fee::verify_invoice_fee(db, ws, &record, invoice)?;
+        verify_fee_for(db, ws, &record, invoice)?;
+    }
+    Ok(())
+}
+
+fn verify_fee_for(db: &Connection, ws: &str, record: &str, invoice: &Object) -> Result<()> {
+    let client = objects::load(db, ws, record)?;
+    let buyer = docs::text(&client.fields, "customer");
+    if client.type_ != "js_client"
+        || client.archived
+        || client.merged_into.is_some()
+        || buyer.is_none()
+        || buyer != docs::text(&invoice.fields, "customer")
+    {
+        return Err(reconcile());
+    }
+    crate::job_search_fee::verify_invoice_fee(db, ws, record, invoice)
+}
+
+fn verify_issued_fee(db: &Connection, ws: &str, record: &str, invoice: &Object, issue: i64) -> Result<()> {
+    let review = || Error::conflict(REVIEW_ISSUED_FEE);
+    verify_fee_for(db, ws, record, invoice).map_err(|e| match e.code {
+        Code::Conflict | Code::NotFound => review(),
+        _ => e,
+    })?;
+    let shared: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM objects other WHERE other.workspace_id=?1 AND other.id<>?2
+         AND other.type='js_client' AND other.archived_at IS NULL AND other.merged_into IS NULL
+         AND other.fields ->> '$.customer'=?3)",
+        params![ws, record, docs::text(&invoice.fields, "customer")],
+        |r| r.get(0),
+    )?;
+    if shared {
+        return Err(review());
+    }
+    // Read the wording at the reserved review. If the fee workflow already wrote those words,
+    // the review's patch has no delta for them. Current Terms cannot establish the earlier price.
+    let words: Option<String> = db
+        .query_row(
+            "SELECT CASE words.kind WHEN 'created' THEN words.changes ->> '$.fee_words'
+                    ELSE words.changes ->> '$.fee_words.to' END
+         FROM object_changes review JOIN object_changes words ON words.id=(
+             SELECT max(id) FROM object_changes WHERE workspace_id=?1 AND object_id=?2
+               AND id<=review.id AND kind IN ('created','updated')
+               AND json_type(changes, '$.fee_words') IS NOT NULL)
+         WHERE review.workspace_id=?1 AND review.object_id=?2 AND review.kind='updated'
+           AND review.source=?3 AND review.id<?4",
+            params![ws, record, JOB_SEARCH_FEE_REVIEW_SOURCE, issue],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten();
+    let price: Money = serde_json::from_value(invoice.fields["subtotal"].clone()).map_err(|_| review())?;
+    if !words.as_deref().is_some_and(|words| price.matches_price_sentence(words)) {
+        return Err(review());
     }
     Ok(())
 }
@@ -244,9 +291,15 @@ pub(super) fn prepare_correction(tx: &Tx, ws: &str, key: &str, id: &str, terms: 
     Ok(())
 }
 
+pub(super) struct Recovered {
+    pub invoice: Object,
+    pub fee_record: Option<String>,
+    pub needs_fee_review: bool,
+}
+
 /// Recheck the object and its link in one transaction. A legacy link can be recorded when the
-/// invoice's original terms and the entire plan agree, including for an invoice already issued.
-pub(super) fn recover(tx: &Tx, ws: &str, id: &str, plan: &super::Planned, terms: &str) -> Result<Object> {
+/// original terms and the plan agree, and a Switchkar fee also has its reviewed price.
+pub(super) fn recover(tx: &Tx, ws: &str, id: &str, plan: &super::Planned, terms: &str) -> Result<Recovered> {
     let Some(claim) = bound(tx, ws, id)? else { return Err(reconcile()) };
     let invoice = objects::load(tx, ws, id)?;
     let buyer = plan.input["customer"].as_str();
@@ -258,13 +311,23 @@ pub(super) fn recover(tx: &Tx, ws: &str, id: &str, plan: &super::Planned, terms:
         return Err(reconcile());
     }
     let expected = claim.terms.as_deref().unwrap_or(terms);
+    let fee_record = fee_record(tx, ws, &claim.key)?;
     if invoice.state.as_deref() == Some("draft") {
         verify(&invoice, expected)?;
         verify_fee(tx, ws, &claim.key, &invoice)?;
-    } else if (claim.terms.is_none() && claim.created_at > invoice.created_at)
-        || issued_terms(tx, ws, &invoice)? != expected
-    {
-        return Err(reconcile());
+    } else {
+        let (original, issue) = issued_terms(tx, ws, &invoice)?;
+        if (claim.terms.is_none() && claim.created_at > invoice.created_at) || original != expected {
+            return Err(reconcile());
+        }
+        if let Some(record) = &fee_record
+            && let Err(e) = verify_issued_fee(tx, ws, record, &invoice, issue)
+        {
+            if e.code == Code::Conflict {
+                return Ok(Recovered { invoice, fee_record, needs_fee_review: true });
+            }
+            return Err(e);
+        }
     }
     if claim.terms.is_none() {
         tx.execute(
@@ -272,7 +335,7 @@ pub(super) fn recover(tx: &Tx, ws: &str, id: &str, plan: &super::Planned, terms:
             params![ws, claim.key, terms],
         )?;
     }
-    Ok(invoice)
+    Ok(Recovered { invoice, fee_record, needs_fee_review: false })
 }
 
 pub(super) fn check_fee_delivery(
@@ -285,24 +348,15 @@ pub(super) fn check_fee_delivery(
     let buyer = buyer.ok_or_else(reconcile)?;
     let claim = bound(db, ws, id)?.ok_or_else(reconcile)?;
     let invoice = objects::load(db, ws, id)?;
+    let (original, issue) = issued_terms(db, ws, &invoice)?;
     if docs::text(&invoice.fields, "customer") != Some(buyer)
         || claim.record != record
         || fee_record(db, ws, &claim.key)?.as_deref() != Some(record)
-        || claim.terms.as_deref() != Some(issued_terms(db, ws, &invoice)?.as_str())
+        || claim.terms.as_deref() != Some(original.as_str())
     {
         return Err(reconcile());
     }
-    let shared: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM objects other WHERE other.workspace_id=?1 AND other.id<>?2
-         AND other.type='js_client' AND other.archived_at IS NULL AND other.merged_into IS NULL
-         AND other.fields ->> '$.customer'=?3)",
-        params![ws, record, buyer],
-        |r| r.get(0),
-    )?;
-    if shared {
-        return Err(reconcile());
-    }
-    Ok(())
+    verify_issued_fee(db, ws, record, &invoice, issue)
 }
 
 /// A priced fee being planned anew needs current acceptance. A linked issued invoice is
@@ -369,8 +423,14 @@ fn save(tx: &Tx, ws: &str, key: &str, i: InvoiceInput) -> Result<Object> {
         if invoice.state.as_deref() == Some("draft") {
             verify(&invoice, &expected)?;
             verify_fee(tx, ws, key, &invoice)?;
-        } else if issued_terms(tx, ws, &invoice)? != expected {
-            return Err(reconcile());
+        } else {
+            let (original, issue) = issued_terms(tx, ws, &invoice)?;
+            if original != expected {
+                return Err(reconcile());
+            }
+            if let Some(record) = fee_record(tx, ws, key)? {
+                verify_issued_fee(tx, ws, &record, &invoice, issue)?;
+            }
         }
         return Ok(invoice);
     }

@@ -9,6 +9,17 @@ export const hi: Words = {
   "Run playbook billing again to check this draft first.": "इस मसौदे की जाँच के लिए पहले प्लेबुक से दोबारा बिल बनाएँ।",
   "An interrupted bill could not be linked to an invoice. Review the customer's invoices in Money.":
     "बिल बनाने की प्रक्रिया बीच में रुक गई और उसे किसी बिल से जोड़ा नहीं जा सका। Money में ग्राहक के बिल जाँचें।",
+  "Review the original fee letter, the reply and the issued invoice in Money before sending this invoice.":
+    "यह बिल भेजने से पहले मूल शुल्क पत्र, उसका जवाब और Money में जारी किया गया बिल जाँचें।",
+  "Review an issued invoice": "जारी किए गए बिल की जाँच करें",
+  "Confirm the candidate's private service email in the Candidate file before preparing an invoice letter.":
+    "बिल का पत्र तैयार करने से पहले उम्मीदवार की फ़ाइल में सेवा के लिए उनके निजी ईमेल पते की पुष्टि करें।",
+  "Check the Sent folder and review this invoice letter in Outreach before preparing another one.":
+    "दूसरा पत्र तैयार करने से पहले भेजे गए ईमेल का फ़ोल्डर देखें और Outreach में इस बिल का पत्र जाँचें।",
+  "Review the open invoice letter in Outreach. Stop it if it is out of date, then run billing again.":
+    "Outreach में बिल के खुले पत्र की जाँच करें। अगर वह पुराना हो गया है, तो उसे रोकें और फिर से बिलिंग चलाएँ।",
+  "Billing stopped this unsent invoice letter because its attachment or recipient was out of date.":
+    "बिलिंग ने यह पत्र भेजने से पहले रोक दिया क्योंकि उसकी संलग्न फ़ाइल या प्राप्तकर्ता की जानकारी पुरानी हो गई थी।",
   "Read the candidate's exact fee letter": "उम्मीदवार को भेजा जाने वाला पूरा शुल्क पत्र पढ़ें",
   "Record an agreed job search fee": "नौकरी खोज सेवा का सहमत शुल्क दर्ज करें",
   "The owner reviews the fee reply and the new billing customer together.":

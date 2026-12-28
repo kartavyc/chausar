@@ -1,9 +1,11 @@
 //! Check the invoice and the draft together before Outreach can queue, approve or send it.
 
 use super::binding;
-use chausar_kernel::{Code, Drafted, Releasing, Result, Withheld};
+use chausar_kernel::{Code, Releasing, Result, Withheld};
 use rusqlite::{Connection, params};
 use serde_json::Value;
+
+pub(super) mod letters;
 
 pub(crate) fn withhold_invoice_letter(
     db: &Connection,
@@ -55,36 +57,12 @@ pub(crate) fn withhold_invoice_letter(
     }
     match binding::check_fee_delivery(db, ws, &invoice, record, fields["customer"].as_str()) {
         Ok(()) => {}
-        Err(e) if matches!(e.code, Code::Conflict | Code::NotFound) => return Ok(held()),
+        Err(e) if matches!(e.code, Code::Conflict | Code::NotFound) => {
+            let why =
+                if e.message == binding::REVIEW_ISSUED_FEE { e.message } else { binding::RECONCILE.into() };
+            return Ok(Some(Withheld::Never(why)));
+        }
         Err(e) => return Err(e),
     }
-    if another_letter(db, ws, draft, &invoice, record, &message.to.text())? {
-        return Ok(held());
-    }
-    Ok(None)
-}
-
-fn another_letter(
-    db: &Connection,
-    ws: &str,
-    draft: &Drafted<'_>,
-    invoice: &str,
-    record: &str,
-    recipient: &str,
-) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM outreach_steps other
-         JOIN outreach_sequences seq ON seq.workspace_id=other.workspace_id AND seq.id=other.sequence_id
-         JOIN outreach_steps current ON current.workspace_id=other.workspace_id AND current.id=?2
-         JOIN json_each(other.files) attached
-         JOIN objects paper ON paper.workspace_id=other.workspace_id AND paper.type='document_file'
-           AND paper.fields ->> '$.file_id'=attached.value ->> '$.id' AND paper.fields ->> '$.document'=?3
-         WHERE other.workspace_id=?1 AND other.id<>current.id AND (
-            other.state IN ('sending','uncertain','sent') OR
-            (other.rowid<current.rowid AND other.state IN ('draft','approved')
-             AND seq.about_type='js_client' AND seq.about_id=?4 AND seq.address=?5
-             AND seq.state IN ('needs_approval','active','paused','attention'))))",
-        params![ws, draft.step, invoice, record, recipient],
-        |r| r.get(0),
-    )?)
+    Ok(letters::blocking(db, ws, draft, &invoice, record, message.to)?.map(|why| Withheld::Never(why.into())))
 }

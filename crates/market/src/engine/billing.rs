@@ -29,6 +29,7 @@ use serde_json::{Map, Value, json};
 
 mod binding;
 mod delivery;
+use delivery::letters::{self, Progress};
 pub(crate) use delivery::withhold_invoice_letter;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -498,19 +499,56 @@ impl<'a> Run<'a> {
         tax_terms(self.pb, &self.params)
     }
 
-    /// A bill made on an earlier run. Still a draft, it is handed back to be gone on with. Issued, it is
-    /// named apart: its number and date, and whether its letter was written (`none`, `waiting` or `sent`),
-    /// so a run stopped between issuing and the letter writes the letter, and no other run writes it twice.
+    /// Hand back a draft or recover the next step for an issued invoice.
     async fn already(&self, p: &Planned, base: Value, inv: String, terms: &str) -> Result<Value> {
         let c = self.c;
         c.call("objects.get", json!({"id": inv})).await?;
         let ws = c.workspace()?;
-        let now = c.write(|tx| binding::recover(tx, ws, &inv, p, terms))?;
+        let (now, progress) = c.write(|tx| {
+            let recovered = binding::recover(tx, ws, &inv, p, terms)?;
+            let progress = if recovered.needs_fee_review {
+                Some(Progress::Review(binding::REVIEW_ISSUED_FEE.into()))
+            } else if let Some(record) = &recovered.fee_record
+                && recovered.invoice.state.as_deref() != Some("draft")
+            {
+                Some(letters::recover(c, tx, ws, &inv, record)?)
+            } else {
+                None
+            };
+            Ok((recovered.invoice, progress))
+        })?;
         if now.state.as_deref() == Some("draft") {
             return Ok(merge(base, json!({"invoice": inv, "already": true})));
         }
         let number = now.fields["number"].as_str().unwrap_or_default();
-        let record = &p.record;
+        let (letter, problem) = match progress {
+            None => (self.generic_letter(&p.record, number).await, None),
+            Some(Progress::None) => ("none", None),
+            Some(Progress::Waiting) => ("waiting", None),
+            Some(Progress::Sent) => ("sent", None),
+            Some(Progress::Review(why)) => {
+                raise(c, json!({
+                    "kind": "playbook_billing", "key": format!("invoice-letter:{inv}"), "fingerprint": why,
+                    "title": "Review an issued invoice", "body": why, "severity": "high",
+                    "evidence": [&p.record, &inv],
+                })).await?;
+                ("review", Some(why))
+            }
+        };
+        let mut issued = merge(
+            base,
+            json!({"invoice": inv, "already": true, "issued": true, "number": number,
+                   "issue_date": now.fields["issue_date"], "letter": letter}),
+        );
+        if let Some(problem) = problem {
+            issued["problem"] = json!(problem);
+        }
+        Ok(issued)
+    }
+
+    /// Some generic playbooks send an invoice reference in a letter without attaching the PDF.
+    async fn generic_letter(&self, record: &str, number: &str) -> &'static str {
+        let c = self.c;
         let mut letter = "none";
         if !number.is_empty()
             && let Ok(r) = c.call("objects.get", json!({"id": record})).await
@@ -531,11 +569,7 @@ impl<'a> Run<'a> {
                 }
             }
         }
-        Ok(merge(
-            base,
-            json!({"invoice": inv, "already": true, "issued": true, "number": number,
-                   "issue_date": now.fields["issue_date"], "letter": letter}),
-        ))
+        letter
     }
 
     /// Claim, draft and record one bill. Returns what happened.
@@ -785,7 +819,14 @@ pub async fn bill(c: &Ctx, inst: &crate::store::Installation, pb: &Playbook, i: 
                 continue;
             }
             match run.draft(&planned).await {
-                Ok(v) => out.push(v),
+                Ok(v) => {
+                    if let Some(why) = v["problem"].as_str() {
+                        problems.push(
+                            json!({"rule": rule.id, "record": rid, "invoice": v["invoice"], "problem": why}),
+                        );
+                    }
+                    out.push(v);
+                }
                 Err(e) => {
                     run.problem(&rule.id, &rid, &period, &e.message).await?;
                     problems.push(json!({"rule": rule.id, "record": rid, "problem": e.message}));
@@ -1005,7 +1046,7 @@ pub struct Billed {
     #[serde(default)]
     pub drafts: Vec<Value>,
     /// Bills already issued on an earlier run, apart from the drafts: `invoice`, `number`,
-    /// `issue_date` and `letter` (`none`, `waiting` or `sent`).
+    /// `issue_date` and `letter` (`none`, `waiting`, `sent` or `review`).
     #[serde(default)]
     pub issued: Vec<Value>,
     /// What a run has left to do: the drafts, then the issued bills whose letter was never written.
