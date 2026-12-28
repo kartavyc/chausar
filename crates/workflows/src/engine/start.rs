@@ -15,6 +15,12 @@ use serde_json::{Map, Value, json};
 const AT_ONCE: u32 = 20;
 /// Runs of one workflow that may wait for room. More than this means something is looping.
 const IN_LINE: u32 = 1000;
+/// Whether run `q` has to let another run about the same issue or pull request go first. A run that
+/// waits, for an approval or anything else, still has its turn. One that failed has given it up.
+const BEHIND: &str = "EXISTS(SELECT 1 FROM workflow_runs o WHERE o.workflow_id=q.workflow_id AND o.id<>q.id
+     AND o.parent_step_id IS NULL AND o.mode='live' AND o.state IN ('queued','running','waiting')
+     AND o.options->>'$.item'=q.options->>'$.item'
+     AND (o.state<>'queued' OR (o.created_at,o.rowid)<(q.created_at,q.rowid)))";
 /// How deep workflows may start workflows.
 const DEPTH: u32 = 8;
 
@@ -100,10 +106,20 @@ fn room(tx: &Tx, run: &Run, plan: &Plan) -> Result<bool> {
         return Err(Error::new(Code::RateLimited, format!("\"{}\" already has {IN_LINE} runs waiting to start.", run.title))
             .recovery("Something may be setting it off again and again. Pause it, check its Start step, then clear the runs in line."));
     }
+    if behind(tx, run)? {
+        return Ok(false);
+    }
     Ok(match plan.def.settings.max_running.filter(|m| *m > 0) {
         Some(m) => open < m,
         None => working < AT_ONCE,
     })
+}
+/// Whether another run about the same issue or pull request has to go first.
+pub fn behind(tx: &Tx, run: &Run) -> Result<bool> {
+    if run.options.item.is_none() {
+        return Ok(false);
+    }
+    Ok(tx.query_row(&format!("SELECT {BEHIND} FROM workflow_runs q WHERE q.id=?"), [&run.id], |r| r.get(0))?)
 }
 fn counted(run: &Run) -> bool {
     run.parent_step_id.is_none() && run.mode == Mode::Live
@@ -119,12 +135,13 @@ pub fn busy(tx: &Tx, workflow_id: &str, plan: &Plan, single: bool) -> Result<boo
         if single { 1 } else { plan.def.settings.max_running.filter(|m| *m > 0).unwrap_or(AT_ONCE) };
     Ok(open >= capacity)
 }
-/// Start runs that were waiting for a place, oldest first.
+/// Start runs that were waiting for a place, oldest first. A run held back by its own issue or pull
+/// request does not hold up the others.
 pub fn admit(tx: &Tx, workflow_id: &str) -> Result<()> {
     for _ in 0..AT_ONCE {
         let next: Option<String> = tx
             .query_row(
-                "SELECT id FROM workflow_runs WHERE workflow_id=? AND state='queued' ORDER BY created_at, rowid LIMIT 1",
+                &format!("SELECT q.id FROM workflow_runs q WHERE q.workflow_id=? AND q.state='queued' AND NOT {BEHIND} ORDER BY q.created_at, q.rowid LIMIT 1"),
                 [workflow_id],
                 |r| r.get(0),
             )

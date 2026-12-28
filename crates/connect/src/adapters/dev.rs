@@ -34,13 +34,60 @@ pub struct Comment {
     #[serde(default)]
     pub key: Option<String>,
 }
+#[derive(Clone, Copy, PartialEq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Approve,
+    RequestChanges,
+    Comment,
+}
+#[derive(Deserialize, JsonSchema)]
+pub struct Review {
+    /// owner/name
+    pub repo: String,
+    /// The pull request's number.
+    pub number: u64,
+    pub decision: Decision,
+    /// The full SHA of the commit that was reviewed, such as `pull_request.head.sha` in GitHub's
+    /// event. The review is refused when the pull request has newer commits.
+    pub commit: String,
+    /// Needed unless the decision is to approve.
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub key: Option<String>,
+}
+#[derive(Deserialize, JsonSchema)]
+pub struct AddLabels {
+    /// owner/name
+    pub repo: String,
+    /// The number of an issue or pull request.
+    pub number: u64,
+    pub labels: Vec<String>,
+    // Labels come and go. Without a key of its own, adding one again later would be taken for a
+    // repeat of the first time and only look done. Workflow steps fill it in by themselves.
+    /// Same key, same change: repeating the call never does it twice. Use a new key for each new
+    /// decision to change labels.
+    pub key: String,
+}
+#[derive(Deserialize, JsonSchema)]
+pub struct RemoveLabel {
+    /// owner/name
+    pub repo: String,
+    /// The number of an issue or pull request.
+    pub number: u64,
+    pub label: String,
+    /// Same key, same change: repeating the call never does it twice. Use a new key for each new
+    /// decision to change labels.
+    pub key: String,
+}
 
 impl GitHub {
     pub fn new() -> Self {
         GitHub(Manifest {
             id: "github".into(),
             name: "GitHub".into(),
-            enables: "Read and open issues, comment on them, and follow your repositories.".into(),
+            enables: "Read and open issues, comment on and label them, and review pull requests.".into(),
             category: "developer".into(),
             sign_in: vec![
                 SignIn {
@@ -66,20 +113,20 @@ impl GitHub {
                     vec![Field::secret(
                         "token",
                         "Personal access token",
-                        "GitHub Settings, Developer settings, Fine-grained tokens. Give Issues read and write on the repositories you choose.",
+                        "GitHub Settings, Developer settings, Fine-grained tokens. Give Issues and Pull requests read and write on the repositories you choose.",
                     )],
                 ),
             ],
             scopes: vec![
-                scope("repo", "Read and open issues and comments in your repositories."),
+                scope("repo", "Read and open issues, add comments and labels, and review pull requests in your repositories."),
                 scope("read:user", "Know which account is connected."),
             ],
             cost: "Free.".into(),
             setup: strings(&[
-                "Simplest: create a fine-grained token with Issues read and write for the repositories you choose, and paste it here.",
+                "Simplest: create a fine-grained token with Issues and Pull requests read and write for the repositories you choose, and paste it here.",
                 "Or register an OAuth app with Device Flow turned on, paste its client ID, and enter the code GitHub shows.",
             ]),
-            capabilities: strings(&["open issues", "list issues", "comment on issues", "track bugs"]),
+            capabilities: strings(&["open issues", "list issues", "comment on issues", "label issues", "review pull requests", "track bugs"]),
             triggers: vec![],
             alternatives: vec![],
             keywords: strings(&["github", "issues", "bugs", "repository", "code", "pull requests"]),
@@ -108,6 +155,28 @@ impl GitHub {
                     "Add a comment to an issue or pull request.",
                 )
                 .recipient("repo"),
+                verb::<Review>(
+                    "review",
+                    "Review a GitHub pull request",
+                    Effect::Send,
+                    "Approve a pull request, request changes or leave a review comment, on the exact commit that was reviewed.",
+                )
+                .recipient("repo")
+                .words("body"),
+                verb::<AddLabels>(
+                    "add_labels",
+                    "Add GitHub labels",
+                    Effect::Send,
+                    "Add labels to an issue or pull request. Labels it already has stay. GitHub creates a label that the repository does not have yet.",
+                )
+                .recipient("repo"),
+                verb::<RemoveLabel>(
+                    "remove_label",
+                    "Remove a GitHub label",
+                    Effect::Send,
+                    "Take one label off an issue or pull request. A label that is already gone is fine.",
+                )
+                .recipient("repo"),
             ],
         })
     }
@@ -118,6 +187,90 @@ async fn gh(c: &Conn, r: impl Fn(&chausar_kernel::Secret) -> reqwest::RequestBui
         r(t).header("accept", "application/vnd.github+json").header("x-github-api-version", "2022-11-28")
     })
     .await
+}
+
+/// What can be told from the request alone, so nobody is asked about one that cannot work. Looked at
+/// again when it runs, as the owner may have changed it.
+pub(crate) fn github_ready(verb: &str, input: &Value) -> Result<()> {
+    match verb {
+        "review" => {
+            let r: Review = parse(input.clone())?;
+            gh_repo(&r.repo)?;
+            if r.decision != Decision::Approve && r.words().is_none() {
+                return Err(Error::invalid("Say what the review should tell them."));
+            }
+            if !matches!(r.commit.len(), 40 | 64) || !r.commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(Error::invalid("Give the full SHA of the commit that was reviewed."));
+            }
+        }
+        "add_labels" => {
+            let i: AddLabels = parse(input.clone())?;
+            gh_repo(&i.repo)?;
+            if i.labels.is_empty() || i.labels.iter().any(|l| nameless(l)) {
+                return Err(Error::invalid("Say which label."));
+            }
+        }
+        "remove_label" => {
+            let i: RemoveLabel = parse(input.clone())?;
+            gh_repo(&i.repo)?;
+            if nameless(&i.label) {
+                return Err(Error::invalid("Say which label."));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+/// An address drops these, and then removing one label would remove all of them.
+fn nameless(label: &str) -> bool {
+    matches!(label.trim(), "" | "." | "..")
+}
+impl Review {
+    fn words(&self) -> Option<&str> {
+        self.body.as_deref().map(str::trim).filter(|b| !b.is_empty())
+    }
+}
+fn gh_repo(repo: &str) -> Result<(&str, &str)> {
+    let plain = |s: &str| {
+        !matches!(s, "" | "." | "..")
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    repo.split_once('/')
+        .filter(|(o, n)| plain(o) && plain(n))
+        .ok_or_else(|| Error::invalid("Give the repository as owner/name."))
+}
+/// The address of something in a repository. Each part is one segment, so no name can reach further.
+fn gh_url(c: &Conn, repo: &str, tail: &[&str]) -> Result<reqwest::Url> {
+    let (owner, name) = gh_repo(repo)?;
+    let mut url = reqwest::Url::parse(&c.base()).map_err(|e| Error::internal(e.to_string()))?;
+    url.path_segments_mut()
+        .map_err(|()| Error::internal("GitHub's address cannot have a path"))?
+        .pop_if_empty()
+        .extend(["repos", owner, name])
+        .extend(tail);
+    Ok(url)
+}
+fn label_names(v: &Value) -> Vec<&str> {
+    v.as_array().into_iter().flatten().filter_map(|l| l["name"].as_str()).collect()
+}
+/// Hold a review to the commit it is about. An approval may have waited while more was pushed.
+async fn still_at(c: &Conn, r: &Review, number: &str) -> Result<()> {
+    let url = gh_url(c, &r.repo, &["pulls", number])?;
+    let pull = gh(c, |t| c.http().get(url.clone()).bearer_auth(t.expose())).await.map_err(|e| {
+        // This only looks, so a lost answer leaves nothing in doubt.
+        if crate::http::maybe_happened(&e) {
+            Error::unavailable("GitHub could not be asked about this pull request.")
+                .recovery("Nothing was sent. Try again later.")
+                .data(json!({ "sent": false }))
+        } else {
+            e
+        }
+    })?;
+    if !pull["head"]["sha"].as_str().is_some_and(|now| now.eq_ignore_ascii_case(&r.commit)) {
+        return Err(Error::conflict("This pull request has changed since it was reviewed.")
+            .recovery("Look at its latest commit, then review it again."));
+    }
+    Ok(())
 }
 
 #[async_trait::async_trait]
@@ -136,6 +289,7 @@ impl Connector for GitHub {
     }
     async fn call(&self, c: &Conn, verb: &str, input: Value) -> Result<Value> {
         let b = c.base();
+        github_ready(verb, &input)?;
         match verb {
             "issues" => {
                 let r: Repo = parse(input)?;
@@ -173,6 +327,45 @@ impl Connector for GitHub {
                 let body = json!({ "body": i.body });
                 let v = gh(c, |t| c.http().post(&url).bearer_auth(t.expose()).json(&body)).await?;
                 Ok(json!({ "id": v["id"].to_string(), "url": v["html_url"] }))
+            }
+            "review" => {
+                let r: Review = parse(input)?;
+                let number = r.number.to_string();
+                let url = gh_url(c, &r.repo, &["pulls", &number, "reviews"])?;
+                still_at(c, &r, &number).await?;
+                let mut body = json!({
+                    "commit_id": r.commit,
+                    "event": match r.decision {
+                        Decision::Approve => "APPROVE",
+                        Decision::RequestChanges => "REQUEST_CHANGES",
+                        Decision::Comment => "COMMENT",
+                    },
+                });
+                if let Some(w) = r.words() {
+                    body["body"] = json!(w);
+                }
+                let v = gh(c, |t| c.http().post(url.clone()).bearer_auth(t.expose()).json(&body)).await?;
+                Ok(json!({ "id": v["id"].to_string(), "url": v["html_url"], "state": v["state"] }))
+            }
+            "add_labels" => {
+                let i: AddLabels = parse(input)?;
+                let labels: Vec<&str> = i.labels.iter().map(|l| l.trim()).collect();
+                let url = gh_url(c, &i.repo, &["issues", &i.number.to_string(), "labels"])?;
+                let body = json!({ "labels": labels });
+                let v = gh(c, |t| c.http().post(url.clone()).bearer_auth(t.expose()).json(&body)).await?;
+                Ok(json!({ "labels": label_names(&v) }))
+            }
+            "remove_label" => {
+                let i: RemoveLabel = parse(input)?;
+                let url = gh_url(c, &i.repo, &["issues", &i.number.to_string(), "labels", i.label.trim()])?;
+                match gh(c, |t| c.http().delete(url.clone()).bearer_auth(t.expose())).await {
+                    Ok(v) => Ok(json!({ "labels": label_names(&v), "removed": true })),
+                    // The same answer code as for an issue that is not there, told apart by its words.
+                    Err(e) if e.code == Code::NotFound && e.message.contains("Label does not exist") => {
+                        Ok(json!({ "removed": false }))
+                    }
+                    Err(e) => Err(e),
+                }
             }
             v => Err(unknown_verb(&self.0.name, v)),
         }

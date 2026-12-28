@@ -203,6 +203,20 @@ pub fn fire(
     note: Option<String>,
     starters: Hands,
 ) -> Result<Option<String>> {
+    fire_about(tx, t, source, key, input, note, starters, None)
+}
+/// `fire`, for an occurrence about one issue or pull request, which has its runs in order.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fire_about(
+    tx: &Tx,
+    t: &Trigger,
+    source: Source,
+    key: &str,
+    input: Value,
+    note: Option<String>,
+    starters: Hands,
+    item: Option<String>,
+) -> Result<Option<String>> {
     let w = library::get_row(tx, &t.workflow_id)?;
     let (true, WorkflowState::Live, Some(version)) = (t.enabled, w.state, w.live_version) else {
         return Ok(None);
@@ -262,7 +276,7 @@ pub fn fire(
             cause: Cause { source, by: "system:workflows".into(), key: Some(key.into()) },
             trigger_node: Some(t.node_id.clone()),
             input,
-            options: Options::default(),
+            options: Options { item, ..Options::default() },
             hands,
         },
     )?;

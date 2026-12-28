@@ -128,6 +128,32 @@ impl<'a> Event<'a> {
         })
     }
 
+    /// The one issue or pull request this is about. They share their numbers in a repository, so a
+    /// comment on a pull request is in line with its pushes. CI for several is about none of them.
+    pub(super) fn item(&self) -> Option<String> {
+        let b = self.body;
+        let repo = &b["repository"];
+        let place = match (repo["id"].as_u64(), repo["full_name"].as_str()) {
+            (Some(id), _) => id.to_string(),
+            (None, Some(name)) if !name.is_empty() => name.to_ascii_lowercase(),
+            _ => return None,
+        };
+        let number = if self.kind.starts_with("pull_request") {
+            b["pull_request"]["number"].as_u64().or_else(|| b["number"].as_u64())?
+        } else if self.kind.starts_with("issue") {
+            b["issue"]["number"].as_u64()?
+        } else {
+            // GitHub also lists pull requests that other repositories have open from this branch.
+            let mut all = self
+                .pulls()
+                .filter(|p| p["base"].get("repo").is_none_or(|base| same_repo(repo, base)))
+                .filter_map(|p| p["number"].as_u64());
+            let first = all.next()?;
+            all.all(|n| n == first).then_some(first)?
+        };
+        Some(format!("github:{place}#{number}"))
+    }
+
     /// CI redeliveries can have new timestamps and new delivery IDs. Only runs and
     /// jobs carry attempt identities. A check suite ID can be reused on a rerun.
     pub(super) fn attempt(&self) -> Option<String> {
@@ -147,5 +173,37 @@ impl<'a> Event<'a> {
             return None;
         }
         Some(format!("github:{}:{repo}:{id}:{attempt}:{action}:{result}", self.kind))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_event_is_about_one_item_or_none() {
+        let item = |mut body: Value| {
+            body["repository"] = json!({"id": 5, "full_name": "Sample/Shop"});
+            Event::read(&body).unwrap().item()
+        };
+        let seven = Some("github:5#7".to_string());
+        assert_eq!(item(json!({"issue": {"number": 7}})), seven);
+        // A pull request and the comments on it share a line, whichever event brings them.
+        assert_eq!(item(json!({"pull_request": {"number": 7}, "review": {}})), seven);
+        assert_eq!(item(json!({"issue": {"number": 7, "pull_request": {}}, "comment": {}})), seven);
+        assert_eq!(item(json!({"number": 7, "pull_request": {}})), seven);
+        let ci = |pulls: Value| item(json!({"workflow_run": {"pull_requests": pulls}}));
+        let of = |repo: u64, n: u64| json!({"number": n, "base": {"repo": {"id": repo}}});
+        assert_eq!(ci(json!([of(5, 7), of(5, 7)])), seven);
+        assert_eq!(ci(json!([of(6, 9), of(5, 7)])), seven, "another repository's number is not ours");
+        assert_eq!(ci(json!([of(5, 7), of(5, 9)])), None);
+        assert_eq!(ci(json!([of(6, 9)])), None);
+        assert_eq!(ci(json!([])), None);
+        assert_eq!(item(json!({"ref": "refs/heads/main", "before": "a", "after": "b"})), None);
+
+        let named = json!({"issue": {"number": 7}, "repository": {"full_name": "Sample/Shop"}});
+        assert_eq!(Event::read(&named).unwrap().item().as_deref(), Some("github:sample/shop#7"));
+        assert_eq!(Event::read(&json!({"issue": {"number": 7}})).unwrap().item(), None);
     }
 }

@@ -305,11 +305,14 @@ pub async fn run(ctx: &Ctx, i: WorkflowStart, test_id: Option<String>) -> Result
             return Err(Error::not_found("run", r));
         }
     }
-    // A run that starts in the middle has the start it had before.
-    let input = match (&i.from_run, i.input.is_empty()) {
-        (Some(r), true) => ctx.read(|c| store::run(c, r))?.input,
-        _ if by_hand => start::form_input(&plan, i.input)?,
-        _ => Value::Object(i.input),
+    // A run that starts in the middle has the start it had before, and its place in line.
+    let (input, item) = match (&i.from_run, i.input.is_empty()) {
+        (Some(r), true) => {
+            let old = ctx.read(|c| store::run(c, r))?;
+            (old.input, old.options.item)
+        }
+        _ if by_hand => (start::form_input(&plan, i.input)?, None),
+        _ => (Value::Object(i.input), None),
     };
     let source = match (&ctx.actor, &test_id) {
         (_, Some(_)) => Source::Test,
@@ -385,6 +388,7 @@ pub async fn run(ctx: &Ctx, i: WorkflowStart, test_id: Option<String>) -> Result
                     from_run: i.from_run,
                     pins: i.pins,
                     test_id,
+                    item,
                     ..Options::default()
                 },
                 hands,
@@ -840,6 +844,10 @@ pub fn register(s: &mut Setup) {
                         return Err(Error::conflict("It belongs to another run, which stopped as well.")
                             .recovery("Continue that one; this one follows."));
                     }
+                }
+                if start::behind(tx, &r)? {
+                    return Err(Error::conflict("Another run is working on the same issue or pull request.")
+                        .recovery("Wait for it to finish, or stop it first."));
                 }
                 crate::routines::continuing(tx, &r)?;
                 start::touched_by(tx, &r, by)?;

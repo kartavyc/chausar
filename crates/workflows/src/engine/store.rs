@@ -117,6 +117,10 @@ pub struct Options {
     /// The review that started this attempt, for a repeated confirmation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_review: Option<String>,
+    /// The issue or pull request a signed delivery is about. Live runs of one workflow for the
+    /// same item go one at a time, oldest first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "WorkflowRunError")]

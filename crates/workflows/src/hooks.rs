@@ -383,11 +383,19 @@ pub(crate) fn local(tx: &Tx, t: &Trigger, key: &str, body: Value, starters: Hand
     if !matches(only, &input["body"], None) {
         return Ok(Delivery::Filtered);
     }
-    fire(tx, t, key, input, starters)
+    // Only a signed delivery says which issue or pull request it is about.
+    fire(tx, t, key, input, starters, None)
 }
 
-fn fire(tx: &Tx, t: &Trigger, key: &str, input: Value, starters: Hands) -> Result<Delivery> {
-    let run = trigger::fire(tx, t, Source::Webhook, key, input, None, starters)?;
+fn fire(
+    tx: &Tx,
+    t: &Trigger,
+    key: &str,
+    input: Value,
+    starters: Hands,
+    item: Option<String>,
+) -> Result<Delivery> {
+    let run = trigger::fire_about(tx, t, Source::Webhook, key, input, None, starters, item)?;
     Ok(run.map_or(Delivery::Duplicate, Delivery::Started))
 }
 
@@ -437,6 +445,7 @@ fn accept(
         Proof::Signature(s) => format!("sig:{s}"),
         Proof::SignedId(id) => format!("signed:{id}"),
     });
+    let item = event.as_ref().and_then(github::Event::item);
     let attempt = event.and_then(|e| e.attempt());
     k.db().write_as("system:workflows", |tx| {
         // Parsing large bodies happens outside the writer. A pause, republish or key
@@ -469,7 +478,7 @@ fn accept(
             Some(n) => format!("call:{}", n.chars().take(300).collect::<String>()),
             None => format!("call:{}", chausar_kernel::new_id("in")),
         };
-        Ok(Ok(fire(tx, &current, &key, input, vec![])?))
+        Ok(Ok(fire(tx, &current, &key, input, vec![], item)?))
     })
 }
 

@@ -7,6 +7,7 @@ export const hi: Words = {
   "Your Linq plan and carrier charges apply.": "Linq प्लान और मोबाइल सेवा के शुल्क लागू होंगे।",
   "Only the owner on this computer can manage or reply through Linq.":
     "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक Linq का कनेक्शन संभाल सकते हैं या उससे जवाब भेज सकते हैं।",
+  "Use a new key. Nothing was sent this time.": "नई कुंजी इस्तेमाल करें। इस बार कुछ नहीं भेजा गया।",
   "Use the Linq connection form. Disconnect first to change the line, agent or API address.":
     "Linq का कनेक्शन फ़ॉर्म इस्तेमाल करें। नंबर, एजेंट या API पता बदलने से पहले कनेक्शन हटाएँ।",
   "Check the Linq line and its agent in Connections, then review the latest direct message in Inbox.":
@@ -23,6 +24,8 @@ export const hi: Words = {
     "हर जवाब भेजने से पहले Linq से चैट और दोनों नंबरों की पुष्टि होती है।",
   "Check the conversation in Linq and settle the receipt in Activity before sending again.":
     "दोबारा भेजने से पहले Linq में बातचीत जाँचें और गतिविधि में रसीद पर नतीजा दर्ज करें।",
+  "Say what the review should tell them.": "बताएँ कि समीक्षा में उनसे क्या कहना है।",
+  "Say which label.": "बताएँ कि कौन सा लेबल।",
   "Shorten this Linq reply to 670 characters. Some emoji count as two.":
     "Linq का जवाब 670 अक्षरों तक रखें। कुछ इमोजी दो अक्षर गिने जाते हैं।",
   "Send a Linq message to {to}": "{to} को Linq पर संदेश भेजें",
@@ -36,9 +39,12 @@ export const hi: Words = {
   "This deletion needs a separate owner review.": "इसे हटाने के लिए मालिक की अलग से मंज़ूरी चाहिए।",
   "Check the selected API action, its identifiers and the Send setting in Connections.":
     "कनेक्शन में चुनी हुई API कार्रवाई, उसकी आईडी और भेजने की सेटिंग जाँचें।",
+  "Look at its latest commit, then review it again.": "इसका सबसे नया कमिट देखें, फिर दोबारा समीक्षा करें।",
   "Look up Executor actions": "Executor की कार्रवाइयाँ देखें",
   "The installed tool server program is missing or has changed.":
     "इंस्टॉल किया हुआ टूल सर्वर प्रोग्राम नहीं मिला या बदल गया है।",
+  "Read and open issues, comment on and label them, and review pull requests.":
+    "इश्यू पढ़ें और खोलें, उन पर टिप्पणी करें और लेबल लगाएँ, और पुल रिक्वेस्ट की समीक्षा करें।",
   "Review a local replacement for a failed MCP server": "बंद पड़े MCP सर्वर के लिए नए लोकल प्रोग्राम की समीक्षा करें",
   "Install and check a reviewed local MCP program": "समीक्षा किया हुआ लोकल MCP प्रोग्राम इंस्टॉल करके जाँचें",
   "Review the tool server and its replacement program again.":
@@ -71,6 +77,8 @@ export const hi: Words = {
   "Check voice note writing": "वॉइस नोट को लिखने की सेटिंग देखें",
   "Choose whether voice notes are written down": "चुनें कि वॉइस नोट को लिखना है या नहीं",
   "Open a voice note": "वॉइस नोट खोलें",
+  "This key was used for a different GitHub action.": "यह कुंजी GitHub के किसी दूसरे काम के लिए इस्तेमाल हो चुकी है।",
+  "This pull request has changed since it was reviewed.": "समीक्षा के बाद यह पुल रिक्वेस्ट बदल गई है।",
   "This voice note cannot be written down again.": "इस वॉइस नोट को दोबारा नहीं लिखा जा सकता।",
   "This voice note's file is not on this computer.": "इस वॉइस नोट की फ़ाइल इस कंप्यूटर पर नहीं है।",
   "Voice notes can only be written down for a connected Telegram bot.":
@@ -81,6 +89,7 @@ export const hi: Words = {
     "जिस खाते पर यह वॉइस नोट आया है, उसमें वॉइस नोट लिखने की सुविधा बंद है।",
   "Cancel a sender pairing code": "भेजने वाले को जोड़ने का कोड रद्द करें",
   "Check sender pairing": "भेजने वाले का जुड़ाव जाँचें",
+  "GitHub could not be asked about this pull request.": "इस पुल रिक्वेस्ट के बारे में GitHub से पूछा नहीं जा सका।",
   "Give it to the person another way, such as in person or by phone.":
     "इसे उस व्यक्ति को किसी और तरीके से दें, जैसे मिलकर या फ़ोन पर।",
   "Leave the pairing code out of this message.": "इस संदेश से जोड़ने का कोड हटा दें।",
@@ -587,6 +596,8 @@ export const hi: Words = {
   "matched Message-ID in Sent": "भेजे गए ईमेल में वही Message-ID मिला",
   "Check the original Gmail Sent folder": "जिस Gmail खाते से भेजा था, उसके भेजे गए ईमेल जाँचें",
   "Could not check Gmail. Nothing was resent.": "Gmail जाँचा नहीं जा सका। कुछ भी दोबारा नहीं भेजा गया।",
+  "Give the full SHA of the commit that was reviewed.": "जिस कमिट की समीक्षा हुई, उसका पूरा SHA दें।",
+  "Give the repository as owner/name.": "रिपॉज़िटरी को owner/name के रूप में दें।",
   "Gmail did not return a message reference. Check Sent before writing again.":
     "Gmail से संदेश की पहचान नहीं मिली। दोबारा लिखने से पहले भेजे गए ईमेल जाँचें।",
   "Gmail needs a pause. Check Sent again later.": "Gmail ने रुकने को कहा है। भेजे गए ईमेल थोड़ी देर बाद फिर जाँचें।",
@@ -924,8 +935,6 @@ export const hi: Words = {
     "Razorpay हर सफल भुगतान पर शुल्क लेता है, ज़्यादातर तरीकों के लिए लगभग 2%। कोई मासिक शुल्क नहीं।",
   "Read an MCP resource": "MCP संसाधन पढ़ें",
   "Read an inbox conversation": "इनबॉक्स की बातचीत पढ़ें",
-  "Read and open issues, comment on them, and follow your repositories.":
-    "इश्यू पढ़ें और खोलें, उन पर टिप्पणी करें, और अपनी रिपॉज़िटरी को फ़ॉलो करें।",
   "Read and send email from any mailbox, such as Zoho, Fastmail, your web host or a company server.":
     "किसी भी मेलबॉक्स से ईमेल पढ़ें और भेजें, जैसे Zoho, Fastmail, आपका वेब होस्ट या कंपनी का सर्वर।",
   "Read any public web page as clean text, and search Wikipedia, without an account.":
@@ -1341,4 +1350,5 @@ export const hi: Words = {
   "This visit did not use streaming captions.": "इस बार की बैठक में लाइव स्ट्रीमिंग कैप्शन इस्तेमाल नहीं हुए।",
   "Streaming captions are available only during the meeting.": "स्ट्रीमिंग कैप्शन केवल बैठक के दौरान उपलब्ध हैं।",
   "Stop sharing live captions with Chausar": "चौसर के साथ लाइव कैप्शन साझा करना बंद करें",
+  "Nothing was sent. Try again later.": "कुछ नहीं भेजा गया। बाद में फिर कोशिश करें।",
 };

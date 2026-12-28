@@ -50,6 +50,8 @@ export const hi: Words = {
     "फ़ाइलों की जाँच और दोहराए जाने वाले काम के लिए एक ही एजेंट चुनें।",
   "A check script can only be given what this engine already holds.":
     "जाँच वाली स्क्रिप्ट को सिर्फ़ वही जानकारी दी जा सकती है जो इस इंजन में पहले से है।",
+  "Another run is working on the same issue or pull request.":
+    "इसी इश्यू या पुल रिक्वेस्ट पर दूसरा रन काम कर रहा है।",
   "Approve a routine's check script": "नियमित काम की जाँच वाली स्क्रिप्ट मंज़ूर करें",
   "Choose a JavaScript file from this workspace.": "इस कार्यस्थल से कोई JavaScript फ़ाइल चुनें।",
   "Choose an MCP event or a check script, not both.": "MCP घटना या जाँच वाली स्क्रिप्ट में से एक चुनें, दोनों नहीं।",

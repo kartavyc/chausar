@@ -303,6 +303,7 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
         options: Options {
             retry_of: Some(old.id.clone()),
             retry_review: Some(fingerprint),
+            item: old.options.item.clone(),
             ..Options::default()
         },
     };

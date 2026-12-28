@@ -4,8 +4,9 @@ mod common;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use chausar_kernel::{Code, Kernel, testkit};
 use chausar_server::Routes;
-use common::{Bench, lines, node};
+use common::{Bench, crash, lines, node, tool, until};
 use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -21,12 +22,15 @@ struct Hook {
 
 impl Hook {
     async fn live(b: &Bench, config: Value) -> Self {
-        let id = b
-            .live(json!({
-                "nodes":[node("in","trigger",config),node("done","end",json!({}))],
-                "edges":lines("in>done")
-            }))
-            .await;
+        let definition = json!({
+            "nodes":[node("in","trigger",config),node("done","end",json!({}))],
+            "edges":lines("in>done")
+        });
+        Self::of(b, definition).await
+    }
+
+    async fn of(b: &Bench, definition: Value) -> Self {
+        let id = b.live(definition).await;
         let setup = b.op("workflows.hook_secret", json!({"workflow_id":id,"node_id":"in"})).await;
         Self {
             app: chausar_workflows::Hooks.routes(&b.k),
@@ -272,4 +276,97 @@ async fn github_jobs_and_nested_check_suites_require_consistent_branch_provenanc
     check["check_run"]["check_suite"]["pull_requests"][0]["head"]["repo"]["id"] = json!(5);
     assert_eq!(hook.github(&check, "check", false).await.0, 202);
     assert_eq!(b.sql("SELECT id FROM workflow_runs").len(), 2);
+}
+
+/// Every run of this one asks before it sends, so it stays open for as long as the test needs.
+async fn asking(b: &Bench) -> Hook {
+    let definition = json!({
+        "nodes":[node("in","trigger",json!({"on":"webhook","check":"body_signature"})),
+            tool("send","shop.send",json!({"to":"team","text":"{{ trigger.body.action }}"}))],
+        "edges":lines("in>send")
+    });
+    Hook::of(b, definition).await
+}
+fn issue(repo: u64, number: u64, action: &str) -> Value {
+    json!({"action":action,"repository":{"id":repo,"full_name":"sample/shop"},"issue":{"number":number}})
+}
+async fn started(hook: &Hook, payload: &Value) -> String {
+    let (status, body) = hook.github(payload, payload["action"].as_str().unwrap(), false).await;
+    assert_eq!(status, 202, "{body}");
+    body["run_id"].as_str().unwrap().into()
+}
+async fn state(k: &Kernel, run: &str) -> String {
+    let view = testkit::owner(k).call("workflows.run_get", json!({"id":run})).await.unwrap();
+    view["state"].as_str().unwrap().into()
+}
+async fn answer(k: &Kernel, run: &str, approve: bool) {
+    let view = until(k, run, &["waiting"]).await;
+    let id = view["waits"][0]["key"].as_str().unwrap().strip_prefix("approval:").unwrap();
+    testkit::owner(k)
+        .call("approvals.answer", json!({"id":id,"seen":testkit::seen(id),"approve":approve}))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn github_runs_for_one_item_keep_their_order_through_approval_and_restart() {
+    let b = Bench::new().await;
+    let hook = asking(&b).await;
+    let first = started(&hook, &issue(5, 7, "opened")).await;
+    until(&b.k, &first, &["waiting"]).await;
+    // A comment on the pull request with that number belongs behind it, and so does what follows.
+    let mut comment = issue(5, 7, "created");
+    comment["issue"]["pull_request"] = json!({});
+    comment["comment"] = json!({"id":1});
+    let second = started(&hook, &comment).await;
+    let third = started(&hook, &issue(5, 7, "closed")).await;
+    // Another number, or the same number somewhere else, waits for nobody.
+    for other in [issue(5, 8, "eight"), issue(6, 7, "elsewhere")] {
+        until(&b.k, &started(&hook, &other).await, &["waiting"]).await;
+    }
+    assert_eq!(hook.github(&comment, "again", false).await.1["duplicate"], true);
+    assert_eq!((state(&b.k, &second).await, state(&b.k, &third).await), ("queued".into(), "queued".into()));
+
+    let k = crash(&b.k, &b.w).await;
+    until(&k, &first, &["waiting"]).await;
+    assert_eq!(state(&k, &second).await, "queued", "an open question keeps its turn after a restart");
+    for (run, next) in [(&first, Some(&second)), (&second, Some(&third)), (&third, None)] {
+        answer(&k, run, true).await;
+        until(&k, run, &["done"]).await;
+        if let Some(next) = next {
+            until(&k, next, &["waiting"]).await;
+        }
+    }
+    let sent = b.w.done.lock().unwrap().clone();
+    assert_eq!(sent, ["send team opened", "send team created", "send team closed"]);
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_github_run_that_failed_gives_up_its_turn_and_continues_only_when_the_item_is_free() {
+    let b = Bench::new().await;
+    let hook = asking(&b).await;
+    let first = started(&hook, &issue(5, 7, "opened")).await;
+    let second = started(&hook, &issue(5, 7, "edited")).await;
+    answer(&b.k, &first, false).await;
+    until(&b.k, &first, &["failed"]).await;
+    until(&b.k, &second, &["waiting"]).await;
+    let again = json!({"id":first});
+    let e = b.owner().call("workflows.run_retry", again.clone()).await.unwrap_err();
+    assert_eq!(e.code, Code::Conflict, "{e:?}");
+    assert_eq!(state(&b.k, &first).await, "failed");
+
+    // The owner's replay of the same delivery takes its place at the end of the line.
+    let workflow = b.view(&first).await["workflow_id"].clone();
+    let replay = json!({"id":workflow,"trigger_node":"in","from_node":"send","from_run":first});
+    let replay = b.op("workflows.run", replay).await["id"].as_str().unwrap().to_string();
+    assert_eq!(state(&b.k, &replay).await, "queued");
+    b.op("workflows.run_cancel", json!({"id":second})).await;
+    until(&b.k, &replay, &["waiting"]).await;
+    b.op("workflows.run_cancel", json!({"id":replay})).await;
+
+    b.op("workflows.run_retry", again).await;
+    answer(&b.k, &first, true).await;
+    until(&b.k, &first, &["done"]).await;
+    assert_eq!(b.w.done(), ["send team opened"]);
 }

@@ -455,6 +455,11 @@ pub(crate) async fn run_checked(
         if direct && receipt.request != request {
             return Err(Error::conflict("This key was used for a different email or account."));
         }
+        // An earlier answer about another issue, review or label is not an answer to this one.
+        if m.id == "github" && receipt.request != request {
+            return Err(Error::conflict("This key was used for a different GitHub action.")
+                .recovery("Use a new key. Nothing was sent this time."));
+        }
         Ok(connector_result(&receipt.id, receipt.response.as_ref().unwrap_or(&Value::Null)))
     } else {
         adapter.call(&conn, &v.name, input).await
@@ -688,6 +693,9 @@ impl ToolSource for Tools {
         let Some((c, v)) = split(name) else { return Ok(()) };
         let (_, m) = self.0.connector(c)?;
         let Some(verb) = m.verbs.iter().find(|x| x.name == v) else { return Ok(()) };
+        if m.id == "github" {
+            crate::adapters::dev::github_ready(v, input)?;
+        }
         let wanted = input.get("connection_id").and_then(Value::as_str);
         let mailbox_organization = organize::needs_one_account(name);
         if wanted.is_none() && (verb.effect >= Effect::Send || mailbox_organization) && m.needs_account() {
