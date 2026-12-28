@@ -7,6 +7,7 @@ import { Button } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
 import { Link, usePlace } from "@/shell/router";
+import { HandoffReaction } from "./handoff-reaction";
 
 const needs = [
   "browser.chat_handoffs",
@@ -243,6 +244,12 @@ function BrowserHandoffCard({
               >
                 {item.clear_checkout ? t("Clear page and hand back") : t("Hand back")}
               </Button>
+              <HandoffReaction
+                key={JSON.stringify([item.tab, item.request, item.state, item.live, item.clear_checkout])}
+                item={item}
+                disabled={disabled || Boolean(busy)}
+                onConfirm={(trigger) => act("return", trigger)}
+              />
             </>
           )}
         </div>
