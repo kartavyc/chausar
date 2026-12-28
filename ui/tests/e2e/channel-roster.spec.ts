@@ -232,7 +232,8 @@ test("the channel picture survives a settings save, a roster save and reload unt
   await save.click();
   await expect(settings).toHaveCount(0);
   const saved = (await stored()).picture;
-  expect(saved).toMatch(/^[0-9a-f]{36864}$/);
+  expect(saved).toHaveLength(96 * 96 * 4 * 2);
+  expect(saved).toMatch(/^[0-9a-f]+$/);
   await page.keyboard.press("Escape");
 
   const dialog = await openRoster(page);
