@@ -1308,7 +1308,7 @@ pub(crate) fn save_checked(
     ws: &str,
     i: TypeSave,
     actor: &Actor,
-    check: impl FnOnce(Option<&TypeDef>, &TypeDef, &[(String, Value)]) -> Result<()>,
+    check_changes: impl FnOnce(Option<&TypeDef>, &TypeDef, &[(String, Value)]) -> Result<()>,
 ) -> Result<TypeDef> {
     let known: Vec<String> = list(tx, ws)?.into_iter().map(|t| t.name).chain([i.name.clone()]).collect();
     let base = builtin(&i.name);
@@ -1444,7 +1444,7 @@ pub(crate) fn save_checked(
             }
         }
     }
-    check(old.as_ref(), &next, &backfill)?;
+    check_changes(old.as_ref(), &next, &backfill)?;
     let mut stored_def = next.clone();
     stored_def.version = 0;
     let def = serde_json::to_string(&stored_def)?;
