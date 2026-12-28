@@ -151,7 +151,7 @@ fn held(t: &LiveTab, generation: usize) -> bool {
         || t.with_owner()
         || crate::checkout::tracking(t)
         || lock(&t.dialog).is_some()
-        || !lock(&t.inflight).is_empty()
+        || !lock(&t.sending).is_empty()
 }
 
 fn can_restore(k: &Kernel, t: &LiveTab) -> bool {

@@ -133,6 +133,8 @@ pub struct LiveTab {
     /// Requests under way: id and when it started.
     pub inflight: Mutex<HashMap<String, i64>>,
     pub last_net: AtomicI64,
+    /// Stop cleanup while a page sends data. A detached frame can leave a stale navigation in inflight.
+    sending: Mutex<HashSet<String>>,
     /// Kernel time of the last use, independently of sibling pages.
     last_used: AtomicI64,
     /// Keep the session visible to Chrome events until Page.close finishes.
@@ -498,6 +500,7 @@ impl Hub {
             frames: Mutex::default(),
             inflight: Mutex::default(),
             last_net: AtomicI64::new(0),
+            sending: Mutex::default(),
             last_used: AtomicI64::new(k.now()),
             unloading: AtomicBool::new(false),
             watching: AtomicUsize::new(0),
@@ -1047,9 +1050,10 @@ async fn handle(
         }
         "Network.requestWillBeSent" => {
             if let (Some(t), Some(id)) =
-                (ev.session.as_deref().and_then(|s| tab_by_session(hub, cdp, s)), p["requestId"].as_str())
+                (ev.session.as_deref().and_then(|s| tab_of(hub, cdp, s)), p["requestId"].as_str())
             {
                 if matches!(p["request"]["method"].as_str(), Some("POST" | "PUT" | "PATCH")) {
+                    lock(&t.sending).insert(id.to_owned());
                     hub.used(&t, k);
                 }
                 lock(&t.inflight).insert(id.to_string(), wall());
@@ -1060,6 +1064,7 @@ async fn handle(
             // A frame's request can finish on the frame's own session.
             if let Some(id) = p["requestId"].as_str() {
                 for t in lock(&hub.tabs).values().filter(|t| Arc::ptr_eq(&t.cdp, cdp)) {
+                    lock(&t.sending).remove(id);
                     if lock(&t.inflight).remove(id).is_some() {
                         t.last_net.store(wall(), Ordering::SeqCst);
                     }

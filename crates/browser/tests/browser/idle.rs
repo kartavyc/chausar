@@ -205,26 +205,26 @@ async fn an_idle_agent_page_sleeps_and_resumes_alongside_active_work() {
     fixture::known(&k, &base);
     let agent = testkit::agent(&k, "agent_a");
     let hub = Hub::of(&k).unwrap();
-    let article = open(&agent, &format!("{base}/article")).await;
+    let home = open(&agent, &format!("{base}/")).await;
     let form = open(&agent, &format!("{base}/form")).await;
-    let active = open(&agent, &format!("{base}/")).await;
+    let active = open(&agent, &format!("{base}/article")).await;
     eval(&hub.live(&form).unwrap(), r#"document.querySelector("textarea").value="Unfinished";"#)
         .await
         .unwrap();
-    let in_use = hub.live(&article).unwrap();
+    let in_use = hub.live(&home).unwrap();
     k.clock().advance(16 * MINUTE);
     snap(&agent, &active).await;
     hub.sweep(&k, 10 * MINUTE).await;
-    assert!(hub.is_live(&article));
+    assert!(hub.is_live(&home));
     drop(in_use);
     hub.sweep(&k, 10 * MINUTE).await;
-    assert!(!hub.is_live(&article));
+    assert!(!hub.is_live(&home));
     assert!(hub.is_live(&form) && hub.is_live(&active));
-    let row = agent.call("browser.tab", json!({"tab":article})).await.unwrap();
+    let row = agent.call("browser.tab", json!({"tab":home})).await.unwrap();
     assert_eq!(row["state"], "agent");
     assert_eq!(row["live"], false);
-    let doc = snap(&agent, &article).await;
-    assert!(doc["snapshot"]["text"].as_str().unwrap().contains("Week one"));
+    let doc = snap(&agent, &home).await;
+    assert!(doc["snapshot"]["text"].as_str().unwrap().contains("Fixture home"));
     assert_eq!(
         eval(&hub.live(&form).unwrap(), r#"document.querySelector("textarea").value"#).await.unwrap(),
         "Unfinished"
