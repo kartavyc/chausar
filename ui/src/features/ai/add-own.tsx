@@ -3,17 +3,28 @@ import { type FormEvent, useRef, useState } from "react";
 import { type EngineError, type Provider, asError } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, Field, Input, Segmented, toast } from "@/kit";
+import { Button, Dialog, Field, Input, Segmented, Select, toast } from "@/kit";
 import { connectionAgreement, useAccessAttempt } from "./access-review";
 import { ManualModel, ScopeNote, useAccountSetup } from "./accounts";
 import { works } from "./ask";
 import type { LocalServerAddress } from "./local-server-discovery";
+import {
+  defaultProtocol,
+  keyFormat,
+  protocolLine,
+  protocolOptions,
+  protocolPaths,
+  useServerProtocols,
+} from "./server-protocol";
 import { useMayConnectAI } from "./where";
 
 export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: LocalServerAddress }) {
   const setup = useAccountSetup();
+  const protocols = useServerProtocols();
+  const [protocol, setProtocol] = useState(defaultProtocol);
   const [model, setModel] = useState("");
   const [kind, setKind] = useState<"server" | "program">("server");
+  const protocolUnavailable = kind === "server" && !protocols && protocol !== defaultProtocol;
   const [name, setName] = useState(() => (initial ? t("{name} server", { name: initial.name }) : ""));
   const [where, setWhere] = useState(initial?.base_url ?? "");
   const keyField = useRef<HTMLInputElement>(null);
@@ -27,7 +38,7 @@ export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: Lo
     run,
     pending: busy,
     dialog,
-  } = useAccessAttempt(JSON.stringify([kind, name, where, model]), useMayConnectAI());
+  } = useAccessAttempt(JSON.stringify([kind, name, where, model, protocol, protocols]), useMayConnectAI());
   const client = useQueryClient();
   // It stays in the list either way. Only one that replied is said to work.
   const saved = (p: Provider) => {
@@ -38,7 +49,7 @@ export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: Lo
     e.preventDefault();
     const label = name.trim();
     const location = where.trim();
-    if (busy || !label || !location) return;
+    if (busy || !label || !location || protocolUnavailable) return;
     const key = keyField.current?.value.trim() || undefined;
     clearKey();
     setError(undefined);
@@ -51,6 +62,7 @@ export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: Lo
             base_url: location,
             key,
             manual_model: (setup && model.trim()) || undefined,
+            ...(protocols ? { protocol } : {}),
           };
           return submit(() => call("providers.add", input));
         }
@@ -93,7 +105,11 @@ export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: Lo
               type="submit"
               form="own"
               busy={busy}
-              why={(!name.trim() || !where.trim()) && t("Fill in both first")}
+              why={
+                protocolUnavailable
+                  ? t("Chat Completions is the only protocol available right now.")
+                  : (!name.trim() || !where.trim()) && t("Fill in both first")
+              }
             >
               {t("Add and test")}
             </Button>
@@ -111,6 +127,7 @@ export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: Lo
                 setKind(v);
                 setWhere("");
                 setModel("");
+                setProtocol(defaultProtocol);
                 setError(undefined);
               }
             }}
@@ -132,7 +149,9 @@ export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: Lo
             label={kind === "server" ? t("Address") : t("Command")}
             hint={
               kind === "server"
-                ? t("It must speak OpenAI’s Chat Completions.")
+                ? t("Enter the API root, including the version if required, such as {example}.", {
+                    example: "https://example.com/v1",
+                  })
                 : t("It must speak the Agent Client Protocol.")
             }
             error={error && `${said(error.message)} ${said(error.recovery ?? "")}`}
@@ -150,9 +169,37 @@ export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: Lo
               }}
             />
           </Field>
+          {kind === "server" &&
+            (protocols || protocolUnavailable ? (
+              <Field
+                label={t("Server protocol")}
+                hint={t("Chausar adds {models} to find models and {endpoint} to send requests.", {
+                  models: "/models",
+                  endpoint: protocolPaths[protocol],
+                })}
+              >
+                <Select
+                  value={protocol}
+                  options={protocolOptions().map((option) => ({
+                    ...option,
+                    disabled: !protocols && option.value !== defaultProtocol,
+                  }))}
+                  disabled={busy}
+                  onChange={(next) => {
+                    if (next === protocol) return;
+                    clearKey();
+                    setProtocol(next);
+                    setModel("");
+                    setError(undefined);
+                  }}
+                />
+              </Field>
+            ) : (
+              <p className="text-sm text-fg2">{protocolLine(defaultProtocol)}</p>
+            ))}
           {kind === "server" && setup && <ManualModel value={model} onChange={setModel} disabled={busy} />}
           {kind === "server" && (
-            <Field label={t("Key")} optional>
+            <Field label={t("Key")} hint={keyFormat(protocol)} optional>
               <Input type="password" autoComplete="off" spellCheck={false} ref={keyField} disabled={busy} />
             </Field>
           )}

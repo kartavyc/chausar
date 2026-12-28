@@ -20,6 +20,7 @@ import { useAsk, useAsking } from "./ask";
 import { type Next, nextFor } from "./next";
 import { said as engine } from "@/i18n/said";
 import { said } from "./said";
+import { defaultProtocol, keyFormat, protocolLine } from "./server-protocol";
 import { connectionAgreement, useProviderAccess } from "./access-review";
 import { useMayConnectAI } from "./where";
 
@@ -97,7 +98,8 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
   const asking = useAsking()[p.id];
   const page = web(p.key_page);
   const own = p.kind === "local";
-  const server = setup && own && p.custom;
+  const server = own && p.custom;
+  const protocol = p.protocol ?? defaultProtocol;
   const moved = own && address.trim() !== (p.base_url ?? "");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -116,7 +118,9 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
             key: key || undefined,
             base_url: moved ? address.trim() : undefined,
             manual_model:
-              server && (moved || model.trim() !== (p.manual_model ?? "")) ? model.trim() : undefined,
+              setup && server && (moved || model.trim() !== (p.manual_model ?? ""))
+                ? model.trim()
+                : undefined,
             ...connectionAgreement(warning),
           }),
         field,
@@ -153,11 +157,21 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
         }
       >
         <form id="key" onSubmit={submit} className="flex flex-col gap-4">
+          {server && (
+            <div className="text-sm text-fg2">
+              <p className="font-medium">{protocolLine(protocol)}</p>
+              <p>{t("Add another connection to use a different protocol.")}</p>
+            </div>
+          )}
           <Field
             label={t("Key")}
             optional={own}
             error={error && `${engine(error.message)} ${engine(error.recovery ?? "")}`}
-            hint={t("Kept encrypted where Chausar runs, and never shown again.")}
+            hint={
+              server
+                ? `${keyFormat(protocol)} ${t("Kept encrypted where Chausar runs, and never shown again.")}`
+                : t("Kept encrypted where Chausar runs, and never shown again.")
+            }
           >
             <Input
               type="password"
@@ -170,7 +184,16 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
             />
           </Field>
           {own && (
-            <Field label={t("Address")} optional>
+            <Field
+              label={t("Address")}
+              hint={
+                server &&
+                t("Enter the API root, including the version if required, such as {example}.", {
+                  example: "https://example.com/v1",
+                })
+              }
+              optional
+            >
               <Input
                 value={address}
                 placeholder="http://127.0.0.1:11434/v1"
@@ -184,7 +207,7 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
               />
             </Field>
           )}
-          {server && <ManualModel value={model} onChange={setModel} disabled={pending} />}
+          {setup && server && <ManualModel value={model} onChange={setModel} disabled={pending} />}
           {p.custom && p.works_here != null && (
             <p className="text-sm text-mute">
               {t(

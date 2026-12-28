@@ -34,6 +34,7 @@ import { connectionAgreement, useProviderAccess } from "./access-review";
 import { type Next, costWords, nextFor, nextWords } from "./next";
 import { useMayConnectAI, useComputer } from "./where";
 import { said } from "./said";
+import { defaultProtocol, protocolLine } from "./server-protocol";
 import { removeWords, stopWords } from "./stopping";
 
 const states: StateWords = {
@@ -306,6 +307,11 @@ export function ProviderRow({
         }
       >
         {connectionError && <ErrorNote error={connectionError} />}
+        {server && (
+          <p className="pb-2 pl-11 text-sm text-mute narrow:pl-0">
+            {protocolLine(p.protocol ?? defaultProtocol)}
+          </p>
+        )}
         {p.connected && <Plan p={p} />}
         {promptCache && <ProviderPromptCache p={p} />}
         {p.connected && p.manual_model && (

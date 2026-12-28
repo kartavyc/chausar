@@ -120,6 +120,7 @@ function providerIdentity(p: Provider) {
     p.state,
     p.account,
     p.base_url,
+    p.protocol,
     p.hosts ?? [],
     p.fix?.kind,
   ]);

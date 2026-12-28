@@ -140,6 +140,19 @@ export const hi = {
   "Custom server. Processing and charges depend on its operator.":
     "अपना सर्वर। डेटा कहाँ इस्तेमाल होता है और शुल्क कितना है, यह उसके संचालक पर निर्भर है।",
   "Edit server": "सर्वर बदलें",
+  "Server protocol": "सर्वर प्रोटोकॉल",
+  "Server protocol · {protocol}": "सर्वर प्रोटोकॉल · {protocol}",
+  "OpenAI Chat Completions": "OpenAI चैट कम्प्लीशन्स",
+  "OpenAI Responses": "OpenAI रिस्पॉन्सेज़",
+  "Anthropic Messages": "Anthropic मैसेजेज़",
+  "Add another connection to use a different protocol.": "दूसरा प्रोटोकॉल इस्तेमाल करने के लिए नया कनेक्शन जोड़ें।",
+  "Chat Completions is the only protocol available right now.": "अभी सिर्फ़ चैट कम्प्लीशन्स प्रोटोकॉल उपलब्ध है।",
+  "Enter the API root, including the version if required, such as {example}.":
+    "API का मूल पता भरें। ज़रूरत हो तो वर्शन भी लिखें, जैसे {example}।",
+  "Chausar adds {models} to find models and {endpoint} to send requests.":
+    "Chausar मॉडल ढूँढने के लिए {models} और अनुरोध भेजने के लिए {endpoint} जोड़ता है।",
+  "The key is sent in the {header} header.": "कुंजी {header} हेडर में भेजी जाती है।",
+  "The key is sent as a Bearer token.": "कुंजी Bearer टोकन के रूप में भेजी जाती है।",
   "Remove {name}?": "{name} हटाएँ?",
   "All workspaces lose this connection. Agents using it will need another AI.":
     "सभी कार्यक्षेत्रों से यह कनेक्शन हट जाएगा। इसे इस्तेमाल करने वाले एजेंटों को दूसरी AI सेवा चाहिए होगी।",
