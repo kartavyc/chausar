@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Dashboard, Me, Published, PublishPreview } from "../../src/contracts";
-import { expect, test, type Stage } from "./fixtures";
+import { expect, KEYS, test, type Stage } from "./fixtures";
 import { caller } from "./seed";
 
 async function pair(app: Stage, page: Page, workspace: string) {
@@ -67,6 +67,7 @@ test("named devices read one page from the selected version and lose open views 
   browser,
 }) => {
   test.setTimeout(60_000);
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const ws = await app.workspace("Sample print workshop");
   const first = await draft(app, ws, "Early agenda for the owner");
   const second = await draft(app, ws, "Reviewed first agenda", first);
@@ -140,7 +141,7 @@ test("named devices read one page from the selected version and lose open views 
       reviewed.call("dashboards.page_reviewers", { ...target, version: current.version }, ws),
     ).rejects.toThrow();
 
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.getByLabel("Close", { exact: true }).click();
     await page.getByRole("button", { name: "Share live dashboard" }).click();
     const url = new URL(await page.getByRole("textbox", { name: "Live dashboard link" }).inputValue());
     expect(url.hash).toBe("");
@@ -179,6 +180,7 @@ test("named devices read one page from the selected version and lose open views 
 });
 
 test("Hindi page sharing recovers from a stale reviewed version", async ({ fresh: app, page, browser }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const ws = await app.workspace("Sample paper workshop");
   const first = await draft(app, ws, "Earlier paper agenda");
   const target = { id: first.id, page: "review" };
