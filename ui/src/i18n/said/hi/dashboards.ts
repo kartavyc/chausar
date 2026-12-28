@@ -197,4 +197,17 @@ export const hi: Words = {
   "Read one desktop page": "एक डेस्कटॉप पेज पढ़ें",
   "Check desktop launcher access": "डेस्कटॉप शॉर्टकट की पहुँच जाँचें",
   "Ask about one desktop page": "एक डेस्कटॉप पेज के बारे में पूछें",
+  "Routines on a dashboard's pages": "डैशबोर्ड के पेजों पर नियमित काम",
+  "Take a routine off a page": "पेज से नियमित काम हटाएँ",
+  "That dashboard page no longer exists.": "डैशबोर्ड का वह पेज अब मौजूद नहीं है।",
+  "This page has no open private chat with the agent that made it.":
+    "जिस एजेंट ने यह पेज बनाया, उसके साथ इसकी कोई खुली निजी चैट नहीं है।",
+  "Run the routine from Routines instead.": "इसकी जगह इसे नियमित कामों की सूची से चलाएँ।",
+  "A page can have up to 6 routine buttons.": "एक पेज पर नियमित कामों के ज़्यादा से ज़्यादा 6 बटन हो सकते हैं।",
+  "This routine is not on this page.": "यह नियमित काम इस पेज पर नहीं है।",
+  "Add it to the page first.": "पहले इसे पेज पर जोड़ें।",
+  "The page changed since you approved this routine on it.":
+    "इस पेज पर नियमित काम को मंज़ूरी देने के बाद पेज बदल गया है।",
+  "Look at the page again, then approve the routine for this version.":
+    "पेज को फिर से देखें, फिर इस संस्करण के लिए नियमित काम को मंज़ूरी दें।",
 };

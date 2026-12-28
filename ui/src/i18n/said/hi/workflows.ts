@@ -62,6 +62,17 @@ export const hi: Words = {
   "Save this MCP event routine paused, then review and switch it on.":
     "इस MCP घटना वाले काम को बंद रखकर सहेजें, फिर इसकी समीक्षा करके चालू करें।",
   "This routine runs when it receives an MCP event.": "यह नियमित काम MCP घटना मिलने पर चलता है।",
+  "Add a routine to a page": "पेज पर नियमित काम जोड़ें",
+  "Run a routine from a page": "पेज से नियमित काम चलाएँ",
+  "Dashboards are not available on this engine.": "इस इंजन पर डैशबोर्ड उपलब्ध नहीं हैं।",
+  "This routine does not belong to the chat this page came from.":
+    "यह नियमित काम उस चैट का नहीं है जहाँ यह पेज बना था।",
+  "Choose a routine of the same agent that reports in that chat.":
+    "उसी एजेंट का ऐसा नियमित काम चुनें जो उसी चैट में जानकारी देता हो।",
+  "Someone else wrote part of this routine.": "इस नियमित काम का कुछ हिस्सा किसी और ने लिखा है।",
+  "Pause it in Routines, then read it and switch it on yourself.":
+    "नियमित कामों की सूची में इसे रोकें, फिर इसे पढ़कर ख़ुद चालू करें।",
+  "Open the page again, then run the routine.": "पेज फिर से खोलें, फिर नियमित काम चलाएँ।",
   "It checks MCP connection {connection} for the event {event}.":
     "यह {connection} MCP कनेक्शन में {event} घटना की जाँच करता है।",
   "It checks MCP connection {connection} for the event {event} with {arguments}.":

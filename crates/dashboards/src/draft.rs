@@ -175,6 +175,9 @@ pub async fn draft(c: &Ctx, i: DraftIn) -> Result<Drafted> {
     let d = check(c, d).await?;
     let note = format!("Drafted: {}", i.prompt.chars().take(120).collect::<String>());
     let expected = current.as_ref().map(|d| d.version);
-    let dashboard = c.write(|tx| store::save(tx, &ws, i.id.as_deref(), &d, expected, Some(&note)))?;
+    let dashboard = c.write(|tx| {
+        let saved = store::save(tx, &ws, i.id.as_deref(), &d, expected, Some(&note))?;
+        crate::page_routine::made(c, tx, &ws, saved)
+    })?;
     Ok(Drafted { dashboard, left_out })
 }

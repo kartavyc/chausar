@@ -42,6 +42,7 @@ import { useCan } from "@/shell/role";
 import { isPin, hasPins } from "./pinned";
 import { LiveButton, LiveDashboard } from "./live";
 import { DesktopPages } from "./desktop-pages";
+import { PageRoutines } from "./page-routine";
 
 export default function DashboardScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
@@ -230,6 +231,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
         </p>
       )}
       {!report && liveTables(d) && <p className="mb-3 text-sm text-mute">{privateTableNote()}</p>}
+      {page?.id && <PageRoutines key={page.id} d={d} page={page.id} />}
       {report && page ? (
         !data.error && (
           <ReportView key={page.id} d={d} page={page} data={data.data}>

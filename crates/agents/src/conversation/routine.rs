@@ -1,7 +1,7 @@
 //! A visit is independent of scrolling, read receipts and previews. Only
 //! automatic archives are undone by a visit. Manual archives stay put.
 use super::{ConversationEvent, ConversationMachine, read_key};
-use chausar_kernel::check_in::RoutineThreads;
+use chausar_kernel::check_in::{PrivateChat, RoutineThreads};
 use chausar_kernel::{Actor, ById, Ctx, DONE, Done, Error, Op, Result, Setup, Tx};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::sync::Arc;
@@ -99,7 +99,31 @@ fn settle(tx: &Tx, ws: &str, occurrence: &str) -> Result<bool> {
     Ok(false)
 }
 
+/// The chat a page was made in, for a button on it. Asked again at every press: another agent in the
+/// chat, a run a teammate had a hand in, or a chat put away all end it.
+fn private(db: &Connection, ws: &str, run: &str, agent: &str) -> Result<Option<String>> {
+    let id: Option<String> = db
+        .prepare_cached(
+            "SELECT c.id FROM runs r
+             JOIN conversations c ON c.id=r.conversation_id AND c.workspace_id=r.workspace_id
+             JOIN agents a ON a.id=r.agent_id AND a.workspace_id=r.workspace_id
+             WHERE r.workspace_id=? AND r.id=? AND r.agent_id=? AND r.people='[]'
+               AND a.state='active' AND a.hidden=0
+               AND c.kind='direct' AND c.origin='owner' AND c.state='open' AND c.about IS NULL
+               AND c.channel_id IS NULL AND c.routine_run_id IS NULL
+               AND EXISTS(SELECT 1 FROM conversation_agents WHERE conversation_id=c.id AND agent_id=a.id)
+               AND NOT EXISTS(SELECT 1 FROM conversation_agents WHERE conversation_id=c.id AND agent_id<>a.id)",
+        )?
+        .query_row([ws, run, agent], |r| r.get(0))
+        .optional()?;
+    match id {
+        Some(id) if crate::queue::openai::private_chat(db, &id)? => Ok(None),
+        id => Ok(id),
+    }
+}
+
 pub(super) fn register(s: &mut Setup) {
+    s.provide(Arc::new(PrivateChat(private)));
     s.provide(Arc::new(RoutineThreads {
         find,
         settle,

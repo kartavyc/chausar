@@ -3,10 +3,12 @@ import { boardHi } from "./board-hi";
 import { historyHi } from "./history-hi";
 import { watchHi } from "./watch-hi";
 import { reviewHi } from "./review-hi";
+import { pageRoutineHi } from "./page-routine-hi";
 import { arrangeHi } from "./arrange-hi";
 import { yearHi } from "./year-hi";
 export const hi = {
   ...reportHi,
+  ...pageRoutineHi,
   "Review links": "लिंक देखें",
   "Review links for {name}": "{name} के लिंक देखें",
   "Back to source records": "मूल रिकॉर्ड पर लौटें",

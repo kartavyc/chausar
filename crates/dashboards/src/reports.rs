@@ -204,7 +204,7 @@ pub fn register(o: &mut Registry) {
             let ws=c.workspace()?;
             title(&i.title)?;
             report_html::fragment(&i.format,&i.body)?;
-            c.write(|tx|put(tx,ws,i))
+            c.write(|tx|crate::page_routine::made(&c,tx,ws,put(tx,ws,i)?))
         });
     o.add(Op::new(Effect::Delete,"dashboards.report_remove","Remove a report page").shows_or(shown)
         .describe("Remove a report by page ID from the current dashboard. Old versions and previously shared copies do not change."),

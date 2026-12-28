@@ -350,6 +350,31 @@ fn script_agent(ctx: &Ctx, db: &Connection, r: &Routine, trial: bool) -> Result<
     (resolve.0)(db, &r.workspace_id, agent_id.as_deref()).map(Some)
 }
 
+fn request_key(request: Option<&str>, trial: bool) -> Option<String> {
+    let prefix = if trial { "trial" } else { "request" };
+    request
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("{prefix}:{}", hex::encode(Sha256::digest(s))))
+}
+
+fn earlier(db: &Connection, r: &Routine, by: &str, key: Option<&str>) -> Result<Option<Run>> {
+    let Some(key) = key else { return Ok(None) };
+    Ok(db
+        .query_row(
+            "SELECT * FROM workflow_runs WHERE workspace_id=? AND routine_id=?
+              AND cause->>'$.by'=? AND cause->>'$.key'=? LIMIT 1",
+            params![r.workspace_id, r.id, by, key],
+            store::load_run,
+        )
+        .optional()?)
+}
+
+/// The run this caller's request already started, for an answer that was lost.
+pub(super) fn requested(ctx: &Ctx, db: &Connection, r: &Routine, request: &str) -> Result<Option<Run>> {
+    earlier(db, r, &ctx.actor.to_string(), request_key(Some(request), false).as_deref())
+}
+
 pub(crate) async fn request_run(
     ctx: &Ctx,
     r: Routine,
@@ -358,24 +383,10 @@ pub(crate) async fn request_run(
     trial: bool,
 ) -> Result<Run> {
     let start = Provenance { trial, ends_at: r.body.ends_at, ..Provenance::requested(&ctx.actor) };
-    let prefix = if trial { "trial" } else { "request" };
     // A retry can arrive after the first run finished, or while its check is
     // in flight. Check again under the writer lock before starting anything.
-    let key = request
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("{prefix}:{}", hex::encode(Sha256::digest(s))));
-    let existing = |db: &Connection| -> Result<Option<Run>> {
-        let Some(key) = &key else { return Ok(None) };
-        Ok(db
-            .query_row(
-                "SELECT * FROM workflow_runs WHERE workspace_id=? AND routine_id=?
-              AND cause->>'$.by'=? AND cause->>'$.key'=? LIMIT 1",
-                params![r.workspace_id, r.id, start.by, key],
-                store::load_run,
-            )
-            .optional()?)
-    };
+    let key = request_key(request, trial);
+    let existing = |db: &Connection| earlier(db, &r, &start.by, key.as_deref());
     if let Some(old) = ctx.read(existing)? {
         return Ok(old);
     }

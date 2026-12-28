@@ -107,3 +107,32 @@ pub struct RoutineWatch {
     pub follow: fn(&Connection, &str, &str, &str, Option<i64>, &[String]) -> Result<Option<String>>,
     pub occurrence: fn(&Connection, &str, &str, &str) -> Result<Option<Occurrence>>,
 }
+
+/// Agents names the owner's own open chat with this one agent that a run worked in. None when the
+/// run, the chat or the agent is gone, put away or shared, and for channels, side and work threads.
+/// Takes the workspace, the run and its agent.
+pub struct PrivateChat(pub fn(&Connection, &str, &str, &str) -> Result<Option<String>>);
+
+/// A page of a dashboard, in the version that was on screen.
+pub struct PageSeen<'a> {
+    pub dashboard: &'a str,
+    pub page: &'a str,
+    pub version: u32,
+}
+
+/// Who made a page, and in which private chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PageOrigin {
+    pub agent_id: String,
+    pub conversation_id: String,
+}
+
+/// Dashboards owns its pages and the buttons the owner approved on them. Workflows owns routines
+/// and judges whether one fits. Each function refuses a page that is not the newest version.
+pub struct PageRoutines {
+    pub origin: fn(&Kernel, &Connection, &str, &PageSeen) -> Result<PageOrigin>,
+    /// Keep the owner's approval of a routine on exactly this version.
+    pub approve: fn(&Kernel, &crate::Tx, &str, &PageSeen, &str) -> Result<()>,
+    /// The origin of the page, when this routine was approved on this very version of it.
+    pub approved: fn(&Kernel, &Connection, &str, &PageSeen, &str) -> Result<PageOrigin>,
+}

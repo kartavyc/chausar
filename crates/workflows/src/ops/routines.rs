@@ -412,5 +412,6 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: RoutinePreview| async move { preview(&c, i) },
     );
     routines::timezone::register(s);
+    routines::page::register(s);
     s.ops.export::<LogOutcome>();
 }

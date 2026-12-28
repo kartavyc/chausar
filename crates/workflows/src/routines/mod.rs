@@ -11,6 +11,7 @@ pub(crate) mod deadline;
 mod handoffs;
 mod history;
 pub(crate) mod mcp_events;
+pub(crate) mod page;
 mod tick;
 pub(crate) mod timezone;
 mod watch;

@@ -75,6 +75,8 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         "dashboards.revision" => format!("Look at a draft revision of {title}"),
         "dashboards.revision_publish" => format!("Publish a draft revision to {title}"),
         "dashboards.revision_discard" => format!("Discard a draft revision of {title}"),
+        "dashboards.page_routines" => format!("See the routines on {title}"),
+        "dashboards.page_routine_remove" => format!("Take a routine off {title}"),
         "dashboards.templates" => "List ready-made dashboards".into(),
         "dashboards.from_template" => format!("Start a {} dashboard", text("template").replace('_', " ")),
         "dashboards.export" => format!("Download {title} as a page"),

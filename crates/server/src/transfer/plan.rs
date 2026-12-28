@@ -259,6 +259,11 @@ pub const FATES: &[(&str, Fate)] = &[
     ("conversations", Data),
     ("dashboard_alerts", Power("enabled: an alert that raises insights", Asleep)),
     ("dashboard_comments", Data),
+    ("dashboard_page_origins", Data),
+    (
+        "dashboard_page_routines",
+        Stays { why: "Routine buttons you approved work with a private chat on this engine.", shown: false },
+    ),
     (
         "dashboard_reader_state",
         Stays { why: "Private notes and checkmarks belong to readers of this engine.", shown: false },

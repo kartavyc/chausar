@@ -122,7 +122,7 @@ fn same(a: &Widget, b: &Widget) -> bool {
     a.kind == b.kind && a.title == b.title && a.query == b.query && a.options == b.options
 }
 /// The pages of a version, or `None` when that version is not kept.
-fn pages_at(c: &Connection, ws: &str, id: &str, version: u32) -> Result<Option<Vec<Page>>> {
+pub(crate) fn pages_at(c: &Connection, ws: &str, id: &str, version: u32) -> Result<Option<Vec<Page>>> {
     match store::version_doc(c, ws, id, version) {
         Ok(doc) => Ok(Some(doc.pages)),
         Err(e) if e.code == Code::NotFound => Ok(None),

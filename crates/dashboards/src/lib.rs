@@ -10,6 +10,7 @@ pub mod doc;
 pub mod draft;
 mod history;
 pub mod measures;
+mod page_routine;
 mod reader_state;
 mod records;
 pub mod render;
@@ -40,6 +41,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "dashboards", version: 2, sql: include_str!("sharing.sql") },
     Migration { module: "dashboards", version: 3, sql: include_str!("reader_state.sql") },
     Migration { module: "dashboards", version: 4, sql: include_str!("discussion.sql") },
+    Migration { module: "dashboards", version: 5, sql: include_str!("page_routine.sql") },
 ];
 const SNAPSHOT_JOB: &str = "dashboards.snapshot";
 
@@ -366,6 +368,7 @@ impl Module for Dashboards {
         s.machine::<discussion::CommentMachine>();
         s.machine::<revision::RevisionMachine>();
         desktop_page::register(s);
+        page_routine::register(s);
         let o = &mut s.ops;
         measures::register(o);
         chat::register(o);
@@ -412,7 +415,10 @@ impl Module for Dashboards {
                     reports::preserve(&mut pages, &prior, i.version.is_some())?;
                 }
                 let d = check_changes(&c, Doc { title: i.title, pages },&prior).await?;
-                c.write(|tx| store::save(tx, &ws, i.id.as_deref(), &d, i.version, i.note.as_deref()))
+                c.write(|tx| {
+                    let saved = store::save(tx, &ws, i.id.as_deref(), &d, i.version, i.note.as_deref())?;
+                    page_routine::made(&c, tx, &ws, saved)
+                })
             },
         );
         o.add(
@@ -562,7 +568,10 @@ impl Module for Dashboards {
                     .find(|t| t.id == i.template)
                     .ok_or_else(|| Error::not_found("template", &i.template))?;
                 let d = check(&c, t.doc).await?;
-                c.write(|tx| store::save(tx, &ws, None, &d, None, Some("From a template")))
+                c.write(|tx| {
+                    let saved = store::save(tx, &ws, None, &d, None, Some("From a template"))?;
+                    page_routine::made(&c, tx, &ws, saved)
+                })
             },
         );
         o.add(
