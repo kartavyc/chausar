@@ -29,13 +29,20 @@ export function openDocument(source) {
   return spec;
 }
 
-function graphSchema(source) {
+export function graphSchema(source) {
   if (!source) return null;
+  if (Buffer.byteLength(source) > 8_000_000)
+    throw Error("Choose a description under 8 MB.");
   if (source.trimStart().startsWith("{")) {
     const json = JSON.parse(source);
+    if (
+      json.errors != null &&
+      (!Array.isArray(json.errors) || json.errors.length)
+    )
+      throw Error("The service returned an incomplete schema.");
     return buildClientSchema(json.data ?? json);
   }
-  return buildSchema(source);
+  return buildSchema(source, { maxTokens: 100_000 });
 }
 const primitives = {
   Int: "integer",
@@ -57,21 +64,26 @@ function fromNode(node) {
     return { type: "array", items: fromNode(node.type) };
   return scalar(node.name.value);
 }
-function fromSchema(type, depth = 0) {
+// A small recursive schema can expand into a very large tool definition.
+export function fromSchema(type, depth = 0, budget = { left: 4096 }) {
+  if (--budget.left < 0) throw Error("Too many input fields.");
   if (depth > 7)
     throw Error("This query has recursive or deeply nested inputs.");
-  if (isNonNullType(type)) return fromSchema(type.ofType, depth);
+  if (isNonNullType(type)) return fromSchema(type.ofType, depth, budget);
   if (isListType(type))
-    return { type: "array", items: fromSchema(type.ofType, depth + 1) };
-  if (isEnumType(type))
+    return { type: "array", items: fromSchema(type.ofType, depth + 1, budget) };
+  if (isEnumType(type)) {
+    budget.left -= type.getValues().length;
+    if (budget.left < 0) throw Error("Too many choices.");
     return { type: "string", enum: type.getValues().map((v) => v.name) };
+  }
   if (isInputObjectType(type)) {
     const properties = Object.create(null),
       required = [];
     for (const field of Object.values(type.getFields())) {
       if (isNonNullType(field.type) && field.defaultValue === undefined)
         required.push(field.name);
-      properties[field.name] = fromSchema(field.type, depth + 1);
+      properties[field.name] = fromSchema(field.type, depth + 1, budget);
     }
     return { type: "object", properties, required };
   }
@@ -79,6 +91,10 @@ function fromSchema(type, depth = 0) {
 }
 
 export function readQueries(source, schemaSource = "") {
+  return compileQueries(source, graphSchema(schemaSource));
+}
+
+export function compileQueries(source, schema) {
   const doc = parse(source, { maxTokens: 20000 });
   const names = new Set();
   for (const node of doc.definitions) {
@@ -94,7 +110,6 @@ export function readQueries(source, schemaSource = "") {
     names.add(name);
   }
   if (!names.size) throw Error("No queries found.");
-  const schema = graphSchema(schemaSource);
   if (schema && validate(schema, doc).length)
     throw Error("One or more queries do not match the supplied schema.");
   const documents = separateOperations(doc);
@@ -107,12 +122,13 @@ export function readQueries(source, schemaSource = "") {
     });
     const variables = Object.create(null),
       required = [];
+    const budget = { left: 4096 };
     for (const declaration of operation.variableDefinitions ?? []) {
       const key = declaration.variable.name.value;
       if (Object.hasOwn(variables, key))
         throw Error("Each variable needs a different name.");
       variables[key] = schema
-        ? fromSchema(typeFromAST(schema, declaration.type))
+        ? fromSchema(typeFromAST(schema, declaration.type), 0, budget)
         : fromNode(declaration.type);
       if (
         declaration.type.kind === Kind.NON_NULL_TYPE &&

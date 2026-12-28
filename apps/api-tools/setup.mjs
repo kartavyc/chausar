@@ -1,40 +1,79 @@
 // Read an existing service description and offer only explicit operations.
 // All configuration stays on disk. The first network request happens in Chausar.
 import { createInterface } from "node:readline";
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+const hindi =
+  process.argv.includes("--hi") ||
+  /^hi([_.-]|$)/i.test(
+    process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "",
+  );
+const t = (en, hi) => (hindi ? hi : en);
 const lines = createInterface({ input: process.stdin, output: process.stdout });
 const input = lines[Symbol.asyncIterator]();
 async function ask(question) {
   process.stdout.write(question + " ");
   const result = await input.next();
-  if (result.done) throw Error("Cancelled");
+  if (result.done) throw Error(t("Cancelled", "रद्द किया गया"));
   return result.value.trim();
 }
 function safe(s) {
-  return String(s).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+  return String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
+}
+function localSchema(path) {
+  try {
+    const file = statSync(path);
+    if (file.isFile() && file.size <= 8_000_000)
+      return readFileSync(path, "utf8");
+  } catch {
+    // Keep private file paths out of errors.
+  }
+  throw Error(
+    t(
+      "Check that the local file is readable and under 8 MB.",
+      "देखें कि स्थानीय फ़ाइल पढ़ी जा सकती है और 8 MB से छोटी है।",
+    ),
+  );
 }
 async function main() {
   console.log(
-    "Connect an API to Chausar\nUse a service you trust. Keep passwords and tokens out of this form.",
+    t(
+      "Connect an API to Chausar\nUse a service you trust. Keep passwords and tokens out of this form.",
+      "Chausar से API जोड़ें\nकेवल भरोसेमंद सेवा चुनें। यहाँ पासवर्ड या टोकन न लिखें।",
+    ),
   );
-  const name = await ask("Short name, starting with a letter (no spaces)?");
+  const name = await ask(
+    t(
+      "Short name, starting with a letter (no spaces)?",
+      "छोटा नाम लिखें। अंग्रेज़ी अक्षर से शुरू करें और खाली जगह न छोड़ें।",
+    ),
+  );
   if (!/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(name))
-    throw Error("Use letters, digits and underscores only.");
+    throw Error(
+      t(
+        "Use letters, digits and underscores only.",
+        "केवल अंग्रेज़ी अक्षर, अंक और अंडरस्कोर लिखें।",
+      ),
+    );
   const mode = await ask(
-    "1 for OpenAPI JSON or YAML, 2 for saved GraphQL queries?",
+    t(
+      "1 for OpenAPI JSON or YAML, 2 for saved GraphQL queries, 3 to explore a local GraphQL schema?",
+      "OpenAPI JSON या YAML के लिए 1, सहेजी हुई GraphQL क्वेरी के लिए 2 या स्थानीय GraphQL स्कीमा देखने के लिए 3 चुनें।",
+    ),
   );
-  if (!["1", "2"].includes(mode)) throw Error("Choose 1 or 2.");
+  if (!["1", "2", "3"].includes(mode))
+    throw Error(t("Choose 1, 2 or 3.", "1, 2 या 3 चुनें।"));
   const address = await ask(
     mode === "1"
       ? "Base address including any API prefix?"
-      : "GraphQL endpoint address?",
+      : t("GraphQL endpoint address?", "GraphQL सेवा का पता लिखें।"),
   );
-  const url = new URL(address);
+  const url = URL.canParse(address) && new URL(address);
   if (
+    !url ||
     (url.protocol !== "https:" &&
       !(url.protocol === "http:" && url.hostname === "127.0.0.1")) ||
     url.username ||
@@ -42,17 +81,27 @@ async function main() {
     url.search ||
     url.hash
   )
-    throw Error("Use a clean HTTPS address without credentials.");
+    throw Error(
+      t(
+        "Use a clean HTTPS address without credentials.",
+        "बिना लॉगिन जानकारी वाला HTTPS पता लिखें।",
+      ),
+    );
   const path = (
     await ask(
       mode === "1"
         ? "Where is the OpenAPI JSON or YAML file?"
-        : "Where is the file with your named queries?",
+        : mode === "3"
+          ? t(
+              "Local schema file (SDL or introspection JSON)? Setup will not contact the service.",
+              "स्थानीय स्कीमा फ़ाइल (SDL या इंट्रोस्पेक्शन JSON) का पथ लिखें। सेटअप सेवा से संपर्क नहीं करेगा।",
+            )
+          : "Where is the file with your named queries?",
     )
   )
     .replace(/^(['"])(.*)\1$/, "$2")
     .replaceAll("\\ ", " ");
-  const raw = readFileSync(path, "utf8");
+  const raw = mode === "3" ? localSchema(path) : readFileSync(path, "utf8");
   const config = { name };
   if (mode === "1") {
     const { openDocument } = await import("./imports.mjs");
@@ -72,6 +121,12 @@ async function main() {
       .map((n) => choices[Number(n) - 1]?.[1].get.operationId);
     if (!allow.every(Boolean)) throw Error("Use only the numbers shown.");
     Object.assign(config, { base: address, spec, allow });
+  } else if (mode === "3") {
+    const { chooseQueries } = await import("./discovery.mjs");
+    Object.assign(config, {
+      endpoint: address,
+      queries: await chooseQueries(raw, ask, t),
+    });
   } else {
     const { readQueries } = await import("./imports.mjs");
     const schemaPath = await ask(
@@ -111,9 +166,15 @@ async function main() {
     stdio: ["ignore", "inherit", "inherit"],
   });
   console.log(
-    "\nIn Chausar open Connections → MCP tools → Import MCP settings. Choose a settings file and paste this path.\n" +
+    t(
+      "\nIn Chausar open Connections → MCP tools → Import MCP settings. Choose a settings file and paste this path.\n",
+      "\nChausar में कनेक्शन → MCP टूल → MCP सेटिंग आयात करें खोलें। सेटिंग फ़ाइल चुनें और यह पथ पेस्ट करें।\n",
+    ) +
       dest +
-      "\nReview the chosen server before connecting. Keep this folder and the bridge in place.",
+      t(
+        "\nReview the chosen server before connecting. Keep this folder and the bridge in place.",
+        "\nजोड़ने से पहले चुना हुआ सर्वर जाँचें। इस फ़ोल्डर और ब्रिज को यहीं रखें।",
+      ),
   );
 }
 main()
@@ -122,7 +183,10 @@ main()
       e instanceof SyntaxError
         ? "The file must be JSON."
         : e.status
-          ? "Correct the settings and try again."
+          ? t(
+              "Correct the settings and try again.",
+              "सेटिंग ठीक करके फिर कोशिश करें।",
+            )
           : safe(e.message),
     );
     process.exitCode = 1;
