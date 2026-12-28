@@ -140,6 +140,20 @@ fn failed_runs_group_only_the_latest_failures_by_known_codes() {
 }
 
 #[test]
+fn oversized_and_malformed_errors_count_as_unclassified() {
+    let home = Home::new();
+    let db = home.database();
+    for error in [json!({"code":"timeout", "detail":PRIVATE.repeat(4_000)}).to_string(), "{bad".into()] {
+        db.execute("INSERT INTO runs(state, updated_at, error) VALUES ('failed', ?1, ?2)", (NOW, error))
+            .unwrap();
+    }
+    assert_eq!(
+        home.snapshot(NOW)["failed_runs"]["summary"]["by_error_code"],
+        json!([{"code":"unclassified","runs":2}])
+    );
+}
+
+#[test]
 fn queue_and_mcp_counts_reflect_current_states_and_lease_boundaries() {
     let home = Home::new();
     let db = home.database();
@@ -150,6 +164,9 @@ fn queue_and_mcp_counts_reflect_current_states_and_lease_boundaries() {
         ("running", NOW, NOW, Some(NOW)),
         ("running", NOW, NOW, Some(NOW - 1)),
         ("waiting", 0, NOW, Some(NOW - DAY)),
+        ("waiting", NOW - 1, NOW, None),
+        ("waiting", NOW, NOW, None),
+        ("waiting", NOW + 1, NOW, None),
         ("failed", NOW, NOW - DAY, None),
         ("failed", NOW, NOW - DAY - 1, None),
         ("done", NOW, NOW, None),
@@ -170,7 +187,7 @@ fn queue_and_mcp_counts_reflect_current_states_and_lease_boundaries() {
         report["job_queue"]["summary"],
         json!({
             "queued_due":2,"queued_scheduled":1,"oldest_due_seconds":3600,"running":2,"expired_leases":1,
-            "waiting":1,"failed_last_24_hours":1
+            "waiting":4,"waiting_timers_due":2,"failed_last_24_hours":1
         })
     );
     assert_eq!(
@@ -179,6 +196,51 @@ fn queue_and_mcp_counts_reflect_current_states_and_lease_boundaries() {
             "configured":5,"disabled":1,"last_known_ready":1,"last_known_failed":1,"added":1,"unknown":1
         })
     );
+}
+
+#[test]
+fn scan_caps_are_reported_even_when_omitted_rows_would_change_zero_counts() {
+    let home = Home::new();
+    let db = home.database();
+    db.execute_batch(
+        "CREATE TEMP TABLE sample AS
+         WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 50000)
+         SELECT n FROM numbers;",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO runs(state, updated_at) SELECT CASE n WHEN 1 THEN 'failed' ELSE 'done' END, ?1 FROM sample",
+        [NOW],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO jobs(state, run_at, updated_at)
+         SELECT CASE n WHEN 1 THEN 'waiting' ELSE 'done' END, ?1, ?1 FROM sample",
+        [NOW],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO mcp_servers(state, enabled) SELECT CASE n WHEN 1 THEN 'failed' ELSE 'removed' END, 1 FROM sample",
+        [],
+    )
+    .unwrap();
+    let exact = home.snapshot(NOW);
+
+    db.execute_batch(
+        "INSERT INTO runs(state, updated_at) VALUES ('done', 0);
+         INSERT INTO jobs(state, run_at, updated_at) VALUES ('done', 0, 0);
+         INSERT INTO mcp_servers(state, enabled) VALUES ('removed', 1);",
+    )
+    .unwrap();
+    let partial = home.snapshot(NOW);
+    for (section, field) in
+        [("failed_runs", "failed"), ("job_queue", "waiting"), ("mcp_health", "configured")]
+    {
+        assert_eq!(exact[section]["status"], "available");
+        assert_eq!(exact[section]["summary"][field], 1);
+        assert_eq!(partial[section]["status"], "partial");
+        assert_eq!(partial[section]["summary"][field], 0);
+    }
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use crate::backup::DB;
-use chausar_kernel::rusqlite::{self, Connection, OpenFlags};
+use chausar_kernel::rusqlite::{self, Connection, OpenFlags, OptionalExtension};
 use chausar_kernel::{DAY, Ms, SECOND};
 use serde::Serialize;
 use std::io::Read;
@@ -7,6 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 const FAILURE_SAMPLE: u32 = 5_000;
+const ROW_SCAN_LIMIT: u32 = 50_000;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -20,12 +21,19 @@ pub(super) enum Database {
 #[serde(tag = "status", content = "summary", rename_all = "snake_case")]
 enum Section<T> {
     Available(T),
+    Partial(T),
     Unavailable,
 }
 
-impl<T> From<rusqlite::Result<T>> for Section<T> {
-    fn from(result: rusqlite::Result<T>) -> Self {
-        match result {
+impl<T> Section<T> {
+    fn collect(db: &Connection, boundary: &str, summarize: impl FnOnce(i64) -> rusqlite::Result<T>) -> Self {
+        // Inspect one extra row to detect a partial count. Rowids bound the work,
+        // but they do not tell us when a row was last updated.
+        let Ok(omitted) = db.query_row(boundary, [ROW_SCAN_LIMIT], |r| r.get::<_, i64>(0)).optional() else {
+            return Self::Unavailable;
+        };
+        match summarize(omitted.map_or(i64::MIN, |rowid| rowid + 1)) {
+            Ok(value) if omitted.is_some() => Self::Partial(value),
             Ok(value) => Self::Available(value),
             Err(_) => Self::Unavailable,
         }
@@ -91,13 +99,23 @@ impl Runtime {
             return report;
         };
         // The first read pins a consistent snapshot across the three summaries.
-        if db.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get::<_, i64>(0)).is_err() {
+        if db.query_row("SELECT 1 FROM sqlite_schema LIMIT 1", [], |_| Ok(())).optional().is_err() {
             return report;
         }
         report.database = Database::Readable;
-        report.failed_runs = failed_runs(&db, now).into();
-        report.job_queue = job_queue(&db, now).into();
-        report.mcp_health = mcp_health(&db).into();
+        report.failed_runs =
+            Section::collect(&db, "SELECT rowid FROM runs ORDER BY rowid DESC LIMIT 1 OFFSET ?1", |from| {
+                failed_runs(&db, now, from)
+            });
+        report.job_queue =
+            Section::collect(&db, "SELECT rowid FROM jobs ORDER BY rowid DESC LIMIT 1 OFFSET ?1", |from| {
+                job_queue(&db, now, from)
+            });
+        report.mcp_health = Section::collect(
+            &db,
+            "SELECT rowid FROM mcp_servers ORDER BY rowid DESC LIMIT 1 OFFSET ?1",
+            |from| mcp_health(&db, from),
+        );
         report
     }
 }
@@ -117,7 +135,6 @@ fn open(path: &Path, immutable: bool) -> Option<Connection> {
     .ok()?;
     db.busy_timeout(Duration::from_millis(250)).ok()?;
     db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;").ok()?;
-    db.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get::<_, i64>(0)).ok()?;
     Some(db)
 }
 
@@ -135,11 +152,12 @@ struct FailureCount {
     runs: i64,
 }
 
-fn failed_runs(db: &Connection, now: Ms) -> rusqlite::Result<FailedRuns> {
+fn failed_runs(db: &Connection, now: Ms, from: i64) -> rusqlite::Result<FailedRuns> {
     let cutoff = now.saturating_sub(DAY);
     let failed = db.query_row(
-        "SELECT count(*) FROM runs WHERE state = 'failed' AND coalesce(ended_at, updated_at) BETWEEN ?1 AND ?2",
-        (cutoff, now),
+        "SELECT count(*) FROM runs NOT INDEXED
+         WHERE rowid >= ?1 AND state = 'failed' AND coalesce(ended_at, updated_at) BETWEEN ?2 AND ?3",
+        (from, cutoff, now),
         |r| r.get(0),
     )?;
     // Only parse bounded error records from the most recent failures. Messages and provider
@@ -148,12 +166,13 @@ fn failed_runs(db: &Connection, now: Ms) -> rusqlite::Result<FailedRuns> {
         .prepare(
             "WITH recent AS MATERIALIZED (
                  SELECT rowid
-                 FROM runs WHERE state = 'failed' AND coalesce(ended_at, updated_at) BETWEEN ?1 AND ?2
-                 ORDER BY coalesce(ended_at, updated_at) DESC, rowid DESC LIMIT ?3
+                 FROM runs NOT INDEXED
+                 WHERE rowid >= ?1 AND state = 'failed' AND coalesce(ended_at, updated_at) BETWEEN ?2 AND ?3
+                 ORDER BY coalesce(ended_at, updated_at) DESC, rowid DESC LIMIT ?4
              ), codes AS (
-                 SELECT CASE WHEN length(CAST(error AS BLOB)) <= 65536 THEN
+                 SELECT CASE WHEN octet_length(error) <= 65536 THEN
                      CASE WHEN json_valid(error) THEN error->>'$.code' END
-                 END AS code FROM recent JOIN runs ON runs.rowid = recent.rowid
+                 END AS code FROM recent CROSS JOIN runs WHERE runs.rowid = recent.rowid
              )
              SELECT CASE WHEN code IN (
                  'invalid_input', 'not_found', 'conflict', 'not_allowed_now', 'denied', 'approval_required',
@@ -162,7 +181,9 @@ fn failed_runs(db: &Connection, now: Ms) -> rusqlite::Result<FailedRuns> {
              ) THEN code ELSE 'unclassified' END AS category, count(*)
              FROM codes GROUP BY category ORDER BY count(*) DESC, category",
         )?
-        .query_map((cutoff, now, FAILURE_SAMPLE), |r| Ok(FailureCount { code: r.get(0)?, runs: r.get(1)? }))?
+        .query_map((from, cutoff, now, FAILURE_SAMPLE), |r| {
+            Ok(FailureCount { code: r.get(0)?, runs: r.get(1)? })
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let grouped = by_error_code.iter().map(|group| group.runs).sum();
     Ok(FailedRuns { window_hours: 24, failed, grouped, by_error_code })
@@ -176,10 +197,11 @@ struct JobQueue {
     running: i64,
     expired_leases: i64,
     waiting: i64,
+    waiting_timers_due: i64,
     failed_last_24_hours: i64,
 }
 
-fn job_queue(db: &Connection, now: Ms) -> rusqlite::Result<JobQueue> {
+fn job_queue(db: &Connection, now: Ms, from: i64) -> rusqlite::Result<JobQueue> {
     db.query_row(
         "SELECT count(*) FILTER (WHERE state = 'queued' AND run_at <= ?1),
                 count(*) FILTER (WHERE state = 'queued' AND run_at > ?1),
@@ -187,9 +209,10 @@ fn job_queue(db: &Connection, now: Ms) -> rusqlite::Result<JobQueue> {
                 count(*) FILTER (WHERE state = 'running'),
                 count(*) FILTER (WHERE state = 'running' AND lease_until < ?1),
                 count(*) FILTER (WHERE state = 'waiting'),
+                count(*) FILTER (WHERE state = 'waiting' AND run_at > 0 AND run_at <= ?1),
                 count(*) FILTER (WHERE state = 'failed' AND updated_at BETWEEN ?2 AND ?1)
-         FROM jobs WHERE state IN ('queued', 'running', 'waiting', 'failed')",
-        (now, now.saturating_sub(DAY)),
+         FROM jobs NOT INDEXED WHERE rowid >= ?3 AND state IN ('queued', 'running', 'waiting', 'failed')",
+        (now, now.saturating_sub(DAY), from),
         |r| {
             Ok(JobQueue {
                 queued_due: r.get(0)?,
@@ -198,7 +221,8 @@ fn job_queue(db: &Connection, now: Ms) -> rusqlite::Result<JobQueue> {
                 running: r.get(3)?,
                 expired_leases: r.get(4)?,
                 waiting: r.get(5)?,
-                failed_last_24_hours: r.get(6)?,
+                waiting_timers_due: r.get(6)?,
+                failed_last_24_hours: r.get(7)?,
             })
         },
     )
@@ -214,7 +238,7 @@ struct McpHealth {
     unknown: i64,
 }
 
-fn mcp_health(db: &Connection) -> rusqlite::Result<McpHealth> {
+fn mcp_health(db: &Connection, from: i64) -> rusqlite::Result<McpHealth> {
     db.query_row(
         "SELECT count(*),
                 count(*) FILTER (WHERE enabled = 0),
@@ -223,8 +247,8 @@ fn mcp_health(db: &Connection) -> rusqlite::Result<McpHealth> {
                 count(*) FILTER (WHERE enabled = 1 AND state = 'added'),
                 count(*) FILTER (WHERE enabled NOT IN (0, 1)
                     OR (enabled = 1 AND state NOT IN ('added', 'ready', 'failed')))
-         FROM mcp_servers WHERE state <> 'removed'",
-        [],
+         FROM mcp_servers NOT INDEXED WHERE rowid >= ?1 AND state <> 'removed'",
+        [from],
         |r| {
             Ok(McpHealth {
                 configured: r.get(0)?,
