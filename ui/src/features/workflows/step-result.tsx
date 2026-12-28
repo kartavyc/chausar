@@ -24,12 +24,14 @@ export function StepResult({
   children?: ReactNode;
 }) {
   const state = stepState(s);
+  const paused =
+    s.state === "skipped" && look.run.definition.nodes?.some((n) => n.id === s.node_id && n.paused);
   const receipts = look.run.receipts.filter((r) => r.step === s.tag);
   const took = s.started_at && s.finished_at ? s.finished_at - s.started_at : null;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Status tone={state.tone}>{state.text}</Status>
+        <Status tone={state.tone}>{paused ? t("Skipped because this branch is paused") : state.text}</Status>
         <span className="nums text-sm text-mute">
           {[
             took !== null && took >= 1000 && duration(took),

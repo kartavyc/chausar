@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { WorkflowChange } from "@/contracts";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import { cx } from "@/kit";
 
 export function Changes({
@@ -45,7 +46,7 @@ function Change({
   return (
     <>
       <div className="flex items-start gap-1">
-        <span className="min-w-0 flex-1 wrap-anywhere">{description ?? c.text}</span>
+        <span className="min-w-0 flex-1 wrap-anywhere">{description ?? said(c.text)}</span>
         {c.node && onPick && c.kind !== "removed" && (
           <button
             type="button"

@@ -89,7 +89,7 @@ export const SCOPED = [
   { file: "agents/src/queue/openai/mcp.rs", calls: {}, lets: [], constants: ["TITLE", "REVOKED"] },
   { file: "server/src/mcp_client/protocol.rs", calls: { problem: [2] }, lets: ["message"] },
   { file: "workflows/src/data_ports.rs", calls: {}, lets: [], constants: ["MESSAGE", "FIX"] },
-  { file: "workflows/src/diff.rs", calls: {}, lets: ["typed_line"] },
+  { file: "workflows/src/diff.rs", calls: {}, lets: ["typed_line", "pause_line"] },
   { file: "agents/src/gone.rs", calls: {}, lets: [], constants: ["PROVIDER_HISTORY"] },
   { file: "agents/src/session.rs", calls: {}, lets: ["text"] },
   { file: "agents/src/queue/openai.rs", calls: {}, lets: [], constants: ["CLIENT_TITLE", "DISCONNECTED"] },

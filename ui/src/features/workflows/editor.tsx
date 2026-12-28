@@ -237,6 +237,7 @@ function Editor({ view: w }: { view: WorkflowView }) {
       tab={tab}
       onTab={setTab}
       change={change}
+      mayEdit={mayEdit}
       dataConnection={e.dataConnection}
       connectionFocus={connectionFocus}
       onClose={() => setPicked([])}

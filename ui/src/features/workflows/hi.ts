@@ -1,6 +1,11 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "Pause this branch": "इस शाखा को रोकें",
+  "Runs skip this step and stop this path here. Make the change live to apply it to future live runs.":
+    "रन इस कदम को छोड़कर इस रास्ते पर यहीं रुकेंगे। आगे के वास्तविक रनों पर यह बदलाव लागू करने के लिए इसे लाइव करें।",
+  "Branch paused": "शाखा रुकी हुई है",
+  "Skipped because this branch is paused": "यह शाखा रुकी हुई है, इसलिए यह कदम छोड़ दिया गया",
   "Retry with published settings": "प्रकाशित सेटिंग के साथ दोबारा चलाएँ",
   "Continue this work in a separate live attempt with the earlier inputs. Unfinished steps can make real changes under the workflow’s usual permissions.":
     "पहले के इनपुट के साथ इस काम को एक अलग वास्तविक रन में आगे बढ़ाएँ। बाकी चरण वर्कफ़्लो की सामान्य अनुमतियों के तहत असली बदलाव कर सकते हैं।",

@@ -2,7 +2,7 @@
 import { Copy, Ellipsis, FlaskConical, Play, Trash2 } from "lucide-react";
 import type { OnNodeError, WorkflowProblem } from "@/contracts";
 import { t } from "@/i18n";
-import { Field, IconButton, Menu, Segmented, Select, StateIcon, Textarea } from "@/kit";
+import { Field, IconButton, Menu, Segmented, Select, StateIcon, Switch, Textarea } from "@/kit";
 import type { DataConnectionRefusal } from "./connection-feedback";
 import { ConnectionsPanel } from "./connections-panel";
 import { type Config, type Def, type Step, configure, patch } from "./model";
@@ -32,6 +32,7 @@ export function StepPanel({
   tab,
   onTab,
   change,
+  mayEdit,
   dataConnection,
   connectionFocus,
   onClose,
@@ -52,6 +53,7 @@ export function StepPanel({
   tab: Tab;
   onTab: (t: Tab) => void;
   change: (f: (d: Def) => Def, merge?: string) => void;
+  mayEdit: boolean;
   dataConnection?: DataConnectionRefusal;
   connectionFocus: number;
   onClose: () => void;
@@ -83,7 +85,7 @@ export function StepPanel({
           trigger={<IconButton icon={Ellipsis} label={t("More for this step")} plainTip />}
           items={[
             step.kind !== "trigger" && { label: t("Try up to here"), icon: FlaskConical, onSelect: onTry },
-            look && step.kind !== "trigger"
+            look && step.kind !== "trigger" && !step.paused
               ? { label: t("Run again from here"), icon: Play, onSelect: () => onFrom(look.run.id) }
               : null,
             { label: t("Make a copy"), icon: Copy, shortcut: "mod+d", onSelect: onDuplicate },
@@ -113,6 +115,15 @@ export function StepPanel({
           <ValuesProvider workflow={workflow} node={step.id} run={look?.run.id} def={def}>
             {listed.length > 0 && <Problems list={listed} />}
             <p className="-mb-2 text-sm text-mute">{t(kindNames[step.kind])}</p>
+            <Switch
+              label={t("Pause this branch")}
+              hint={t(
+                "Runs skip this step and stop this path here. Make the change live to apply it to future live runs.",
+              )}
+              checked={step.paused === true}
+              disabled={!mayEdit}
+              onChange={(paused) => change((d) => patch(d, step.id, { paused: paused || undefined }))}
+            />
             <Setup
               step={step}
               def={def}

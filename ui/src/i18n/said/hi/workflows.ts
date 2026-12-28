@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  'Paused the branch at "{name}".': 'शाखा को "{name}" पर रोक दिया गया।',
+  'Unpaused the branch at "{name}".': 'शाखा को "{name}" से फिर चालू कर दिया गया।',
   "AI use": "AI का इस्तेमाल",
   "Allow an agent to start this routine": "एजेंट को यह नियमित काम शुरू करने दें",
   "Choose a short delivery ID using letters, digits, dots, underscores, colons or dashes.":

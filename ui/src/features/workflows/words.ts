@@ -302,6 +302,7 @@ function toolLine(n: Step, names: Names, p: (v: unknown) => string): string {
 }
 /** What this step does, in one line under its title. */
 export function detail(n: Step, def: Def, names: Names = {}): string {
+  if (n.paused) return t("Branch paused");
   const c = n.config as Config;
   const p = (v: unknown) => plain(v, def);
   switch (n.kind) {

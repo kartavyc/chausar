@@ -170,6 +170,15 @@ fn step(o: &Node, n: &Node, out: &mut Vec<Change>) {
             json!(n.label()),
         );
     }
+    if o.paused != n.paused {
+        let name = n.label();
+        let pause_line = if n.paused {
+            format!("Paused the branch at \"{name}\".")
+        } else {
+            format!("Unpaused the branch at \"{name}\".")
+        };
+        changed("paused", pause_line, json!(o.paused), json!(n.paused));
+    }
     let (ca, cb) = (json!(o.config), json!(n.config));
     for k in union(&ca, &cb) {
         let (x, y) = (ca.get(&k), cb.get(&k));

@@ -79,7 +79,8 @@ fn no_boundary() -> Error {
 }
 
 fn same_path(old: &Definition, new: &Definition) -> bool {
-    let nodes = |d: &Definition| d.nodes.iter().map(|n| (n.id.clone(), n.kind)).collect::<HashSet<_>>();
+    let nodes =
+        |d: &Definition| d.nodes.iter().map(|n| (n.id.clone(), n.kind, n.paused)).collect::<HashSet<_>>();
     // Incoming order is significant for some inputs. Compare normalized ports without reordering edges.
     let lines = |d: &Definition| {
         d.edges

@@ -490,6 +490,9 @@ pub(super) fn step_lines(def: &Definition) -> Vec<String> {
         let words = format!("{}. {} ({}) {does}{with}", out.len() + 1, n.label(), n.kind.as_str());
         out.push(words.trim().to_string());
     }
+    out.extend(
+        def.nodes.iter().filter(|n| n.paused).map(|n| format!("Paused the branch at \"{}\".", n.label())),
+    );
     out
 }
 fn switch(ctx: &Ctx, id: &str, e: WorkflowEvent) -> Result<Workflow> {

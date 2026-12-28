@@ -50,6 +50,9 @@ pub struct Node {
     /// A note for people.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Skip this step and close its outgoing paths in runs of this version.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
 }
 impl Node {
     /// What to call it on screen.

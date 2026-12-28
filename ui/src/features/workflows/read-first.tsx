@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import { Button, Dialog, Load, toast } from "@/kit";
 
 /**
@@ -60,7 +61,7 @@ export function Reads({ lines }: { lines: string[] }) {
     <ul aria-label={t("What it does")} className="flex flex-col gap-2">
       {lines.map((l, i) => (
         <li key={i} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-          {l}
+          {said(l)}
         </li>
       ))}
     </ul>

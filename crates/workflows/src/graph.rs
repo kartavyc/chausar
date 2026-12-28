@@ -201,6 +201,32 @@ impl Plan {
         seen
     }
 
+    /// Steps that cannot be entered or given a saved result when starting partway through.
+    pub(crate) fn paused_paths(&self, trigger: Option<usize>) -> HashSet<usize> {
+        let mut blocked = HashSet::new();
+        let mut from_start = HashSet::new();
+        let mut from_live_start = HashSet::new();
+        for &i in &self.order {
+            let paused = self.node(i).paused;
+            if Some(i) == trigger || self.edges_in(i).any(|(from, _)| from_start.contains(&from)) {
+                from_start.insert(i);
+            }
+            if !paused
+                && (Some(i) == trigger || self.edges_in(i).any(|(from, _)| from_live_start.contains(&from)))
+            {
+                from_live_start.insert(i);
+            }
+            let mut incoming = self.edges_in(i).peekable();
+            if paused
+                || (incoming.peek().is_some() && incoming.all(|(from, _)| blocked.contains(&from)))
+                || (from_start.contains(&i) && !from_live_start.contains(&i))
+            {
+                blocked.insert(i);
+            }
+        }
+        blocked
+    }
+
     /// The rule. Given what has happened in one round of `scope`, which steps run and which are
     /// skipped now. A path is dead when the step it comes from was skipped or left another way.
     ///
@@ -218,6 +244,11 @@ impl Plan {
         let mut out = Vec::new();
         for i in self.members(scope) {
             if seen.contains_key(&i) || only.is_some_and(|o| !o.contains(&i)) {
+                continue;
+            }
+            if self.node(i).paused {
+                out.push(Next::Skip(i));
+                seen.insert(i, Seen::Dead);
                 continue;
             }
             let (mut open, mut live) = (0, 0);
@@ -269,6 +300,10 @@ impl Plan {
         let many_starts = self.triggers().count() > 1;
         for &i in &self.order {
             let node = self.node(i);
+            if node.paused {
+                g[i] = Some(vec![]);
+                continue;
+            }
             if node.kind == Kind::Trigger {
                 let mut only = Guard::new();
                 if many_starts {

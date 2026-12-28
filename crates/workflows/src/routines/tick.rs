@@ -70,6 +70,7 @@ pub(crate) fn for_source(b: &RoutineBody, source: Source) -> Definition {
         timeout_secs: None,
         join: None,
         note: None,
+        paused: false,
     };
     Definition {
         nodes: vec![node("start", Kind::Trigger, json!({"on": "manual"})), node("work", kind, config)],

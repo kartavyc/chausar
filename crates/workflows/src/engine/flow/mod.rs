@@ -156,7 +156,7 @@ impl<'a, 't> Flow<'a, 't> {
             self.run.trigger_node.as_deref().and_then(|id| self.plan.find(id)).or(triggers.first().copied());
         for t in triggers {
             let mut s = self.place(t, "")?;
-            if Some(t) == chosen {
+            if Some(t) == chosen && !self.plan.node(t).paused {
                 s.output = Some(self.run.input.clone());
                 s.ports = vec![OUT.into()];
                 self.close(&mut s, StepEvent::Finish, None)?;
@@ -165,7 +165,7 @@ impl<'a, 't> Flow<'a, 't> {
             }
         }
         if let Some(from) = self.run.options.from_node.clone() {
-            self.prefill(&from)?;
+            self.prefill(&from, chosen)?;
         }
         self.moved("")?;
         if self.run.options.retry_of.is_some() {
@@ -178,8 +178,10 @@ impl<'a, 't> Flow<'a, 't> {
         plan.around(node).first().copied().unwrap_or(node)
     }
     /// Copy what came before `from` out of the earlier run or the pins.
-    fn prefill(&mut self, from: &str) -> Result<()> {
+    fn prefill(&mut self, from: &str, trigger: Option<usize>) -> Result<()> {
         let from = Self::entry(&self.plan, self.node(from)?);
+        let blocked = self.plan.paused_paths(trigger);
+        let skip = blocked.contains(&from) || trigger.is_some_and(|i| self.plan.node(i).paused);
         let mut fresh = self.plan.after(from);
         fresh.insert(from);
         let mut old: HashMap<String, Step> = HashMap::new();
@@ -192,10 +194,14 @@ impl<'a, 't> Flow<'a, 't> {
         }
         for i in self.plan.members(None).collect::<Vec<_>>() {
             let id = self.plan.node(i).id.clone();
-            if fresh.contains(&i) || self.plan.node(i).kind == Kind::Trigger {
+            if (!skip && fresh.contains(&i)) || self.plan.node(i).kind == Kind::Trigger {
                 continue;
             }
             let mut s = self.place(i, "")?;
+            if skip || blocked.contains(&i) {
+                self.close(&mut s, StepEvent::Skip, None)?;
+                continue;
+            }
             let pinned = self.run.options.pins.get(&id).cloned();
             let (output, ports) = match (pinned, old.get(&id)) {
                 (Some(v), _) => {
@@ -212,8 +218,11 @@ impl<'a, 't> Flow<'a, 't> {
                 self.close(&mut s, StepEvent::Finish, None)?;
             }
         }
-        let mut s = self.place(from, "")?;
-        self.line_up(&mut s)
+        if !skip {
+            let mut s = self.place(from, "")?;
+            self.line_up(&mut s)?;
+        }
+        Ok(())
     }
     /// The way out that goes with a given result.
     fn ports_for(&self, i: usize, output: &Value) -> Vec<String> {
