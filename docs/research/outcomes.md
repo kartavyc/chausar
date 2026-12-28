@@ -348,6 +348,10 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Choose members | Pair two fictional members. Keep the selection after restart and recover when a selected member loses access. | channel-members | 2 | |
 | Settings → Change agent access | Reduce a paired reader’s access while two tabs are open. Remove access, check both tabs and restore the grant. | agent-access-changes | 1 | |
 | Desktop → Window history | Navigate folders and settings in separate windows. Test simulated side buttons, a reload and a preceding external origin. | desktop-history | 2 | |
+| Chat → Background tasks | Delegate work, finish the main reply and another turn, then find the same teammate task. | background-delegate | 1 | |
+| Customers → Leads | Record, filter and clear a lead source. Change tags and former status while a second editor holds a stale draft. | customers-add | 3 | |
+| Routines → Track changes | Check a list in English and Hindi. Ignore untracked edits and record a nonmatching change before the item qualifies again. | routine-tracking | 3 | |
+| Agents → Skills | Remove the last assigned skill, change defaults and handle a late read without expanding access. | skill-access | 4 | |
 
 ## Repeat locally
 

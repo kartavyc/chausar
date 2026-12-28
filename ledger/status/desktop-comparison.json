@@ -155,9 +155,9 @@
       },
       {
         "id": "OB-agents-026",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/server-agent-limit.spec.ts",
-        "note": "English and Hindi owner controls lower and reset capacity. Engine tests cover installs and transfers, turn limits, and a shared hourly MCP and Model API allowance per agent through restart and key rotation. Running routines through local scripts still needs coverage."
+        "note": "Owner controls limit agents and turns. Local tests cover creation, transfers, key rotation, restart and the shared hourly allowance across MCP, the model API and routine scripts. Scripts still need tool approval."
       },
       {
         "id": "OB-agents-027",
@@ -2165,9 +2165,9 @@
         "id": "RZ-009",
         "area": "Agent work",
         "name": "Helpers independent of a parent conversation",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-jobs.spec.ts",
-        "note": "Start independent work from a chat and follow its progress across later turns. A reassigned task retains its attempts and drops the old preview. Helpers started inside a run may still depend on that run.",
+        "status": "tested",
+        "file": "ui/tests/e2e/background-delegate.spec.ts",
+        "note": "A chat can finish while its helper keeps working. A later turn and a restart preserve the result. Eight engine checks cover limits, restricted tools, revocation and stopping the parent while active.",
         "upstream": [
           "packages/adapters/src/tasks/background-helpers.ts"
         ]
@@ -2926,8 +2926,8 @@
         "area": "Connections",
         "name": "Hide app-only tools from model discovery and calls",
         "status": "partial",
-        "file": "crates/connect/src/mcp/catalog.rs",
-        "note": "Local discovery, classification and calls exclude app-only tools. A malformed non-array visibility value hides a tool locally, while the pinned Rakazo predicate treats it as visible.",
+        "file": "crates/engine/tests/mcp_app_visibility.rs",
+        "note": "App-only tools disappear from discovery and calls, including when cached visibility changes. Chausar also hides malformed visibility metadata that the reference permits.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-app.ts"
         ]
@@ -3091,7 +3091,7 @@
         "name": "Keep skill resources with their owning plugin",
         "status": "partial",
         "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Local pack tests preserve separate PNG and WebP references for each selected skill and its revisions, including review and replacement. Remote plugin updates remain unverified.",
+        "note": "Local skill references remain tied to their reviewed revisions. Checks cover HTML, PNG, JPEG and WebP, including stale reads and replacement. Remote plugin updates remain unverified.",
         "upstream": [
           "packages/adapters/src/integrations/plugin-skill-resources.ts",
           "apps/api/src/integrations/plugin-installs.ts"
@@ -3115,7 +3115,7 @@
         "name": "Authorize external MCP clients to run and follow bot tasks",
         "status": "partial",
         "file": "crates/engine/tests/openai_compat/mcp_client.rs",
-        "note": "A loopback MCP client starts and follows work with a revocable, scoped key. Local tests passed for client opt-in, key audience and owner settings. No external MCP client was connected.",
+        "note": "An independent local MCP client listed agents, started work and followed it until revocation. Checks cover bounded waits, opted-in questions and revision-checked follow-ups. External authorization and live client interoperability remain unverified.",
         "upstream": [
           "apps/api/src/bot-access/mcp-route.ts",
           "packages/auth/src/mcp-oauth.ts"
@@ -3185,9 +3185,9 @@
         "id": "RZ-098",
         "area": "Autonomy",
         "name": "Compare tracked fields before waking a model",
-        "status": "partial",
-        "file": "crates/workflows/src/routines/tick.rs",
-        "note": "Checks compare a result fingerprint or match a filter. They do not provide the same per-item baseline that ignores removed items and advances past nonmatching changes.",
+        "status": "tested",
+        "file": "ui/tests/e2e/routine-tracking.spec.ts",
+        "note": "Learn the initial values without starting a model. Ignore removals and track nonmatching changes so a return to a matching value counts. English and Hindi checks and four engine tests cover setup, permission loss and recovery.",
         "upstream": [
           "packages/adapters/src/routines/routine-watch-reading.ts"
         ]
@@ -4113,8 +4113,8 @@
         "area": "Models",
         "name": "Review which AI providers can receive work",
         "status": "partial",
-        "file": "ui/src/features/ai/backups.tsx",
-        "note": "Owners can select backups and see blocked accounts. Recording consent separately for each recipient, including a routine’s own model and optional providers, remains a gap.",
+        "file": "ui/tests/e2e/ai-backup-order.spec.ts",
+        "note": "Owners review the order and account revisions before allowing a backup to receive work. Independent routine choices and optional services still need separate checks.",
         "upstream": [
           "apps/api/src/account/ai-consent.ts",
           "packages/adapters/src/models/model-ai-recipient.ts"
@@ -4298,7 +4298,7 @@
         "name": "Collect a redacted support report for a failed deployment",
         "status": "partial",
         "file": "crates/cli/src/admin.rs",
-        "note": "The diagnostics bundle includes local health checks, status, versions and redacted logs. Grouping recent run failures, worker queues and MCP health across a deployment still needs comparison.",
+        "note": "Local diagnostics count failed runs, queue state, due timers and MCP health and label capped samples as partial. Checks use synthetic data. Collecting from a live deployment remains unverified.",
         "upstream": [
           "apps/api/src/cli/diagnostics.ts",
           "apps/api/src/telemetry/diagnostics.ts"
