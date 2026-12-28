@@ -8,7 +8,7 @@ use chausar_kernel::{Code, Ctx, Error, NewEvent, Result, Secret, Tx, Vault, new_
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 #[path = "action.rs"]
