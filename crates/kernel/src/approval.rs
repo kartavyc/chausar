@@ -5,6 +5,7 @@ use crate::clock::{DAY, HOUR, Ms, SECOND};
 use crate::db::{Tx, json_col, new_id};
 use crate::error::{Code, Error, Result};
 use crate::event::NewEvent;
+use crate::external::{self, Receipt, ReceiptState};
 use crate::job::{JobCtx, JobHandler, NewJob, Outcome};
 use crate::kernel::{Actor, Ctx, Kernel};
 use crate::op::{Effect, Facts, ToolSpec};
@@ -145,6 +146,7 @@ pub(crate) struct Ask<'a> {
     pub decision: &'a Decision,
     pub actor: &'a Actor,
     pub agents: &'a [String],
+    pub tool_call: Option<&'a str>,
 }
 /// Ask once: the same actor repeating the same call gets the same pending request.
 pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
@@ -170,7 +172,12 @@ pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
         "INSERT INTO approvals(id,workspace_id,tool,title,summary,effect,input,facts,because,actor,agents,digest,state,expires_at,created_at,updated_at,native_permission_delivery) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?)",
         params![id, a.ws, a.tool, a.title, summary, crate::db::enum_str(&a.effect)?, a.input.to_string(), serde_json::to_string(a.facts)?, a.decision.because, actor, serde_json::to_string(a.agents)?, digest, tx.now + 7 * DAY, tx.now, tx.now, delivery],
     )?;
-    tx.emit(NewEvent::new(a.ws, "approvals", "created", &id, json!({"tool": a.tool, "summary": summary})))?;
+    let mut created = json!({"tool": a.tool, "summary": summary});
+    if let Some(call) = a.tool_call.filter(|_| a.actor.agent_id().is_some()) {
+        // The origin must survive a stop between saving the approval and returning it to the agent.
+        created["call_id"] = json!(call);
+    }
+    tx.emit(NewEvent::new(a.ws, "approvals", "created", &id, created))?;
     tx.enqueue(
         NewJob::new(a.ws, "kernel.approval_expiry", json!({"id": id}))
             .at(tx.now + 7 * DAY)
@@ -651,15 +658,52 @@ fn check_running(k: &Kernel) -> Result<()> {
     Ok(())
 }
 
+fn original_call(db: &Connection, req: &Approval) -> Result<Option<String>> {
+    Ok(db
+        .prepare_cached(
+            "SELECT data->>'$.call_id' FROM events
+         WHERE workspace_id=? AND topic='approvals' AND kind='created' AND entity_id=?",
+        )?
+        .query_row(params![req.workspace_id, req.id], |r| r.get::<_, Option<String>>(0))
+        .optional()?
+        .flatten())
+}
+
+fn open_delivery(db: &Connection, req: &Approval, call: &str) -> Result<Option<Receipt>> {
+    let Some(run) = req.actor.agent_id().and(req.actor.run_id()).filter(|_| req.effect.leaves_chausar())
+    else {
+        return Ok(None);
+    };
+    Ok(external::of_call(db, &req.workspace_id, run, call)?
+        .into_iter()
+        .find(|a| matches!(a.state(), ReceiptState::Sending | ReceiptState::Uncertain))
+        .map(|a| a.receipt))
+}
+
 async fn finish(k: &Kernel, req: Approval, recovery: Option<&RecoverCommittedApproval>) -> Result<Outcome> {
     let mut ctx = k.ctx(req.actor.clone(), Some(&req.workspace_id)).under(&req.id);
+    let (call, open) = k.db().read(|db| {
+        let call = original_call(db, &req)?;
+        let open = match &call {
+            Some(call) => open_delivery(db, &req, call)?,
+            None => None,
+        };
+        Ok((call, open))
+    })?;
+    if let Some(call) = call.as_deref() {
+        ctx = ctx.with_tool_call(call);
+    }
     if recovery.is_some() {
         check_running(k)?;
         let engine = k.clone();
         // Stop admitting writes at shutdown, but keep waiting for any drain that already began.
         ctx = ctx.with_cancel(CancellationToken::new()).with_write_check(move |_| check_running(&engine));
     }
-    let out = run_approved(&ctx, &req).await;
+    // A resumed job must stop at an open attempt before the handler can choose another action key.
+    let out = match open {
+        Some(receipt) => Err(external::uncertain(&receipt)),
+        None => run_approved(&ctx, &req).await,
+    };
     k.db().write(|tx| {
         let out = match (recovery, out) {
             (Some(recovery), Ok(result)) => Ok((recovery.1)(tx, &get(tx, &req.id)?)?.unwrap_or(result)),

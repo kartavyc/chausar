@@ -1,7 +1,7 @@
 //! The other side acted, and Chausar stopped before its answer came. The receipt of exactly that call
 //! is asked about in its own chat, and nothing leaves again until the owner has said what happened.
 mod common;
-use chausar_kernel::testkit::eventually;
+use chausar_kernel::testkit::{eventually, seen};
 use chausar_kernel::{Actor, Code};
 use chausar_providers::testkit::{Scripted, Step, answer, call};
 use common::*;
@@ -85,6 +85,84 @@ async fn a_lost_post_is_settled_in_its_chat_and_leaves_once() {
     assert_eq!(inside(&again)["status"], "already_happened");
     assert_eq!(posted(&d), 1);
     assert_eq!(receipts(&d).await[0]["attempts"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approved_post_interrupted_after_revocation_waits_for_receipt_review() {
+    let d = Desk::new(Scripted::new([post("hello"), answer("Waiting for approval.")])).await;
+    let agent = id(&d.lead().await);
+    d.ok(
+        "agents.update",
+        json!({"id":agent,"autonomy":"suggest","tools":["fixture.find","fixture.post"],"plan_first":false}),
+    )
+    .await;
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Post a sample note").await, "run_id");
+    let waiting = d.until(&run, "waiting").await;
+    assert_eq!(waiting["waiting"][0]["kind"], "approval");
+    let calls = d.ok("runs.calls", json!({"id":run})).await;
+    let original = id(&calls[0]);
+    assert_eq!(calls[0]["state"], "asked");
+    let approval = text(&calls[0], "approval_id");
+    let approved = d
+        .ok(
+            "approvals.answer",
+            json!({"id":approval,"seen":seen(&approval),"approve":true,"remember":"tool"}),
+        )
+        .await;
+    assert_eq!(approved["state"], "approved");
+    eventually("the approved provider call reached the pause", || posted(&d) == 1).await;
+    let first = receipts(&d).await;
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0]["state"], "sending");
+    let receipt = id(&first[0]);
+    assert_eq!(
+        d.k.db().read(|db| chausar_kernel::external::callers(db, &receipt)).unwrap(),
+        vec![(run.clone(), original)],
+    );
+    assert!(cards(&d, &chat).await.is_empty());
+
+    d.ok("agents.update", json!({"id":agent,"tools":["fixture.find"]})).await;
+    assert_eq!(d.ok("approvals.get", json!({"id":approval})).await["state"], "approved");
+    d.ok("agents.update", json!({"id":agent,"tools":["fixture.find","fixture.post"]})).await;
+    // The provider would accept either repeat after restart. The remembered approval permits the tool.
+    d.brain.then([post("hello"), post("hello again"), answer("Waiting for receipt review.")]);
+    let d = d.crash().await;
+    d.world.answers.store(true, Ordering::SeqCst);
+    d.turns(2).await;
+    let waiting = d.until(&run, "waiting").await;
+    let waits = waiting["waiting"].as_array().unwrap();
+    assert_eq!(waits.len(), 1, "{waiting:#}");
+    assert_eq!(waits[0]["kind"], "owner");
+    assert_eq!(waits[0]["key"], format!("receipt:{receipt}:1"));
+    let results = d.brain.last().unwrap().results;
+    assert_eq!(results.len(), 2);
+    for result in results {
+        assert_eq!(result.expect_err("delivery remains held").code, Code::Uncertain);
+    }
+    let failed = d.ok("approvals.get", json!({"id":approval})).await;
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["result"]["code"], "uncertain");
+    assert_eq!(cards(&d, &chat).await, std::slice::from_ref(&receipt));
+    let all = receipts(&d).await;
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0]["state"], "uncertain");
+    assert_eq!(posted(&d), 1);
+
+    let d = d.crash().await;
+    assert_eq!(d.until(&run, "waiting").await["waiting"][0]["key"], format!("receipt:{receipt}:1"));
+    d.brain.then([post("hello"), answer("The original note arrived.")]);
+    d.ok("receipts.settle", json!({"id":receipt,"happened":true,"attempt":1})).await;
+    assert_eq!(d.until(&run, "done").await["result"], "The original note arrived.");
+    let replay = d.brain.last().unwrap().results.remove(0).expect("recorded outcome");
+    assert_eq!(inside(&replay)["status"], "already_happened");
+    assert_eq!(cards(&d, &chat).await, std::slice::from_ref(&receipt));
+    let all = receipts(&d).await;
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0]["state"], "confirmed");
+    assert_eq!(all[0]["attempts"], 1);
+    assert_eq!(posted(&d), 1);
+    d.k.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -155,13 +155,20 @@ impl Toolbox {
 }
 /// The owner answered: the call the agent made has its ending.
 pub fn settle_asked(tx: &Tx, a: &Approval) -> Result<()> {
-    let mut q = tx.prepare_cached("SELECT id FROM run_calls WHERE approval_id=? AND state='asked'")?;
-    let ids: Vec<String> = q.query_map([&a.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    for id in ids {
+    let mut q = tx
+        .prepare_cached("SELECT * FROM run_calls WHERE workspace_id=? AND approval_id=? AND state='asked'")?;
+    let calls: Vec<RunCall> =
+        q.query_map([&a.workspace_id, &a.id], load_call)?.collect::<rusqlite::Result<_>>()?;
+    for mut call in calls {
         let ok = a.state == ApprovalState::Done;
         let out = a.result.clone().unwrap_or_else(|| json!({ "state": a.state }));
-        save_output(tx, &id, &out.to_string())?;
-        tx.advance::<CallMachine>(&id, if ok { CallEvent::Finish } else { CallEvent::Fail }, None)?;
+        save_output(tx, &call.id, &out.to_string())?;
+        tx.advance::<CallMachine>(&call.id, if ok { CallEvent::Finish } else { CallEvent::Fail }, None)?;
+        if !ok {
+            call.state = CallState::Failed;
+            let run = crate::run::get(tx, &call.run_id)?;
+            outside::ask(tx, &run, &call)?;
+        }
     }
     Ok(())
 }
@@ -173,10 +180,12 @@ pub fn lose_open(tx: &Tx, run: &str, why: &str) -> Result<()> {
     }
     Ok(())
 }
-/// A call that broke off, or failed in a turn that did, if this one is.
+/// A call whose receipt may need review, including work carried out by an approval job.
 pub fn cut_off(c: &Connection, run: &str, id: &str) -> Result<Option<RunCall>> {
     Ok(c.prepare_cached(
-        "SELECT * FROM run_calls WHERE run_id=? AND id=? AND (state='lost' OR state='failed' AND replay=1)",
+        "SELECT * FROM run_calls WHERE run_id=? AND id=? AND (
+           state IN ('lost','asked') OR state='failed' AND (replay=1 OR approval_id IS NOT NULL)
+         )",
     )?
     .query_row([run, id], load_call)
     .optional()?)

@@ -31,6 +31,9 @@ pub enum Ending {
 fn open(a: &Attempt) -> bool {
     matches!(a.state(), ReceiptState::Sending | ReceiptState::Uncertain)
 }
+fn needs_review(a: &Attempt, approval_running: bool) -> bool {
+    a.state() == ReceiptState::Uncertain || !approval_running && a.state() == ReceiptState::Sending
+}
 fn ending_of(all: &[Attempt]) -> Ending {
     let happened = all.iter().filter(|a| a.state() == ReceiptState::Confirmed).count();
     match happened {
@@ -45,9 +48,10 @@ fn attempts(c: &Connection, run: &Run, call: &RunCall) -> Result<Vec<Attempt>> {
     external::of_call(c, &run.workspace_id, &run.id, &call.id)
 }
 pub fn ending(c: &Connection, run: &Run, call: &RunCall) -> Result<Ending> {
-    // A call that ended well said so itself. One that failed may still have left something behind.
     Ok(match call.state {
         CallState::Lost | CallState::Failed => ending_of(&attempts(c, run, call)?),
+        // The receipt can become uncertain before the approval job finishes the call.
+        CallState::Asked if attempts(c, run, call)?.iter().any(|a| needs_review(a, true)) => Ending::Open,
         _ => Ending::Unrecorded,
     })
 }
@@ -86,17 +90,23 @@ pub fn answer(ctx: &Ctx, c: &Connection, run: &Run, call: &RunCall) -> Result<Va
 /// open. The same act in other words would pass every check that goes by its input or its key.
 pub fn hold(c: &Connection, run: &Run, tool: &str, title: &str) -> Result<Option<Error>> {
     let mut q = c.prepare_cached(
-        "SELECT c.run_id, c.id FROM run_calls c JOIN runs r ON r.id=c.run_id
-         WHERE r.conversation_id=? AND r.agent_id=? AND c.name=? AND (c.state='lost' OR c.replay=1 AND c.state='failed')",
+        "SELECT c.run_id, c.id, c.state='asked' FROM run_calls c
+         JOIN runs r ON r.id=c.run_id AND r.workspace_id=c.workspace_id
+         WHERE r.workspace_id=? AND r.conversation_id=? AND r.agent_id=? AND c.name=? AND (
+            c.state IN ('lost','asked') OR c.state='failed' AND (c.replay=1 OR c.approval_id IS NOT NULL)
+         )",
     )?;
-    let cut: Vec<(String, String)> = q
-        .query_map([&run.conversation_id, &run.agent_id, tool], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let cut: Vec<(String, String, bool)> = q
+        .query_map([&run.workspace_id, &run.conversation_id, &run.agent_id, tool], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
         .collect::<rusqlite::Result<_>>()?;
-    for (run_id, id) in cut {
-        if external::of_call(c, &run.workspace_id, &run_id, &id)?.iter().any(open) {
-            let why = format!(
-                "\"{title}\" was running when Chausar stopped, and nobody knows yet whether it happened."
-            );
+    for (run_id, id, approval_running) in cut {
+        if external::of_call(c, &run.workspace_id, &run_id, &id)?
+            .iter()
+            .any(|a| needs_review(a, approval_running))
+        {
+            let why = format!("We can't confirm whether this happened: {title}");
             return Ok(Some(Error::new(Code::Uncertain, why).recovery(WAIT)));
         }
     }
@@ -121,10 +131,20 @@ fn asked(c: &Connection, run: &Run, key: &str) -> Result<bool> {
 
 /// Ask the owner about everything this call left open, once, where it was made.
 pub fn ask(tx: &Tx, run: &Run, call: &RunCall) -> Result<()> {
-    if ending(tx, run, call)? != Ending::Open {
+    if !matches!(call.state, CallState::Asked | CallState::Lost | CallState::Failed) {
         return Ok(());
     }
-    for a in attempts(tx, run, call)?.iter().filter(|a| open(a)) {
+    let all = attempts(tx, run, call)?;
+    let approval_running = call.state == CallState::Asked;
+    let pending = all.iter().filter(|a| needs_review(a, approval_running));
+    if call.approval_id.is_some()
+        && (pending.clone().next().is_some()
+            || !approval_running && all.iter().any(|a| a.state() == ReceiptState::Confirmed))
+    {
+        // Keep exact replays tied to the same receipt, including after the owner settles it.
+        tx.execute("UPDATE run_calls SET replay=1 WHERE id=? AND replay=0", [&call.id])?;
+    }
+    for a in pending {
         let key = key(a);
         if !asked(tx, run, &key)? {
             let id = message::note(tx, &run.workspace_id, &run.conversation_id, vec![])?;
@@ -146,9 +166,14 @@ fn settled(tx: &Tx, run: &Run, call: &RunCall, a: &Attempt) -> Result<()> {
     if !asked(tx, run, &key)? || waits::heard(tx, &run.id, &key)? {
         return Ok(());
     }
-    let what = inline("your request", &format!("{} {}", call.name, brief(&call.input.to_string(), 160)));
+    let what = if call.approval_id.is_some() {
+        // The owner may have edited the approved input. The receipt card identifies what was sent.
+        inline("your request", &call.name)
+    } else {
+        inline("your request", &format!("{} {}", call.name, brief(&call.input.to_string(), 160)))
+    };
     let text = if a.state() == ReceiptState::Confirmed {
-        format!("It was checked, and this did happen before Chausar stopped: {what}. Do not do it again.")
+        format!("It was checked, and this did happen: {what}. Do not do it again.")
     } else {
         format!(
             "It was checked, and this did not happen: {what}. It was not tried again. If it is still wanted, make the same call again."

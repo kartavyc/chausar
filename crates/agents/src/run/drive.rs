@@ -295,7 +295,9 @@ pub fn interrupted(tx: &Tx, run: &Run, why: &str) -> Result<()> {
                 .collect()
         };
         let done = list(&|s, e| {
-            matches!(s, CallState::Done | CallState::Asked) || matches!(e, Ending::Happened | Ending::Partly)
+            s == CallState::Done
+                || s == CallState::Asked && e == Ending::Unrecorded
+                || matches!(e, Ending::Happened | Ending::Partly)
         });
         if !done.is_empty() {
             t += &format!("\nAlready finished, do not repeat:\n{}", note("you", &done.join("\n")));
