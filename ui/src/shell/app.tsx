@@ -1,4 +1,5 @@
 import { ManageOffers } from "@/features/connections/offer-management";
+import { MeetingHost } from "@/features/chat/meeting-host";
 import { DirectDrafts } from "@/features/chat/direct-drafts";
 import { ComputerFrame } from "@/features/agents/computer-rail";
 import { useWorkspaceResult } from "@/features/agents/open-computer";
@@ -154,7 +155,9 @@ function WorkspaceDesk({
       ) : (
         <>
           <JoinedNotices />
-          <DirectDrafts key={workspace.id}>{shared ? <Desk /> : <Shell />}</DirectDrafts>
+          <DirectDrafts key={workspace.id}>
+            <MeetingHost>{shared ? <Desk /> : <Shell />}</MeetingHost>
+          </DirectDrafts>
         </>
       )}
     </WorkspaceProvider>

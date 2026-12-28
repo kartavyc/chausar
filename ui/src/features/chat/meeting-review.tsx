@@ -43,7 +43,7 @@ export function ReviewMeeting({
 }: {
   meeting: Meeting;
   local: boolean;
-  add: (words: string) => void;
+  add?: (words: string) => void;
   back: () => void;
 }) {
   const [item, setItem] = useState(meeting);
@@ -148,7 +148,7 @@ export function ReviewMeeting({
   }
 
   function draft(followUp: boolean) {
-    if (drafted.current) return;
+    if (drafted.current || !add) return;
     drafted.current = true;
     const task = followUp
       ? t(
@@ -164,9 +164,11 @@ export function ReviewMeeting({
     <>
       <div className="flex items-center justify-between gap-2">
         <h3 className="truncate font-semibold">{name}</h3>
-        <Button size="sm" kind="ghost" disabled={busy} onClick={back}>
-          {t("All meetings")}
-        </Button>
+        {add && (
+          <Button size="sm" kind="ghost" disabled={busy} onClick={back}>
+            {t("All meetings")}
+          </Button>
+        )}
       </div>
       {!item.finished && (
         <p className="text-sm text-fg2">{t("Interrupted recording. The last second may be missing.")}</p>
@@ -276,7 +278,9 @@ export function ReviewMeeting({
         hint={
           item.online
             ? t("Private notes stay in this browser profile.")
-            : t("Review before adding to chat. Only the text goes into your unsent draft.")
+            : !add
+              ? t("To add notes to a draft, reopen this recording from the chat you want.")
+              : t("Review before adding to chat. Only the text goes into your unsent draft.")
         }
       >
         <Textarea
@@ -287,7 +291,7 @@ export function ReviewMeeting({
         />
       </Field>
       <div className="flex flex-wrap gap-2">
-        {!item.online && (
+        {!item.online && add && (
           <>
             <Button kind="primary" disabled={busy || !item.notes.trim()} onClick={() => draft(true)}>
               {t("Draft follow-up")}

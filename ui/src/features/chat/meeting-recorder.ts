@@ -39,6 +39,7 @@ export class MeetingRecorder {
   private draining = false;
   private drainPromise: Promise<void> | null = null;
   private paused = false;
+  private suspended = false;
   private activeTranscribe: AbortController | null = null;
   private live?: MeetingLiveTranscriber;
   private store: MeetingRecorderStore;
@@ -80,9 +81,19 @@ export class MeetingRecorder {
     if (this.samples >= RATE) this.flush();
   }
 
+  /** Keep committing audio until this same local session can transcribe again. */
+  suspendTranscription(suspended: boolean) {
+    if (!this.live || this.stopped || this.failed || this.suspended === suspended) return;
+    this.suspended = suspended;
+    if (suspended) this.activeTranscribe?.abort();
+    else this.paused = false;
+    this.emitTranscription();
+    if (!suspended) this.maybeDrain();
+  }
+
   /** Catch up only untranscribed audio chunks while recording continues. */
   retryTranscription(): Promise<void> {
-    if (!this.live || this.stopped || this.failed) return Promise.resolve();
+    if (!this.live || this.stopped || this.failed || this.suspended) return Promise.resolve();
     if (this.draining) return this.drainPromise ?? Promise.resolve();
     this.paused = false;
     this.emitTranscription();
@@ -96,17 +107,17 @@ export class MeetingRecorder {
   }
 
   private emitTranscription() {
-    this.events.transcription?.({ transcribing: this.draining, paused: this.paused });
+    this.events.transcription?.({ transcribing: this.draining, paused: this.paused || this.suspended });
   }
 
   private maybeDrain() {
-    if (!this.live || this.stopped || this.failed || this.draining || this.paused) return;
+    if (!this.live || this.stopped || this.failed || this.draining || this.paused || this.suspended) return;
     if (this.meeting.bytes - this.meeting.heard < this.nextChunkBytes()) return;
     void this.drain();
   }
 
   private drain(): Promise<void> {
-    if (!this.live || this.stopped || this.failed || this.draining || this.paused) {
+    if (!this.live || this.stopped || this.failed || this.draining || this.paused || this.suspended) {
       return Promise.resolve();
     }
     const live = this.live;
@@ -114,15 +125,15 @@ export class MeetingRecorder {
     this.emitTranscription();
     const task = (async () => {
       try {
-        while (!this.stopped && !this.failed && !this.paused) {
+        while (!this.stopped && !this.failed && !this.paused && !this.suspended) {
           const chunk = this.nextChunkBytes();
           const start = this.meeting.heard;
           if (this.meeting.bytes - start < chunk) break;
           const end = start + chunk;
           const pcm = await this.store.slice(this.meeting, start, end);
-          if (this.stopped || this.failed) return;
+          if (this.stopped || this.failed || this.suspended) return;
           const raw = new Uint8Array(await pcm.arrayBuffer());
-          if (this.stopped || this.failed) return;
+          if (this.stopped || this.failed || this.suspended) return;
           let text = "";
           if (raw.some((byte) => byte !== 0)) {
             const controller = new AbortController();
@@ -131,6 +142,9 @@ export class MeetingRecorder {
               const clip = await base64(waveFromPCM(pcm));
               if (this.stopped || controller.signal.aborted) return;
               text = (await live.transcribe(clip, controller.signal)).trim();
+            } catch (error) {
+              if (controller.signal.aborted) return;
+              throw error;
             } finally {
               if (this.activeTranscribe === controller) this.activeTranscribe = null;
             }
@@ -147,6 +161,8 @@ export class MeetingRecorder {
         this.draining = false;
         this.drainPromise = null;
         if (!this.stopped) this.emitTranscription();
+        // A reconnect can finish before an aborted request settles.
+        this.maybeDrain();
       }
     })();
     this.drainPromise = task;

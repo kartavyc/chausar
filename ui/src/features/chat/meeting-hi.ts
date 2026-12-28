@@ -1,4 +1,8 @@
 export const meetingHi = {
+  "If the connection drops, recording continues. Chausar transcribes missed audio on this computer when it reconnects.":
+    "कनेक्शन टूटने पर भी रिकॉर्डिंग जारी रहती है। कनेक्शन वापस आने पर चौसर छूटी हुई बातचीत इसी कंप्यूटर पर लिखता है।",
+  "To add notes to a draft, reopen this recording from the chat you want.":
+    "ड्राफ़्ट में नोट जोड़ने के लिए अपनी चुनी हुई चैट से यह रिकॉर्डिंग फिर से खोलें।",
   "Transcribe on this computer while recording": "रिकॉर्डिंग के दौरान इसी कंप्यूटर पर आवाज़ को लिखें",
   "Transcription paused. Recording continues on this device.":
     "आवाज़ को लिखना रुक गया। इस डिवाइस पर रिकॉर्डिंग जारी है।",

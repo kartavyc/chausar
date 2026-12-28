@@ -189,6 +189,96 @@ test("missed live transcription survives a restart and catches up locally", asyn
   expect(await fresh.call("voice.status", {}, ws)).toMatchObject({ listen: "openai", keep: true, kept: 0 });
 });
 
+test("a desktop reconnect catches up only missed local audio with the recorder still open", async ({
+  page,
+  fresh,
+}) => {
+  test.setTimeout(75_000);
+  const ws = await fresh.workspace("Reconnecting room");
+  const chat = (await fresh.call("conversations.create", {}, ws)) as { id: string };
+  const whisper = join(fresh.home, "local-meeting");
+  writeFileSync(
+    whisper,
+    `#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in -of) out="$2"; shift;; -l) lang="$2"; shift;; esac; shift; done
+echo "Heard in $lang" > "$out.txt"
+`,
+  );
+  chmodSync(whisper, 0o755);
+  await fresh.call("settings.set", { key: "voice.stand_in", value: whisper });
+  await fresh.call("voice.setup", { listen: "openai", agree_outside: true, keep: true }, ws);
+  await microphone(page);
+  const clips: Buffer[] = [];
+  const actions: string[] = [];
+  let offline = false;
+  await page.routeWebSocket("**/rpc", (socket) => {
+    if (offline) return socket.close();
+    const server = socket.connectToServer();
+    let loseReply: number | undefined;
+    socket.onMessage((raw) => {
+      const frame = JSON.parse(String(raw));
+      if (frame.input?.audio) {
+        actions.push(
+          [
+            frame.op,
+            frame.workspace,
+            frame.input.expected_listen,
+            frame.input.expected_keep,
+            frame.input.language,
+          ].join("/"),
+        );
+        clips.push(Buffer.from(frame.input.audio, "base64").subarray(44));
+        if (clips.length === 2) loseReply = frame.id;
+      }
+      if (frame.op === "messages.send" || frame.op === "voice.setup") actions.push(frame.op);
+      server.send(raw);
+    });
+    server.onMessage((raw) => {
+      const frame = JSON.parse(String(raw));
+      // The engine heard the second clip, but its reply never reached the recorder.
+      if (loseReply !== undefined && frame.id === loseReply && frame.ok) {
+        offline = true;
+        void socket.close();
+      } else socket.send(raw);
+    });
+  });
+  await fresh.open(page, "/chat/" + chat.id, ws);
+  const draft = page.locator("textarea[data-message]").first();
+  await draft.fill("Existing private draft");
+  await begin(page, async () => {
+    await page.getByRole("checkbox", { name: "Transcribe on this computer while recording" }).click();
+    await page.getByRole("combobox", { name: /Spoken language/ }).selectOption("hi");
+  });
+  const notes = page.getByRole("region", { name: "Transcript and notes" });
+  await expect(notes).toHaveText("[00:00] Heard in hi", { timeout: 12_000 });
+  const retry = button(page, "Retry transcription");
+  await expect(retry).toBeDisabled({ timeout: 18_000 });
+  await expect(page.getByText("00:26", { exact: true })).toBeVisible({ timeout: 18_000 });
+  await expect(page.getByText("Recording meeting", { exact: true })).toBeVisible();
+  await expect(button(page, "Stop recording")).toBeEnabled();
+  expect(clips).toHaveLength(2);
+  offline = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  const transcript = "[00:00] Heard in hi\n[00:05] Heard in hi\n[00:15] Heard in hi";
+  await expect(notes).toHaveText(transcript, { timeout: 8_000 });
+  expect(await page.evaluate(() => sessionStorage.getItem("mic"))).toBe("open");
+  await button(page, "Stop recording").click();
+  const review = page.getByRole("textbox", { name: "Transcript and notes" });
+  await expect(review).toHaveValue(transcript);
+  await expect(button(page, "Draft follow-up")).toHaveCount(0);
+  await button(page, "Resume transcription").click();
+  await expect(review).toHaveValue(transcript + "\n[00:25] Heard in hi");
+  const file = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download audio" }).click();
+  const pcm = readFileSync(await (await file).path()).subarray(44);
+  expect(clips[1]!.equals(clips[2]!)).toBe(true);
+  expect(Buffer.concat([clips[0]!, ...clips.slice(2)]).equals(pcm)).toBe(true);
+  expect(actions).toEqual(Array(5).fill("voice.hear_local/" + ws + "/this_computer/false/hi"));
+  await button(page, "Close").click();
+  await expect(draft).toHaveValue("Existing private draft");
+  expect(await fresh.call("voice.status", {}, ws)).toMatchObject({ listen: "openai", keep: true, kept: 0 });
+});
+
 test("dictation refuses to retain speech when its settings change during recording", async ({
   page,
   fresh,

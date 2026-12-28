@@ -1,4 +1,4 @@
-import { act, type ReactNode } from "react";
+import { act, type ReactNode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,6 +7,7 @@ import {
   type MeetingRecorderStore,
 } from "@/features/chat/meeting-recorder";
 import { ReviewMeeting } from "@/features/chat/meeting-review";
+import { MeetingHost } from "@/features/chat/meeting-host";
 import { useMeetingNotes } from "@/features/chat/meetings";
 import {
   type Meeting,
@@ -26,6 +27,10 @@ const { call, on, earHooks, storeApi, speech } = vi.hoisted(() => ({
   call: vi.fn(),
   speech: {
     server: "http://127.0.0.1:4123",
+    status: { state: "online" },
+    host: false,
+    workspace: { id: "ws-1", created_at: 1, state: "active" },
+    verify: vi.fn(),
     voice: {} as Record<string, unknown>,
   },
   on: new Map<string, Props>(),
@@ -47,13 +52,27 @@ const { call, on, earHooks, storeApi, speech } = vi.hoisted(() => ({
 
 const language = vi.hoisted(() => ({ current: "en" }));
 
+const listeners = new Set<() => void>();
+const engine = {
+  getStatus: () => speech.status,
+  call: speech.verify,
+  onStatus(listener: () => void) {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+};
 vi.mock("@/engine", () => ({
+  useEngine: () => engine,
+  useStatus: () => useSyncExternalStore(engine.onStatus, engine.getStatus),
   useCall: () => call,
   useCurrentServer: () => ({ id: "local", url: speech.server }),
-  useWorkspace: () => ({ id: "ws-1" }),
+  useWorkspace: () => speech.workspace,
   useHasAll: () => true,
   useOp: (op: string) => {
-    if (op === "people.me") return { data: { role: "owner", device_id: "dev-1" } };
+    if (op === "people.me")
+      return { data: { role: "owner", host_owner: speech.host, device_id: speech.host ? null : "dev-1" } };
     if (op === "voice.local_status") {
       return {
         isLoading: false,
@@ -77,7 +96,7 @@ vi.mock("@/engine", () => ({
 
 vi.mock("@/shell/role", () => ({
   useOwner: () => true,
-  useMay: () => true,
+  useMay: () => speech.status.state === "online",
 }));
 
 vi.mock("@/kit/prefs", () => ({
@@ -440,6 +459,16 @@ describe("meeting recording offline recovery (RZ-164)", () => {
     earHooks.requests.length = 0;
     speech.server = "http://127.0.0.1:4123";
     speech.voice = {};
+    speech.status = { state: "online" };
+    speech.host = false;
+    speech.workspace = { id: "ws-1", created_at: 1, state: "active" };
+    speech.verify.mockReset().mockImplementation(async (op: string) => {
+      if (op === "people.me") return { role: "owner", host_owner: speech.host };
+      if (op === "workspaces.list") return [speech.workspace];
+      if (op === "voice.local_status")
+        return { listen: "this_computer", ready: true, keep: false, hindi: true, ...speech.voice };
+      throw new Error("Unexpected operation");
+    });
     storeApi.meetings.clear();
     storeApi.audio.clear();
   });
@@ -957,7 +986,7 @@ describe("meeting recording offline recovery (RZ-164)", () => {
   );
 
   /** The recorder's screen on a desktop whose engine is at `speech.server`. */
-  async function openMeetings() {
+  async function openMeetings(add = vi.fn()) {
     installFakeIndexedDb();
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     fakeDoc = makeFakeDocument();
@@ -975,18 +1004,23 @@ describe("meeting recording offline recovery (RZ-164)", () => {
     root = createRoot(fakeDoc.body as never);
     let openMenu: (() => void) | undefined;
     function Host() {
-      const notes = useMeetingNotes(() => {});
+      const notes = useMeetingNotes(add);
       openMenu = notes?.item.onSelect;
       return <>{notes?.dialog}</>;
     }
-    await act(async () => {
-      root!.render(<Host />);
-      await flush();
-    });
+    async function render(composer = true) {
+      await act(async () => {
+        for (const listener of listeners) listener();
+        root!.render(<MeetingHost>{composer && <Host />}</MeetingHost>);
+        await flush();
+      });
+    }
+    await render();
     await act(async () => {
       openMenu?.();
       await flush();
     });
+    return render;
   }
 
   async function press(name: string) {
@@ -1001,6 +1035,152 @@ describe("meeting recording offline recovery (RZ-164)", () => {
       (on.get(name)!.onChange as (v: boolean) => void)(true);
     });
   }
+
+  async function capture(seconds: number, amplitude: number) {
+    await act(async () => {
+      earHooks.active!.onFrame!(tone(seconds, amplitude));
+      await flush();
+    });
+  }
+
+  it("explains catch-up before recording and keeps a connected owner's notes private until requested", async () => {
+    speech.host = true;
+    const add = vi.fn();
+    await openMeetings(add);
+    expect(on.get("Transcribe on this computer while recording")?.checked).toBe(false);
+    await tick("Transcribe on this computer while recording");
+    expect(fakeDoc!.body.textContent).toContain("transcribes missed audio on this computer");
+    expect(on.get("Record meeting")?.disabled).toBe(true);
+    await tick("Everyone has agreed to be recorded.");
+    await press("Record meeting");
+    call.mockResolvedValueOnce({ text: "Meeting words" });
+    await capture(5, 0.1);
+    await press("Stop recording");
+    expect(add).not.toHaveBeenCalled();
+    await press("Add notes to draft");
+    expect(add).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("[00:00] Meeting words"));
+  });
+
+  it("keeps Stop through a lost composer and catches up exact saved audio after host verification", async () => {
+    speech.host = true;
+    const add = vi.fn();
+    const render = await openMeetings(add);
+    await tick("Everyone has agreed to be recorded.");
+    await tick("Transcribe on this computer while recording");
+    await press("Record meeting");
+    const late = deferred<{ text: string }>();
+    call
+      .mockResolvedValueOnce({ text: "First" })
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce({ text: "Second" })
+      .mockResolvedValueOnce({ text: "Third" });
+    await capture(5, 0.1);
+    await capture(10, 0.2);
+    const lost = call.mock.calls[1]!;
+    speech.status = { state: "connecting" };
+    await render(false);
+    expect(fakeDoc!.body.textContent).toContain("Recording meeting");
+    expect(lost[2].aborted).toBe(true);
+    await capture(10, 0.3);
+    expect(fakeDoc!.body.textContent).toContain("00:25");
+    expect(on.get("Retry transcription")?.disabled).toBe(true);
+    expect(call).toHaveBeenCalledTimes(2);
+    const verified = deferred<unknown>();
+    speech.verify.mockReturnValueOnce(verified.promise);
+    speech.status = { state: "online" };
+    await render();
+    await capture(2, 0.4);
+    expect(call).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      verified.resolve({ host_owner: true, role: "owner" });
+      await flush();
+    });
+    expect(call).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      late.resolve({ text: "Stale answer" });
+      await flush();
+    });
+    await act(async () => vi.waitFor(() => expect(call).toHaveBeenCalledTimes(4)));
+    expect(speech.verify.mock.calls.map(([op]) => op)).toEqual([
+      "people.me",
+      "workspaces.list",
+      "voice.local_status",
+    ]);
+    expect(call.mock.calls[2]![1].audio === lost[1].audio).toBe(true);
+    expect(call.mock.calls[3]![1].audio === lost[1].audio).toBe(false);
+    await press("Stop recording");
+    expect(earHooks.active).toBeNull();
+    expect(on.get("textarea")?.value).toBe("[00:00] First\n[00:05] Second\n[00:15] Third");
+    expect(on.has("Resume transcription")).toBe(true);
+    expect(on.has("Draft follow-up")).toBe(false);
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "audio only",
+    "changed host",
+    "changed workspace",
+    "retention enabled",
+    "stale speech settings",
+    "stopped offline",
+  ] as const)("does not resume speech on reconnect when %s", async (reason) => {
+    speech.host = true;
+    const render = await openMeetings();
+    await tick("Everyone has agreed to be recorded.");
+    if (reason !== "audio only") await tick("Transcribe on this computer while recording");
+    await press("Record meeting");
+    speech.status = { state: "connecting" };
+    await render(false);
+    await capture(6, 0.2);
+    if (reason === "stopped offline") await press("Stop recording");
+    if (reason === "changed host") speech.verify.mockResolvedValueOnce({ role: "owner", host_owner: false });
+    if (reason === "changed workspace")
+      speech.verify
+        .mockResolvedValueOnce({ role: "owner", host_owner: true })
+        .mockResolvedValueOnce([{ ...speech.workspace, created_at: 2 }]);
+    if (reason === "retention enabled") speech.voice = { keep: true };
+    if (reason === "stale speech settings")
+      speech.verify
+        .mockResolvedValueOnce({ role: "owner", host_owner: true })
+        .mockResolvedValueOnce([speech.workspace])
+        .mockResolvedValueOnce({ ready: true, keep: false, listen: "openai", leaves: "OpenAI" });
+    speech.status = { state: "online" };
+    await render();
+    if (reason === "changed host" || reason === "changed workspace" || reason === "stopped offline")
+      expect(earHooks.active).toBeNull();
+    else {
+      await capture(10, 0.3);
+      await press("Stop recording");
+    }
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it.each(["change chats", "sign out", "lose the workspace", "lose the host role"])(
+    "stops and removes private words when you %s",
+    async (change) => {
+      speech.host = true;
+      const render = await openMeetings();
+      await tick("Everyone has agreed to be recorded.");
+      await tick("Transcribe on this computer while recording");
+      await press("Record meeting");
+      call.mockResolvedValueOnce({ text: "Private words" });
+      await capture(5, 0.1);
+      expect(fakeDoc!.body.textContent).toContain("Private words");
+      if (change !== "change chats") {
+        speech.status = { state: "connecting" };
+        await render(false);
+        await capture(10, 0.2);
+        if (change === "lose the workspace") speech.workspace = { ...speech.workspace, id: "ws-2" };
+        if (change === "lose the host role") speech.host = false;
+        speech.status = { state: change === "sign out" ? "denied" : "online" };
+      }
+      await render(false);
+      expect(earHooks.active).toBeNull();
+      await render();
+      expect(fakeDoc!.body.textContent).not.toContain("Private words");
+      expect(call).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it.each([
     ["speech leaves this computer", { leaves: "OpenAI" }, undefined],

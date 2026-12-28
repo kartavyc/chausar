@@ -1,25 +1,17 @@
 import { NotebookPen, Mic, Square, Video } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { useCall, useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { VoiceStatus } from "@/contracts";
+import { useCall, useEngine, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Spinner } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
+import { type Draft, type MeetingProps, useMeetingPanel, useMeetingScope } from "./meeting-host";
 import { googleMeetLink } from "./meeting-link";
 import { describeMeeting, type MeetingSelection, type MeetingUpdate, OnlineMeetings } from "./meeting-online";
 import { canRecord, listenIn, micProblem } from "./voice";
 import { type LiveTranscriptState, MeetingRecorder, duration } from "./meeting-recorder";
-import { type Meeting, meetingScope, savedMeetings } from "./meeting-store";
+import { type Meeting, savedMeetings } from "./meeting-store";
 import { ReviewMeeting } from "./meeting-review";
-
-type Draft = (words: string) => void;
-
-function useMeetingScope() {
-  const server = useCurrentServer();
-  const ws = useWorkspace();
-  const me = useOp("people.me", {}).data;
-  const identity = me?.device_id ?? (me?.role === "owner" ? "owner" : null);
-  return identity ? meetingScope(server, ws.id, identity) : null;
-}
 
 function useOnlineMeetings() {
   return useHasAll([
@@ -87,37 +79,34 @@ function InvitationCard({ link, scope }: { link: string; scope: string }) {
 export function useMeetingNotes(add: Draft) {
   const [open, show] = useState(false);
   const here = useMeetingScope();
+  const openPanel = useMeetingPanel(add, Meetings);
   if (!here) return null;
   const { scope, local } = here;
+  const onSelect = () => (here.host && openPanel ? openPanel(scope) : show(true));
   return {
-    item: { label: t("Meeting notes"), icon: NotebookPen, onSelect: () => show(true) },
+    item: { label: t("Meeting notes"), icon: NotebookPen, onSelect },
     dialog: open && <Meetings key={scope} scope={scope} local={local} close={() => show(false)} add={add} />,
   };
 }
 
-function Meetings({
-  scope,
-  local,
-  close,
-  add,
-}: {
-  scope: string;
-  local: boolean;
-  close: () => void;
-  add: Draft;
-}) {
+function localOnly(voice: VoiceStatus | undefined) {
+  return !!voice?.ready && voice.listen === "this_computer" && !voice.leaves && voice.keep === false;
+}
+
+function Meetings({ scope, local, close, add, hostVerified }: MeetingProps) {
+  const authorized = hostVerified ?? true;
   const [online, showOnline] = useState(false);
   const owner = useOwner();
   const supportsOnline = useOnlineMeetings();
   const call = useCall();
+  const engine = useEngine();
+  const workspaceId = useWorkspace().id;
   const hasLocalSpeech = useHasAll(["voice.local_status", "voice.hear_local"]);
   const mayLocalSpeech = useMay("voice.hear_local");
   const localSpeechEnabled = local && hasLocalSpeech && mayLocalSpeech;
   const localSpeech = useOp("voice.local_status", {}, { enabled: localSpeechEnabled });
   const voice = localSpeech.data;
-  const canLiveTranscribe = Boolean(
-    localSpeechEnabled && voice?.ready && voice.listen === "this_computer" && !voice.leaves && !voice.keep,
-  );
+  const canLiveTranscribe = authorized && localSpeechEnabled && !localSpeech.error && localOnly(voice);
   const [items, setItems] = useState<Meeting[]>();
   const [review, select] = useState<Meeting>();
   const [error, problem] = useState("");
@@ -133,7 +122,18 @@ function Meetings({
   const [level, volume] = useState(0);
   const recorder = useRef<MeetingRecorder | null>(null);
   const ready = state === "idle";
-  useEffect(() => {
+  const canContinue = canLiveTranscribe && (language === "en" || !!voice?.hindi);
+  useLayoutEffect(() => {
+    recorder.current?.suspendTranscription(!canContinue);
+  }, [canContinue]);
+  // Only an active recording and its resulting review may outlive the composer.
+  const detached = useRef(false);
+  useLayoutEffect(() => {
+    if (add || (detached.current && (state !== "idle" || review))) return;
+    if (state === "recording" || state === "saving") detached.current = true;
+    else close();
+  }, [add, state, review, close]);
+  useLayoutEffect(() => {
     const leave = () => recorder.current?.stop(true);
     window.addEventListener("pagehide", leave);
     return () => {
@@ -168,11 +168,27 @@ function Meetings({
     volume(0);
     setState("opening");
     const lang = voice?.hindi ? language : "en";
+    setLanguage(lang);
+    let checked = engine.getStatus();
     const live =
       liveTranscribe && canLiveTranscribe
         ? {
             language: lang,
             transcribe: async (audio: string, signal: AbortSignal) => {
+              // A reconnect can leave the old speech settings in the query cache.
+              const current = engine.getStatus();
+              if (current !== checked) {
+                const fresh = await engine.call("voice.local_status", {}, { workspace: workspaceId, signal });
+                if (
+                  signal.aborted ||
+                  current !== engine.getStatus() ||
+                  !localOnly(fresh) ||
+                  (lang === "hi" && !fresh.hindi)
+                ) {
+                  throw new Error("Local speech unavailable");
+                }
+                checked = current;
+              }
               const result = await call(
                 "voice.hear_local",
                 {
@@ -279,12 +295,15 @@ function Meetings({
         ) : review && (!review.online || owner) ? (
           <ReviewMeeting
             meeting={review}
-            back={back}
-            local={local}
-            add={(words) => {
-              add(words);
-              close();
-            }}
+            back={add ? back : close}
+            local={local && authorized}
+            add={
+              add &&
+              ((words) => {
+                add(words);
+                close();
+              })
+            }
           />
         ) : !ready ? (
           <>
@@ -310,7 +329,7 @@ function Meetings({
                 </p>
                 <Button
                   size="sm"
-                  disabled={state === "saving"}
+                  disabled={state === "saving" || !canContinue}
                   onClick={() => void recorder.current?.retryTranscription()}
                 >
                   {t("Retry transcription")}
@@ -372,6 +391,13 @@ function Meetings({
                       onChange={setLiveTranscribe}
                       label={t("Transcribe on this computer while recording")}
                     />
+                    {liveTranscribe && hostVerified && (
+                      <p className="text-sm text-fg2">
+                        {t(
+                          "If the connection drops, recording continues. Chausar transcribes missed audio on this computer when it reconnects.",
+                        )}
+                      </p>
+                    )}
                     {liveTranscribe && voice?.hindi && (
                       <label className="text-sm">
                         {t("Spoken language")}{" "}
