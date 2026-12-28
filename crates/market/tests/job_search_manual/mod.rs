@@ -7,7 +7,7 @@ use chausar_market::{
     check::{self, standins},
 };
 use serde_json::{Value, json};
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{io::ErrorKind, path::PathBuf, sync::Arc, time::Duration};
 
 const EMAIL: &str = "nisha@rao-family.example";
 
@@ -365,7 +365,16 @@ async fn a_review_attempt_that_did_not_leave_is_retired_when_it_returns_to_pendi
     assert_eq!(stopped["steps"][0]["state"], "cancelled");
     assert_eq!(call(&c, "outreach.about", json!({"type": "js_client", "id": id})).await["waiting"], 0);
     k.shutdown().await;
-    std::fs::remove_dir_all(home).unwrap();
+    drop(c);
+    drop(k);
+    // Kernel shutdown signals background work to stop. A final write can overlap removal.
+    testkit::eventually("the scratch home to be removed", || match std::fs::remove_dir_all(&home) {
+        Ok(()) => true,
+        Err(error) if error.kind() == ErrorKind::NotFound => true,
+        Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => false,
+        Err(error) => panic!("remove {}: {error}", home.display()),
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

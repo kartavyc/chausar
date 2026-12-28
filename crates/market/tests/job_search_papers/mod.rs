@@ -33,6 +33,31 @@ async fn workflow(c: &Ctx, title: &str) -> Value {
     list["workflows"].as_array().unwrap().iter().find(|w| w["title"] == title).unwrap()["id"].clone()
 }
 
+async fn wait_for_signup(c: &Ctx, workflow: &Value, lead: &Value) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let list = call(c, "workflows.runs", json!({"workflow_id": workflow})).await;
+            for row in list["runs"].as_array().unwrap() {
+                if row["cause"]["source"] != "event" {
+                    continue;
+                }
+                let run = call(c, "workflows.run_get", json!({"id": row["id"]})).await;
+                if run["input"]["entity_id"] != *lead {
+                    continue;
+                }
+                match run["state"].as_str() {
+                    Some("done") => return,
+                    Some("failed" | "cancelled") => panic!("{run:#}"),
+                    _ => {}
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the new lead's signup workflow finishes");
+}
+
 async fn file(c: &Ctx, name: &str) -> Value {
     let rows = call(
         c,
@@ -125,14 +150,16 @@ async fn check_recovery(replace: bool) {
     call(&c, "objects.update", json!({"id": client["id"], "fields": {"city": "Interrupted"}})).await;
 
     // Give the next candidate an invitation to prepare in the same desk round.
-    k.clock().advance(1);
     call(&c, "careers.lead_submit", json!({
         "name": "Leena Das", "phone": "+447700900128", "is_adult": true,
         "consent_text": "Write to me about this by email.", "consent_version": "w1", "origin": "invented-form",
         "form": {"email": "leena@private.example", "city": "Bengaluru", "current_role": "Billing analyst", "years": 4}
     })).await;
+    let leads = call(&c, "careers.leads", json!({})).await;
+    let lead = leads.as_array().unwrap().iter().find(|lead| lead["name"] == "Leena Das").unwrap();
+    assert!(lead["id"].is_string(), "{lead}");
     let signup = workflow(&c, "Open a file for a new sign-up").await;
-    round(&c, &signup).await;
+    wait_for_signup(&c, &signup, &lead["id"]).await;
     let other = file(&c, "Leena Das").await;
     call(
         &c,
@@ -142,7 +169,7 @@ async fn check_recovery(replace: bool) {
         }}),
     )
     .await;
-    call(&c, "careers.lead_pick", json!({"name": "Leena Das"})).await;
+    call(&c, "careers.lead_pick", json!({"id": lead["id"]})).await;
 
     round(&c, &desk).await;
     let unbound = pending(&c, &client).await;
