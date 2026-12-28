@@ -39,7 +39,7 @@ fn packet(turn: &Seen) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn routed_turns_keep_their_own_task_and_bound_the_whole_prompt() {
-    let brain = Scripted::new([]);
+    let brain = Scripted::replying(|_| panic!("unexpected channel turn"));
     let k = testkit::kernel(vec![Box::new(module(brain.clone())), Box::new(Agents)]).await;
     let c = testkit::owner(&k);
     let (chat, ids) = channel(&c).await;
