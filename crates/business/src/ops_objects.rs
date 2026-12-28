@@ -101,6 +101,18 @@ fn id_of(v: &Value, k: &str) -> String {
     v.get(k).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
+async fn general_edit(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
+    let ws = c.workspace()?;
+    let id = id_of(&v, "id");
+    c.read(|db| crate::crm::check_general(&c, db, ws, &objects::load(db, ws, &id)?))
+}
+
+async fn general_link(c: Ctx, v: Value) -> chausar_kernel::Result<()> {
+    let ws = c.workspace()?;
+    let i: LinkOp = chausar_kernel::op::parse(v)?;
+    c.read(|db| crate::crm::check_general_link(&c, db, ws, &i.from, &i.rel))
+}
+
 pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(Op::read("objects.types", "List record types").facts_in(crate::says::of("objects.types")).describe("Every type of business record here, with fields, links, lifecycle and actions. Read this before querying or creating records."), |c: Ctx, _: chausar_kernel::Empty| async move {
@@ -160,43 +172,59 @@ pub fn register(s: &mut Setup) {
     );
     o.add(
         Op::write("objects.update", "Change a record").facts_in(crate::says::of("objects.update"))
-            .describe("Change some fields of a record. Send the version you read to avoid overwriting someone else's change.")
+            .describe("Change some fields of a record. Send the version you read to avoid overwriting someone else's change. Agents use objects.customer_edit for customers and leads.")
+            .ready(general_edit)
             .facts(|v| object_fact(&id_of(v, "id"), "Change a record".into())),
         |c: Ctx, i: Update| async move {
             let ws = c.workspace()?.to_string();
             let now = c.k.now();
             c.write(|tx| {
                 let o = objects::get(tx, &ws, &i.id, false, false, now)?;
+                crate::crm::check_general(&c, tx, &ws, &o)?;
                 crate::writers::check(&c.actor, &types::get(tx, &ws, &o.type_)?, &i.fields, false)?;
                 objects::patch(tx, &ws, &i.id, i.fields, i.version, &Source { source: i.source }, Managed::No)
             })
         },
     );
     o.add(
-        Op::read("objects.get", "Open a record").facts_in(crate::says::of("objects.get")),
+        Op::read("objects.get", "Open a record").facts_in(crate::says::of("objects.get"))
+            .describe("Read a record with its version. Use links to find records explicitly linked to a customer, such as a lead and its source."),
         |c: Ctx, i: Get| async move {
             let ws = c.workspace()?.to_string();
             let now = c.k.now();
-            c.read(|db| objects::get(db, &ws, &i.id, i.links, i.lineage, now))
+            c.read(|db| {
+                if c.bound() && crate::crm::forgotten(db, &ws, &i.id)? {
+                    return Err(Error::not_found("record", &i.id));
+                }
+                objects::get(db, &ws, &i.id, i.links, i.lineage, now)
+            })
         },
     );
     o.add(
         Op::write("objects.link", "Link two records")
             .facts_in(crate::says::of("objects.link"))
+            .ready(general_link)
             .facts(|v| object_fact(&id_of(v, "from"), "Link two records".into())),
         |c: Ctx, i: LinkOp| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| objects::link(tx, &ws, &i.from, &i.rel, &i.to, &Source::default()))?;
+            c.write(|tx| {
+                crate::crm::check_general_link(&c, tx, &ws, &i.from, &i.rel)?;
+                objects::link(tx, &ws, &i.from, &i.rel, &i.to, &Source::default())
+            })?;
             Ok(chausar_kernel::DONE)
         },
     );
     o.add(
         Op::write("objects.unlink", "Remove a link")
             .facts_in(crate::says::of("objects.unlink"))
+            .ready(general_link)
             .facts(|v| object_fact(&id_of(v, "from"), "Remove a link".into())),
         |c: Ctx, i: LinkOp| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| objects::unlink(tx, &ws, &i.from, &i.rel, &i.to))?;
+            c.write(|tx| {
+                crate::crm::check_general_link(&c, tx, &ws, &i.from, &i.rel)?;
+                objects::unlink(tx, &ws, &i.from, &i.rel, &i.to)
+            })?;
             Ok(chausar_kernel::DONE)
         },
     );
@@ -212,13 +240,17 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("objects.move", "Move a record to its next stage")
             .facts_in(crate::says::of("objects.move"))
+            .ready(general_edit)
             .describe(
-                "Take a lifecycle step, such as win on an opportunity. objects.type_get lists the steps.",
+                "Take a lifecycle step, such as win on an opportunity. objects.type_get lists the steps. Agents use objects.customer_edit for customers and leads.",
             )
             .facts(|v| object_fact(&id_of(v, "id"), format!("Move a record: {}", id_of(v, "event")))),
         |c: Ctx, i: Move| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| objects::move_state(&c, tx, &ws, &i.id, &i.event, i.reason.as_deref()))
+            c.write(|tx| {
+                crate::crm::check_general(&c, tx, &ws, &objects::load(tx, &ws, &i.id)?)?;
+                objects::move_state(&c, tx, &ws, &i.id, &i.event, i.reason.as_deref())
+            })
         },
     );
     o.add(
@@ -289,7 +321,7 @@ pub fn register(s: &mut Setup) {
     );
     o.add(
         Op::read("objects.query", "Find, count and add up records").facts_in(crate::says::of("objects.query"))
-            .describe("The one query language. Filter (eq ne gt gte lt lte in contains empty not_empty within_days, and `link.field` through one relation), search words, sort, page, or group_by fields (dates by day, week, month, quarter or year in the workspace time zone) with measures count, sum, avg, min, max. Money is summed per currency. with_ids returns the records behind each figure."),
+            .describe("Filter (eq ne gt gte lt lte in contains empty not_empty within_days, and `link.field` through one relation), search words, sort, page, or group_by fields (dates by day, week, month, quarter or year in the workspace time zone) with measures count, sum, avg, min, max. Money is summed per currency. with_ids returns the records behind each figure. For customers and leads, filter by state or search by name. Query contract, recurring_plan or payment with a customer ID in the customer field."),
         |c: Ctx, i: Query| async move {
             let ws = c.workspace()?.to_string();
             let now = c.k.now();

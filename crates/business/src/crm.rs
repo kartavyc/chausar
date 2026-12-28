@@ -1,0 +1,193 @@
+//! Review customer and lead edits through the ordinary approval queue.
+
+use crate::objects::{self, Fields, Managed, Object, Source};
+use crate::{types, writers};
+use chausar_kernel::op::parse;
+use chausar_kernel::policy::{self, Question, Rule};
+use chausar_kernel::shown::{Shown, compared, input_in_words};
+use chausar_kernel::{Actor, Autonomy, Code, Ctx, Effect, Error, Facts, Op, Result, Setup};
+use rusqlite::{Connection, params};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+const EDIT: &str = "objects.customer_edit";
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+struct Edit {
+    id: String,
+    /// The version returned by objects.get or objects.query.
+    version: u32,
+    /// Customer or lead fields to change. Tags replace the previous list.
+    #[serde(default)]
+    fields: Fields,
+    /// A lifecycle event listed by objects.type_get.
+    #[serde(default)]
+    event: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+pub fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::write(EDIT, "Edit a customer or lead")
+            .describe("Propose changes to customer or lead fields, tags or lifecycle. Read the current version with objects.get before asking for an edit.")
+            .owners_yes("The owner reviews each change to a customer or lead.")
+            .fixed_approval()
+            .owner_only()
+            .facts(|v| Facts {
+                object_id: v["id"].as_str().map(str::to_owned),
+                ..Default::default()
+            })
+            .shows_or(shown),
+        |c: Ctx, i: Edit| async move {
+            let ws = c.workspace()?;
+            c.write(|tx| {
+                let (o, _, fields) = checked(&c, tx, ws, &i)?;
+                if !fields.is_empty() {
+                    objects::patch(
+                        tx, ws, &i.id, fields, Some(o.version), &Source::default(), Managed::No,
+                    )?;
+                }
+                if let Some(event) = i.event {
+                    objects::move_state(&c, tx, ws, &i.id, &event, i.reason.as_deref())?;
+                }
+                Ok(chausar_kernel::DONE)
+            })
+        },
+    );
+}
+
+fn is_customer(o: &Object) -> bool {
+    matches!(o.type_.as_str(), "customer" | "lead")
+}
+
+pub fn agent_work(c: &Ctx) -> bool {
+    matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { reach: Some(_), .. })
+}
+
+pub fn forgotten(db: &Connection, ws: &str, id: &str) -> Result<bool> {
+    Ok(db
+        .prepare_cached(
+            "SELECT 1 FROM object_changes WHERE workspace_id=? AND object_id=? AND kind='forgotten' LIMIT 1",
+        )?
+        .exists(params![ws, id])?)
+}
+
+/// Existing callers still use the general record operations. Agent-authored CRM edits use the
+/// review operation, including when a record action or workflow calls the general one by name.
+pub fn check_general(c: &Ctx, db: &Connection, ws: &str, o: &Object) -> Result<()> {
+    if is_customer(o) {
+        if forgotten(db, ws, &o.id)? {
+            return Err(Error::not_found("record", &o.id));
+        }
+        if agent_work(c) {
+            return Err(Error::new(Code::Denied, "The owner reviews each change to a customer or lead.")
+                .recovery("Read the record and use objects.customer_edit."));
+        }
+    }
+    Ok(())
+}
+
+pub fn check_general_link(c: &Ctx, db: &Connection, ws: &str, from: &str, rel: &str) -> Result<()> {
+    let o = objects::load(db, ws, from)?;
+    if is_customer(&o) && types::get(db, ws, &o.type_)?.field(rel).is_some() {
+        check_general(c, db, ws, &o)?;
+    }
+    Ok(())
+}
+
+/// Keep denials on the general operations in force for the same work through the CRM. At commit,
+/// also catch a denial added while a request was open. A one-time approval answers any Ask.
+pub fn check_deny(c: &Ctx, db: &Connection, ws: &str, tools: &[&str], id: Option<&str>) -> Result<()> {
+    if !matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
+        return Ok(());
+    }
+    let facts = Facts { object_id: id.map(str::to_owned), ..Default::default() };
+    let authors = c.hands(db)?;
+    for tool in tools {
+        let decision = policy::recheck(
+            db,
+            c.k.now(),
+            &Question {
+                workspace_id: ws,
+                agent_id: c.actor.agent_id(),
+                workflow_id: c.actor.workflow_id(),
+                authors: &authors,
+                tool,
+                usual: Effect::Write,
+                effect: Effect::Write,
+                facts: &facts,
+                autonomy: Autonomy::Suggest,
+                timezone: "UTC",
+            },
+        )?;
+        if decision.rule == Rule::Deny {
+            return Err(Error::new(Code::Denied, decision.because));
+        }
+    }
+    Ok(())
+}
+
+pub fn check_version(o: &Object, version: u32) -> Result<()> {
+    if o.version == version {
+        return Ok(());
+    }
+    Err(Error::conflict("This record changed since you opened it.")
+        .recovery("Open it again to see the latest values, then make your change.")
+        .data(json!({"version": o.version})))
+}
+
+fn checked(c: &Ctx, db: &Connection, ws: &str, i: &Edit) -> Result<(Object, Option<String>, Fields)> {
+    let o = objects::load(db, ws, &i.id)?;
+    if !is_customer(&o) || o.archived || o.merged_into.is_some() {
+        return Err(Error::not_found("record", &i.id));
+    }
+    let mut tools = vec![EDIT];
+    if !i.fields.is_empty() {
+        tools.push("objects.update");
+    }
+    if i.event.is_some() {
+        tools.push("objects.move");
+    }
+    check_deny(c, db, ws, &tools, Some(&i.id))?;
+    check_version(&o, i.version)?;
+    if i.fields.is_empty() && i.event.is_none() {
+        return Err(Error::invalid("Choose fields or a lifecycle step to change."));
+    }
+    if i.event.is_none() && i.reason.is_some() {
+        return Err(Error::invalid("A reason belongs to a lifecycle step."));
+    }
+    let t = types::get(db, ws, &o.type_)?;
+    objects::refuse_managed(&t, Managed::No)?;
+    writers::check(&c.actor, &t, &i.fields, false)?;
+    let fields = objects::checked_patch(db, ws, &t, &i.fields)?;
+    let stage = i
+        .event
+        .as_ref()
+        .map(|event| {
+            let from = o.state.as_deref().unwrap_or_default();
+            t.states.as_ref().and_then(|m| m.next(from, event)).map(str::to_owned).ok_or_else(|| {
+                Error::new(Code::NotAllowedNow, format!("That is not possible while it is {from}."))
+            })
+        })
+        .transpose()?;
+    Ok((o, stage, fields))
+}
+
+async fn shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
+    let i: Edit = parse(v)?;
+    let ws = c.workspace()?;
+    c.read(|db| {
+        let (o, stage, fields) = checked(&c, db, ws, &i)?;
+        let mut shown = vec![Shown::new("Record", &o.title)];
+        let before: Fields =
+            fields.keys().filter_map(|k| Some((k.clone(), o.fields.get(k)?.clone()))).collect();
+        shown.extend(compared(&input_in_words(&json!(before)), input_in_words(&json!(fields))));
+        if let Some(to) = stage {
+            shown.push(Shown::change("Stage", o.state.unwrap_or_default(), to));
+            shown.extend(i.reason.map(|r| Shown::new("Reason", r)));
+        }
+        Ok(shown)
+    })
+}

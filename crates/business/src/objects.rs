@@ -585,6 +585,21 @@ pub(crate) fn unknown_field(t: &TypeDef, k: &str) -> Error {
         .data(json!({"field": k}))
 }
 
+/// Validate and normalise a patch before either showing or applying it.
+pub(crate) fn checked_patch(c: &Connection, ws: &str, t: &TypeDef, changes: &Fields) -> Result<Fields> {
+    changes
+        .iter()
+        .map(|(k, v)| {
+            let f = t.field(k).ok_or_else(|| unknown_field(t, k))?;
+            let v = validate(c, ws, f, v.clone())?;
+            if f.required && v.is_null() {
+                return Err(bad(f, "is needed and cannot be cleared."));
+            }
+            Ok((k.clone(), v))
+        })
+        .collect()
+}
+
 /// Change some fields. `version` is the one the caller saw; a different saved version is a conflict.
 pub fn patch(
     tx: &Tx,
@@ -612,12 +627,7 @@ pub fn patch(
     let mut fields = old.fields.clone();
     let mut diff = Map::new();
     let mut changed: Vec<String> = Vec::new();
-    for (k, v) in changes {
-        let f = t.field(&k).ok_or_else(|| unknown_field(&t, &k))?;
-        let v = validate(tx, ws, f, v)?;
-        if f.required && v.is_null() {
-            return Err(bad(f, "is needed and cannot be cleared."));
-        }
+    for (k, v) in checked_patch(tx, ws, &t, &changes)? {
         let before = fields.get(&k).cloned().unwrap_or(Value::Null);
         if before == v {
             continue;
@@ -827,6 +837,9 @@ pub fn unlink(tx: &Tx, ws: &str, from: &str, rel: &str, to: &str) -> Result<()> 
 
 pub fn archive(tx: &Tx, ws: &str, id: &str, restore: bool, managed: Managed) -> Result<Object> {
     let o = load(tx, ws, id)?;
+    if restore && crate::crm::forgotten(tx, ws, id)? {
+        return Err(Error::not_found("record", id));
+    }
     let t = types::get(tx, ws, &o.type_)?;
     refuse_managed(&t, managed)?;
     if restore && o.merged_into.is_some() {

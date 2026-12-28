@@ -5,6 +5,7 @@ pub mod actions;
 pub mod briefing_send;
 pub mod briefing_text;
 pub mod briefings;
+mod crm;
 pub mod csvio;
 mod customer_brief;
 pub mod detectors;
@@ -94,6 +95,7 @@ impl Module for Business {
         ops_objects::register(s);
         ops_money::register(s);
         ops_insights::register(s);
+        crm::register(s);
         customer_brief::register(s);
         briefing_send::register(s);
         initiative::register(s);

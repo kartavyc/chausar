@@ -379,6 +379,14 @@ fn where_clause(
         vec!["o.workspace_id = ?".to_string(), "o.type = ?".into(), "o.merged_into IS NULL".into()];
     if !q.include_archived {
         parts.push("o.archived_at IS NULL".into());
+    } else if matches!(t.name.as_str(), "customer" | "lead" | "person") {
+        // A billing stub stays addressable by the accounting records that need it.
+        parts.push(
+            "(o.archived_at IS NULL OR NOT EXISTS (
+            SELECT 1 FROM object_changes h WHERE h.object_id=o.id AND h.kind='forgotten'
+        ))"
+            .into(),
+        );
     }
     if q.where_.len() > 20 {
         return Err(Error::invalid("Use at most 20 filters."));

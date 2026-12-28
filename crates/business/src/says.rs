@@ -3,7 +3,7 @@
 //! the actual input with the type's own name, never field names or filters. Lookups that fail
 //! fall back to plainer words; this never errors.
 
-use crate::{query::Query, types, util};
+use crate::{money::docs, query::Query, types, util};
 use chausar_kernel::{Ctx, Facts, Money};
 use chrono::{Datelike, NaiveDate};
 use futures::future::BoxFuture;
@@ -60,6 +60,9 @@ impl Look<'_> {
     }
     fn object(&self, id: &str) -> Option<(String, String)> {
         self.db(|db| {
+            if self.c.bound() && crate::crm::forgotten(db, &self.ws, id)? {
+                return Ok(None);
+            }
             Ok(db
                 .query_row(
                     "SELECT type, title FROM objects WHERE id = ?1 AND workspace_id = ?2",
@@ -264,6 +267,7 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
     let id = s(v, "id");
     let mut object_id = id.map(str::to_string);
     let mut amount = None;
+    let mut content = None;
     let ty = |k: &str| l.noun(s(v, k).unwrap_or("record"));
     let summary = match name {
         "objects.types" => "List the kinds of records".into(),
@@ -395,7 +399,14 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
             format!("Credit {}", l.invoice(s(v, "invoice")))
         }
         "money.render" => format!("Print {}", l.invoice(id)),
-        "money.recurring_save" => format!("Set up regular billing for {}", l.name(s(v, "customer"))),
+        "money.recurring_save" => {
+            object_id = id.or_else(|| s(v, "customer")).map(str::to_owned);
+            content = serde_json::from_value::<docs::RecurringInput>(v.clone())
+                .ok()
+                .and_then(|i| l.db(|db| docs::recurring_fields(db, &ws, &i)))
+                .map(|fields| docs::recurring_content(&fields));
+            format!("Set up regular billing for {}", l.name(s(v, "customer")))
+        }
         "money.recurring_run" => "Draft the recurring invoices that are due".into(),
         "money.payment_record" => {
             amount = l.money(v, "amount_minor");
@@ -468,7 +479,7 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         }
         _ => return Facts::default(),
     };
-    Facts { summary: Some(cut(&summary)), object_id, amount, ..Default::default() }
+    Facts { summary: Some(cut(&summary)), object_id, amount, content, ..Default::default() }
 }
 
 #[cfg(test)]

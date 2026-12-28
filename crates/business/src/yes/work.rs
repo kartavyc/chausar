@@ -7,7 +7,7 @@ use crate::money::docs::{self, RecurringInput};
 use crate::money::machines::PaymentMachine;
 use crate::money::payments;
 use crate::objects::{self, Fields, Object};
-use crate::ops_money::Step;
+use crate::ops_money::{RecurringStep, Step, recurring_event, recurring_party, recurring_target};
 use crate::types::{self, FieldDef, TypeDef, TypeSave};
 use crate::{actions, insights, merge};
 use chausar_kernel::op::parse;
@@ -120,10 +120,19 @@ pub async fn recurring_save(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let i: RecurringInput = parse(v)?;
     let ws = c.workspace()?.to_string();
     c.read(|db| {
+        crate::crm::check_deny(
+            &c,
+            db,
+            &ws,
+            &["money.recurring_save"],
+            Some(i.id.as_deref().unwrap_or(&i.customer)),
+        )?;
+        recurring_party(db, &ws, &i.customer)?;
         let mut out = plan(db, &ws, &i.title, &docs::recurring_fields(db, &ws, &i)?)?;
         if let Some(id) = &i.id {
-            let was = docs::load_typed(db, &ws, id, "recurring_plan")?;
+            let was = recurring_target(db, &ws, id, i.version)?;
             out = compared(&plan(db, &ws, &was.title, &was.fields)?, out);
+            out.extend(docs::text(&was.fields, "next_on").map(|d| Shown::new("Next draft", d)));
         }
         out.push(Shown::new(
             "After your yes",
@@ -133,10 +142,12 @@ pub async fn recurring_save(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     })
 }
 pub async fn recurring_step(c: Ctx, v: Value) -> Result<Vec<Shown>> {
-    let i: Step = parse(v)?;
+    let RecurringStep { step: i, version } = parse(v)?;
     let ws = c.workspace()?.to_string();
     c.read(|db| {
-        let p = docs::load_typed(db, &ws, &i.id, "recurring_plan")?;
+        crate::crm::check_deny(&c, db, &ws, &["money.recurring_step"], Some(&i.id))?;
+        let p = recurring_target(db, &ws, &i.id, version)?;
+        recurring_event(&p, &i.event)?;
         let mut out = plan(db, &ws, &p.title, &p.fields)?;
         out.push(match i.event.as_str() {
             "pause" => Shown::new("After your yes", "No drafts are made until it is resumed."),
@@ -145,6 +156,9 @@ pub async fn recurring_step(c: Ctx, v: Value) -> Result<Vec<Shown>> {
             other => return Err(Error::invalid(format!("A plan has no step \"{other}\"."))),
         });
         if i.event == "resume" {
+            let customer =
+                docs::text(&p.fields, "customer").ok_or_else(|| Error::not_found("record", &i.id))?;
+            recurring_party(db, &ws, customer)?;
             out.extend(docs::text(&p.fields, "next_on").map(|d| Shown::new("Next draft", d)));
         }
         out.extend(reason(&i));

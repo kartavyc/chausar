@@ -11,10 +11,11 @@ use crate::util::{self, Place};
 use chausar_kernel::machine::Machine;
 use chausar_kernel::{Code, Error, Money, Ms, Result, Tx};
 use chrono::NaiveDate;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 pub fn m(minor: i64, currency: &str) -> Value {
     json!({"minor": minor, "currency": currency})
@@ -753,6 +754,9 @@ impl Every {
 pub struct RecurringInput {
     #[serde(default)]
     pub id: Option<String>,
+    /// The version read from an existing plan. Required for proposed edits.
+    #[serde(default)]
+    pub version: Option<u32>,
     pub title: String,
     pub customer: String,
     pub lines: Vec<LineInput>,
@@ -793,30 +797,46 @@ pub fn recurring_fields(c: &Connection, ws: &str, i: &RecurringInput) -> Result<
     f.insert("service".into(), json!(i.service));
     Ok(f)
 }
-pub fn recurring_save(tx: &Tx, ws: &str, i: RecurringInput) -> Result<Object> {
-    let mut f = recurring_fields(tx, ws, &i)?;
+pub fn recurring_content(fields: &Fields) -> String {
+    hex::encode(Sha256::digest(Value::Object(fields.clone()).to_string()))
+}
+
+pub fn recurring_save(
+    tx: &Tx,
+    ws: &str,
+    i: RecurringInput,
+    mut f: Fields,
+    approval: Option<&str>,
+) -> Result<Object> {
     match i.id {
         None => {
+            // A recovered approval job may already have committed its new plan.
+            let origin = approval.map(|id| format!("approval:{id}"));
+            if let Some(origin) = &origin
+                && let Some(id) = tx
+                    .query_row(
+                        "SELECT id FROM objects WHERE workspace_id=? AND type='recurring_plan' AND origin=?",
+                        params![ws, origin],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?
+            {
+                return objects::load(tx, ws, &id);
+            }
             let start = util::parse_date(&i.starts_on)?;
             let day = f["day"].as_u64().unwrap_or(1) as u32;
             f.insert("next_on".into(), json!(util::fmt_date(util::add_months(start, 0, day))));
             objects::create(
                 tx,
                 ws,
-                NewObject {
-                    type_: "recurring_plan".into(),
-                    fields: f,
-                    links: vec![],
-                    origin: None,
-                    state: None,
-                },
+                NewObject { type_: "recurring_plan".into(), fields: f, links: vec![], origin, state: None },
                 &src("money.recurring_save"),
                 Managed::Yes,
             )
         }
         Some(id) => {
             load_typed(tx, ws, &id, "recurring_plan")?;
-            objects::patch(tx, ws, &id, f, None, &src("money.recurring_save"), Managed::Yes)
+            objects::patch(tx, ws, &id, f, i.version, &src("money.recurring_save"), Managed::Yes)
         }
     }
 }
@@ -825,7 +845,16 @@ pub fn recurring_save(tx: &Tx, ws: &str, i: RecurringInput) -> Result<Object> {
 pub fn recurring_due(c: &Connection, ws: &str, now: Ms) -> Result<Vec<Object>> {
     let today = util::fmt_date(util::place(c, ws)?.day(now));
     let mut q = c.prepare(&format!(
-        "SELECT {} FROM objects WHERE workspace_id=? AND type='recurring_plan' AND state='active' AND json_extract(fields,'$.next_on') <= ?",
+        "SELECT {} FROM objects WHERE workspace_id=? AND type='recurring_plan' AND state='active'
+          AND archived_at IS NULL AND merged_into IS NULL AND json_extract(fields,'$.next_on') <= ?
+          AND EXISTS (
+            SELECT 1 FROM objects customer
+             WHERE customer.id=json_extract(objects.fields,'$.customer')
+               AND customer.workspace_id=objects.workspace_id AND customer.merged_into IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM object_changes h WHERE h.object_id=customer.id AND h.kind='forgotten'
+               )
+          )",
         objects::COLS
     ))?;
     Ok(q.query_map(params![ws, today], objects::row)?.collect::<rusqlite::Result<_>>()?)

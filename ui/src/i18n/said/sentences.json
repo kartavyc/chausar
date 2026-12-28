@@ -4053,6 +4053,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose fields or a lifecycle step to change.",
+      "crate": "business"
+    },
+    {
       "text": "Choose folders that do not overlap.",
       "crate": "agents"
     },
@@ -5486,6 +5490,10 @@
     },
     {
       "text": "Earnings fell in {last}-{last2}",
+      "crate": "business"
+    },
+    {
+      "text": "Edit a customer or lead",
       "crate": "business"
     },
     {
@@ -14829,6 +14837,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Stage",
+      "crate": "business"
+    },
+    {
       "text": "Start Chausar with --addr 127.0.0.1:4680.",
       "crate": "server"
     },
@@ -18103,6 +18115,10 @@
     {
       "text": "The owner review for this request has already ended.",
       "crate": "kernel"
+    },
+    {
+      "text": "The owner reviews each change to a customer or lead.",
+      "crate": "business"
     },
     {
       "text": "The owner reviews each profile change before saving it.",
@@ -24596,6 +24612,11 @@
     {
       "text": "Read the app's menus again with computer.menus.",
       "crate": "computer",
+      "why": "names an operation or shows code: written for an agent"
+    },
+    {
+      "text": "Read the record and use objects.customer_edit.",
+      "crate": "business",
       "why": "names an operation or shows code: written for an agent"
     },
     {

@@ -7,7 +7,10 @@ use crate::money::reconcile::{self, ConfirmInput, ImportInput};
 use crate::money::reports::{self, Period};
 use crate::money::{calc, render};
 use crate::objects::{self, Object};
-use chausar_kernel::{Actor, Code, Ctx, Dispatch, Effect, Error, Facts, Money, Op, Receipt, Setup, Tx};
+use chausar_kernel::{
+    Actor, Code, Ctx, Dispatch, Effect, Error, Facts, Machine, Money, Op, Receipt, Result, Setup, Tx,
+};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,6 +44,55 @@ pub struct Step {
     pub on: Option<String>,
     #[serde(default)]
     pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RecurringStep {
+    #[serde(flatten)]
+    pub step: Step,
+    /// The version read from the plan. Required for proposed lifecycle changes.
+    #[serde(default)]
+    pub version: Option<u32>,
+}
+
+fn require_plan_version(c: &Ctx, version: Option<u32>) -> Result<()> {
+    if crate::crm::agent_work(c) && version.is_none() {
+        return Err(Error::conflict("Open the recurring plan again and use its current version."));
+    }
+    Ok(())
+}
+
+pub(crate) fn recurring_party(db: &Connection, ws: &str, id: &str) -> Result<Object> {
+    let customer = objects::load(db, ws, id)?;
+    if customer.merged_into.is_some() || crate::crm::forgotten(db, ws, id)? {
+        return Err(Error::not_found("record", id));
+    }
+    Ok(customer)
+}
+
+pub(crate) fn recurring_target(db: &Connection, ws: &str, id: &str, version: Option<u32>) -> Result<Object> {
+    let plan = docs::load_typed(db, ws, id, "recurring_plan")?;
+    if plan.archived || plan.merged_into.is_some() {
+        return Err(Error::not_found("record", id));
+    }
+    if let Some(version) = version {
+        crate::crm::check_version(&plan, version)?;
+    }
+    Ok(plan)
+}
+
+pub(crate) fn recurring_event(plan: &Object, event: &str) -> Result<RecurringEvent> {
+    let event = ev(
+        event,
+        &[("pause", RecurringEvent::Pause), ("resume", RecurringEvent::Resume), ("end", RecurringEvent::End)],
+    )?;
+    let state = plan
+        .state
+        .as_deref()
+        .and_then(RecurringMachine::parse)
+        .ok_or_else(|| Error::not_found("record", &plan.id))?;
+    RecurringMachine::step(state, event)?;
+    Ok(event)
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Breakdown {
@@ -402,28 +454,64 @@ pub fn register(st: &mut Setup) {
             })
         },
     );
-    o.add(Op::write("money.recurring_save", "Create or change a recurring plan").facts_in(crate::says::of("money.recurring_save")).shows_or(crate::yes::work::recurring_save).describe("Bills the same lines every month, quarter or year. Drafts are raised on schedule; issuing stays your call."), |c: Ctx, i: RecurringInput| async move {
+    o.add(Op::write("money.recurring_save", "Create or change a recurring plan")
+        .facts_in(crate::says::of("money.recurring_save"))
+        .shows_or(crate::yes::work::recurring_save)
+        .owners_yes("The owner reviews changes to recurring billing.")
+        .fixed_approval()
+        .ready(|c: Ctx, v: Value| async move {
+            let i: RecurringInput = chausar_kernel::op::parse(v)?;
+            if i.id.is_some() {
+                require_plan_version(&c, i.version)?;
+            }
+            Ok(())
+        })
+        .describe("Bills the same lines every month, quarter or year. Include the version when proposing an edit to an existing plan. Drafts are raised on schedule; issuing stays your call."), |c: Ctx, i: RecurringInput| async move {
         let ws = c.workspace()?.to_string();
-        c.write(|tx| docs::recurring_save(tx, &ws, i))
+        if i.id.is_some() {
+            require_plan_version(&c, i.version)?;
+        }
+        let agreed = c.agreed()?;
+        c.write(|tx| {
+            crate::crm::check_deny(&c, tx, &ws, &["money.recurring_save"], Some(i.id.as_deref().unwrap_or(&i.customer)))?;
+            recurring_party(tx, &ws, &i.customer)?;
+            if let Some(id) = &i.id {
+                recurring_target(tx, &ws, id, i.version)?;
+            }
+            let fields = docs::recurring_fields(tx, &ws, &i)?;
+            if let Some(agreed) = agreed.as_ref()
+                && agreed.content.as_ref() != Some(&docs::recurring_content(&fields))
+            {
+                return Err(Error::conflict("The recurring billing terms changed. Ask for approval again."));
+            }
+            docs::recurring_save(tx, &ws, i, fields, c.approval())
+        })
     });
     o.add(
         Op::write("money.recurring_step", "Pause, resume or end a recurring plan")
             .facts_in(crate::says::of("money.recurring_step"))
-            .shows_or(crate::yes::work::recurring_step),
-        |c: Ctx, i: Step| async move {
+            .shows_or(crate::yes::work::recurring_step)
+            .owners_yes("The owner reviews changes to recurring billing.")
+            .fixed_approval()
+            .ready(|c: Ctx, v: Value| async move {
+                let i: RecurringStep = chausar_kernel::op::parse(v)?;
+                require_plan_version(&c, i.version)
+            }),
+        |c: Ctx, i: RecurringStep| async move {
             let ws = c.workspace()?.to_string();
-            let e = ev(
-                &i.event,
-                &[
-                    ("pause", RecurringEvent::Pause),
-                    ("resume", RecurringEvent::Resume),
-                    ("end", RecurringEvent::End),
-                ],
-            )?;
+            require_plan_version(&c, i.version)?;
+            let id = &i.step.id;
             c.write(|tx| {
-                docs::load_typed(tx, &ws, &i.id, "recurring_plan")?;
-                docs::step::<RecurringMachine>(tx, &ws, &i.id, e, i.reason.as_deref())?;
-                objects::load(tx, &ws, &i.id)
+                crate::crm::check_deny(&c, tx, &ws, &["money.recurring_step"], Some(id))?;
+                let plan = recurring_target(tx, &ws, id, i.version)?;
+                let event = recurring_event(&plan, &i.step.event)?;
+                if event == RecurringEvent::Resume {
+                    let customer =
+                        docs::text(&plan.fields, "customer").ok_or_else(|| Error::not_found("record", id))?;
+                    recurring_party(tx, &ws, customer)?;
+                }
+                docs::step::<RecurringMachine>(tx, &ws, id, event, i.step.reason.as_deref())?;
+                objects::load(tx, &ws, id)
             })
         },
     );
