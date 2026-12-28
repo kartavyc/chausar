@@ -4,6 +4,7 @@ import type { FilePart } from "@/engine";
 import { useFileUrl } from "@/engine/files";
 import { t } from "@/i18n";
 import { Button, Code, FileMarkdown, Waiting } from "@/kit";
+import { PdfPreview } from "./pdf-preview";
 
 export function FilePreview({ file, preview }: { file: FilePart; preview: Preview }) {
   const [source, showSource] = useState(false);
@@ -14,17 +15,7 @@ export function FilePreview({ file, preview }: { file: FilePart; preview: Previe
     case "audio":
       return <Media file={file} kind={kind} />;
     case "pdf":
-      // Only use the engine's text layer. A native PDF viewer can follow links and run actions.
-      return text?.trim() ? (
-        <section>
-          <h3 className="mb-3 text-sm text-fg2">{t("Text from the PDF")}</h3>
-          <div className="whitespace-pre-wrap wrap-anywhere">
-            {text.replace(/^--- Page (\d+) ---$/gm, (_, n: string) => t("Page {n}", { n }))}
-          </div>
-        </section>
-      ) : (
-        <p>{t("There’s no text to preview in this PDF.")}</p>
-      );
+      return <PdfPreview file={file} preview={preview} />;
     case "html":
     case "markdown":
       if (text == null) break;

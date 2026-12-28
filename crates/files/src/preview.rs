@@ -6,6 +6,8 @@ use chausar_kernel::{Actor, MINUTE, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod pdf;
+
 const TEXT_MAX: usize = 256 * 1024;
 const ROWS_MAX: usize = 200;
 
@@ -43,6 +45,12 @@ pub struct Preview {
     pub pages: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Whether this engine can render page images for the PDF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_layout: Option<bool>,
+    /// PNG of the requested page, encoded as base64. Absent when rendering is unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_png: Option<String>,
 }
 
 fn kind(f: &File) -> PreviewKind {
@@ -66,7 +74,14 @@ fn kind(f: &File) -> PreviewKind {
     }
 }
 
-pub fn preview(store: &Store, ws: &str, f: File, version: Option<u32>, who: &Actor) -> Result<Preview> {
+fn start(
+    store: &Store,
+    ws: &str,
+    f: File,
+    version: Option<u32>,
+    who: &Actor,
+    kind: PreviewKind,
+) -> Result<Preview> {
     let links = crate::http::links(&store.k)?;
     let now = store.k.now();
     // Short, for the one looking, and to the version they are looking at.
@@ -82,19 +97,91 @@ pub fn preview(store: &Store, ws: &str, f: File, version: Option<u32>, who: &Act
             outside: false,
         },
     );
-    let k = kind(&f);
-    let path = store.content_path(ws, &f, version)?;
-    let mut p = Preview {
-        kind: k,
+    Ok(Preview {
+        kind,
         url,
         text: None,
         rows: None,
         truncated: false,
         pages: None,
         note: None,
-        file: f.clone(),
+        pdf_layout: (kind == PreviewKind::Pdf && pdf::available()).then_some(true),
+        pdf_png: None,
+        file: f,
+    })
+}
+
+pub async fn pdf_page(
+    store: &Store,
+    ws: &str,
+    id: Option<&str>,
+    version: Option<u32>,
+    page: u32,
+    reviewed_sha256: Option<&str>,
+    who: &Actor,
+) -> Result<Preview> {
+    let (Some(id), Some(version)) = (id, version.filter(|v| *v > 0)) else {
+        return Err(crate::http::no_such_file());
     };
-    match k {
+    let path = {
+        let (store, ws, id, sha) =
+            (store.clone(), ws.to_owned(), id.to_owned(), reviewed_sha256.map(str::to_owned));
+        crate::blocking(move || {
+            let file = store.find(&ws, Some(&id), None)?;
+            if file.state != crate::model::FileState::Live {
+                return Err(crate::http::no_such_file());
+            }
+            let path = store.content_path(&ws, &file, Some(version))?;
+            check_review(&path, Some(version), sha.as_deref())?;
+            if !is_pdf(&path)? {
+                return Err(crate::http::no_such_file());
+            }
+            Ok(path)
+        })
+        .await?
+    };
+    let ready = pdf::render(&path, page).await?;
+    let current = store.get(ws, id)?;
+    if current.state != crate::model::FileState::Live
+        || store.content_path(ws, &current, Some(version))? != path
+    {
+        return Err(crate::http::no_such_file());
+    }
+    let mut out = start(store, ws, current, Some(version), who, PreviewKind::Pdf)?;
+    if let Some((pages, png)) = ready {
+        out.pages = Some(pages);
+        out.pdf_png = Some(png);
+    }
+    Ok(out)
+}
+
+fn check_review(path: &std::path::Path, version: Option<u32>, sha: Option<&str>) -> Result<()> {
+    // An explicit revision resolves to a blob named for its SHA-256, including the latest one.
+    if sha.is_some_and(|expected| {
+        version.is_none() || path.file_name().and_then(|n| n.to_str()) != Some(expected)
+    }) {
+        return Err(crate::http::no_such_file());
+    }
+    Ok(())
+}
+
+pub fn preview(
+    store: &Store,
+    ws: &str,
+    f: File,
+    version: Option<u32>,
+    reviewed_sha256: Option<&str>,
+    who: &Actor,
+) -> Result<Preview> {
+    let path = store.content_path(ws, &f, version)?;
+    check_review(&path, version, reviewed_sha256)?;
+    let mut kind = kind(&f);
+    // Replacing a PDF with a different format must not change how the sent revision is read.
+    if kind != PreviewKind::Pdf && version.is_some_and(|v| v < f.version) && is_pdf(&path)? {
+        kind = PreviewKind::Pdf;
+    }
+    let mut p = start(store, ws, f.clone(), version, who, kind)?;
+    match p.kind {
         PreviewKind::Text | PreviewKind::Code | PreviewKind::Markdown | PreviewKind::Html => {
             let (bytes, truncated) = read_start(&path, TEXT_MAX)?;
             p.truncated = truncated;
@@ -123,7 +210,8 @@ pub fn preview(store: &Store, ws: &str, f: File, version: Option<u32>, who: &Act
             }
         }
         PreviewKind::Document | PreviewKind::Pdf => {
-            if let Ok(t) = crate::documents::text::extract(&path, &f.mime, &f.name) {
+            let mime = if kind == PreviewKind::Pdf { "application/pdf" } else { &f.mime };
+            if let Ok(t) = crate::documents::text::extract(&path, mime, &f.name) {
                 p.pages = t.pages;
                 p.note = t.note;
                 p.truncated = t.text.len() > TEXT_MAX;
@@ -143,6 +231,10 @@ pub fn preview(store: &Store, ws: &str, f: File, version: Option<u32>, who: &Act
         _ => {}
     }
     Ok(p)
+}
+
+fn is_pdf(path: &std::path::Path) -> Result<bool> {
+    Ok(read_start(path, 5)?.0 == b"%PDF-")
 }
 
 // The current file size says nothing about an earlier revision.

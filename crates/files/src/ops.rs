@@ -252,6 +252,10 @@ pub struct PreviewIn {
     pub id: Option<String>,
     pub path: Option<String>,
     pub version: Option<u32>,
+    /// Render one PDF page, starting at one. Requires a file id and an explicit revision.
+    pub pdf_page: Option<u32>,
+    /// Check the hash recorded with the file when it was added to chat.
+    pub reviewed_sha256: Option<String>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -646,9 +650,21 @@ pub fn register(s: &mut Setup) {
     });
     o.add(Op::read("files.preview", "Preview a file").ui_only(), |c: Ctx, i: PreviewIn| async move {
         let (s, ws, who_is) = (store(&c), c.workspace()?.to_string(), c.actor.clone());
+        if let Some(page) = i.pdf_page {
+            return preview::pdf_page(
+                &s,
+                &ws,
+                i.id.as_deref(),
+                i.version,
+                page,
+                i.reviewed_sha256.as_deref(),
+                &who_is,
+            )
+            .await;
+        }
         let p: Preview = blocking(move || {
             let f = s.find(&ws, i.id.as_deref(), i.path.as_deref())?;
-            preview::preview(&s, &ws, f, i.version, &who_is)
+            preview::preview(&s, &ws, f, i.version, i.reviewed_sha256.as_deref(), &who_is)
         })
         .await?;
         Ok(p)

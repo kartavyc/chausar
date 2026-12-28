@@ -4,7 +4,7 @@ import { PinReply, type Source } from "../dashboards/pin";
 import { Maximize2, PanelRight, X } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { type FilePart, asError, useOp, useFiles, useWorkspace } from "@/engine";
+import { type FilePart, asError, useOp, useFiles, useOperations, useWorkspace } from "@/engine";
 import { FilePreview } from "./file-preview";
 import { canOpen, openPanel } from "@/shell/panel";
 import { t } from "@/i18n";
@@ -333,7 +333,16 @@ export function AttachmentPreview({
   const may = useMay("files.preview");
   const version = file.version;
   const pinned = may && version != null && Number.isSafeInteger(version) && version > 0;
-  const q = useOp("files.preview", { id: file.file_id, version }, { enabled: pinned });
+  const operations = useOperations();
+  const schema = operations.data?.get("files.preview")?.input_schema as
+    { properties?: Record<string, unknown> } | undefined;
+  const request = {
+    id: file.file_id,
+    version,
+    reviewed_sha256:
+      file.mime === "application/pdf" && schema?.properties?.reviewed_sha256 ? file.sha256 : undefined,
+  };
+  const q = useOp("files.preview", request, { enabled: pinned });
   const { save } = useFiles();
   const p = q.data;
   // The preview body is versioned, but file metadata describes the current revision.
@@ -393,7 +402,9 @@ export function AttachmentPreview({
         <p role="alert">{t("This version is unavailable.")}</p>
       ) : (
         <QuoteSelection key={JSON.stringify([ws.id, file.file_id, version])} close={close}>
-          {p.truncated && <p className="mb-2 text-sm text-mute">{t("Only the start is shown.")}</p>}
+          {p.kind !== "pdf" && p.truncated && (
+            <p className="mb-2 text-sm text-mute">{t("Only the start is shown.")}</p>
+          )}
           {p.kind === "table" && p.rows?.length ? (
             <Sheet rows={p.rows} />
           ) : (

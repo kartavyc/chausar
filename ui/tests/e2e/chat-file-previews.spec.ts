@@ -98,22 +98,25 @@ test("file results keep Markdown, HTML and code inert and download the sent name
   expect(outside).toEqual([]);
 });
 
-test("PDF text stays local and the viewer explains when there is no text", async ({ page, app }) => {
+test("PDF previews keep the reviewed pages and offer inert text and images", async ({ page, app }) => {
   const ws = await app.workspace("Invoice review");
-  await page.setContent("<p>Invoice total 354</p>");
+  await page.setContent('<p>Invoice total 354</p><p style="break-before: page">Second page</p>');
   const original = await page.pdf();
   const pdf = (await app.call(
     "files.write",
     { path: "Draft.pdf", base64: original.toString("base64") },
     ws,
   )) as File;
-  await page.setContent("<div></div>");
-  const blank = (await app.call(
+  await page.setContent(`<img src="data:image/png;base64,${png(160, 300, 52)}" alt="">`);
+  const scan = (await app.call(
     "files.write",
-    { path: "Blank.pdf", base64: (await page.pdf()).toString("base64") },
+    { path: "Scan.pdf", base64: (await page.pdf()).toString("base64") },
     ws,
   )) as File;
-  const path = await send(app, ws, [pdf, blank]);
+  const capabilities = (await app.call("files.preview", { id: pdf.id, version: 1 }, ws)) as {
+    pdf_layout?: boolean;
+  };
+  const path = await send(app, ws, [pdf, scan]);
   await app.call(
     "files.write",
     { path: "Draft.pdf", base64: (await page.pdf()).toString("base64"), expect_version: 1 },
@@ -123,9 +126,35 @@ test("PDF text stays local and the viewer explains when there is no text", async
   await page.getByRole("button", { name: "Files and results" }).click();
   const preview = await pick(page, "Draft.pdf");
   await expect(preview).toContainText("Invoice total 354");
-  await expect(preview.locator("iframe, object, embed")).toHaveCount(0);
+  if (capabilities.pdf_layout) {
+    await preview.getByRole("button", { name: "Page images" }).click();
+    const first = preview.getByRole("img", { name: "Page 1 of 2" });
+    await expect(first).toHaveAttribute("src", /^data:image\/png;base64,/);
+    const before = await first.getAttribute("src");
+    await expect(preview.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    const next = preview.getByRole("button", { name: "Next page" });
+    await next.focus();
+    await page.keyboard.press("Enter");
+    const second = preview.getByRole("img", { name: "Page 2 of 2" });
+    await expect(second).toHaveAttribute("src", /^data:image\/png;base64,/);
+    expect(await second.getAttribute("src")).not.toBe(before);
+    await expect(next).toBeDisabled();
+    await preview.getByRole("button", { name: "PDF text" }).click();
+    await expect(preview).toContainText("Invoice total 354");
+    await expect(preview.getByRole("img")).toHaveCount(0);
+  } else {
+    await expect(preview).toContainText("Page images are unavailable on this server.");
+  }
+  await expect(preview.locator("iframe, object, embed, a")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(await pick(page, "Blank.pdf")).toContainText("There’s no text to preview in this PDF.");
+  const imageOnly = await pick(page, "Scan.pdf");
+  await expect(imageOnly).toContainText("There’s no text to preview in this PDF.");
+  if (capabilities.pdf_layout) {
+    await expect(imageOnly.getByRole("img", { name: "Page 1 of 1" })).toHaveAttribute(
+      "src",
+      /^data:image\/png;base64,/,
+    );
+  }
 });
 
 test("narrow Hindi previews fit the sent image and change the actual video rate", async ({ page, app }) => {
