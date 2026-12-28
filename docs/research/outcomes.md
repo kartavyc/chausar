@@ -386,6 +386,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Desktop → Activity strip | Show, resize and hide the strip with a simulated native bridge. Check stale review actions and deny browser and paired sessions. | activity-strip | 5 | |
 | Agents → Fresh context | Check the server default, an individual choice and inheritance across reloads in English and Hindi. | agent-started-chats | 2 | |
 | Servers → Separate logins | Pair two members on one local server, keep drafts apart and remove a revoked login without losing the other. | server-logins | 1 | |
+| Marketplace → Review installed parts | Reject stale skill and routine selections. Enable an installed skill and a paused routine separately. | market-agent-parts | 2 | |
 
 ## Repeat locally
 

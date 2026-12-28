@@ -126,8 +126,8 @@
       {
         "id": "OB-agents-021",
         "status": "partial",
-        "file": "ui/tests/e2e/sidebar-folders.spec.ts",
-        "note": "The chat sidebar submits a reviewed agent to Marketplace. The receiving workspace installs the exact submitted instructions without private chat or extra autonomy. Avatar, skill and routine transfer and hosted link-only publication remain open."
+        "file": "ui/tests/e2e/market-agent-sharing.spec.ts",
+        "note": "Install a reviewed agent with the selected portrait and instructions, draft skills and paused routines. Tests cover stale selections and separate activation. Hosted link-only publication remains open."
       },
       {
         "id": "OB-agents-022",
@@ -707,9 +707,9 @@
       },
       {
         "id": "OB-providers-026",
-        "status": "partial",
-        "file": "crates/providers/src/fault.rs",
-        "note": "Chausar distinguishes a temporary limit from exhausted credit. Verify the Cursor adapter maps a missing payment method to billing setup without advising a wait for a quota reset."
+        "status": "tested",
+        "file": "crates/providers/tests/acp.rs",
+        "note": "Local ACP tests with a stand-in executable distinguish Cursor payment setup, an exhausted plan and a temporary limit. No billing call was made."
       },
       {
         "id": "OB-browser-001",
@@ -1284,8 +1284,8 @@
       {
         "id": "OB-workflows-007",
         "status": "partial",
-        "file": "crates/workflows/src/trigger.rs",
-        "note": "A new Inbox message can start a run with attachment details. The complete three-platform file and reply flow is unverified."
+        "file": "crates/engine/tests/slack_routing/files.rs",
+        "note": "Offline Slack routing checks cover attached files and access boundaries. The complete three-platform flow with replies posted back remains unverified."
       },
       {
         "id": "OB-workflows-008",
@@ -1445,9 +1445,9 @@
       },
       {
         "id": "OB-automation-007",
-        "status": "partial",
-        "file": "crates/workflows/src/routines/mod.rs",
-        "note": "A routine can launch a multi-agent workflow. A direct handoff between agent routines is not exposed."
+        "status": "tested",
+        "file": "crates/engine/tests/routine_handoff.rs",
+        "note": "Eight engine tests cover an owner-approved direct handoff of a completed routine report, rechecking exact text, cancellation and a private recipient without tools. Local scripted model."
       },
       {
         "id": "OB-automation-008",
@@ -1722,8 +1722,8 @@
       {
         "id": "OB-settings-012",
         "status": "partial",
-        "file": "ui/tests/e2e/commit-attribution.spec.ts",
-        "note": "Git credit defaults off for the server. An agent can inherit or override it, and the next run starts a new session when needed. Local tests cover English, Hindi, restart and stale edits. Other server preferences remain incomplete."
+        "file": "ui/tests/e2e/agent-started-chats.spec.ts",
+        "note": "Owners set whether agents may start chats. Individual agents inherit or override that decision. English and Hindi, withdrawal and review before reply passed locally. Git attribution is configurable. Other plan settings remain open."
       },
       {
         "id": "OB-settings-013",
@@ -1758,8 +1758,8 @@
       {
         "id": "OB-desktop_shell-002",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/src/lib.rs",
-        "note": "The tray shows status, opens windows and the dock, and offers Quit. It lacks a list of active computer sessions."
+        "file": "apps/desktop/src-tauri/src/tray.rs",
+        "note": "The tray can refresh active computer sessions, recheck access, open screen questions and quit. Physical tray interactions remain unverified."
       },
       {
         "id": "OB-desktop_shell-003",
@@ -1771,7 +1771,7 @@
         "id": "OB-desktop_shell-004",
         "status": "partial",
         "file": "ui/tests/e2e/activity-strip.spec.ts",
-        "note": "Opt in to a counts-only Mac strip. Review goes back to the current workspace. It does not have all the upstream host filters or physical notch gestures."
+        "note": "Size choices persist across reload. Tests simulate showing and hiding the Mac strip and opening the workspace. Server filters, haptics and physical gestures remain open."
       },
       {
         "id": "OB-desktop_shell-005",
@@ -2725,8 +2725,8 @@
         "area": "Desktop",
         "name": "Download an update in the background and restart",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/src/updates/automatic.rs",
-        "note": "A device can opt in to checks after launch on its configured signed channel, limited to once per day. Download requires action. Live releases and unattended download remain unverified.",
+        "file": "apps/desktop/src-tauri/src/updates/background.rs",
+        "note": "Separate opt-in to background download, a 256 MiB cap, signature verification, cancellation and explicit install. Live download, installation and restart remain unverified.",
         "upstream": [
           "apps/desktop/src/main/updates/auto-update.ts",
           "apps/desktop/src/main/windows/app-menu.ts"
@@ -4137,9 +4137,9 @@
         "id": "RZ-178",
         "area": "Administration",
         "name": "Switch between signed-in accounts on one server",
-        "status": "partial",
-        "file": "ui/src/engine/servers.ts",
-        "note": "Saved links are keyed by host. Adding a link for the same host replaces its token, so the server chooser cannot switch between several simultaneous accounts there.",
+        "status": "tested",
+        "file": "ui/tests/e2e/server-logins.spec.ts",
+        "note": "Two paired members switch between saved logins for one loopback server. Tests cover opt-in, isolated drafts and revocation in the desktop UI. No native window was launched.",
         "upstream": [
           "apps/web/src/lib/auth/account-switching.ts",
           "docs/account.md"
