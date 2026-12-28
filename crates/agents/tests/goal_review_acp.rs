@@ -233,7 +233,7 @@ async fn a_restarted_reviewers_endpoint_expires_when_its_worker_turn_changes() {
     let run = text(&task, "run_id");
     testkit::eventually("the first ACP review is waiting to answer", || !records(place.path()).is_empty())
         .await;
-    let worker_turn = d.run(&run).await["turn"].as_u64().unwrap();
+    let worker_turn = d.run(&run).await["turn"].as_i64().unwrap();
 
     let home = testkit::power_cut(&d.k).home(&d.k).await;
     drop(d);

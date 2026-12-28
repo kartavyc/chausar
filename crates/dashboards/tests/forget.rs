@@ -185,13 +185,31 @@ async fn forgetting_removes_a_person_from_every_table() {
     let mut want = vec![id.clone(), inv["id"].as_str().unwrap().to_string()];
     want.sort();
     assert_eq!(rows, want, "{NAME}");
+    // The billing name on the issued invoice is frozen independently of later
+    // customer edits. Neither the draft nor the payment gets another copy.
+    let buyer_document: String = k
+        .db()
+        .read(|db| {
+            Ok(db.query_row("SELECT document_id FROM money_buyers WHERE name=?", [NAME], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(buyer_document, inv["id"].as_str().unwrap());
     let mut hits = find_everywhere(&k, NAME);
     hits.sort();
-    assert_eq!(hits, vec!["object_changes.changes (1)", "objects.fields (2)", "objects.title (1)"], "{NAME}");
+    assert_eq!(
+        hits,
+        vec![
+            "money_buyers.name (1)",
+            "object_changes.changes (1)",
+            "objects.fields (2)",
+            "objects.title (1)"
+        ],
+        "{NAME}"
+    );
     assert!(
-        find_everywhere(&k, "Zephyrine")
-            .iter()
-            .all(|h| h.starts_with("objects") || h.starts_with("object_changes.")),
+        find_everywhere(&k, "Zephyrine").iter().all(|h| h.starts_with("objects.")
+            || h.starts_with("object_changes.")
+            || h == "money_buyers.name (1)"),
         "{:?}",
         find_everywhere(&k, "Zephyrine")
     );
