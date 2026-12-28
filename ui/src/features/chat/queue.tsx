@@ -9,7 +9,7 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
-import { type DragEvent, useState } from "react";
+import { type DragEvent, useId, useState } from "react";
 import {
   type ActiveRun,
   type Conversation,
@@ -272,6 +272,7 @@ function Waiting({
   const draft = drafts.open.get(m.id);
   const seen = { text: m.text, state: m.state };
   const held = m.state === "held";
+  const holdNotice = useId();
   const stopped = m.state === "after_stop";
   const quotes = messageQuotes(m.files);
   const unavailableQuote = m.reason === "quote_unavailable";
@@ -495,13 +496,21 @@ function Waiting({
         />
       )}
       {(mine || owner) && can("messages.queue_cancel") && (
-        <IconButton
-          size="sm"
-          icon={X}
-          disabled={pending}
-          label={mine ? t("Take it back") : t("Remove from queue")}
-          onClick={() => cancel.mutate({ id: m.id, seen }, { onSuccess: finish })}
-        />
+        <>
+          <IconButton
+            size="sm"
+            icon={X}
+            disabled={pending || held}
+            aria-describedby={held ? holdNotice : undefined}
+            label={mine ? t("Take it back") : t("Remove from queue")}
+            onClick={() => cancel.mutate({ id: m.id, seen }, { onSuccess: finish })}
+          />
+          {held && (
+            <span id={holdNotice} role="status" className="w-full px-2 text-xs text-wait-strong">
+              {t("You can’t remove this message while it’s being edited here or on another device.")}
+            </span>
+          )}
+        </>
       )}
       {mine && can("messages.queue_steer") && m.state === "waiting" && (
         <AddToReply

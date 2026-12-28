@@ -32,6 +32,8 @@ export const queueHi = {
   "This message changed elsewhere. Your edit has not replaced it.":
     "यह संदेश कहीं और बदल गया है। आपका बदलाव सहेजा नहीं गया।",
   "Discard my edit": "मेरे बदलाव हटाएँ",
+  "You can’t remove this message while it’s being edited here or on another device.":
+    "जब तक यहाँ या किसी दूसरे डिवाइस पर इस संदेश में बदलाव हो रहे हैं, आप इसे हटा नहीं सकते।",
   "Requested skill": "चुना हुआ कौशल",
   "Use a skill": "कौशल इस्तेमाल करें",
   "Remove requested skill": "चुना हुआ कौशल हटाएँ",

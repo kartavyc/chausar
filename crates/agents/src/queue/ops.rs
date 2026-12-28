@@ -87,6 +87,13 @@ fn queue_event(
         if !(c.actor == Actor::Owner && (handoff || matches!(e, QueueEvent::Cancel))) {
             require_author(c, &m.sender)?;
         }
+        // Owner devices share a sender. Even a matching snapshot cannot prove
+        // that the window asking to remove the message holds the edit.
+        if matches!(e, QueueEvent::Cancel) && m.state == QueueState::Held {
+            return Err(Error::conflict(
+                "This message is being edited. Wait for the edit to finish before removing it.",
+            ));
+        }
         if let Some(snapshot) = snapshot {
             snapshot.check(&m)?;
         }

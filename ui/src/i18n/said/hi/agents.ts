@@ -664,6 +664,8 @@ export const hi: Words = {
   "Move a waiting message to a new chat": "रुका हुआ संदेश नई चैट में ले जाएँ",
   "This message changed or is on hold. Check the queue again.":
     "यह संदेश बदल गया है या रोका गया है। कतार फिर से जाँचें।",
+  "This message is being edited. Wait for the edit to finish before removing it.":
+    "इस संदेश में बदलाव हो रहे हैं। इसे हटाने से पहले बदलाव पूरे होने दें।",
   "Open or resume the chat before moving this message.":
     "इस संदेश को दूसरी जगह भेजने से पहले चैट खोलें या फिर से चालू करें।",
   "The agent for this message changed. Check the chat again.": "इस संदेश का एजेंट बदल गया है। चैट फिर से जाँचें।",
