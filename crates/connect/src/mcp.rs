@@ -967,6 +967,13 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
     restrictions::Live::new(ctx, s).check()?;
     let _request = client.service().other();
     let version = client.service().watch.version();
+    let key = Key::new(&ctx.actor, s);
+    let siblings: Vec<_> = {
+        let running = hub.mcp.running.lock().await;
+        catalog::siblings(s, &key, &running)
+            .map(|r| (r.client.clone(), r.client.service().watch.version()))
+            .collect()
+    };
     let local = matches!(s.transport, Transport::Stdio { .. });
     let deadline = if local { START_TIMEOUT } else { REMOTE_TIMEOUT };
     let tools = match tokio::time::timeout(deadline, client.list_all_tools()).await {
@@ -1057,11 +1064,14 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
     // A response from an older connection cannot replace what a newer one discovered.
     let mut running = hub.mcp.running.lock().await;
     let active = running
-        .get_mut(&Key::new(&ctx.actor, s))
+        .get_mut(&key)
         .filter(|r| Arc::ptr_eq(&r.client, client))
         .ok_or_else(|| Error::not_found("MCP server", id))?;
     let (result, replaced) = ctx.write(|tx| {
-        if client.service().watch.version() != version {
+        // A sibling may have invalidated visibility while this list was in flight.
+        if client.service().watch.version() != version
+            || siblings.iter().any(|(other, v)| other.service().watch.version() != *v)
+        {
             return Err(Error::not_found("MCP server", id));
         }
         let current = tx

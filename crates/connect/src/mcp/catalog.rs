@@ -1,8 +1,10 @@
-//! A catalogue from before MCP Apps visibility was checked cannot tell us
-//! which tools the model may use. Keep it for comparison only until rediscovery.
+//! Keep catalogues checked under older visibility rules for comparison only
+//! until rediscovery confirms which tools the model may use.
 use super::*;
 use chausar_kernel::{Actor, db::Db};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+const VISIBILITY_VERSION: u32 = 1;
 
 /// Missing visibility means both model and app. An explicit restriction is
 /// never broadened by an unrecognized value or malformed array.
@@ -11,7 +13,10 @@ pub(super) fn model_tool(v: &Value) -> bool {
     let Some(map) = ui.as_object() else { return false };
     match map.get("visibility") {
         None => true,
-        Some(Value::Array(scope)) => scope.iter().all(Value::is_string) && scope.iter().any(|s| s == "model"),
+        Some(Value::Array(scope)) => {
+            scope.iter().all(|value| matches!(value.as_str(), Some("model" | "app")))
+                && scope.iter().any(|value| value == "model")
+        }
         _ => false,
     }
 }
@@ -21,17 +26,30 @@ struct Cached<T> {
     #[serde(flatten)]
     tool: T,
     #[serde(default)]
-    model_checked: bool,
+    model_visibility_version: u32,
 }
 
 pub(crate) fn checked(tools: &[McpTool]) -> Result<String> {
-    let entries: Vec<_> = tools.iter().map(|tool| Cached { tool, model_checked: true }).collect();
+    let entries: Vec<_> =
+        tools.iter().map(|tool| Cached { tool, model_visibility_version: VISIBILITY_VERSION }).collect();
     Ok(serde_json::to_string(&entries)?)
 }
 
 pub(super) fn read(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<Vec<McpTool>> {
     let entries: Vec<Cached<McpTool>> = json_col(r, "tools")?;
-    Ok(entries.into_iter().filter(|entry| compare || entry.model_checked).map(|entry| entry.tool).collect())
+    Ok(entries
+        .into_iter()
+        .filter(|entry| compare || entry.model_visibility_version == VISIBILITY_VERSION)
+        .map(|entry| entry.tool)
+        .collect())
+}
+
+pub(super) fn siblings<'a>(
+    s: &'a McpServer,
+    key: &'a Key,
+    running: &'a HashMap<Key, Running>,
+) -> impl Iterator<Item = &'a Running> {
+    running.iter().filter_map(move |(other, r)| (other != key && other.current(s)).then_some(r))
 }
 
 // Never start another program merely to browse Connections or list tools.
@@ -49,10 +67,10 @@ pub(crate) async fn verify_named(ctx: &Ctx, hub: &Hub, name: &str) -> Result<()>
             .query_row(
                 &format!(
                     "{} WHERE workspace_id=? AND name=? AND state='ready' AND enabled=1 AND tools<>'[]'
-                     AND json_extract(tools,'$[0].model_checked') IS NOT 1",
+                     AND json_extract(tools,'$[0].model_visibility_version') IS NOT ?",
                     offers::SERVERS
                 ),
-                params![ws, namespace],
+                params![ws, namespace, VISIBILITY_VERSION],
                 |r| load_row(db, r, true),
             )
             .optional()?)
@@ -60,13 +78,11 @@ pub(crate) async fn verify_named(ctx: &Ctx, hub: &Hub, name: &str) -> Result<()>
     if let Some(s) = server.filter(|s| s.available() && s.tools.iter().any(|t| t.tool == name && s.chosen(t)))
     {
         // Only the session that reported a visibility change can confirm
-        // its new list. A sibling must not restore a newly private tool.
+        // its new list on an implicit lookup of an old name.
         let key = Key::new(&ctx.actor, &s);
-        if hub.mcp.running.lock().await.iter().any(|(other, r)| {
-            other.current(&s)
-                && other != &key
-                && r.listed.is_some_and(|v| v != r.client.service().watch.version())
-        }) {
+        if siblings(&s, &key, &hub.mcp.running.lock().await)
+            .any(|r| r.listed.is_some_and(|v| v != r.client.service().watch.version()))
+        {
             return Ok(());
         }
         let client = hub.mcp.client(ctx, &s).await?;

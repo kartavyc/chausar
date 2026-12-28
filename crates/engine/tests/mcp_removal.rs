@@ -32,7 +32,7 @@ fn ready(ctx: &Ctx, server: &Value) {
     let tool = json!({
         "name": "post_note", "tool": format!("mcp.{}.post_note", server["name"].as_str().unwrap()),
         "description": "Post a test note", "input_schema": {"type": "object"},
-        "effect": "send", "classified": false, "model_checked": true,
+        "effect": "send", "classified": false, "model_visibility_version": 1,
         "access_id": format!("access_{}", server["id"].as_str().unwrap()),
     });
     ctx.k
