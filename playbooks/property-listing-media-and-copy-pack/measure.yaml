@@ -1,0 +1,49 @@
+metrics:
+  - id: accepted_listings
+    title: Accepted property packs
+    definition: Jobs with written acceptance of the current delivered edition.
+    unit: count
+    good: up
+    query: {type: lp_listing, where: [{field: state, op: eq, value: accepted}], measures: [{fn: count, as: count}]}
+  - id: open_listings
+    title: Jobs in production or review
+    definition: Listings still awaiting a pack or broker decision.
+    unit: count
+    good: down
+    query: {type: lp_listing, where: [{field: state, op: eq, value: open}], measures: [{fn: count, as: count}]}
+  - id: withdrawals
+    title: Withdrawn editions
+    definition: Edition snapshots the desk took out of circulation.
+    unit: count
+    good: down
+    query: {type: lp_edition, where: [{field: state, op: eq, value: withdrawn}], measures: [{fn: count, as: count}]}
+  - id: revised_editions
+    title: Included revision editions
+    definition: Edition-two snapshots created after a correction request.
+    unit: count
+    good: down
+    query: {type: lp_edition, where: [{field: edition_no, op: eq, value: 2}], measures: [{fn: count, as: count}]}
+dashboards:
+  - id: listing-desk
+    title: Listing production desk
+    pages:
+      - id: status
+        title: Pack status
+        widgets:
+          - {id: accepted, kind: stat, title: Accepted, metric: accepted_listings, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: open, kind: stat, title: Open jobs, metric: open_listings, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: withdrawn, kind: stat, title: Withdrawn editions, metric: withdrawals, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: revised, kind: stat, title: Revision editions, metric: revised_editions, layout: {x: 9, y: 0, w: 3, h: 2}}
+improvement:
+  - id: cause-review
+    cadence: weekly
+    reads: [open_listings, withdrawals]
+    question: Which recurring rights or measurement issue prevented an otherwise ready delivery?
+    who: owner
+    may_change: [Add the missing evidence item to the intake checklist after reviewing the blocked runs.]
+  - id: rework-review
+    cadence: monthly
+    reads: [accepted_listings, revised_editions]
+    question: Which correction types use the most reviewer time and which outputs do brokers actually use?
+    who: owner
+    may_change: [Use logged review time to adjust future quotes and agree changes to scope before the next job.]

@@ -1,0 +1,77 @@
+channels:
+  - id: broker-intro
+    title: Introductions through production partners
+    why: A photographer or floor-plan drafter already involved in a release can introduce the brokerage that needs a coordinated pack.
+    steps:
+      - Ask partners to pass on an invitation from a broker with one current listing that needs help.
+      - Record the invitation's origin and one genuine brief. Review the weekly queue before allowing a first note to leave.
+    limits: [Use confirmed invitations only. Contact a brokerage once through this channel.]
+    needs: [mail]
+    messages: [broker-introduction]
+  - id: property-enquiry
+    title: Inbound property marketing enquiries
+    why: A property manager asking about a turnover can compare the deliverables with their existing process.
+    steps:
+      - Ask whether the buyer wants a private example and what they expect their designer or portal operator to receive.
+      - Check the original enquiry and use their business contact for a quote they requested.
+    limits: [Do not copy portal leads, contact occupants or add anyone to a marketing list.]
+    needs: [mail]
+    messages: [broker-introduction, pack-offer]
+research:
+  - {id: introduction, step: Verify the source and exact route through which the broker invited a note., source: Brokerage enquiry or a confirmed introduction., fills: [lp_referral.office_name, lp_referral.contact_name, lp_referral.contact_email, lp_referral.invitation, lp_referral.invited], rule: Record business contact information only and honour a withdrawal of permission.}
+  - {id: identified-job, step: Note one specific property marketing task that the brokerage asked for., source: Brief supplied by the broker., fills: [lp_referral.brief], rule: Describe the production problem without retaining the address or tenant details.}
+  - {id: project-fit, step: Check whether it is an ordinary resale or residential letting and ask who confirms advertising scope., source: Broker's written brief., fills: [lp_referral.campaign], rule: Treat unconfirmed or specialist work as outside the current pilot.}
+qualification:
+  type: lp_broker
+  rules:
+    - {id: wanted-note, when: fields.invited == true, points: 2, reason: The broker invited one note.}
+    - {id: actual-brief, when: "not empty(fields.brief)", points: 1, reason: A specific listing job was named.}
+    - {id: regular-property, when: "fields.campaign == 'resale_or_rental'", points: 2, reason: The job fits the residential pilot.}
+  disqualify:
+    - {id: no-permission, when: "fields.invited != true", reason: The buyer has not agreed to hear from the desk.}
+    - {id: needs-specialist, when: "fields.campaign != 'resale_or_rental'", reason: The property work needs a separate scope decision.}
+  tiers:
+    - {id: pilot, min: 5, action: Discuss one pack once documentary authority and the intended distribution are clear.}
+    - {id: hold, min: 0, action: Wait for a specific property brief from the buyer.}
+process:
+  - id: introduction
+    state: lp_broker.prospect
+    goal: Establish interest in a pack for the specific listing.
+    owner: owner
+    messages: [broker-introduction]
+    wait_days: 10
+    if_silent: close
+    actions: [Review the referral and prepare one invited note.]
+    exit: Move to quoted when the broker asks for a quote. Close on refusal or silence.
+  - id: quote
+    state: lp_broker.quoted
+    goal: Agree the fee and limits before asking for material.
+    owner: owner
+    messages: [pack-offer]
+    wait_days: 14
+    if_silent: close
+    actions: [Run Send listing pack offer after the broker requests a quote.]
+    exit: Activate after written agreement and a named reviewer. Close on refusal or silence.
+  - id: engagement
+    state: lp_broker.active
+    goal: Take one authorised listing at a time.
+    owner: owner
+    messages: [intake-note, listing-handoff]
+    actions: [Run Request listing evidence and agree the release gate with the person responsible for publication.]
+    exit: Close on end of engagement and cancel any open listing the broker withdraws.
+onboarding:
+  type: lp_broker
+  message: intake-note
+  form:
+    - {field: contact_name, label: Who coordinates this listing?, sample: Riya Mint, missing: Give the name you use in business correspondence.}
+    - {field: contact_email, label: Which private business address receives the copy pack?, sample: riya@coppercourt.example, sensitive: true, missing: Give the address the authorised brokerage wants to use.}
+    - {field: named_approver, label: Who can accept the exact listing edition?, sample: Riya Mint, sensitive: true, missing: Nominate the authorised broker or property manager.}
+    - {field: channel_brief, label: Where will the broker use the material and in which formats?, sample: Property portal and brokerage brochure in English, missing: Name the channels and formats for which permission will be checked.}
+  required:
+    - {id: authority, what: Written instruction to market and a channel review decision, why: Establish authority and check the property can use the standard path., how: Supply dated references through the agreed private route., until: Hold the entire listing.}
+    - {id: facts, what: Source reference for each public fact with page or row locator, why: Keep floor and area labels consistent across formats., how: Provide only the necessary excerpt or approved redacted copy., until: Hold conflicting core facts and omit optional claims.}
+    - {id: assets, what: Approved redacted derivatives and written media grants, why: An authorised broker may still lack reuse rights for specific photos or a plan., how: Give stable filenames and versions and record rights for each requested channel., until: Hold a pack without at least one eligible lead photo.}
+retention:
+  - {id: first-ad-review, type: lp_listing, when: "state == 'accepted'", every: once, action: Ask which formats were used and log any post-approval correction and what triggered it.}
+upsell:
+  - {id: next-turnover, type: lp_broker, when: "state == 'active'", every: once, action: Ask whether an upcoming rental turnover needs the same service. Open a fresh job and check that listing's rights separately.}

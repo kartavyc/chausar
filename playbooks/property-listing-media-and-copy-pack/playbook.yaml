@@ -1,0 +1,55 @@
+format: 1
+id: property-listing-media-and-copy-pack
+version: 1.0.0
+title: Property listing media and copy pack
+summary: Prepare an evidence-backed English listing and a media production brief for one property edition, then hand it to the authorised broker for private review.
+category: real-estate
+tags: [property, listing, copy, floor-plan, brochure]
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires:
+  engine: ">=0.1"
+  modules: [business, agents, workflows, outreach, dashboards]
+parameters:
+  - {id: desk_name, question: Which business signs the listing pack correspondence?, kind: text, sample: Paper Lantern Listing Desk, shareable: false}
+  - {id: desk_mailbox, question: Which desk mailbox prepares private correspondence?, kind: connection, sample: con_listing_desk}
+  - {id: pack_fee, question: What is the base service fee for one accepted listing?, kind: money, sample: "4200"}
+  - {id: payment_days, question: How many days from issue is an invoice due?, kind: integer, default: 14}
+  - {id: tax_treatment, question: Which GST treatment has your accountant confirmed?, kind: select, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, question: What GST rate has your accountant confirmed?, kind: percent, required: false, sample: "18"}
+  - {id: service_code, question: Which invoice service code has your accountant confirmed?, kind: text, required: false, sample: "998399"}
+permissions:
+  - id: desk-authorises
+    title: Property editorial agents cannot prepare or send correspondence
+    why: The desk owner chooses the broker and reviews the exact edition before a private handoff is prepared.
+    rule: deny
+    tools: [outreach.start, inbox.send]
+    agents: [listing-editor, media-reviewer]
+sources:
+  - id: redraw-offer
+    title: Floor plan redraw service for brokers
+    publisher: Fiverr
+    url: https://fiverr.com/navin_agrawall/redraw-floor-plans-for-real-estate-agents
+    review_by: "2027-06-30"
+    supports: The supplied December 2026 note cites an advertised redraw service as evidence that brokers can buy this work separately. It does not establish buyer volume or a price for a complete pack.
+  - id: drafting-list
+    title: Listed floor plan and drafting services
+    publisher: IndiaMART
+    url: https://m.indiamart.com/impcat/3d-floor-plan-services.html
+    review_by: "2027-06-30"
+    supports: The research note found advertised per-area rates for different drafting products. The products are not equivalent to an evidence-backed listing pack.
+  - id: advert-review
+    title: State property advertisement guidance to review before release
+    publisher: Andhra Pradesh Real Estate Regulatory Authority
+    url: https://rera.ap.gov.in/RERA/Views/AdvertisementGuidelines.aspx
+    review_by: "2027-06-30"
+    supports: The note identified this page as a starting point for current state guidance. The desk requires the client to resolve jurisdiction and publication requirements before accepting the listing.
+  - id: portal-complaints
+    title: Complaint posts about paid property portal leads
+    publisher: Consumer Complaints
+    url: https://www.consumercomplaints.in/bycompany/99-acres-a536854.html
+    review_by: "2027-06-30"
+    supports: The research note records unverified complaints as a weak signal that poor listing response matters to brokers. It offers no direct evidence that a pack improves lead volume.
+changes: ["1.0.0: Private listing handoff with evidence, media clearance, commercial fact states, edition review and acceptance-based draft billing."]

@@ -1,0 +1,17 @@
+due_days: payment_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+invoices:
+  - id: accepted-pack
+    title: Accepted residential listing pack
+    every: once
+    for: {type: lp_listing, bill_to: customer, if: "state == 'accepted'"}
+    components: [listing_fee]
+    message: invoice-cover
+terms: One service fee after written acceptance of the current delivered edition. The draft is prepared for the month in which the listing was accepted. Check the billing customer, the job and tax in Money before issuing or delivering the invoice.
+late:
+  - Check payments against the issued invoice before writing the broker privately.
+  - Agree how to clear a disputed service fee before scheduling additional listings.
+disputes: Find the edition, accepted delivery receipt and written reference on the job. Compare the scope and service fee agreed with the broker and correct the invoice in Money if needed.
+tax: The owner asks their accountant to set the applicable treatment, rate and service code. Check the resulting draft before issuing it.

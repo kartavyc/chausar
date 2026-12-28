@@ -1,0 +1,142 @@
+{
+  "id": "duplicate-and-withdrawal",
+  "title": "Duplicate edition blocks preparation and withdrawn or stale edition stays out of the outbox",
+  "kind": "duplicate",
+  "fixtures": [
+    "fixtures/duplicate-and-withdrawal.yaml"
+  ],
+  "steps": [
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:primary"
+        },
+        "expect": {},
+        "choices": {
+          "conflict": "noted"
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:duplicate",
+          "event": "withdraw"
+        },
+        "expect": {
+          "output": {
+            "state": "withdrawn"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:duplicate",
+          "fields": {
+            "edition_no": 2
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:primary"
+        },
+        "expect": {},
+        "choices": {
+          "review": "hold"
+        },
+        "answers": {
+          "editor": {
+            "needs_attention": false,
+            "note": "The excerpt supports the copy and preserves the dated terms."
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:primary"
+        },
+        "expect": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "answers": {
+          "editor": {
+            "needs_attention": false,
+            "note": "The commercial terms are old enough to require fresh confirmation."
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:primary",
+          "event": "withdraw"
+        },
+        "expect": {
+          "output": {
+            "state": "withdrawn"
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:primary"
+        },
+        "expect": {},
+        "choices": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "moss@moss-office.example",
+          "contains": "MS-08"
+        },
+        "expect": {
+          "output": {
+            "count": 0
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

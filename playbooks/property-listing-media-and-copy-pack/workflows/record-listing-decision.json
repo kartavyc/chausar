@@ -1,0 +1,353 @@
+{
+  "id": "record-listing-decision",
+  "title": "Record the broker's listing decision",
+  "summary": "Match the current numbered edition to the exact sent delivery before accepting or opening one consolidated revision.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the listing desk",
+        "config": {"on": "manual"},
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "edition",
+        "kind": "tool",
+        "title": "Read the supplied edition",
+        "config": {
+          "tool": "objects.get",
+          "input": {"id": "{{ trigger.edition_id }}"}
+        },
+        "position": {"x": 260, "y": 0}
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is this an authorised edition?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.edition.output.type }}", "op": "eq", "to": "lp_edition"},
+            {"value": "{{ nodes.edition.output.state }}", "op": "eq", "to": "intake"},
+            {"value": "{{ nodes.edition.output.fields.authority }}", "op": "eq", "to": "cleared"},
+            {"value": "{{ nodes.edition.output.fields.scope }}", "op": "eq", "to": "standard"}
+          ]
+        },
+        "position": {"x": 520, "y": 0}
+      },
+      {
+        "id": "job",
+        "kind": "tool",
+        "title": "Read its listing job",
+        "config": {
+          "tool": "objects.get",
+          "input": {"id": "{{ nodes.edition.output.fields.listing }}"}
+        },
+        "position": {"x": 780, "y": 0}
+      },
+      {
+        "id": "current",
+        "kind": "condition",
+        "title": "Is the job open with this edition current?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.job.output.state }}", "op": "eq", "to": "open"},
+            {
+              "value": "{{ nodes.job.output.fields.current_edition }}",
+              "op": "eq",
+              "to": "{{ nodes.edition.output.fields.edition_no }}"
+            }
+          ]
+        },
+        "position": {"x": 1040, "y": 0}
+      },
+      {
+        "id": "broker",
+        "kind": "tool",
+        "title": "Read the current brokerage",
+        "config": {
+          "tool": "objects.get",
+          "input": {"id": "{{ nodes.job.output.fields.broker }}"}
+        },
+        "position": {"x": 1300, "y": 0}
+      },
+      {
+        "id": "receipts",
+        "kind": "tool",
+        "title": "Find the delivery receipt",
+        "config": {
+          "tool": "outreach.list",
+          "input": {
+            "about": {"type": "lp_edition", "id": "{{ trigger.edition_id }}"},
+            "purpose": "delivery",
+            "limit": 2
+          }
+        },
+        "position": {"x": 0, "y": 160}
+      },
+      {
+        "id": "one",
+        "kind": "condition",
+        "title": "Is there one delivery receipt?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.receipts.output.total }}", "op": "eq", "to": 1}
+          ]
+        },
+        "position": {"x": 260, "y": 160}
+      },
+      {
+        "id": "receipt",
+        "kind": "tool",
+        "title": "Read exact recipient and subject",
+        "config": {
+          "tool": "outreach.get",
+          "input": {"id": "{{ nodes.receipts.output.sequences.0.id }}"}
+        },
+        "position": {"x": 520, "y": 160}
+      },
+      {
+        "id": "match",
+        "kind": "code",
+        "title": "Verify sent, address, subject and decision reference",
+        "config": {
+          "code": "\nconst {receipt, job, broker, edition, reference} = input;\nconst brokerFields = broker.fields;\nconst expected = job.fields.listing_key + ' | Listing pack edition ' + edition.fields.edition_no;\nconst step = receipt.steps?.[0];\nconst written = typeof reference === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(reference);\nreturn { ok: written && step?.state === 'sent' && step.subject === expected &&\n    receipt.purpose === 'delivery' && receipt.about?.id === edition.id && receipt.about.type === 'lp_edition' &&\n    broker.state === 'active' && receipt.recipient.address === brokerFields.contact_email };\n",
+          "input": {
+            "receipt": "{{ nodes.receipt.output }}",
+            "job": "{{ nodes.job.output }}",
+            "broker": "{{ nodes.broker.output }}",
+            "edition": "{{ nodes.edition.output }}",
+            "reference": "{{ trigger.decision_ref }}"
+          }
+        },
+        "position": {"x": 780, "y": 160}
+      },
+      {
+        "id": "matched",
+        "kind": "condition",
+        "title": "The receipt and current reviewer match",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.match.output.result.ok }}", "op": "is_true"}
+          ]
+        },
+        "position": {"x": 1040, "y": 160}
+      },
+      {
+        "id": "decision",
+        "kind": "human",
+        "title": "Decide from the broker's written reply",
+        "config": {
+          "question": "Open written reference {{ trigger.decision_ref }} from the authorised approver. Compare their decision with {{ nodes.receipt.output.steps.0.subject }} sent to {{ nodes.receipt.output.recipient.address }}.",
+          "choices": [
+            {"id": "accept", "label": "The broker accepted this edition"},
+            {"id": "correct", "label": "The broker requested consolidated corrections"},
+            {"id": "hold", "label": "Wait for a clear decision"}
+          ]
+        },
+        "position": {"x": 1300, "y": 160}
+      },
+      {
+        "id": "edition_now",
+        "kind": "tool",
+        "title": "Check the record again after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {"id": "{{ trigger.edition_id }}"}
+        },
+        "position": {"x": 0, "y": 320}
+      },
+      {
+        "id": "job_now",
+        "kind": "tool",
+        "title": "Check the record again after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {"id": "{{ nodes.edition.output.fields.listing }}"}
+        },
+        "position": {"x": 260, "y": 320}
+      },
+      {
+        "id": "broker_now",
+        "kind": "tool",
+        "title": "Check the record again after the owner decision",
+        "config": {
+          "tool": "objects.get",
+          "input": {"id": "{{ nodes.job.output.fields.broker }}"}
+        },
+        "position": {"x": 520, "y": 320}
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "The three records are unchanged",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.edition_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.edition.output.version }}"
+            },
+            {
+              "value": "{{ nodes.job_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.job.output.version }}"
+            },
+            {
+              "value": "{{ nodes.broker_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.broker.output.version }}"
+            }
+          ]
+        },
+        "position": {"x": 780, "y": 320}
+      },
+      {
+        "id": "chosen",
+        "kind": "switch",
+        "title": "Apply the broker's recorded choice",
+        "config": {
+          "value": "{{ nodes.decision.output.choice }}",
+          "cases": [
+            {"id": "accept", "label": "Accepted", "op": "eq", "to": "accept"},
+            {"id": "correct", "label": "Correction request", "op": "eq", "to": "correct"}
+          ]
+        },
+        "position": {"x": 1040, "y": 320}
+      },
+      {
+        "id": "note_acceptance",
+        "kind": "tool",
+        "title": "Record the broker's exact acceptance and receipt",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.fields.listing }}",
+            "version": "{{ nodes.job.output.version }}",
+            "fields": {
+              "accepted_edition": "{{ nodes.edition.output.fields.edition_no }}",
+              "accepted_receipt": "{{ nodes.receipt.output.id }}",
+              "acceptance_ref": "{{ trigger.decision_ref }}"
+            }
+          }
+        },
+        "position": {"x": 1300, "y": 320}
+      },
+      {
+        "id": "accept",
+        "kind": "tool",
+        "title": "Mark the listing accepted",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.edition.output.fields.listing }}",
+            "event": "accept"
+          }
+        },
+        "position": {"x": 0, "y": 480}
+      },
+      {
+        "id": "can_bill",
+        "kind": "condition",
+        "title": "A billing organisation is linked to the accepted job",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.job.output.fields.customer | default('') }}", "op": "not_empty"}
+          ]
+        },
+        "position": {"x": 260, "y": 480}
+      },
+      {
+        "id": "included",
+        "kind": "condition",
+        "title": "Is this the first edition?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.edition.output.fields.edition_no }}", "op": "eq", "to": 1}
+          ]
+        },
+        "position": {"x": 520, "y": 480}
+      },
+      {
+        "id": "open_revision",
+        "kind": "tool",
+        "title": "Move the job to the second edition",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.edition.output.fields.listing }}",
+            "version": "{{ nodes.job.output.version }}",
+            "fields": {"current_edition": 2, "revision_ref": "{{ trigger.decision_ref }}"}
+          }
+        },
+        "position": {"x": 780, "y": 480}
+      },
+      {
+        "id": "accepted",
+        "kind": "end",
+        "title": "Accepted edition recorded for billing",
+        "config": {},
+        "position": {"x": 1040, "y": 480}
+      },
+      {
+        "id": "revision",
+        "kind": "end",
+        "title": "Create an edition-two source packet with this same correction reference",
+        "config": {},
+        "position": {"x": 1300, "y": 480}
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "No decision recorded. Check for a current sent edition or a request outside the included revision",
+        "config": {},
+        "position": {"x": 0, "y": 640}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "edition"},
+      {"from": "edition", "to": "eligible"},
+      {"from": "eligible", "to": "job", "port": "yes"},
+      {"from": "eligible", "to": "held", "port": "no"},
+      {"from": "job", "to": "current"},
+      {"from": "current", "to": "broker", "port": "yes"},
+      {"from": "current", "to": "held", "port": "no"},
+      {"from": "broker", "to": "receipts"},
+      {"from": "receipts", "to": "one"},
+      {"from": "one", "to": "receipt", "port": "yes"},
+      {"from": "one", "to": "held", "port": "no"},
+      {"from": "receipt", "to": "match"},
+      {"from": "match", "to": "matched"},
+      {"from": "matched", "to": "decision", "port": "yes"},
+      {"from": "matched", "to": "held", "port": "no"},
+      {"from": "decision", "to": "edition_now", "port": "accept"},
+      {"from": "decision", "to": "edition_now", "port": "correct"},
+      {"from": "decision", "to": "held", "port": "hold"},
+      {"from": "edition_now", "to": "job_now"},
+      {"from": "job_now", "to": "broker_now"},
+      {"from": "broker_now", "to": "unchanged"},
+      {"from": "unchanged", "to": "chosen", "port": "yes"},
+      {"from": "unchanged", "to": "held", "port": "no"},
+      {"from": "chosen", "to": "can_bill", "port": "accept"},
+      {"from": "chosen", "to": "included", "port": "correct"},
+      {"from": "chosen", "to": "held", "port": "other"},
+      {"from": "can_bill", "to": "note_acceptance", "port": "yes"},
+      {"from": "can_bill", "to": "held", "port": "no"},
+      {"from": "note_acceptance", "to": "accept"},
+      {"from": "accept", "to": "accepted"},
+      {"from": "included", "to": "open_revision", "port": "yes"},
+      {"from": "included", "to": "held", "port": "no"},
+      {"from": "open_revision", "to": "revision"}
+    ],
+    "inputs": [
+      {"id": "edition_id", "label": "Current listing edition record ID", "kind": "text", "required": true},
+      {
+        "id": "decision_ref",
+        "label": "Short reference to written decision",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

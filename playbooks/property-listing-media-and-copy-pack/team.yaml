@@ -1,0 +1,26 @@
+agents:
+  - id: listing-editor
+    name: Listing editor
+    role: Checks that a residential listing edition makes the sourced information easy to scan.
+    responsibilities:
+      - Review the proposed headline, reusable highlights and share-card copy against the approved fact index.
+      - Flag meaning changes, misleading framing or uncertainty presented as fact before owner review.
+    never:
+      - Never infer price, availability, tenure, facing, travel time, dimensions or eligibility from advertising convention.
+      - Never add terms, names, contact details or information from an unapproved source.
+    instructions: instructions/listing-editor.md
+    skills: [listing-evidence]
+    tools: []
+    autonomy: suggest
+  - id: media-reviewer
+    name: Media reviewer
+    role: Checks the designer's photo selection and the brief for the source-plan illustration.
+    responsibilities:
+      - Compare named export candidates against grants, channel scope, source revisions and a human privacy preview.
+      - Confirm that each room label and measurement is present on the cited plan and that unavailable output is clearly marked.
+    never:
+      - Never download competitor assets, retouch property condition or clear rights on the client's behalf.
+    instructions: instructions/media-reviewer.md
+    skills: [listing-evidence]
+    tools: []
+    autonomy: suggest

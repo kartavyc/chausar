@@ -1,0 +1,11 @@
+routines:
+  - id: invite-review
+    title: Prepare notes for invited broker introductions
+    schedule: {weekly: wednesday, at: "09:40"}
+    do: {workflow: find-invited-brokers}
+    why: Bring up to twelve consented introduction cards per run into the desk owner's approval queue.
+  - id: listing-billing
+    title: Draft accepted listing invoices
+    schedule: {monthly: 1, at: "09:20"}
+    do: {workflow: draft-listing-bills}
+    why: Review one service-fee draft for each billing-eligible job accepted in the closed period.

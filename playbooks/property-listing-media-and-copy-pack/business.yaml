@@ -1,0 +1,76 @@
+customer:
+  who: Brokers and property managers preparing individual residential sales or rentals from client-owned material.
+  size: A small office where the same person often collects the facts, briefs the designer and posts the listing.
+  where: Start with invited introductions for residential resale and letting work in India.
+  buyer: The broker or property manager with written authority to market the property and approve the pack.
+  signals:
+    - A launch or rental turnover is approaching and the listing is still a few phone photos and a line of text.
+    - A broker has a source plan and photos but keeps rewriting the asking amount or fixing the area language across formats.
+  not_for:
+    - Disputed authority, third-party images without reuse permission, or a request to change area, floor, lawful use or building layout.
+    - Project advertisements needing a regulatory disclosure, claimed title or measurements requiring independent certification.
+    - Commercial or land listings and jobs requiring a translated edition at intake.
+problem:
+  statement: The broker has the inputs but still needs one set of evidence-backed words and a clear media brief before a designer and portal operator can work from the same facts.
+  cost: A wrong area label, a stale rent figure or a photo with tenant belongings can force a correction across the portal, brochure and share card.
+  alternatives:
+    - The broker assembles copy and briefs a designer from chat and a folder of photos.
+    - Hire a redraw freelancer and a copywriter separately. The research found redrawing offers but no reliable price for an equivalent complete pack.
+outcome:
+  statement: One approved English copy pack with a private fact and rights index, a photo order, a page-by-page brochure brief, an optional dimensioned illustration brief and share-card copy.
+  measured_by: [accepted_listings, open_listings, withdrawals, revised_editions]
+offer:
+  name: One residential listing copy and media brief
+  summary: Work from cleared sources and give the broker words they can reuse, a production brief, and accurate status for facts still awaiting confirmation.
+  deliverables:
+    - {what: Portal headline and detail copy with reusable highlights and short share-card copy., by: [compose, handoff]}
+    - {what: Ordered cleared photo list with alt text and captions, one-page and four-page layout instructions, and a floor-plan redraw brief when measured source material is in scope., by: [verify_packet, handoff]}
+    - {what: Private claim and rights index with a review of what changed for this edition., by: [verify_packet, review]}
+  includes:
+    - {what: One consolidated pre-acceptance revision and one invoice per accepted property job., by: [record_decision, accepted-pack]}
+  excludes:
+    - Final brochure and image exports, media generation, registration placement, portal upload and messages to prospective occupants.
+    - Surveying, certification, title checks, valuation, rights acquisition and fair-housing or advertisement legal review.
+  cycle: Agree a review date after intake passes. Hold the job while a material conflict, rights issue or advertising question is open.
+  pilot: Choose one resale or rental with a broker who can provide documentary evidence and approve one complete pack.
+pricing:
+  model: One fixed service fee per accepted listing, including one consolidated correction. The property asking amount is a separate client fact.
+  components:
+    - {id: listing_fee, label: Accepted residential listing pack, kind: fixed, price: pack_fee, when: Once after the broker accepts the current delivered edition in writing.}
+  guidance:
+    - Confirm the fee and tax treatment before opening a paid job.
+    - Quote separately where the broker wants final art, a new language or another correction beyond the agreed round.
+economics:
+  assumptions:
+    - {id: intake_minutes, label: Intake and evidence review, value: 45, unit: minutes, source: estimate, note: Time document reconciliation and asset review separately on three first packs.}
+    - {id: proof_minutes, label: Copy review and revision, value: 40, unit: minutes, source: estimate, note: Log review and correction time against the exact edition.}
+    - {id: hourly_cost, label: Blended reviewer cost, value: 850, unit: INR per hour, source: estimate, note: Replace with the cost of the people who review the property and its files.}
+    - {id: run_cost, label: Compute and correspondence cost, value: 65, unit: INR, source: estimate, note: Record actual marginal usage for each of the first three jobs.}
+  formulas:
+    - {id: labour, label: Review cost per job, expr: "(a.intake_minutes + a.proof_minutes) / 60 * a.hourly_cost", unit: INR}
+    - {id: total_cost, label: Direct cost per job, expr: f.labour + a.run_cost, unit: INR}
+    - {id: contribution, label: Contribution before overhead and tax, expr: params.pack_fee - f.total_cost, unit: INR}
+  sensitivity:
+    - Time spent resolving conflicting area schedules and photo rights can exceed drafting time. Requote format expansions and log rejection time before offering a volume discount.
+limits:
+  - id: authority
+    kind: ethics
+    rule: Require documented marketing authority and rights appropriate to each asset and intended channel.
+    handling: The owner verifies the references and each selected photo or plan before clearing this edition. A revoked edition is withdrawn and pending outreach stopped.
+    sources: [redraw-offer]
+    enforced_by: [authorised_sources, private_review]
+  - id: disclosure
+    kind: professional
+    rule: Use only standard residential work the owner has checked for the jurisdiction and selected portal. Escalate mandatory advertising disclosures and disputed facts.
+    handling: A project or unresolved advertising decision blocks this workflow. The owner refers it for specialist review, including the current authority and portal requirements.
+    sources: [advert-review]
+    enforced_by: [ordinary_scope, private_review]
+  - id: illustration
+    kind: professional
+    rule: A media brief may reproduce only documented dimensions and must identify a redrawn plan as a marketing illustration.
+    handling: Use the recorded dimension source without conversion or inferred measurements. A missing or contradictory plan stays out or holds the edition, according to the agreed scope.
+    sources: [drafting-list]
+    enforced_by: [private_review]
+check_before_relying:
+  - The supplied note located a state guidance page and cited secondary reporting on ad placement and QR requirements. The desk owner and qualified adviser check the rules in force for the actual jurisdiction and channel. The automated path takes only listings cleared as having no project disclosure requirement.
+  - The supplied market note reports advertised redraw services and unverified portal complaints. The price of an equivalent copy and media brief, brokerage conversion and release time remain unmeasured.

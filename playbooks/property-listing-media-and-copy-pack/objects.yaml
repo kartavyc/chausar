@@ -1,0 +1,97 @@
+types:
+  - name: lp_referral
+    title: Invited listing introduction
+    plural: Invited listing introductions
+    icon: handshake
+    description: Private lead card from someone who asked to hear about a property pack.
+    title_field: office_name
+    fields:
+      - {name: office_name, title: Brokerage, kind: text, required: true}
+      - {name: contact_name, title: Brokerage contact, kind: text, required: true}
+      - {name: contact_email, title: Invited business email, kind: email, required: true, sensitive: true}
+      - {name: invitation, title: Invitation description, kind: text, required: true}
+      - {name: brief, title: Listing need, kind: text, required: true}
+      - {name: invited, title: Expects a note, kind: boolean, required: true}
+      - {name: campaign, title: Job fit, kind: select, options: [resale_or_rental, specialist], required: true}
+    states:
+      states:
+        - {name: queued, explain: Look for an invited brokerage with a named job.}
+        - {name: reviewed, explain: The card was reviewed by the pipeline., final: true}
+      transitions:
+        - {from: queued, event: review, to: reviewed, by: [system, owner]}
+  - name: lp_broker
+    title: Brokerage relationship
+    plural: Brokerage relationships
+    icon: building
+    description: The buyer who approves the listing pack and nominates a private delivery address.
+    title_field: office_name
+    fields:
+      - {name: office_name, title: Brokerage, kind: text, required: true}
+      - {name: contact_name, title: Review contact, kind: text, required: true}
+      - {name: contact_email, title: Private delivery address, kind: email, required: true, sensitive: true}
+      - {name: invitation, title: Introduction provenance, kind: text, required: true}
+      - {name: brief, title: Listing need, kind: text, required: true}
+      - {name: invited, title: Expects a note, kind: boolean, required: true}
+      - {name: campaign, title: Job fit, kind: select, options: [resale_or_rental, specialist], required: true}
+      - {name: named_approver, title: Authorised property manager, kind: text, sensitive: true}
+      - {name: channel_brief, title: Intended distribution and formats, kind: text}
+    states:
+      states:
+        - {name: prospect, explain: An introduced brokerage is considering the first listing.}
+        - {name: quoted, explain: A broker has asked for a quote.}
+        - {name: active, explain: "Written scope, fee and authorised recipient are agreed."}
+        - {name: closed, explain: Work and solicitation have ended., final: true}
+      transitions:
+        - {from: prospect, event: request_offer, to: quoted, by: [owner]}
+        - {from: quoted, event: start_engagement, to: active, guard: "not empty(fields.named_approver) and not empty(fields.channel_brief)", by: [owner]}
+        - {from: prospect, event: close, to: closed, by: [owner]}
+        - {from: quoted, event: close, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+  - name: lp_listing
+    title: Listing pack job
+    plural: Listing pack jobs
+    icon: house
+    description: A property and instruction to market it once, with one current edition.
+    title_field: listing_key
+    fields:
+      - {name: listing_key, title: Stable listing code, kind: text, required: true}
+      - {name: broker, title: Brokerage, kind: relation, to: lp_broker, required: true}
+      - {name: customer, title: Billing customer, kind: relation, to: organisation}
+      - {name: current_edition, title: Current edition number, kind: integer, required: true}
+      - {name: revision_ref, title: Revision request reference, kind: text, sensitive: true}
+      - {name: acceptance_ref, title: Written acceptance reference, kind: text, sensitive: true}
+      - {name: accepted_edition, title: Accepted edition number, kind: integer}
+      - {name: accepted_receipt, title: Accepted delivery receipt, kind: text}
+    states:
+      states:
+        - {name: open, explain: Work or broker review is underway.}
+        - {name: accepted, explain: The broker accepted the current sent edition., final: true}
+        - {name: cancelled, explain: The job ended before acceptance., final: true}
+      transitions:
+        - {from: open, event: accept, to: accepted, guard: "not empty(fields.customer) and not empty(fields.acceptance_ref) and not empty(fields.accepted_receipt) and fields.accepted_edition == fields.current_edition", by: [owner]}
+        - {from: open, event: cancel, to: cancelled, by: [owner]}
+  - name: lp_edition
+    title: Listing pack edition
+    plural: Listing pack editions
+    icon: layers
+    description: A numbered source and media snapshot. Create a new edition for material changes.
+    title_field: edition_label
+    fields:
+      - {name: edition_label, title: Edition label, kind: text, required: true}
+      - {name: listing, title: Listing job, kind: relation, to: lp_listing, required: true}
+      - {name: edition_no, title: Edition number, kind: integer, required: true}
+      - {name: authority, title: Marketing authority, kind: select, options: [cleared, pending, revoked], required: true}
+      - {name: authority_ref, title: Written marketing authority reference, kind: text, sensitive: true}
+      - {name: scope, title: Advertising scope decision, kind: select, options: [standard, unresolved, specialist], required: true}
+      - {name: scope_ref, title: Jurisdiction and channel review reference, kind: text, sensitive: true}
+      - {name: packet_ref, title: Exact source snapshot reference, kind: text, required: true}
+      - {name: change_ref, title: Consolidated corrections reference, kind: text, sensitive: true}
+      - {name: change_kinds, title: Parts affected by this edition, kind: multi_select, options: [initial, terms, facts, rights, layout], required: true}
+      - {name: asking_price, title: Broker-confirmed asking amount, kind: money, sensitive: true}
+      - {name: packet, title: Normalised facts and cleared media manifest, kind: json, required: true, sensitive: true}
+    states:
+      states:
+        - {name: intake, explain: The desk can review this exact source snapshot.}
+        - {name: withdrawn, explain: This snapshot cannot be handed over or accepted., final: true}
+      transitions:
+        - {from: intake, event: withdraw, to: withdrawn, by: [owner]}

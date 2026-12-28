@@ -1,0 +1,261 @@
+{
+  "id": "find-invited-brokers",
+  "title": "Find invited property brokers",
+  "summary": "Review the local introduction queue, add new brokerage relationships and prepare one relevant note for owner approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the listing desk",
+        "config": {"on": "manual"},
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "cards",
+        "kind": "tool",
+        "title": "Read consented introductions",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "lp_referral",
+            "where": [
+              {"field": "state", "op": "eq", "value": "queued"},
+              {"field": "invited", "op": "eq", "value": true},
+              {"field": "campaign", "op": "eq", "value": "resale_or_rental"}
+            ],
+            "limit": 12
+          }
+        },
+        "position": {"x": 260, "y": 0}
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Take each pending card",
+        "config": {"items": "{{ nodes.cards.output.rows }}"},
+        "position": {"x": 520, "y": 0}
+      },
+      {
+        "id": "prior",
+        "kind": "tool",
+        "title": "Look for a brokerage at that address",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "lp_broker",
+            "where": [
+              {"field": "contact_email", "op": "eq", "value": "{{ item.fields.contact_email }}"}
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 780, "y": 0}
+      },
+      {
+        "id": "new",
+        "kind": "condition",
+        "title": "Can we open one brokerage relationship?",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.prior.output.total }}", "op": "eq", "to": 0}
+          ]
+        },
+        "position": {"x": 1040, "y": 0}
+      },
+      {
+        "id": "register",
+        "kind": "tool",
+        "title": "Open the introduced relationship",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "lp_broker",
+            "fields": {
+              "office_name": "{{ item.fields.office_name }}",
+              "contact_name": "{{ item.fields.contact_name }}",
+              "contact_email": "{{ item.fields.contact_email }}",
+              "invitation": "{{ item.fields.invitation }}",
+              "brief": "{{ item.fields.brief }}",
+              "invited": "{{ item.fields.invited }}",
+              "campaign": "{{ item.fields.campaign }}"
+            }
+          }
+        },
+        "position": {"x": 1300, "y": 0}
+      },
+      {
+        "id": "account",
+        "kind": "tool",
+        "title": "Read the brokerage found for this card",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "lp_broker",
+            "where": [
+              {"field": "contact_email", "op": "eq", "value": "{{ item.fields.contact_email }}"}
+            ],
+            "limit": 2
+          }
+        },
+        "position": {"x": 0, "y": 160}
+      },
+      {
+        "id": "candidate",
+        "kind": "condition",
+        "title": "Match one prospect and the card's brokerage",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.account.output.total }}", "op": "eq", "to": 1},
+            {"value": "{{ nodes.account.output.rows.0.state | default('') }}", "op": "eq", "to": "prospect"},
+            {
+              "value": "{{ nodes.account.output.rows.0.fields.office_name | default('') }}",
+              "op": "eq",
+              "to": "{{ item.fields.office_name }}"
+            }
+          ]
+        },
+        "position": {"x": 260, "y": 160}
+      },
+      {
+        "id": "notes",
+        "kind": "tool",
+        "title": "Look for a first note already prepared",
+        "config": {
+          "tool": "outreach.list",
+          "input": {
+            "about": {"type": "lp_broker", "id": "{{ nodes.account.output.rows.0.id }}"},
+            "purpose": "sales",
+            "limit": 1
+          }
+        },
+        "position": {"x": 520, "y": 160}
+      },
+      {
+        "id": "unsent",
+        "kind": "condition",
+        "title": "There is no first note yet",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.notes.output.total }}", "op": "eq", "to": 0}
+          ]
+        },
+        "position": {"x": 780, "y": 160}
+      },
+      {
+        "id": "qualify",
+        "kind": "tool",
+        "title": "Apply the desk's pilot criteria",
+        "config": {
+          "tool": "playbooks.qualify",
+          "input": {"installation": "{{ settings.playbook }}", "record": "{{ nodes.account.output.rows.0.id }}"}
+        },
+        "position": {"x": 1040, "y": 160}
+      },
+      {
+        "id": "fit",
+        "kind": "condition",
+        "title": "The broker qualifies for a pilot",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.qualify.output.tier }}", "op": "eq", "to": "pilot"}
+          ]
+        },
+        "position": {"x": 1300, "y": 160}
+      },
+      {
+        "id": "intro",
+        "kind": "tool",
+        "title": "Render the invited introduction",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "broker-introduction",
+            "record": "{{ nodes.account.output.rows.0.id }}"
+          }
+        },
+        "position": {"x": 0, "y": 320}
+      },
+      {
+        "id": "send",
+        "kind": "tool",
+        "title": "Queue one invited introduction",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ item.fields.contact_email }}",
+              "name": "{{ item.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {"connection_id": "{{ settings.params.desk_mailbox }}"},
+            "about": {"type": "lp_broker", "id": "{{ nodes.account.output.rows.0.id }}"},
+            "purpose": "sales",
+            "basis": {"type": "lp_broker", "id": "{{ nodes.account.output.rows.0.id }}"},
+            "steps": [
+              {
+                "subject": "{{ nodes.intro.output.subject }}",
+                "text": "{{ nodes.intro.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "invited",
+                    "is": true,
+                    "words": "This broker still expects the note"
+                  },
+                  {
+                    "id": "{{ nodes.account.output.rows.0.id }}",
+                    "field": "contact_email",
+                    "is": "{{ item.fields.contact_email }}",
+                    "words": "The invited address is unchanged"
+                  }
+                ]
+              }
+            ],
+            "approval": "each"
+          }
+        },
+        "position": {"x": 260, "y": 320}
+      },
+      {
+        "id": "complete",
+        "kind": "tool",
+        "title": "Mark the card reviewed",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {"installation": "{{ settings.playbook }}", "record": "{{ item.id }}", "event": "review"}
+        },
+        "position": {"x": 520, "y": 320}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Invited broker queue reviewed",
+        "config": {},
+        "position": {"x": 780, "y": 320}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "cards"},
+      {"from": "cards", "to": "each"},
+      {"from": "each", "to": "prior", "port": "item"},
+      {"from": "each", "to": "done", "port": "done"},
+      {"from": "prior", "to": "new"},
+      {"from": "new", "to": "register", "port": "yes"},
+      {"from": "new", "to": "account", "port": "no"},
+      {"from": "register", "to": "account"},
+      {"from": "account", "to": "candidate"},
+      {"from": "candidate", "to": "notes", "port": "yes"},
+      {"from": "candidate", "to": "complete", "port": "no"},
+      {"from": "notes", "to": "unsent"},
+      {"from": "unsent", "to": "qualify", "port": "yes"},
+      {"from": "unsent", "to": "complete", "port": "no"},
+      {"from": "qualify", "to": "fit"},
+      {"from": "fit", "to": "intro", "port": "yes"},
+      {"from": "fit", "to": "complete", "port": "no"},
+      {"from": "intro", "to": "send"},
+      {"from": "send", "to": "complete"}
+    ]
+  }
+}

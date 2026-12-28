@@ -1,0 +1,6 @@
+connectors:
+  - id: mail
+    title: Listing desk mailbox
+    why: The desk handles the quote and exact listing edition in private correspondence with the approved broker.
+    tools: []
+    manual: Review the edition in the workflow and hold it in the workspace. Use an agreed private path only after the owner compares the recipient and the copied edition. Record any manually delivered acceptance and invoice outside the automated receipt path.

@@ -1,0 +1,37 @@
+{
+  "id": "draft-listing-bills",
+  "title": "Draft accepted listing invoices",
+  "summary": "Draft one invoice per accepted property job for the closed period. Review and issue the invoice in Money.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the listing desk",
+        "config": {"on": "manual"},
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Draft invoices from recorded acceptance",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {"installation": "{{ settings.playbook }}"}
+        },
+        "position": {"x": 260, "y": 0}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the results and issue only from Money",
+        "config": {},
+        "position": {"x": 520, "y": 0}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "draft"},
+      {"from": "draft", "to": "done"}
+    ]
+  }
+}

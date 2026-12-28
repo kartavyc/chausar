@@ -1,0 +1,83 @@
+steps:
+  - id: collect
+    title: Record the authorised source edition
+    owner: owner
+    consumes: [Written instructions, source evidence, clean media candidates and agreed channels]
+    produces: [lp_listing.listing_key, lp_listing.broker, lp_listing.customer, lp_listing.current_edition, lp_edition.edition_label, lp_edition.listing, lp_edition.edition_no, lp_edition.authority, lp_edition.authority_ref, lp_edition.scope, lp_edition.scope_ref, lp_edition.packet_ref, lp_edition.packet, lp_edition.asking_price, lp_edition.change_ref, lp_edition.change_kinds]
+    workflow: prepare-listing-pack#authority
+    checks: [authorised_sources, ordinary_scope]
+    how: Confirm authority and the jurisdiction decision privately, reconcile the claims to redacted evidence, and create a separate numbered edition record with the approved derivatives. Use the packet keys in the README.
+    if_fails: Ask the broker to resolve the written authority, property fact or regulatory question before continuing. Route project advertisements out of this workflow.
+  - id: verify_packet
+    title: Check claim locators, commercial terms and asset rights
+    owner: owner
+    consumes: [The current edition and normalised packet]
+    produces: [Fact index, commercial status and eligible media manifest]
+    workflow: prepare-listing-pack#assemble
+    how: Keep the amount on the money field, record date and provenance separately, and require a documented area basis. Check the photo grants and privacy preview per derivative for both distribution targets.
+    if_fails: Read the exact reason on the workflow hold. Replace missing evidence or exclude the affected asset legitimately and issue a revised snapshot.
+  - id: compose
+    title: Make the reusable English copy and media brief
+    owner: listing-editor
+    consumes: [Checked facts and the cleared media index]
+    produces: [Portal copy, share-card words, photo order and captions, brochure page brief, optional floor-plan instructions]
+    workflow: prepare-listing-pack#editor
+    how: Use the assembled paragraphs and highlights as exact draft copy. Use matching photo labels and the same fact sheet across the brochure, portal and small share-card format.
+    if_fails: Flag unsupported or misleading meaning and let the owner fix the specific input. Keep disputed claims out of every format.
+  - id: review
+    title: Compare the exact private handoff against source material
+    owner: owner
+    consumes: [Rendered handoff and original authorisations, plan and media permissions]
+    produces: [Recorded decision for the exact preview]
+    workflow: prepare-listing-pack#review
+    checks: [private_review]
+    approval: true
+    how: Read the buyer copy and private notes in the preview and open every identified derivative. Match names, locators, monetary cadence, dates, rights and actual audience. Ask the media reviewer for help with the privacy or plan evidence.
+    if_fails: Choose Hold and resolve the affected input. Use a new edition once a pack has been prepared for delivery.
+  - id: handoff
+    title: Prepare the current edition for private delivery
+    owner: owner
+    consumes: [Approved preview for the exact broker and edition]
+    produces: [Private Outreach delivery receipt]
+    workflow: prepare-listing-pack#queue
+    approval: true
+    how: In Outreach verify the intended broker and proofread the full exact message before approval. Save the receipt with the broker's later written decision. The broker's designer builds and checks the exports from the supplied brief.
+    if_fails: Inspect the receipt and destination before recovering. For an uncertain receipt, contact the broker through an already agreed route and confirm receipt before taking another action.
+  - id: record_decision
+    title: Record acceptance or open the included revision
+    owner: owner
+    consumes: [Written broker decision and sent receipt for the current edition]
+    produces: [lp_listing.revision_ref, lp_listing.acceptance_ref, lp_listing.accepted_edition, lp_listing.accepted_receipt]
+    workflow: record-listing-decision#decision
+    approval: true
+    how: Compare the written decision to the sent subject and exact edition. Record acceptance to qualify for billing, or open edition two using the consolidated correction reference and recreate the packet.
+    if_fails: Check that the receipt was sent, belongs to this listing and names the current edition. Hold any second revision or coverage dispute for a separate quote.
+checks:
+  - {id: authorised_sources, title: Written authority tied to a source packet, applies_to: lp_edition, kind: rule, rule: "state == 'intake' and fields.authority == 'cleared' and not empty(fields.authority_ref) and not empty(fields.packet_ref)", severity: block, fail: Record written marketing authority and an exact snapshot before using any copy or media.}
+  - {id: ordinary_scope, title: Owner checked ordinary residential advertisement scope, applies_to: lp_edition, kind: rule, rule: "fields.scope == 'standard' and not empty(fields.scope_ref)", severity: block, fail: Confirm the jurisdiction and channel decision or refer the job for specialist review.}
+  - id: private_review
+    title: Release review against property evidence and audience
+    applies_to: lp_edition
+    kind: judge
+    rubric:
+      - Trace every figure and substantive statement to the asset or document locator and preserve the area basis, transaction cadence and date of market confirmation.
+      - Open the exact derivatives and check the channels, rights, metadata, every visible privacy risk and the illustrative plan label. Verify mandatory local and channel requirements with the broker.
+      - Check the exact named recipient, that the buyer copy is free of private notes, and that buyer access or eligibility language is absent.
+    severity: block
+    fail: Hold the edition for documented correction or a narrower agreed scope.
+evidence:
+  - {id: source-index, what: Source snapshot and field-level document or written confirmation locators., proves: Each advertised fact has a traceable approved source and exact edition., kind: record, required_for: [verify_packet, review]}
+  - {id: media-grants, what: "Named clean derivatives, versioned asset rights and the selected plan source or explicit omission.", proves: The production brief uses only assets reviewed for the intended channel and preserves the measured source., kind: record, required_for: [review, handoff]}
+  - {id: accepted-edition, what: "Exact sent subject, Outreach receipt, broker decision reference and accepted edition number.", proves: Identifies the billed listing job and source edition., kind: reply, required_for: [record_decision]}
+exceptions:
+  - {id: authority-gap, when: "Written authority is missing, withdrawn or disputed.", handled_by: owner, action: Hold the pack and mark an affected prepared edition withdrawn. Stop pending outreach and ask the broker to quarantine copies already received.}
+  - {id: fact-conflict, when: "Core sources disagree on the area basis, measurements, floor or property type.", handled_by: owner, action: "Ask for a corrected authoritative excerpt with page locator. Avoid averaging figures, converting plan dimensions or quietly changing a marketing claim."}
+  - {id: terms-changed, when: Price or possession changes after the broker's last confirmation., handled_by: owner, action: Withdraw the stale edition and use the included correction workflow for a sent first edition. Obtain fresh terms and review the replacement before any publication.}
+  - {id: media-privacy, when: A rights grant excludes one target channel or a derivative exposes private details., handled_by: owner, action: Leave that asset out of the input and review a replacement. If it was already selected hold the edition and review the full derivative again.}
+  - {id: specialist-ads, when: The job involves a project disclosure or the appropriate advertising rules are unresolved., handled_by: owner, action: Stop standard handoff and refer the property and planned media to the brokerage adviser.}
+  - {id: stale-approval, when: A different edition is current or a recipient has changed., handled_by: owner, action: Stop or discard the old queue entry and examine its receipt. Review the new edition and verify its recipient before another delivery.}
+first_delivery:
+  - Install paused and set the private desk mailbox and owner-decided fee and invoice terms.
+  - Rehearse receipt checks and compare a fictional pack with the evidence index before enabling either routine.
+  - Confirm authority, scope and the broker's approver, then normalise the redacted fact and asset evidence for edition one.
+  - Approve the exact stand-in or private handoff, check the sent receipt, then record the matching written decision and inspect the next draft invoice.

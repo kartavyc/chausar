@@ -1,0 +1,146 @@
+{
+  "id": "send-listing-offer",
+  "title": "Send listing pack offer",
+  "summary": "Prepare one private note to a brokerage at the appropriate stage.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the listing desk",
+        "config": {"on": "manual"},
+        "position": {"x": 0, "y": 0}
+      },
+      {
+        "id": "broker",
+        "kind": "tool",
+        "title": "Read the brokerage",
+        "config": {
+          "tool": "objects.get",
+          "input": {"id": "{{ trigger.broker_id }}"}
+        },
+        "position": {"x": 260, "y": 0}
+      },
+      {
+        "id": "stage",
+        "kind": "condition",
+        "title": "Confirm the brokerage stage",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.broker.output.type }}", "op": "eq", "to": "lp_broker"},
+            {"value": "{{ nodes.broker.output.state }}", "op": "eq", "to": "quoted"}
+          ]
+        },
+        "position": {"x": 520, "y": 0}
+      },
+      {
+        "id": "consent",
+        "kind": "tool",
+        "title": "Check the recipient requested this specific note",
+        "config": {
+          "tool": "consent.check",
+          "input": {
+            "address": "{{ nodes.broker.output.fields.contact_email }}",
+            "purpose": "quote",
+            "channel": "email"
+          }
+        },
+        "position": {"x": 780, "y": 0}
+      },
+      {
+        "id": "expected",
+        "kind": "condition",
+        "title": "The brokerage requested this note",
+        "config": {
+          "rules": [
+            {"value": "{{ nodes.consent.output.allowed }}", "op": "is_true"}
+          ]
+        },
+        "position": {"x": 1040, "y": 0}
+      },
+      {
+        "id": "letter",
+        "kind": "tool",
+        "title": "Render the private note",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "pack-offer",
+            "record": "{{ trigger.broker_id }}"
+          }
+        },
+        "position": {"x": 1300, "y": 0}
+      },
+      {
+        "id": "send",
+        "kind": "tool",
+        "title": "Prepare this note for owner approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.broker.output.fields.contact_email }}",
+              "name": "{{ nodes.broker.output.fields.contact_name }}",
+              "channel": "email"
+            },
+            "from": {"connection_id": "{{ settings.params.desk_mailbox }}"},
+            "about": {"type": "lp_broker", "id": "{{ trigger.broker_id }}"},
+            "purpose": "service",
+            "basis": {"type": "lp_broker", "id": "{{ trigger.broker_id }}"},
+            "steps": [
+              {
+                "subject": "{{ nodes.letter.output.subject }}",
+                "text": "{{ nodes.letter.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ trigger.broker_id }}",
+                    "field": "state",
+                    "is": "quoted",
+                    "words": "The brokerage remains at the appropriate stage"
+                  },
+                  {
+                    "id": "{{ trigger.broker_id }}",
+                    "field": "contact_email",
+                    "is": "{{ nodes.broker.output.fields.contact_email }}",
+                    "words": "The brokerage address is unchanged"
+                  }
+                ]
+              }
+            ],
+            "approval": "each"
+          }
+        },
+        "position": {"x": 0, "y": 160}
+      },
+      {
+        "id": "closed",
+        "kind": "end",
+        "title": "No message prepared for the current stage",
+        "config": {},
+        "position": {"x": 260, "y": 160}
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The note awaits approval",
+        "config": {},
+        "position": {"x": 520, "y": 160}
+      }
+    ],
+    "edges": [
+      {"from": "start", "to": "broker"},
+      {"from": "broker", "to": "stage"},
+      {"from": "stage", "to": "consent", "port": "yes"},
+      {"from": "stage", "to": "closed", "port": "no"},
+      {"from": "consent", "to": "expected"},
+      {"from": "expected", "to": "letter", "port": "yes"},
+      {"from": "expected", "to": "closed", "port": "no"},
+      {"from": "letter", "to": "send"},
+      {"from": "send", "to": "done"}
+    ],
+    "inputs": [
+      {"id": "broker_id", "label": "Brokerage record ID", "kind": "text", "required": true}
+    ]
+  }
+}

@@ -1,0 +1,168 @@
+{
+  "id": "commercial-freshness",
+  "title": "Stale written terms are withheld and fresh asking price is presented independently of availability",
+  "kind": "edge",
+  "fixtures": [
+    "fixtures/commercial-freshness.yaml"
+  ],
+  "steps": [
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:stale"
+        },
+        "expect": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "answers": {
+          "editor": {
+            "needs_attention": false,
+            "note": "Both previously confirmed facts are stale."
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:fresh"
+        },
+        "expect": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "answers": {
+          "editor": {
+            "needs_attention": false,
+            "note": "The asking amount is dated and the availability remains unconfirmed."
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 2
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "fern@fern-office.example",
+          "contains": "Asking terms are awaiting confirmation."
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "fern@fern-office.example",
+          "contains": "Availability is awaiting confirmation."
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "fern@fern-office.example",
+          "contains": "₹82,50,000"
+        },
+        "expect": {
+          "output": {
+            "count": 0
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "ochre@ochre-office.example",
+          "contains": "Asking price: ₹91,50,000, confirmed 2027-01-01"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "ochre@ochre-office.example",
+          "contains": "per month"
+        },
+        "expect": {
+          "output": {
+            "count": 0
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "ochre@ochre-office.example",
+          "contains": "Availability is awaiting confirmation."
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "ochre@ochre-office.example",
+          "contains": "AUTH-11"
+        },
+        "expect": {
+          "output": {
+            "count": 0
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "ochre@ochre-office.example",
+          "contains": "SCOPE-01"
+        },
+        "expect": {
+          "output": {
+            "count": 0
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 2
+      }
+    }
+  ]
+}

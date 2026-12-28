@@ -1,0 +1,817 @@
+{
+  "id": "evidence-holds",
+  "title": "Authority, jurisdiction, media privacy, rights, dimension and availability holds",
+  "kind": "missing_information",
+  "fixtures": [
+    "fixtures/evidence-holds.yaml"
+  ],
+  "steps": [
+    {
+      "check": {
+        "id": "authorised_sources",
+        "record": "work",
+        "expect": "fail"
+      }
+    },
+    {
+      "check": {
+        "id": "ordinary_scope",
+        "record": "projects",
+        "expect": "fail"
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:projects",
+          "event": "withdraw"
+        },
+        "expect": {
+          "output": {
+            "state": "withdrawn"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:projects",
+          "fields": {
+            "edition_no": 2
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:work"
+        },
+        "expect": {},
+        "choices": {
+          "no_authority": "noted"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:work",
+          "fields": {
+            "authority": "cleared",
+            "scope": "specialist"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:work"
+        },
+        "expect": {},
+        "choices": {
+          "no_scope": "noted"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:work",
+          "fields": {
+            "scope": "standard"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:work",
+          "fields": {
+            "packet": {
+              "transaction": "sale",
+              "transaction_ref": "MKT-04 row 1",
+              "fact_status": "reconciled",
+              "property": {
+                "kind": "apartment",
+                "kind_ref": "LAY-02 p 1",
+                "locality": "Larkfield",
+                "locality_ref": "MKT-04 row 2",
+                "area": {
+                  "basis": "carpet",
+                  "value": "742",
+                  "unit": "sq_ft",
+                  "ref": "AR-03 p 2 row 4"
+                },
+                "bedrooms": {
+                  "value": 2,
+                  "ref": "LAY-02 p 1 rooms"
+                }
+              },
+              "features": [
+                {
+                  "id": "balcony",
+                  "ref": "LAY-02 p 1 B"
+                },
+                {
+                  "id": "separate_kitchen",
+                  "ref": "LAY-02 p 1 K"
+                }
+              ],
+              "photos": [
+                {
+                  "file": "lark-living-v2.jpg",
+                  "role": "living_room",
+                  "grant": "IMG-ACK-11",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "pending",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                },
+                {
+                  "file": "lark-kitchen-v1.jpg",
+                  "role": "kitchen",
+                  "grant": "IMG-ACK-12",
+                  "revision": "photo-v1",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                },
+                {
+                  "file": "lark-balcony-v2.jpg",
+                  "role": "balcony",
+                  "grant": "IMG-ACK-13",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                }
+              ],
+              "plan": {
+                "mode": "illustrate",
+                "ref": "LAY-02 p 1",
+                "revision": "layout-v2",
+                "grant": "PLAN-ACK-07",
+                "rights": "cleared",
+                "privacy": "reviewed",
+                "channels": [
+                  "brochure"
+                ],
+                "unit": "m",
+                "rooms": [
+                  {
+                    "label": "living_room",
+                    "mark": "L",
+                    "length": "4.20",
+                    "width": "3.50",
+                    "ref": "LAY-02 p 1 L"
+                  },
+                  {
+                    "label": "kitchen",
+                    "mark": "K",
+                    "length": "3.20",
+                    "width": "2.70",
+                    "ref": "LAY-02 p 1 K"
+                  },
+                  {
+                    "label": "bedroom",
+                    "mark": "B1",
+                    "length": "3.60",
+                    "width": "3.30",
+                    "ref": "LAY-02 p 1 B1"
+                  }
+                ]
+              },
+              "market": {
+                "price": {
+                  "status": "confirmed",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 1"
+                },
+                "availability": {
+                  "status": "available",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 2"
+                }
+              }
+            }
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:work"
+        },
+        "expect": {},
+        "choices": {
+          "bad_packet": "noted"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:work",
+          "fields": {
+            "packet": {
+              "transaction": "sale",
+              "transaction_ref": "MKT-04 row 1",
+              "fact_status": "reconciled",
+              "property": {
+                "kind": "apartment",
+                "kind_ref": "LAY-02 p 1",
+                "locality": "Larkfield",
+                "locality_ref": "MKT-04 row 2",
+                "area": {
+                  "basis": "carpet",
+                  "value": "742",
+                  "unit": "sq_ft",
+                  "ref": "AR-03 p 2 row 4"
+                },
+                "bedrooms": {
+                  "value": 2,
+                  "ref": "LAY-02 p 1 rooms"
+                }
+              },
+              "features": [
+                {
+                  "id": "balcony",
+                  "ref": "LAY-02 p 1 B"
+                },
+                {
+                  "id": "separate_kitchen",
+                  "ref": "LAY-02 p 1 K"
+                }
+              ],
+              "photos": [
+                {
+                  "file": "lark-living-v2.jpg",
+                  "role": "living_room",
+                  "grant": "IMG-ACK-11",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal"
+                  ]
+                },
+                {
+                  "file": "lark-kitchen-v1.jpg",
+                  "role": "kitchen",
+                  "grant": "IMG-ACK-12",
+                  "revision": "photo-v1",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                },
+                {
+                  "file": "lark-balcony-v2.jpg",
+                  "role": "balcony",
+                  "grant": "IMG-ACK-13",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                }
+              ],
+              "plan": {
+                "mode": "illustrate",
+                "ref": "LAY-02 p 1",
+                "revision": "layout-v2",
+                "grant": "PLAN-ACK-07",
+                "rights": "cleared",
+                "privacy": "reviewed",
+                "channels": [
+                  "brochure"
+                ],
+                "unit": "m",
+                "rooms": [
+                  {
+                    "label": "living_room",
+                    "mark": "L",
+                    "length": "4.20",
+                    "width": "3.50",
+                    "ref": "LAY-02 p 1 L"
+                  },
+                  {
+                    "label": "kitchen",
+                    "mark": "K",
+                    "length": "3.20",
+                    "width": "2.70",
+                    "ref": "LAY-02 p 1 K"
+                  },
+                  {
+                    "label": "bedroom",
+                    "mark": "B1",
+                    "length": "3.60",
+                    "width": "3.30",
+                    "ref": "LAY-02 p 1 B1"
+                  }
+                ]
+              },
+              "market": {
+                "price": {
+                  "status": "confirmed",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 1"
+                },
+                "availability": {
+                  "status": "available",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 2"
+                }
+              }
+            }
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:work"
+        },
+        "expect": {},
+        "choices": {
+          "bad_packet": "noted"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:work",
+          "fields": {
+            "packet": {
+              "transaction": "sale",
+              "transaction_ref": "MKT-04 row 1",
+              "fact_status": "reconciled",
+              "property": {
+                "kind": "apartment",
+                "kind_ref": "LAY-02 p 1",
+                "locality": "Larkfield",
+                "locality_ref": "MKT-04 row 2",
+                "area": {
+                  "basis": "carpet",
+                  "value": "742",
+                  "unit": "sq_ft",
+                  "ref": "AR-03 p 2 row 4"
+                },
+                "bedrooms": {
+                  "value": 2,
+                  "ref": "LAY-02 p 1 rooms"
+                }
+              },
+              "features": [
+                {
+                  "id": "balcony",
+                  "ref": "LAY-02 p 1 B"
+                },
+                {
+                  "id": "separate_kitchen",
+                  "ref": "LAY-02 p 1 K"
+                }
+              ],
+              "photos": [
+                {
+                  "file": "lark-living-v2.jpg",
+                  "role": "living_room",
+                  "grant": "IMG-ACK-11",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                },
+                {
+                  "file": "lark-kitchen-v1.jpg",
+                  "role": "kitchen",
+                  "grant": "IMG-ACK-12",
+                  "revision": "photo-v1",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                },
+                {
+                  "file": "lark-balcony-v2.jpg",
+                  "role": "balcony",
+                  "grant": "IMG-ACK-13",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                }
+              ],
+              "plan": {
+                "mode": "illustrate",
+                "ref": "LAY-02 p 1",
+                "revision": "layout-v2",
+                "grant": "PLAN-ACK-07",
+                "rights": "cleared",
+                "privacy": "reviewed",
+                "channels": [
+                  "brochure"
+                ],
+                "unit": "m",
+                "rooms": [
+                  {
+                    "label": "living_room",
+                    "mark": "L",
+                    "length": "4.20",
+                    "width": "",
+                    "ref": "LAY-02 p 1 L"
+                  },
+                  {
+                    "label": "kitchen",
+                    "mark": "K",
+                    "length": "3.20",
+                    "width": "2.70",
+                    "ref": "LAY-02 p 1 K"
+                  },
+                  {
+                    "label": "bedroom",
+                    "mark": "B1",
+                    "length": "3.60",
+                    "width": "3.30",
+                    "ref": "LAY-02 p 1 B1"
+                  }
+                ]
+              },
+              "market": {
+                "price": {
+                  "status": "confirmed",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 1"
+                },
+                "availability": {
+                  "status": "available",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 2"
+                }
+              }
+            }
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:work"
+        },
+        "expect": {},
+        "choices": {
+          "bad_packet": "noted"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:work",
+          "fields": {
+            "packet": {
+              "transaction": "sale",
+              "transaction_ref": "MKT-04 row 1",
+              "fact_status": "conflict",
+              "property": {
+                "kind": "apartment",
+                "kind_ref": "LAY-02 p 1",
+                "locality": "Larkfield",
+                "locality_ref": "MKT-04 row 2",
+                "area": {
+                  "basis": "carpet",
+                  "value": "742",
+                  "unit": "sq_ft",
+                  "ref": "AR-03 p 2 row 4"
+                },
+                "bedrooms": {
+                  "value": 2,
+                  "ref": "LAY-02 p 1 rooms"
+                }
+              },
+              "features": [
+                {
+                  "id": "balcony",
+                  "ref": "LAY-02 p 1 B"
+                },
+                {
+                  "id": "separate_kitchen",
+                  "ref": "LAY-02 p 1 K"
+                }
+              ],
+              "photos": [
+                {
+                  "file": "lark-living-v2.jpg",
+                  "role": "living_room",
+                  "grant": "IMG-ACK-11",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                },
+                {
+                  "file": "lark-kitchen-v1.jpg",
+                  "role": "kitchen",
+                  "grant": "IMG-ACK-12",
+                  "revision": "photo-v1",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                },
+                {
+                  "file": "lark-balcony-v2.jpg",
+                  "role": "balcony",
+                  "grant": "IMG-ACK-13",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                }
+              ],
+              "plan": {
+                "mode": "illustrate",
+                "ref": "LAY-02 p 1",
+                "revision": "layout-v2",
+                "grant": "PLAN-ACK-07",
+                "rights": "cleared",
+                "privacy": "reviewed",
+                "channels": [
+                  "brochure"
+                ],
+                "unit": "m",
+                "rooms": [
+                  {
+                    "label": "living_room",
+                    "mark": "L",
+                    "length": "4.20",
+                    "width": "3.50",
+                    "ref": "LAY-02 p 1 L"
+                  },
+                  {
+                    "label": "kitchen",
+                    "mark": "K",
+                    "length": "3.20",
+                    "width": "2.70",
+                    "ref": "LAY-02 p 1 K"
+                  },
+                  {
+                    "label": "bedroom",
+                    "mark": "B1",
+                    "length": "3.60",
+                    "width": "3.30",
+                    "ref": "LAY-02 p 1 B1"
+                  }
+                ]
+              },
+              "market": {
+                "price": {
+                  "status": "confirmed",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 1"
+                },
+                "availability": {
+                  "status": "available",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 2"
+                }
+              }
+            }
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:work"
+        },
+        "expect": {},
+        "choices": {
+          "bad_packet": "noted"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:work",
+          "fields": {
+            "packet": {
+              "transaction": "sale",
+              "transaction_ref": "MKT-04 row 1",
+              "fact_status": "reconciled",
+              "property": {
+                "kind": "apartment",
+                "kind_ref": "LAY-02 p 1",
+                "locality": "Larkfield",
+                "locality_ref": "MKT-04 row 2",
+                "area": {
+                  "basis": "carpet",
+                  "value": "742",
+                  "unit": "sq_ft",
+                  "ref": "AR-03 p 2 row 4"
+                },
+                "bedrooms": {
+                  "value": 2,
+                  "ref": "LAY-02 p 1 rooms"
+                }
+              },
+              "features": [
+                {
+                  "id": "balcony",
+                  "ref": "LAY-02 p 1 B"
+                },
+                {
+                  "id": "separate_kitchen",
+                  "ref": "LAY-02 p 1 K"
+                }
+              ],
+              "photos": [
+                {
+                  "file": "lark-living-v2.jpg",
+                  "role": "living_room",
+                  "grant": "IMG-ACK-11",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                },
+                {
+                  "file": "lark-kitchen-v1.jpg",
+                  "role": "kitchen",
+                  "grant": "IMG-ACK-12",
+                  "revision": "photo-v1",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                },
+                {
+                  "file": "lark-balcony-v2.jpg",
+                  "role": "balcony",
+                  "grant": "IMG-ACK-13",
+                  "revision": "photo-v2",
+                  "rights": "cleared",
+                  "privacy": "reviewed",
+                  "channels": [
+                    "portal",
+                    "brochure",
+                    "share_card"
+                  ]
+                }
+              ],
+              "plan": {
+                "mode": "illustrate",
+                "ref": "LAY-02 p 1",
+                "revision": "layout-v2",
+                "grant": "PLAN-ACK-07",
+                "rights": "cleared",
+                "privacy": "reviewed",
+                "channels": [
+                  "brochure"
+                ],
+                "unit": "m",
+                "rooms": [
+                  {
+                    "label": "living_room",
+                    "mark": "L",
+                    "length": "4.20",
+                    "width": "3.50",
+                    "ref": "LAY-02 p 1 L"
+                  },
+                  {
+                    "label": "kitchen",
+                    "mark": "K",
+                    "length": "3.20",
+                    "width": "2.70",
+                    "ref": "LAY-02 p 1 K"
+                  },
+                  {
+                    "label": "bedroom",
+                    "mark": "B1",
+                    "length": "3.60",
+                    "width": "3.30",
+                    "ref": "LAY-02 p 1 B1"
+                  }
+                ]
+              },
+              "market": {
+                "price": {
+                  "status": "confirmed",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 1"
+                },
+                "availability": {
+                  "status": "under_offer",
+                  "on": "2026-12-16",
+                  "ref": "ASK-07 row 2"
+                }
+              }
+            }
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:work"
+        },
+        "expect": {},
+        "choices": {
+          "bad_packet": "noted"
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "sent": {
+        "expect": 0
+      }
+    }
+  ]
+}

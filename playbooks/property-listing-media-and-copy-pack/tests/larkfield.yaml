@@ -1,0 +1,547 @@
+{
+  "id": "larkfield",
+  "title": "Quote, accurate monthly asking terms, consolidated revision, written acceptance and repeat-safe billing",
+  "kind": "normal",
+  "fixtures": [
+    "fixtures/larkfield.yaml"
+  ],
+  "steps": [
+    {
+      "call": {
+        "op": "objects.create",
+        "input": {
+          "type": "organisation",
+          "fields": {
+            "name": "Garnet Property Accounts",
+            "address": "Fictional Office 5, Larkfield 400001",
+            "region": "Maharashtra"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "call": {
+        "op": "objects.update",
+        "input": {
+          "id": "$fixture:job",
+          "fields": {
+            "customer": "$record:organisation:Garnet Property Accounts"
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "find-invited-brokers",
+        "input": {},
+        "expect": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "dune@dune-office.example",
+          "contains": "your introduction through Slate Studio"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "find-invited-brokers",
+        "input": {},
+        "expect": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "call": {
+        "op": "consent.record",
+        "input": {
+          "address": "garnet@garnet-office.example",
+          "purpose": "quote",
+          "channel": "email",
+          "granted": true,
+          "evidence": {
+            "source": "written",
+            "text": "The fictional broker requested a private quote."
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "send-listing-offer",
+        "input": {
+          "broker_id": "$fixture:broker"
+        },
+        "expect": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "call": {
+        "op": "objects.move",
+        "input": {
+          "id": "$fixture:broker",
+          "event": "start_engagement"
+        },
+        "expect": {
+          "output": {
+            "state": "active"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "consent.record",
+        "input": {
+          "address": "garnet@garnet-office.example",
+          "purpose": "onboarding",
+          "channel": "email",
+          "granted": true,
+          "evidence": {
+            "source": "written",
+            "text": "The fictional broker asked to receive the intake instructions."
+          }
+        },
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "request-listing-evidence",
+        "input": {
+          "broker_id": "$fixture:broker"
+        },
+        "expect": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "check": {
+        "id": "authorised_sources",
+        "record": "first",
+        "expect": "pass"
+      }
+    },
+    {
+      "check": {
+        "id": "ordinary_scope",
+        "record": "first",
+        "expect": "pass"
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:first"
+        },
+        "expect": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "answers": {
+          "editor": {
+            "needs_attention": false,
+            "note": "The excerpt supports the copy and preserves the dated terms."
+          }
+        }
+      }
+    },
+    {
+      "sent": {
+        "expect": 3
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-listing-decision",
+        "input": {
+          "edition_id": "$fixture:first",
+          "decision_ref": "TOO-SOON"
+        },
+        "expect": {},
+        "choices": {
+          "decision": "accept"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:job"
+        },
+        "expect": {
+          "output": {
+            "state": "open",
+            "fields": {
+              "current_edition": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "garnet@garnet-office.example",
+          "contains": "₹34,500 per month, confirmed 2026-12-16"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "garnet@garnet-office.example",
+          "contains": "742 sq ft carpet area"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "garnet@garnet-office.example",
+          "contains": "4.20 × 3.50 m"
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:first"
+        },
+        "expect": {},
+        "choices": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "next_day": {
+        "days": 1
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:first"
+        },
+        "expect": {},
+        "choices": {}
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "sent": {
+        "expect": 4
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-listing-decision",
+        "input": {
+          "edition_id": "$fixture:first",
+          "decision_ref": "REV-22"
+        },
+        "expect": {},
+        "choices": {
+          "decision": "correct"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:job"
+        },
+        "expect": {
+          "output": {
+            "state": "open",
+            "fields": {
+              "current_edition": 2,
+              "revision_ref": "REV-22"
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:first"
+        },
+        "expect": {},
+        "choices": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-listing-decision",
+        "input": {
+          "edition_id": "$fixture:first",
+          "decision_ref": "OLD-APPROVAL"
+        },
+        "expect": {},
+        "choices": {
+          "decision": "accept"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:job"
+        },
+        "expect": {
+          "output": {
+            "state": "open",
+            "fields": {
+              "current_edition": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "prepare-listing-pack",
+        "input": {
+          "edition_id": "$fixture:second"
+        },
+        "expect": {},
+        "choices": {
+          "review": "prepare"
+        },
+        "answers": {
+          "editor": {
+            "needs_attention": false,
+            "note": "The replacement states that both commercial terms await confirmation."
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 1
+      }
+    },
+    {
+      "sent": {
+        "expect": 5
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "garnet@garnet-office.example",
+          "contains": "Asking terms are awaiting confirmation."
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "garnet@garnet-office.example",
+          "contains": "Plan omitted from the agreed scope."
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "sandbox.outbox",
+        "input": {
+          "to": "garnet@garnet-office.example",
+          "contains": "The review covered asking terms or availability and the production brief."
+        },
+        "expect": {
+          "output": {
+            "count": 1
+          }
+        }
+      }
+    },
+    {
+      "workflow": {
+        "id": "record-listing-decision",
+        "input": {
+          "edition_id": "$fixture:second",
+          "decision_ref": "OK-22"
+        },
+        "expect": {},
+        "choices": {
+          "decision": "accept"
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.get",
+        "input": {
+          "id": "$fixture:job"
+        },
+        "expect": {
+          "output": {
+            "state": "accepted",
+            "fields": {
+              "current_edition": 2,
+              "accepted_edition": 2,
+              "acceptance_ref": "OK-22"
+            }
+          }
+        }
+      }
+    },
+    {
+      "next_day": {
+        "days": 15
+      }
+    },
+    {
+      "workflow": {
+        "id": "draft-listing-bills",
+        "input": {},
+        "expect": {}
+      }
+    },
+    {
+      "workflow": {
+        "id": "draft-listing-bills",
+        "input": {},
+        "expect": {}
+      }
+    },
+    {
+      "render": {
+        "message": "invoice-cover",
+        "record": "job",
+        "expect": {
+          "contains": [
+            "LF-07",
+            "₹4,200",
+            "edition 2"
+          ]
+        },
+        "with": {
+          "invoice": {
+            "number": "FICT-042",
+            "edition": 2,
+            "on": "1 January 2027",
+            "total": 4200,
+            "due": "15 January 2027"
+          }
+        }
+      }
+    },
+    {
+      "call": {
+        "op": "objects.query",
+        "input": {
+          "type": "invoice",
+          "measures": [
+            {
+              "fn": "count",
+              "as": "count"
+            }
+          ]
+        },
+        "expect": {
+          "output": {
+            "groups": [
+              {
+                "measures": {
+                  "count": 1
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "approve": {
+        "expect": 0
+      }
+    },
+    {
+      "sent": {
+        "expect": 5
+      }
+    }
+  ]
+}
