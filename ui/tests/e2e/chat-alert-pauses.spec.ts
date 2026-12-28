@@ -138,6 +138,16 @@ for (const [language, copy] of Object.entries(words)) {
     expect(muted.paused_until).toBe(0);
     await expect(alertButton(chatList, direct, copy.muted)).toBeVisible();
 
+    // Muting a chat suppresses its alerts without discarding new messages.
+    const unread = async () =>
+      ((await member.call("conversations.get", { id: direct.id }, workspace)) as Conversation).unread;
+    expect(await unread()).toBe(0);
+    const when = "Is the new proof ready?";
+    app.ai.turns.push({ when, steps: [() => ({ text: "The proof has arrived." })] });
+    await app.call("messages.send", { conversation_id: direct.id, text: when }, workspace);
+    await expect.poll(unread).toBeGreaterThan(0);
+    expect(await read(direct)).toEqual(muted);
+
     await openDiscussions();
     await open(discussions, main, copy.alerts);
     await expect(status).toHaveText(copy.usual);
@@ -157,6 +167,7 @@ for (const [language, copy] of Object.entries(words)) {
     await expect(status).toHaveText(copy.mutedUntil);
     expect((await save(direct, copy.resume, muted)).paused_until).toBeNull();
     await expect(alertButton(chatList, direct, copy.alerts)).toBeVisible();
+    expect(await unread()).toBeGreaterThan(0);
 
     await openDiscussions();
     await open(discussions, main, copy.snoozed);
