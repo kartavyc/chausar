@@ -1,4 +1,5 @@
 export const hi = {
+  "Cleaning up an agent’s temporary folder": "एजेंट का अस्थायी फ़ोल्डर साफ़ हो रहा है",
   Activity: "गतिविधि",
   "Outside action": "बाहर किया गया काम",
   "Done with": "किससे किया",

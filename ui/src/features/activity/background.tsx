@@ -39,6 +39,7 @@ const named: [prefix: string, words: string][] = [
   ["connect", "Checking a connection"],
   ["market", "The marketplace"],
   ["kernel.approval_expiry", "Closing requests nobody answered"],
+  ["kernel.agent_scratch_cleanup", "Cleaning up an agent’s temporary folder"],
   ["kernel.approved_call", "Doing what you said yes to"],
   ["kernel.forget_again", "Forgetting what you asked to forget"],
 ];
