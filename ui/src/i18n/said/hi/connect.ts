@@ -959,7 +959,6 @@ export const hi: Words = {
   "The provider did not send an access token.": "प्रदाता ने एक्सेस टोकन नहीं भेजा।",
   "The record that {value} belonged to is gone, so nothing is sent from it until a person says whose it is.":
     "जिस रिकॉर्ड का {value} था वह अब नहीं है, इसलिए जब तक कोई व्यक्ति न बताए कि यह किसका है, इससे कुछ नहीं भेजा जाएगा।",
-  "The server did not accept the sign-in.": "सर्वर ने साइन इन नहीं माना।",
   "The server sent an unsafe {what}, so nothing was sent there.":
     "सर्वर ने असुरक्षित {what} भेजा, इसलिए वहाँ कुछ नहीं भेजा गया।",
   "The server's sign-in does not support the safe way Chausar signs in.":

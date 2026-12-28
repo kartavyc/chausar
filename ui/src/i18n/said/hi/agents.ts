@@ -4,6 +4,7 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The server did not accept the sign-in.": "सर्वर ने साइन इन नहीं माना।",
   "Read a workspace scratchpad": "कार्यस्थान का नोटपैड पढ़ें",
   "Save a workspace scratchpad": "कार्यस्थान का नोटपैड सहेजें",
   "Keep the scratchpad within 4,000 characters.": "नोटपैड में ज़्यादा से ज़्यादा 4,000 अक्षर लिखें।",
