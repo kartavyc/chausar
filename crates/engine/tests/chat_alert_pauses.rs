@@ -23,6 +23,7 @@ fn change(id: &str, previous: &Value, mode: &str) -> Value {
 
 async fn notice_chats(c: &Ctx) -> Vec<String> {
     let mut chats: Vec<_> = call(c, "runs.notices", json!({}))
+        .await
         .as_array()
         .unwrap()
         .iter()
