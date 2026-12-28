@@ -1669,6 +1669,8 @@ export type BillingConnection = {
   origin: string;
   account: string;
   server: string;
+  /** Hint from the last verified snapshot. Review always reads fresh terms. */
+  commercial_plans?: boolean;
 };
 
 export type BillingInterval = "month" | "year" | "once";
@@ -1680,6 +1682,8 @@ export type BillingPlan = {
   interval: BillingInterval;
   /** Included in price. Absent when the provider has not calculated tax. */
   included_tax?: Money | null;
+  /** Optional paid service from the provider. This never changes the software licence. */
+  commercial_service?: boolean | null;
 };
 
 export type BillingRead = {

@@ -3305,7 +3305,7 @@
       "crate": "business"
     },
     {
-      "text": "Chausar retries cleanup of its own empty temporary folders. Folders with files are kept.",
+      "text": "Chausar removes private folders its commands used and retries if that fails. Saved command output and other temporary folders with files are kept.",
       "crate": "agents"
     },
     {
