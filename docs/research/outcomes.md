@@ -136,6 +136,11 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Marketplace → Browse by task | Widen an empty search to the whole marketplace without losing the query. Return to the original task and verify account-specific recommendations. | market-goals | 2 | payment.png |
 | Marketplace → Discover | Search by outcome, preview the steps and inspect an available update without installing it. | market-discovery | 4 | gallery.png preview.png discover-dark.png |
 | Marketplace → Share | Ask for revisions, share one release, then withdraw it without uninstalling other people’s copies. Check source details and plain-text file previews in Hindi. | market-sharing | 2 | review.png shared.png |
+| Job search → Update the service | Interrupt review of an older installation, edit a workflow and review again. Keep the edit and withdraw obsolete questions and drafts. | job-service-upgrade | 1 | |
+| Agents → Powers | Cancel an increase and retry. Preserve the cost limit until the owner approves removing it. | agent-powers | 1 | |
+| Agents → Settings | Review changes to groups and defaults, stopping work and requiring approval before a plan runs. | agent-settings | 3 | |
+| Agents → Notifications | Mute an agent while keeping its request available in the approval list. | agent-notifications | 1 | |
+| Chat → Open an alert | Return to the original conversation and check access again. Keep private details out of browser notifications. | notice-routing | 2 | |
 | Job search → Candidate | Inspect a vacancy’s source, withhold submission when the posting changes, decline a role, authorise an application and prepare for an interview with a fictional candidate. | careers | 10 | |
 | Dashboards → Source records | Update a record while a filtered live table is open and check the result on a narrow screen. | dashboard-records | 2 | live-table.png mobile.png |
 | Start → First connection | Check where a missing creative service takes the user. Verify a new customer appears in both lists. | first-day | 3 | |
@@ -216,7 +221,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Presentation and links | Change how steps and actions appear, choose where links open, and regain control when private tabs are unavailable. Use the keyboard in English and Hindi at two widths. | chat-preferences | 8 | |
 | Chat → Send key | Change the shortcut in another window. Reload settings and send two multiline drafts without sending a partial line. | chat-send-key | 1 | |
 | Chat → Order | Reorder discussions across windows and bring an older unread conversation to the front without losing pinned items. | chat-order | 2 | |
-| Inbox → Organize mail | Check the original mailbox and message before changing its read state or folder. Keep a lost response unconfirmed. | inbox-mail-organization | 2 | |
+| Inbox → Organize mail | Check the original account and folder before creating, renaming, moving or marking mail. Keep a lost response unconfirmed. | inbox-mail-organization | 3 | |
 | Workflows → Edit tool input | Navigate to the nested input with the wrong type and correct it in the editor. | workflow-typed-tool-input | 1 | |
 | Marketplace → Import skills | Review installed versions and proposed replacements. Keep agent access intact across selective pack imports, conflicts and recovery. | market-import-skill | 10 | |
 
