@@ -30,9 +30,12 @@ pub struct Connect {
     /// For a custom Chat Completions server only. An empty string restores discovery.
     #[serde(default)]
     pub manual_model: Option<String>,
-    /// The owner read `before_connect` and said yes. Without it, such a provider is not started.
+    /// The owner said yes to `reviewed_access`. Required for a provider with `before_connect`.
     #[serde(default)]
     pub agreed: bool,
+    /// Exact raw `before_connect` warning the owner reviewed.
+    #[serde(default)]
+    pub reviewed_access: Option<String>,
 }
 #[derive(Deserialize, JsonSchema)]
 struct Work {
@@ -45,6 +48,9 @@ struct SignInTo {
     /// `code` when the engine runs on another computer than the browser.
     #[serde(default)]
     way: SignInWay,
+    /// Exact raw `before_connect` warning the owner agreed to before signing in.
+    #[serde(default)]
+    reviewed_access: Option<String>,
 }
 #[derive(Deserialize, JsonSchema)]
 struct Test {
@@ -59,6 +65,21 @@ struct Tested {
     message: Option<String>,
     provider: Provider,
 }
+
+pub(super) fn require_access_review(
+    id: &str,
+    name: &str,
+    warning: Option<&str>,
+    reviewed_access: Option<&str>,
+) -> Result<()> {
+    if let Some(warning) = warning
+        && reviewed_access != Some(warning)
+    {
+        return Err(fault::not_agreed(id, name, warning));
+    }
+    Ok(())
+}
+
 /// How far a provider is from doing work, nearest first.
 fn rank(p: &Provider) -> u8 {
     match p.state {
@@ -75,7 +96,7 @@ impl Desk {
         p.prompt_cache = super::prompt_cache::show(self, c, &p).ok();
         if let Some(b) = self.hub.entry(&p.id).and_then(|e| e.backend) {
             p.note = b.caution();
-            p.before_connect = b.before().filter(|_| !p.connected);
+            p.before_connect = b.before();
         }
         if let (Some(_), Ok(w)) = (&p.note, c.workspace()) {
             p.works_here = c.read(|db| store::allowed(db, &p.id, w)).unwrap_or(Some(false));
@@ -169,10 +190,10 @@ impl Desk {
                     p.name
                 )));
             }
-            if let Some(what) = self.must_agree(&p).filter(|_| !i.agreed) {
-                return Err(fault::not_agreed(&p.id, &p.name, &what));
-            }
-            self.backend(&p.id)?.signed_in().await?;
+            let backend = self.backend(&p.id)?;
+            let reviewed_access = i.reviewed_access.as_deref().filter(|_| i.agreed);
+            require_access_review(&p.id, &p.name, backend.before().as_deref(), reviewed_access)?;
+            backend.signed_in().await?;
             c.write(|tx| store::connect(tx, &p.id))?;
             return self.prove(&c.k, &payer(c)?, &p.id).await;
         };
@@ -425,7 +446,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
     );
     op!(
         Op::new(Effect::Admin, "providers.connect", "Connect an AI provider")
-            .describe("Allows agents to use this provider. Checks a key before saving it, then sends one short test message if no model has answered yet, and says how that went. It is ready only after an answer. One with `before_connect` needs `agreed`.")
+            .describe("Allows agents to use this provider. Checks a key before saving it, then sends one short test message if no model has answered yet, and says how that went. It is ready only after an answer. When there is a `before_connect` warning, send `agreed: true` and its exact raw text as `reviewed_access`.")
             .ui_only()
             .timeout(240),
         |d, c, i: Connect| d.connect(&c, i).await.map(|p| d.show(&c, p))
@@ -491,19 +512,22 @@ pub fn register(s: &mut Setup, desk: Desk) {
     op!(
         Op::new(Effect::Admin, "providers.sign_in", "Sign in to an AI provider")
             .describe(
-                "Starts the provider's own sign-in and says what to do next. Chausar never sees the password. When it is finished in a browser, one short test message follows. After a command, connect again."
+                "Starts the provider's own sign-in and says what to do next. Chausar never sees the password. When there is a `before_connect` warning, send its exact raw text as `reviewed_access` after the owner agrees. When it is finished in a browser, one short test message follows. After a command, connect again."
             )
             .ui_only()
             .timeout(240),
         |d, c, i: SignInTo| {
             let p = c.read(|db| store::get(db, &i.id))?;
+            let entry = d.hub.entry(&i.id).ok_or_else(|| Error::not_found("provider", &i.id))?;
+            let backend = entry.backend.ok_or_else(|| Error::not_found("provider", &i.id))?;
+            let warning = backend.before();
+            require_access_review(&p.id, &p.name, warning.as_deref(), i.reviewed_access.as_deref())?;
             let workspace = payer(&c)?;
-            let signing_in = d.hub.entry(&i.id).map(|e| e.signing_in).unwrap_or_default();
-            let set = |w| *signing_in.lock().unwrap_or_else(|e| e.into_inner()) = w;
+            let set = |w| *entry.signing_in.lock().unwrap_or_else(|e| e.into_inner()) = w;
             set(Some(workspace.clone())); // before it starts, so a quick end is not missed
-            let next = d.backend(&i.id)?.sign_in(i.way).await.inspect_err(|_| set(None))?;
-            // What needs the owner's word first gets it from `providers.connect`.
-            if p.kind == ProviderKind::Program && d.must_agree(&p).is_none() {
+            let next = backend.sign_in(i.way).await.inspect_err(|_| set(None))?;
+            // A provider with a warning needs a separate Connect before it can do work.
+            if p.kind == ProviderKind::Program && warning.is_none() {
                 c.write(|tx| store::connect(tx, &i.id))?;
             }
             match next {

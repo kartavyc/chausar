@@ -208,7 +208,7 @@ pub fn not_for_work(provider: &str, name: &str, workspace: &str) -> Error {
 pub fn not_agreed(provider: &str, name: &str, what: &str) -> Error {
     Error::new(Code::NotAllowedNow, what)
         .recovery(format!("Agree to this to connect {name}. Nothing has been sent yet."))
-        .data(json!({ "provider": provider, "need": "agreement" }))
+        .data(json!({ "provider": provider, "need": "agreement", "before_connect": what }))
 }
 pub fn stopped() -> Error {
     Error::new(Code::Cancelled, "Stopped.")

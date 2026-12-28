@@ -16,9 +16,10 @@ pub struct Account {
     one_request: bool,
     checks: AtomicUsize,
     glances: AtomicUsize,
+    sign_ins: AtomicUsize,
     news: watch::Sender<u64>,
     caution: Option<String>,
-    before: Option<String>,
+    before: Mutex<Option<String>>,
 }
 impl Account {
     pub fn new(brain: Arc<Scripted>, health: Health) -> Arc<Self> {
@@ -47,17 +48,21 @@ impl Account {
         Arc::new(Self {
             one_request,
             caution: caution.map(Into::into),
-            before: before.map(Into::into),
+            before: Mutex::new(before.map(Into::into)),
             brain,
             health: Mutex::new(health),
             checks: AtomicUsize::new(0),
             glances: AtomicUsize::new(0),
+            sign_ins: AtomicUsize::new(0),
             news: watch::Sender::new(0),
         })
     }
     /// What the next check finds.
     pub fn becomes(&self, health: Health) {
         *self.health.lock().unwrap_or_else(|e| e.into_inner()) = health;
+    }
+    pub fn change_warning(&self, warning: &str) {
+        *self.before.lock().unwrap_or_else(|e| e.into_inner()) = Some(warning.into());
     }
     /// The provider says its account changed.
     pub fn tells(&self) {
@@ -68,6 +73,9 @@ impl Account {
     }
     pub fn glances(&self) -> usize {
         self.glances.load(Ordering::SeqCst)
+    }
+    pub fn sign_ins(&self) -> usize {
+        self.sign_ins.load(Ordering::SeqCst)
     }
     /// Like the real ones: it tells what is missing, and proves nothing.
     fn presence(&self) -> Health {
@@ -135,13 +143,14 @@ impl Backend for Account {
         Some(self.presence())
     }
     async fn sign_in(&self, _: SignInWay) -> Result<SignIn> {
+        self.sign_ins.fetch_add(1, Ordering::SeqCst);
         Ok(SignIn::OpenUrl { url: "http://127.0.0.1/sign-in".into() })
     }
     fn caution(&self) -> Option<String> {
         self.caution.clone()
     }
     fn before(&self) -> Option<String> {
-        self.before.clone()
+        self.before.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
     fn changed(&self) -> Option<watch::Receiver<u64>> {
         Some(self.news.subscribe())

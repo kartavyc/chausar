@@ -579,31 +579,61 @@ async fn one_that_cannot_be_controlled_works_for_a_business_only_when_the_owner_
 #[tokio::test]
 async fn nothing_is_started_before_the_owner_agreed_to_what_it_does() {
     const WHAT: &str = "Connecting sends Acme one message.";
+    const UPDATED: &str = "Connecting sends Acme one message that stays in its history.";
     let brain = Scripted::echo();
     let a = Account::beyond(brain.clone(), found(Found::Unproven), Some("It has its own tools."), Some(WHAT));
     let k = with(&[&a]).await;
     op(&k, "providers.detect", json!({})).await.unwrap();
     assert_eq!(one(&k, "a").await["before_connect"], WHAT);
-    let next = op(&k, "providers.sign_in", json!({ "id": "a" })).await.unwrap();
-    assert_eq!(next["step"], "open_url");
-    a.tells(); // the sign-in is finished
     for (name, input) in [
         ("providers.connect", json!({ "id": "a" })),
-        ("providers.connect", json!({ "id": "a", "agreed": false })),
+        ("providers.connect", json!({ "id": "a", "agreed": true })),
+        ("providers.connect", json!({ "id": "a", "agreed": false, "reviewed_access": WHAT })),
         ("providers.set_default", json!({ "id": "a" })),
+        ("providers.sign_in", json!({ "id": "a", "agreed": true })),
     ] {
-        let e = op(&k, name, input).await.unwrap_err();
-        assert_eq!((e.code, e.message.as_str()), (Code::NotAllowedNow, WHAT), "{name}");
-        assert_eq!(e.data.unwrap()["need"], "agreement");
+        assert_review_required(op(&k, name, input).await.unwrap_err(), WHAT);
+    }
+    a.change_warning(UPDATED);
+    for (name, input) in [
+        ("providers.connect", json!({ "id": "a", "agreed": true, "reviewed_access": WHAT })),
+        ("providers.sign_in", json!({ "id": "a", "reviewed_access": WHAT })),
+        ("providers.sign_in", json!({ "id": "a", "reviewed_access": format!("{UPDATED} ") })),
+    ] {
+        assert_review_required(op(&k, name, input).await.unwrap_err(), UPDATED);
     }
     assert_eq!(op(&k, "providers.test", json!({ "id": "a" })).await.unwrap()["ok"], false);
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    assert_eq!((a.checks(), brain.seen().len()), (0, 0), "it was neither started nor asked anything");
+    assert_eq!((a.sign_ins(), a.checks(), brain.seen().len()), (0, 0, 0));
     assert_eq!(one(&k, "a").await["connected"], false);
 
-    let p = op(&k, "providers.connect", json!({ "id": "a", "agreed": true })).await.unwrap();
-    assert_eq!((&p["state"], &p["before_connect"]), (&json!("ready"), &Value::Null), "{p}");
+    let sign_in = json!({ "id": "a", "reviewed_access": UPDATED });
+    assert_eq!(op(&k, "providers.sign_in", sign_in.clone()).await.unwrap()["step"], "open_url");
+    assert_eq!(one(&k, "a").await["connected"], false);
+    a.tells(); // the sign-in is finished
+    eventually("the sign-in check", || a.checks() > 0).await;
+    assert_eq!(one(&k, "a").await["connected"], false);
+    assert!(brain.seen().is_empty(), "sign-in alone cannot enable the connection");
+
+    let connect = json!({ "id": "a", "agreed": true, "reviewed_access": UPDATED });
+    let p = op(&k, "providers.connect", connect).await.unwrap();
+    assert_eq!(p["state"], "ready", "{p}");
+    assert_eq!(p["before_connect"], UPDATED);
+    assert_eq!(one(&k, "a").await["before_connect"], UPDATED);
     assert_eq!(brain.seen().len(), 1);
+
+    let checks = a.checks();
+    for (name, input) in [
+        ("providers.connect", json!({ "id": "a", "agreed": true })),
+        ("providers.connect", json!({ "id": "a", "agreed": true, "reviewed_access": WHAT })),
+        ("providers.sign_in", json!({ "id": "a" })),
+        ("providers.sign_in", json!({ "id": "a", "reviewed_access": WHAT })),
+    ] {
+        assert_review_required(op(&k, name, input).await.unwrap_err(), UPDATED);
+    }
+    assert_eq!((a.sign_ins(), a.checks()), (1, checks));
+    assert_eq!(op(&k, "providers.sign_in", sign_in).await.unwrap()["step"], "open_url");
+    assert_eq!(a.sign_ins(), 2);
+    op(&k, "providers.sign_in_cancel", json!({ "id": "a" })).await.unwrap();
     op(&k, "providers.test", json!({ "id": "a" })).await.unwrap(); // pressing Test is asking for a message
     assert_eq!(brain.seen().len(), 2);
     op(&k, "providers.disconnect", json!({ "id": "a" })).await.unwrap();
@@ -611,11 +641,49 @@ async fn nothing_is_started_before_the_owner_agreed_to_what_it_does() {
     k.shutdown().await;
 }
 
+fn assert_review_required(e: Error, warning: &str) {
+    assert_eq!((e.code, e.message.as_str()), (Code::NotAllowedNow, warning));
+    let data = e.data.unwrap();
+    assert_eq!(data["need"], "agreement");
+    assert_eq!(data["before_connect"], warning);
+}
+
+#[tokio::test]
+async fn a_personal_program_requires_review_of_its_current_warning_before_it_is_added() {
+    let k = kernel(vec![Box::new(Providers::known(&[]))]).await;
+    // This basename always produces a disclosure. The absolute fixture path cannot find the real program.
+    let command = k.home().root().join("opencode");
+    let add = |name| json!({ "name": name, "command": command, "agreed": true });
+    let e = op(&k, "providers.add", add("First name")).await.unwrap_err();
+    let old = e.message.clone();
+    assert_review_required(e, &old);
+
+    let mut input = add("New name");
+    input["reviewed_access"] = json!(old);
+    let e = op(&k, "providers.add", input.clone()).await.unwrap_err();
+    let current = e.message.clone();
+    assert_ne!(old, current);
+    assert_review_required(e, &current);
+
+    input["reviewed_access"] = json!(current);
+    input["agreed"] = json!(false);
+    assert_review_required(op(&k, "providers.add", input.clone()).await.unwrap_err(), &current);
+    assert_eq!(op(&k, "providers.list", json!({})).await.unwrap(), json!([]));
+
+    input["agreed"] = json!(true);
+    let p = op(&k, "providers.add", input).await.unwrap();
+    assert_eq!(p["name"], "New name");
+    assert_eq!(p["before_connect"], current);
+    assert_eq!(p["connected"], true);
+    assert_eq!(p["state"], "not_installed");
+    k.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_program_of_the_owners_own_reaches_only_the_addresses_they_gave() {
     let k = kernel(vec![Box::new(Providers::known(&[]))]).await;
-    let add =
-        |hosts: Value| json!({ "name": "Mine", "command": "/bin/echo", "agreed": true, "hosts": hosts });
+    let command = k.home().root().join("missing-acp");
+    let add = |hosts: Value| json!({ "name": "Mine", "command": command, "agreed": true, "hosts": hosts });
     for bad in ["localhost", "127.0.0.1", "*", "*.com:1", "a b.com", "http://x.com/y", "*.", "10.0.0.1"] {
         let e = op(&k, "providers.add", add(json!([bad]))).await.unwrap_err();
         assert!(e.message.contains("not an address Chausar can allow"), "{bad}: {e:?}");
@@ -625,9 +693,16 @@ async fn a_program_of_the_owners_own_reaches_only_the_addresses_they_gave() {
     let e = op(&k, "providers.add", with_key).await.unwrap_err();
     assert!(e.message.contains("looks like a key"), "{e:?}");
     let hosts = json!(["https://API.Example.com/", "*.example.com", "api.example.com"]);
-    let p = op(&k, "providers.add", add(hosts)).await.unwrap();
+    let mut input = add(hosts);
+    let p = match op(&k, "providers.add", input.clone()).await {
+        Err(e) if e.data.as_ref().is_some_and(|d| d["need"] == "agreement") => {
+            input["reviewed_access"] = e.data.unwrap()["before_connect"].clone();
+            op(&k, "providers.add", input).await.unwrap()
+        }
+        other => other.unwrap(),
+    };
     assert_eq!((&p["hosts"], &p["custom"]), (&json!(["*.example.com", "api.example.com"]), &json!(true)));
-    assert_ne!(p["state"], "ready", "echo speaks no protocol");
+    assert_eq!(p["state"], "not_installed");
     let p =
         op(&k, "providers.set_hosts", json!({ "id": p["id"], "hosts": ["b.example.com"] })).await.unwrap();
     assert_eq!(p["hosts"], json!(["b.example.com"]));
@@ -658,7 +733,10 @@ async fn those_chausar_can_hold_come_first() {
     installed.becomes(found(Found::Proven));
     loose.becomes(found(Found::Proven));
     op(&k, "providers.connect", json!({ "id": "c" })).await.unwrap();
-    op(&k, "providers.connect", json!({ "id": "a", "agreed": true })).await.unwrap();
+    let warning = one(&k, "a").await["before_connect"].clone();
+    op(&k, "providers.connect", json!({ "id": "a", "agreed": true, "reviewed_access": warning }))
+        .await
+        .unwrap();
     assert_eq!(order(op(&k, "providers.list", json!({})).await.unwrap()), ["c", "b", "a"]);
     signed_out.becomes(found(Found::Proven));
     op(&k, "providers.connect", json!({ "id": "b" })).await.unwrap();

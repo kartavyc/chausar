@@ -1,7 +1,7 @@
 //! Providers the owner adds, and what their programs may reach.
 
 use super::Desk;
-use super::ops::{Connect, payer};
+use super::ops::{Connect, payer, require_access_review};
 use super::roster;
 use super::service::{self, AccountService};
 use super::store::{self, Provider, Reach};
@@ -43,6 +43,9 @@ pub struct Add {
     /// As for `providers.connect`.
     #[serde(default)]
     pub agreed: bool,
+    /// Exact raw `before_connect` warning the owner reviewed.
+    #[serde(default)]
+    pub reviewed_access: Option<String>,
 }
 #[derive(Deserialize, JsonSchema)]
 pub struct Hosts {
@@ -128,9 +131,8 @@ impl Desk {
         let id = new_id("provider");
         let listed = roster::Listed::custom(&id, &name, &reach);
         let backend = listed.build_saved(&c.k, &reach)?;
-        if let Some(what) = backend.before().filter(|_| !i.agreed) {
-            return Err(fault::not_agreed(&id, &name, &what));
-        }
+        let reviewed_access = i.reviewed_access.as_deref().filter(|_| i.agreed);
+        require_access_review(&id, &name, backend.before().as_deref(), reviewed_access)?;
         c.write(|tx| {
             if store::list(tx)?.iter().any(|p| p.name.to_lowercase() == name.to_lowercase()) {
                 return Err(Error::conflict(
@@ -141,8 +143,14 @@ impl Desk {
             store::ensure(tx, &id, &name, listed.kind, &reach)
         })?;
         self.hub.add_backend(&id, &name, &reach.client_id, backend);
-        let connect =
-            Connect { id: id.clone(), key: i.key, base_url: None, manual_model: None, agreed: i.agreed };
+        let connect = Connect {
+            id: id.clone(),
+            key: i.key,
+            base_url: None,
+            manual_model: None,
+            agreed: i.agreed,
+            reviewed_access: i.reviewed_access,
+        };
         let done = self.connect_with_model(c, connect, test_model, i.use_as_first_default).await;
         if done.is_err() {
             self.forget(c, &id).await?; // half added helps nobody

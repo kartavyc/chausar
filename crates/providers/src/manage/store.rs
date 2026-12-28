@@ -148,8 +148,8 @@ pub struct Provider {
     /// (`providers.allow_work`). Empty where that needs no permission.
     #[serde(default)]
     pub works_here: Option<bool>,
-    /// What connecting it does outside Chausar. Show it, and pass `agreed` to `providers.connect` only
-    /// after the owner said yes. Empty once it is connected.
+    /// Raw warning about what connecting does outside Chausar. Show it before connecting or signing
+    /// in, then pass it as `reviewed_access` after the owner says yes.
     #[serde(default)]
     pub before_connect: Option<String>,
     /// Addresses the owner lets it reach besides those of its service. Only for programs.
