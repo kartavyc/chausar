@@ -26,7 +26,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Sidebar → Older chats | Find an older title after a thousand newer chats. Filter by access before filling a history page. | agent-history-pages | 1 | |
 | Sidebar → Return to an agent | Find the unseen question, approval or browser takeover before a newer reply. Skip visible chats, keep drafts and leave the explicit Latest chat command unchanged. | agent-attention | 4 | |
 | Settings → Display privacy | Hide previews in a second window. Keep a hidden photo unfetched until opened and show the original revision. Isolate local counts by workspace and account. | display-privacy | 2 | privacy.png privacy-phone.png |
-| Agents → Workspace instructions | Check the model request after overriding and resetting a shared style. Protect a newer change while keeping a stale draft. | agent-guidance | 2 | |
+| Agents → Workspace instructions | Check the model request after overriding and resetting a shared style. Protect a newer change while keeping a stale draft. | agent-guidance | 3 | |
 | Routines → Relative dates | Choose a relative date for a particular input, preview its calendar date and revert to a fixed value. Preserve nearby text and numbers in nested arguments. | routine-dates | 3 | |
 | Agents → Scheduled AI | Run a check-in on a separately selected account, return to agent defaults and repair a retired choice. Confirm other chats keep their settings. | check-in-ai | 3 | |
 | Agents → First task and check-ins | Confirm the draft stays with the chosen agent. Preview a check-in, trigger it manually and pause it. | check-ins | 3 | check-in.png first-task.png |
@@ -69,7 +69,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Edit queued message | Save different wording in another window. The older window must retain its edit without overwriting or releasing the new one. | chat-queue-conflict | 2 | conflict.png |
 | Agents → Computers | Reorder servers by mouse or keyboard. Verify unread counts and updated number keys after reload. Preserve drafts, personal shortcuts and reader restrictions. | agent-computers | 7 | numbered.png |
 | Chat → Another computer | Close the desktop before a local service records a sample. Crash the worker after confirmation, request the same action again and check the original conversation, one request and one receipt. | remote-continuation | 1 | recovered.png |
-| Browser → Take over | Deny a reader, recover a lost frame and decline a request after restart. | browser-private | 3 | recovered.png |
+| Browser → Take over | Deny a reader, recover a lost frame and decline a request after restart. | browser-private | 4 | recovered.png |
 | People → Personal and shared rooms | Reload and restart the local engine. Check access codes, two personal spaces and a shared task. One member reading the result must leave it unread for the other. | two-people | 12 | two-members.png shared-task.png one-left.png |
 | Work → Overview | Open a finished task and its evidence. Change the task and check the overview again. | work-overview | 2 | proof.png |
 | Content → Compare cuts | Annotate the longer ending and export the feedback without changing the clips. | content-compare | 1 | together.png |
@@ -186,7 +186,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Browser → Site permissions | Change what an agent can do on a site from a live tab and then from its browser profile. Verify that both show the same rule. | browser-sites | 1 | |
 | Browser → Clear one site | Cancel once, then confirm the exact site and selected profile. Verify that cancellation keeps the cookie and confirmation reloads the tab without it. | browser-site-reset | 1 | |
 | Chat → Point to page elements | Select two controls, including one with a duplicate caption. Change the page or revoke access before sending. Keep the question and require a new selection. Review the selected text before adding it to a draft. | browser-elements | 5 | picker.png phone-hi.png |
-| Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 4 | |
+| Files → App Studio | Create two projects and check chat separation. Try an interaction and restore a prior version. Block a stale edit and check a narrow Hindi layout. | app-studio | 5 | |
 | Chat → Browser | Open a tab from a draft, watch it, take control and return it without sharing the page automatically. | chat-browser | 5 | watch.png picker-hi.png |
 | Connections → Meeting credentials | Refuse a custom Recall endpoint before sending any credentials. The release check also rejects the exact development origin. | meeting-region | 1 | |
 | Chat → Recover a meeting | Lose a join confirmation. Verify the participant before leaving and review a new visit only after the first departure is confirmed. | chat-meeting-recovery | 1 | |
@@ -270,7 +270,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Private reply | Keep the original agent after changing the main roster. Edit a draft while waiting for a reply. | private-side-composer | 2 | |
 | Agents → Remove an agent | Cancel removal, review changed work again and check that a replacement agent cannot inherit a retained instruction folder. | agent-removal | 2 | |
 | Tools → MCP servers | Preview a local server, recover from startup failure and review sign-in and saved settings. | mcp-library | 6 | |
-| Settings → AI accounts | Compare usage windows, enter a model by name, clear a key when switching services and control backup order. | ai-accounts | 4 | |
+| Settings → AI accounts | Compare usage windows, enter a model by name, clear a key when switching services and control backup order. | ai-accounts | 5 | |
 | Settings → Custom AI server | Discover models and test the saved protocol, replace a key, and refuse a failed request without trying a different protocol. | ai-protocol | 4 | |
 | Start → Local model | Check the selected model before sending the first chat. | local-model | 1 | |
 | Settings → Appearance | Change font and motion settings in English and Hindi and reload. Respect the computer’s motion preference. | appearance | 4 | |
@@ -375,9 +375,14 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Waiting on teammates | Restart while an AI limit holds a teammate. Keep their name visible. | delegated-wait | 1 | |
 | Chat → Clear conversation | Clear with and without a chosen memory review. | clear-review | 2 | |
 | Settings → Diagnostics | Review daily usage, open a redacted draft without sending and check that a viewer cannot read owner information. | support-diagnostics | 2 | |
-| Apps → Open a desktop link | Inspect a package, recover from a withdrawn preview and verify that opening a link installs nothing. | market-desktop-link | 3 | |
+| Apps → Open a desktop link | Inspect a package, recover from a withdrawn preview and verify that opening a link installs nothing. | market-desktop-link | 4 | |
 | Workflows → Choose AI for one step | Review and publish a scheduled step without changing the agent or sending a prompt. | workflow-step-ai | 1 | |
 | Workflows → Media cost before a run | Compare known, free and unknown estimates after reopening in English and Hindi. No generation, approval or charge. | workflow-media-cost | 2 | |
+| Chat → Review multiple exports | Review one export at a time. Skip unreadable files, cancel, reload and reject duplicates in English and Hindi. | history-import-queue | 3 | |
+| Privacy → Daily machine usage | Inspect seven days of checks after restart. Deny a viewer and exclude the data from the support export. | resource-days | 1 | |
+| Workflows → Agent edits | Review changed steps and recover a draft after someone else saves first. | workflow-agent-edits | 2 | |
+| Settings → Signed update review | Recheck the selected version and wait for work to finish. Test restart with a simulated desktop bridge. | desktop-updates | 3 | |
+| AI → Refresh usage | Ask a local Codex program for changed limits without making a model request. | codex-limits-refresh | 1 | |
 
 ## Repeat locally
 

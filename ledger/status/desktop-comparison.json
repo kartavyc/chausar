@@ -139,7 +139,7 @@
         "id": "OB-agents-023",
         "status": "partial",
         "file": "ui/tests/e2e/instance-transfer.spec.ts",
-        "note": "A single owner archive moves custom agents, reviewed skills, paused routines and an optional language setting. It omits account configuration, credentials, files, history and other server settings."
+        "note": "An owner can move custom agents, reviewed skills and paused routines. Browser language and server guidance are separate review choices. Other server settings and joined hosts remain open."
       },
       {
         "id": "OB-agents-024",
@@ -371,9 +371,9 @@
       },
       {
         "id": "OB-messaging-027",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-import.spec.ts",
-        "note": "Owners can review and import a local ChatGPT export, Codex or Claude JSONL and Grok ACP replay. Automatic backfill of provider sessions remains open."
+        "status": "tested",
+        "file": "ui/tests/e2e/history-import-queue.spec.ts",
+        "note": "The owner can backfill local Codex, Claude and Grok histories one export at a time, skip unreadable files, cancel and refuse duplicates after reload. Account discovery is manual."
       },
       {
         "id": "OB-messaging-028",
@@ -533,9 +533,9 @@
       },
       {
         "id": "OB-workspace-022",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/app-studio.spec.ts",
-        "note": "Start one of three local projects without a model turn. Each has a separate chat, editable page and local preview across reloads. General application runtimes and imported projects are outside the starter format."
+        "note": "Each starter has an editable page, preview and project-specific chat. A project retains its AI after reload and refuses a chat copied from another project. Starter setup sends no model request."
       },
       {
         "id": "OB-workspace-023",
@@ -642,8 +642,8 @@
       {
         "id": "OB-providers-015",
         "status": "partial",
-        "file": "crates/billing/tests/billing.rs",
-        "note": "Billing reports can show credit balances and provider fallback availability. The engine has no verified path for running the next request on that balance."
+        "file": "ui/tests/e2e/ai-accounts.spec.ts",
+        "note": "A fresh full account window warns the owner about possible Codex credit use before sending. A local program accepted the next turn. The real service decides whether a credit is spent and no live credits were used."
       },
       {
         "id": "OB-providers-016",
@@ -870,8 +870,8 @@
       {
         "id": "OB-computer_use-005",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/src/screen_key.rs",
-        "note": "An opt-in shortcut opens a local selection for markup and a question. The Mac binding tests passed. Windows and Linux have Alt+Q and selected-area adapters. Physical capture, OS shortcut delivery and multi-display placement are unverified."
+        "file": "apps/desktop/src-tauri/src/screen_key/binding.rs",
+        "note": "An opt-in shortcut uses Option+Space on Mac and Alt+Q elsewhere. Existing choices keep priority. The owner reviews a selection before asking. Physical capture, global delivery and multiple displays remain unverified."
       },
       {
         "id": "OB-computer_use-006",
@@ -1296,8 +1296,8 @@
       {
         "id": "OB-workflows-009",
         "status": "partial",
-        "file": "ui/tests/unit/workflow-agent-focus.test.tsx",
-        "note": "The canvas highlights a step changed by an agent and offers to focus it. Agent drafting and corrections are supported. End-to-end confirmation of concurrent owner edits remains open."
+        "file": "ui/tests/e2e/workflow-agent-edits.spec.ts",
+        "note": "The canvas shows which steps an agent changed. The owner can review and recover a draft after a concurrent edit. The upstream animated editing cursor differs."
       },
       {
         "id": "OB-workflows-010",
@@ -1577,9 +1577,9 @@
       },
       {
         "id": "OB-memory-004",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/agent-guidance.spec.ts",
-        "note": "Workspace instructions and shared style reach the lead and an existing specialist. A specialist can override and later inherit the style. Workspace settings do not automatically apply across every workspace on a server."
+        "note": "Server instructions and reply style apply across workspaces. Desktop checks cover a stale revision, withdrawal and a specialist overriding its workspace style."
       },
       {
         "id": "OB-memory-005",
@@ -1782,8 +1782,8 @@
       {
         "id": "OB-desktop_shell-006",
         "status": "partial",
-        "file": "ui/tests/e2e/invitation.spec.ts",
-        "note": "Joining by invitation shows the role and workspaces, blocks reuse and preserves another login. Direct links to install a plugin remain unverified."
+        "file": "ui/tests/e2e/market-desktop-link.spec.ts",
+        "note": "A desktop link opens the exact plugin or integration for review. Installation needs both confirmations. A paired member is denied. Installed OS link registration and delivery remain unverified."
       },
       {
         "id": "OB-desktop_shell-007",
@@ -1811,9 +1811,9 @@
       },
       {
         "id": "OB-desktop_shell-011",
-        "status": "partial",
-        "file": "ui/tests/e2e/support-diagnostics.spec.ts",
-        "note": "Owners can inspect daily AI turns and tokens, review a redacted report and start an unsent draft. Viewers cannot request these details. CPU, memory and disk readings are current samples. Daily history remains open."
+        "status": "tested",
+        "file": "ui/tests/e2e/resource-days.spec.ts",
+        "note": "Owner-only checks show seven UTC days of local machine usage across restarts. The diagnostic export excludes the history. The owner can review a support draft and share it with an agent."
       },
       {
         "id": "OB-desktop_shell-012",
@@ -2725,8 +2725,8 @@
         "area": "Desktop",
         "name": "Download an update in the background and restart",
         "status": "partial",
-        "file": "apps/desktop/src-tauri/src/updates.rs",
-        "note": "A configured release supports explicit checks and guards restart against active work. Automatic launch checks and background downloads are outside the manual check flow.",
+        "file": "apps/desktop/src-tauri/src/updates/automatic.rs",
+        "note": "A device can opt in to checks after launch on its configured signed channel, limited to once per day. Download requires action. Live releases and unattended download remain unverified.",
         "upstream": [
           "apps/desktop/src/main/updates/auto-update.ts",
           "apps/desktop/src/main/windows/app-menu.ts"
@@ -2832,9 +2832,9 @@
         "id": "RZ-068",
         "area": "Connections",
         "name": "Continue the original work after connecting an account",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/connection_wait.rs",
-        "note": "The waiting run checks the requested workspace and account, including early sign-in and cancellation. A separate follow-up task with a new run after connection has different semantics.",
+        "note": "Sign-in during a pending call or after restart continues the original run once, with the requested account and task. Tests cover wrong accounts, cancellation and loss of permission. Rakazo uses a follow-up run.",
         "upstream": [
           "apps/api/src/integrations/connection-follow-up.ts"
         ]
@@ -4090,8 +4090,8 @@
         "area": "Models",
         "name": "Refresh subscription allowances and show reset times",
         "status": "partial",
-        "file": "ui/src/features/ai/provider-row.tsx",
-        "note": "The account row refreshes reported limits and distinguishes a passed reset. Which ChatGPT and Claude account types provide current windows is unverified.",
+        "file": "ui/tests/e2e/codex-limits-refresh.spec.ts",
+        "note": "The owner can refresh plan windows and distinguish elapsed resets. A local Codex program changed reported percentages and reset times without an extra model request. Live account and Claude plan reporting remain unverified.",
         "upstream": [
           "apps/web/src/pages/settings/UsageSettingsPanel.tsx",
           "docs/models.md"
