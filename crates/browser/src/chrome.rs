@@ -64,19 +64,38 @@ pub struct Chrome {
 }
 impl Drop for Chrome {
     fn drop(&mut self) {
+        self.end_helpers();
+        let _ = self.child.start_kill();
+    }
+}
+
+impl Chrome {
+    pub(crate) async fn wait_for_exit(&mut self) -> Result<()> {
+        match tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await {
+            Ok(exit) => {
+                exit?;
+            }
+            Err(_) => {
+                self.end_helpers();
+                self.child.kill().await?;
+            }
+        }
+        Ok(())
+    }
+
+    fn end_helpers(&mut self) {
         // Chrome runs in its own process group: end its helpers too, not only the main process.
         #[cfg(unix)]
-        if let Some(w) = &mut self.watch {
+        if let Some(mut w) = self.watch.take() {
             let _ = w.start_kill();
         }
         #[cfg(unix)]
-        if let Some(pid) = self.pid {
+        if let Some(pid) = self.pid.take() {
             let _ = chausar_confine::env::apply(&mut std::process::Command::new("kill"))
                 .args(["-KILL", "--", &format!("-{pid}")])
                 .stderr(Stdio::null())
                 .status();
         }
-        let _ = self.child.start_kill();
     }
 }
 

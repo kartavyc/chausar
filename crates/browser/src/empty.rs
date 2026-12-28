@@ -4,10 +4,10 @@
 //! for stays.
 
 use crate::hub::{self, Hub};
-use crate::model::TabEvent;
+use crate::profiles::{close_profile_tabs, require_managed};
 use chausar_kernel::shown::Shown;
-use chausar_kernel::{Ctx, Effect, Error, NewEvent, Op, Result, Setup};
-use rusqlite::{OptionalExtension, params};
+use chausar_kernel::{Ctx, Effect, NewEvent, Op, Result, Setup};
+use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -57,18 +57,7 @@ fn cookie_file_hosts(file: &std::path::Path) -> Vec<String> {
 /// What a profile's browser holds now.
 pub async fn holds(c: &Ctx, id: &str) -> Result<Holds> {
     let ws = c.workspace()?.to_string();
-    let found: Option<String> = c.read(|db| {
-        Ok(db
-            .query_row(
-                "SELECT kind FROM browser_profiles WHERE id=? AND workspace_id=? AND kind!='system'",
-                params![id, ws],
-                |r| r.get(0),
-            )
-            .optional()?)
-    })?;
-    if found.is_none() {
-        return Err(Error::not_found("browser profile", id));
-    }
+    c.read(|db| require_managed(db, &ws, id))?;
     let dir = hub::profile_dir(&c.k, id)?;
     let mut sites = match Hub::of(&c.k)?.cookie_hosts(id).await {
         Some(s) => s,
@@ -82,8 +71,8 @@ pub async fn holds(c: &Ctx, id: &str) -> Result<Holds> {
     let workers = dir.join("Default").join("Service Worker").exists();
     let tabs: u32 = c.read(|db| {
         Ok(db.query_row(
-            "SELECT count(*) FROM browser_tabs WHERE profile_id=? AND state!='closed'",
-            [id],
+            "SELECT count(*) FROM browser_tabs WHERE workspace_id=? AND profile_id=? AND state!='closed'",
+            params![ws, id],
             |r| r.get(0),
         )?)
     })?;
@@ -141,32 +130,21 @@ pub fn register(s: &mut Setup) {
             }),
         |c: Ctx, i: EmptyIn| async move {
             crate::saved_signins::require_profile_reset_owner(&c)?;
-            let before = holds(&c, &i.id).await?;
             let ws = c.workspace()?.to_string();
-            let dir = hub::profile_dir(&c.k, &i.id)?;
+            c.read(|db| require_managed(db, &ws, &i.id))?;
             let h = Hub::of(&c.k)?;
-            let open: Vec<String> = c.read(|db| {
-                let mut q = db.prepare("SELECT id FROM browser_tabs WHERE profile_id=? AND state!='closed'")?;
-                Ok(q.query_map([&i.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
-            })?;
-            // Chrome must be gone before its folder is, or it writes the cookies back.
-            h.stop_profile(&i.id).await;
-            for tab in &open {
-                h.close_tab(tab).await;
-            }
-            if dir.exists() {
-                std::fs::remove_dir_all(&dir)?;
-            }
+            let session = h.profile_session(&i.id).await;
+            let mut before = holds(&c, &i.id).await?;
+            c.before_acting()?;
+            session.remove_data(&c.k).await?;
             crate::saved_signins::reset_profile(&c, &ws, &i.id, |tx| {
-                for tab in &open {
-                    tx.advance::<crate::model::HandoffMachine>(tab, TabEvent::Close, None)?;
-                }
+                before.tabs = close_profile_tabs(tx, &ws, &i.id)?;
                 tx.execute(
-                    "UPDATE browser_sites SET account_at=NULL, typed_at=NULL, updated_at=? WHERE profile_id=?",
-                    params![tx.now, i.id],
+                    "UPDATE browser_sites SET account_at=NULL, typed_at=NULL, updated_at=? WHERE workspace_id=? AND profile_id=?",
+                    params![tx.now, ws, i.id],
                 )?;
-                tx.execute("DELETE FROM browser_sites WHERE profile_id=? AND use IS NULL", [&i.id])?;
-                tx.execute("DELETE FROM browser_held WHERE profile_id=?", [&i.id])?;
+                tx.execute("DELETE FROM browser_sites WHERE workspace_id=? AND profile_id=? AND use IS NULL", params![ws, i.id])?;
+                tx.execute("DELETE FROM browser_held WHERE workspace_id=? AND profile_id=?", params![ws, i.id])?;
                 tx.emit(NewEvent::new(&ws, "browser_profiles", "emptied", &i.id, json!({"sites": before.sites.len()})))?;
                 Ok(())
             })?;

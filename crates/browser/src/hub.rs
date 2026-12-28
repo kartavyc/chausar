@@ -3,11 +3,11 @@
 //! crash or restart only costs a relaunch: the next use reopens every open tab of the profile.
 
 use crate::cdp::{Cdp, CdpEvent};
-use crate::chrome::{self, Chrome, Launch};
+use crate::chrome::Chrome;
 use crate::gate::{self, Gate};
 use crate::model::{Dialog, DownloadEvent, DownloadMachine, HandoffMachine, TabEvent, load_tab};
 use base64::Engine as _;
-use chausar_kernel::{Actor, Code, Error, Kernel, MINUTE, NewEvent, Result, new_id};
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, MINUTE, NewEvent, Result, new_id};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -16,9 +16,12 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
+use tokio_util::sync::CancellationToken;
 
 mod idle;
+mod profile;
 mod view;
 
 pub const VIEW_W: u32 = 1280;
@@ -189,7 +192,11 @@ impl LiveTab {
 }
 
 struct Running {
-    chrome: Chrome,
+    chrome: AsyncMutex<Option<Chrome>>,
+    cdp: Arc<dyn Cdp>,
+    stopping: CancellationToken,
+    /// Finish synchronous gate writes before a reset clears their records.
+    gate_writes: Mutex<()>,
     headless: bool,
     /// What may leave this browser.
     gate: Arc<Gate>,
@@ -205,9 +212,19 @@ pub struct Hub {
     running: Mutex<HashMap<String, Arc<Running>>>,
     tabs: Mutex<HashMap<String, Arc<LiveTab>>>,
     pub(crate) location_grants: crate::location::OriginGrants,
-    launching: tokio::sync::Mutex<()>,
+    profiles: Mutex<HashMap<String, Weak<AsyncMutex<()>>>>,
+    #[cfg(test)]
+    forbid_launch: AtomicBool,
     /// New IDs must be visible to the opener before Chrome finishes attaching.
     attaching: Mutex<HashMap<String, tokio::sync::watch::Sender<()>>>,
+}
+
+/// Chrome, its tab admissions, and resetting its folder share one lock per managed profile ID.
+#[must_use]
+pub(crate) struct ProfileSession<'a> {
+    hub: &'a Hub,
+    id: &'a str,
+    _lock: OwnedMutexGuard<()>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -228,6 +245,21 @@ impl Drop for Attachment<'_> {
 }
 
 impl Hub {
+    fn profile_lock(&self, id: &str) -> Arc<AsyncMutex<()>> {
+        let mut profiles = lock(&self.profiles);
+        if let Some(existing) = profiles.get(id).and_then(Weak::upgrade) {
+            return existing;
+        }
+        profiles.retain(|_, entry| entry.strong_count() != 0);
+        let entry = Arc::new(AsyncMutex::new(()));
+        profiles.insert(id.into(), Arc::downgrade(&entry));
+        entry
+    }
+
+    pub(crate) async fn profile_session<'a>(&'a self, id: &'a str) -> ProfileSession<'a> {
+        ProfileSession { hub: self, id, _lock: self.profile_lock(id).lock_owned().await }
+    }
+
     /// Reserve a fresh ID before announcing its row, never when restoring an existing tab.
     pub(crate) fn attaching<'a>(&'a self, id: &'a str) -> Attachment<'a> {
         lock(&self.attaching).insert(id.to_string(), tokio::sync::watch::Sender::new(()));
@@ -248,7 +280,7 @@ impl Hub {
         lock(&self.tabs).get(tab).is_some_and(|t| !t.cdp.closed())
     }
     pub fn is_running(&self, profile: &str) -> bool {
-        lock(&self.running).get(profile).is_some_and(|r| !r.chrome.cdp.closed())
+        lock(&self.running).get(profile).is_some_and(|r| !r.stopping.is_cancelled() && !r.cdp.closed())
     }
     /// Chromium may leave wheel input pending on a background tab. Only the owner's
     /// explicit selection may change the active target, and never in a visible window.
@@ -256,7 +288,7 @@ impl Hub {
     pub(crate) async fn select_headless(&self, tab: &LiveTab) -> Result<()> {
         let embedded = lock(&self.running)
             .get(&tab.profile_id)
-            .is_some_and(|r| r.headless && Arc::ptr_eq(&r.chrome.cdp, &tab.cdp));
+            .is_some_and(|r| r.headless && Arc::ptr_eq(&r.cdp, &tab.cdp));
         if embedded {
             tab.cdp.call(Some(&tab.session), "Page.bringToFront", json!({})).await?;
         }
@@ -291,26 +323,23 @@ impl Hub {
     }
 
     /// The live tab, starting its browser (and restoring its siblings) if needed.
-    pub async fn ensure(&self, k: &Kernel, tab_id: &str) -> Result<Arc<LiveTab>> {
+    pub(crate) async fn ensure(&self, c: &Ctx, tab_id: &str) -> Result<Arc<LiveTab>> {
         self.wait_for_attachment(tab_id).await;
-        if let Some(t) = self.live(tab_id) {
+        let k = &c.k;
+        let ws = c.workspace()?;
+        if let Some(t) = self.live(tab_id).filter(|t| t.workspace_id == ws) {
             self.touch(&t.profile_id, k);
             return Ok(t);
         }
-        let (profile, state): (String, String) = k
-            .db()
-            .read(|c| {
-                Ok(c.query_row("SELECT profile_id, state FROM browser_tabs WHERE id=?", [tab_id], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
-                .optional()?)
-            })?
-            .ok_or_else(|| Error::not_found("tab", tab_id))?;
-        if state == "closed" {
+        let profile = load(k, ws, tab_id)?.profile_id;
+        let session = self.profile_session(&profile).await;
+        let row = load(k, ws, tab_id)?;
+        if row.state == crate::model::TabState::Closed {
             return Err(Error::new(Code::NotAllowedNow, "That tab is closed.")
                 .recovery("Open the page again with browser.open."));
         }
-        self.start_profile(k, &profile).await?;
+        crate::profiles::may_drive(c, &row)?;
+        session.start(k, ws).await?;
         self.live(tab_id).ok_or_else(|| Error::unavailable("The tab could not be restored."))
     }
 
@@ -339,7 +368,7 @@ impl Hub {
 
     /// What may leave a profile's browser, running or not.
     pub fn gate(&self, k: &Kernel, ws: &str, profile: &str) -> Result<Arc<Gate>> {
-        if let Some(r) = lock(&self.running).get(profile) {
+        if let Some(r) = lock(&self.running).get(profile).filter(|r| !r.stopping.is_cancelled()) {
             return Ok(r.gate.clone());
         }
         Gate::load(k, ws, profile)
@@ -359,126 +388,9 @@ impl Hub {
             r.last_used.store(k.now(), Ordering::SeqCst);
         }
     }
+}
 
-    /// Start a profile's browser and reopen its tabs.
-    pub async fn start_profile(&self, k: &Kernel, profile: &str) -> Result<()> {
-        let _guard = self.launching.lock().await;
-        if self.is_running(profile) {
-            return Ok(());
-        }
-        let exe = chrome::find().ok_or_else(|| {
-            Error::missing("chrome", "Chausar needs Google Chrome or Chromium on this computer to browse.")
-                .recovery("Install Google Chrome, then try again. Chausar uses its own profile, never yours.")
-        })?;
-        let (ws, headless, proxy): (String, bool, Option<String>) = k
-            .db()
-            .read(|c| {
-                Ok(c.query_row(
-                    "SELECT workspace_id, headless, network_proxy FROM browser_profiles WHERE id=?",
-                    [profile],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .optional()?)
-            })?
-            .ok_or_else(|| Error::not_found("browser profile", profile))?;
-        let dir = profile_dir(k, profile)?;
-        let chrome = chrome::launch_with_network(
-            Launch { exe: &exe, profile_dir: &dir, headless, width: VIEW_W, height: VIEW_H },
-            proxy.as_deref(),
-            crate::language::chosen(k)?,
-        )
-        .await?;
-        let cdp = chrome.cdp.clone();
-        // Before anything is opened: nothing this browser sends goes unseen.
-        let gate = Gate::load(k, &ws, profile)?;
-        let asked = cdp.events();
-        gate::watch(&cdp).await?;
-        let seen = cdp.events();
-        cdp.call(None, "Target.setDiscoverTargets", json!({"discover": true})).await?;
-        let downloads = k.home().dir("browser")?.join("downloads").join(profile);
-        std::fs::create_dir_all(&downloads)?;
-        cdp.call(None, "Browser.setDownloadBehavior", json!({"behavior": "allowAndName", "downloadPath": downloads.to_string_lossy(), "eventsEnabled": true})).await?;
-        // Even a saved permission from a previous version must never expose the server.
-        cdp.call(
-            None,
-            "Browser.setPermission",
-            json!({"permission":{"name":"geolocation"},"setting":"denied"}),
-        )
-        .await?;
-        for (origin, perm, setting) in site_permissions(k, profile)? {
-            if perm.eq_ignore_ascii_case("geolocation") {
-                continue;
-            }
-            let _ = cdp
-                .call(
-                    None,
-                    "Browser.setPermission",
-                    json!({"permission": {"name": perm}, "setting": setting, "origin": origin}),
-                )
-                .await;
-        }
-        let blank: Vec<String> = cdp
-            .call(None, "Target.getTargets", json!({}))
-            .await?
-            .get("targetInfos")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter(|t| t["type"] == "page")
-                    .filter_map(|t| t["targetId"].as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let last_used = AtomicI64::new(k.now());
-        let running = Arc::new(Running {
-            chrome,
-            headless,
-            gate: gate.clone(),
-            workers: Mutex::default(),
-            from: Default::default(),
-            last_used,
-        });
-        lock(&self.running).insert(profile.to_string(), running);
-        tokio::spawn(guard(k.clone(), Hub::of(k)?, gate, cdp.clone(), asked));
-        tokio::spawn(pump(
-            k.clone(),
-            Hub::of(k)?,
-            profile.to_string(),
-            ws.clone(),
-            cdp.clone(),
-            downloads,
-            seen,
-        ));
-        let open: Vec<(String, String, Option<String>)> = k.db().read(|c| {
-            let mut q = c.prepare(
-                "SELECT id, url, opener FROM browser_tabs WHERE profile_id=? AND state!='closed' ORDER BY created_at",
-            )?;
-            Ok(q.query_map([profile], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .collect::<rusqlite::Result<_>>()?)
-        })?;
-        for (id, url, opener) in open {
-            if let Err(e) = self.restore(k, &ws, profile, &id, &url, opener).await {
-                tracing::warn!(tab = %id, error = ?e, "could not restore a tab");
-            }
-        }
-        for t in blank {
-            let _ = cdp.call(None, "Target.closeTarget", json!({"targetId": t})).await;
-        }
-        Ok(())
-    }
-
-    /// Create a page for tab `id` and navigate it.
-    pub async fn attach_new(
-        &self,
-        k: &Kernel,
-        ws: &str,
-        profile: &str,
-        id: &str,
-        url: &str,
-    ) -> Result<Arc<LiveTab>> {
-        self.restore(k, ws, profile, id, url, None).await
-    }
-
+impl Hub {
     async fn restore(
         &self,
         k: &Kernel,
@@ -490,7 +402,7 @@ impl Hub {
     ) -> Result<Arc<LiveTab>> {
         let cdp = lock(&self.running)
             .get(profile)
-            .map(|r| r.chrome.cdp.clone())
+            .map(|r| r.cdp.clone())
             .ok_or_else(|| Error::unavailable("The browser is not running."))?;
         let target = cdp.call(None, "Target.createTarget", json!({"url": "about:blank"})).await?["targetId"]
             .as_str()
@@ -611,21 +523,6 @@ impl Hub {
         }
     }
 
-    pub(crate) async fn checkout_blank(
-        &self,
-        k: &Kernel,
-        ws: &str,
-        profile: &str,
-        tab: &str,
-    ) -> Result<Option<Arc<LiveTab>>> {
-        let _launch = self.launching.lock().await;
-        if !self.is_running(profile) {
-            return Ok(None);
-        }
-        let fresh = self.restore(k, ws, profile, tab, "about:blank", None).await?;
-        Ok(Some(fresh))
-    }
-
     pub async fn close_tab(&self, id: &str) {
         self.wait_for_attachment(id).await;
         let t = lock(&self.tabs).remove(id);
@@ -637,7 +534,7 @@ impl Hub {
     /// The hosts a running browser holds cookies for, as Chrome says; `None` when it is not running.
     pub async fn cookie_hosts(&self, profile: &str) -> Option<Vec<String>> {
         let r = lock(&self.running).get(profile).cloned()?;
-        let v = r.chrome.cdp.call(None, "Storage.getCookies", json!({})).await.ok()?;
+        let v = r.cdp.call(None, "Storage.getCookies", json!({})).await.ok()?;
         let mut out: Vec<String> = v["cookies"]
             .as_array()
             .into_iter()
@@ -651,21 +548,8 @@ impl Hub {
 
     /// Close a profile's browser. Its tabs stay open in the database and come back on next use.
     pub async fn stop_profile(&self, profile: &str) {
-        let r = lock(&self.running).remove(profile);
-        lock(&self.tabs).retain(|_, t| t.profile_id != profile);
-        Self::finish_stop(r).await;
-    }
-
-    async fn finish_stop(r: Option<Arc<Running>>) {
-        if let Some(r) = r {
-            let _ = r.chrome.cdp.call(None, "Browser.close", json!({})).await;
-            // Let it close its windows and save its profile before the rest is ended.
-            for _ in 0..50 {
-                if r.chrome.cdp.closed() {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-            }
+        if let Err(error) = self.profile_session(profile).await.stop().await {
+            tracing::warn!(%profile, ?error, "could not stop browser");
         }
     }
 
@@ -688,7 +572,7 @@ pub fn wall() -> i64 {
 }
 
 pub fn profile_dir(k: &Kernel, profile: &str) -> Result<PathBuf> {
-    if !profile.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if profile.is_empty() || !profile.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(Error::invalid("That profile id is not valid."));
     }
     Ok(k.home().dir("browser")?.join("profiles").join(profile))
@@ -703,16 +587,19 @@ fn site_permissions(k: &Kernel, profile: &str) -> Result<Vec<(String, String, St
     })
 }
 
-fn tab_by_session(hub: &Hub, session: &str) -> Option<Arc<LiveTab>> {
-    lock(&hub.tabs).values().find(|t| t.session == session).cloned()
+fn tab_by_session(hub: &Hub, cdp: &Arc<dyn Cdp>, session: &str) -> Option<Arc<LiveTab>> {
+    lock(&hub.tabs).values().find(|t| Arc::ptr_eq(&t.cdp, cdp) && t.session == session).cloned()
 }
 /// The tab a session belongs to: its page's own, or that of a frame in it.
-fn tab_of(hub: &Hub, session: &str) -> Option<Arc<LiveTab>> {
-    let of = |t: &&Arc<LiveTab>| t.session == session || lock(&t.frames).iter().any(|f| f.session == session);
+fn tab_of(hub: &Hub, cdp: &Arc<dyn Cdp>, session: &str) -> Option<Arc<LiveTab>> {
+    let of = |t: &&Arc<LiveTab>| {
+        Arc::ptr_eq(&t.cdp, cdp)
+            && (t.session == session || lock(&t.frames).iter().any(|f| f.session == session))
+    };
     lock(&hub.tabs).values().find(of).cloned()
 }
-fn tab_by_target(hub: &Hub, target: &str) -> Option<Arc<LiveTab>> {
-    lock(&hub.tabs).values().find(|t| t.target == target).cloned()
+fn tab_by_target(hub: &Hub, cdp: &Arc<dyn Cdp>, target: &str) -> Option<Arc<LiveTab>> {
+    lock(&hub.tabs).values().find(|t| Arc::ptr_eq(&t.cdp, cdp) && t.target == target).cloned()
 }
 
 /// The frames of a page or of a frame in another process that share its process.
@@ -733,15 +620,18 @@ async fn frames_of(t: &LiveTab, session: &str) {
 async fn guard(
     k: Kernel,
     hub: Arc<Hub>,
-    gate: Arc<Gate>,
-    cdp: Arc<dyn Cdp>,
+    running: Arc<Running>,
     mut rx: tokio::sync::broadcast::Receiver<CdpEvent>,
 ) {
     use tokio::sync::broadcast::error::RecvError;
     // Windows as they are opened, by target: who opened them, and whether it hears from them.
     let mut windows: HashMap<String, (String, bool)> = HashMap::new();
     loop {
-        let ev = match rx.recv().await {
+        let next = tokio::select! {
+            _ = running.stopping.cancelled() => break,
+            event = rx.recv() => event,
+        };
+        let ev = match next {
             Ok(e) if e.method == "Fetch.requestPaused" => e,
             Ok(e) if e.method == "Target.targetCreated" => {
                 let i = &e.params["targetInfo"];
@@ -762,15 +652,16 @@ async fn guard(
             }
             Err(RecvError::Closed) => break,
         };
-        let (k, hub, gate, cdp) = (k.clone(), hub.clone(), gate.clone(), cdp.clone());
+        let (k, hub, running) = (k.clone(), hub.clone(), running.clone());
         let new = ev.params["frameId"].as_str().and_then(|f| windows.get(f)).cloned();
         tokio::spawn(async move {
+            let (gate, cdp) = (&running.gate, &running.cdp);
             let frame = ev.params["frameId"].as_str().unwrap_or("").to_string();
             let tabs = || -> Vec<Arc<LiveTab>> {
-                lock(&hub.tabs).values().filter(|t| t.profile_id == gate.profile).cloned().collect()
+                lock(&hub.tabs).values().filter(|t| Arc::ptr_eq(&t.cdp, cdp)).cloned().collect()
             };
             if gate::answered(&ev.params) {
-                let mut a = gate::coming_back(&gate, &tabs(), &ev.params);
+                let mut a = gate::coming_back(gate, &tabs(), &ev.params);
                 // Chrome takes a policy from headers given with the whole answer, not from headers
                 // changed on the way: the page is handed over again, as it came, with one more.
                 if a.params.get("responseHeaders").is_some() {
@@ -798,9 +689,7 @@ async fn guard(
             if new.is_none() && (gate::matters(&ev.params, true) || ev.params["resourceType"] == "Document") {
                 // A frame or a window that was made just now is not known yet.
                 for _ in 0..40 {
-                    let worker = lock(&hub.running)
-                        .get(&gate.profile)
-                        .is_some_and(|r| lock(&r.workers).contains(&frame));
+                    let worker = lock(&running.workers).contains(&frame);
                     if worker || tabs().iter().any(|t| t.has_frame(&frame)) {
                         break;
                     }
@@ -808,8 +697,14 @@ async fn guard(
                 }
             }
             // Noted before the page is let load, so nothing on it runs on a site not yet known.
-            if let Err(e) = gate.passes(&k, &ev.params, &gate::chain(&tabs(), &frame, &new), &new) {
-                tracing::warn!(error = ?e, "could not note where somebody is signed in");
+            {
+                let _writes = lock(&running.gate_writes);
+                if running.stopping.is_cancelled() {
+                    return;
+                }
+                if let Err(e) = gate.passes(&k, &ev.params, &gate::chain(&tabs(), &frame, &new), &new) {
+                    tracing::warn!(error = ?e, "could not note where somebody is signed in");
+                }
             }
             // Where it goes counts (rule 2): which sites this browser holds a cookie for, asked of
             // Chrome when a page sends to a site of another.
@@ -823,21 +718,29 @@ async fn guard(
                     sites.map(|d| gate::base(&format!("http://{}/", d.trim_start_matches('.')))).collect(),
                 );
             }
-            let a = gate::answer(&gate, &tabs(), &ev.params, &new);
-            if let Err(e) = gate.save(&k) {
-                tracing::warn!(error = ?e, "could not write down what was held");
-            }
-            if a.owner_on.is_some()
-                && let Err(e) = gate.used_by_owner(&k)
-            {
-                tracing::warn!(error = ?e, "could not note where the owner is signed in");
-            }
+            let a = {
+                let _writes = lock(&running.gate_writes);
+                if running.stopping.is_cancelled() {
+                    return;
+                }
+                let a = gate::answer(gate, &tabs(), &ev.params, &new);
+                if let Err(e) = gate.save(&k) {
+                    tracing::warn!(error = ?e, "could not write down what was held");
+                }
+                if a.owner_on.is_some()
+                    && let Err(e) = gate.used_by_owner(&k)
+                {
+                    tracing::warn!(error = ?e, "could not note where the owner is signed in");
+                }
+                a
+            };
             let _ = cdp.call(ev.session.as_deref(), a.method, a.params).await;
         });
     }
 }
 
 /// Follow one browser's events until it closes.
+#[allow(clippy::too_many_arguments)]
 async fn pump(
     k: Kernel,
     hub: Arc<Hub>,
@@ -845,15 +748,22 @@ async fn pump(
     ws: String,
     cdp: Arc<dyn Cdp>,
     downloads: PathBuf,
+    stopping: CancellationToken,
     mut rx: tokio::sync::broadcast::Receiver<CdpEvent>,
 ) {
     let mut pending_downloads: HashMap<String, (String, Option<String>)> = HashMap::new();
     loop {
-        let ev: CdpEvent = match rx.recv().await {
+        let next = tokio::select! {
+            _ = stopping.cancelled() => return,
+            event = rx.recv() => event,
+        };
+        let ev: CdpEvent = match next {
             Ok(e) => e,
             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                 // A lost event could have been a navigation or frame detachment.
-                hub.invalidate_profile_refs(&profile, false);
+                for tab in lock(&hub.tabs).values().filter(|t| Arc::ptr_eq(&t.cdp, &cdp)) {
+                    lock(&tab.refs).invalidate();
+                }
                 continue;
             }
             Err(_) => break,
@@ -862,8 +772,7 @@ async fn pump(
             tracing::debug!(error = ?e, "browser event not handled");
         }
     }
-    lock(&hub.running).remove(&profile);
-    lock(&hub.tabs).retain(|_, t| t.profile_id != profile);
+    lock(&hub.tabs).retain(|_, t| !Arc::ptr_eq(&t.cdp, &cdp));
     k.signal(Some(&ws), &format!("browser:{profile}"), "stopped", json!({}));
 }
 
@@ -882,7 +791,7 @@ async fn handle(
     match ev.method.as_str() {
         "Target.targetInfoChanged" => {
             let info = &p["targetInfo"];
-            if let Some(t) = info["targetId"].as_str().and_then(|id| tab_by_target(hub, id)) {
+            if let Some(t) = info["targetId"].as_str().and_then(|id| tab_by_target(hub, cdp, id)) {
                 let (url, title) = (info["url"].as_str().unwrap_or(""), info["title"].as_str().unwrap_or(""));
                 if !url.is_empty() {
                     *lock(&t.url) = url.into();
@@ -896,6 +805,7 @@ async fn handle(
             let info = &p["targetInfo"];
             if matches!(info["type"].as_str(), Some("service_worker" | "shared_worker"))
                 && let (Some(id), Some(r)) = (info["targetId"].as_str(), lock(&hub.running).get(profile))
+                && Arc::ptr_eq(&r.cdp, cdp)
             {
                 lock(&r.workers).insert(id.into());
                 // To hear of its web sockets.
@@ -907,23 +817,39 @@ async fn handle(
             let (Some(target), Some(opener)) = (info["targetId"].as_str(), info["openerId"].as_str()) else {
                 return Ok(());
             };
-            if info["type"] != "page" || tab_by_target(hub, target).is_some() {
+            if info["type"] != "page" {
                 return Ok(());
             }
-            let Some(parent) = tab_by_target(hub, opener) else { return Ok(()) };
+            // A queued event from a stopped browser cannot admit a tab into a restarted profile.
+            let _session = hub.profile_session(profile).await;
+            if cdp.closed() || tab_by_target(hub, cdp, target).is_some() {
+                return Ok(());
+            }
+            let Some(parent) = tab_by_target(hub, cdp, opener) else { return Ok(()) };
+            if parent.workspace_id != ws || parent.profile_id != profile {
+                return Ok(());
+            }
             // A popup or a link opened in a new tab: it becomes a tab of its own, for the same driver.
             let id = new_id("tab");
             let attaching = hub.attaching(&id);
             let url = info["url"].as_str().unwrap_or("").to_string();
             let public_url = if crate::checkout::tracking(&parent) { "about:blank" } else { &url };
-            k.db().write(|tx| {
-                tx.execute(
-                    "INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,opener,created_at,updated_at) SELECT ?,workspace_id,profile_id,agent_id,?,'','agent',?,?,? FROM browser_tabs WHERE id=?",
-                    params![id, public_url, parent.id, tx.now, tx.now, parent.id],
+            let admitted = k.db().write(|tx| {
+                let n = tx.execute(
+                    "INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,opener,created_at,updated_at)
+                     SELECT ?,t.workspace_id,t.profile_id,t.agent_id,?,'','agent',?,?,? FROM browser_tabs t
+                     JOIN browser_profiles p ON p.id=t.profile_id AND p.workspace_id=t.workspace_id
+                     WHERE t.id=? AND t.workspace_id=? AND t.profile_id=? AND t.state!='closed'",
+                    params![id, public_url, parent.id, tx.now, tx.now, parent.id, ws, profile],
                 )?;
-                tx.emit(NewEvent::new(ws, "browser_tabs", "created", &id, json!({"opener": parent.id, "url": public_url})))?;
-                Ok(())
+                if n != 0 {
+                    tx.emit(NewEvent::new(ws, "browser_tabs", "created", &id, json!({"opener": parent.id, "url": public_url})))?;
+                }
+                Ok(n != 0)
             })?;
+            if !admitted {
+                return Ok(());
+            }
             let heard = info["canAccessOpener"] == true;
             let t =
                 hub.attach(k, ws, profile, &id, target, Some(parent.id.clone()), heard, cdp.clone()).await?;
@@ -937,7 +863,8 @@ async fn handle(
             k.signal(Some(ws), &parent.id, "popup", json!({"tab": id, "url": public_url}));
         }
         "Target.targetDestroyed" => {
-            if let Some(t) = p["targetId"].as_str().and_then(|id| tab_by_target(hub, id)) {
+            let _session = hub.profile_session(profile).await;
+            if let Some(t) = p["targetId"].as_str().and_then(|id| tab_by_target(hub, cdp, id)) {
                 lock(&hub.tabs).remove(&t.id);
                 k.db().write(|tx| {
                     let state: String =
@@ -954,7 +881,7 @@ async fn handle(
             if matches!(info["type"].as_str(), Some("worker" | "service_worker" | "shared_worker"))
                 && let Some(s) = p["sessionId"].as_str()
             {
-                if let Some(r) = lock(&hub.running).get(profile) {
+                if let Some(r) = lock(&hub.running).get(profile).filter(|r| Arc::ptr_eq(&r.cdp, cdp)) {
                     lock(&r.from).insert(s.into(), info["url"].as_str().unwrap_or("").into());
                 }
                 let (cdp, s) = (cdp.clone(), s.to_string());
@@ -966,7 +893,7 @@ async fn handle(
             }
             if info["type"] == "iframe"
                 && let (Some(parent), Some(s)) =
-                    (ev.session.as_deref().and_then(|s| tab_of(hub, s)), p["sessionId"].as_str())
+                    (ev.session.as_deref().and_then(|s| tab_of(hub, cdp, s)), p["sessionId"].as_str())
             {
                 lock(&parent.frames).push(Frame {
                     session: s.into(),
@@ -993,20 +920,20 @@ async fn handle(
         | "Runtime.executionContextDestroyed"
         | "Runtime.executionContextsCleared"
         | "Runtime.bindingCalled" => {
-            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) {
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, cdp, s)) {
                 crate::location::event(k, &t, &ev.method, p);
             }
         }
         "Page.frameAttached" => {
             if let (Some(t), Some(id)) =
-                (ev.session.as_deref().and_then(|s| tab_of(hub, s)), p["frameId"].as_str())
+                (ev.session.as_deref().and_then(|s| tab_of(hub, cdp, s)), p["frameId"].as_str())
             {
                 lock(&t.inner).insert(id.into());
             }
         }
         "Target.detachedFromTarget" => {
             if let Some(s) = p["sessionId"].as_str() {
-                for t in lock(&hub.tabs).values() {
+                for t in lock(&hub.tabs).values().filter(|t| Arc::ptr_eq(&t.cdp, cdp)) {
                     let mut frames = lock(&t.frames);
                     let count = frames.len();
                     frames.retain(|f| f.session != s);
@@ -1014,14 +941,14 @@ async fn handle(
                         lock(&t.refs).invalidate();
                     }
                 }
-                if let Some(r) = lock(&hub.running).get(profile) {
+                if let Some(r) = lock(&hub.running).get(profile).filter(|r| Arc::ptr_eq(&r.cdp, cdp)) {
                     lock(&r.from).remove(s);
                 }
             }
         }
         "Page.navigatedWithinDocument" => {
             // A single-page app can keep the same nodes while showing another record.
-            if let Some(t) = ev.session.as_deref().and_then(|s| tab_of(hub, s)) {
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_of(hub, cdp, s)) {
                 if p["frameId"] == t.target {
                     view::navigated(k, hub, &t, json!({}));
                 } else {
@@ -1030,16 +957,16 @@ async fn handle(
             }
         }
         "Page.frameDetached" => {
-            if let Some(t) = ev.session.as_deref().and_then(|s| tab_of(hub, s)) {
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_of(hub, cdp, s)) {
                 lock(&t.refs).invalidate();
             }
         }
         "Page.frameNavigated" => {
             let f = &p["frame"];
-            let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) else {
+            let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, cdp, s)) else {
                 // A child frame session navigated: keep its address current.
                 if let Some(s) = ev.session.as_deref()
-                    && let Some(t) = tab_of(hub, s)
+                    && let Some(t) = tab_of(hub, cdp, s)
                 {
                     for fr in lock(&t.frames)
                         .iter_mut()
@@ -1072,7 +999,7 @@ async fn handle(
             }
         }
         "Page.javascriptDialogOpening" => {
-            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) {
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, cdp, s)) {
                 let d = Dialog {
                     kind: p["type"].as_str().unwrap_or("alert").into(),
                     message: p["message"].as_str().unwrap_or("").into(),
@@ -1083,25 +1010,28 @@ async fn handle(
             }
         }
         "Page.javascriptDialogClosed" => {
-            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, s)) {
+            if let Some(t) = ev.session.as_deref().and_then(|s| tab_by_session(hub, cdp, s)) {
                 *lock(&t.dialog) = None;
             }
         }
         "Network.webSocketCreated" | "Network.webSocketFrameSent" | "Network.webSocketFrameReceived" => {
             let Some(s) = ev.session.as_deref() else { return Ok(()) };
-            let Some(r) = lock(&hub.running).get(profile).cloned() else { return Ok(()) };
+            let Some(r) = lock(&hub.running).get(profile).filter(|r| Arc::ptr_eq(&r.cdp, cdp)).cloned()
+            else {
+                return Ok(());
+            };
             let frame = |t: &Arc<LiveTab>| {
                 let f = lock(&t.frames);
                 f.iter().find(|f| f.session == s).map(|f| f.url.clone()).unwrap_or_else(|| t.address())
             };
             let worker = lock(&r.from).get(s).cloned();
-            if let Some(from) = worker.or_else(|| tab_of(hub, s).as_ref().map(frame)) {
+            if let Some(from) = worker.or_else(|| tab_of(hub, cdp, s).as_ref().map(frame)) {
                 r.gate.line(&from, p["url"].as_str());
             }
         }
         "Network.requestWillBeSent" => {
             if let (Some(t), Some(id)) =
-                (ev.session.as_deref().and_then(|s| tab_by_session(hub, s)), p["requestId"].as_str())
+                (ev.session.as_deref().and_then(|s| tab_by_session(hub, cdp, s)), p["requestId"].as_str())
             {
                 lock(&t.inflight).insert(id.to_string(), wall());
                 t.last_net.store(wall(), Ordering::SeqCst);
@@ -1110,7 +1040,7 @@ async fn handle(
         "Network.loadingFinished" | "Network.loadingFailed" => {
             // A frame's request can finish on the frame's own session.
             if let Some(id) = p["requestId"].as_str() {
-                for t in lock(&hub.tabs).values() {
+                for t in lock(&hub.tabs).values().filter(|t| Arc::ptr_eq(&t.cdp, cdp)) {
                     if lock(&t.inflight).remove(id).is_some() {
                         t.last_net.store(wall(), Ordering::SeqCst);
                     }
@@ -1121,7 +1051,7 @@ async fn handle(
             if let Some(s) = ev.session.as_deref() {
                 let _ =
                     cdp.call(Some(s), "Page.screencastFrameAck", json!({"sessionId": p["sessionId"]})).await;
-                if let Some(t) = tab_by_session(hub, s)
+                if let Some(t) = tab_by_session(hub, cdp, s)
                     && let Some(document) = t.screencast_document(&p["metadata"])
                 {
                     k.signal(Some(ws), &t.id, "frame", json!({"document":document, "data": p["data"], "width": p["metadata"]["deviceWidth"], "height": p["metadata"]["deviceHeight"], "at": p["metadata"]["timestamp"]}));
@@ -1278,6 +1208,9 @@ pub async fn refresh(k: &Kernel, ws: &str, t: &LiveTab) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod profile_reset_tests;
 
 #[cfg(test)]
 mod view_tests;

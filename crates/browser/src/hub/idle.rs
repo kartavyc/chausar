@@ -27,16 +27,19 @@ impl Hub {
         let stop = k.stopping();
         let stale: Vec<_> = lock(&self.running)
             .iter()
-            .filter(|(_, r)| r.chrome.cdp.closed() || now - r.last_used.load(Ordering::SeqCst) > idle)
-            .map(|(p, r)| (p.clone(), r.chrome.cdp.clone()))
+            .filter(|(_, r)| {
+                r.stopping.is_cancelled() || r.cdp.closed() || now - r.last_used.load(Ordering::SeqCst) > idle
+            })
+            .map(|(p, r)| (p.clone(), r.clone()))
             .collect();
-        for (profile, cdp) in stale {
+        for (profile, candidate) in stale {
+            let cdp = &candidate.cdp;
             let tabs: Vec<_> = lock(&self.tabs)
                 .values()
-                .filter(|t| Arc::ptr_eq(&t.cdp, &cdp))
+                .filter(|t| Arc::ptr_eq(&t.cdp, cdp))
                 .map(|t| (t.clone(), t.view_generation.load(Ordering::SeqCst)))
                 .collect();
-            if !cdp.closed() {
+            if !cdp.closed() && !candidate.stopping.is_cancelled() {
                 if busy(k, &profile, &tabs) {
                     continue;
                 }
@@ -50,25 +53,27 @@ impl Hub {
                 }
             }
             // A use, new tab or even a restart could have happened during the probe.
-            let stopped = {
-                let mut running = lock(&self.running);
+            let Ok(guard) = self.profile_lock(&profile).try_lock_owned() else { continue };
+            let session = ProfileSession { hub: self, id: &profile, _lock: guard };
+            {
+                let running = lock(&self.running);
                 let Some(r) = running.get(&profile) else { continue };
-                if !Arc::ptr_eq(&r.chrome.cdp, &cdp) {
+                if !Arc::ptr_eq(r, &candidate) {
                     continue;
                 }
-                let mut live = lock(&self.tabs);
-                if !cdp.closed() {
+                if !cdp.closed() && !candidate.stopping.is_cancelled() {
+                    let live = lock(&self.tabs);
                     let unchanged = live.values().filter(|t| t.profile_id == profile).count() == tabs.len()
                         && tabs.iter().all(|(t, _)| live.get(&t.id).is_some_and(|l| Arc::ptr_eq(l, t)));
                     if !unchanged || now - r.last_used.load(Ordering::SeqCst) <= idle {
                         continue;
                     }
                 }
-                live.retain(|_, t| !Arc::ptr_eq(&t.cdp, &cdp));
-                running.remove(&profile)
-            };
+            }
             tracing::info!(%profile, "stopping an idle browser");
-            Self::finish_stop(stopped).await;
+            if let Err(error) = session.stop().await {
+                tracing::warn!(%profile, ?error, "could not stop idle browser");
+            }
         }
     }
 }

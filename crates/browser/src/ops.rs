@@ -648,7 +648,7 @@ async fn confirmation(c: &Ctx, tab: &str) -> Option<(String, String)> {
 /// The tab, live, and allowed to be driven by this caller.
 pub(crate) async fn drive(c: &Ctx, tab: &str) -> Result<(Tab, Arc<LiveTab>)> {
     check_turn(c, tab)?;
-    let live = hub(c)?.ensure(&c.k, tab).await?;
+    let live = hub(c)?.ensure(c, tab).await?;
     crate::checkout::check(c, &live).await?;
     // Attaching or restoring a tab can outlast a grant or an owner takeover.
     Ok((check_turn(c, tab)?, live))
@@ -2238,6 +2238,8 @@ pub fn register(s: &mut Setup) {
         if name == Some("") {
             return Err(Error::invalid("Give the profile a name."));
         }
+        let h = hub(&c)?;
+        let session = h.profile_session(&i.id).await;
         let restart = c.write(|tx| {
             let old: bool = tx.query_row(
                 "SELECT headless FROM browser_profiles WHERE id=? AND workspace_id=? AND kind!='system'",
@@ -2258,7 +2260,7 @@ pub fn register(s: &mut Setup) {
         })?;
         // A label change must not discard the current page or an unsent form.
         if restart {
-            hub(&c)?.stop_profile(&i.id).await;
+            session.stop().await?;
         }
         Ok(json!({"id": i.id, "restarted": restart}))
     });
@@ -2305,12 +2307,17 @@ pub fn register(s: &mut Setup) {
             let default = crate::defaults::resolve(&c, &ws, i.profile.as_deref(), i.own_profile)?;
             let selected = default.as_deref().filter(|p| !matches!(*p, "shared" | "own"));
             let profile = profile_for(&c, &ws, i.profile.as_deref().or(selected), i.own_profile || default.as_deref() == Some("own"))?;
-            may_open(&c, &profile, &url)?;
             let id = new_id("tab");
             let h = hub(&c)?;
+            let session = h.profile_session(&profile).await;
+            may_open(&c, &profile, &url)?;
             let attaching = h.attaching(&id);
             let agent = c.actor.agent_id().map(str::to_string);
             c.write(|tx| {
+                crate::profiles::require_managed(tx, &ws, &profile)?;
+                if !crate::profiles::may_use_in(tx, &ws, &c.actor, &profile)? {
+                    return Err(crate::profiles::denied());
+                }
                 if let (Some(agent), Some(choice)) = (agent.as_deref(), default.as_deref()) {
                     crate::defaults::recheck(tx, &ws, agent, choice)?;
                 }
@@ -2319,14 +2326,15 @@ pub fn register(s: &mut Setup) {
                 Ok(())
             })?;
             let t = if h.is_running(&profile) {
-                h.attach_new(&c.k, &ws, &profile, &id, &url).await?
+                session.attach_new(&c.k, &ws, &id, &url).await?
             } else {
-                h.start_profile(&c.k, &profile).await?;
+                session.start(&c.k, &ws).await?;
                 h.live(&id).ok_or_else(|| Error::unavailable("The tab could not be opened."))?
             };
             // Pin the original driver before releasing callers waiting for attachment.
             let view = DispatchView::new(&t, TabState::Agent);
             drop(attaching);
+            drop(session);
             if t.network_failed.load(Ordering::SeqCst) { return Err(crate::network::unavailable()); }
             page::settle(&t, Duration::from_secs(10)).await;
             record(&c, &t, "browser.open", json!({"url": url}), &url)?;
@@ -2663,7 +2671,7 @@ pub fn register(s: &mut Setup) {
             if embedded {
                 c.before_acting()?;
                 let h = hub(&c)?;
-                let t = h.ensure(&c.k, &i.tab).await?;
+                let t = h.ensure(&c, &i.tab).await?;
                 h.select_headless(&t).await?;
             }
             Ok(json!({"tab": i.tab}))
@@ -2681,7 +2689,7 @@ pub fn register(s: &mut Setup) {
         let t = if i.handoff.is_some() {
             h.live(&i.tab).ok_or_else(handoff::changed)?
         } else {
-            h.ensure(&c.k, &i.tab).await?
+            h.ensure(&c, &i.tab).await?
         };
         let mut control = t.control.lock().await;
         if i.handoff.is_some() && !h.live(&i.tab).is_some_and(|live| Arc::ptr_eq(&live, &t)) {
@@ -2755,8 +2763,11 @@ pub fn register(s: &mut Setup) {
         if i.handoff.is_some() && i.note.is_some() {
             return Err(handoff::changed());
         }
-        checked_tab(&c, &i.tab)?;
+        let profile = checked_tab(&c, &i.tab)?.profile_id;
         let h = hub(&c)?;
+        // Keep checkout replacement and its durable hand-back together. Take the profile
+        // lock before tab control. Reset never waits on tab control or attachment.
+        let session = h.profile_session(&profile).await;
         let live = h.live(&i.tab);
         let mut control = match &live {
             Some(t) => Some(t.control.lock().await),
@@ -2790,7 +2801,7 @@ pub fn register(s: &mut Setup) {
                 h.gate(&c.k, &ws, &t.profile_id)?.shut(&h.family(t));
                 h.discard_checkout(t).await?;
             }
-            h.checkout_blank(&c.k, &ws, &row.profile_id, &i.tab).await?
+            session.checkout_blank(&c.k, &ws, &i.tab).await?
         } else if i.clear_checkout {
             return Err(crate::reader::unavailable());
         } else {
@@ -2810,6 +2821,7 @@ pub fn register(s: &mut Setup) {
         if let Some(t) = fresh {
             crate::checkout::clear(&t);
         }
+        drop(session);
         if let Some(t) = h.live(&i.tab) {
             t.control_changed();
             t.person.store(false, Ordering::SeqCst);
@@ -2833,7 +2845,7 @@ pub fn register(s: &mut Setup) {
             let row = hub::load(&c.k, &ws, &i.tab)?;
             // Several views may watch one tab (the Browser screen and a side panel).
             if i.on {
-                let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
+                let t = hub(&c)?.ensure(&c, &i.tab).await?;
                 t.view_generation.fetch_add(1, Ordering::SeqCst);
                 screencast(&t, row.state == TabState::Person).await?;
                 t.watching.fetch_add(1, Ordering::SeqCst);
@@ -2860,7 +2872,7 @@ pub fn register(s: &mut Setup) {
                 return Err(Error::new(Code::NotAllowedNow, "Take over the tab first.")
                     .recovery("Press Take over, then use the page."));
             }
-            let t = hub(&c)?.ensure(&c.k, &i.tab).await?;
+            let t = hub(&c)?.ensure(&c, &i.tab).await?;
             let mut control = t.control.lock().await;
             if hub::load(&c.k, &ws, &i.tab)?.state != TabState::Person {
                 return Err(Error::new(Code::NotAllowedNow, "Take over the tab first."));
@@ -3069,15 +3081,15 @@ pub fn register(s: &mut Setup) {
         let ws = c.workspace()?.to_string();
         let profile = ensure_profile(&c, &ws, ProfileKind::System, None, "Printing")?;
         let h = hub(&c)?;
-        if !h.is_running(&profile) {
-            h.start_profile(&c.k, &profile).await?;
-        }
         let html_path = c.k.home().dir("tmp")?.join(format!(".chausar-print-{}.html", new_id("p")));
         std::fs::write(&html_path, &i.html)?;
         let id = new_id("print");
         let url = format!("file://{}", html_path.display());
         let res = async {
-            let t = h.attach_new(&c.k, &ws, &profile, &id, &url).await?;
+            let session = h.profile_session(&profile).await;
+            session.start(&c.k, &ws).await?;
+            let t = session.attach_new(&c.k, &ws, &id, &url).await?;
+            drop(session);
             page::settle(&t, Duration::from_secs(15)).await;
             let _ = page::eval(&t, "document.fonts ? document.fonts.ready.then(() => true) : true").await;
             let footer = "<div style=\"font-size:8px;width:100%;text-align:center;color:#888;font-family:sans-serif\"><span class=\"pageNumber\"></span> / <span class=\"totalPages\"></span></div>";

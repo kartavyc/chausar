@@ -2,9 +2,9 @@
 //! sign-ins. A profile is a Chrome folder of its own; what it keeps (cookies, sessions) is what an
 //! agent borrows when it uses it, so the owner says which agents may.
 
-use crate::hub::{self, Hub};
+use crate::hub::Hub;
 use crate::model::{ProfileKind, Tab, TabEvent};
-use chausar_kernel::{Actor, Code, Ctx, DONE, Effect, Error, Facts, NewEvent, Op, Result, Setup};
+use chausar_kernel::{Actor, Code, Ctx, DONE, Effect, Error, Facts, NewEvent, Op, Result, Setup, Tx};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -70,7 +70,7 @@ fn let_agent_in(c: &Ctx, id: &str) -> Result<bool> {
     Ok(agents_of(c, id)?.iter().any(|a| a == agent))
 }
 
-fn denied() -> Error {
+pub(crate) fn denied() -> Error {
     Error::new(Code::Denied, "You are not allowed to use that browser profile.")
         .recovery("Ask the owner to let you use it, or use the shared browser.")
 }
@@ -131,6 +131,31 @@ pub(crate) fn may_use_in(db: &rusqlite::Connection, ws: &str, actor: &Actor, pro
         )
         .optional()?;
     Ok(row.is_some_and(|(kind, of_agent, granted)| permits(actor, kind, of_agent.as_deref(), granted)))
+}
+
+pub(crate) fn require_managed(db: &rusqlite::Connection, ws: &str, profile: &str) -> Result<()> {
+    let found: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM browser_profiles WHERE id=? AND workspace_id=? AND kind!='system')",
+        params![profile, ws],
+        |r| r.get(0),
+    )?;
+    if !found {
+        return Err(Error::not_found("browser profile", profile));
+    }
+    Ok(())
+}
+
+pub(crate) fn close_profile_tabs(tx: &Tx, ws: &str, profile: &str) -> Result<u32> {
+    // The caller has stopped Chrome under the admission lock. Select and close in the
+    // same transaction so a concurrent explicit close also cannot leave a stale snapshot.
+    let mut q =
+        tx.prepare("SELECT id FROM browser_tabs WHERE workspace_id=? AND profile_id=? AND state!='closed'")?;
+    let open: Vec<String> =
+        q.query_map(params![ws, profile], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    for tab in &open {
+        tx.advance::<crate::model::HandoffMachine>(tab, TabEvent::Close, None)?;
+    }
+    Ok(open.len() as u32)
 }
 
 pub fn register(s: &mut Setup) {
@@ -204,43 +229,20 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ForgetIn| async move {
             crate::saved_signins::require_profile_reset_owner(&c)?;
             let ws = c.workspace()?.to_string();
-            let found: Option<ProfileKind> = c.read(|db| {
-                Ok(db
-                    .query_row(
-                        "SELECT kind FROM browser_profiles WHERE id=? AND workspace_id=?",
-                        params![i.id, ws],
-                        |r| chausar_kernel::enum_col(r, "kind"),
-                    )
-                    .optional()?)
-            })?;
-            match found {
-                None | Some(ProfileKind::System) => return Err(Error::not_found("browser profile", &i.id)),
-                Some(_) => {}
-            }
-            let dir = hub::profile_dir(&c.k, &i.id)?;
+            c.read(|db| require_managed(db, &ws, &i.id))?;
             let h = Hub::of(&c.k)?;
-            let open: Vec<String> = c.read(|db| {
-                let mut q = db.prepare("SELECT id FROM browser_tabs WHERE profile_id=? AND state!='closed'")?;
-                Ok(q.query_map([&i.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
-            })?;
-            // Chrome must be gone before its folder is, or it writes the sign-ins back.
-            h.stop_profile(&i.id).await;
-            for tab in &open {
-                h.close_tab(tab).await;
-            }
-            if dir.exists() {
-                std::fs::remove_dir_all(&dir)?;
-            }
+            let session = h.profile_session(&i.id).await;
+            c.read(|db| require_managed(db, &ws, &i.id))?;
+            c.before_acting()?;
+            session.remove_data(&c.k).await?;
             crate::saved_signins::reset_profile(&c, &ws, &i.id, |tx| {
-                for tab in &open {
-                    tx.advance::<crate::model::HandoffMachine>(tab, TabEvent::Close, None)?;
-                }
+                let tabs_closed = close_profile_tabs(tx, &ws, &i.id)?;
                 for table in ["browser_profile_agents", "browser_site_permissions", "browser_sites"] {
-                    tx.execute(&format!("DELETE FROM {table} WHERE profile_id=?"), [&i.id])?;
+                    tx.execute(&format!("DELETE FROM {table} WHERE workspace_id=? AND profile_id=?"), params![ws, i.id])?;
                 }
                 tx.execute("DELETE FROM browser_profiles WHERE id=? AND workspace_id=?", params![i.id, ws])?;
                 tx.emit(NewEvent::new(&ws, "browser_profiles", "forgotten", &i.id, json!({})))?;
-                Ok(Forgotten { id: i.id.clone(), tabs_closed: open.len() as u32 })
+                Ok(Forgotten { id: i.id.clone(), tabs_closed })
             })
         },
     );

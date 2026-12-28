@@ -32,9 +32,15 @@ async fn a_new_popup_waits_for_its_own_session_and_respects_a_takeover() {
     let k = testkit::kernel(vec![Box::new(crate::BrowserModule)]).await;
     let ws = testkit::first_workspace(&k);
     let h = Hub::of(&k).unwrap();
+    h.forbid_launch.store(true, Ordering::SeqCst);
     let chrome = Arc::new(DelayedPopup::default());
     let cdp: Arc<dyn Cdp> = chrome.clone();
     k.db().write(|tx| {
+        tx.execute(
+            "INSERT INTO browser_profiles(id,workspace_id,name,kind,agent_id,headless,created_at,updated_at)
+             VALUES('profile',?,'Session','agent','tester',1,0,0)",
+            [&ws],
+        )?;
         tx.execute(
             "INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,created_at,updated_at)
              VALUES('one',?,'profile','tester','about:blank','','agent',0,0)",
@@ -57,21 +63,11 @@ async fn a_new_popup_waits_for_its_own_session_and_respects_a_takeover() {
         .read(|db| Ok(db.query_row("SELECT id FROM browser_tabs WHERE opener='one'", [], |r| r.get(0))?))
         .unwrap();
 
-    // An immediate reader must not try to restore or relaunch Chrome. No profile
-    // exists yet, so such a lookup would fail without ever starting a real process.
-    let mut first = pin!(h.ensure(&k, &id));
+    // An immediate reader waits for attachment while the already live parent stays usable.
+    let owner = testkit::owner(&k);
+    let mut first = pin!(h.ensure(&owner, &id));
     assert!(poll!(&mut first).is_pending());
-    assert!(poll!(pin!(h.ensure(&k, "one"))).is_ready());
-    k.db()
-        .write(|tx| {
-            tx.execute(
-                "INSERT INTO browser_profiles(id,workspace_id,name,kind,agent_id,headless,created_at,updated_at)
-                 VALUES('profile',?,'Session','agent','tester',1,0,0)",
-                [&ws],
-            )?;
-            Ok(())
-        })
-        .unwrap();
+    assert!(poll!(pin!(h.ensure(&owner, "one"))).is_ready());
     let agent = testkit::agent(&k, "tester");
     let mut action = pin!(crate::ops::drive(&agent, &id));
     assert!(poll!(&mut action).is_pending());
