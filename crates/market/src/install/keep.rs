@@ -356,6 +356,11 @@ pub async fn live(c: &Ctx, kind: ItemKind, id: &str) -> Option<Live> {
     let input = if r.by_name { json!({"name": id}) } else { json!({"id": id}) };
     let v = if kind == ItemKind::Skill {
         review_skill(c, id, false).await?
+    } else if kind == ItemKind::Agent && c.actor.agent_id().is_some() {
+        // An agent may request removal without permission to inspect other agents.
+        // Compare the workspace's saved profile privately, exposing only its stamp.
+        let review = c.k.ctx(chausar_kernel::Actor::system("market"), Some(c.workspace().ok()?));
+        review.call("agents.get", json!({"id": id})).await.ok()?
     } else {
         c.call(r.op, input).await.ok()?
     };

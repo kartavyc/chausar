@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 const OVERVIEW: &str = "overview";
 const NOTE_LIMIT: usize = 4_000;
 pub(super) const SCRIPT: &str = include_str!("reader_state.js");
-const STYLES: &str = include_str!("reader_state.css");
+pub(super) const STYLES: &str = include_str!("reader_state.css");
 
 #[derive(Deserialize, Serialize)]
 struct Target {

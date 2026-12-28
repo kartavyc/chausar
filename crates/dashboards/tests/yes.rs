@@ -47,6 +47,8 @@ async fn sharing_shows_every_name_and_number_and_a_changed_page_is_asked_again()
     // Every word of the published page is in the question, in order.
     let html = preview["html"].as_str().unwrap();
     assert!(page.contains(d["title"].as_str().unwrap()), "{page}");
+    assert!(html.contains("reader-state"));
+    assert!(!page.contains("#reader-state") && !page.contains("getElementById"));
     // All but the time it is made, which the yes does not tie.
     for w in chausar_dashboards::yes::words(html).lines().filter(|l| !l.contains(" as of ")) {
         assert!(page.contains(w), "{w} is on the page but not in the question:\n{page}");

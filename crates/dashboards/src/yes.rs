@@ -13,6 +13,11 @@ use serde_json::Value;
 /// HTML that is published, so nothing on it is left out.
 pub fn words(html: &str) -> String {
     let body = html.split_once("<body>").map_or(html, |(_, b)| b);
+    // The private reader panel is in the body. Keep its page names, leaving out
+    // only the fixed application stylesheet and script, never report text.
+    let body = body
+        .replace(&format!("<style>{}</style>", crate::reader_state::STYLES), "")
+        .replace(&format!("<script>{}</script>", crate::reader_state::SCRIPT), "");
     let (mut out, mut tag, mut in_tag) = (String::new(), String::new(), false);
     for ch in body.chars() {
         match (in_tag, ch) {
@@ -86,6 +91,7 @@ pub async fn publish(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     if (i.protection.is_some() && open > 0) || d.protected_until.is_some() {
         return Err(Error::conflict("This page already has a link. Stop sharing before making another one."));
     }
+    let html = sharing::with_reader(html, &crate::reader_state::targets(&d.pages)?, None);
     let mut out = vec![
         Shown::new("The dashboard", d.title.clone()),
         // The same words as AUDIENCE, written here so they are said in the owner's language.
