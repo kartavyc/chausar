@@ -57,6 +57,27 @@ struct Attempt {
     until: Ms,
 }
 
+struct RunningCheck<'a> {
+    root: &'a Path,
+    id: &'a str,
+    finished: bool,
+}
+
+impl Drop for RunningCheck<'_> {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        // A dropped request can be retried immediately. The lease is still the
+        // fallback if the process stopped or we could not write the interruption.
+        let _ = Checks::change(self.root, |state| {
+            let Some(attempt) = state.active.as_mut().filter(|a| a.id == self.id) else { return Ok(None) };
+            attempt.until = Ms::MIN;
+            Ok(Some(()))
+        });
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 struct Receipt {
     at: Ms,
@@ -211,6 +232,7 @@ impl Checks {
             Ok(Some(attempt))
         })?;
         let Some(attempt) = attempt else { return Ok(()) };
+        let mut running = RunningCheck { root, id: &attempt.id, finished: false };
         let hourly = hourly.then(|| HourlyAttempt {
             root: root.to_owned(),
             id: attempt.id.clone(),
@@ -232,10 +254,10 @@ impl Checks {
             Err(error) => Err(error),
         };
         let completed = Self::change(root, |state| {
-            if state.active.as_ref().is_none_or(|a| a.id != attempt.id) {
+            let at = clock.now();
+            if state.active.as_ref().is_none_or(|a| a.id != attempt.id || a.until <= at) {
                 return Ok(None);
             }
-            let at = clock.now();
             state.failures = if result.is_ok() { 0 } else { state.failures.saturating_add(1) };
             let delay = (HOUR << state.failures.min(5)).min(24 * HOUR);
             state.next_check_at = Some(at.saturating_add(delay));
@@ -243,6 +265,7 @@ impl Checks {
             state.last = Some(Receipt { at, release: result.as_ref().ok().cloned() });
             Ok(Some(()))
         })?;
+        running.finished = true;
         if completed.is_none() { Ok(()) } else { result.map(|_| ()) }
     }
 

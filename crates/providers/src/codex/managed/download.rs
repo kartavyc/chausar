@@ -1,0 +1,201 @@
+//! One local download attempt. A restart needs a new owner review and fresh bytes.
+use super::{Copies, InFlight, Library, Progress, bad, busy, package, release::CodexRelease, stale};
+use chausar_kernel::{Error, Result};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File, TryLockError},
+    future::Future,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum DownloadOutcome {
+    Cancelled,
+    Failed,
+    Interrupted,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct DownloadAttempt {
+    id: String,
+    release: CodexRelease,
+    outcome: DownloadOutcome,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub(super) struct DownloadRecovery {
+    pub(super) release: CodexRelease,
+    pub(super) outcome: DownloadOutcome,
+}
+
+impl DownloadAttempt {
+    pub(super) fn valid(&self) -> bool {
+        self.release.valid()
+            && self.id.strip_prefix("get_").is_some_and(|id| {
+                id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            })
+    }
+
+    pub(super) fn recovery(&self) -> DownloadRecovery {
+        DownloadRecovery { release: self.release.clone(), outcome: self.outcome }
+    }
+
+    fn clean_stage(&self, root: &Path) -> Result<()> {
+        let path = root.join(&self.id);
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_dir() => Ok(fs::remove_dir_all(path)?),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+            Ok(_) => Err(bad()),
+        }
+    }
+}
+
+struct Stage {
+    path: PathBuf,
+    // Unpacking can outlive its caller. Keep the lock until the worker stops writing.
+    _lock: Arc<File>,
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+impl Copies {
+    pub(super) fn lock_library(&self) -> Result<Option<File>> {
+        package::dir(self.root.parent().ok_or_else(bad)?)?;
+        if self.root.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+            crate::private::only_ours(&self.root)?;
+        }
+        package::dir(&self.root)?;
+        let path = self.root.join("library.lock");
+        if path.symlink_metadata().is_ok_and(|m| !m.is_file()) {
+            return Err(bad());
+        }
+        let mut options = File::options();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600).custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+        }
+        let lock = options.open(path)?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Some(lock)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e.into()),
+        }
+    }
+
+    pub(super) async fn fetch<F>(
+        &self,
+        version: &str,
+        sha256: &str,
+        download: impl FnOnce(CodexRelease, PathBuf, Arc<Progress>) -> F + Send,
+    ) -> Result<()>
+    where
+        F: Future<Output = Result<()>> + Send,
+    {
+        let lock = Arc::new(self.lock_library()?.ok_or_else(busy)?);
+        let r = self.offer(version, sha256)?;
+        let mut lib = self.library()?;
+        if lib.get(&r.sha256).is_ok() {
+            return Err(stale());
+        }
+        if lib.copies.len() >= 5 {
+            return Err(Error::conflict("Remove an unused Codex copy before downloading another."));
+        }
+        crate::private::only_ours(&self.root)?;
+        if let Some(previous) = &lib.download_attempt {
+            previous.clean_stage(&self.root)?;
+        }
+        let progress = Arc::new(Progress::new(r.clone()));
+        // Record before transfer. A successful publication clears the attempt in the same save.
+        lib.download_attempt = Some(DownloadAttempt {
+            id: progress.id.clone(),
+            release: r,
+            outcome: DownloadOutcome::Interrupted,
+        });
+        self.write_library(&lib)?;
+        *self.job.lock().unwrap_or_else(|e| e.into_inner()) = Some(progress.clone());
+        let _running = InFlight(self);
+        let result = self.transfer(&mut lib, lock.clone(), &progress, download).await;
+        if matches!(result, Ok(true)) {
+            return Ok(());
+        }
+        let cancelled = {
+            let mut job = self.job.lock().unwrap_or_else(|e| e.into_inner());
+            job.take();
+            progress.stop.is_cancelled()
+        };
+        let mut lib = self.library()?;
+        if let Some(attempt) = &mut lib.download_attempt {
+            attempt.outcome = if cancelled { DownloadOutcome::Cancelled } else { DownloadOutcome::Failed };
+            self.write_library(&lib)?;
+        }
+        if cancelled { Ok(()) } else { result.map(|_| ()) }
+    }
+
+    async fn transfer<F>(
+        &self,
+        lib: &mut Library,
+        lock: Arc<File>,
+        progress: &Arc<Progress>,
+        download: impl FnOnce(CodexRelease, PathBuf, Arc<Progress>) -> F,
+    ) -> Result<bool>
+    where
+        F: Future<Output = Result<()>>,
+    {
+        let path = self.root.join(&progress.id);
+        fs::create_dir(&path)?;
+        let stage = Stage { path, _lock: lock };
+        let archive = stage.path.join("download");
+        let r = progress.release.clone();
+        let stop = &progress.stop;
+        tokio::select! {
+            biased;
+            _ = stop.cancelled() => return Ok(false),
+            result = download(r.clone(), archive.clone(), progress.clone()) => result?,
+        }
+        let (stage, record) = tokio::task::spawn_blocking(move || {
+            let record = package::unpack(&archive, &stage.path.join("package"), r).map_err(|_| bad())?;
+            Ok::<_, Error>((stage, record))
+        })
+        .await??;
+        let folder = stage.path.join("package");
+        tokio::select! {
+            biased;
+            _ = stop.cancelled() => return Ok(false),
+            result = package::probe(folder.join("bin/codex"), &record.release.version) => result?,
+        }
+        // Cancellation is valid until publication starts. Claim the slot under the cancel lock.
+        {
+            let mut job = self.job.lock().unwrap_or_else(|e| e.into_inner());
+            if stop.is_cancelled() {
+                return Ok(false);
+            }
+            job.take();
+        }
+        self.library()?.expect(&lib.revision)?;
+        let target = self.root.join(&record.release.sha256);
+        // A crash after rename can leave an unselected package. Replace it only after verification.
+        if target.symlink_metadata().is_ok() {
+            package::dir(&target)?;
+            fs::rename(&target, stage.path.join("orphan"))?;
+        }
+        fs::rename(folder, &target)?;
+        lib.copies.push(record);
+        lib.download_attempt = None;
+        if let Err(e) = self.save(lib) {
+            let _ = fs::rename(target, stage.path.join("unused"));
+            return Err(e);
+        }
+        Ok(true)
+    }
+}

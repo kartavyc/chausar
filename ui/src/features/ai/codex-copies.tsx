@@ -5,6 +5,7 @@ import { type Provider, useAction, useCurrentServer, useHas, useOp } from "@/eng
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, Progress, confirm, toast } from "@/kit";
 import { CodexReleaseChecks, releaseCheck } from "./codex-copies-check";
+import { CodexDownloadRecovery, downloadRecovery } from "./codex-copies-recovery";
 
 const mb = (n: number) => (n / 1000000).toFixed(1);
 
@@ -45,11 +46,20 @@ export function CodexCopies({ p }: { p: Provider }) {
   if (!available) return null;
   if (!data) return q.error ? <ErrorNote error={q.error} onRetry={() => void q.refetch()} /> : null;
   const current = data.copies.find((c) => c.sha256 === data.selected);
-  const latest = data.available;
+  const checks = releaseCheck(data);
+  const checkAgain = checks?.outcome === "failed" || checks?.outcome === "interrupted";
+  const latest = checkAgain || checks?.outcome === "checking" ? null : data.available;
   const installed = latest && data.copies.some((c) => c.sha256 === latest.sha256);
   const progress = data.download;
-  const checks = releaseCheck(data);
-  const busy = !!progress || change.isPending || checks?.outcome === "checking";
+  const recovery = progress ? undefined : downloadRecovery(data);
+  const retry =
+    latest && recovery?.release.sha256 === latest.sha256 && recovery.release.version === latest.version;
+  const cancelling =
+    progress &&
+    cancel.variables?.action === "cancel" &&
+    cancel.variables.id === progress.id &&
+    (cancel.isPending || cancel.isSuccess);
+  const busy = !!q.error || !!progress || change.isPending || checks?.outcome === "checking";
   const issue = q.error ?? schedule.error ?? change.error ?? cancel.error;
   const currentLabel = current
     ? t("Chausar copy · {version}", { version: current.version })
@@ -100,7 +110,7 @@ export function CodexCopies({ p }: { p: Provider }) {
                       }))
                     )
                       return;
-                    change.mutate({ action: "use_system", revision: data.revision });
+                    change.mutate({ action: "use_system", revision: data.revision }, { onError: refresh });
                   }}
                 >
                   {data.system_found ? t("Use system copy") : t("Use system settings")}
@@ -122,12 +132,16 @@ export function CodexCopies({ p }: { p: Provider }) {
                   busy={change.isPending && change.variables?.action === "check"}
                   onClick={() => {
                     cancel.reset();
-                    change.mutate({ action: "check" });
+                    change.mutate({ action: "check" }, { onError: refresh });
                   }}
                 >
-                  {t("Check for updates")}
+                  {checkAgain ? t("Check again") : t("Check for updates")}
                 </Button>
               </div>
+              {recovery && <CodexDownloadRecovery recovery={recovery} />}
+              {(recovery || checkAgain) && (current || data.system_found) && (
+                <p className="mt-2 text-fg2">{t("You can keep using the current Codex copy.")}</p>
+              )}
               {latest && (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -165,14 +179,13 @@ export function CodexCopies({ p }: { p: Provider }) {
                           )
                             return;
                           cancel.reset();
-                          change.mutate({
-                            action: "download",
-                            version: latest.version,
-                            sha256: latest.sha256,
-                          });
+                          change.mutate(
+                            { action: "download", version: latest.version, sha256: latest.sha256 },
+                            { onError: refresh },
+                          );
                         }}
                       >
-                        {t("Download {version}", { version: latest.version })}
+                        {retry ? t("Retry download") : t("Download {version}", { version: latest.version })}
                       </Button>
                     )
                   )}
@@ -189,10 +202,12 @@ export function CodexCopies({ p }: { p: Provider }) {
                     </span>
                     <Button
                       size="sm"
-                      disabled={cancel.isPending}
-                      onClick={() => cancel.mutate({ action: "cancel", id: progress.id })}
+                      disabled={!!cancelling || !!q.error}
+                      onClick={() =>
+                        cancel.mutate({ action: "cancel", id: progress.id }, { onError: refresh })
+                      }
                     >
-                      {t("Cancel download")}
+                      {cancelling ? t("Cancelling download…") : t("Cancel download")}
                     </Button>
                   </div>
                 </div>
@@ -201,14 +216,15 @@ export function CodexCopies({ p }: { p: Provider }) {
                 <CodexReleaseChecks
                   check={checks}
                   pending={schedule.isPending}
+                  disabled={!!q.error}
                   setHourly={(hourly) => {
                     const preference = { action: "check" as const, hourly };
-                    schedule.mutate(preference);
+                    schedule.mutate(preference, { onError: refresh });
                   }}
                 />
               )}
             </div>
-            {issue && <ErrorNote error={issue} />}
+            {issue && <ErrorNote error={issue} onRetry={q.error ? () => void q.refetch() : undefined} />}
             {current && !p.connected && (
               <p>{t("Close this window and choose Codex from the AI list to connect your account.")}</p>
             )}
@@ -240,7 +256,10 @@ export function CodexCopies({ p }: { p: Provider }) {
                             change.variables.sha256 === copy.sha256
                           }
                           onClick={() =>
-                            change.mutate({ action: "use", revision: data.revision, sha256: copy.sha256 })
+                            change.mutate(
+                              { action: "use", revision: data.revision, sha256: copy.sha256 },
+                              { onError: refresh },
+                            )
                           }
                         >
                           {t("Use {version}", { version: copy.version })}
@@ -260,11 +279,10 @@ export function CodexCopies({ p }: { p: Provider }) {
                                 danger: true,
                               })
                             )
-                              change.mutate({
-                                action: "remove",
-                                revision: data.revision,
-                                sha256: copy.sha256,
-                              });
+                              change.mutate(
+                                { action: "remove", revision: data.revision, sha256: copy.sha256 },
+                                { onError: refresh },
+                              );
                           }}
                         />
                       </>

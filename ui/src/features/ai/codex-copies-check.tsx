@@ -33,10 +33,12 @@ export function releaseCheck(program: object): ReleaseCheck | undefined {
 export function CodexReleaseChecks({
   check,
   pending,
+  disabled,
   setHourly,
 }: {
   check: ReleaseCheck;
   pending: boolean;
+  disabled: boolean;
   setHourly: (hourly: boolean) => void;
 }) {
   const date = new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" });
@@ -46,7 +48,12 @@ export function CodexReleaseChecks({
         <span className="text-sm font-medium text-fg">
           {check.hourly ? t("Hourly checks on") : t("Hourly checks off")}
         </span>
-        <Button size="sm" busy={pending} disabled={pending} onClick={() => setHourly(!check.hourly)}>
+        <Button
+          size="sm"
+          busy={pending}
+          disabled={pending || disabled}
+          onClick={() => setHourly(!check.hourly)}
+        >
           {check.hourly ? t("Turn off hourly checks") : t("Turn on hourly checks")}
         </Button>
       </div>

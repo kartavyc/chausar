@@ -94,7 +94,10 @@ it("offers a local owner an explicit opt-in and uses the host receipt for Hindi 
   expect(page.body.textContent).toContain("No release check has finished yet.");
   expect(mutate).not.toHaveBeenCalled();
   await click("Turn on hourly checks");
-  expect(mutate).toHaveBeenCalledExactlyOnceWith({ action: "check", hourly: true });
+  expect(mutate).toHaveBeenCalledExactlyOnceWith(
+    { action: "check", hourly: true },
+    { onError: expect.any(Function) },
+  );
 
   program = {
     ...initial,
@@ -111,7 +114,10 @@ it("offers a local owner an explicit opt-in and uses the host receipt for Hindi 
   expect(page.body.textContent).toContain("संस्करण की पिछली जाँच पूरी नहीं हो सकी।");
   expect(page.body.textContent).toContain("अगली जाँच का समय");
   await click("हर घंटे जाँच बंद करें");
-  expect(mutate).toHaveBeenLastCalledWith({ action: "check", hourly: false });
+  expect(mutate).toHaveBeenLastCalledWith(
+    { action: "check", hourly: false },
+    { onError: expect.any(Function) },
+  );
 });
 
 it("does not expose release controls or request status for a paired owner", async () => {
@@ -132,9 +138,52 @@ it("reviews the exact offered version before a download and leaves selection sep
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Download Codex 0.182.0?" }));
   expect(mutate).not.toHaveBeenCalled();
   await click("Download 0.182.0");
-  expect(mutate).toHaveBeenCalledExactlyOnceWith({
-    action: "download",
-    version: latest.version,
-    sha256: latest.sha256,
-  });
+  expect(mutate).toHaveBeenCalledExactlyOnceWith(
+    { action: "download", version: latest.version, sha256: latest.sha256 },
+    { onError: expect.any(Function) },
+  );
+});
+
+it.each([
+  ["cancelled", "Codex 0.182.0 का डाउनलोड रद्द हो गया।"],
+  ["failed", "Codex 0.182.0 का डाउनलोड पूरा नहीं हो सका।"],
+  ["interrupted", "Codex 0.182.0 का डाउनलोड बीच में रुक गया।"],
+])("offers a reviewed download retry in Hindi after a %s attempt", async (outcome, message) => {
+  prefs.set({ ...oldPrefs, language: "hi" });
+  program = { ...initial, available: latest, download_recovery: { release: latest, outcome } };
+  confirm.mockResolvedValueOnce(true);
+  await render();
+  await click("Codex सँभालें");
+  expect(page.body.textContent).toContain(message);
+  expect(page.body.textContent).toContain("Chausar की प्रति · 0.181.0");
+  expect(mutate).not.toHaveBeenCalled();
+  await click("फिर से डाउनलोड करें");
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "Codex 0.182.0 डाउनलोड करें?" }));
+  expect(mutate).toHaveBeenCalledExactlyOnceWith(
+    { action: "download", version: latest.version, sha256: latest.sha256 },
+    { onError: expect.any(Function) },
+  );
+});
+
+it("asks for a new release check if the offer is stale and labels a replacement as a new download", async () => {
+  const recovery = { release: latest, outcome: "interrupted" };
+  program = {
+    ...initial,
+    available: latest,
+    download_recovery: recovery,
+    release_check: { ...initial.release_check, outcome: "interrupted" },
+  };
+  await render();
+  await click("Manage Codex");
+  expect(page.body.textContent).toContain("You can keep using the current Codex copy.");
+  expect(page.body.textContent).not.toContain("Retry download");
+  expect(page.body.textContent).not.toContain("Download 0.182.0");
+  await click("Check again");
+  expect(mutate).toHaveBeenCalledExactlyOnceWith({ action: "check" }, { onError: expect.any(Function) });
+
+  const replacement = { ...latest, sha256: "ef".repeat(32) };
+  program = { ...initial, available: replacement, download_recovery: recovery };
+  await render();
+  expect(page.body.textContent).not.toContain("Retry download");
+  expect(page.body.textContent).toContain("Download 0.182.0");
 });

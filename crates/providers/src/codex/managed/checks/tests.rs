@@ -108,7 +108,7 @@ async fn dispatch_revalidates_the_claim_after_dns_even_with_a_new_hourly_attempt
     let saved = Checks::load(root).unwrap();
     assert!(saved.offer().is_none());
     assert_eq!(saved.status(clock.now(), true).last_checked_at, None);
-    assert_eq!(saved.status(clock.now(), true).outcome, CheckOutcome::Checking);
+    assert_eq!(saved.status(clock.now(), true).outcome, CheckOutcome::Interrupted);
 }
 
 #[tokio::test]
@@ -185,7 +185,7 @@ async fn a_result_that_finishes_while_opt_out_is_saved_is_ignored() {
 }
 
 #[tokio::test]
-async fn restart_after_dispatch_reports_interruption_and_preserves_the_cooldown() {
+async fn dropped_check_can_be_retried_immediately_without_restarting_hourly_checks() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let clock = Clock::manual(0);
@@ -195,13 +195,29 @@ async fn restart_after_dispatch_reports_interruption_and_preserves_the_cooldown(
         Box::pin(Checks::check(root, &clock, true, |dispatch| dispatch.send(ready(Ok(())), |()| pending())));
     assert!(futures::poll!(&mut running).is_pending());
     drop(running);
-    clock.advance(CHECK_LEASE);
     let saved = Checks::load(root).unwrap();
     let status = saved.status(clock.now(), true);
     assert_eq!(status.outcome, CheckOutcome::Interrupted);
     assert_eq!(status.next_check_at, Some(2 * HOUR));
     Checks::check(root, &clock, true, |_| async { panic!("the cooldown survives a restart") }).await.unwrap();
-    clock.advance(HOUR - CHECK_LEASE);
-    Checks::check(root, &clock, true, |_| async { Ok(Some(release())) }).await.unwrap();
+    Checks::check(root, &clock, false, |_| async { Ok(Some(release())) }).await.unwrap();
+    assert_eq!(Checks::load(root).unwrap().offer(), Some(&release()));
+}
+
+#[tokio::test]
+async fn an_expired_check_cannot_publish_its_old_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let clock = Clock::manual(0);
+    Checks::check(root, &clock, false, |_| async {
+        clock.advance(CHECK_LEASE);
+        Ok(Some(release()))
+    })
+    .await
+    .unwrap();
+    let saved = Checks::load(root).unwrap();
+    assert_eq!(saved.status(clock.now(), false).outcome, CheckOutcome::Interrupted);
+    assert!(saved.offer().is_none());
+    Checks::check(root, &clock, false, |_| async { Ok(Some(release())) }).await.unwrap();
     assert_eq!(Checks::load(root).unwrap().offer(), Some(&release()));
 }

@@ -66,13 +66,15 @@ done
 }
 
 async fn fake(copies: &Copies, r: &CodexRelease, bytes: &[u8]) -> Result<()> {
-    let job = Progress::new(r.clone());
-    let stage = Stage(copies.root.join(&job.id));
-    fs::create_dir_all(&stage.0)?;
-    let chunks = futures::stream::iter(bytes.chunks(11).map(Ok::<_, ()>));
-    release::receive(r, &stage.0.join("download"), &job, chunks).await?;
-    assert_eq!(job.status().received, r.bytes);
-    copies.install(&mut copies.library()?, stage, r.clone(), &job.stop).await
+    Checks::check(&copies.root, &Clock::manual(0), false, |_| async { Ok(Some(r.clone())) }).await?;
+    copies
+        .fetch(&r.version, &r.sha256, |r, archive, job| async move {
+            let chunks = futures::stream::iter(bytes.chunks(11).map(Ok::<_, ()>));
+            release::receive(&r, &archive, &job, chunks).await?;
+            assert_eq!(job.status().received, r.bytes);
+            Ok(())
+        })
+        .await
 }
 
 #[tokio::test]
@@ -89,8 +91,74 @@ async fn wrong_layout_platform_and_truncated_data_do_not_make_a_copy() {
     assert!(fake(&copies, &r, &bytes[1..]).await.is_err());
     bytes[1] ^= 1;
     assert!(fake(&copies, &r, &bytes).await.is_err());
-    assert_eq!(fs::read_dir(&copies.root).unwrap().count(), 0);
+    assert!(copies.library().unwrap().copies.is_empty());
+    assert_eq!(copies.status(0).unwrap().download_recovery.unwrap().outcome, DownloadOutcome::Failed);
+    assert!(
+        fs::read_dir(&copies.root)
+            .unwrap()
+            .all(|entry| { !entry.unwrap().file_name().to_string_lossy().starts_with("get_") })
+    );
     assert!(copies.selected().await.unwrap().is_none());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cancelled_interrupted_and_failed_updates_keep_the_verified_choice_and_can_be_retried() {
+    let tmp = tempfile::tempdir().unwrap();
+    let codex = Codex::at(None, tmp.path().join("isolated"));
+    let m = Copies::new(tmp.path().join("library"));
+    let restarted = Copies::new(m.root.clone());
+    let (one, bytes) = bundle("0.181.0", release::TARGET, "0.181.0", "");
+    fake(&m, &one, &bytes).await.unwrap();
+    let revision = m.library().unwrap().revision;
+    m.select(&codex, &revision, Some(one.sha256.clone())).await.unwrap();
+    let revision = m.library().unwrap().revision;
+    let working = m.selected().await.unwrap().unwrap();
+    let (two, valid) = bundle("0.182.0", release::TARGET, "0.182.0", "");
+    let clock = Clock::manual(0);
+    Checks::check(&m.root, &clock, false, |_| async { Ok(Some(two.clone())) }).await.unwrap();
+
+    let hold = |_, _, _| std::future::pending();
+    let mut first = Box::pin(m.fetch(&two.version, &two.sha256, hold));
+    assert!(futures::poll!(&mut first).is_pending());
+    let first_id = m.status(0).unwrap().download.unwrap().id;
+    assert!(restarted.status(0).unwrap().download_recovery.is_none());
+    assert_eq!(restarted.fetch(&two.version, &two.sha256, hold).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(restarted.select(&codex, &revision, None).await.unwrap_err().code, Code::Conflict);
+    m.cancel(&first_id).unwrap();
+    first.await.unwrap();
+    assert!(!m.root.join(&first_id).exists());
+    let cancelled = restarted.status(0).unwrap().download_recovery.unwrap();
+    assert_eq!(cancelled.outcome, DownloadOutcome::Cancelled);
+    assert_eq!(cancelled.release, two);
+
+    let mut second = Box::pin(m.fetch(&two.version, &two.sha256, hold));
+    assert!(futures::poll!(&mut second).is_pending());
+    let second_id = m.status(0).unwrap().download.unwrap().id;
+    assert!(m.cancel(&first_id).is_err(), "an old cancel cannot stop a retry");
+    drop(second);
+    let status = restarted.status(0).unwrap();
+    assert!(status.download.is_none());
+    assert_eq!(status.download_recovery.unwrap().outcome, DownloadOutcome::Interrupted);
+    // A process exit can leave both staging and a package renamed before the library saved.
+    fs::create_dir(m.root.join(&second_id)).unwrap();
+    fs::write(m.root.join(&second_id).join("download"), "partial").unwrap();
+    fs::create_dir(m.root.join(&two.sha256)).unwrap();
+    assert!(fake(&restarted, &two, &valid[1..]).await.is_err());
+    assert!(!m.root.join(&second_id).exists());
+    assert_eq!(m.status(0).unwrap().download_recovery.unwrap().outcome, DownloadOutcome::Failed);
+    assert_eq!(m.library().unwrap().revision, revision);
+    assert_eq!(m.selected().await.unwrap(), Some(working.clone()));
+
+    let (new_offer, _) = bundle("0.183.0", release::TARGET, "0.183.0", "");
+    Checks::check(&m.root, &clock, false, |_| async { Ok(Some(new_offer)) }).await.unwrap();
+    assert!(m.fetch(&two.version, &two.sha256, |_, _, _| async { panic!("stale offer") }).await.is_err());
+    fake(&restarted, &two, &valid).await.unwrap();
+    let status = m.status(0).unwrap();
+    assert!(status.download_recovery.is_none());
+    assert_eq!(status.selected, Some(one.sha256.clone()));
+    assert_eq!(m.selected().await.unwrap(), Some(working));
+    assert_eq!(status.copies, vec![one, two]);
 }
 
 #[cfg(unix)]
@@ -172,6 +240,7 @@ async fn automatic_check_needs_consent_and_a_selected_chausar_copy() {
             revision: String::new(),
             selected: Some(one.sha256.clone()),
             copies: vec![serde_json::from_value(json!({"release": one, "hashes": {}})).unwrap()],
+            download_attempt: None,
         };
         copies.save(&mut lib).unwrap();
     }

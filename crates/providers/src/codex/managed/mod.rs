@@ -2,6 +2,7 @@
 //! sign-in, workspace settings and every other program on this Mac. A download
 //! never changes the selected program, even when this is the first copy.
 mod checks;
+mod download;
 mod package;
 mod release;
 #[cfg(test)]
@@ -10,6 +11,7 @@ mod tests;
 use super::Codex;
 use chausar_kernel::{Clock, Code, Error, Ms, Result, new_id};
 use checks::{CheckStatus, Checks, Dispatch};
+use download::{DownloadAttempt, DownloadOutcome, DownloadRecovery};
 use package::CopyRecord;
 use release::CodexRelease;
 use schemars::JsonSchema;
@@ -75,6 +77,7 @@ pub(crate) struct CodexProgram {
     copies: Vec<CodexRelease>,
     available: Option<CodexRelease>,
     download: Option<CodexDownload>,
+    download_recovery: Option<DownloadRecovery>,
     release_check: CheckStatus,
     pub system_found: bool,
 }
@@ -113,6 +116,8 @@ struct Library {
     revision: String,
     selected: Option<String>,
     copies: Vec<CopyRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    download_attempt: Option<DownloadAttempt>,
 }
 
 impl Library {
@@ -131,13 +136,6 @@ pub(crate) struct Copies {
     root: PathBuf,
     job: Mutex<Option<Arc<Progress>>>,
     changing: tokio::sync::Mutex<()>,
-}
-
-struct Stage(PathBuf);
-impl Drop for Stage {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
 }
 
 struct InFlight<'a>(&'a Copies);
@@ -167,6 +165,7 @@ impl Copies {
         let lib: Library = serde_json::from_slice(&package::json_bytes(&path)?).map_err(|_| bad())?;
         if lib.copies.iter().any(|c| !c.release.valid())
             || lib.selected.as_ref().is_some_and(|s| lib.get(s).is_err())
+            || lib.download_attempt.as_ref().is_some_and(|a| !a.valid())
         {
             return Err(bad());
         }
@@ -175,18 +174,38 @@ impl Copies {
 
     fn save(&self, lib: &mut Library) -> Result<()> {
         lib.revision = new_id("copies");
-        let tmp = self.root.join(&lib.revision);
+        self.write_library(lib)
+    }
+
+    fn write_library(&self, lib: &Library) -> Result<()> {
+        let tmp = self.root.join(new_id("copies"));
         let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-        out.write_all(&serde_json::to_vec(&lib)?)?;
-        out.sync_all()?;
-        fs::rename(&tmp, self.root.join("library.json"))?;
-        Ok(())
+        let written = (|| -> Result<()> {
+            out.write_all(&serde_json::to_vec(lib)?)?;
+            out.sync_all()?;
+            fs::rename(&tmp, self.root.join("library.json"))?;
+            Ok(())
+        })();
+        if written.is_err() {
+            let _ = fs::remove_file(tmp);
+        }
+        written
     }
 
     pub fn status(&self, now: Ms) -> Result<CodexProgram> {
-        let lib = self.library()?;
+        let mut lib = self.library()?;
         let checks = Checks::load(&self.root)?;
         let download = self.job.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|j| j.status());
+        let download_recovery = if download.is_none()
+            && lib.download_attempt.is_some()
+            && let Some(_lock) = self.lock_library()?
+        {
+            // Another manager can be ending its transfer just as we read the library.
+            lib = self.library()?;
+            lib.download_attempt.as_ref().map(DownloadAttempt::recovery)
+        } else {
+            None
+        };
         Ok(CodexProgram {
             revision: lib.revision,
             release_check: checks.status(now, lib.selected.is_some()),
@@ -194,6 +213,7 @@ impl Copies {
             copies: lib.copies.into_iter().map(|c| c.release).collect(),
             available: checks.offer().cloned(),
             download,
+            download_recovery,
             system_found: super::system().is_some(),
         })
     }
@@ -232,73 +252,6 @@ impl Copies {
             .ok_or_else(stale)
     }
 
-    async fn fetch(&self, r: CodexRelease) -> Result<()> {
-        let mut lib = self.library()?;
-        if lib.get(&r.sha256).is_ok() {
-            return Err(stale());
-        }
-        if lib.copies.len() >= 5 {
-            return Err(Error::conflict("Remove an unused Codex copy before downloading another."));
-        }
-        crate::private::only_ours(&self.root)?;
-        let progress = Arc::new(Progress::new(r.clone()));
-        *self.job.lock().unwrap_or_else(|e| e.into_inner()) = Some(progress.clone());
-        let _running = InFlight(self);
-        let stage = Stage(self.root.join(&progress.id));
-        fs::create_dir(&stage.0)?;
-        let archive = stage.0.join("download");
-        tokio::select! {
-            biased;
-            _ = progress.stop.cancelled() => return Ok(()),
-            result = release::download(&r, &archive, &progress) => result?,
-        }
-        self.install(&mut lib, stage, r, &progress.stop).await
-    }
-
-    async fn install(
-        &self,
-        lib: &mut Library,
-        stage: Stage,
-        r: CodexRelease,
-        stop: &CancellationToken,
-    ) -> Result<()> {
-        let (stage, record) = tokio::task::spawn_blocking(move || {
-            let record =
-                package::unpack(&stage.0.join("download"), &stage.0.join("package"), r).map_err(|_| bad())?;
-            Ok::<_, Error>((stage, record))
-        })
-        .await??;
-        let folder = stage.0.join("package");
-        tokio::select! {
-            biased;
-            _ = stop.cancelled() => return Ok(()),
-            result = package::probe(folder.join("bin/codex"), &record.release.version) => result?,
-        }
-        // Cancellation is valid until the atomic publication starts. Take the
-        // slot under the same lock as cancel so the two cannot both succeed.
-        let mut job = self.job.lock().unwrap_or_else(|e| e.into_inner());
-        if stop.is_cancelled() {
-            return Ok(());
-        }
-        job.take();
-        drop(job);
-        self.library()?.expect(&lib.revision)?;
-        let target = self.root.join(&record.release.sha256);
-        // A crash after the final rename but before the receipt was saved leaves
-        // an unselected package. Keep it until a replacement has passed its checks.
-        if target.symlink_metadata().is_ok() {
-            package::dir(&target)?;
-            fs::rename(&target, stage.0.join("orphan"))?;
-        }
-        fs::rename(folder, &target)?;
-        lib.copies.push(record);
-        if let Err(e) = self.save(lib) {
-            let _ = fs::rename(target, stage.0.join("unused"));
-            return Err(e);
-        }
-        Ok(())
-    }
-
     fn cancel(&self, id: &str) -> Result<()> {
         let slot = self.job.lock().unwrap_or_else(|e| e.into_inner());
         let job = slot.as_ref().filter(|j| j.id == id).ok_or_else(stale)?;
@@ -307,6 +260,7 @@ impl Copies {
     }
 
     fn remove(&self, revision: &str, sha: &str) -> Result<()> {
+        let _lock = self.lock_library()?.ok_or_else(busy)?;
         let mut lib = self.library()?;
         lib.expect(revision)?;
         lib.get(sha)?;
@@ -323,6 +277,7 @@ impl Copies {
     }
 
     async fn select(&self, codex: &Codex, revision: &str, sha: Option<String>) -> Result<()> {
+        let _lock = self.lock_library()?.ok_or_else(busy)?;
         let mut lib = self.library()?;
         lib.expect(revision)?;
         if lib.selected == sha {
@@ -383,7 +338,12 @@ impl Copies {
                 self.library()?;
                 Checks::check(&self.root, clock, false, release::check).await?;
             }
-            CodexAction::Download { version, sha256 } => self.fetch(self.offer(&version, &sha256)?).await?,
+            CodexAction::Download { version, sha256 } => {
+                self.fetch(&version, &sha256, |release, path, progress| async move {
+                    release::download(&release, &path, &progress).await
+                })
+                .await?;
+            }
             CodexAction::Use { revision, sha256 } => self.select(codex, &revision, Some(sha256)).await?,
             CodexAction::UseSystem { revision } => self.select(codex, &revision, None).await?,
             CodexAction::Remove { revision, sha256 } => self.remove(&revision, &sha256)?,
