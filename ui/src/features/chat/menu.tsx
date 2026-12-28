@@ -27,20 +27,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { asError, type Conversation, useAction, useCall, useHas, useWorkspace } from "@/engine";
+import { type Conversation, useAction, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import {
-  Button,
-  Dialog,
-  Field,
-  IconButton,
-  Input,
-  Menu,
-  type MenuItem,
-  confirm,
-  toast,
-  toastError,
-} from "@/kit";
+import { Button, Dialog, Field, IconButton, Input, Menu, type MenuItem, confirm, toast } from "@/kit";
 import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent-scope";
 import { memberNoticeAgent, useMemberNoticeAccess } from "@/features/agents/member-notice-access";
 import { useNarrow } from "@/shell/layout";
@@ -62,6 +51,7 @@ import { NewTask } from "@/features/work/new-task";
 import { useBackdropPreference } from "./backdrop";
 import { MemoryService } from "./memory-service";
 import { canClearChannel, channelClearPreview, ClearChannel, type ChannelClearReview } from "./clear-channel";
+import { ClearConversation } from "./clear-conversation";
 import { isMemberChat } from "./member-memory";
 import { useConversationLink } from "./copy-chat-link";
 
@@ -87,6 +77,7 @@ export function ConversationMenu({
   const reset = useAction(resetContext);
   const channelReview = useHas(channelClearPreview);
   const [clearFor, setClearFor] = useState<{ id: string; workspace: string; review: ChannelClearReview }>();
+  const [clearing, setClearing] = useState<string>();
   const [memoryFor, setMemoryFor] = useState<string>();
   const [newTaskFor, setNewTaskFor] = useState<string>();
   const jobs = useHas("tasks.chat_jobs");
@@ -101,7 +92,6 @@ export function ConversationMenu({
   const hasTerminal = useAgentTerminal();
   const owner = useOwner();
   const memberNoticeAccess = useMemberNoticeAccess();
-  const call = useCall();
   const { id } = c;
   const { clear: clearBackdrop } = useBackdropPreference(c);
   const update = useAction("conversations.update");
@@ -351,17 +341,7 @@ export function ConversationMenu({
         label: t("Clear conversation"),
         icon: Eraser,
         danger: true,
-        onSelect: () =>
-          void confirm({
-            title: t("Clear this conversation?"),
-            about: t(
-              "Chausar will remove the messages and any private side chats started from them, stop replies and ask the memory service to remove its copies.",
-            ),
-            action: t("Clear conversation"),
-            danger: true,
-          }).then((yes) => {
-            if (yes) void call("conversations.clear", { id }).catch((e) => toastError(asError(e)));
-          }),
+        onSelect: () => setClearing(id),
       },
     mayClearChannel && {
       label: t("Clear channel history"),
@@ -411,6 +391,14 @@ export function ConversationMenu({
       )}
       {mayShareMemory && memoryFor === id && (
         <MemoryService key={id} id={id} close={() => setMemoryFor(undefined)} />
+      )}
+      {clearHistory && mayShareMemory && clearing === id && (
+        <ClearConversation
+          key={id}
+          id={id}
+          reviewer={review ? agent : undefined}
+          close={() => setClearing(undefined)}
+        />
       )}
       {mayClearChannel && clearFor?.id === id && clearFor.workspace === ws && (
         <ClearChannel key={id} id={id} initial={clearFor.review} close={() => setClearFor(undefined)} />

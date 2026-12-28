@@ -25,6 +25,7 @@ import { providerHelpHi } from "./provider-help-hi";
 import { resultsHi } from "./results-hi";
 import { recordHi } from "./record-hi";
 import { queueHi } from "./queue-hi";
+import { clearConversationHi } from "./clear-conversation-hi";
 import { memoryServiceHi } from "./memory-service-hi";
 import { seriesHi } from "./series-hi";
 import { flowHi } from "./flow-hi";
@@ -79,6 +80,7 @@ export const hi = {
     "यहाँ Chausar के निजी टैब उपलब्ध नहीं हैं। आप यह लिंक डिफ़ॉल्ट ब्राउज़र में खोल सकते हैं।",
   "Other chats": "अन्य चैट",
   ...memoryServiceHi,
+  ...clearConversationHi,
   ...elementPickerHi,
   ...messageQuotesHi,
   "Browser handoff": "ब्राउज़र का नियंत्रण",
