@@ -217,7 +217,15 @@ test("the Mac menu preserves native editing and keeps the inspector out of relea
   for (const action of ["undo", "redo", "copy", "cut", "paste", "select_all", "close_window", "fullscreen"])
     assert.ok(menu.includes(`Native::${action}(app, None)`), action);
   assert.match(menu, /"mac-quit" => quit\(app\)/);
-  assert.match(menu, /Some\("Cmd\+Q"\)/);
+  // A native menu accelerator would bypass the two-press guard.
+  assert.match(menu, /&item\("mac-quit", "Quit Chausar"\)/);
+  assert.doesNotMatch(menu, /Cmd\+Q/);
+  assert.match(read("src/lib.rs"), /quit_guard::install\(app\.handle\(\)\)/);
+  const guard = read("src/quit_guard.m");
+  assert.match(guard, /modifiers != NSEventModifierFlagCommand/);
+  assert.match(guard, /event\.characters\.lowercaseString isEqualToString:@"q"/);
+  assert.match(guard, /quit_guard_press\(&guard, .+, event\.isARepeat\)/);
+  assert.match(guard, /case QuitGuardConfirm: confirm\(\); break;/);
   assert.doesNotMatch(menu, /Native::quit\(|Cmd\+\./);
   assert.match(menu, /#\[cfg\(debug_assertions\)\]\s+"mac-inspector" =>/);
   assert.match(menu, /#\[cfg\(debug_assertions\)\]\s+&item\("mac-inspector"/);
