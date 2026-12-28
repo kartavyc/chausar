@@ -75,6 +75,9 @@ pub struct MoveInput {
     pub which: Which,
     pub record: String,
     pub event: String,
+    /// The version you saw. A different saved version is a conflict.
+    #[serde(default)]
+    pub version: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -185,6 +188,17 @@ pub(crate) async fn record(
     with: Option<&Map<String, Value>>,
 ) -> Result<Value> {
     let o = c.call("objects.get", json!({"id": id})).await?;
+    record_context(c, pb, id, &o, params, with).await
+}
+
+async fn record_context(
+    c: &Ctx,
+    pb: &Playbook,
+    id: &str,
+    o: &Value,
+    params: &Map<String, Value>,
+    with: Option<&Map<String, Value>>,
+) -> Result<Value> {
     let ty = o.get("type").and_then(Value::as_str).unwrap_or("").to_string();
     let state = o.get("state").and_then(Value::as_str).map(str::to_string);
     let mut fields = plain(o.get("fields").unwrap_or(&Value::Null)).as_object().cloned().unwrap_or_default();
@@ -503,15 +517,24 @@ pub fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::write("playbooks.move", "Move a record after checking the playbook's rules")
-            .describe("Check the playbook's guard for this stage change on the record, then make it with objects.move. Refuses with the reason when the guard does not hold."),
+            .describe("Check the playbook's guard for this stage change on the record, then make it with objects.move. Pass the reviewed version to require that it still matches when the move is saved."),
         |c: Ctx, i: MoveInput| async move {
             let (pb, params) = open(&c, &i.which).await?;
-            let ctx = record(&c, &pb, &i.record, &params, None).await?;
+            let record = c.call("objects.get", json!({"id": i.record})).await?;
+            if let Some(version) = i.version {
+                let current = u32::deserialize(&record["version"])?;
+                chausar_business::objects::check_version(current, version)?;
+            }
+            let ctx = record_context(&c, &pb, &i.record, &record, &params, None).await?;
             let ty = ctx.pointer("/record/type").and_then(Value::as_str).unwrap_or("").to_string();
             let from = ctx.get("state").and_then(Value::as_str).unwrap_or("").to_string();
             runtime::transition(&pb, &ty, &from, &i.event, &ctx)
                 .map_err(|why| Error::invalid(format!("Cannot {} from {from}: {why}.", i.event)))?;
-            c.call("objects.move", json!({"id": i.record, "event": i.event})).await
+            let mut input = json!({"id": i.record, "event": i.event});
+            if let Some(version) = i.version {
+                input["version"] = json!(version);
+            }
+            c.call("objects.move", input).await
         },
     );
     s.ops.add(

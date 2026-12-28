@@ -50,7 +50,7 @@ pub fn register(s: &mut Setup) {
                     )?;
                 }
                 if let Some(event) = i.event {
-                    objects::move_state(&c, tx, ws, &i.id, &event, i.reason.as_deref())?;
+                    objects::move_state(&c, tx, ws, &i.id, &event, i.reason.as_deref(), None)?;
                 }
                 Ok(chausar_kernel::DONE)
             })

@@ -340,7 +340,8 @@
           "input": {
             "installation": "{{ settings.playbook }}",
             "record": "{{ nodes.shipment.output.id }}",
-            "event": "handoff"
+            "event": "handoff",
+            "version": "{{ nodes.evidence.output.version }}"
           }
         },
         "position": {

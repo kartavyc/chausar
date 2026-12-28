@@ -518,7 +518,7 @@ Agents and workflows use the playbook's own rules through these operations. Each
 - `playbooks.run_check {check, record? | text?, with?}`: pass or fail. Judge checks return `needs_judge` with their rubric.
 - `playbooks.economics {}`: each formula with the owner's answers.
 - `playbooks.metric {metric}`: a metric that a plain query cannot give, such as a share or age bands. Dashboards installed from a playbook read these through it.
-- `playbooks.move {record, event}`: moves a record after checking the playbook's own guard for that move.
+- `playbooks.move {record, event, version?}` moves a record after checking the playbook's own guard. Pass the version returned by the read or write you are acting on. A different saved version returns `conflict`.
 - `playbooks.bill {period?, record?, rule?, dry_run?, adjust?}`: drafts the owner's invoices for a month that has ended in the workspace's time zone. A record is billed if its rule held at any moment of the month, as the record was then. Each rule, record and month is claimed before it is drafted, so it is drafted once even when a run is interrupted. A price with no readable answer, money in another currency, or a negative quantity is reported to the owner, and everyone else is still billed. Drafts with no tax say "No tax added."
 - `playbooks.bill_review {}`: works billed months out again, and tells the owner about payments recorded or refunded since, with `playbooks.bill {adjust: true}` ready. The daily clock runs it too.
 

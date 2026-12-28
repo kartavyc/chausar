@@ -649,6 +649,16 @@ pub(crate) fn checked_patch(
         .collect()
 }
 
+/// A version mismatch lets the caller reopen the record at its current version.
+pub fn check_version(current: u32, expected: u32) -> Result<()> {
+    if current == expected {
+        return Ok(());
+    }
+    Err(Error::conflict("This record changed since you opened it.")
+        .recovery("Open it again to see the latest values, then make your change.")
+        .data(json!({"version": current})))
+}
+
 /// Change some fields. `version` is the one the caller saw; a different saved version is a conflict.
 pub fn patch(
     tx: &Tx,
@@ -666,12 +676,8 @@ pub fn patch(
         return Err(Error::new(Code::NotAllowedNow, "This record was merged into another one.")
             .data(json!({"into": old.merged_into})));
     }
-    if let Some(v) = version
-        && v != old.version
-    {
-        return Err(Error::conflict("This record changed since you opened it.")
-            .recovery("Open it again to see the latest values, then make your change.")
-            .data(json!({"version": old.version})));
+    if let Some(version) = version {
+        check_version(old.version, version)?;
     }
     let mut fields = old.fields.clone();
     let mut diff = Map::new();
@@ -730,8 +736,12 @@ pub fn move_state(
     id: &str,
     event: &str,
     reason: Option<&str>,
+    version: Option<u32>,
 ) -> Result<Object> {
     let o = load_visible(tx, ws, id)?;
+    if let Some(version) = version {
+        check_version(o.version, version)?;
+    }
     let t = types::get(tx, ws, &o.type_)?;
     refuse_managed(&t, Managed::No)?;
     let m = t.states.as_ref().ok_or_else(|| Error::invalid(format!("{} have no stages.", t.plural)))?;

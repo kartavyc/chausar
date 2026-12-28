@@ -72,6 +72,9 @@ pub struct Move {
     pub event: String,
     #[serde(default)]
     pub reason: Option<String>,
+    /// The version you saw. A different saved version is a conflict.
+    #[serde(default)]
+    pub version: Option<u32>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Merge {
@@ -282,7 +285,7 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 crm_guard::edit(&c, tx, &ws, &i.id)?;
-                objects::move_state(&c, tx, &ws, &i.id, &i.event, i.reason.as_deref())
+                objects::move_state(&c, tx, &ws, &i.id, &i.event, i.reason.as_deref(), i.version)
             })
         },
     );
