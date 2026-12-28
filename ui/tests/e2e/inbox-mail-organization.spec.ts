@@ -73,7 +73,7 @@ test("reviews the original IMAP account and email, verifies Seen, and moves to t
     await mark.focus();
     await page.keyboard.press("Enter");
     const review = page.getByRole("dialog", { name: "Review mailbox read status" });
-    await expect(review.getByText(desk.address, { exact: true })).toBeVisible();
+    await expect(review.getByText(`Email (IMAP and SMTP) (${desk.address})`, { exact: true })).toBeVisible();
     await expect(review.getByText(invoice.id, { exact: true })).toBeVisible();
     await expect(review.getByText(/unread badge is separate/)).toBeVisible();
     await page.keyboard.press("Escape");
