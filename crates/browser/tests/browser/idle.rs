@@ -231,3 +231,60 @@ async fn an_idle_agent_page_sleeps_and_resumes_alongside_active_work() {
     );
     stop(&k).await;
 }
+
+struct Chats;
+
+#[async_trait::async_trait]
+impl chausar_kernel::Module for Chats {
+    fn name(&self) -> &'static str {
+        "test_chats"
+    }
+
+    fn register(&self, s: &mut chausar_kernel::Setup) {
+        s.provide(std::sync::Arc::new(chausar_kernel::kernel::BrowserAgentBusy(|_, _, agent| {
+            Ok(agent == "active_agent")
+        })));
+    }
+}
+
+#[tokio::test]
+async fn only_an_untouched_sleeping_agent_tab_expires() {
+    if chausar_browser::chrome::find().is_none() {
+        return;
+    }
+    let k = testkit::kernel(vec![
+        Box::new(FilesModule::default()),
+        Box::new(BrowserModule),
+        Box::new(fixture::Net),
+        Box::new(Chats),
+    ])
+    .await;
+    let (base, _, _) = fixture::serve().await;
+    fixture::known(&k, &base);
+    let agent = testkit::agent(&k, "agent_a");
+    let active = testkit::agent(&k, "active_agent");
+    let owner = testkit::owner(&k);
+    let hub = Hub::of(&k).unwrap();
+    let url = format!("{base}/");
+    let untouched = open(&agent, &url).await;
+    let used_again = open(&agent, &url).await;
+    let busy = open(&active, &url).await;
+    let manual = open(&owner, &url).await;
+    let kept = agent.call("browser.open", json!({"url":url,"keep":true})).await.unwrap();
+    expire(&k).await;
+    assert!(hub.running_profiles().is_empty());
+    k.clock().advance(48 * MINUTE);
+    hub.sweep(&k, 10 * MINUTE).await;
+    assert_eq!(agent.call("browser.tab", json!({"tab":untouched})).await.unwrap()["state"], "agent");
+    snap(&agent, &used_again).await;
+    k.clock().advance(MINUTE);
+    hub.sweep(&k, 10 * MINUTE).await;
+    let error = agent.call("browser.snapshot", json!({"tab":untouched})).await.unwrap_err();
+    assert_eq!(error.code, Code::NotAllowedNow);
+    assert!(error.message.contains("an hour"), "{error:?}");
+    assert!(!hub.is_live(&untouched));
+    for id in [busy.as_str(), manual.as_str(), used_again.as_str(), kept["id"].as_str().unwrap()] {
+        assert_eq!(owner.call("browser.tab", json!({"tab":id})).await.unwrap()["state"], "agent");
+    }
+    stop(&k).await;
+}

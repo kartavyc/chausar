@@ -71,6 +71,9 @@ pub struct OpenIn {
     pub profile: Option<String>,
     /// Use this agent's own profile instead of the shared one.
     pub own_profile: bool,
+    /// Leave an agent tab open for the person even after an hour without use.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -623,8 +626,7 @@ pub(crate) fn check_turn(c: &Ctx, tab: &str) -> Result<Tab> {
     let t = checked_tab(c, tab)?;
     match t.state {
         TabState::Closed => {
-            return Err(Error::new(Code::NotAllowedNow, "That tab is closed.")
-                .recovery("Open the page again with browser.open."));
+            return Err(hub::expiry::closed_error(&t));
         }
         TabState::Asked if !is_owner(c) => return Err(owner_turn(&t)),
         _ => {}
@@ -2321,7 +2323,7 @@ pub fn register(s: &mut Setup) {
                 if let (Some(agent), Some(choice)) = (agent.as_deref(), default.as_deref()) {
                     crate::defaults::recheck(tx, &ws, agent, choice)?;
                 }
-                tx.execute("INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,created_at,updated_at) VALUES(?,?,?,?,?,'','agent',?,?)", params![id, ws, profile, agent, url, tx.now, tx.now])?;
+                tx.execute("INSERT INTO browser_tabs(id,workspace_id,profile_id,agent_id,url,title,state,created_at,updated_at,keep_open) VALUES(?,?,?,?,?,'','agent',?,?,?)", params![id, ws, profile, agent, url, tx.now, tx.now, agent.is_none() || i.keep])?;
                 tx.emit(NewEvent::new(&ws, "browser_tabs", "created", &id, json!({"url": url})))?;
                 Ok(())
             })?;

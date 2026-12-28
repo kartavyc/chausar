@@ -241,6 +241,15 @@ const RESET_DESCRIPTION: &str =
     "Start fresh with the agent and keep all earlier messages in this conversation.";
 const RESET_NOTICE: &str = "New chat started.";
 
+pub(crate) fn browser_agent_busy(db: &Connection, workspace: &str, agent: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM runs WHERE workspace_id=? AND agent_id=?
+            AND state IN ('queued','working','checking','waiting','blocked'))",
+        params![workspace, agent],
+        |r| r.get(0),
+    )?)
+}
+
 pub(crate) fn browser_chat_origin(
     db: &rusqlite::Connection,
     workspace: &str,

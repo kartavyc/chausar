@@ -198,6 +198,7 @@ export const hi: Words = {
     "नया स्नैपशॉट लें, पहले ऊपर की चीज़ हटाएँ, जैसे कोई सूचना या पट्टी, और फिर कोशिश करें।",
   "That element is not visible.": "वह तत्व दिख नहीं रहा।",
   "That profile id is not valid.": "वह प्रोफ़ाइल आईडी सही नहीं है।",
+  "Chausar closed this tab after an hour without use.": "एक घंटे तक इस्तेमाल न होने के कारण चौसर ने यह टैब बंद कर दिया।",
   "That tab is closed.": "वह टैब बंद है।",
   "That tab no longer exists.": "वह टैब अब नहीं है।",
   "The browser has closed.": "ब्राउज़र बंद हो चुका है।",

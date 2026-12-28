@@ -35,7 +35,8 @@ impl Hub {
                 .filter(|t| Arc::ptr_eq(&t.cdp, cdp))
                 .map(|t| (t.clone(), t.view_generation.load(Ordering::SeqCst)))
                 .collect();
-            if !cdp.closed() && !candidate.stopping.is_cancelled() {
+            let clean_stop = !cdp.closed() && !candidate.stopping.is_cancelled();
+            if clean_stop {
                 if busy(k, &profile, &tabs) {
                     continue;
                 }
@@ -69,9 +70,18 @@ impl Hub {
             tracing::info!(%profile, "stopping an idle browser");
             if let Err(error) = session.stop().await {
                 tracing::warn!(%profile, ?error, "could not stop idle browser");
+            } else if clean_stop && candidate.headless {
+                for (tab, _) in tabs {
+                    if can_restore(k, &tab) {
+                        expiry::sleeping(k, &tab);
+                    }
+                }
             }
         }
         self.unload_idle_pages(k, now).await;
+        if let Err(error) = self.expire_sleeping(k, now) {
+            tracing::warn!(?error, "could not close unused agent tabs");
+        }
     }
 
     // A busy profile may have untouched agent pages. Keep their tab IDs and
@@ -137,6 +147,7 @@ impl Hub {
                 );
                 if closed {
                     lock(&self.tabs).remove(&t.id);
+                    expiry::sleeping(k, t);
                     k.signal(Some(&t.workspace_id), &t.id, "sleep", json!({}));
                 }
                 t.unloading.store(false, Ordering::SeqCst);

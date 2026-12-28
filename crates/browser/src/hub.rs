@@ -20,6 +20,7 @@ use std::sync::{Arc, LazyLock, Mutex, Weak};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
 
+pub(crate) mod expiry;
 mod idle;
 mod profile;
 mod view;
@@ -341,8 +342,7 @@ impl Hub {
         let session = self.profile_session(&profile).await;
         let row = load(k, ws, tab_id)?;
         if row.state == crate::model::TabState::Closed {
-            return Err(Error::new(Code::NotAllowedNow, "That tab is closed.")
-                .recovery("Open the page again with browser.open."));
+            return Err(expiry::closed_error(&row));
         }
         crate::profiles::may_drive(c, &row)?;
         // Another caller could have restored this tab while we waited for admission.
@@ -350,6 +350,13 @@ impl Hub {
             self.used(&t, k);
             return Ok(t);
         }
+        k.db().write(|tx| {
+            tx.execute(
+                "UPDATE browser_tabs SET idle_close_at=NULL WHERE id=? AND idle_close_at IS NOT NULL",
+                [tab_id],
+            )?;
+            Ok(())
+        })?;
         let _attaching = self.attaching(tab_id);
         session.open_tab(k, ws, tab_id, &row.url, row.opener).await
     }

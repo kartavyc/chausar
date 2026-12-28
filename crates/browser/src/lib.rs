@@ -68,6 +68,7 @@ impl Module for BrowserModule {
             Migration { module: "browser", version: 6, sql: include_str!("schema_6.sql") },
             Migration { module: "browser", version: 7, sql: include_str!("schema_7.sql") },
             Migration { module: "browser", version: 8, sql: include_str!("schema_8.sql") },
+            Migration { module: "browser", version: 9, sql: include_str!("schema_9.sql") },
         ]
     }
     fn forget(

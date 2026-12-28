@@ -82,6 +82,9 @@ pub struct SharedPage(pub fn(&Connection, &str, &str, &str, u32) -> Result<bool>
 /// the device was disconnected between scheduling and execution.
 pub struct ComputerOrigin(pub fn(&Connection, &str, &Actor) -> Result<bool>);
 
+/// Agents check every chat before an unused browser tab is retired.
+pub struct BrowserAgentBusy(pub fn(&Connection, &str, &str) -> Result<bool>);
+
 /// The agents module resolves the current chat for a browser request's original run.
 pub struct BrowserChatOrigin(pub fn(&Connection, &str, &str, &str) -> Result<Option<String>>);
 

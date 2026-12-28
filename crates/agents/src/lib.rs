@@ -169,6 +169,7 @@ impl Module for Agents {
         });
         s.gate(plan::gate);
         s.provide(Arc::new(chausar_kernel::kernel::ComputerOrigin(hand::computer_origin)));
+        s.provide(Arc::new(chausar_kernel::kernel::BrowserAgentBusy(conversation::browser_agent_busy)));
         s.provide(Arc::new(chausar_kernel::kernel::BrowserChatOrigin(conversation::browser_chat_origin)));
         s.hands(|c, actor| match actor {
             Actor::Agent { agent_id, run_id } => hand::of_run(c, agent_id, run_id),
