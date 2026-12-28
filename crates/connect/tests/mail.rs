@@ -459,36 +459,39 @@ async fn unwrapped(
     greeting: &'static str,
     capability: &'static str,
     starttls: &'static str,
-) -> (u16, Arc<Mutex<String>>) {
+) -> (u16, tokio::task::JoinHandle<String>) {
+    use tokio::io::AsyncReadExt;
+
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
-    let heard = Arc::new(Mutex::new(String::new()));
-    let h = heard.clone();
-    tokio::spawn(async move {
+    let heard = tokio::spawn(async move {
+        let (s, _) = l.accept().await.unwrap();
+        let (r, mut w) = s.into_split();
+        let mut r = BufReader::new(r);
+        let mut heard = Vec::new();
+        w.write_all(format!("* {greeting}\r\n").as_bytes()).await.unwrap();
         loop {
-            let (s, _) = l.accept().await.unwrap();
-            let h = h.clone();
-            tokio::spawn(async move {
-                let (r, mut w) = s.into_split();
-                let mut r = BufReader::new(r);
-                let _ = w.write_all(format!("* {greeting}\r\n").as_bytes()).await;
-                loop {
-                    let mut line = vec![];
-                    if r.read_until(b'\n', &mut line).await.unwrap_or(0) == 0 {
-                        return;
-                    }
-                    let line = String::from_utf8_lossy(&line).to_string();
-                    h.lock().unwrap().push_str(&line);
-                    let Some((tag, cmd)) = line.trim_end().split_once(' ') else { continue };
-                    let out = match cmd {
-                        "CAPABILITY" => format!("* CAPABILITY IMAP4rev1 {capability}\r\n{tag} OK done\r\n"),
-                        "STARTTLS" => format!("{tag} {starttls}\r\n"),
-                        _ => format!("{tag} OK done\r\n"),
-                    };
-                    let _ = w.write_all(out.as_bytes()).await;
-                }
-            });
+            let mut line = vec![];
+            if r.read_until(b'\n', &mut line).await.unwrap() == 0 {
+                break;
+            }
+            heard.extend_from_slice(&line);
+            let line = String::from_utf8_lossy(&line);
+            let Some((tag, cmd)) = line.trim_end().split_once(' ') else { continue };
+            let out = match cmd {
+                "CAPABILITY" => format!("* CAPABILITY IMAP4rev1 {capability}\r\n{tag} OK done\r\n"),
+                "STARTTLS" => format!("{tag} {starttls}\r\n"),
+                _ => format!("{tag} OK done\r\n"),
+            };
+            w.write_all(out.as_bytes()).await.unwrap();
+            if cmd == "STARTTLS" && starttls == "OK begin" {
+                // Agree to upgrade, then end our side of the stream without a TLS handshake.
+                w.shutdown().await.unwrap();
+                r.read_to_end(&mut heard).await.unwrap();
+                break;
+            }
         }
+        String::from_utf8_lossy(&heard).into_owned()
     });
     (port, heard)
 }
@@ -507,19 +510,29 @@ async fn the_password_is_never_said_before_the_connection_is_encrypted() {
         let (port, heard) = unwrapped(greeting, capability, starttls).await;
         let values = json!({ "address": "shop@example.test", "imap_host": "127.0.0.1", "imap_port": port.to_string(), "smtp_host": "127.0.0.1", "smtp_port": "465", "password": "s3cret-pass" });
         let step = ctx.call("connections.start", json!({ "connector": "mail", "config": {} })).await.unwrap();
-        let done = tokio::time::timeout(
-            std::time::Duration::from_secs(30),
-            ctx.call(
-                "connections.finish",
-                json!({ "connection_id": step["connection_id"], "values": values }),
-            ),
-        )
+        let (done, heard) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            let done = ctx
+                .call(
+                    "connections.finish",
+                    json!({ "connection_id": step["connection_id"], "values": values }),
+                )
+                .await;
+            (done, heard.await.unwrap())
+        })
         .await
-        .unwrap_or_else(|_| Err(chausar_kernel::Error::invalid("still waiting")));
-        assert!(done.as_ref().map_or(true, |v| v["connection"]["state"] != "connected"), "{case}: {done:?}");
-        let heard = heard.lock().unwrap().clone();
-        assert!(!heard.contains("LOGIN") && !heard.contains("s3cret"), "{case}: {heard}");
-        assert!(heard.contains("CAPABILITY"), "{case}: it was asked what it offers");
+        .unwrap_or_else(|_| panic!("{case}: the IMAP exchange timed out"));
+        assert!(done.is_err(), "{case}: sign-in should fail: {done:?}");
+        let upper = heard.to_ascii_uppercase();
+        assert!(
+            !upper.contains("LOGIN") && !upper.contains("AUTHENTICATE") && !upper.contains("S3CRET"),
+            "{case}: {heard:?}"
+        );
+        if greeting.starts_with("PREAUTH") {
+            assert!(heard.is_empty(), "{case}: refuse the greeting before sending any command: {heard:?}");
+        } else {
+            assert!(heard.contains(" CAPABILITY\r\n"), "{case}: it was asked what it offers: {heard:?}");
+            assert_eq!(heard.contains(" STARTTLS\r\n"), capability == "STARTTLS", "{case}: {heard:?}");
+        }
     }
     k.shutdown().await;
 }

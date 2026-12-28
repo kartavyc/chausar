@@ -29,13 +29,16 @@ async fn an_approved_smtp_send_reports_the_confirmed_receipt_or_an_uncertain_del
         assert_eq!(pending["state"], "pending");
         let lines = pending["facts"]["shown"].as_array().unwrap();
         for (label, value) in [
-            ("From", "shop@example.test"),
+            ("From", "Email (IMAP and SMTP) (shop@example.test)"),
             ("To", "orders@example.test"),
             ("Cc", "clerk@example.test"),
             ("Subject", "Order receipt"),
             ("Message", input["text"].as_str().unwrap()),
         ] {
-            assert!(lines.iter().any(|line| line["label"] == label && line["text"] == value));
+            assert!(
+                lines.iter().any(|line| line["label"] == label && line["text"] == value),
+                "expected {label} to show {value:?}, got {lines:?}"
+            );
         }
         let answer = json!({"id":id,"approve":true,"seen":pending["facts"]["bound"]});
         assert!(agent.call("approvals.answer", answer.clone()).await.is_err());
@@ -68,9 +71,11 @@ async fn an_approved_smtp_send_reports_the_confirmed_receipt_or_an_uncertain_del
         let receipt = owner.call("receipts.get", json!({"id":receipt_id})).await.unwrap();
         assert_eq!(receipt["state"], if lost_ack { "uncertain" } else { "confirmed" });
         assert_eq!(receipt["attempts"], 1);
+        assert_eq!(*mailbox.envelope.lock().unwrap(), ["<orders@example.test>", "<clerk@example.test>"]);
         let submissions = mailbox.received.lock().unwrap().clone();
         assert_eq!(submissions.len(), 1);
         let message = mail_parser::MessageParser::default().parse(submissions[0].as_bytes()).unwrap();
+        assert_eq!(message.from().and_then(|from| from.first()?.address()), Some("shop@example.test"));
         assert_eq!(message.subject(), input["subject"].as_str());
         let body = message.body_text(0).unwrap();
         assert_eq!(body.replace("\r\n", "\n").trim_end(), input["text"].as_str().unwrap());
