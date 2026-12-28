@@ -48,8 +48,8 @@ async fn restart_reuses_the_approved_model_run_and_exits_on_its_answer() {
     let workflow = repeat(&b, "model").await;
     // Interrupt the workflow worker, including its attempt to record a failed job.
     // The independent approval worker can still save the owner's yes and start the run.
-    let (cut, interrupted) = tokio::sync::oneshot::channel();
-    let mut cut = Some(cut);
+    let interrupted = std::sync::Arc::new(tokio::sync::Notify::new());
+    let cut = interrupted.clone();
     b.k.db()
         .write(|tx| {
             tx.create_scalar_function(
@@ -57,9 +57,7 @@ async fn restart_reuses_the_approved_model_run_and_exits_on_its_answer() {
                 0,
                 rusqlite::functions::FunctionFlags::SQLITE_UTF8,
                 move |_| {
-                    if let Some(cut) = cut.take() {
-                        let _ = cut.send(());
-                    }
+                    cut.notify_one();
                     Ok(0)
                 },
             )?;
@@ -76,10 +74,9 @@ async fn restart_reuses_the_approved_model_run_and_exits_on_its_answer() {
         })
         .unwrap();
     let run = b.run(&workflow, json!({})).await;
-    tokio::time::timeout(std::time::Duration::from_secs(10), interrupted)
+    tokio::time::timeout(std::time::Duration::from_secs(10), interrupted.notified())
         .await
-        .expect("the workflow worker was interrupted")
-        .unwrap();
+        .expect("the workflow worker was interrupted");
     assert_eq!(b.sql("SELECT state FROM approvals WHERE tool='agents.ask'"), ["pending"]);
     assert_eq!(b.sql("SELECT state FROM workflow_steps WHERE node_id='check'"), ["running"]);
     assert!(b.w.asked.lock().unwrap().is_empty());
