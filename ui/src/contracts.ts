@@ -553,6 +553,14 @@ export type AgentRemovalReview = {
   shown: Shown[];
 };
 
+export type AgentStartedChats = {
+  /** Null explicitly targets the server. */
+  agent_id?: string | null;
+  default_on: boolean;
+  choice: Choice2;
+  revision: string;
+};
+
 export type AgentState = "active" | "paused" | "archived";
 
 export type AgentTemplate = {
@@ -2926,9 +2934,11 @@ export type Choice = {
   effort?: Effort | null;
 };
 
-export type Choice2 = "inherit" | "attend" | "skip";
+export type Choice2 = "default" | "on" | "off";
 
-export type Choice3 = {
+export type Choice3 = "inherit" | "attend" | "skip";
+
+export type Choice4 = {
   /** What tapping it does, such as `accept`. */
   action: string;
   title: string;
@@ -2948,10 +2958,10 @@ export type Choices = {
 };
 
 export type Choices2 = {
-  event: Choice2;
-  series: Choice2;
-  calendar: Choice2;
-  effective: Choice2;
+  event: Choice3;
+  series: Choice3;
+  calendar: Choice3;
+  effective: Choice3;
   from?: Scope2 | null;
   seen: string;
 };
@@ -6442,6 +6452,10 @@ export type GetAgentGuidance = {
   agent_id?: string | null;
 };
 
+export type GetAgentStartedChats = {
+  agent_id?: string | null;
+};
+
 export type GetCommitAttribution = {
   agent_id?: string | null;
 };
@@ -8522,6 +8536,8 @@ export type MarketDraft = {
   skill_ids?: string[];
   /** Only paused recurring prompts for that agent. */
   routine_ids?: string[];
+  /** Include only this revision of the selected agent's local picture. Omit to share no picture. */
+  portrait_revision?: string | null;
   version: string;
   changes: string;
 };
@@ -11170,7 +11186,7 @@ export type PageItem = {
   title: string;
   detail: string[];
   link?: string | null;
-  choices: Choice3[];
+  choices: Choice4[];
 };
 
 export type PageListChoice = {
@@ -16813,6 +16829,11 @@ export type SetAgentGuidance = {
   shared: WorkspaceGuidance;
 };
 
+export type SetAgentStartedChats = {
+  previous: AgentStartedChats;
+  choice: Choice2;
+};
+
 export type SetAgents = {
   id: string;
   /** One of the workspaces the device sees. */
@@ -16933,7 +16954,7 @@ export type SetRule = {
   calendar_id: string;
   event_id?: string | null;
   scope: Scope2;
-  choice: Choice2;
+  choice: Choice3;
   seen: string;
 };
 
@@ -21828,6 +21849,8 @@ export interface Ops {
   "activity.list": { input: ActivityQuery; output: Event[] };
   /** State history of one record (read) */
   "activity.states": { input: ById; output: Transition[] };
+  /** See whether agents can start fresh chats (read) */
+  "agents.agent_started_chats": { input: GetAgentStartedChats; output: AgentStartedChats };
   /** Apply defaults to selected agents (admin) */
   "agents.apply_defaults": { input: ApplyAgentDefaults; output: number };
   /** Apply workspace instructions to an agent (admin) */
@@ -21896,6 +21919,8 @@ export interface Ops {
   "agents.server_guidance": { input: Empty; output: ServerGuidance };
   /** See the server’s agent limit (read) */
   "agents.server_limit": { input: Empty; output: ServerAgentLimit };
+  /** Choose whether agents can start fresh chats (admin) */
+  "agents.set_agent_started_chats": { input: SetAgentStartedChats; output: AgentStartedChats };
   /** Change background review settings (admin) */
   "agents.set_background_reviews": { input: SetReviews; output: ReviewStatus };
   /** Change Git commit credit (admin) */
@@ -22948,6 +22973,8 @@ export interface Ops {
   "conversations.recap": { input: RecapPeriod; output: Recap };
   /** Delete a conversation (delete) */
   "conversations.remove": { input: ById; output: Done };
+  /** Request a fresh chat after this reply (write) */
+  "conversations.request_fresh_context": { input: Empty; output: Done };
   /** Start fresh in a conversation (write) */
   "conversations.reset_context": { input: ById; output: Done };
   /** Bring back a conversation (write) */

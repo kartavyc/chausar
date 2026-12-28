@@ -4693,6 +4693,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose an agent to share its picture.",
+      "crate": "market"
+    },
+    {
       "text": "Choose an agent to share skills or routines with it.",
       "crate": "market"
     },
@@ -5174,6 +5178,10 @@
     },
     {
       "text": "Choose when to review chats for learning",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose whether agents can start fresh chats",
       "crate": "agents"
     },
     {
@@ -14673,6 +14681,10 @@
       "crate": "agents"
     },
     {
+      "text": "Request a fresh chat after this reply",
+      "crate": "agents"
+    },
+    {
       "text": "Request a window control handoff",
       "crate": "computer"
     },
@@ -16371,6 +16383,10 @@
     {
       "text": "See whether a renewal may be raised",
       "crate": "careers"
+    },
+    {
+      "text": "See whether agents can start fresh chats",
+      "crate": "agents"
     },
     {
       "text": "See which WhatsApp templates are used",
@@ -20545,6 +20561,10 @@
       "crate": "agents"
     },
     {
+      "text": "The fresh chat setting changed. Reload it before saving.",
+      "crate": "agents"
+    },
+    {
       "text": "The goals are {all}.",
       "crate": "plans"
     },
@@ -24271,6 +24291,14 @@
     {
       "text": "This team is already saved. Open it to continue.",
       "crate": "server"
+    },
+    {
+      "text": "This template needs a valid agent picture.",
+      "crate": "market"
+    },
+    {
+      "text": "This template’s picture changed.",
+      "crate": "market"
     },
     {
       "text": "This template’s skills, routines or limits changed.",
