@@ -289,6 +289,8 @@ test("desktop keyboard reaches the message actions and can immediately reopen Mo
   ]) {
     await expect(item(page, name)).toBeVisible();
   }
+  await page.keyboard.press("End");
+  await expect(item(page, "Delete")).toBeFocused();
   await page.keyboard.press("Home");
   await expect(item(page, "React")).toBeFocused();
   await page.keyboard.press("ArrowRight");
@@ -315,6 +317,7 @@ test("desktop keyboard reaches the message actions and can immediately reopen Mo
   await item(page, "Copy message").press("Enter");
   await expect.poll(async () => (await output(page)).copied).toBe(words);
 
+  await expect(opener).toBeFocused();
   await more(message(page, first!)).press("Enter");
   await expect(item(page, "Mark as unread")).toBeVisible();
   await page.keyboard.press("Escape");
