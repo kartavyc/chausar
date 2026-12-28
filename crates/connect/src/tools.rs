@@ -345,7 +345,7 @@ pub(crate) async fn send_shown(
     Ok((out, content))
 }
 
-fn connector_result(receipt: &str, response: &Value) -> Value {
+pub(crate) fn connector_result(receipt: &str, response: &Value) -> Value {
     let mut out = response.clone();
     if let Some(o) = out.as_object_mut() {
         o.insert("receipt_id".into(), json!(receipt));

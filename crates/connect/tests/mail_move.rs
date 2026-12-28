@@ -207,15 +207,42 @@ async fn exact_move_mapping_or_new_verified_destination_is_required_for_each_uid
 }
 
 #[tokio::test]
-async fn a_confirmed_move_and_rename_keep_the_local_id_and_update_the_mailbox_reference() {
-    let (k, input, commands) = setup("mapped", Autonomy::Prepare).await;
+async fn an_agent_can_keep_using_a_filed_email_after_an_approved_move_and_owner_rename() {
+    let (k, input, commands) = setup("mapped", Autonomy::Suggest).await;
+    let agent = testkit::agent(&k, "desk");
     let owner = testkit::owner(&k);
-    let item = json!({"connection_id":input["connection_id"], "message_id": input["message_ids"][0]});
-    let original = owner.call("mail.location", item.clone()).await.unwrap();
+    let hits = agent.call("tools.search", json!({"query":"mail.move", "limit":40})).await.unwrap();
+    assert!(hits.as_array().unwrap().iter().any(|hit| hit["name"] == "mail.move"));
+    let threads = agent
+        .call("inbox.threads", json!({"channel":"mail", "connection_id":input["connection_id"]}))
+        .await
+        .unwrap();
+    let thread_id = &threads[0]["id"];
+    let thread = agent.call("inbox.thread", json!({"id":thread_id})).await.unwrap();
+    assert_eq!(thread["untrusted"], true);
+    let message_ids = ["Order 9", "Order 10"].map(|subject| {
+        thread["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|message| message["subject"] == subject)
+            .unwrap()["id"]
+            .clone()
+    });
+    let item = json!({"connection_id":input["connection_id"], "message_id": message_ids[0]});
+    let original = agent.call("mail.location", item.clone()).await.unwrap();
     assert_eq!(original["folder"], Value::Null);
     assert_eq!(original["external_id"], "7:9");
-    let moved = owner.call("mail.move", input).await.unwrap();
-    let location = owner.call("mail.location", item.clone()).await.unwrap();
+    let folders = agent.call("mail.folders", json!({"connection_id":input["connection_id"]})).await.unwrap();
+    let destination = &folders["folders"][0]["id"];
+    assert_eq!(destination, "Filed orders");
+    let move_input = json!({"connection_id": input["connection_id"], "message_ids": message_ids,
+        "destination": destination});
+    let asked = agent.call("tools.call", json!({"name":"mail.move", "input":move_input})).await.unwrap_err();
+    assert!(commands.lock().unwrap().iter().all(|cmd| !cmd.starts_with("UID MOVE")));
+    let moved = approved_result(&k, asked).await;
+    assert_eq!(moved["moved"][0], json!({"message_id":item["message_id"], "external_id":"8:91"}));
+    let location = agent.call("mail.location", item.clone()).await.unwrap();
     assert_eq!(location["message_id"], item["message_id"]);
     assert_eq!(location["folder"], "Filed orders");
     assert_eq!(location["external_id"], "8:91");
@@ -227,26 +254,49 @@ async fn a_confirmed_move_and_rename_keep_the_local_id_and_update_the_mailbox_re
     rename["review"] = owner.call("connections.mail_folder_review", rename.clone()).await.unwrap();
     rename["key"] = json!("rename-move-destination");
     owner.call("connections.mail_folder_change", rename).await.unwrap();
-    let renamed = owner.call("mail.location", item.clone()).await.unwrap();
+    let renamed = agent.call("mail.location", item.clone()).await.unwrap();
     assert_eq!(renamed["folder"], "Reviewed orders");
     assert_eq!(renamed["external_id"], "8:91");
     let mut mark = item;
     mark["read"] = json!(true);
     mark["reference"] = location["reference"].clone();
-    assert_eq!(owner.call("mail.mark_read", mark.clone()).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(agent.call("mail.mark_read", mark.clone()).await.unwrap_err().code, Code::Conflict);
     mark["reference"] = renamed["reference"].clone();
-    let marked = owner.call("mail.mark_read", mark.clone()).await.unwrap();
+    let asked = agent.call("mail.mark_read", mark.clone()).await.unwrap_err();
+    assert!(commands.lock().unwrap().iter().all(|cmd| !cmd.starts_with("UID STORE")));
+    let marked = approved_result(&k, asked).await;
     assert_eq!(marked["message_id"], mark["message_id"]);
     assert_eq!(marked["read"], true);
+    let receipt = owner.call("receipts.get", json!({"id":marked["receipt_id"]})).await.unwrap();
+    assert_eq!(receipt["state"], "confirmed");
+    assert_eq!(receipt["response"], json!({"message_id":mark["message_id"], "read":true}));
     let receipt = owner.call("receipts.get", json!({"id":moved["receipt_id"]})).await.unwrap();
+    assert_eq!(receipt["state"], "confirmed");
     assert_eq!(receipt["response"]["moved"][0]["external_id"], "8:91");
     let commands = commands.lock().unwrap().clone();
+    assert_eq!(commands.iter().filter(|cmd| cmd.starts_with("UID MOVE")).count(), 1);
     assert!(commands.iter().any(|cmd| cmd == "SELECT \"Reviewed orders\""));
     assert_eq!(
         commands.iter().filter(|cmd| cmd.starts_with("UID STORE")).map(String::as_str).collect::<Vec<_>>(),
         ["UID STORE 91 +FLAGS.SILENT (\\Seen)"]
     );
     k.shutdown().await;
+}
+
+async fn approved_result(k: &Kernel, asked: chausar_kernel::Error) -> Value {
+    assert_eq!(asked.code, Code::ApprovalRequired);
+    let id = &asked.data.as_ref().unwrap()["approval_id"];
+    testkit::owner(k)
+        .call("approvals.answer", json!({"id":id,"approve":true,"seen":testkit::seen(id)}))
+        .await
+        .unwrap();
+    testkit::eventually("mail approval result", || {
+        k.db().read(|db| chausar_kernel::approval::get(db, id.as_str().unwrap())).unwrap().result.is_some()
+    })
+    .await;
+    let review = testkit::agent(k, "desk").call("approvals.get", json!({"id":id})).await.unwrap();
+    assert_eq!(review["state"], "done", "{review}");
+    review["result"].clone()
 }
 
 #[tokio::test]

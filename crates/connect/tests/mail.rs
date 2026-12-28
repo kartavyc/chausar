@@ -2,6 +2,8 @@
 //! filed once across polls, a reply with dot-stuffing and our Message-ID, and a connection that
 //! drops after the end of DATA reported as unclear and found later in Sent.
 
+#[path = "mail/agent_send.rs"]
+mod agent_send;
 mod common;
 #[path = "mail/reply_watch.rs"]
 mod reply_watch;

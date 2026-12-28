@@ -2,7 +2,7 @@
 //! within that mailbox and UIDVALIDITY. Never emulate MOVE with EXPUNGE.
 use super::organize::{self, Item, number};
 use super::*;
-use crate::{connection::Connection, who};
+use crate::{connection::Connection, tools::connector_result, who};
 use chausar_kernel::{
     Ctx, Dispatch, Facts,
     rusqlite::{Connection as Db, OptionalExtension, params},
@@ -149,28 +149,35 @@ pub(super) async fn run(c: &Conn, k: Cfg, input: Move) -> Result<Value> {
     let mut partial = None;
     let result = c
         .ctx
-        .external("mail.move", &key, &summary, request.clone(), || async {
-            if let Err(e) = overlap(c, &key, &input) {
-                return Dispatch::Rejected(e);
-            }
-            let m = match prepare(&k, &p).await.and_then(|m| {
-                verify(c, &input, &p)?;
-                overlap(c, &key, &input)?;
-                Ok(m)
-            }) {
-                Ok(m) => m,
-                Err(e) => return Dispatch::Rejected(e),
-            };
-            // Once MOVE starts, even a tagged NO can mean some messages moved.
-            match execute(&k, m, &p, &uids).await {
-                Ok(proof) => Dispatch::Confirmed(proof),
-                Err(e) => {
-                    let why = e.message.clone();
-                    partial = Some(e);
-                    Dispatch::Unknown(why)
+        .external_with_approval_result(
+            "mail.move",
+            &key,
+            &summary,
+            request.clone(),
+            Some(connector_result),
+            || async {
+                if let Err(e) = overlap(c, &key, &input) {
+                    return Dispatch::Rejected(e);
                 }
-            }
-        })
+                let m = match prepare(&k, &p).await.and_then(|m| {
+                    verify(c, &input, &p)?;
+                    overlap(c, &key, &input)?;
+                    Ok(m)
+                }) {
+                    Ok(m) => m,
+                    Err(e) => return Dispatch::Rejected(e),
+                };
+                // Once MOVE starts, even a tagged NO can mean some messages moved.
+                match execute(&k, m, &p, &uids).await {
+                    Ok(proof) => Dispatch::Confirmed(proof),
+                    Err(e) => {
+                        let why = e.message.clone();
+                        partial = Some(e);
+                        Dispatch::Unknown(why)
+                    }
+                }
+            },
+        )
         .await;
     let receipt = result.map_err(|e| {
         if let Some(mut detail) = partial
@@ -185,7 +192,6 @@ pub(super) async fn run(c: &Conn, k: Cfg, input: Move) -> Result<Value> {
     if receipt.request != request {
         return Err(changed());
     }
-    let mut out = receipt.response.ok_or_else(changed)?;
-    out["receipt_id"] = json!(receipt.id);
-    Ok(out)
+    let response = receipt.response.as_ref().ok_or_else(changed)?;
+    Ok(connector_result(&receipt.id, response))
 }

@@ -1,6 +1,6 @@
 //! Set the Seen flag on one exact received message.
 use super::{organize::*, *};
-use crate::{connection::Connection, who};
+use crate::{connection::Connection, tools::connector_result, who};
 use chausar_kernel::{
     Ctx, Dispatch, Facts, new_id,
     rusqlite::{OptionalExtension, params},
@@ -131,32 +131,38 @@ pub(super) async fn run(c: &Conn, k: Cfg, input: Mark) -> Result<Value> {
     let summary = plan.facts(&c.row).summary.unwrap_or_default();
     let receipt = c
         .ctx
-        .external(TOOL, &key, &summary, request.clone(), || async {
-            if let Err(e) = check_pending(c, &key, &input.message_id) {
-                return Dispatch::Rejected(e);
-            }
-            let (mut imap, seen) = match prepare(c, &k, &input, &plan).await {
-                Ok(prepared) => prepared,
-                Err(e) => return Dispatch::Rejected(e),
-            };
-            if seen != plan.read {
-                let change = if plan.read { "+FLAGS.SILENT" } else { "-FLAGS.SILENT" };
-                let uid = plan.source.uid;
-                if imap.cmd(&format!("UID STORE {uid} {change} (\\Seen)")).await.is_err()
-                    || !plan.read_flag(&mut imap).await.is_ok_and(|confirmed| confirmed == plan.read)
-                {
-                    return Dispatch::Unknown(
-                        "Check the email's read status in the mailbox before trying again.".into(),
-                    );
+        .external_with_approval_result(
+            TOOL,
+            &key,
+            &summary,
+            request.clone(),
+            Some(connector_result),
+            || async {
+                if let Err(e) = check_pending(c, &key, &input.message_id) {
+                    return Dispatch::Rejected(e);
                 }
-            }
-            Dispatch::Confirmed(json!({"message_id":input.message_id, "read":plan.read}))
-        })
+                let (mut imap, seen) = match prepare(c, &k, &input, &plan).await {
+                    Ok(prepared) => prepared,
+                    Err(e) => return Dispatch::Rejected(e),
+                };
+                if seen != plan.read {
+                    let change = if plan.read { "+FLAGS.SILENT" } else { "-FLAGS.SILENT" };
+                    let uid = plan.source.uid;
+                    if imap.cmd(&format!("UID STORE {uid} {change} (\\Seen)")).await.is_err()
+                        || !plan.read_flag(&mut imap).await.is_ok_and(|confirmed| confirmed == plan.read)
+                    {
+                        return Dispatch::Unknown(
+                            "Check the email's read status in the mailbox before trying again.".into(),
+                        );
+                    }
+                }
+                Dispatch::Confirmed(json!({"message_id":input.message_id, "read":plan.read}))
+            },
+        )
         .await?;
     if receipt.request != request {
         return Err(Error::conflict("This key was used for a different mail change."));
     }
-    let mut out = receipt.response.ok_or_else(changed)?;
-    out["receipt_id"] = json!(receipt.id);
-    Ok(out)
+    let response = receipt.response.as_ref().ok_or_else(changed)?;
+    Ok(connector_result(&receipt.id, response))
 }
