@@ -14,7 +14,7 @@ const LIMITS: std::ops::RangeInclusive<i64> = 1..=500;
 struct ServerAgentLimit {
     limit: Option<i64>,
     default_limit: i64,
-    agent_count: u64,
+    agent_count: i64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -31,13 +31,13 @@ fn saved(db: &Connection) -> Result<Option<i64>> {
     Ok(base::setting(db, KEY)?.and_then(|v| v.as_i64()).filter(|n| LIMITS.contains(n)))
 }
 
-fn count(db: &Connection) -> Result<u64> {
+fn count(db: &Connection) -> Result<i64> {
     Ok(db.query_row("SELECT count(*) FROM agents", [], |r| r.get(0))?)
 }
 
 /// Archived and paused agents still exist. Reserve one place for each workspace whose built-in
 /// lead has yet to be created, so repairing an older workspace never needs a new place.
-pub fn occupied(tx: &Tx) -> Result<u64> {
+pub fn occupied(tx: &Tx) -> Result<i64> {
     Ok(tx.query_row(
         "SELECT (SELECT count(*) FROM agents) + (SELECT count(*) FROM workspaces w
            WHERE NOT EXISTS (SELECT 1 FROM agents a WHERE a.workspace_id=w.id AND a.lead=1))",
@@ -48,8 +48,8 @@ pub fn occupied(tx: &Tx) -> Result<u64> {
 
 /// Use the same write transaction for the check and the change. An existing allocation can be
 /// retained after a limit is lowered, including when a workspace move replaces its old copy.
-pub fn check_growth(tx: &Tx, before: u64, after: u64) -> Result<()> {
-    if after > before && after > saved(tx)?.unwrap_or(DEFAULT_LIMIT) as u64 {
+pub fn check_growth(tx: &Tx, before: i64, after: i64) -> Result<()> {
+    if after > before && after > saved(tx)?.unwrap_or(DEFAULT_LIMIT) {
         // Scoped callers can reach this check after approval. Keep host counts and settings private.
         return Err(Error::conflict("This server has reached its agent limit."));
     }
