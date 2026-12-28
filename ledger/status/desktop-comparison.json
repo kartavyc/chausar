@@ -503,9 +503,9 @@
       },
       {
         "id": "OB-workspace-017",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/year-review.spec.ts",
-        "note": "An annual summary uses workspace activity and supports a shareable image. Animated recap video is missing."
+        "note": "Choose the activity card to share, preview a silent annual recap and check its exported video. Desktop tests decode the English and Hindi videos, exercise cancellation and retain a static fallback."
       },
       {
         "id": "OB-workspace-018",
@@ -762,8 +762,8 @@
       {
         "id": "OB-browser-009",
         "status": "partial",
-        "file": "ui/tests/e2e/browser-mention.spec.ts",
-        "note": "Reference an open tab in a direct request, including from beside chat. Rechecks block a closed, taken-over or inaccessible tab without losing the draft. Timed busy indicators and channel isolation remain open."
+        "file": "ui/tests/e2e/browser-chat-busy.spec.ts",
+        "note": "Two scripted chats see different hints for the same tab. Explicit selection passes only the reviewed excerpt and grants the intended chat access. A second chat is refused. Engine checks cover two-minute expiry, active runs, channel and messaging isolation. Sharing across every side-thread entry point still needs verification."
       },
       {
         "id": "OB-browser-010",
@@ -937,7 +937,7 @@
         "id": "OB-marketplace-002",
         "status": "partial",
         "file": "ui/tests/e2e/market-app-directory.spec.ts",
-        "note": "Search 267 pinned services offline in eight categories. English and Hindi checks cover keyboard navigation, setup and account options. 28 services open existing setup flows, one requires a preliminary check and 238 have no direct setup. Live connections remain unverified."
+        "note": "Search 267 pinned services by category or name. At b5aaf5a6, 257 have setup routes. Checks cover keyboard and Hindi review, named accounts, approved addresses, tool checks, keys and workspace policy. Eight local program entries and two withdrawn entries have no setup route in this build. Live sign-in is unverified."
       },
       {
         "id": "OB-marketplace-003",
@@ -1710,8 +1710,8 @@
       {
         "id": "OB-settings-010",
         "status": "partial",
-        "file": "ui/tests/e2e/access-history.spec.ts",
-        "note": "Server settings include providers, devices, backups and a searchable record of access changes. Custom roles, server updates and experimental settings remain incomplete."
+        "file": "ui/tests/e2e/settings-server-search.spec.ts",
+        "note": "Keyboard search navigates to server controls and related pages. English and Hindi checks exercise owner panels, direct links, focus and restricted members. Coverage of Google app management, updates on installed systems and remote transfer remains incomplete."
       },
       {
         "id": "OB-settings-011",
@@ -3623,9 +3623,9 @@
         "id": "RZ-135",
         "area": "Pages & media",
         "name": "Resolve or reopen a comment on the exact section reviewed",
-        "status": "partial",
-        "file": "ui/src/features/dashboards/notes.tsx",
-        "note": "Comments can target a widget and versions can be restored. The comment form lacks a revision-bound discussion with author or owner resolution and reopening.",
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-discussion.spec.ts",
+        "note": "Card comments carry the displayed version. A newer version blocks a stale post and preserves the text. The desktop flow and eight engine checks cover author or owner resolution, reopening, old versions and pending draft cleanup.",
         "upstream": [
           "apps/api/src/content/page-collaboration.ts",
           "apps/web/src/components/pages/PageReviewComments.tsx"
@@ -3636,8 +3636,8 @@
         "area": "Pages & media",
         "name": "Turn one open comment into a draft revision for publication",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-review.spec.ts",
-        "note": "Selected details can go for review and individual suggestions can be applied. A revision request tied to the latest open comment with a separate publish step remains missing.",
+        "file": "ui/tests/e2e/dashboard-discussion.spec.ts",
+        "note": "The owner can draft a limited change from an open comment, inspect it, publish it separately and resolve the comment. A stale draft cannot overwrite a newer version. Asking the original bot for a replacement draft and retrying that request remain open.",
         "upstream": [
           "apps/api/src/content/page-revisions.ts",
           "apps/web/src/components/pages/PageReviewHost.tsx"
@@ -4320,9 +4320,9 @@
         "id": "RZ-193",
         "area": "Administration",
         "name": "Require the same model for every bot in a space",
-        "status": "partial",
-        "file": "crates/agents/src/agent/defaults.rs",
-        "note": "New-agent defaults set planning, steering and notice preferences. They do not enforce one common model on both existing and future agents.",
+        "status": "tested",
+        "file": "ui/tests/e2e/required-ai.spec.ts",
+        "note": "The owner can require one available account and model for agents, chats and routines in a workspace and later restore individual choices. Six local engine checks include stale settings, unauthorized changes, invalid policy, account limits and session replacement. The UI checks selection and removal.",
         "upstream": [
           "apps/api/src/spaces/space-policy.ts",
           "apps/web/src/pages/settings/SpacePolicySettings.tsx"
