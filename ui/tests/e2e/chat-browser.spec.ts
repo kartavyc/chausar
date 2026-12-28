@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 const site = createServer((req, res) => {
   res.setHeader("content-type", "text/html; charset=utf-8");
@@ -128,3 +128,66 @@ test("a teammate sees no tab picker and fetches no browser data", async ({ app, 
   await expect(page.getByRole("button", { name: "Browse beside chat" })).toHaveCount(0);
   expect(calls).toEqual([]);
 });
+
+for (const hindi of [false, true]) {
+  test(`a browser handoff reaction requires confirmation (${hindi ? "hi" : "en"})`, async ({
+    fresh: app,
+    page,
+  }) => {
+    test.setTimeout(90000);
+    if (hindi)
+      await page.addInitScript(() =>
+        localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })),
+      );
+    await page.setViewportSize({ width: hindi ? 390 : 1440, height: 900 });
+    await app.call("providers.connect", { id: "openai", key: KEYS.good });
+    const ws = await app.workspace("Sample review");
+    const agent = (await app.call("agents.create", { name: "Mira" }, ws)) as { id: string };
+    const chat = (await app.call(
+      "conversations.create",
+      { title: "Page review", agent_ids: [agent.id] },
+      ws,
+    )) as { id: string };
+    const tab = (await app.call("browser.open", { url: origin() + "/board" }, ws)) as { id: string };
+    const prompt = "Ask for a page review";
+    app.ai.turns = [
+      {
+        when: prompt,
+        steps: [
+          () => ({ tool: { name: "browser.ask_person", input: { tab: tab.id, reason: "Review the page" } } }),
+        ],
+      },
+    ];
+    await app.call("messages.send", { conversation_id: chat.id, text: prompt }, ws);
+    type Handoff = { tab: string; request: string; state: string; live: boolean; clear_checkout: boolean };
+    const handoffs = () =>
+      app.call("browser.chat_handoffs", { conversation_id: chat.id }, ws) as Promise<Handoff[]>;
+    await expect.poll(handoffs).toMatchObject([{ tab: tab.id, state: "asked", live: true }]);
+    const request = (await handoffs())[0]!.request;
+    await app.open(page, "/chat/" + chat.id, ws);
+    await page.getByRole("button", { name: hindi ? "नियंत्रण लें और टैब खोलें" : "Take over and open tab" }).click();
+    await expect.poll(handoffs).toMatchObject([{ tab: tab.id, request, state: "person", live: true }]);
+    await expect(page.getByRole("img", { name: hindi ? /का लाइव दृश्य/ : /Live view of/ })).toBeVisible({
+      timeout: 20000,
+    });
+    await page.keyboard.press("Escape");
+    const reaction = page.getByRole("button", {
+      name: hindi ? "वापस देने की समीक्षा करें" : "Review hand back with a reaction",
+    });
+    const review = page.getByRole("dialog", {
+      name: hindi ? "नियंत्रण वापस देने की समीक्षा करें" : "Review handing back control",
+    });
+    await reaction.click();
+    await expect(review).toContainText(tab.id);
+    await expect(review).toContainText(request);
+    await review.getByRole("button", { name: hindi ? "रद्द करें" : "Cancel", exact: true }).click();
+    await expect(review).toHaveCount(0);
+    expect(await handoffs()).toMatchObject([{ tab: tab.id, request, state: "person", live: true }]);
+    expect(await app.call("browser.tab", { tab: tab.id }, ws)).toMatchObject({ state: "person" });
+    await reaction.click();
+    await review.getByRole("button", { name: hindi ? "वापस सौंपें" : "Hand back", exact: true }).click();
+    await expect.poll(handoffs).toEqual([]);
+    await expect.poll(() => app.call("browser.tab", { tab: tab.id }, ws)).toMatchObject({ state: "agent" });
+    await expect(reaction).toHaveCount(0);
+  });
+}
