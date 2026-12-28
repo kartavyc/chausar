@@ -2073,6 +2073,10 @@
       "crate": "business"
     },
     {
+      "text": "Ask the owner to check the spending limit and pending payments.",
+      "crate": "kernel"
+    },
+    {
       "text": "Ask the owner to choose another browser profile for this agent.",
       "crate": "browser"
     },
@@ -2247,6 +2251,10 @@
     {
       "text": "Assign an exact site to an agent",
       "crate": "browser"
+    },
+    {
+      "text": "Assign direct iMessage, RCS and SMS texts on your Linq number to one agent. Review replies in Inbox.",
+      "crate": "connect"
     },
     {
       "text": "At most 20,000 lines at a time.",
@@ -2937,6 +2945,10 @@
       "crate": "plans"
     },
     {
+      "text": "Change the account spending limit",
+      "crate": "kernel"
+    },
+    {
       "text": "Change the message or the recipient. Do not look for another way to send it.",
       "crate": "connect"
     },
@@ -3585,6 +3597,14 @@
       "crate": "providers"
     },
     {
+      "text": "Check the Linq API key and webhook signing secret.",
+      "crate": "connect"
+    },
+    {
+      "text": "Check the Linq line and its agent in Connections, then review the latest direct message in Inbox.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the Sent folder and review this invoice letter in Outreach before preparing another one.",
       "crate": "market"
     },
@@ -3691,6 +3711,10 @@
     {
       "text": "Check the connection, then take it back again.",
       "crate": "server"
+    },
+    {
+      "text": "Check the conversation in Linq and settle the receipt in Activity before sending again.",
+      "crate": "connect"
     },
     {
       "text": "Check the current choice and try again.",
@@ -3973,6 +3997,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check the total and currency with the owner.",
+      "crate": "kernel"
+    },
+    {
       "text": "Check the web secret for this address.",
       "crate": "workflows"
     },
@@ -4058,6 +4086,10 @@
     },
     {
       "text": "Check which Microsoft account is connected.",
+      "crate": "connect"
+    },
+    {
+      "text": "Check who can confirm an email",
       "crate": "connect"
     },
     {
@@ -4501,6 +4533,10 @@
       "crate": "business"
     },
     {
+      "text": "Choose a supported currency and a positive spending limit.",
+      "crate": "kernel"
+    },
+    {
       "text": "Choose a tax treatment, or set the rate to 0.",
       "crate": "business"
     },
@@ -4531,6 +4567,10 @@
     {
       "text": "Choose a valid audit log position.",
       "crate": "server"
+    },
+    {
+      "text": "Choose a valid time zone.",
+      "crate": "kernel"
     },
     {
       "text": "Choose a value that is a list.",
@@ -5463,6 +5503,10 @@
     {
       "text": "Confirm the window handoff is attended",
       "crate": "computer"
+    },
+    {
+      "text": "Confirm this email",
+      "crate": "connect"
     },
     {
       "text": "Confirm whose a moved record is",
@@ -6445,6 +6489,10 @@
       "crate": "providers"
     },
     {
+      "text": "Each reply checks the chat and both numbers with Linq before sending.",
+      "crate": "connect"
+    },
+    {
       "text": "Each run is charged to your Monid balance at the price inspect shows.",
       "crate": "connect"
     },
@@ -6745,6 +6793,10 @@
       "crate": "agents"
     },
     {
+      "text": "Enter the Linq HTTPS texting API address ending in /v3.",
+      "crate": "connect"
+    },
+    {
       "text": "Enter the Twilio account SID, auth token and full number starting with +.",
       "crate": "connect"
     },
@@ -6799,6 +6851,10 @@
     {
       "text": "Enter valid provisioning settings.",
       "crate": "kernel"
+    },
+    {
+      "text": "Enter your Linq number with + and the country code, without spaces.",
+      "crate": "connect"
     },
     {
       "text": "Erase a candidate's personal data",
@@ -7335,6 +7391,10 @@
     {
       "text": "Follow news, blogs and podcasts through RSS or Atom feeds, and read public JSON addresses.",
       "crate": "connect"
+    },
+    {
+      "text": "Follow that task in the chat. Say something new to start another.",
+      "crate": "agents"
     },
     {
       "text": "Follow up later unless they reply",
@@ -12101,6 +12161,10 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner on this computer can manage or reply through Linq.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner on this computer can manage supervised sites.",
       "crate": "browser"
     },
@@ -16121,6 +16185,10 @@
       "crate": "agents"
     },
     {
+      "text": "See the account spending limit",
+      "crate": "kernel"
+    },
+    {
       "text": "See the assigned remote computer",
       "crate": "computer"
     },
@@ -16279,6 +16347,10 @@
     {
       "text": "Send a JSON MCP request.",
       "crate": "server"
+    },
+    {
+      "text": "Send a Linq message to {to}",
+      "crate": "connect"
     },
     {
       "text": "Send a Sendblue message to {to}",
@@ -16759,6 +16831,10 @@
     {
       "text": "Shorten it, or start a new conversation.",
       "crate": "providers"
+    },
+    {
+      "text": "Shorten this Linq reply to 670 characters. Some emoji count as two.",
+      "crate": "connect"
     },
     {
       "text": "Shortening is queued for the next fresh request on each eligible AI connection.",
@@ -19969,6 +20045,10 @@
       "crate": "browser"
     },
     {
+      "text": "The checkout total changed. Review the payment again.",
+      "crate": "browser"
+    },
+    {
       "text": "The clipboard cannot be read here.",
       "crate": "computer"
     },
@@ -21685,6 +21765,10 @@
       "crate": "content"
     },
     {
+      "text": "The spending limit changed. Reload it before saving.",
+      "crate": "kernel"
+    },
+    {
       "text": "The split must add up to exactly {value} (received plus tax deducted).",
       "crate": "business"
     },
@@ -22613,6 +22697,10 @@
       "crate": "connect"
     },
     {
+      "text": "This Linq number already has a connection. Repair or disconnect it first.",
+      "crate": "connect"
+    },
+    {
       "text": "This Office file is damaged.",
       "crate": "files"
     },
@@ -23385,6 +23473,10 @@
       "crate": "connect"
     },
     {
+      "text": "This key was used for a different payment.",
+      "crate": "kernel"
+    },
+    {
       "text": "This layout has not been confirmed by a person, so files are not read with it.",
       "crate": "business"
     },
@@ -23587,6 +23679,14 @@
     {
       "text": "This payment change needs its own approval.",
       "crate": "business"
+    },
+    {
+      "text": "This payment needs a clear total in the spending limit currency.",
+      "crate": "kernel"
+    },
+    {
+      "text": "This payment would exceed the account spending limit.",
+      "crate": "kernel"
     },
     {
       "text": "This person asked to be forgotten, so Chausar does not contact them.",
@@ -23995,6 +24095,10 @@
     {
       "text": "This source is turned off.",
       "crate": "careers"
+    },
+    {
+      "text": "This spoken request already has a background task.",
+      "crate": "agents"
     },
     {
       "text": "This spreadsheet could not be opened.",
@@ -24913,6 +25017,10 @@
       "crate": "browser"
     },
     {
+      "text": "Use a private workspace for your Linq number.",
+      "crate": "connect"
+    },
+    {
       "text": "Use a public HTTPS address on port 443 without credentials, a query or a fragment.",
       "crate": "server"
     },
@@ -25163,6 +25271,10 @@
     {
       "text": "Use static text, headings, lists and tables. Remove links, media, styles, forms and scripts.",
       "crate": "dashboards"
+    },
+    {
+      "text": "Use the Linq connection form. Disconnect first to change the line, agent or API address.",
+      "crate": "connect"
     },
     {
       "text": "Use the account and server IDs from your billing provider.",
@@ -26497,6 +26609,10 @@
       "crate": "market"
     },
     {
+      "text": "You do not have permission to confirm this email.",
+      "crate": "connect"
+    },
+    {
       "text": "You have not confirmed this: {text}",
       "crate": "careers"
     },
@@ -26539,6 +26655,10 @@
     {
       "text": "Your ChatGPT sign-in has expired.",
       "crate": "providers"
+    },
+    {
+      "text": "Your Linq plan and carrier charges apply.",
+      "crate": "connect"
     },
     {
       "text": "Your Sendblue plan and carrier charges apply.",
@@ -28487,11 +28607,6 @@
     },
     {
       "text": "Use {name}",
-      "crate": "connect",
-      "why": "too little fixed text"
-    },
-    {
-      "text": "Use {name} on {title}",
       "crate": "connect",
       "why": "too little fixed text"
     },

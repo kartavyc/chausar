@@ -278,4 +278,17 @@ export const hi: Words = {
     "इनसे पता चलता है कि क्या और कब भेजा गया। आपको भुला दिया जाए तो इनमें आपके बारे में लिखा हटा दिया जाता है; कुछ भेजा गया था, यह बात रहती है।",
   "Work the business's software did or planned that mentions you":
     "कारोबार के सॉफ़्टवेयर ने जो काम किया या तय किया और जिसमें आपका ज़िक्र है",
+  "Ask the owner to check the spending limit and pending payments.":
+    "मालिक से खर्च की सीमा और लंबित भुगतानों की जाँच करने को कहें।",
+  "Change the account spending limit": "खाते के खर्च की सीमा बदलें",
+  "Check the total and currency with the owner.": "मालिक से कुल रकम और मुद्रा की पुष्टि करें।",
+  "Choose a supported currency and a positive spending limit.":
+    "उपलब्ध मुद्रा चुनें और खर्च की सीमा शून्य से ज़्यादा रखें।",
+  "Choose a valid time zone.": "सही समय क्षेत्र चुनें।",
+  "See the account spending limit": "खाते के खर्च की सीमा देखें",
+  "The spending limit changed. Reload it before saving.": "खर्च की सीमा बदल गई है। सहेजने से पहले इसे फिर से लोड करें।",
+  "This key was used for a different payment.": "इस कुंजी का इस्तेमाल किसी दूसरे भुगतान के लिए हुआ था।",
+  "This payment needs a clear total in the spending limit currency.":
+    "इस भुगतान की कुल रकम खर्च की सीमा वाली मुद्रा में साफ़ होनी चाहिए।",
+  "This payment would exceed the account spending limit.": "इस भुगतान से खाते के खर्च की सीमा पार हो जाएगी।",
 };

@@ -344,4 +344,5 @@ export const hi: Words = {
   'the page asks "{value}" before it sends': 'भेजने से पहले पेज पूछता है "{value}"',
   "What an agent changed on a page": "एक एजेंट ने पेज पर क्या बदला",
   "Say what an agent changed on a page is right": "कहें कि एजेंट ने पेज पर जो बदला वह सही है",
+  "The checkout total changed. Review the payment again.": "चेकआउट की कुल रकम बदल गई है। भुगतान की फिर से जाँच करें।",
 };

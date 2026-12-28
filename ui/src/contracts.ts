@@ -3429,6 +3429,11 @@ export type ConfirmInput = {
   review?: string | null;
 };
 
+export type ConfirmMail = {
+  id: string;
+  seen: string;
+};
+
 export type ConfirmRecord = {
   /** The record that was moved. */
   record_id: string;
@@ -8966,6 +8971,7 @@ export type McpAddAccount = {
 export type McpAnswerForm = {
   id: string;
   accept: boolean;
+  reviewed_write?: Effect | null;
   values?: unknown;
 };
 
@@ -9061,6 +9067,7 @@ export type McpForm = {
   destination: string;
   tool: string;
   run_id?: string | null;
+  write?: McpFormWrite | null;
   message: string;
   fields: McpFormField[];
   expires_at: number;
@@ -9077,6 +9084,11 @@ export type McpFormField = {
   min?: number | null;
   max?: number | null;
   default_value?: unknown;
+};
+
+export type McpFormWrite = {
+  effect: Effect;
+  arguments: Record<string, string>;
 };
 
 export type McpHandOver = {
@@ -9961,6 +9973,8 @@ export type MessageSend = {
   requested_tool?: RequestedTool | null;
   /** Agents it is for. Leave empty to go by @names in the text. */
   to?: string[];
+  /** Said during a live voice call. Each such message can start one background task at most. */
+  spoken?: boolean;
 };
 
 export type MessageSent = {
@@ -16796,6 +16810,12 @@ export type SetServerExperiments = {
   allow_ai_costs: boolean;
 };
 
+export type SetSpendingLimit = {
+  workspace_id: string;
+  revision: string;
+  limit?: SpendingLimit | null;
+};
+
 export type SetSuggestions = {
   conversation_id: string;
   enabled: boolean;
@@ -17665,6 +17685,23 @@ export type SpeechText = {
   ms: number;
   /** Set when the recording was kept. */
   kept_id?: string | null;
+};
+
+export type SpendingLimit = {
+  amount: Money;
+  period: SpendingPeriod;
+  timezone: string;
+};
+
+export type SpendingPeriod = "day" | "week" | "month" | "none";
+
+export type SpendingStatus = {
+  workspace_id: string;
+  revision: string;
+  limit?: SpendingLimit | null;
+  spent?: Money | null;
+  reserved?: Money | null;
+  remaining?: Money | null;
 };
 
 /** A place on a picture, in percent of its width and height from the top left. */
@@ -21728,10 +21765,14 @@ export interface Ops {
   "app_studio.versions": { input: AppStudioVersionsIn; output: AppStudioProjectVersions };
   /** Answer a request (admin) */
   "approvals.answer": { input: Answer; output: Approval };
+  /** Confirm this email (send) */
+  "approvals.confirm_mail": { input: ConfirmMail; output: Approval };
   /** Look at one request (read) */
   "approvals.get": { input: ById; output: Approval };
   /** List requests waiting for the owner (read) */
   "approvals.list": { input: ApprovalsList; output: Approval[] };
+  /** Check who can confirm an email (read) */
+  "approvals.mail_confirmation": { input: ById; output: Approval | null };
   /** Look at an edited request (read) */
   "approvals.preview": { input: EditedRequest; output: Facts };
   /** Keep a request open while reviewing it (write) */
@@ -23756,6 +23797,10 @@ export interface Ops {
   "permissions.save": { input: PolicySave; output: Policy };
   /** Change approval defaults (admin) */
   "permissions.set_approval_defaults": { input: SetApprovalDefaults; output: ApprovalDefaults };
+  /** Change the account spending limit (admin) */
+  "permissions.set_spending_limit": { input: SetSpendingLimit; output: SpendingStatus };
+  /** See the account spending limit (read) */
+  "permissions.spending_limit": { input: Empty; output: SpendingStatus };
   /** Abandon an unverified phone attempt (write) */
   "phone.abandon": { input: Abandon; output: Done };
   /** Review an unverified phone attempt (read) */
