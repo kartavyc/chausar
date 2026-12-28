@@ -1,4 +1,3 @@
-import { destinations } from "@/features/connections/catalog";
 import { t } from "@/i18n";
 import { matchesApp, type AppGuide } from "./app-catalog";
 import { serviceNames } from "./app-services";
@@ -33,13 +32,6 @@ export const serviceById = new Map(services.map((s) => [s.id, s]));
 export const serviceByName = new Map(services.map((s) => [s.name, s]));
 
 export const serviceLink = (item: Service) => "/market?view=apps&app=" + item.id;
-
-// This link to Connections is assigned locally. Related names (such as
-// Datadog and Datadog US1) must never share a route by search match.
-const zapier = destinations.find((d) => d.name === "Zapier");
-export function reviewedDestination(service: Service) {
-  return service.id === "service-zapier" ? zapier : undefined;
-}
 
 export function searchServices(
   query: string,

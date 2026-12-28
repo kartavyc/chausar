@@ -1,16 +1,12 @@
 import { useState } from "react";
 import { useWorkspace } from "@/engine";
 import { cleanText } from "@/features/agents/names";
-import type { Destination } from "@/features/connections/catalog";
-import { AppOption } from "@/features/connections/directory";
 import { ImportPlugin } from "@/features/connections/import-plugin";
-import { sameAddress } from "@/features/connections/plugin-folder";
-import { Add } from "@/features/connections/servers";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Select, Waiting } from "@/kit";
 import type { WebAccount } from "./app-catalog";
 import { AppReview } from "./app-review";
-import { categoryNames, reviewedDestination, taskSuggestion, type Service } from "./app-services-index";
+import { categoryNames, taskSuggestion, type Service } from "./app-services-index";
 
 type AccountRef = { id: string; url: string };
 const accountRef = (s: WebAccount): AccountRef => ({ id: s.id, url: s.transport.url });
@@ -32,13 +28,9 @@ export function AppServiceReview({
   close: () => void;
 }) {
   const ws = useWorkspace();
-  const destination = reviewedDestination(service);
-  const options = accounts.filter(
-    (s) => !s.restricted && (!destination || sameAddress(s.transport.url, destination.url)),
-  );
+  const options = accounts.filter((s) => !s.restricted);
   const [choice, choose] = useState<AccountRef>();
   const [review, setReview] = useState<AccountRef>();
-  const [add, setAdd] = useState<Destination>();
   const selected = choice && options.find((s) => sameAccount(s, choice));
 
   if (review) {
@@ -48,11 +40,11 @@ export function AppServiceReview({
         accounts={options.filter((s) => sameAccount(s, review))}
         refreshing={loading}
         refresh={refresh}
+        unavailable={unavailable}
         close={close}
       />
     );
   }
-  if (add) return <Add initial={add} onClose={close} />;
   return (
     <Dialog open onOpenChange={(open) => !open && close()} title={service.name}>
       <div className="space-y-4">
@@ -64,18 +56,14 @@ export function AppServiceReview({
           <h3 className="mb-1 text-sm font-medium">{t("Task idea")}</h3>
           <p className="text-fg2">{taskSuggestion(service.category)}</p>
         </div>
-        {destination ? (
-          <AppOption destination={destination} servers={options} onChoose={setAdd} onClose={close} />
-        ) : (
-          <div className="space-y-2">
-            <p className="text-sm text-fg2">
-              {t(
-                "Connection depends on a compatible web tool. If you have a plugin file from the provider, inspect it here.",
-              )}
-            </p>
-            <ImportPlugin />
-          </div>
-        )}
+        <div className="space-y-2">
+          <p className="text-sm text-fg2">
+            {t(
+              "This directory has no built-in setup for this service. If the provider gave you a compatible plugin file, you can inspect it here.",
+            )}
+          </p>
+          <ImportPlugin />
+        </div>
         {unavailable ? (
           <div className="space-y-2 border-t border-line pt-3">
             <p role="alert">{t("Could not check your existing connections.")}</p>
@@ -89,7 +77,9 @@ export function AppServiceReview({
           (options.length > 0 || choice) && (
             <div className="space-y-2 border-t border-line pt-3">
               <p className="text-sm text-fg2">
-                {t("If you already set up this service, choose its saved account and check the address.")}
+                {t(
+                  "Review a saved web account by its address. The directory cannot confirm which service it belongs to.",
+                )}
               </p>
               <Field label={t("Saved web account")}>
                 <Select

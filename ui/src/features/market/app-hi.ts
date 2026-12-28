@@ -1,7 +1,7 @@
 export const appHi = {
   "Browse app directory": "ऐप सूची देखें",
-  "Browse services by name or category. Check setup and account options before using an app in chat.":
-    "सेवाएँ नाम या श्रेणी से खोजें। चैट में ऐप इस्तेमाल करने से पहले सेटअप और खाते के विकल्प जाँचें।",
+  "Browse services by name or category. Open a service to see its setup and account options.":
+    "सेवाएँ नाम या श्रेणी से खोजें। सेटअप और खाते के विकल्प देखने के लिए सेवा खोलें।",
   "App category": "ऐप की श्रेणी",
   "All categories": "सभी श्रेणियाँ",
   Automation: "स्वचालन",
@@ -30,10 +30,25 @@ export const appHi = {
     "किसी दावे के स्रोत जाँचने की योजना बनाएँ और ज़रूरी सबूतों की सूची दें।",
   "Help me define the outcome I want and the information I need to get started.":
     "तय करने में मदद करें कि मुझे क्या नतीजा चाहिए और शुरू करने के लिए कौन सी जानकारी चाहिए।",
-  "Connection depends on a compatible web tool. If you have a plugin file from the provider, inspect it here.":
-    "कनेक्शन के लिए संगत वेब टूल चाहिए। अगर सेवा देने वाले ने प्लगइन फ़ाइल दी है, तो उसे यहाँ जाँचें।",
-  "If you already set up this service, choose its saved account and check the address.":
-    "अगर आपने यह सेवा पहले जोड़ी है, तो उसका सेव किया हुआ खाता चुनें और पता जाँचें।",
+  "This directory has no built-in setup for this service. If the provider gave you a compatible plugin file, you can inspect it here.":
+    "इस सेवा को जोड़ने का तरीका सूची में शामिल नहीं है। अगर सेवा देने वाले ने संगत प्लगइन फ़ाइल दी है, तो उसे यहाँ जाँचें।",
+  "Review a saved web account by its address. The directory cannot confirm which service it belongs to.":
+    "सेव किए हुए वेब खाते को उसके पते से जाँचें। सूची इसकी पुष्टि नहीं कर सकती कि खाता किस सेवा का है।",
+  "Direct setup": "सीधा सेटअप",
+  "Tools for chat": "चैट के लिए टूल",
+  "Back to {name} review": "{name} की जाँच पर लौटें",
+  "Use a custom bot for direct messages. Enter {region} in the Service field.":
+    "सीधे संदेशों के लिए कस्टम बॉट का इस्तेमाल करें। सेवा वाले फ़ील्ड में {region} लिखें।",
+  "This server does not offer direct setup for this service.": "इस सर्वर पर इस सेवा का सीधा सेटअप उपलब्ध नहीं है।",
+  "No direct account for this service in this workspace.": "इस कार्यस्थल में इस सेवा का कोई सीधा खाता नहीं है।",
+  "Continue or cancel the unfinished setup in Connections.": "कनेक्शन में अधूरा सेटअप जारी रखें या रद्द करें।",
+  "Manage in Connections": "कनेक्शन में सँभालें",
+  "Composio can expose tools from several apps. Signing in to Composio alone confirms no individual app access.":
+    "Composio कई ऐप के टूल उपलब्ध करा सकता है। सिर्फ़ Composio में साइन इन करने से किसी ऐप की पहुँच की पुष्टि नहीं होती।",
+  "This address is already saved with a different connection type.":
+    "यह पता पहले से किसी दूसरे कनेक्शन प्रकार के साथ सेव है।",
+  "This tool server is unavailable under this workspace’s policy.":
+    "इस कार्यस्थल की नीति के तहत यह टूल सर्वर उपलब्ध नहीं है।",
   "Saved web account": "सेव किया हुआ वेब खाता",
   "Review selected account": "चुना हुआ खाता जाँचें",
   "Compare prices": "कीमतों की तुलना करें",

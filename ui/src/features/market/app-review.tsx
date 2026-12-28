@@ -2,6 +2,8 @@ import { sameAddress } from "@/features/connections/plugin-folder";
 import { useState } from "react";
 import { useAction, useWorkspace } from "@/engine";
 import { cleanText } from "@/features/agents/names";
+import type { Destination } from "@/features/connections/catalog";
+import { usesLegacySse } from "@/features/connections/http-transport";
 import { mayStart, PluginSignIn, usePluginSignIn } from "@/features/connections/plugin-sign-in";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Select, Waiting } from "@/kit";
@@ -9,7 +11,7 @@ import { openPanel } from "@/shell/panel";
 import type { AppGuide, WebAccount } from "./app-catalog";
 import { AppChat } from "./app-chat";
 
-export type ReviewTarget = { url: string; guide?: AppGuide; account?: string };
+export type ReviewTarget = { url: string; guide?: AppGuide; account?: string; preset?: Destination };
 
 export function AppReview({
   target,
@@ -17,27 +19,36 @@ export function AppReview({
   refreshing,
   refresh,
   close,
+  unavailable = false,
+  open = true,
+  onManage,
 }: {
   target: ReviewTarget;
   accounts: WebAccount[];
   refreshing: boolean;
   refresh: () => void;
   close: () => void;
+  unavailable?: boolean;
+  open?: boolean;
+  onManage?: (id: string) => void;
 }) {
   const ws = useWorkspace();
-  const { guide, url } = target;
+  const { guide, url, preset } = target;
   const matches = accounts.filter((s) => sameAddress(s.transport.url, url));
   // Never follow a replacement by title or by address after the review opened.
-  const [chosen, choose] = useState(target.account ?? (matches.length === 1 ? matches[0]?.id : undefined));
+  const [chosen, choose] = useState(
+    target.account ?? (!preset && matches.length === 1 ? matches[0]?.id : undefined),
+  );
   const server = matches.find((s) => s.id === chosen);
   const add = useAction("mcp.add", { quiet: true });
   const host = new URL(url).hostname;
   const show = (id: string) => {
+    if (onManage) return onManage(id);
     close();
     openPanel("mcp", id);
   };
   return (
-    <Dialog open onOpenChange={(v) => !v && close()} title={guide?.name ?? host}>
+    <Dialog open={open} onOpenChange={(v) => !v && close()} title={guide?.name ?? host}>
       <div className="space-y-4">
         <div>
           <div className="font-medium">
@@ -64,7 +75,14 @@ export function AppReview({
             )}
           </p>
         )}
-        {matches.length > 0 && (!chosen || matches.length > 1) && (
+        {preset?.name === "Composio Connect" && (
+          <p>
+            {t(
+              "Composio can expose tools from several apps. Signing in to Composio alone confirms no individual app access.",
+            )}
+          </p>
+        )}
+        {!unavailable && matches.length > 0 && (!chosen || matches.length > 1 || preset) && (
           <Field label={t("Account")}>
             <Select
               value={server?.id ?? null}
@@ -77,7 +95,17 @@ export function AppReview({
             />
           </Field>
         )}
-        {server ? (
+        {unavailable ? (
+          <div className="space-y-2">
+            <p role="alert">{t("Could not check your existing connections.")}</p>
+            <Button onClick={refresh}>{t("Try again")}</Button>
+          </div>
+        ) : preset && server && usesLegacySse(server.transport) ? (
+          <div className="space-y-2">
+            <p role="status">{t("This address is already saved with a different connection type.")}</p>
+            <Button onClick={() => show(server.id)}>{t("Manage connection")}</Button>
+          </div>
+        ) : server ? (
           <FollowThrough
             key={JSON.stringify([server.id, server.signed_in, server.enabled])}
             server={server}
@@ -103,7 +131,7 @@ export function AppReview({
                   add.mutate(
                     {
                       origin: "import:plugin",
-                      name: guide?.name ?? host,
+                      name: preset?.name ?? guide?.name ?? host,
                       transport: { kind: "http", url, headers: {} },
                     },
                     { onSuccess: (saved) => choose(saved.id), onSettled: refresh },
@@ -141,7 +169,7 @@ function FollowThrough({
   const check = useAction("mcp.test", { quiet: true });
   const hasKey = Object.keys(server.transport.headers ?? {}).length > 0;
   const needsLogin = !hasKey && !server.signed_in && (!!guide?.login || !!server.account_of);
-  const blocked = !server.enabled || !!server.asking;
+  const blocked = !server.enabled || !!server.asking || server.restricted;
   const ready = !blocked && !needsLogin && !check.isPending && !check.error && server.state === "ready";
   const signInHere = Boolean(mayStart(server, plan, ws.id));
   const manage = (
@@ -160,7 +188,11 @@ function FollowThrough({
       </div>
       {blocked ? (
         <p role="status">
-          {server.asking ? t("The account changed. Review it in Connections.") : t("Switched off")}
+          {server.restricted
+            ? t("This tool server is unavailable under this workspace’s policy.")
+            : server.asking
+              ? t("The account changed. Review it in Connections.")
+              : t("Switched off")}
         </p>
       ) : login.active && !server.signed_in ? (
         <PluginSignIn login={login} open={show} />

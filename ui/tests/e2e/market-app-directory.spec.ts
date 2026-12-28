@@ -1,8 +1,14 @@
 import type { Page } from "@playwright/test";
-import type { McpServer } from "@/contracts";
+import type { Connection, McpServer } from "@/contracts";
 import { expect, test } from "./fixtures";
 
-async function offline(page: Page, url: string, accounts: McpServer[] = []) {
+type Reply = { ok: unknown } | { error: { code: string; message: string } };
+async function offline(
+  page: Page,
+  url: string,
+  accounts: McpServer[] = [],
+  respond: (op: string, input: unknown) => Reply | undefined = () => undefined,
+) {
   const calls: { op: string; input: unknown }[] = [];
   const outside: string[] = [];
   const origin = new URL(url).origin;
@@ -15,9 +21,15 @@ async function offline(page: Page, url: string, accounts: McpServer[] = []) {
     const engine = socket.connectToServer();
     socket.onMessage((raw) => {
       const msg = JSON.parse(String(raw));
+      const changes =
+        /^(mcp\.(add|add_account|test|sign_in|directory)|connections\.(start|finish|repair|test|remove|native_key)|market\.install|messages\.send)$/.test(
+          msg.op,
+        );
+      if (changes) calls.push({ op: msg.op, input: msg.input });
+      const reply = respond(msg.op, msg.input);
+      if (reply) return socket.send(JSON.stringify({ id: msg.id, ...reply }));
       if (msg.op === "mcp.list") return socket.send(JSON.stringify({ id: msg.id, ok: accounts }));
-      if (/^(mcp\.(add|add_account|test|sign_in|directory)|market\.install|messages\.send)$/.test(msg.op)) {
-        calls.push({ op: msg.op, input: msg.input });
+      if (changes) {
         return socket.send(
           JSON.stringify({
             id: msg.id,
@@ -56,7 +68,7 @@ test("browse all services, filter the pinned categories and open a service with 
   const review = page.getByRole("dialog", { name: "Google Drive" });
   await expect(review).toContainText("Documents");
   await expect(review).toContainText("Outline a handover document");
-  await expect(review).toContainText("Connection depends on a compatible web tool");
+  await expect(review).toContainText("This directory has no built-in setup for this service.");
   await expect(review.getByRole("button", { name: "Add to workspace" })).toHaveCount(0);
   await expect(review.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -159,4 +171,153 @@ test("review a named account explicitly in Hindi without using a name match or a
   await expect.poll(() => calls).toEqual([{ op: "mcp.test", input: { id: "team-000002" } }]);
   expect(outside).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("start Google Sheets setup from its listing and return from Connections to the same review", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Planning studio");
+  const account: Connection = {
+    id: "con_fixture",
+    workspace_id: ws,
+    connector: "sheets",
+    label: "Studio worksheets",
+    method: "oauth",
+    state: "signing_in",
+    scopes: [],
+    config: {},
+    orphaned: false,
+    created_at: 1,
+    updated_at: 1,
+  };
+  let unavailable = true;
+  let started = false;
+  const { calls, outside } = await offline(page, app.url, [], (op) => {
+    if (op === "connections.list") {
+      if (unavailable) return { error: { code: "unavailable", message: "Fixture read failed" } };
+      return {
+        ok: [
+          { ...account, id: "con_wrong_connector", connector: "gcal", label: "Wrong connector" },
+          { ...account, id: "con_wrong_workspace", workspace_id: "elsewhere", label: "Wrong workspace" },
+          ...(started ? [account] : []),
+        ],
+      };
+    }
+    if (op === "connections.start") {
+      started = true;
+      return { error: { code: "unavailable", message: "Fixture sign-in stopped" } };
+    }
+  });
+  await app.open(page, "/market?view=apps", ws);
+  await page.getByRole("radio", { name: "Direct setup" }).click();
+  const listings = page.getByRole("region", { name: "Included services" });
+  await expect(listings.getByRole("heading")).toHaveText("Services 1–7 of 7");
+  await listings.getByRole("link", { name: /Google Sheets/ }).click();
+  const review = page.getByRole("dialog", { name: "Google Sheets", exact: true });
+  await expect(review.getByRole("alert")).toContainText("Could not check your existing connections");
+  await expect(review.getByRole("button", { name: "Set up a direct account" })).toHaveCount(0);
+  unavailable = false;
+  await review.getByRole("button", { name: "Try again" }).click();
+  await expect(review).toContainText("No direct account for this service in this workspace.");
+  await expect(review).not.toContainText(/Wrong connector|Wrong workspace/);
+  expect(calls).toEqual([]);
+  await review.getByRole("button", { name: "Set up a direct account" }).click();
+  const setup = page.getByRole("dialog", { name: "Connect Google Sheets" });
+  await setup.getByText("Enter details manually").click();
+  await setup.getByLabel("Google client ID").fill("fixture.apps.googleusercontent.com");
+  await setup.getByLabel("Google client secret").fill("synthetic-value");
+  await setup.getByRole("button", { name: "Continue to Google" }).click();
+  await expect(setup.getByRole("alert")).toContainText("Could not confirm the sign-in");
+  await setup.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(review).toContainText("Studio worksheets");
+  await expect(review).toContainText("Setup incomplete");
+  await expect(review.getByRole("button", { name: "Set up a direct account" })).toHaveCount(0);
+  await review.getByRole("button", { name: "Manage in Connections" }).click();
+  await expect(page).toHaveURL(/app=service-google-sheets.*panel=connector%3Asheets/);
+  await expect(review).toHaveCount(0);
+  await page.getByRole("button", { name: "Close panel", exact: true }).click();
+  await expect(review).toContainText("Studio worksheets");
+  expect(calls).toEqual([
+    {
+      op: "connections.start",
+      input: {
+        connector: "sheets",
+        values: { client_id: "fixture.apps.googleusercontent.com", client_secret: "synthetic-value" },
+      },
+    },
+  ]);
+  expect(outside).toEqual([]);
+});
+
+test("review a pinned public server, add without running tools and recover after a failed check", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Build studio");
+  const url = "https://mcp.svelte.dev/mcp";
+  const server: McpServer = {
+    id: "mcp_fixture",
+    workspace_id: ws,
+    name: "svelte_docs",
+    title: "Svelte Docs",
+    transport: { kind: "http", url },
+    state: "added",
+    enabled: true,
+    signed_in: false,
+    own_client: false,
+    origin: "import:plugin",
+    tools: [],
+    created_at: 1,
+    updated_at: 1,
+  };
+  const accounts = [
+    {
+      ...server,
+      id: "mcp_similar",
+      title: "Svelte",
+      transport: { kind: "http" as const, url: url + "/other" },
+    },
+    { ...server, id: "mcp_elsewhere", title: "Elsewhere", workspace_id: "elsewhere" },
+  ];
+  const { calls, outside } = await offline(page, app.url, accounts, (op) => {
+    if (op === "mcp.add") {
+      accounts.push(server);
+      return { ok: server };
+    }
+  });
+  await app.open(page, "/market?view=apps&app=service-svelte", ws);
+  const review = page.getByRole("dialog", { name: "Svelte", exact: true });
+  await expect(review).toContainText(url);
+  await expect(review.getByRole("combobox", { name: "Account" })).toHaveCount(0);
+  expect(calls).toEqual([]);
+  await review.getByRole("button", { name: "Add to workspace" }).click();
+  const check = review.getByRole("button", { name: "Check tools", exact: true });
+  await expect(check).toBeEnabled();
+  expect(calls).toEqual([
+    {
+      op: "mcp.add",
+      input: {
+        name: "Svelte Docs",
+        origin: "import:plugin",
+        transport: { kind: "http", url, headers: {} },
+      },
+    },
+  ]);
+  await check.click();
+  await expect(review.getByRole("alert")).toContainText("Could not check tools.");
+  await expect(review.getByRole("button", { name: "Try in chat" })).toHaveCount(0);
+  await review.getByRole("button", { name: "Manage connection" }).click();
+  await expect(page).toHaveURL(/app=service-svelte.*panel=mcp%3Amcp_fixture/);
+  await expect(review).toHaveCount(0);
+  await page.getByRole("button", { name: "Close panel", exact: true }).click();
+  await expect(check).toBeEnabled();
+  await review.getByRole("button", { name: "Manage connection" }).click();
+  await expect(review).toHaveCount(0);
+  accounts.splice(accounts.indexOf(server), 1, { ...server, id: "mcp_replacement", title: "Replacement" });
+  await page.getByRole("button", { name: "Close panel", exact: true }).click();
+  await expect(review.getByRole("alert")).toContainText("The account changed");
+  await expect(check).toHaveCount(0);
+  expect(calls.slice(1)).toEqual([{ op: "mcp.test", input: { id: "mcp_fixture" } }]);
+  expect(outside).toEqual([]);
 });

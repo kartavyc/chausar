@@ -1,20 +1,22 @@
 import { sameAddress } from "@/features/connections/plugin-folder";
 import { ChevronRight, Globe2 } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { McpServer } from "@/contracts";
 import { useAction, useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { cleanText } from "@/features/agents/names";
 import { AppMark } from "@/features/connections/app-mark";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, SearchField, Segmented, Select, Waiting } from "@/kit";
+import { closePanel, openPanel } from "@/shell/panel";
 import { Link, useQueryValue } from "@/shell/router";
 import { guides, matchesApp, publicGuides, searchAllowed, webAccounts, type AppGuide } from "./app-catalog";
+import { AppConnectorReview } from "./app-connector-review";
 import { AppReview, type ReviewTarget } from "./app-review";
 import { AppServiceReview } from "./app-service-review";
+import { directService, serviceMcp, serviceMcpGuides } from "./app-service-routes";
 import {
   categories,
   categoryNames,
-  reviewedDestination,
   searchServices,
   serviceById,
   serviceByName,
@@ -23,7 +25,7 @@ import {
   type Service,
 } from "./app-services-index";
 
-type Filter = "all" | "check" | "login" | "added";
+type Filter = "all" | "direct" | "check" | "login" | "added";
 
 export function AppDirectory() {
   const ws = useWorkspace();
@@ -39,32 +41,58 @@ function Directory() {
   const [filter, setFilter] = useState<Filter>("all");
   const [category, setCategory] = useState<Category | "all">("all");
   const [app, select] = useQueryValue("app");
+  const [panel] = useQueryValue("panel");
   const [target, review] = useState<ReviewTarget>();
   const canSearch = useHas("mcp.directory");
   const local = guides();
-  const byName = new Map(local.map((g) => [g.name, g]));
+  const aliases = serviceMcpGuides(local);
+  const byName = new Map([...local, ...aliases].map((g) => [g.name, g]));
   const listing = app ? serviceById.get(app) : undefined;
+  const direct = listing && directService(listing);
+  const preset = listing && serviceMcp(listing);
   const preview = listing ? byName.get(listing.name) : local.find((g) => g.id === app);
   // Bookmarks can only open something included in the UI. Account and server
   // selection always come from this workspace, never from the address bar.
-  const selected = preview ? { guide: preview, url: preview.url } : target;
+  const selected =
+    listing && preset
+      ? { guide: preview, url: preset.dest.url, preset: preset.dest }
+      : preview
+        ? { guide: preview, url: preview.url }
+        : target;
+  const managing = !!(direct || preset) && !!panel && /^(connector|mcp):/.test(panel);
+  const hasPreset = !!preset;
+  const wasManaging = useRef(managing);
+  const { refetch } = saved;
+  useEffect(() => {
+    if (wasManaging.current && !managing && hasPreset) void refetch();
+    wasManaging.current = managing;
+  }, [managing, hasPreset, refetch]);
   const close = () => {
     review(undefined);
     if (app) select(null);
   };
-  const refresh = () => void saved.refetch();
+  const refresh = () => void refetch();
   const rows = saved.error ? undefined : saved.data;
   const accounts = useMemo(() => webAccounts(rows ?? [], ws), [rows, ws]);
   const matches = local.filter((g) => {
+    if (aliases.some((alias) => alias.url === g.url)) return false;
     const service = serviceByName.get(g.name);
     if (category !== "all" && service?.category !== category) return false;
     if (!matchesApp(g, query)) return false;
-    if (filter === "check") return !g.login;
-    if (filter === "login") return g.login;
+    if (filter === "check") return !g.login && !service;
+    if (filter === "login") return g.login && !service;
     return filter === "all" && !service;
   });
-  const catalog = filter === "all" || filter === "login" ? searchServices(query, category, byName) : [];
-  const listings = filter === "login" ? catalog.filter(reviewedDestination) : catalog;
+  const listings =
+    filter === "added"
+      ? []
+      : searchServices(query, category, byName).filter((s) => {
+          if (filter === "direct") return !!directService(s);
+          if (filter === "login") return !!(serviceMcp(s)?.authorize || byName.get(s.name)?.login);
+          if (filter === "check")
+            return serviceMcp(s)?.authorize === null || byName.get(s.name)?.login === false;
+          return true;
+        });
   const added =
     filter === "added"
       ? accounts.filter((s) => {
@@ -92,13 +120,16 @@ function Directory() {
     />
   );
   return (
-    <section aria-label={t("Apps for chat")}>
+    <section aria-label={t("App directory")}>
       <h2 className="text-lg font-semibold">{t("Find an app for a task")}</h2>
       <p className="mt-1 text-sm text-fg2">
-        {t(
-          "Browse services by name or category. Check setup and account options before using an app in chat.",
-        )}
+        {t("Browse services by name or category. Open a service to see its setup and account options.")}
       </p>
+      {managing && listing && (
+        <Button size="sm" onClick={closePanel}>
+          {t("Back to {name} review", { name: listing.name })}
+        </Button>
+      )}
       <div className="my-4 flex flex-wrap items-center gap-3">
         <SearchField
           className="min-w-0 flex-1 basis-56"
@@ -124,6 +155,7 @@ function Directory() {
           onChange={setFilter}
           options={[
             { value: "all", label: t("All") },
+            { value: "direct", label: t("Direct setup") },
             { value: "check", label: t("Check first") },
             { value: "login", label: t("Browser sign-in") },
             { value: "added", label: t("Added") },
@@ -171,7 +203,7 @@ function Directory() {
             <ServiceResults key={JSON.stringify([query, category, filter])} listings={listings}>
               {(s) => {
                 const guide = byName.get(s.name);
-                return guide ? (
+                return guide && !serviceMcp(s) ? (
                   <Link className={row} to={"/market?view=apps&app=" + guide.id}>
                     {guideDetails(guide)}
                   </Link>
@@ -199,19 +231,35 @@ function Directory() {
             </section>
           ))}
           {canSearch && filter === "all" && category === "all" && !!query && (
-            <PublicSearch key={term.trim()} term={term.trim()} local={local} review={review} />
+            <PublicSearch
+              key={term.trim()}
+              term={term.trim()}
+              local={[...local, ...aliases]}
+              review={review}
+            />
           )}
         </>
       )}
-      {selected ? (
-        rows ? (
+      {listing && direct ? (
+        <AppConnectorReview
+          key={listing.id}
+          service={listing}
+          route={direct}
+          open={!managing}
+          close={close}
+        />
+      ) : selected ? (
+        rows || preset ? (
           <AppReview
             key={JSON.stringify([app, selected.url, selected.account])}
             target={selected}
             accounts={accounts}
-            refreshing={saved.isFetching}
+            refreshing={saved.isFetching || (!!preset && !saved.data)}
+            unavailable={!!saved.error}
             refresh={refresh}
             close={close}
+            open={!managing}
+            onManage={preset ? (id) => openPanel("mcp", id) : undefined}
           />
         ) : saved.error ? (
           <ErrorNote error={saved.error} onRetry={refresh} />
@@ -289,7 +337,11 @@ export function ServiceLink({ service }: { service: Service }) {
         <span className="block text-xs text-fg2">{t(categoryNames[service.category])}</span>
       </span>
       <span className="text-xs text-fg2">
-        {reviewedDestination(service) ? t("Review setup") : t("Service listing")}
+        {directService(service)
+          ? t("Direct setup")
+          : serviceMcp(service)
+            ? t("Review setup")
+            : t("Service listing")}
       </span>
       <ChevronRight aria-hidden className="shrink-0 text-mute" size={16} />
     </Link>

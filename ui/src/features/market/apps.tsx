@@ -11,6 +11,7 @@ import { matchingServers, type Destination } from "@/features/connections/catalo
 import { Link } from "@/shell/router";
 import { guides, matchesApp, type AppGuide } from "./app-catalog";
 import { ServiceLink } from "./app-directory";
+import { serviceMcpGuides } from "./app-service-routes";
 import { searchServices, type Service } from "./app-services-index";
 import type { Listing } from "./words";
 
@@ -28,15 +29,26 @@ export function useAppChoices(query: string, packages: Listing[], allowed: boole
   let services: Service[] = [];
   if (query.trim() && show) {
     const local = guides();
+    const aliases = serviceMcpGuides(local);
+    const matched = searchServices(query, "all", new Map(aliases.map((g) => [g.name, g])));
+    const matchedPresets = new Set(
+      aliases.filter((g) => matched.some((s) => s.id === g.id)).map((g) => g.url),
+    );
     const covered = (url: string) =>
       packages.some(
         (p) => p.kind === "mcp" && p.identity.kind === "built_in" && p.id === builtInServers[url],
       );
     for (const d of matchingServers(query)) {
-      if (!covered(d.url)) list.push({ ...d, guide: local.find((g) => g.url === d.url), quick: true });
+      if (!covered(d.url) && !matchedPresets.has(d.url))
+        list.push({ ...d, guide: local.find((g) => g.url === d.url), quick: true });
     }
     for (const guide of local) {
-      if (!covered(guide.url) && matchesApp(guide, query) && !list.some((item) => item.url === guide.url)) {
+      if (
+        !covered(guide.url) &&
+        !matchedPresets.has(guide.url) &&
+        matchesApp(guide, query) &&
+        !list.some((item) => item.url === guide.url)
+      ) {
         list.push({ name: guide.name, url: guide.url, guide });
       }
     }
@@ -44,7 +56,7 @@ export function useAppChoices(query: string, packages: Listing[], allowed: boole
     for (const guide of local) {
       if (covered(guide.url)) shown.add(guide.name);
     }
-    services = searchServices(query, "all").filter((item) => !shown.has(item.name));
+    services = matched.filter((item) => !shown.has(item.name));
   }
   return { show, list, services };
 }
