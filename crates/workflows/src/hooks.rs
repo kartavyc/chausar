@@ -4,6 +4,7 @@
 //! acknowledged. The work itself happens afterwards.
 
 mod github;
+mod own;
 mod standard;
 
 use crate::def::{HookCheck, HookFilter, Kind, TriggerConfig};
@@ -289,13 +290,31 @@ async fn receive(
         r.headers_mut().insert("retry-after", axum::http::HeaderValue::from_static("60"));
         return r;
     }
-    let k = d.k.clone();
-    match tokio::task::spawn_blocking(move || accept(&k, &id, &query, &headers, &body)).await {
-        Ok(Ok(Ok(run))) => match run {
-            Delivery::Started(run) => say(StatusCode::ACCEPTED, json!({"ok": true, "run_id": run})),
-            Delivery::Duplicate => say(StatusCode::OK, json!({"ok": true, "duplicate": true})),
-            Delivery::Filtered => say(StatusCode::OK, json!({"ok": true, "filtered": true})),
-        },
+    let call = Arc::new((d.k, id, query, headers, body));
+    let until = tokio::time::Instant::now() + own::PATIENCE;
+    let answer = loop {
+        let last = tokio::time::Instant::now() >= until;
+        let call = call.clone();
+        let tried = tokio::task::spawn_blocking(move || {
+            let (k, id, query, headers, body) = &*call;
+            accept(k, id, query, headers, body, last)
+        });
+        match tried.await {
+            Ok(Ok(Ok(Answer::Later))) if !last => tokio::time::sleep(own::LOOK).await,
+            other => break other,
+        }
+    };
+    match answer {
+        Ok(Ok(Ok(Answer::Did(Delivery::Started(run))))) => {
+            say(StatusCode::ACCEPTED, json!({"ok": true, "run_id": run}))
+        }
+        Ok(Ok(Ok(Answer::Did(Delivery::Duplicate)))) => {
+            say(StatusCode::OK, json!({"ok": true, "duplicate": true}))
+        }
+        Ok(Ok(Ok(Answer::Did(Delivery::Filtered)))) => {
+            say(StatusCode::OK, json!({"ok": true, "filtered": true}))
+        }
+        Ok(Ok(Ok(Answer::Own))) => say(StatusCode::OK, json!({"ok": true, "own_action": true})),
         Ok(Ok(Err(Refusal::Nobody))) => {
             say(StatusCode::NOT_FOUND, json!({"ok": false, "error": "Nothing is listening here."}))
         }
@@ -330,7 +349,16 @@ pub(crate) enum Delivery {
     Duplicate,
     Filtered,
 }
-type Admitted = Result<Delivery, Refusal>;
+/// What becomes of a call from outside.
+#[derive(Debug)]
+enum Answer {
+    Did(Delivery),
+    /// The workflow did this itself.
+    Own,
+    /// The workflow may be doing this right now. Nothing was saved, so ask again in a moment.
+    Later,
+}
+type Admitted = Result<Answer, Refusal>;
 
 pub(crate) fn valid(rules: &[HookFilter]) -> bool {
     rules.len() <= 16
@@ -405,6 +433,7 @@ fn accept(
     query: &HashMap<String, String>,
     headers: &HeaderMap,
     body: &[u8],
+    last: bool,
 ) -> Result<Admitted> {
     let found: Option<Trigger> = k.db().read(|c| trigger::get(c, id))?.filter(|t| t.enabled);
     let Some(t) = found else { return Ok(Err(Refusal::Nobody)) };
@@ -446,6 +475,7 @@ fn accept(
         Proof::SignedId(id) => format!("signed:{id}"),
     });
     let item = event.as_ref().and_then(github::Event::item);
+    let change = event.as_ref().and_then(github::Event::change);
     let attempt = event.and_then(|e| e.attempt());
     k.db().write_as("system:workflows", |tx| {
         // Parsing large bodies happens outside the writer. A pause, republish or key
@@ -463,7 +493,14 @@ fn accept(
             return Ok(Err(Refusal::Paused));
         }
         if !accepted {
-            return Ok(Ok(Delivery::Filtered));
+            return Ok(Ok(Answer::Did(Delivery::Filtered)));
+        }
+        let mut echo = None;
+        if let Some(change) = &change {
+            echo = own::find(tx, &current, change)?;
+            if echo.is_none() && !last && own::leaving(tx, &current, change)? {
+                return Ok(Ok(Answer::Later));
+            }
         }
         for key in [replay, attempt].into_iter().flatten() {
             let new = tx.execute(
@@ -471,14 +508,18 @@ fn accept(
                 params![t.id, key, tx.now],
             )?;
             if new == 0 {
-                return Ok(Ok(Delivery::Duplicate));
+                return Ok(Ok(Answer::Did(Delivery::Duplicate)));
             }
+        }
+        if let Some(echo) = echo {
+            echo.settle(tx, &current)?;
+            return Ok(Ok(Answer::Own));
         }
         let key = match &name {
             Some(n) => format!("call:{}", n.chars().take(300).collect::<String>()),
             None => format!("call:{}", chausar_kernel::new_id("in")),
         };
-        Ok(Ok(fire(tx, &current, &key, input, vec![], item)?))
+        Ok(Ok(Answer::Did(fire(tx, &current, &key, input, vec![], item)?)))
     })
 }
 

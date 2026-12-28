@@ -250,8 +250,30 @@ fn gh_url(c: &Conn, repo: &str, tail: &[&str]) -> Result<reqwest::Url> {
         .extend(tail);
     Ok(url)
 }
+/// Whose doing GitHub will say it was. A workflow that GitHub tells about its own change knows it by
+/// this and by what was really changed (`workflows/src/hooks/own.rs`).
+fn doer(c: &Conn) -> Option<&str> {
+    c.row.account.as_ref().map(|a| a.id.as_str())
+}
 fn label_names(v: &Value) -> Vec<&str> {
     v.as_array().into_iter().flatten().filter_map(|l| l["name"].as_str()).collect()
+}
+/// The labels it has before some are added. GitHub answers with all of them, and only tells webhooks
+/// about the new ones.
+async fn labels_before(c: &Conn, repo: &str, number: &str) -> Result<Vec<String>> {
+    let mut url = gh_url(c, repo, &["issues", number, "labels"])?;
+    url.query_pairs_mut().append_pair("per_page", "100");
+    let v = gh(c, |t| c.http().get(url.clone()).bearer_auth(t.expose())).await.map_err(|e| {
+        // As in `still_at`: this only looks.
+        if crate::http::maybe_happened(&e) {
+            Error::unavailable(e.message)
+                .recovery("Nothing was sent. Try again later.")
+                .data(json!({ "sent": false }))
+        } else {
+            e
+        }
+    })?;
+    Ok(label_names(&v).into_iter().map(str::to_lowercase).collect())
 }
 /// Hold a review to the commit it is about. An approval may have waited while more was pushed.
 async fn still_at(c: &Conn, r: &Review, number: &str) -> Result<()> {
@@ -319,7 +341,11 @@ impl Connector for GitHub {
                 let url = format!("{b}/repos/{}/issues", i.repo);
                 let body = json!({ "title": i.title, "body": i.body, "labels": i.labels });
                 let v = gh(c, |t| c.http().post(&url).bearer_auth(t.expose()).json(&body)).await?;
-                Ok(json!({ "id": v["id"].to_string(), "number": v["number"], "url": v["html_url"] }))
+                // GitHub leaves out labels that this account may not set.
+                Ok(json!({
+                    "id": v["id"].to_string(), "number": v["number"], "url": v["html_url"],
+                    "added": label_names(&v["labels"]), "account_id": doer(c),
+                }))
             }
             "comment" => {
                 let i: Comment = parse(input)?;
@@ -350,16 +376,27 @@ impl Connector for GitHub {
             "add_labels" => {
                 let i: AddLabels = parse(input)?;
                 let labels: Vec<&str> = i.labels.iter().map(|l| l.trim()).collect();
-                let url = gh_url(c, &i.repo, &["issues", &i.number.to_string(), "labels"])?;
+                let number = i.number.to_string();
+                let url = gh_url(c, &i.repo, &["issues", &number, "labels"])?;
+                let before = labels_before(c, &i.repo, &number).await?;
                 let body = json!({ "labels": labels });
                 let v = gh(c, |t| c.http().post(url.clone()).bearer_auth(t.expose()).json(&body)).await?;
-                Ok(json!({ "labels": label_names(&v) }))
+                let now = label_names(&v);
+                let added: Vec<&str> = now
+                    .iter()
+                    .copied()
+                    .filter(|n| {
+                        let n = n.to_lowercase();
+                        !before.contains(&n) && labels.iter().any(|l| l.to_lowercase() == n)
+                    })
+                    .collect();
+                Ok(json!({ "labels": now, "added": added, "account_id": doer(c) }))
             }
             "remove_label" => {
                 let i: RemoveLabel = parse(input)?;
                 let url = gh_url(c, &i.repo, &["issues", &i.number.to_string(), "labels", i.label.trim()])?;
                 match gh(c, |t| c.http().delete(url.clone()).bearer_auth(t.expose())).await {
-                    Ok(v) => Ok(json!({ "labels": label_names(&v), "removed": true })),
+                    Ok(v) => Ok(json!({ "labels": label_names(&v), "removed": true, "account_id": doer(c) })),
                     // The same answer code as for an issue that is not there, told apart by its words.
                     Err(e) if e.code == Code::NotFound && e.message.contains("Label does not exist") => {
                         Ok(json!({ "removed": false }))

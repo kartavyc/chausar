@@ -1,6 +1,7 @@
 //! GitHub filter names are views of signed fields. Neither the event header nor an
 //! unrelated top-level field can supply a missing branch, workflow, or CI result.
 use super::HookFilter;
+use super::own::{Change, What};
 use serde_json::Value;
 
 pub(super) struct Event<'a> {
@@ -154,6 +155,32 @@ impl<'a> Event<'a> {
         Some(format!("github:{place}#{number}"))
     }
 
+    /// What was just done to an issue or pull request, when that is something Chausar can do too.
+    /// A later change to the same comment, review or issue is someone else's doing.
+    pub(super) fn change(&self) -> Option<Change> {
+        let b = self.body;
+        let on = &b[if self.kind.starts_with("pull_request") { "pull_request" } else { "issue" }];
+        let new = |tools: &'static [&'static str], thing: &Value| {
+            let url = thing["html_url"].as_str().map(str::to_string);
+            Some((tools, What::New { id: thing["id"].as_u64()?.to_string(), url }))
+        };
+        let label = |tools: &'static [&'static str]| {
+            let by = b["sender"]["id"].as_u64()?.to_string();
+            Some((tools, What::Label { name: b["label"]["name"].as_str()?.to_string(), by }))
+        };
+        let (tools, what) = match (self.kind, b["action"].as_str()?) {
+            ("issue_comment", "created") => new(&["github.comment"], &b["comment"])?,
+            ("pull_request_review", "submitted") => new(&["github.review"], &b["review"])?,
+            ("issues", "opened") => new(&["github.create_issue"], on)?,
+            // An issue can be opened with labels, and each of them is an event of its own.
+            ("issues" | "pull_request", "labeled") => label(&["github.add_labels", "github.create_issue"])?,
+            ("issues" | "pull_request", "unlabeled") => label(&["github.remove_label"])?,
+            _ => return None,
+        };
+        let repo = b["repository"]["full_name"].as_str()?.to_string();
+        Some(Change { tools, repo, number: on["number"].as_u64()?, what })
+    }
+
     /// CI redeliveries can have new timestamps and new delivery IDs. Only runs and
     /// jobs carry attempt identities. A check suite ID can be reused on a rerun.
     pub(super) fn attempt(&self) -> Option<String> {
@@ -180,6 +207,39 @@ impl<'a> Event<'a> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_making_something_or_relabelling_is_a_change_that_chausar_could_have_made() {
+        let change = |mut body: Value| {
+            body["repository"] = json!({"id": 5, "full_name": "Sample/Shop"});
+            body["sender"] = json!({"id": 4242, "login": "asha"});
+            Event::read(&body).unwrap().change()
+        };
+        let comment = |action: &str| json!({"action": action, "issue": {"number": 7, "id": 70}, "comment": {"id": 555, "html_url": "u"}});
+        let made = change(comment("created")).unwrap();
+        assert_eq!(
+            (made.tools, made.repo.as_str(), made.number),
+            (&["github.comment"][..], "Sample/Shop", 7)
+        );
+        assert_eq!(made.what, What::New { id: "555".into(), url: Some("u".into()) });
+        assert_eq!(change(comment("edited")), None);
+        assert_eq!(change(comment("deleted")), None);
+
+        let review = |action: &str| json!({"action": action, "pull_request": {"number": 7, "id": 70}, "review": {"id": 80}});
+        assert_eq!(change(review("submitted")).unwrap().what, What::New { id: "80".into(), url: None });
+        assert_eq!(change(review("dismissed")), None);
+
+        let label = |on: &str, action: &str| {
+            let mut body = json!({"action": action, "label": {"name": "Needs review"}});
+            body[on] = json!({"number": 7, "id": 70});
+            change(body)
+        };
+        let named = What::Label { name: "Needs review".into(), by: "4242".into() };
+        assert_eq!(label("issue", "labeled").unwrap().what, named);
+        assert_eq!(label("pull_request", "unlabeled").unwrap().tools, ["github.remove_label"]);
+        assert_eq!(label("pull_request", "synchronize"), None);
+        assert_eq!(change(json!({"action": "opened", "pull_request": {"number": 7, "id": 70}})), None);
+    }
 
     #[test]
     fn an_event_is_about_one_item_or_none() {

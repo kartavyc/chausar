@@ -54,12 +54,15 @@ async fn review(State(g): G, b: axum::Json<Value>) -> R {
     let url = "https://github.com/asha-weaves/shop/pull/7#pullrequestreview-80";
     (StatusCode::OK, axum::Json(json!({"id": 80, "state": "APPROVED", "html_url": url})))
 }
+async fn labels_now(State(g): G) -> R {
+    if *g.blind.lock().unwrap() { broken() } else { g.labelled() }
+}
 async fn add(State(g): G, b: axum::Json<Value>) -> R {
     g.seen.lock().unwrap().push(("add".into(), b.0.clone()));
     for l in b["labels"].as_array().unwrap() {
         let l = l.as_str().unwrap().to_string();
         let mut all = g.labels.lock().unwrap();
-        if !all.contains(&l) {
+        if !all.iter().any(|had| had.eq_ignore_ascii_case(&l)) {
             all.push(l);
         }
     }
@@ -95,7 +98,7 @@ async fn setup() -> (Kernel, Ctx, Arc<Gh>) {
             .route("/user", get(user))
             .route(&format!("{repo}/pulls/7"), get(pull))
             .route(&format!("{repo}/pulls/7/reviews"), post(review))
-            .route(&format!("{repo}/issues/{{n}}/labels"), post(add).delete(remove_all))
+            .route(&format!("{repo}/issues/{{n}}/labels"), get(labels_now).post(add).delete(remove_all))
             .route(&format!("{repo}/issues/{{n}}/labels/{{label}}"), delete(remove))
             .with_state(g.clone()),
     )
@@ -207,6 +210,13 @@ async fn labels_change_once_per_key_and_one_removal_never_takes_them_all() {
     let e = agent.call("github.add_labels", keyless).await.unwrap_err();
     assert_eq!(e.code, Code::InvalidInput, "refused before anyone is asked: {e:?}");
 
+    // Only looking failed, so nothing is in doubt and the same key goes on afterwards.
+    *g.blind.lock().unwrap() = true;
+    let e = owner.call("github.add_labels", labels("a")).await.unwrap_err();
+    assert_eq!(e.code, Code::Unavailable, "{e:?}");
+    *g.blind.lock().unwrap() = false;
+    assert!(g.seen("add").is_empty());
+
     let first = owner.call("github.add_labels", labels("a")).await.unwrap();
     assert_eq!(first["labels"], json!(["needs review"]));
     owner.call("github.add_labels", labels("a")).await.unwrap();
@@ -234,5 +244,26 @@ async fn labels_change_once_per_key_and_one_removal_never_takes_them_all() {
     let mut elsewhere = labels("g");
     elsewhere["repo"] = json!("asha-weaves/shop/../../user");
     assert_eq!(owner.call("github.add_labels", elsewhere).await.unwrap_err().code, Code::InvalidInput);
+    k.shutdown().await;
+}
+
+/// What `workflows/src/hooks/own.rs` reads to know an event that a workflow caused itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_receipt_says_which_labels_really_changed_and_from_which_account() {
+    let (k, owner, g) = setup().await;
+    *g.labels.lock().unwrap() = vec!["Stock".into(), "old".into()];
+    let mut both = labels("a");
+    both["labels"] = json!(["stock", "needs review"]);
+    let done = owner.call("github.add_labels", both).await.unwrap();
+    assert_eq!(done["added"], json!(["needs review"]), "one was there in other capitals: {done}");
+    assert_eq!(done["account_id"], "4242", "{done}");
+    let again = owner.call("github.add_labels", labels("b")).await.unwrap();
+    assert_eq!(again["added"], json!([]), "{again}");
+    let gone = json!({"repo": "asha-weaves/shop", "number": 7, "label": "old", "key": "c"});
+    let gone = owner.call("github.remove_label", gone).await.unwrap();
+    assert_eq!((&gone["removed"], &gone["account_id"]), (&json!(true), &json!("4242")), "{gone}");
+
+    let sent = owner.call("receipts.list", json!({})).await.unwrap();
+    assert!(sent.to_string().contains("4242"), "kept with the receipt: {sent}");
     k.shutdown().await;
 }
