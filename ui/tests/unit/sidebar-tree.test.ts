@@ -54,7 +54,44 @@ describe("personal sidebar layout", () => {
     expect(next.parent["p:away"]).toBe("f:a");
     const sidebar = tree(next);
     expect(sidebar.rows("top")).toHaveLength(1);
-    expect(tree(sidebar.move("c:news", sidebar.parent("c:news"))).rows("f:a")).toHaveLength(1);
+    const unpinned = tree(sidebar.move("c:news", sidebar.parent("c:news"), null));
+    expect(unpinned.rows("f:a")).toHaveLength(1);
+    expect(unpinned.pin("c:news")).toBeUndefined();
     expect(sidebar.remove("f:a").pins).toEqual({ "c:news": "top" });
+  });
+
+  it("moves a top pin into its return folder and preserves it between named folders", () => {
+    let sidebar = tree({
+      folders: ["f:proofs", "f:dispatch"],
+      parent: { "c:news": "f:dispatch", "f:dispatch": "f:proofs" },
+      pins: { "c:news": "top" },
+      closed: ["all", "f:proofs", "f:dispatch", "people"],
+    });
+    expect(sidebar.canMove("c:news", "f:dispatch")).toBe(true);
+    const moved = sidebar.move("c:news", "f:dispatch");
+    expect(moved.closed).toEqual(["people"]);
+    sidebar = tree(readLayout(JSON.stringify(moved)));
+    expect(sidebar.rows("top")).toEqual([]);
+    expect(sidebar.rows("f:dispatch").map((e) => e.id)).toEqual(["c:news"]);
+    expect(sidebar.pin("c:news")).toBe("folder");
+    expect(sidebar.canMove("c:news", "f:dispatch")).toBe(false);
+    sidebar = tree(sidebar.move("c:news", "f:proofs"));
+    expect(sidebar.rows("f:proofs").map((e) => e.id)).toEqual(["c:news"]);
+    expect(sidebar.pin("c:news")).toBe("folder");
+    sidebar = tree(sidebar.move("c:news", ""));
+    expect(sidebar.rows("").map((e) => e.id)).toEqual(["c:news"]);
+    expect(sidebar.pin("c:news")).toBeUndefined();
+  });
+
+  it("refuses a drop from a row that disappeared or is outside the active workspace", () => {
+    const prefs: Layout = { ...emptyLayout, folders: ["f:proofs"], pins: { "c:news": "top" } };
+    for (const chat of [
+      { ...channel, state: "archived" },
+      { ...channel, workspace_id: "elsewhere" },
+    ] as const) {
+      const sidebar = tree(prefs, [chat]);
+      expect(sidebar.canMove("c:news", "f:proofs")).toBe(false);
+      expect(sidebar.move("c:news", "f:proofs")).toEqual(prefs);
+    }
   });
 });

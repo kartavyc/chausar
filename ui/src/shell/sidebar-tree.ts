@@ -122,6 +122,7 @@ export function sidebarTree(
     folders.push({ id, label: labels.get(id) ?? t("Folder {n}", { n: i + 1 }) }),
   );
   const byId = new Map(folders.map((f) => [f.id, f]));
+  const entryById = new Map(entries.map((e) => [e.id, e]));
   const parent = (id: string) => {
     const to = layout.parent[id] ?? defaults.get(id) ?? "";
     if (!byId.has(to)) return "";
@@ -163,16 +164,22 @@ export function sidebarTree(
     return byId.has(id) ? 1 + Math.max(0, ...children(id).map((f) => height(f.id))) : 0;
   }
   function accepts(id: string, to: string) {
+    if (!byId.has(id) && !entryById.has(id)) return false;
     const ancestors = path(to);
     return (!to || byId.has(to)) && !ancestors.some((f) => f.id === id) && ancestors.length + height(id) <= 3;
   }
-  function move(id: string, to: string, nextPin?: Pin): Layout {
+  function canMove(id: string, to: string) {
+    // The return folder only becomes the visible parent when the top pin moves into it.
+    return (parent(id) !== to || pin(id) === "top") && accepts(id, to);
+  }
+  function move(id: string, to: string, nextPin: Pin | null = to && pin(id) ? "folder" : null): Layout {
     if (!accepts(id, to)) return layout;
     const pins = { ...layout.pins };
     if (nextPin && (to || nextPin === "top")) pins[id] = nextPin;
     else delete pins[id];
     const open = path(to).map((f) => f.id);
-    const entry = entries.find((e) => e.id === id);
+    const entry = entryById.get(id);
+    if (nextPin !== "top") open.push("all");
     if (!to && entry) open.push("unassigned", entry.kind);
     // Pinning alone must not override later group changes on the Agents page.
     const parents = { ...layout.parent };
@@ -204,7 +211,21 @@ export function sidebarTree(
     }
     return next;
   }
-  return { entries, folders, sections, parent, path, pin, rows, children, below, accepts, move, remove };
+  return {
+    entries,
+    folders,
+    sections,
+    parent,
+    path,
+    pin,
+    rows,
+    children,
+    below,
+    accepts,
+    canMove,
+    move,
+    remove,
+  };
 }
 export type SidebarTree = ReturnType<typeof sidebarTree>;
 

@@ -281,7 +281,9 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
   const menu = entry.kind === "agents" ? actions.menuFor(entry, row.ref) : org.entryMenu(entry, siblings);
   const openLook =
     "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:outline-2 focus-visible:outline-focus";
-  const badge = org.tree.pin(entry.id) && <Pin size={12} className="shrink-0 text-mute" aria-hidden />;
+  const pinStatus = useId();
+  const pinned = org.tree.pin(entry.id);
+  const badge = pinned && <Pin size={12} className="shrink-0 text-mute" aria-hidden />;
   return (
     <ContextMenu items={menu}>
       <li
@@ -298,6 +300,7 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
           <button
             type="button"
             aria-busy={busy || undefined}
+            aria-describedby={pinned ? pinStatus : undefined}
             onClick={() => onOpen(entry)}
             data-sidebar-row={entry.id}
             className={openLook}
@@ -322,6 +325,7 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
           <a
             href="/chat/people"
             draggable={false}
+            aria-describedby={pinned ? pinStatus : undefined}
             data-sidebar-row={entry.id}
             className={openLook}
             title={name}
@@ -340,6 +344,7 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
         ) : (
           <button
             type="button"
+            aria-describedby={pinned ? pinStatus : undefined}
             data-sidebar-row={entry.id}
             className={openLook}
             title={name}
@@ -350,6 +355,11 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
             <bdi className="min-w-0 flex-1 truncate">{name}</bdi>
             {badge}
           </button>
+        )}
+        {pinned && (
+          <span id={pinStatus} className="sr-only">
+            {t("Pinned")}
+          </span>
         )}
         {busy ? (
           <Spinner size={13} className="mr-1 shrink-0" />

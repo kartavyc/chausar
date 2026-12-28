@@ -32,7 +32,7 @@ export function useSidebarFolders(
     () => sidebarTree(layout, labels, workspace, agents, chats, people),
     [layout, labels, workspace, agents, chats, people],
   );
-  const dragging = useRef<{ id: string; siblings: Folder[] } | null>(null);
+  const dragging = useRef<string | null>(null);
   const [over, highlight] = useState<string>();
   function closed(id: string) {
     return id.startsWith("g:") ? folded.includes(id) : layout.closed.includes(id);
@@ -54,8 +54,8 @@ export function useSidebarFolders(
         document.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(id)}"]`)?.focus();
     });
   }
-  function move(id: string, to: string, pin?: Position) {
-    if (!tree.accepts(id, to)) return;
+  function move(id: string, to: string, pin?: Position | null) {
+    if (pending || !tree.accepts(id, to)) return;
     reveal(to);
     save(tree.move(id, to, pin));
     focusRow(id);
@@ -120,11 +120,13 @@ export function useSidebarFolders(
     ];
   }
   function destinations(id: string, folder: boolean) {
-    const current = tree.parent(id);
     const items: MenuItem[] = [
-      !!current && { label: folder ? t("Top level") : t("Unassigned"), onSelect: () => move(id, "") },
+      tree.canMove(id, "") && {
+        label: folder ? t("Top level") : t("Unassigned"),
+        onSelect: () => move(id, ""),
+      },
       ...tree.folders
-        .filter((f) => f.id !== current && tree.accepts(id, f.id))
+        .filter((f) => tree.canMove(id, f.id))
         .map((f) => ({
           label: tree
             .path(f.id)
@@ -159,7 +161,7 @@ export function useSidebarFolders(
       pin !== "top" && { label: t("Pin to top"), onSelect: () => move(id, parent, "top") },
       !!parent &&
         pin !== "folder" && { label: t("Pin in folder"), onSelect: () => move(id, parent, "folder") },
-      !!pin && { label: t("Unpin"), icon: PinOff, onSelect: () => move(id, parent) },
+      !!pin && { label: t("Unpin"), icon: PinOff, onSelect: () => move(id, parent, null) },
     ];
     return [
       { label: t("Pin"), icon: Pin, items: options },
@@ -174,15 +176,14 @@ export function useSidebarFolders(
   function drag(id: string, siblings: Folder[], folder = false) {
     function target(e: DragEvent) {
       const from = dragging.current;
-      if (!from || from.id === id) return;
-      const same = from.siblings.some((s) => s.id === id) && tree.pin(from.id) === tree.pin(id);
+      if (pending || !from || from === id) return;
+      const same = siblings.some((s) => s.id === from) && tree.pin(from) === tree.pin(id);
       if (!same) {
-        if (tree.sections.some((s) => s.id === from.id)) return;
-        return folder && tree.parent(from.id) !== id && tree.accepts(from.id, id) ? "inside" : undefined;
+        return folder && tree.canMove(from, id) ? "inside" : undefined;
       }
       const rect = e.currentTarget.getBoundingClientRect();
       const ratio = (e.clientY - rect.top) / rect.height;
-      if (folder && ratio > 0.25 && ratio < 0.75 && tree.accepts(from.id, id)) return "inside";
+      if (folder && ratio > 0.25 && ratio < 0.75 && tree.canMove(from, id)) return "inside";
       return ratio < 0.5 ? "before" : "after";
     }
     function end() {
@@ -190,10 +191,10 @@ export function useSidebarFolders(
       highlight(undefined);
     }
     return {
-      draggable: !!id,
+      draggable: !!id && !pending,
       onDragStart: (e: DragEvent) => {
         e.stopPropagation();
-        dragging.current = { id, siblings };
+        dragging.current = id;
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", "");
       },
@@ -211,8 +212,8 @@ export function useSidebarFolders(
         end();
         if (!from || !where) return;
         e.preventDefault();
-        if (where === "inside") move(from.id, id);
-        else save(reorder(layout, siblings, from.id, id, where === "after"));
+        if (where === "inside") move(from, id);
+        else save(reorder(layout, siblings, from, id, where === "after"));
       },
       style: {
         boxShadow:

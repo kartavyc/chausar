@@ -211,12 +211,13 @@ function WorkspaceAgents({
     can("conversations.get") &&
     can("messages.list");
   // Drop previews and direct conversations before the sidebar query can retain them.
-  const list = opQuery(engine, workspaceId, "conversations.list", { limit: 1000 });
+  const list = opQuery(engine, workspaceId, "conversations.list", { limit: 1000 }, ["devices", "workspaces"]);
   const chats = useQuery({
     ...list,
-    queryKey: [...list.queryKey, "sidebar", scope],
+    queryKey: [...list.queryKey, "sidebar", scope, reader.agents],
     enabled: channels,
     gcTime: 0,
+    refetchOnMount: "always",
     queryFn: async ({ signal }) =>
       (await list.queryFn({ signal }))
         .filter((c) => c.workspace_id === workspaceId && c.kind === "group" && c.state !== "archived")
@@ -238,7 +239,7 @@ function WorkspaceAgents({
     scope,
     workspaceId,
     agents,
-    channels && !chats.error ? (chats.data ?? []) : [],
+    channels && !chats.error && chats.isFetchedAfterMount ? (chats.data ?? []) : [],
     direct && !directory.error && directory.isFetchedAfterMount ? directory.data : undefined,
   );
   const { tree } = org;
