@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { Conversation, File, Pairing, Message, TeamPost } from "../../src/contracts";
+import type { ChatAudience, Conversation, File, Pairing, Message, TeamPost } from "../../src/contracts";
 import { type Stage, test, expect, KEYS } from "./fixtures";
 import { caller } from "./seed";
 
@@ -45,6 +45,62 @@ const post = (page: Page) => page.getByRole("radio", { name: "Team post" });
 const ask = (page: Page) => page.getByRole("radio", { name: "Ask an agent" });
 const teamText = (page: Page) => page.getByRole("textbox", { name: "Write a team post" });
 const editor = (page: Page) => page.locator("textarea[data-message]");
+
+test("a member can delete only their own team post, and it stays gone after a retry", async ({
+  fresh: app,
+  page,
+  browser,
+}) => {
+  const { ws, id, a, lead, messages } = await group(app);
+  const mina = await connect(app, ws, "Mina");
+  const hari = await connect(app, ws, "Hari");
+  const [audience] = (await mina.call("people.audiences", { for_post: true }, ws)) as ChatAudience[];
+  const draft: TeamPost = {
+    conversation_id: id,
+    text: "Bring the old seating plan.",
+    request_id: crypto.randomUUID(),
+    expected_agents: [a, lead].sort(),
+    expected_access: audience!.review!.revision,
+  };
+  const own = (await mina.call("messages.post_to_team", draft, ws)) as Message;
+  const peer = (await hari.call(
+    "messages.post_to_team",
+    { ...draft, text: "The blue signs are ready.", request_id: crypto.randomUUID() },
+    ws,
+  )) as Message;
+
+  const other = await browser.newContext();
+  try {
+    const tab = await other.newPage();
+    await Promise.all([mina.open(page, id), hari.open(tab, id)]);
+    const row = (surface: Page, message: Message) => surface.locator(`article[id="${message.id}"]`);
+    const menu = (surface: Page, message: Message) =>
+      row(surface, message).getByRole("button", { name: "More for this message" });
+    const deleteItem = page.getByRole("menuitem", { name: "Delete", exact: true });
+    await menu(page, peer).click();
+    await expect(page.getByRole("menuitem", { name: "Copy message" })).toBeVisible();
+    await expect(deleteItem).toHaveCount(0);
+    await expect(mina.call("messages.remove", { id: peer.id, sender: own.sender }, ws)).rejects.toThrow();
+    await page.keyboard.press("Escape");
+
+    await expect(row(tab, own)).toBeVisible();
+    await menu(page, own).press("Enter");
+    await deleteItem.press("Enter");
+    const confirmation = page.getByRole("dialog", { name: "Delete this message?" });
+    await expect(confirmation.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(confirmation).toHaveCount(0);
+    await expect(row(page, own)).toHaveCount(0);
+    await expect(row(tab, own)).toHaveCount(0);
+    await expect(mina.call("messages.post_to_team", draft, ws)).rejects.toThrow();
+    await page.reload();
+    await expect(row(page, peer)).toBeVisible();
+    await expect(row(page, own)).toHaveCount(0);
+    expect((await messages()).map((m) => m.id)).toEqual([peer.id]);
+  } finally {
+    await other.close();
+  }
+});
 
 test("two members can talk without starting an agent and keep separate drafts when switching", async ({
   fresh: app,

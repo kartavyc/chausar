@@ -15,7 +15,10 @@ async fn ok(c: &Ctx, op: &str, input: Value) -> Value {
 
 fn message(c: &Ctx, chat: &str, text: &str) -> String {
     c.write(|tx| {
-        message::insert(tx, NewMessage::new(c.workspace()?, chat, &Sender::Owner, vec![Part::text(text)]))
+        message::insert(
+            tx,
+            NewMessage::new(c.workspace()?, chat, &Sender::of(&c.actor), vec![Part::text(text)]),
+        )
     })
     .unwrap()
 }
@@ -56,21 +59,26 @@ async fn deletion_refreshes_only_the_allowed_readers_after_the_rows_are_gone() {
     }
     let parent = ok(&owner, "conversations.create", json!({"agent_ids":[agent]})).await;
     let parent = parent["id"].as_str().unwrap();
-    let source = message(&owner, parent, "Shared fixture source");
+    let source = message(&reader, parent, "Shared fixture source");
     let revision = ok(&reader, "messages.get", json!({"id":source})).await["updated_at"].clone();
     let side = ok(&reader, "conversations.open_message_side", json!({
         "id":parent,"message_id":source,"expected_updated_at":revision,"agent_id":agent,"title":"Private fixture title",
     })).await;
     let side_id = side["id"].as_str().unwrap();
-    let transcript = message(&owner, side_id, "Private fixture transcript");
+    let transcript = message(&reader, side_id, "Private fixture transcript");
     let links = json!({"id":parent});
     assert_eq!(ok(&reader, "conversations.message_sides", links.clone()).await, json!([side]));
     assert_eq!(ok(&peer, "conversations.message_sides", links.clone()).await, json!([]));
     let panel = json!({"conversation_id":side_id});
     assert_eq!(ok(&reader, "messages.list", panel.clone()).await[0]["id"], transcript);
+    assert_eq!(
+        peer.call("messages.remove", json!({"id":transcript})).await.unwrap_err().code,
+        Code::NotFound
+    );
+    assert_eq!(peer.call("messages.remove", json!({"id":source})).await.unwrap_err().code, Code::Denied);
 
     let cursor = k.db().last_seq().unwrap();
-    ok(&owner, "messages.remove", json!({"id":source})).await;
+    ok(&reader, "messages.remove", json!({"id":source})).await;
     let batch = k.db().events_after(cursor, 100).unwrap();
     let deletion = |topic, id| {
         batch.iter().find(|e| e.topic == topic && e.kind == "deleted" && e.entity_id == id).unwrap()

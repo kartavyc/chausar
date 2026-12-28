@@ -3,8 +3,8 @@ mod common;
 
 use chausar_agents::message::{MessageState, NewMessage, insert, range};
 use chausar_agents::types::{Part, Sender};
-use chausar_kernel::{Actor, Clock, Ctx, Role, testkit};
-use chausar_providers::testkit::Scripted;
+use chausar_kernel::{Actor, Clock, Code, Ctx, Role, testkit};
+use chausar_providers::testkit::{Scripted, Step};
 use common::{Desk, World, id, modules};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -289,7 +289,10 @@ async fn a_lost_receipt_cannot_rebind_the_request_or_recreate_an_erased_post() {
 
     fresh["request_id"] = json!(uuid::Uuid::new_v4().to_string());
     let removable = t.member().call(POST, fresh.clone()).await.unwrap();
-    t.desk.ok("messages.remove", json!({"id":removable["id"]})).await;
+    assert_eq!(
+        t.member().call("messages.remove", json!({"id":removable["id"]})).await.unwrap(),
+        json!({"ok":true})
+    );
     assert!(t.member().call(POST, fresh).await.is_err());
 
     let plain = t.draft("A text-only post").await;
@@ -303,6 +306,88 @@ async fn a_lost_receipt_cannot_rebind_the_request_or_recreate_an_erased_post() {
     assert!(t.member().call(POST, plain).await.is_err());
     assert!(t.member().call(POST, refreshed).await.is_err());
     assert_eq!(t.messages().await.as_array().unwrap().len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn member_deletion_checks_the_saved_author_and_current_access() {
+    let t = Team::start().await;
+    let member = t.member();
+    let owner_post = t.desk.ok(POST, t.draft("A note from the owner").await).await;
+    let own = member.call(POST, t.draft("Memberdeletefixture").await).await.unwrap();
+    let target = json!({"id":own["id"]});
+    let set_access =
+        |level: &str| json!({"id":"Mina","workspace_id":t.workspace,"agents":{(t.agent.clone()):level}});
+    t.desk.ok("devices.set_agents", set_access("view")).await;
+    assert_eq!(member.call("messages.remove", target.clone()).await.unwrap_err().code, Code::Denied);
+    t.desk.ok("devices.set_agents", set_access("manage")).await;
+    assert_eq!(
+        member.call("messages.remove", json!({"id":owner_post["id"]})).await.unwrap_err().code,
+        Code::Denied
+    );
+    assert!(
+        member.call("messages.remove", json!({"id":owner_post["id"],"sender":own["sender"]})).await.is_err()
+    );
+    let viewer = t.person("Ravi", Role::Viewer);
+    assert_eq!(viewer.call("messages.remove", target.clone()).await.unwrap_err().code, Code::Denied);
+    let agent = testkit::agent(&t.desk.k, &t.agent);
+    assert!(agent.call("messages.remove", target.clone()).await.is_err());
+
+    t.desk.ok("devices.set_agents", set_access("chat")).await;
+    assert!(
+        member.call("people.me", json!({})).await.unwrap()["may"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("messages.remove"))
+    );
+    member.call("messages.remove", target.clone()).await.unwrap();
+    assert_eq!(member.call("messages.get", target).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(t.desk.ok("messages.search", json!({"query":"Memberdeletefixture"})).await, json!([]));
+    assert_eq!(t.messages().await, json!([owner_post]));
+
+    let replacement = member.call(POST, t.draft("A new post").await).await.unwrap();
+    let target = json!({"id":replacement["id"]});
+    t.desk.ok("devices.set_role", json!({"id":"Mina","role":"viewer"})).await;
+    assert_eq!(member.call("messages.remove", target.clone()).await.unwrap_err().code, Code::NotFound);
+    let paired_owner = t.desk.owner().with_device(Some("Tablet"), true);
+    paired_owner.call("messages.remove", target).await.unwrap();
+    t.desk.ok("devices.revoke", json!({"id":"Tablet"})).await;
+    assert_eq!(
+        paired_owner.call("messages.remove", json!({"id":owner_post["id"]})).await.unwrap_err().code,
+        Code::NotFound
+    );
+    assert_eq!(t.messages().await, json!([owner_post]));
+    t.desk.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn busy_requests_stay_until_stopped_and_their_ids_cannot_be_reinserted() {
+    let t = Team::start().await;
+    let member = t.member();
+    t.desk.brain.then([Step::Hang]);
+    let sent = member
+        .call("messages.send", json!({"conversation_id":t.chat,"text":"Prepare a paper sample"}))
+        .await
+        .unwrap();
+    let run = sent["run_id"].as_str().unwrap();
+    let message = sent["message_id"].as_str().unwrap();
+    let target = json!({"id":message});
+    t.desk.turns(1).await;
+    for actor in [&member, &t.desk.owner()] {
+        assert_eq!(actor.call("messages.remove", target.clone()).await.unwrap_err().code, Code::Conflict);
+    }
+    assert_eq!(t.desk.run(run).await["state"], "working");
+    assert!(member.call("messages.get", target.clone()).await.is_ok());
+    t.desk.ok("runs.stop", json!({"id":run})).await;
+    member.call("messages.remove", target.clone()).await.unwrap();
+    assert_eq!(member.call("messages.get", target).await.unwrap_err().code, Code::NotFound);
+    let retry = t.desk.k.db().write(|tx| {
+        let sender = Sender::of(&member.actor);
+        let mut retried = NewMessage::new(&t.workspace, &t.chat, &sender, vec![Part::text("Late delivery")]);
+        retried.id = Some(message.to_owned());
+        insert(tx, retried)
+    });
+    assert_eq!(retry.unwrap_err().code, Code::NotFound);
+    t.desk.k.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

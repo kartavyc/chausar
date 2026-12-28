@@ -127,11 +127,17 @@ async fn a_replayed_send_reuses_one_selection_and_two_independent_tasks_in_the_d
 
     let d = metered_desk(Some(d)).await;
     assert_eq!(d.ok("messages.send", request.clone()).await, sent);
-    let mut changed = request;
+    let mut changed = request.clone();
     changed["text"] = json!("A different message under the same request ID.");
     assert_eq!(d.call("messages.send", changed).await.unwrap_err().code, Code::Conflict);
     assert_eq!(d.brain.seen().len(), setup.len() + 3);
     assert_eq!(runs(&d, &chat).await.len(), 2);
+    d.ok("messages.remove", json!({"id":request_message})).await;
+    assert_eq!(d.call("messages.send", request).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(d.brain.seen().len(), setup.len() + 3);
+    let transcript = d.ok("messages.list", json!({"conversation_id":chat})).await;
+    assert_eq!(transcript.as_array().unwrap().len(), 3);
+    assert!(transcript.as_array().unwrap().iter().all(|m| m["id"] != request_message));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1,14 +1,14 @@
 //! What can be asked of messages.
 
 use super::{
-    Message, MessageMachine, MessageState, TEAM_POST, append, forget_sessions, fts_query, get, human_reader,
-    in_workspace, index, load, sender,
+    Message, MessageMachine, TEAM_POST, append, forget_sessions, fts_query, get, human_reader, in_workspace,
+    index, load, sender,
 };
 mod pins;
 
 use crate::conversation;
 use crate::types::*;
-use chausar_kernel::{ById, Ctx, DONE, Effect, Error, Ms, NewEvent, Op, Result, Setup};
+use chausar_kernel::{ById, Ctx, Effect, Error, Ms, NewEvent, Op, Result, Setup};
 use rusqlite::{Connection, named_params, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -71,13 +71,6 @@ pub struct MessageHit {
     /// Matching words are between `[` and `]`.
     pub snippet: String,
     pub at: Ms,
-}
-
-fn only_owner(c: &Ctx, what: &str) -> Result<()> {
-    match c.actor {
-        chausar_kernel::Actor::Owner => Ok(()),
-        _ => Err(Error::new(chausar_kernel::Code::Denied, format!("Only the owner can {what}."))),
-    }
 }
 
 // Tool results are model input too. Keep the original parts on human screens.
@@ -272,45 +265,8 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: MessagePin| async move { pins::set(&c, i) },
     );
     o.add(
-        Op::new(Effect::Delete, "messages.remove", "Delete a message").ui_only(),
-        |c: Ctx, i: ById| async move {
-            only_owner(&c, "delete messages")?;
-            let ws = c.workspace()?.to_string();
-            c.write(|tx| {
-                let m = in_workspace(tx, &ws, &i.id)?;
-                if m.state == MessageState::Writing {
-                    return Err(Error::conflict("That message is still being written. Stop it first."));
-                }
-                if matches!(m.parts.as_slice(), [Part::ContextReset]) {
-                    return Err(Error::conflict(
-                        "The marker keeps earlier messages outside the active chat.",
-                    ));
-                }
-                let agents = crate::access::deletion_agents(tx, &m.conversation_id)?;
-                let roots = crate::queue::channel_routing::active_roots(tx, &m)?;
-                for root in &roots {
-                    crate::run::flow::stop(tx, &root.id, "This work was stopped.", false)?;
-                }
-                let quoted = super::quotes::readers(tx, &m)?;
-                crate::memory::service::clear_message(tx, &ws, &i.id)?;
-                crate::conversation::message_sides::remove_for(tx, &ws, &m.conversation_id, Some(m.seq))?;
-                tx.execute("DELETE FROM messages_fts WHERE rowid=?", [m.seq])?;
-                tx.execute("DELETE FROM messages WHERE id=?", [&i.id])?;
-                if !roots.is_empty() {
-                    crate::run::flow::next(tx, &m.conversation_id)?;
-                }
-                forget_sessions(tx, &m.conversation_id, m.seq)?;
-                tx.emit(NewEvent::new(
-                    &ws,
-                    "messages",
-                    "deleted",
-                    &i.id,
-                    json!({"conversation_id": m.conversation_id, "deleted_agent_ids": agents}),
-                ))?;
-                super::quotes::stop_readers(tx, quoted)?;
-                Ok(DONE)
-            })
-        },
+        Op::new(Effect::Delete, "messages.remove", "Delete a message").ui_only().for_team(),
+        |c: Ctx, i: ById| async move { super::remove::remove(&c, &i.id) },
     );
     o.add(
         Op::read("messages.search", "Search conversations")

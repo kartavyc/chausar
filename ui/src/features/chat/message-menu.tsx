@@ -25,7 +25,7 @@ import { t } from "@/i18n";
 import { Button, Dialog, Textarea, preserveMovedFocus, toast, type MenuItem } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
-import { useCan } from "@/shell/role";
+import { useCan, useOwner } from "@/shell/role";
 import { backdropImages } from "./backdrop";
 import { canForward } from "./forward-message";
 import type { MessageProps } from "./message";
@@ -119,18 +119,28 @@ export function useMessageMenu(
   const pin = useAction("messages.pin", {
     onSuccess: (saved) => toast(saved.pinned ? t("Message pinned.") : t("Message unpinned.")),
   });
-  const remove = useAction("messages.remove", { onSuccess: () => setDeleting(false) });
+  const remove = useAction("messages.remove", {
+    onSuccess: () => {
+      store.erase(m.id);
+      setDeleting(false);
+    },
+  });
   const hasRemove = useHas("messages.remove");
   const branch = useAction("conversations.branch", { onSuccess: (c) => go(`/chat/${c.id}`) });
-  // Only what this device may do: a viewer looks, and deleting for good is the owner's.
   const can = useCan();
+  const owner = useOwner();
   const reader = use(MessageReader);
   const reading = useSpeaking() === m.id && reader?.state.get().id === m.id;
   const voices = useVoiceChoice();
   const text = () => textOf(store.partsOf(m.id));
   const images = onBackdrop ? backdropImages(m) : [];
   const hasText = Boolean(text().trim());
-  const mayDelete = hasRemove && can("messages.remove") && m.state !== "writing";
+  const mayDelete =
+    hasRemove &&
+    can("messages.remove") &&
+    (owner || (canChat && mine && m.sender.kind === "person")) &&
+    m.state !== "writing" &&
+    !m.parts.some((part) => part.type === "context_reset");
   if (deleting && !mayDelete) setDeleting(false);
   const items: MenuItem[] = [
     canChat &&

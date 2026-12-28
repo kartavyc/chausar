@@ -13,6 +13,7 @@ pub(crate) mod image;
 mod ops;
 pub(crate) mod quotes;
 mod record;
+mod remove;
 pub(crate) mod side_result;
 mod team_post;
 pub(crate) use ops::register;
@@ -288,6 +289,14 @@ impl<'a> NewMessage<'a> {
     }
 }
 pub fn insert(tx: &Tx, m: NewMessage) -> Result<String> {
+    // A delivery can supply its previous ID. A deleted transcript entry must stay gone.
+    if let Some(id) = &m.id
+        && tx
+            .prepare_cached("SELECT 1 FROM events WHERE entity_id=? AND topic='messages' AND kind='deleted'")?
+            .exists([id])?
+    {
+        return Err(Error::not_found("message", id));
+    }
     let id = m.id.unwrap_or_else(|| new_id("msg"));
     let kind = match m.sender {
         Sender::Owner => "owner",

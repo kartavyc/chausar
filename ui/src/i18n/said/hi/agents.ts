@@ -275,6 +275,9 @@ export const hi: Words = {
   "The lead’s AI cannot choose recipients right now.": "मुख्य एजेंट का AI अभी जवाब देने वाले एजेंट नहीं चुन सकता।",
   "Choose a recipient with an @mention.": "एजेंट चुनने के लिए उनका @नाम लिखें।",
   "Stop the replies before changing this request.": "यह अनुरोध बदलने से पहले जवाब रोकें।",
+  "Wait for the replies to finish or stop them before deleting this message.":
+    "यह संदेश हटाने से पहले जवाब पूरे होने दें या उन्हें रोकें।",
+  "You can delete only your own messages.": "आप सिर्फ़ अपने संदेश हटा सकते हैं।",
   "Start background side work": "अलग चैट में बैकग्राउंड का काम शुरू करें",
   "Return result to": "नतीजा यहाँ भेजें",
   "Side task": "अलग चैट का काम",
@@ -841,6 +844,10 @@ export const hi: Words = {
     "इस कुंजी से पहले अनुरोध किया गया था। उसके साथ इस अनुरोध का मिलान नहीं हो सका।",
   "This piece of work has started too many others.": "इस काम ने बहुत सारे दूसरे काम शुरू कर दिए हैं।",
   "This piece of work may not use that tool.": "यह काम उस टूल का इस्तेमाल नहीं कर सकता।",
+  "This agent’s tools do not allow it to check computer control.":
+    "इस एजेंट को कंप्यूटर नियंत्रण की स्थिति जाँचने की अनुमति नहीं है।",
+  "Open the agent’s page, choose What it may do, and check Tools.":
+    "एजेंट का पेज खोलें, वह क्या कर सकता है चुनें और टूल की सूची जाँचें।",
   "This work has been passed on as many times as allowed.":
     "इस काम को जितनी बार आगे दिया जा सकता था, उतनी बार दिया जा चुका है।",
   "This work was cut off too many times, so it was not started again.":

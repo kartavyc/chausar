@@ -344,6 +344,17 @@ pub(crate) fn pending(db: &Connection, id: &str) -> Result<bool> {
         .exists([id])?)
 }
 
+pub(crate) fn remember_removed(tx: &Tx, id: &str) -> Result<()> {
+    // The routing row cascades with the message. Keep its request receipt so a retry cannot post it again.
+    tx.execute(
+        "INSERT INTO channel_continuations(conversation_id, request_key, fingerprint, message_id, response)
+         SELECT conversation_id, request_key, fingerprint, id, ?2 FROM channel_route_requests
+         WHERE id=?1 AND request_key IS NOT NULL",
+        params![id, serde_json::to_string(&accepted(id.to_owned()))?],
+    )?;
+    Ok(())
+}
+
 fn notice(tx: &Tx, ws: &str, r: &Request, parts: Vec<Part>) -> Result<()> {
     let id = message::insert(
         tx,

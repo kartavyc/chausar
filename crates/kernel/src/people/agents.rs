@@ -144,6 +144,7 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("messages.local_file_request", Agents(Chat)),
         ("messages.answer_local_file", Agents(Chat)),
         ("messages.edit", Agents(Chat)),
+        ("messages.remove", Agents(Chat)),
         ("messages.react", Agents(Chat)),
         ("messages.pin", Agents(Chat)),
         ("messages.heard", Agents(Chat)),
