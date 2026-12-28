@@ -80,7 +80,7 @@ pub(crate) async fn verify_named(ctx: &Ctx, hub: &Hub, name: &str) -> Result<()>
         // Only the session that reported a visibility change can confirm
         // its new list on an implicit lookup of an old name.
         let key = Key::new(&ctx.actor, &s);
-        if siblings(&s, &key, &hub.mcp.running.lock().await)
+        if siblings(&s, &key, &*hub.mcp.running.lock().await)
             .any(|r| r.listed.is_some_and(|v| v != r.client.service().watch.version()))
         {
             return Ok(());
