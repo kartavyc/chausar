@@ -1,15 +1,18 @@
 import { ArrowLeftRight, Download, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Agent, AgentBundle, Output } from "@/contracts";
-import { useCall, useCurrentServer, useHas, useWorkspace } from "@/engine";
+import { EngineError, useCall, useCurrentServer, useHas, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Checkbox, Dialog, Field, Input, Select, Textarea } from "@/kit";
 import { go } from "@/shell/router";
+import { reviewAgentFile, type AgentFileReview } from "./bot-exchange";
+import { BotAppRequirements, BotSetupReview } from "./bot-review";
+import { checkText, transferCopy } from "./exchange";
 import { agentName } from "./names";
-import { checkText, maxSize, readAgentFile, transferCopy } from "./exchange";
+import { importNameErrors, suggestImportNames } from "./transfer-names";
 
-export function Transfer({ team }: { team: Agent[] }) {
+export function Transfer({ team, existing }: { team: Agent[]; existing: Agent[] }) {
   const ws = useWorkspace();
   const server = useCurrentServer();
   const [open, toggle] = useState(false);
@@ -22,14 +25,19 @@ export function Transfer({ team }: { team: Agent[] }) {
         <span className="narrow:sr-only">{t("Import or export agents")}</span>
       </Button>
       {open && (
-        <TransferDialog key={JSON.stringify([server.id, ws.id])} team={team} close={() => toggle(false)} />
+        <TransferDialog
+          key={JSON.stringify([server.id, ws.id])}
+          team={team}
+          existing={existing}
+          close={() => toggle(false)}
+        />
       )}
     </>
   );
 }
 
-type Preview = { bundle: AgentBundle; mode: "import" | "profile" | "download" };
-function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
+type Preview = (AgentFileReview & { originalNames: string[] }) | { kind: "download"; bundle: AgentBundle };
+function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Agent[]; close: () => void }) {
   const call = useCall();
   const ws = useWorkspace();
   const file = useRef<HTMLInputElement>(null);
@@ -38,6 +46,7 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
   const [include, toggle] = useState(false);
   const [result, done] = useState<Output<"agents.import">>();
   const [problem, fail] = useState("");
+  const [uncertain, setUncertain] = useState(false);
   const [busy, wait] = useState(false);
   const mounted = useRef(false);
   const pending = useRef(false);
@@ -63,12 +72,13 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
   };
   const open = (f: File) =>
     attempt(async () => {
-      if (f.size > maxSize) throw new Error(t("Choose a file smaller than 2 MB."));
-      const bundle = readAgentFile(
-        f.name,
-        new TextDecoder("utf-8", { fatal: true }).decode(await f.arrayBuffer()),
-      );
-      if (mounted.current) set({ bundle, mode: /\.json$/i.test(f.name) ? "import" : "profile" });
+      const source = await reviewAgentFile(f);
+      if (mounted.current)
+        set({
+          ...source,
+          originalNames: source.bundle.agents.map(({ agent }) => agent.name?.trim() ?? ""),
+          bundle: suggestImportNames(source.bundle, existing),
+        });
     });
   const selected = team.find((a) => a.id === id);
   const preview = () =>
@@ -78,16 +88,25 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
       if (!mounted.current) return;
       if (bundle.agents.length !== 1) throw new Error(t("The team changed. Select the agent again."));
       checkText(JSON.stringify(bundle));
-      set({ bundle, mode: "download" });
+      set({ bundle, kind: "download" });
     });
-  const download = review?.mode === "download";
+  const download = review?.kind === "download";
+  const showSettings = review?.kind === "native" || download;
   const target = review && transferCopy(review.bundle, include);
-  const ready = target?.agents.every(
-    ({ agent }) => agent.name?.trim() && (review?.mode !== "profile" || agent.instructions?.trim()),
-  );
+  const names = target && !download ? importNameErrors(target, existing) : [];
+  const ready =
+    !uncertain &&
+    !names.some(Boolean) &&
+    target?.agents.every(
+      ({ agent }) => agent.name?.trim() && (review?.kind !== "profile" || agent.instructions?.trim()),
+    );
   const finish = () =>
     attempt(async () => {
       if (!target || !ready || result) return;
+      for (const { agent } of target.agents) {
+        checkText(agent.name ?? "");
+        if (agent.instructions?.trim()) checkText(agent.instructions);
+      }
       const text = JSON.stringify(target, null, 2);
       checkText(text);
       if (download) {
@@ -103,8 +122,20 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
         window.setTimeout(() => URL.revokeObjectURL(href), 10000);
         close();
       } else {
-        const imported = await call("agents.import", { bundle: target });
-        if (mounted.current) done(imported);
+        try {
+          const imported = await call("agents.import", { bundle: target });
+          if (mounted.current) done(imported);
+        } catch (error) {
+          if (!(error instanceof EngineError) || error.code !== "uncertain") throw error;
+          if (mounted.current) {
+            setUncertain(true);
+            fail(
+              t(
+                "The connection dropped before import was confirmed. Check the workspace for the agents before trying again.",
+              ),
+            );
+          }
+        }
       }
     });
   return (
@@ -123,7 +154,7 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
             : t("Import or export agents")
       }
       actions={
-        result ? (
+        result || uncertain ? (
           <Button onClick={close}>{t("Done")}</Button>
         ) : review ? (
           <>
@@ -184,7 +215,7 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
               <h3 className="font-semibold">{t("Bring an agent here")}</h3>
               <p className="text-sm text-mute">
                 {t(
-                  "Choose a Chausar agent file, a Hermes SOUL.md, AGENTS.md or another text profile. Read and edit it before adding anyone.",
+                  "Choose a Chausar agent file, a Rakazo or Grok Bot setup (JSON or ZIP), or a text profile such as SOUL.md or AGENTS.md.",
                 )}
               </p>
               <input
@@ -192,7 +223,7 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
                 aria-label={t("Agent file")}
                 className="hidden"
                 type="file"
-                accept=".json,.md,.txt"
+                accept=".json,.zip,.md,.txt"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = "";
@@ -233,7 +264,7 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
                     "New agents get their own names. Review the instructions carefully. They can influence future work.",
                   )}
             </p>
-            {review.mode !== "profile" && (
+            {showSettings && (
               <Checkbox
                 label={t("Include model, tool and skill settings")}
                 checked={include}
@@ -249,7 +280,9 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
                     "Profile only. The new agent uses the workspace AI and core tools, starts by suggesting changes and has no assigned skills. No folders or browser profiles come with it.",
                   )}
             </div>
+            {review.kind === "bots" && target && <BotSetupReview setup={review.setup} bundle={target} />}
             {target?.agents.map(({ agent, skills }, i) => {
+              const original = review.kind === "download" ? undefined : review.originalNames[i];
               const patch = (fields: Partial<typeof agent>) =>
                 set({
                   ...review,
@@ -262,9 +295,17 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
                 });
               return (
                 <section key={i} className="flex flex-col gap-3 border-t pt-3">
-                  <Field label={t("Name")}>
+                  <Field
+                    label={t("Name")}
+                    error={names[i]}
+                    hint={
+                      original && original !== agent.name?.trim()
+                        ? t("Name in the export · {name}", { name: original })
+                        : undefined
+                    }
+                  >
                     <Input
-                      disabled={busy}
+                      disabled={busy || uncertain}
                       value={agent.name ?? ""}
                       onChange={(e) => patch({ name: e.target.value })}
                     />
@@ -273,7 +314,7 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
                   {agent.description && <p className="text-sm wrap-anywhere">{agent.description}</p>}
                   <Field label={t("Instructions")}>
                     <Textarea
-                      disabled={busy}
+                      disabled={busy || uncertain}
                       rows={6}
                       value={agent.instructions ?? ""}
                       onChange={(e) => patch({ instructions: e.target.value })}
@@ -282,6 +323,7 @@ function TransferDialog({ team, close }: { team: Agent[]; close: () => void }) {
                   {agent.personality && (
                     <p className="text-sm wrap-anywhere whitespace-pre-wrap">{agent.personality}</p>
                   )}
+                  {review.kind === "bots" && <BotAppRequirements apps={review.setup.apps[i] ?? []} />}
                   {agent.wait_for_ai && (
                     <p className="text-sm text-fg2">
                       {t("{name} will not switch accounts automatically.", {

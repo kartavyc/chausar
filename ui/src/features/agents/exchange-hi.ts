@@ -1,7 +1,5 @@
 export const exchangeHi = {
   Instructions: "निर्देश",
-  "Choose an exported Chausar agent file or a plain text profile.":
-    "चौसर की एजेंट फ़ाइल या सादे टेक्स्ट की प्रोफ़ाइल चुनें।",
   "Choose a file smaller than 2 MB.": "2 एमबी से छोटी फ़ाइल चुनें।",
   "This looks like it contains a sign-in secret. Remove it from the original and try again.":
     "इसमें साइन इन की गोपनीय जानकारी लगती है। इसे मूल फ़ाइल से हटाकर फिर कोशिश करें।",
@@ -18,8 +16,37 @@ export const exchangeHi = {
   "No task has started. Open an agent to check its settings.":
     "कोई काम शुरू नहीं हुआ है। सेटिंग जाँचने के लिए एजेंट खोलें।",
   "Bring an agent here": "एजेंट यहाँ लाएँ",
-  "Choose a Chausar agent file, a Hermes SOUL.md, AGENTS.md or another text profile. Read and edit it before adding anyone.":
-    "चौसर की एजेंट फ़ाइल, Hermes की SOUL.md, AGENTS.md या कोई टेक्स्ट प्रोफ़ाइल चुनें। एजेंट जोड़ने से पहले उसे पढ़ें और संपादित करें।",
+  "Choose a Chausar agent file, a Rakazo or Grok Bot setup (JSON or ZIP), or a text profile such as SOUL.md or AGENTS.md.":
+    "चौसर की एजेंट फ़ाइल, Rakazo या Grok Bot का सेटअप (JSON या ZIP), या SOUL.md या AGENTS.md जैसी टेक्स्ट प्रोफ़ाइल चुनें।",
+  "Choose an exported Chausar agent file, a bot setup export or a plain text profile.":
+    "चौसर से निर्यात की गई एजेंट फ़ाइल, बॉट सेटअप का निर्यात या सादे टेक्स्ट की प्रोफ़ाइल चुनें।",
+  "Choose a bot export up to 16 MiB.": "16 MiB तक की बॉट निर्यात फ़ाइल चुनें।",
+  "This ZIP could not be read. Choose a ZIP of bot exports.":
+    "यह ZIP पढ़ी नहीं जा सकी। बॉट निर्यात वाली ZIP चुनें।",
+  "A bot setup export is incomplete or cannot be read.": "बॉट सेटअप की निर्यात फ़ाइल अधूरी है या पढ़ी नहीं जा सकी।",
+  "Choose a version 1 bot setup export.": "बॉट सेटअप के संस्करण 1 की निर्यात फ़ाइल चुनें।",
+  "Choose an export with at most 100 bots and 100 groups.": "अधिकतम 100 बॉट और 100 समूह वाली निर्यात फ़ाइल चुनें।",
+  "Rakazo bot setup": "Rakazo बॉट सेटअप",
+  "Grok Bot setup": "Grok Bot सेटअप",
+  "This export includes the bot profile. Memory, routines, files, conversation history and appearance stay behind. Rakazo's bot export has no group or app list.":
+    "इस निर्यात से बॉट की प्रोफ़ाइल आती है। यादें, रूटीन, फ़ाइलें, बातचीत का इतिहास और रूप साथ नहीं आते। Rakazo के बॉट निर्यात में समूहों या ऐप की सूची नहीं होती।",
+  "Only the profiles are added. Memory, user facts, skills, routines, workspace files and conversation history stay behind.":
+    "सिर्फ़ प्रोफ़ाइल जोड़ी जाती हैं। यादें, उपयोगकर्ता की जानकारी, कौशल, रूटीन, कार्यक्षेत्र की फ़ाइलें और बातचीत का इतिहास साथ नहीं आते।",
+  "Groups in the export": "निर्यात में शामिल समूह",
+  "Create groups separately after adding the agents.": "एजेंट जोड़ने के बाद समूह अलग से बनाएँ।",
+  "Unnamed agent": "बिना नाम का एजेंट",
+  "One member is missing from this export.": "इस निर्यात में एक सदस्य मौजूद नहीं है।",
+  "{n} members are missing from this export.": "इस निर्यात में {n} सदस्य मौजूद नहीं हैं।",
+  "Apps to set up separately": "अलग से सेट अप किए जाने वाले ऐप",
+  "Adding this agent creates no app connections or permissions.":
+    "इस एजेंट को जोड़ने से किसी ऐप का कनेक्शन या अनुमति नहीं बनती।",
+  "Give the agent a name.": "एजेंट का नाम लिखें।",
+  "Use a name with up to 60 characters.": "60 अक्षरों तक का नाम लिखें।",
+  "Use a name on one line.": "नाम एक ही पंक्ति में लिखें।",
+  "This name is already in use. Choose another name.": "यह नाम पहले से इस्तेमाल हो रहा है। दूसरा नाम चुनें।",
+  "Name in the export · {name}": "निर्यात में नाम · {name}",
+  "The connection dropped before import was confirmed. Check the workspace for the agents before trying again.":
+    "आयात की पुष्टि से पहले कनेक्शन टूट गया। फिर कोशिश करने से पहले देखें कि एजेंट कार्यक्षेत्र में जुड़ चुके हैं या नहीं।",
   "Agent file": "एजेंट फ़ाइल",
   "Choose agent file": "एजेंट फ़ाइल चुनें",
   "Take an agent with you": "एजेंट साथ ले जाएँ",

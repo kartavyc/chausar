@@ -99,7 +99,7 @@ function CurrentTeam() {
           <Button icon={Brain} onClick={() => go("/agents/known")}>
             <span className="narrow:sr-only">{t("What they know")}</span>
           </Button>
-          {owner && <Transfer team={team} />}
+          {owner && <Transfer team={team} existing={query.data ?? []} />}
           <StopAllButton />
           {owner && (
             <Button kind="primary" icon={Plus} onClick={() => setNew("1")}>

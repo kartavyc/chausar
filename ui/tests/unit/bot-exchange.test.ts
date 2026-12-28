@@ -1,0 +1,245 @@
+import { crc32, deflateRawSync } from "node:zlib";
+import { expect, it } from "vitest";
+import type { Agent } from "@/contracts";
+import { reviewAgentFile } from "@/features/agents/bot-exchange";
+import { maxBotFile } from "@/features/agents/bot-zip";
+import { importNameErrors, suggestImportNames } from "@/features/agents/transfer-names";
+
+const jsonFile = (name: string, data: unknown) => new File([JSON.stringify(data)], name);
+const rakazo = (name = "Proof reader") => ({
+  version: 1,
+  exportedAt: "2026-01-01T09:00:00Z",
+  bot: { name, description: "Checks print proofs.", instructions: "Check trim marks.", color: "#123456" },
+  memory: [{ path: "note.md", content: "Discard this memory." }],
+  routines: [
+    { name: "Proof the insert", prompt: "Discard this prompt.", crons: ["0 9 * * 1"], timezone: "UTC" },
+  ],
+  files: [{ path: "note.txt", content: "Discard this file." }],
+  history: [{ id: "sample-message", role: "user", blocks: [] }],
+});
+const grok = (data: object) => ({ format: "grok-bot-export", version: 1, ...data });
+
+// Classic ZIP entries with the signed descriptors used by Rakazo's streamed
+// exporter. Small entries can be deflated, large entries can be stored.
+function archive(rows: { name: string; body: string; store?: boolean; size?: number }[]) {
+  const records: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let offset = 0;
+  for (const { name, body, store, size } of rows) {
+    const path = Buffer.from(name);
+    const data = Buffer.from(body);
+    const compressed = store ? data : deflateRawSync(data);
+    const crc = crc32(data);
+    const flags = 0x0808;
+    const method = store ? 0 : 8;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(flags, 6);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt16LE(path.length, 26);
+    const descriptor = Buffer.alloc(16);
+    descriptor.writeUInt32LE(0x08074b50, 0);
+    descriptor.writeUInt32LE(crc, 4);
+    descriptor.writeUInt32LE(compressed.length, 8);
+    descriptor.writeUInt32LE(size ?? data.length, 12);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(flags, 8);
+    central.writeUInt16LE(method, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(size ?? data.length, 24);
+    central.writeUInt16LE(path.length, 28);
+    central.writeUInt32LE(offset, 42);
+    records.push(local, path, compressed, descriptor);
+    directory.push(central, path);
+    offset += local.length + path.length + compressed.length + descriptor.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(rows.length, 8);
+  end.writeUInt16LE(rows.length, 10);
+  end.writeUInt32LE(Buffer.concat(directory).length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Uint8Array.from(Buffer.concat([...records, ...directory, end]));
+}
+
+it("projects the Rakazo v1 manifest and its multi-bot ZIP into restricted Chausar profiles", async () => {
+  const single = await reviewAgentFile(jsonFile("proof-reader-export.json", rakazo()));
+  expect(single).toEqual({
+    kind: "bots",
+    setup: { source: "rakazo", apps: [[]], groups: [] },
+    bundle: {
+      format: "chausar.agents/2",
+      skills: [],
+      agents: [
+        {
+          agent: {
+            name: "Proof reader",
+            description: "Checks print proofs.",
+            instructions: "Check trim marks.",
+            tools: ["view.show"],
+            skills: [],
+            autonomy: "suggest",
+            network: false,
+            plan_first: true,
+          },
+          skills: ["@none"],
+        },
+      ],
+    },
+  });
+  const zip = archive([
+    { name: "proof-reader-export.json", body: JSON.stringify(rakazo()) },
+    { name: "बाइंडर-export.json", body: JSON.stringify(rakazo("बाइंडर")), store: true },
+    { name: "readme.txt", body: "Ignored." },
+    { name: "workspace/fixture.json", body: "Ignored.", size: maxBotFile + 1 },
+  ]);
+  const batch = await reviewAgentFile(new File([zip], "rakazo-bots.zip"));
+  expect(batch.bundle.agents.map(({ agent }) => agent.name)).toEqual(["Proof reader", "बाइंडर"]);
+  expect(batch.bundle.agents[0]).toEqual(single.bundle.agents[0]);
+});
+
+it("reads split Grok setups and their explicit groups and keeps only app names for review", async () => {
+  const first = { export_id: "proof", name: "Proof reader", instructions: "Check trim marks." };
+  const zip = archive([
+    { name: "grok-bot-export-proof.json", body: JSON.stringify(grok({ bots: [first] })) },
+    {
+      name: "grok-bot-export-binder.json",
+      body: JSON.stringify(grok({ bots: [{ export_id: "bind", name: "Binder" }] })),
+    },
+    {
+      name: "grok-bot-export-proof-part-2.json",
+      body: JSON.stringify(
+        grok({
+          bots: [
+            {
+              ...first,
+              instructions: "Check folds.",
+              memory: "Discard this memory.",
+              tools: ["*"],
+              network: true,
+              autonomy: "full",
+              apps: [
+                "Calendar",
+                {
+                  name: "Print tracker",
+                  mcp_url: "https://example.invalid/private",
+                  headers: { Authorization: "synthetic-value" },
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    },
+    {
+      name: "grok-bot-export-groups.json",
+      body: JSON.stringify(
+        grok({
+          groups: [
+            {
+              export_id: "print",
+              name: "Print shop",
+              members: ["proof", "bind", "absent", "absent"],
+            },
+          ],
+        }),
+      ),
+    },
+  ]);
+  const result = await reviewAgentFile(new File([zip], "grok-bots.zip"));
+  expect(result).toMatchObject({
+    kind: "bots",
+    setup: {
+      source: "grok",
+      apps: [["Calendar", "Print tracker"], []],
+      groups: [{ name: "Print shop", members: [0, 1], missing: 1 }],
+    },
+  });
+  expect(result.bundle.agents).toHaveLength(2);
+  expect(result.bundle.agents[0]?.agent).toMatchObject({
+    instructions: "Check trim marks.\n\nCheck folds.",
+    tools: ["view.show"],
+    network: false,
+    autonomy: "suggest",
+  });
+  expect(JSON.stringify(result)).not.toMatch(/private|synthetic-value|Authorization|Discard/);
+  expect(JSON.stringify(result.bundle)).not.toMatch(/Print shop|Calendar|Print tracker/);
+});
+
+it("refuses malformed, oversized, corrupt, newer and credential-bearing inputs locally", async () => {
+  const valid = { name: "reader-export.json", body: JSON.stringify(rakazo()) };
+  const corrupt = archive([valid]);
+  const data = 30 + valid.name.length;
+  corrupt[data] = corrupt[data]! ^ 0xff;
+  const files = [
+    jsonFile("new-export.json", { ...rakazo(), version: 2 }),
+    jsonFile("not-export.json", { bot: { name: "Test" }, version: 1, routines: [] }),
+    jsonFile("proof-export.json", {
+      ...rakazo(),
+      bot: { ...rakazo().bot, instructions: "password: synthetic-password" },
+    }),
+    jsonFile(
+      "grok.json",
+      grok({ bots: [{ name: "Proof reader", apps: [{ name: "https://example.invalid/auth" }] }] }),
+    ),
+    new File([new Uint8Array([0xff])], "invalid.json"),
+    new File([corrupt], "bad.zip"),
+    new File([archive([{ ...valid, size: 1 }])], "bad.zip"),
+    new File([archive([{ ...valid, size: maxBotFile + 1 }])], "huge.zip"),
+    new File([archive([valid, { ...valid, name: valid.name.toUpperCase() }])], "duplicate.zip"),
+    new File([archive([valid, { name: "broken-export.json", body: "{" }])], "broken-batch.zip"),
+    new File([archive([{ ...valid, name: "../reader-export.json" }])], "unsafe.zip"),
+  ];
+  for (const file of files) await expect(reviewAgentFile(file)).rejects.toThrow();
+  await expect(reviewAgentFile(files[2]!)).rejects.toThrow("sign-in secret");
+  await expect(reviewAgentFile(files[2]!)).rejects.not.toThrow("synthetic-password");
+});
+
+it("keeps native and text formats and reviews the final names without touching existing agents", async () => {
+  const incoming = {
+    format: "chausar.agents/3",
+    agents: [{ agent: { name: "Native", wait_for_ai: true }, skills: ["@none"] }],
+  };
+  await expect(reviewAgentFile(jsonFile("native.agent.json", incoming))).resolves.toEqual({
+    kind: "native",
+    bundle: incoming,
+  });
+  await expect(
+    reviewAgentFile(new File(["# Print helper\nCheck trim marks."], "SOUL.md")),
+  ).resolves.toMatchObject({ kind: "profile" });
+  const bundle = (
+    await reviewAgentFile(
+      jsonFile(
+        "grok.json",
+        grok({
+          bots: [
+            { name: "Binder" },
+            { name: "Binder 2" },
+            { name: "Proof reader" },
+            { name: "ह".repeat(60) },
+          ],
+        }),
+      ),
+    )
+  ).bundle;
+  const existing = [
+    { name: "binder", state: "active", hidden: true },
+    { name: "Proof reader", state: "archived" },
+    { name: "ह".repeat(60), state: "active" },
+  ] as Agent[];
+  const reviewed = suggestImportNames(bundle, existing);
+  expect(reviewed.agents.map(({ agent }) => agent.name)).toEqual([
+    "Binder 3",
+    "Binder 2",
+    "Proof reader",
+    `${"ह".repeat(58)} 2`,
+  ]);
+  expect(importNameErrors(reviewed, existing).filter(Boolean)).toEqual([]);
+  reviewed.agents[1]!.agent.name = "binder 3";
+  expect(importNameErrors(reviewed, existing).filter(Boolean)).toHaveLength(2);
+  expect(bundle.agents[1]!.agent.name).toBe("Binder 2");
+});
