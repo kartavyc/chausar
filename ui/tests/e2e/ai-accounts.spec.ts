@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import type { Provider } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { expect, test, KEYS } from "./fixtures";
 
 // Intentionally no model discovery. A working gateway may only allow completion requests.
 async function gateway() {
@@ -252,6 +252,7 @@ test("a full Codex plan warns before sending and a stale check withdraws the war
   fresh,
   page,
 }) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
   const ws = await fresh.workspace("Plan credits");
   const now = Date.now();
   const db = new DatabaseSync(join(fresh.home, "chausar.sqlite"));
