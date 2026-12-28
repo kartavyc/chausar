@@ -184,6 +184,7 @@ export const appHi = {
   Setup: "जोड़ने का तरीका",
   "Check first": "पहले जाँचें",
   "This app is not in the included directory.": "यह ऐप साथ दी गई सूची में नहीं है।",
+  "App review is unavailable in this workspace.": "इस कार्यक्षेत्र में ऐप की जाँच उपलब्ध नहीं है।",
   "No web apps added yet.": "अभी कोई वेब ऐप नहीं जोड़ा गया है।",
   "No included apps match. Try another name or filter.":
     "साथ दी गई सूची में कोई ऐप नहीं मिला। दूसरा नाम या फ़िल्टर आज़माएँ।",

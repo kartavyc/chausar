@@ -76,7 +76,9 @@ function Directory() {
       ? { guide: preview, url: preset.dest.url, preset: preset.dest }
       : preview
         ? { guide: preview, url: preview.url }
-        : target;
+        : app
+          ? undefined
+          : target;
   const hasPreset = !!(preset || preview?.web || program);
   const managing = !!(direct || hasPreset) && !!panel && /^(connector|mcp):/.test(panel);
   const wasManaging = useRef(managing);

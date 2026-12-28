@@ -54,6 +54,7 @@ export default function MarketScreen() {
   const [view] = useQueryValue("view");
   const [q, setQ] = useQueryValue("q");
   const [kind] = useQueryValue("kind");
+  const [app] = useQueryValue("app");
   const owner = useOwner();
   const can = useCan();
   const apps = useHasAll(["mcp.list", "mcp.add", "mcp.test", "mcp.sign_in"]) && owner;
@@ -109,6 +110,9 @@ export default function MarketScreen() {
         </div>
       }
     >
+      {view === "apps" && app && owner !== undefined && !apps && (
+        <p role="status">{t("App review is unavailable in this workspace.")}</p>
+      )}
       {shown === "apps" ? (
         <AppDirectory />
       ) : shown === "shared" ? (

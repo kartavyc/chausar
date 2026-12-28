@@ -11,6 +11,7 @@ mod badge;
 mod chat_drop;
 mod computer;
 mod database_recovery;
+mod deep_link;
 mod dock;
 mod element_picker;
 mod engine;
@@ -37,6 +38,7 @@ mod tray;
 mod updates;
 mod voice_model;
 
+use deep_link::app_path;
 use engine::{Conn, Engine, Problem};
 use serde_json::{Value, json};
 use startup::{Milestone, Startup};
@@ -843,7 +845,6 @@ pub fn run() {
         });
 }
 
-/// `chausar://open/<path>` opens a place in the app; `chausar://pair?code=...` starts pairing.
 fn open_link(app: &AppHandle, link: &str) {
     if let Some(path) = app_path(link) {
         navigate(app, path);
@@ -852,33 +853,9 @@ fn open_link(app: &AppHandle, link: &str) {
     }
 }
 
-fn app_path(link: &str) -> Option<String> {
-    if link.contains(|c: char| c.is_control() || c == '\\') {
-        return None;
-    }
-    let url = tauri::Url::parse(link).ok()?;
-    if url.scheme() != "chausar"
-        || url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return None;
-    }
-    let path = match (url.host_str()?, url.path()) {
-        ("open", "") => "/",
-        ("open", path) if path.starts_with('/') && !path.starts_with("//") => path,
-        ("pair", "" | "/") => "/settings/devices",
-        _ => return None,
-    };
-    Some(match url.query() {
-        Some(query) => format!("{path}?{query}"),
-        None => path.into(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Goes, QuitPrompt, app_path, goes};
+    use super::{Goes, QuitPrompt, goes};
 
     #[test]
     fn quit_from_the_menu_and_held_keys_share_one_choice() {
@@ -887,24 +864,6 @@ mod tests {
         assert!(!prompt.begin());
         prompt.cancel();
         assert!(prompt.begin());
-    }
-
-    #[test]
-    fn desktop_links_reach_only_the_requested_in_app_place() {
-        for (link, path) in [
-            ("chausar://open", "/"),
-            ("chausar://open/chat/abc?view=files#item", "/chat/abc?view=files"),
-            (
-                "chausar://open/chat/cnv_1?chat-link=1&server=https%3A%2F%2Fexample.invalid&workspace=ws_1&agent=agt_1",
-                "/chat/cnv_1?chat-link=1&server=https%3A%2F%2Fexample.invalid&workspace=ws_1&agent=agt_1",
-            ),
-            ("chausar://pair?code=sample", "/settings/devices?code=sample"),
-        ] {
-            assert_eq!(app_path(link).as_deref(), Some(path));
-        }
-        for other in ["https://open/", "chausar://open//other", "chausar://pairing", "chausar://pair/other"] {
-            assert_eq!(app_path(other), None);
-        }
     }
 
     #[test]

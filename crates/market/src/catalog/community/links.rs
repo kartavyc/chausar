@@ -292,6 +292,7 @@ pub fn page(k: &Kernel, token: &str) -> Option<String> {
 <p>Preview only. Sign in as an owner on this service to review permissions and decide whether to install.</p>
 <p lang="hi">यह सिर्फ़ पूर्वावलोकन है। अनुमतियाँ जाँचने और इंस्टॉल करने का फ़ैसला लेने के लिए इसी सेवा पर मालिक के रूप में साइन इन करें।</p>
 <a rel="noreferrer" href="/market?panel=package:preview/{id}">Review in Chausar · <span lang="hi">चौसर में जाँचें</span></a>
+<a rel="noreferrer" href="chausar://market-preview/{id}">Open the desktop app · <span lang="hi">डेस्कटॉप ऐप खोलें</span></a>
 <p><small>Expires / <span lang="hi">समाप्ति</span> · {expires}</small></p></main></html>"#
     ))
 }

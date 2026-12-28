@@ -35,6 +35,12 @@ async fn public_card_never_includes_the_package_and_the_handoff_cannot_follow_a_
         "href=\"/market?panel=package:preview/{}\"",
         created["link"]["id"].as_str().unwrap()
     )));
+    assert!(
+        html.contains(&format!(
+            "href=\"chausar://market-preview/{}\"",
+            created["link"]["id"].as_str().unwrap()
+        ))
+    );
     for private in [
         token(&created),
         first["source"].as_str().unwrap(),
