@@ -4,6 +4,7 @@ import type { Words } from "../../said-match";
 export const hi: Words = {
   "Decline a shared workspace naming offer": "साझा कार्यक्षेत्र का नाम बदलने का प्रस्ताव ठुकराएँ",
   "Check the saved sign-in request and try again.": "सहेजे गए साइन-इन का अनुरोध जाँचकर फिर कोशिश करें।",
+  "Chausar could not complete the saved sign-in request.": "Chausar सहेजे गए साइन-इन का अनुरोध पूरा नहीं कर सका।",
   "Site excerpts can only be shared in a workspace without other devices or invitations.":
     "साइट के अंश सिर्फ़ ऐसे कार्यस्थल में साझा कर सकते हैं जिससे दूसरे डिवाइस नहीं जुड़े हैं और जिसके लिए कोई खुला निमंत्रण नहीं है।",
 
