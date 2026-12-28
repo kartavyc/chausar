@@ -121,6 +121,7 @@ pub(crate) fn register(s: &mut Setup) {
     super::chat_jobs::register(s);
     super::people::register(s);
     super::routing::register(s);
+    super::scratchpad::register(s);
     super::set_aside::register(s);
     s.machine::<TaskMachine>();
     s.job("agents.task_due", Due);

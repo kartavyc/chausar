@@ -4,6 +4,12 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Read a workspace scratchpad": "कार्यस्थान का नोटपैड पढ़ें",
+  "Save a workspace scratchpad": "कार्यस्थान का नोटपैड सहेजें",
+  "Keep the scratchpad within 4,000 characters.": "नोटपैड में ज़्यादा से ज़्यादा 4,000 अक्षर लिखें।",
+  "Remove internal record IDs from the scratchpad.": "नोटपैड से आंतरिक रिकॉर्ड की आईडी हटाएँ।",
+  "This scratchpad changed. Review the latest text before saving.":
+    "इस नोटपैड में बदलाव हुआ है। सहेजने से पहले सबसे नया पाठ जाँचें।",
   "Change an app project": "ऐप प्रोजेक्ट में बदलाव करें",
   "Check the app controls and try a smaller change.": "ऐप के नियंत्रण जाँचें और छोटा बदलाव करके देखें।",
   "Describe the app change in up to 8,000 bytes.": "ऐप में बदलाव का विवरण 8,000 बाइट तक रखें।",

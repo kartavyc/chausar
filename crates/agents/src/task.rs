@@ -28,6 +28,7 @@ mod ops;
 mod people;
 pub(crate) mod recovery;
 mod routing;
+mod scratchpad;
 pub(crate) mod set_aside;
 pub use change::{delegate, delete, update};
 pub(crate) use ops::register;

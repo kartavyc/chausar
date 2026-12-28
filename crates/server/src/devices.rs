@@ -17,6 +17,7 @@ pub(crate) mod invites;
 pub(crate) mod model_keys;
 pub(crate) use agent_access::MIGRATION as AGENT_ACCESS;
 pub use audience::{check_upload, team_access};
+pub use chat_colours::own_reader as workspace_reader;
 pub mod page_reader;
 pub(crate) mod scim;
 mod sign_out;

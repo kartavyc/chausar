@@ -144,6 +144,7 @@ impl Module for Agents {
                 version: 36,
                 sql: include_str!("run/agent_notification_preferences.sql"),
             },
+            Migration { module: "agents", version: 37, sql: include_str!("task/scratchpad.sql") },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {

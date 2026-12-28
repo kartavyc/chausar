@@ -297,6 +297,8 @@ fn words(tx: &Tx, ws: &str, who: &Who) -> Result<()> {
         ),
         ("queued_messages", "id", here, &[("text", Text), ("files", Shaped), ("reason", Text)]),
         ("room_digest_senders", "rowid", here, &[("name", Text)]),
+        ("task_scratchpads", "rowid", here, &[("text", Text)]),
+        ("task_private_scratchpads", "rowid", here, &[("text", Text)]),
         (
             "runs",
             "id",

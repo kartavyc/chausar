@@ -31,7 +31,8 @@ struct ChatColourChange {
     revision: String,
 }
 
-fn own_reader(c: &Ctx, db: &Connection, ws: &str) -> Result<Option<String>> {
+/// The workspace owner's key or the member's continuous task grant. A current viewer has no key.
+pub fn own_reader(c: &Ctx, db: &Connection, ws: &str) -> Result<Option<String>> {
     match &c.actor {
         Actor::Owner => {
             // Paired owners speak as the workspace owner. Check they still hold that role.

@@ -174,6 +174,8 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("follow_ups.state", Records),
         ("follow_ups.decide", Agents(View)),
         ("tasks.people", Agents(View)),
+        ("tasks.scratchpad", Records),
+        ("tasks.save_scratchpad", Records),
         ("tasks.assigned", Agents(View)),
         ("tasks.create", Agents(Chat)),
         ("tasks.update", Agents(Chat)),
