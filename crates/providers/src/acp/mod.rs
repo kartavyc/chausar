@@ -10,12 +10,13 @@
 //! - Every program must take a tool server it starts itself, and may take one by address. Ours is at
 //!   an address; `bridge.rs` stands in for the others.
 //! - Nothing tells whether a reported cost is paid or covered by a plan, so it stays unknown.
-//! - Only a session shows a program's models, and opening one can have effects (Hermes opens it in
-//!   its live service), so they are read from the first real turn and never from a check.
+//! - Only a session shows a program's models. Opening one can have effects, so discovery normally
+//!   waits for a real turn. An explicitly agreed OpenCode connection can open an empty session.
 
 pub mod catalog;
 mod cell;
 mod health;
+mod opencode;
 mod options;
 mod private_tools;
 mod story;
@@ -34,6 +35,7 @@ use chausar_kernel::{Code, Error, Result};
 use options::{can, deletes};
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -60,6 +62,8 @@ pub struct Acp {
     /// Its own folder in Chausar's home, with the home it lives in when it is shut in.
     place: PathBuf,
     known: Mutex<Known>,
+    /// Set by an owner-approved connect and consumed by the next health check.
+    read_opencode_models: AtomicBool,
     /// How long the program may wait for the owner to answer one of its requests.
     ask_for: Duration,
 }
@@ -96,7 +100,15 @@ fn split(session: &str) -> (&str, &str) {
 impl Acp {
     /// `place` is where it may keep things between turns.
     pub fn new(about: Program, fixed: Option<Launch>, place: PathBuf) -> Self {
-        Self { about, fixed, bridge: bridge::ours(), place, known: Mutex::default(), ask_for: ASK_FOR }
+        Self {
+            about,
+            fixed,
+            bridge: bridge::ours(),
+            place,
+            known: Mutex::default(),
+            read_opencode_models: AtomicBool::new(false),
+            ask_for: ASK_FOR,
+        }
     }
     /// Another wait for the owner's answer, for tests.
     pub fn with_ask_for(mut self, wait: Duration) -> Self {

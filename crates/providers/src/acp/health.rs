@@ -1,14 +1,17 @@
-//! Whether an ACP program is there and signed in, found out without opening a session.
+//! Whether an ACP program is there and signed in. OpenCode can also list models after consent.
 
 use super::{Acp, Errand, QUICK};
 use crate::backend::*;
 use crate::manage::TEST;
-use crate::private::only_ours;
+use crate::private::{Private, only_ours};
+use crate::runtime::{Ended, Runtime, TurnEvent, TurnRequest};
 use async_trait::async_trait;
 use chausar_kernel::{Code, Error, Result, new_id};
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
+use tokio::sync::mpsc;
 
 /// Where the owner signs in to a program that gets a home of its own. A new one each time: what an
 /// earlier run left behind must not be started by the owner, who has no sandbox around them.
@@ -26,6 +29,12 @@ fn subscription_expiry(status: &Value) -> Option<SignInExpiry> {
         signed_in_at: metadata["signedInAt"].as_i64()?,
         expires_at: metadata["expiresAt"].as_i64()?,
     })
+}
+
+fn full_access(name: &str) -> String {
+    format!(
+        "{name} has tools of its own, and Chausar cannot limit them on this computer. It can open, change and send anything you can, and it may not ask you first."
+    )
 }
 
 impl Acp {
@@ -82,7 +91,16 @@ impl Backend for Acp {
         Some(self.presence())
     }
     async fn check(&self) -> Health {
-        let mut live = match self.open(Errand::default()).await {
+        let folder = if self.read_opencode_models.swap(false, Ordering::Relaxed) {
+            match Private::new() {
+                Ok(folder) => Some(folder),
+                Err(e) => return Health::broken(&e),
+            }
+        } else {
+            None
+        };
+        let errand = Errand { cwd: folder.as_ref().map(|d| d.path().to_owned()), ..Errand::default() };
+        let mut live = match self.open(errand).await {
             Ok(l) => l,
             Err(e) if e.code == Code::Missing => return self.not_installed(),
             Err(e) if e.code == Code::AuthRequired => {
@@ -93,8 +111,26 @@ impl Backend for Acp {
         let mut h = Health::new(Found::Unproven);
         h.version = live.hello["agentInfo"]["version"].as_str().map(Into::into);
         h.capabilities = Some(self.able(&live.hello));
+        if let Some(folder) = &folder {
+            match self.opencode_models(&mut live, folder).await {
+                Ok(models) => self.known.lock().unwrap_or_else(|p| p.into_inner()).models = models,
+                Err(e) => {
+                    live.peer.stop_and_wait().await;
+                    if e.code == Code::AuthRequired {
+                        h.found = Found::NeedsSignIn;
+                        return h.because(e.message, self.to_sign_in());
+                    }
+                    return Health::broken(&e);
+                }
+            }
+        }
         h.models = self.known().models;
         let mut why = format!("{} starts, but has not answered anything yet.", self.about.name);
+        if self.is_opencode() && !h.models.is_empty() {
+            // An account status cannot describe whether an individual model can be used.
+            live.peer.finish(Duration::from_secs(5)).await;
+            return h.because(why, Fix::new(FixKind::CheckAgain, "Check again"));
+        }
         if live.hello["agentCapabilities"]["auth"]["status"].is_object()
             && let Ok(v) = Self::call(&mut live, "auth/status", json!({}), QUICK).await
         {
@@ -117,7 +153,20 @@ impl Backend for Acp {
             }
         }
         live.peer.finish(Duration::from_secs(5)).await;
+        if self.is_opencode() {
+            return h.because(
+                format!("{} does not list its models.", self.about.name),
+                Fix::new(FixKind::CheckAgain, "Check again"),
+            );
+        }
         h.because(why, self.to_test())
+    }
+    async fn answer_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        // A saved connection from an earlier build may still request an automatic test.
+        if self.is_opencode() && req.model.is_none() {
+            return Err(crate::fault::no_model(&self.about.id, &self.about.name, None));
+        }
+        self.turn(req, events).await
     }
     async fn sign_in(&self, _: SignInWay) -> Result<SignIn> {
         if self.launch().await.is_none() {
@@ -147,6 +196,10 @@ impl Backend for Acp {
         Ok(SignIn::Command { command: format!("HOME='{home}' {command}"), note })
     }
     async fn signed_in(&self) -> Result<()> {
+        if self.is_opencode() {
+            self.read_opencode_models.store(true, Ordering::Relaxed);
+            return Ok(());
+        }
         let used = |p: &PathBuf| std::fs::read_dir(p).is_ok_and(|mut d| d.next().is_some());
         let Some(new) = self.entrances().into_iter().find(used) else { return Ok(()) };
         if self.home().exists() {
@@ -165,14 +218,18 @@ impl Backend for Acp {
                 "{name} has tools of its own that Chausar cannot switch off, and it may use them without asking. Chausar keeps it in its work folder, away from your files and sign-ins, and lets it reach only its own service."
             )
         } else {
-            format!(
-                "{name} has tools of its own, and Chausar cannot limit them on this computer. It can open, change and send anything you can, and it may not ask you first."
-            )
+            full_access(name)
         };
         Some(format!("{what} It does no work for a business until you allow that."))
     }
     fn before(&self) -> Option<String> {
         let name = &self.about.name;
+        if self.is_opencode() {
+            return Some(format!(
+                "{} It does no work for a business until you allow that.",
+                full_access(name)
+            ));
+        }
         if self.about.elsewhere {
             return Some(format!(
                 "Connecting sends {name} one message: \"{TEST}\" Its own background service answers it, the same one you use outside Chausar. That uses a little of its AI plan, and the conversation stays in its history."
@@ -185,6 +242,10 @@ impl Backend for Acp {
         })
     }
     async fn clear(&self) {
+        if self.is_opencode() {
+            self.read_opencode_models.store(false, Ordering::Relaxed);
+            *self.known.lock().unwrap_or_else(|p| p.into_inner()) = super::Known::default();
+        }
         let _ = std::fs::remove_dir_all(&self.place);
     }
 }

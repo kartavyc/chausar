@@ -60,11 +60,21 @@ impl Acp {
                 Err(e) => return Err(self.explain(live, e).await),
             }
         }
-        let v = self.ask(live, "session/new", params, RESTORE).await?;
+        let (id, v) = self.new_session(live, params, RESTORE).await?;
+        Ok((id, v, false))
+    }
+
+    pub(super) async fn new_session(
+        &self,
+        live: &mut Live,
+        params: Value,
+        limit: Duration,
+    ) -> Result<(String, Value)> {
+        let v = self.ask(live, "session/new", params, limit).await?;
         let Some(id) = v["sessionId"].as_str() else {
             return Err(fault::protocol(&self.about.id, &self.about.name, "a session without an id"));
         };
-        Ok((id.into(), v.clone(), false))
+        Ok((id.into(), v))
     }
 
     /// Choose the model and how hard it thinks, where the program offers that.
