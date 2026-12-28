@@ -102,12 +102,12 @@ impl Store {
     }
     /// Copy outside the write lock, then let the caller check access before putting the bytes
     /// into history. A denied upload leaves no unreferenced copy behind.
-    fn with_blob(
+    fn with_blob<T>(
         &self,
         src: &Path,
         sha: &str,
-        place: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<()>,
-    ) -> Result<()> {
+        place: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<T>,
+    ) -> Result<T> {
         let dst = self.blob_path(sha)?;
         if dst.exists() {
             return place(&|| Ok(()));
@@ -442,6 +442,28 @@ impl Store {
                 .data(json!({"version": now})));
             }
         }
+        if access.is_none() && o.expect_version == Some(0) && crate::kept::writing_paper(actor, &loc.rel) {
+            let mime = mime::sniff(loc.rel.name(), &head_of(tmp)?);
+            return self.with_blob(tmp, &sha, |commit| {
+                // Record the paper's origin before the disk watcher can record the same bytes.
+                let publish = || {
+                    commit()?;
+                    Ok(std::fs::rename(tmp, &loc.disk)?)
+                };
+                self.record(
+                    actor,
+                    ws,
+                    &loc.rel,
+                    &sha,
+                    size,
+                    &mime,
+                    mtime_of(tmp),
+                    o.note.as_deref(),
+                    None,
+                    Some(&publish),
+                )
+            });
+        }
         // A new reader can arrive or the uploader may lose write access while we receive
         // the bytes. Recheck in the same write transaction that makes the file visible.
         self.with_blob(tmp, &sha, |commit| {
@@ -460,7 +482,18 @@ impl Store {
         let mtime = mtime_of(&loc.disk);
         let head = head_of(&loc.disk)?;
         let mime = mime::sniff(loc.rel.name(), &head);
-        self.record(actor, ws, &loc.rel, &sha, size, &mime, mtime, o.note.as_deref(), upload_key.as_deref())
+        self.record(
+            actor,
+            ws,
+            &loc.rel,
+            &sha,
+            size,
+            &mime,
+            mtime,
+            o.note.as_deref(),
+            upload_key.as_deref(),
+            None,
+        )
     }
 
     /// Make the row for `rel` say it holds `sha`, adding a version if that is new.
@@ -476,16 +509,21 @@ impl Store {
         mtime: Ms,
         note: Option<&str>,
         upload_key: Option<&str>,
+        publish_paper: Option<&dyn Fn() -> Result<()>>,
     ) -> Result<File> {
         let index_now = mime::is_text(mime) && size <= INDEX_TEXT_MAX;
-        let f = self.k.db().write_as(actor, |tx| {
+        let (f, paper) = self.k.db().write_as(actor, |tx| {
             let old = tx
                 .query_row("SELECT * FROM files WHERE workspace_id=? AND key=? AND state='live'", params![ws, rel.key()], load_file)
                 .optional()?;
+            if let Some(old) = &old && publish_paper.is_some() {
+                return Err(Error::conflict(format!("{} changed since you read it (now version {}).", rel, old.version)));
+            }
             let (id, version, kind) = match old {
                 Some(o) if o.sha256 == sha => {
                     tx.execute("UPDATE files SET mtime=?, path=?, name=? WHERE id=?", params![mtime, rel.as_str(), rel.name(), o.id])?;
-                    return get_row(tx, ws, &o.id);
+                    let f = get_row(tx, ws, &o.id)?;
+                    return Ok((f, crate::kept::is_paper(tx, &o)?));
                 }
                 Some(o) => (o.id, o.version + 1, "updated"),
                 None => (new_id("file"), 1, "created"),
@@ -506,14 +544,24 @@ impl Store {
                 params![id, version, sha, size as i64, rel.as_str(), actor, note, tx.now],
             )?;
             tx.emit(NewEvent::new(ws, "files", kind, &id, json!({"path": rel.as_str(), "version": version, "by": actor})))?;
-            if !index_now && crate::documents::text::extractable(mime) {
+            let f = get_row(tx, ws, &id)?;
+            let paper = crate::kept::is_paper(tx, &f)?;
+            if paper {
+                tx.execute("DELETE FROM files_fts WHERE workspace_id=? AND file_id=?", params![ws, id])?;
+            } else if !index_now && crate::documents::text::extractable(mime) {
                 tx.enqueue(
                     chausar_kernel::NewJob::new(ws, crate::index::JOB, json!({"file_id": id, "version": version}))
                         .dedupe(format!("files.index:{id}:{version}")),
                 )?;
             }
-            get_row(tx, ws, &id)
+            if let Some(publish) = publish_paper {
+                publish()?;
+            }
+            Ok((f, paper))
         })?;
+        if paper {
+            return Ok(f);
+        }
         if index_now {
             let body = std::fs::read(self.blob_path(sha)?)
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
@@ -562,6 +610,7 @@ impl Store {
                 mtime,
                 None,
                 None,
+                None,
             )?));
         }
         let mime = mime::sniff(loc.rel.name(), &head_of(&loc.disk)?);
@@ -574,6 +623,7 @@ impl Store {
             &mime,
             mtime,
             Some("changed outside Chausar"),
+            None,
             None,
         )?))
     }

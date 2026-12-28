@@ -85,6 +85,8 @@ export const hi: Words = {
   "Open a new one.": "नया खोलें।",
   "Open a terminal": "टर्मिनल खोलें",
   "Open the file again from Chausar.": "फ़ाइल को Chausar से फिर खोलें।",
+  "Open the issued document in Money or Files to review it.":
+    "जारी किया गया दस्तावेज़ देखने के लिए उसे पैसे या फ़ाइलों में खोलें।",
   "Preview a file": "फ़ाइल का प्रीव्यू देखें",
   "Put a folder back to a snapshot": "फ़ोल्डर को स्नैपशॉट की हालत में लौटाएँ",
   "Put {name} in the trash first.": "पहले {name} को ट्रैश में डालें।",

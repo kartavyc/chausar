@@ -96,6 +96,20 @@ impl Module for FilesModule {
         sharing::register(s);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
+        let db = k.db().clone();
+        blocking(move || {
+            let cleared = db.write(|tx| {
+                tx.execute_batch("PRAGMA secure_delete = ON")?;
+                let result = index::clear_papers(tx, None);
+                tx.execute_batch("PRAGMA secure_delete = OFF")?;
+                result
+            })?;
+            if cleared > 0 && !db.checkpoint()? {
+                tracing::warn!("old billing search rows will leave the log at the next checkpoint");
+            }
+            Ok(())
+        })
+        .await?;
         let lost = terminals::Terminals::of(k)?.recover()?;
         if lost > 0 {
             tracing::info!(lost, "terminals ended by the restart");

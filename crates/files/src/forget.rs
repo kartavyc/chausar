@@ -6,11 +6,14 @@ use chausar_kernel::forget::{scrub, scrub_table};
 use chausar_kernel::{Forget, Kept, Result, Tx};
 
 pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
+    let ws = f.workspace_id.as_str();
+    // Retained paper is reported by Money. Delete its derived text, even when the
+    // index contains only an address or a previous name absent from the erasure request.
+    crate::index::clear_papers(tx, Some(ws))?;
     let values = f.values();
     if values.is_empty() {
         return Ok(vec![]);
     }
-    let ws = f.workspace_id.as_str();
     let likes: Vec<String> = values.iter().map(|v| format!("%{}%", v.to_lowercase())).collect();
     let any = |col: &str| {
         (0..likes.len()).map(|i| format!("lower({col}) LIKE ?{}", i + 2)).collect::<Vec<_>>().join(" OR ")

@@ -53,7 +53,10 @@ async fn write_shown(c: Ctx, v: Value) -> Result<Vec<chausar_kernel::shown::Show
         let was = s.by_path(&ws, &loc.rel)?;
         let old = match &was {
             Some(f) if crate::mime::is_text(&f.mime) && f.size <= 256 * 1024 => {
-                Some(String::from_utf8_lossy(&s.read_bytes(&ws, f, None, 256 * 1024)?).into_owned())
+                s.k.db().read(|db| crate::kept::allow_extraction(db, f))?;
+                Some(
+                    String::from_utf8_lossy(&s.read_bytes(&ws, f, Some(f.version), 256 * 1024)?).into_owned(),
+                )
             }
             _ => None,
         };
@@ -527,6 +530,9 @@ pub fn register(s: &mut Setup) {
                 return reference::read(&s, &ws, i.id.as_deref(), i.path.as_deref(), api);
             }
             let mut f = s.find(&ws, i.id.as_deref(), i.path.as_deref())?;
+            if i.encoding != Some(Encoding::Base64) {
+                s.k.db().read(|db| crate::kept::allow_extraction(db, &f))?;
+            }
             // Everything below, the choice of encoding too, goes by the revision asked for.
             if let Some(version) = i.version {
                 f = s.as_of(&ws, f, version)?;
@@ -538,7 +544,8 @@ pub fn register(s: &mut Setup) {
             if enc == Encoding::Base64 && i.encoding.is_none() && f.size > 1024 * 1024 {
                 return Ok(ReadOut { note: Some(format!("{} is a {} file. Use documents.text or files.preview, or ask for base64 explicitly.", f.name, f.mime)), file: f, text: None, base64: None });
             }
-            let bytes = s.read_bytes(&ws, &f, i.version, READ_MAX)?;
+            // Use the bytes that belong to the file whose access and revision were checked.
+            let bytes = s.read_bytes(&ws, &f, Some(f.version), READ_MAX)?;
             // A numbered revision is vouched for by its hash, not only by its length.
             if i.version.is_some() {
                 use sha2::Digest;
@@ -935,7 +942,8 @@ pub fn register(s: &mut Setup) {
         let (s, ws) = (store(&c), c.workspace()?.to_string());
         let t: Text = blocking(move || {
             let f = s.find(&ws, i.file_id.as_deref(), i.path.as_deref())?;
-            let p = s.content_path(&ws, &f, None)?;
+            s.k.db().read(|db| crate::kept::allow_extraction(db, &f))?;
+            let p = s.content_path(&ws, &f, Some(f.version))?;
             documents::text::extract(&p, &f.mime, &f.name)
         })
         .await?;
@@ -954,7 +962,8 @@ pub fn register(s: &mut Setup) {
                 ),
                 (id, path, None, None) if id.is_some() || path.is_some() => {
                     let f = s.find(&ws, id, path)?;
-                    (s.read_bytes(&ws, &f, None, lim.file_bytes as u64)?, Some(f.name.clone()), Some(f.id.clone()))
+                    s.k.db().read(|db| crate::kept::allow_extraction(db, &f))?;
+                    (s.read_bytes(&ws, &f, Some(f.version), lim.file_bytes as u64)?, Some(f.name.clone()), Some(f.id.clone()))
                 }
                 _ => return Err(Error::invalid("Give one of file_id, path, text or base64.")),
             };
