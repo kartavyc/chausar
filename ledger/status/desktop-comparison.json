@@ -209,9 +209,9 @@
       },
       {
         "id": "OB-agents-035",
-        "status": "partial",
-        "file": "crates/agents/src/agent.rs",
-        "note": "The agent record surfaces an active run. Expose a separate count of eligible queued group requests to teammates, omitting blocked dependencies, stopped work and conversations they cannot see."
+        "status": "tested",
+        "file": "ui/tests/e2e/agent-channel-work.spec.ts",
+        "note": "English and Hindi desktop checks distinguish eligible queued work from unread messages and cancel back to zero. Local routing tests cover hidden conversations, stopped sources, archived rooms and blocked dependencies."
       },
       {
         "id": "OB-messaging-001",
@@ -396,8 +396,8 @@
       {
         "id": "OB-messaging-031",
         "status": "partial",
-        "file": "crates/agents/src/compact.rs",
-        "note": "Chausar can mark a session for compaction on the next turn. Handle the command on its own, preserve other queued text and report an unavailable session without forwarding the command as a user request."
+        "file": "ui/tests/e2e/direct-chat-lifecycle.spec.ts",
+        "note": "A bare /compact runs separately, reports unavailable context and preserves queued text. The busy path defers to the next eligible reply. With no later prompt it still needs an idle trigger. Local provider relay only."
       },
       {
         "id": "OB-messaging-032",
@@ -1301,9 +1301,9 @@
       },
       {
         "id": "OB-workflows-010",
-        "status": "partial",
-        "file": "ui/tests/e2e/workflow-current-retry.spec.ts",
-        "note": "After restart the review identifies the failed inner and outer passes. Retrying with the new version retains earlier writes once. Local engine checks also cover an approved sibling completing after the failure. Pausing a single branch at a chosen node remains open."
+        "status": "tested",
+        "file": "ui/tests/e2e/workflow-branch-pause.spec.ts",
+        "note": "English and Hindi desktop cases pause and resume published branches. Engine checks cover joins, unaffected siblings, retries and a changed version. The retry case preserves earlier results across restart."
       },
       {
         "id": "OB-workflows-011",
@@ -1728,8 +1728,8 @@
       {
         "id": "OB-settings-013",
         "status": "partial",
-        "file": "ui/tests/e2e/agent-settings-access.spec.ts",
-        "note": "The chat sheet reaches provider, powers, folders, private memory, alert settings and reviewed deletion. Local checks cover voice persistence, browser choice, client key controls and removal of a mail rule. Per-agent script and sending controls still use workspace rules and grants. Live voices remain unverified."
+        "file": "ui/tests/e2e/agent-settings-policy.spec.ts",
+        "note": "English and Hindi desktop checks issue and revoke an individual agent’s script key, protect shared keys, require review and allow an exact email destination. Other settings checks cover models, folders, alerts, voice, memory and deletion. Live voices and the in-chat email countdown remain unverified."
       },
       {
         "id": "OB-settings-014",
