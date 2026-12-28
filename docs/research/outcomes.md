@@ -5,7 +5,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Entry | Try to break the promise | Test | Minimum | Saved evidence |
 | --- | --- | --- | --- | --- |
 | Start → Look for AI apps | Delay discovery, fail it and retry. Keep the key option available throughout and never claim that a failed scan found no programs. | provider-discovery | 1 | |
-| Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 3 | codex-copy.png codex-mobile.png progress.png |
+| Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 5 | codex-copy.png codex-mobile.png progress.png |
 | Start → Choose an AI | Explore without connecting. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 4 | start.png explore.png resumed.png |
 | Start → Choose a specialist | Skip, edit a template or choose examples from a history file. Verify that only reviewed examples reach the chosen AI after consent and only an edited, confirmed specialist is created. | specialists | 4 | |
 | Start → Join a computer | Ask for the full link on the desktop and accept a short code on the host’s web page. Preview the role and spaces without using the invitation. Test cancellation, reuse and a saved login. | invitation | 4 | invite.png desktop.png |
@@ -15,7 +15,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Settings → Member roles | Combine two roles within a linked device’s limits. Check the remaining access before removing one, then revoke the last role in English and Hindi. | device-custom-roles | 2 | |
 | Settings → This device | Revoke one login across tabs. Retry a failed sign-out, archive the last space and forget a login during an outage. Check the other person still has access. | account-access | 5 | |
 | Sidebar → Agent menu | Change read state, pin one row and open a side chat without disturbing the original draft. Check both menu layouts. | sidebar-agent-actions | 4 | |
-| Sidebar → Server shortcuts | Navigate to AI usage, plans and server settings by keyboard in both layouts. Verify that switching computers removes owner controls and going back restores the correct workspace. | sidebar-navigation | 3 | |
+| Sidebar → Server shortcuts | Navigate to AI usage, plans and server settings by keyboard in both layouts. Verify that switching computers removes owner controls and going back restores the correct workspace. | sidebar-navigation | 4 | |
 | Side panel → Resize groups | Drag or use the keyboard, cancel a drag and restore separate sizes for two and three groups. | panel-split-heights | 2 | |
 | Side panel → Files and discussions | Browse files and threads beside the active chat. Verify that a viewer only sees permitted discussions. | workspace-list-tabs | 2 | |
 | Sidebar → Your agents | Open the latest chat, filter beyond 200 conversations and switch with an unsent draft and create a workspace from chat. Verify that a paired reader sees only allowed items. | sidebar-agents | 7 | desktop-folders.png filtered-chat-list.png narrow-hindi-drawer.png |
@@ -37,18 +37,18 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Interactive examples | Render the form and table from the agent’s own instructions. Confirm a deliberate send and keep the examples out of unrelated tool requests. | chat-reply-protocol | 2 | |
 | Chat → Temporary question | Ask about active work. Refuse an unsupported question, keep the draft editable while open and verify there is no saved exchange or tool use. | chat-controls | 8 | btw.png |
 | Chat → Side question in a group | Keep the question with the chosen agent. Reject the shortcut outside a conversation. | side-chat | 4 | |
-| Chat → Find and pin messages | Step through older matches. Ignore delayed results after changing chat. Revisit a legacy list of 101 pins. Recover from the 20-pin limit and reach the oldest of 5,050 messages. | find-here | 4 | oldest-pin.png recovered-pin.png |
+| Chat → Find and pin messages | Step through older matches. Ignore delayed results after changing chat. Revisit a legacy list of 101 pins. Recover from the 20-pin limit and reach the oldest of 5,050 messages. | find-here | 5 | oldest-pin.png recovered-pin.png |
 | Chat → Sidebar | Delay the chat. Focus a button or search, let it load, then type. The new message field must not take focus. | shortcut-contrast | 4 | |
 | Quick switch | Start parallel helpers and open by keyboard on a narrow sidebar. The visible words must work as the spoken button name. | sidebar-activity | 6 | activity.png |
 | Chat → Stop | Stop a slow response. Preserve the queue, allow a correction and leave a newer teammate reply alone. | chat-stop-hold | 3 | |
 | Chat → Share a requested file | A paired member cancels selection, changes chats, declines a request and then shares one selected text file once. | chat-local-file-request | 1 | |
 | Chat → Split side tabs | Split groups, move a live editor and keep unsaved work across layout changes. Check mobile and Hindi controls. | panel-tabs | 7 | related.png related-mobile.png |
-| Chat → Trusted sites | Remember one approved HTTPS site for this workspace and login. Check subdomains and misleading addresses separately. | chat-trusted-sites | 3 | |
-| Agents → Workspace instructions | Save, review and apply instructions as separate decisions. Keep edits through a stale revision and isolate folders across workspaces. | agent-workspace-rules | 3 | |
+| Chat → Trusted sites | Remember one approved HTTPS site for this workspace and login. Check subdomains and misleading addresses separately. | chat-trusted-sites | 4 | |
+| Agents → Workspace instructions | Save, review and apply instructions as separate decisions. Keep edits through a stale revision and isolate folders across workspaces. | agent-workspace-rules | 5 | |
 | Chat → Team members | Start with one agent, find a teammate by keyboard, review a removal and recover from roster changes. Keep the saved picture through a reload and verify removal. | channel-roster | 7 | |
 | Chat → Personal alerts | Let a viewer override the default for a team and its discussions without changing another reader’s choice. | channel-alerts | 1 | |
 | Chat → Shared project folders | Review canonical host paths and reject directory swaps, stale results and paired owners. Check cancellation, unavailable drives, roster changes, archiving and the narrow Hindi view. | channel-folders | 9 | |
-| Chat → Review a channel request | Keep human posts private from AI. See why each agent was picked, confirm the recipients and recover the draft on a membership change. | chat-channel-routing | 5 | |
+| Chat → Review a channel request | Keep human posts private from AI. See why each agent was picked, confirm the recipients and recover the draft on a membership change. | chat-channel-routing | 7 | |
 | Chat → Automatic team routing | Opt in as owner, inspect the lead’s choice and open each assigned task and its reply in English and Hindi. | chat-automatic-routing | 2 | |
 | Chat → Address a teammate | Preserve a selected recipient through composition, saved drafts and retries. Stop when the person loses access. | chat-composer-tokens | 3 | |
 | Chat → Combine instructions and tools | Restore the recipient, skill, file and tool account as one draft. Block stale references and preserve plain chat for restricted agents. | chat-composer-combined | 3 | |
@@ -122,7 +122,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Calendar → Private reminders | Opt in to a read-only calendar. Move, cancel and remove invitations, then disconnect the source and check the Hindi opt-out. | calendar-reminders | 2 | |
 | Connections → Legacy HTTP and SSE | Choose the older protocol explicitly and keep it selected when reopening the server settings in English and Hindi. | mcp-legacy-sse | 2 | |
 | Marketplace → Browse a folder | Find an app locally, distinguish paths, inspect skipped files and change selection without transferring credentials. | plugin-folder | 6 | folder.png hi.png |
-| Chat → Team | Set up a team, change who answers first and restore the conversation. Stop only one of two streaming agents and reload. | chat-team | 5 | team.png |
+| Chat → Team | Set up a team, change who answers first and restore the conversation. Stop only one of two streaming agents and reload. | chat-team | 6 | team.png |
 | Chat → Unread messages | Return to the first unseen post in a long room. Preserve the other window’s reading position while the agent replies. | chat-catch-up | 6 | catch-up.png catch-up-hi.png long-catch-up.png |
 | Chat → Compare | Compare selected offers, change weights and quote the result. The draft should remain unsent. | chat-compare | 6 | weighted.png beside.png expanded.png |
 | Chat → Shared drafts | Switch accounts in one tab while editing a queued message. Keep the draft, edit and workspace private to their author. | chat-shared | 6 | people.png shared.png |
@@ -150,8 +150,22 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Marketplace → Share | Ask for revisions, share one release, then withdraw it without uninstalling other people’s copies. Check source details and plain-text file previews in Hindi. | market-sharing | 2 | review.png shared.png |
 | Job search → Update the service | Interrupt review of an older installation, edit a workflow and review again. Keep the edit and withdraw obsolete questions and drafts. | job-service-upgrade | 1 | |
 | Agents → Powers | Cancel an increase and retry. Preserve the cost limit until the owner approves removing it. | agent-powers | 1 | |
+| Start → Program access | Ask again before connecting after cancellation, failure or disconnection in English and Hindi. | first-program-consent | 2 | |
+| Agents → Personal alerts | Override the default for one reader, restore inheritance and close the editor after access is withdrawn. | agent-member-notification-preference | 3 | |
+| Chat → Manage an agent | Reach saved permissions, folders and memory at both widths. Review removal and keep shared conversations. Check the member view after revocation. | agent-settings-access | 4 | |
+| Chat → Agent alerts | Use the keyboard to mute and restore notifications in English and Hindi. | agent-settings-notifications | 2 | |
+| Chat → Agent picture | Choose who gets a generated portrait. Save the reviewed crop and discard it on loss of owner access. | chat-agent-portrait | 3 | |
+| Chat → Tool names | Filter repeated calls by exact name without showing arguments. Keep the choice on the device. | chat-tool-names | 1 | trace.png steps.png |
+| Chat → Live progress | Limit the live display and review the saved calls in English and Hindi. | chat-tool-progress | 2 | |
+| Agents → Default browser | Choose an allowed profile, revoke it and prevent an unintended switch or a stale save. | agent-browser-default | 3 | browser-default-granted.png browser-default-missing-390.png |
+| Agents → Copy | Review repeating checks, copy only the chosen ones paused and recheck after an edit elsewhere. | agent-copy | 3 | ready.png hi.png |
+| Agents → Instructions | Import, edit and download instructions. Reject bad files and preserve competing edits. | agent-instructions | 2 | review.png |
+| Agents → Memory limit | Limit new memories and keep earlier notes at both widths. | agent-memory-budget | 2 | memory-1280.png limit-390.png |
+| Chat → Review agent edits | Inspect proposed changes in chat and reject a proposal that is out of date. | agent-profile-chat | 2 | |
+| Agents → Edit profile | Compare versions and prevent an outdated or unguarded edit from replacing newer details. | agent-profile-edit | 3 | compare.png |
+| Agents → Transfer | Preview and import a restricted helper. Review and reimport a single exported agent. Reject ambiguous files. | agent-transfer | 2 | |
 | Agents → Settings | Review changes to groups and defaults, stopping work and requiring approval before a plan runs. | agent-settings | 3 | |
-| Agents → Notifications | Mute an agent while keeping its request available in the approval list. | agent-notifications | 1 | |
+| Agents → Notifications | Mute an agent while keeping its request available in the approval list. | agent-notifications | 3 | |
 | Chat → Open an alert | Return to the original conversation and check access again. Keep private details out of browser notifications. | notice-routing | 2 | |
 | Job search → Candidate | Inspect a vacancy’s source, withhold submission when the posting changes, decline a role, authorise an application and prepare for an interview with a fictional candidate. | careers | 10 | |
 | Dashboards → Source records | Update a record while a filtered live table is open and check the result on a narrow screen. | dashboard-records | 2 | live-table.png mobile.png |
@@ -168,15 +182,15 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Online meetings | Select one of two simulated accounts, approve a join and edit a group reply. Reopen, avoid a duplicate and check that a partial transcript carries its warning into the download. | chat-meeting-online | 2 | meeting-consent.png meeting-edited.png |
 | Connections → Microsoft Teams and Feishu / Lark | Check owner-only setup, direct chat selection, reviewed text and rejection after a newer message in English and Hindi. Use local callbacks and fixture messages without delivering a reply. | teams-lark | 4 | |
 | Connections → WhatsApp linked device | Cancel, expire and replace a QR code. Import one direct chat, then include sent texts only with fresh consent. Review a direct reply with an exact file revision, then test a stop arriving before dispatch, duplicate handling and unlinking. Uses a local bridge stand-in. | whatsapp-device | 1 | |
-| Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Reply on the line, drop a forgotten caller and reject stale approval. Test delayed hangup status and missing references. | phone | 2 | |
+| Inbox → Phone calls | Change a reviewed call and confirm the edited message once. Stop it. Reply on the line, drop a forgotten caller and reject stale approval. Test delayed hangup status and missing references. | phone | 3 | |
 | Customers → Linked records | Follow agreements, leads and payments back to the original records. Check reversals, same-name customers, viewer access and a narrow Hindi screen. | customer-records | 4 | |
 | Customers → Daily follow-ups | Check the source of an overdue promise. Copy an edited draft, complete the promise and check the prompt disappears without sending anything. Check the warning and two opposing drafts with 66 linked commitments. | customer-brief | 3 | customer-brief.png |
 | Chat → Meeting notes | Review the local transcript before deciding what to share with a chat. | chat-meeting | 4 | review.png local.png |
 | Start → Local counts | Try setup without consent. Enable counting, revoke it from another window, try a paired reader and inspect the diagnostics file for private data. | optional-usage | 5 | |
 | Start → First offer | Upload a fictional résumé, inspect which facts reached the provider, challenge the research, revise and activate one plan, then recover its first offer after restarting. | resume-business | 1 | cv-source.png review-plan.png first-offer.png |
-| Sidebar → Personal folders | Move people, channels and agents by keyboard or drag. Refuse cycles and a fourth level. Restore personal folder names after reload. Keep drafts separate and reject labels copied from another workspace. Review a marketplace listing without submitting. | sidebar-folders | 6 | |
+| Sidebar → Personal folders | Move people, channels and agents by keyboard or drag. Refuse cycles and a fourth level. Restore personal folder names after reload. Keep drafts separate and reject labels copied from another workspace. Submit a reviewed agent, edit the original and install the submitted version in another workspace. | sidebar-folders | 8 | |
 | Home → My follow-ups | Compare matching record IDs across two local servers, change source preferences, revoke access, and check that two readers do not share choices or reveal mail in alerts. | home-follow-ups | 4 | |
-| Chat → Side chats | Revise a queued model without touching the main or sibling chat. Check the actual provider after a rate limit and after recovery. Keep delegated work read-only. | chat-model-side | 4 | two-queues.png actual-providers.png |
+| Chat → Side chats | Revise a queued model without touching the main or sibling chat. Check the actual provider after a rate limit and after recovery. Start a saved side chat with the selected agent in Hindi. | chat-model-side | 3 | two-queues.png actual-providers.png |
 | Chat → Check AI program | Detect a new local program and its changed version, without connecting or sending a model request. | chat-model-program | 1 | |
 | Chat → Reading position | Switch conversations with a partially visible message. Receive a reply and come back to the same line. Keep the new reply unread until the reader catches up. | chat-reading | 2 | |
 | Agents → Files and terminal | Browse authorized folders, withdraw access and try copied links as a viewer. Open a shell explicitly, reconnect and close it without entering a command. | agent-files | 3 | |
@@ -236,7 +250,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Inbox → Organize mail | Check the original account and folder before creating, renaming, moving or marking mail. Keep a lost response unconfirmed. | inbox-mail-organization | 3 | |
 | Workflows → Edit tool input | Navigate to the nested input with the wrong type and correct it in the editor. | workflow-typed-tool-input | 1 | |
 | Marketplace → Import skills | Review installed versions and proposed replacements. Keep agent access intact across selective pack imports, conflicts and recovery. | market-import-skill | 10 | |
-| Workflows → Retry a failed step | Review changed inputs, block another attempt while a tool is active, and keep completed work when resuming a loop after restart. | workflow-current-retry | 5 | |
+| Workflows → Retry a failed step | Review changed inputs, block another attempt while a tool is active, and keep completed work when retrying nested loops after restart. | workflow-current-retry | 6 | |
 | Sidebar → Copy an agent | Copy the selected ID from the keyboard menu. Review a duplicate in place and discard the review if the original was archived. | sidebar-agent-identity | 3 | |
 | Chat → Discussion tabs | Reopen channel settings from a discussion, restore reports in the right tab and keep owner controls out of a member's copied link. | chat-detail-tabs | 4 | |
 | Sidebar → Agent notifications | Mute one agent from the keyboard, recover a stale change and prevent a paired member from muting the agent. | sidebar-agent-notifications | 4 | |
