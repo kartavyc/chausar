@@ -185,6 +185,13 @@ export function ConversationView({
                 find={find}
                 data={data}
                 canChat={chats}
+                canAnswerFirstTask={
+                  writable &&
+                  !asleep &&
+                  c.state === "open" &&
+                  c.kind === "direct" &&
+                  c.about?.type === "first_task"
+                }
                 onReply={!writable || (mode.active && (!writes || !mode.ready)) ? undefined : onReply}
                 teamReply={mode.active}
                 ref={view}

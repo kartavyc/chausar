@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod defaults;
 pub(crate) mod dirs;
+pub(crate) mod first_task;
 pub(crate) mod guidance;
 mod ops;
 pub(crate) mod portrait;

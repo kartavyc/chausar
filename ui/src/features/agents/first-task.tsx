@@ -1,8 +1,28 @@
 import { ArrowUpRight, CalendarClock, ListChecks, ScanSearch } from "lucide-react";
-import type { Agent } from "@/engine";
+import { type Agent, useOp } from "@/engine";
 import { t } from "@/i18n";
+import { Button } from "@/kit";
+import { Link } from "@/shell/router";
 import { agentName, cleanText } from "./names";
 import { Face } from "./use-agents";
+
+export function FirstTaskLink({ agent }: { agent: Agent }) {
+  const chats = useOp(
+    "conversations.list",
+    { agent_id: agent.id, history: { order: "created" } },
+    { enabled: agent.origin === "first-task:en" || agent.origin === "first-task:hi" },
+  );
+  const chat = chats.data?.find(
+    (c) => !c.parent_id && c.about?.type === "first_task" && c.about.id === agent.id,
+  );
+  return (
+    chat && (
+      <Button asChild>
+        <Link to={`/chat/${chat.id}`}>{t("First task")}</Link>
+      </Button>
+    )
+  );
+}
 
 /** Suggested assignments only. The user may edit or ignore them. A profile is never copied into a prompt. */
 export function FirstTask({ agent, write }: { agent: Agent; write: (text: string) => void }) {

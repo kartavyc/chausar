@@ -2,7 +2,7 @@ import { SpokenText } from "@/features/chat/spoken-text";
 import { ChevronLeft } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { type AgentCreate, type AgentTemplate, useAction, useOp, useHas } from "@/engine";
-import { t } from "@/i18n";
+import { language, t } from "@/i18n";
 import { Avatar, Button, Choices, Dialog, ErrorNote, Field, Input, List, Row, confirm } from "@/kit";
 import { go } from "@/shell/router";
 import { StartingChoices } from "./defaults";
@@ -66,7 +66,7 @@ export function NewAgent({ onClose }: { onClose: () => void }) {
               }))
             )
               return;
-            create.mutate(input);
+            create.mutate({ ...input, origin: `first-task:${language()}` });
           }}
         >
           {create.error && <ErrorNote error={create.error} />}

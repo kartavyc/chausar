@@ -56,6 +56,7 @@ const MakePost = lazy(() => import("@/features/content/from-reply"));
 
 export type MessageProps = {
   canChat: boolean;
+  canAnswerFirstTask?: boolean;
   lesson?: LessonHint;
   mine: boolean;
   group: boolean;
@@ -170,6 +171,9 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
         <Parts
           messageId={m.id}
           requestingChat={m.sender.kind === "agent" && !imported ? m.conversation_id : undefined}
+          firstTaskAgent={
+            p.canAnswerFirstTask && agent?.state === "active" && !agent.hidden ? agent.id : undefined
+          }
           showSteps={showSteps && m.sender.kind === "agent" && !imported}
           activityMessage={m.sender.kind === "agent" && !imported && m.run_id ? m : undefined}
           authored={mine && human && m.state === "complete" ? m : undefined}

@@ -44,6 +44,7 @@ export function TranscriptView({
   jump,
   find,
   canChat,
+  canAnswerFirstTask,
   onReply,
   teamReply,
   onFollow,
@@ -55,6 +56,7 @@ export function TranscriptView({
   beside: boolean;
   jump: boolean;
   canChat: boolean;
+  canAnswerFirstTask?: boolean;
   find?: ChatFind;
   onReply?: (m: Message) => void;
   teamReply?: boolean;
@@ -300,6 +302,7 @@ export function TranscriptView({
                     from={actor(m.sender)}
                     first={first}
                     canChat={canChat}
+                    canAnswerFirstTask={canAnswerFirstTask}
                     sideChats={messageSides.byMessage.get(m.id)}
                     onNewMessageSide={messageSides.open}
                     again={again.has(m.id)}

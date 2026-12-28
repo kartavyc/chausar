@@ -51,6 +51,7 @@ import { useMay, useOwner } from "@/shell/role";
 import { LocalFileRequest } from "./local-file-request";
 import { renderChatWebLink } from "./web-link";
 import { RoomDigest } from "./room-digest";
+import { FirstTaskQuestion } from "./first-task-question";
 
 type Block =
   { kind: "steps"; steps: Step[] } | { kind: "files"; files: FilePart[] } | { kind: "one"; part: Part };
@@ -116,6 +117,7 @@ export function Parts({
   messageId,
   authored,
   requestingChat,
+  firstTaskAgent,
   showSteps = false,
   activityMessage,
 }: {
@@ -124,6 +126,7 @@ export function Parts({
   messageId?: string;
   authored?: Message;
   requestingChat?: string;
+  firstTaskAgent?: string;
   showSteps?: boolean;
   activityMessage?: Message;
 }) {
@@ -195,6 +198,14 @@ export function Parts({
       requestingChat && messageId ? (
         <LocalFileRequest key={b.part.id} part={b.part} chat={requestingChat} message={messageId} />
       ) : null
+    ) : b.part.type === "question" && b.part.id.startsWith("first_task:") ? (
+      <FirstTaskQuestion
+        key={b.part.id}
+        part={b.part}
+        conversation={requestingChat}
+        message={messageId}
+        agent={firstTaskAgent}
+      />
     ) : (
       <One
         key={i}

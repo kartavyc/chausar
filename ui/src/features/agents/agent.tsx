@@ -43,6 +43,7 @@ import { Knows } from "./memory";
 import { Powers } from "./powers";
 import { AgentPreferences } from "./preferences";
 import { Face } from "./use-agents";
+import { FirstTaskLink } from "./first-task";
 import { agentName } from "./names";
 import { useCan } from "@/shell/role";
 
@@ -83,9 +84,12 @@ export default function AgentScreen({ params }: ScreenProps) {
             </Button>
           )}
           {!a.hidden && controls.allowChat(a.id) && a.state !== "archived" && (
-            <Button kind="primary" onClick={() => go(`/chat/new?with=${a.id}`)}>
-              {t("Message")}
-            </Button>
+            <>
+              <FirstTaskLink agent={a} />
+              <Button kind="primary" onClick={() => go(`/chat/new?with=${a.id}`)}>
+                {t("Message")}
+              </Button>
+            </>
           )}
           {items.some((item) => item && item !== "separator") && (
             <Menu

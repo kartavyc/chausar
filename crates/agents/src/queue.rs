@@ -1,6 +1,7 @@
 //! Sending a message: start work, steer the work in progress, or wait in a queue the owner can edit.
 
 use crate::agent;
+use crate::agent::first_task;
 use crate::conversation::{self, Conversation, ConversationKind, ConversationState};
 use crate::hand::{self, Hand};
 use crate::message::quotes::{self, MessageQuote};
@@ -633,6 +634,25 @@ pub(crate) async fn send_checked(
     let mut quoted = i.quotes.clone();
     let mode = i.mode.unwrap_or_default();
     let expected = i.expected_agents.clone();
+    let first_answer = i.request_id.as_deref().filter(|id| id.starts_with(first_task::ANSWER_PREFIX));
+    if let Some(id) = first_answer
+        && (id.strip_prefix(first_task::ANSWER_PREFIX) != i.reply_to.as_deref()
+            || !matches!(c.actor, Actor::Owner | Actor::Person { role: chausar_kernel::Role::Member, .. })
+            || c.approval().is_some()
+            || expected.is_none()
+            || named_run.is_some()
+            || return_to.is_some()
+            || !i.to.is_empty()
+            || !i.files.is_empty()
+            || !i.skills.is_empty()
+            || !i.quotes.is_empty()
+            || i.requested_tool.is_some()
+            || i.page_excerpt.is_some()
+            || mode != SendMode::Auto)
+    {
+        return Err(first_task::closed());
+    }
+    let first_answer = first_answer.map(str::to_owned);
     let routing = channel_routing::automatic::Admission::new(c, &i, named_run, return_to)?;
     if let Some(routing) = &routing
         && i.request_id.is_some()
@@ -661,6 +681,11 @@ pub(crate) async fn send_checked(
         if let Some(parent) = return_to {
             message::side_result::check_start(tx, &conv, parent)?;
         }
+        let people = Hand::of(tx, &c.actor)?.people();
+        crate::access::check_chat(tx, &ws, &people, &conv.id)?;
+        // Start with the exact card still open. Unlike an ordinary message, answering it
+        // cannot reopen an archived chat or leave an answer waiting in the queue.
+        let first_answer = first_answer.as_deref().map(|id| first_task::review(tx, &conv, id)).transpose()?;
         conversation::reopen(tx, &conv)?;
         let conv = conversation::get(tx, &conv.id)?;
         if let Some(r) = &m.reply_to
@@ -669,8 +694,6 @@ pub(crate) async fn send_checked(
             return Err(Error::not_found("message", r));
         }
         let sender = Sender::of(&c.actor);
-        let people = Hand::of(tx, &c.actor)?.people();
-        crate::access::check_chat(tx, &ws, &people, &conv.id)?;
         quotes::check(tx, &conv, &quoted)?;
         let attachments = !m.files.is_empty();
         let has_quotes = !quoted.is_empty();
@@ -745,11 +768,18 @@ pub(crate) async fn send_checked(
         };
         if joins_waiting || (!busy && !full && list(tx, &conv.id)?.iter().all(|m| m.state == QueueState::AfterStop)) {
             let run_id = deliver(tx, &conv, &m, None)?;
+            if let Some(part) = first_answer {
+                let message = m.reply_to.as_deref().ok_or_else(first_task::closed)?;
+                first_task::record(tx, &conv, message, part, &m.text, &sender)?;
+            }
             if let (Some(parent), Some(run)) = (return_to, &run_id) {
                 message::side_result::remember(tx, run, parent)?;
             }
             flow::next(tx, &conv.id)?;
             return admit(MessageSent { message_id: m.id.clone(), run_id, delivery: Delivery::Started, reason: None }, None);
+        }
+        if first_answer.is_some() {
+            return Err(Error::conflict("Wait for the current reply or resume the chat."));
         }
         if mode == SendMode::Queue {
             // The composer also selects Queue to protect another person's work.

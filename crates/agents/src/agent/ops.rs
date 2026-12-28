@@ -330,6 +330,9 @@ pub(crate) fn register(s: &mut Setup) {
                 }
                 let agent = create(tx, &ws, i, false)?;
                 dirs::hold(agreed.as_ref(), &agent.profile.extra_dirs)?;
+                if c.actor == chausar_kernel::Actor::Owner && c.approval().is_none() {
+                    super::first_task::welcome(tx, &agent)?;
+                }
                 Ok(agent)
             })
         },

@@ -82,6 +82,7 @@ impl Message {
                     | Part::AutomatedUpdate { .. }
                     | Part::RoomDigest { .. }
             )
+                && !matches!(p, Part::Question { id, .. } if id.starts_with(crate::agent::first_task::ANSWER_PREFIX))
         });
         Ok(self)
     }
@@ -200,6 +201,7 @@ pub(super) fn shareable(c: &Connection, ws: &str, chat: &str, id: &str, updated:
 pub(crate) const AGENT_HISTORY: &str = "NOT EXISTS (
     SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0
     AND (p.item='channel-routing' OR p.body->>'$.type' IN ('team_post','automated_update','room_digest','context_reset')
+         OR (p.body->>'$.type'='question' AND p.body->>'$.id' GLOB 'first_task:*')
          OR (p.body->>'$.type'='card' AND p.body->>'$.kind'='side_result')))";
 
 pub(crate) fn context_floor(db: &Connection, id: &str) -> Result<i64> {
