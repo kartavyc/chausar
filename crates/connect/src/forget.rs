@@ -239,6 +239,16 @@ pub fn forget(tx: &Tx, f: &Forget, home: Option<&Path>) -> Result<Vec<Kept>> {
         for id in &t.messages {
             let _ = std::fs::remove_dir_all(root.join(format!("inbox/{id}")));
         }
+        // Someone else's voice note that speaks of them: the words are cleared below, and the
+        // recording cannot be, so it goes.
+        let mut q = tx.prepare(
+            "SELECT id, text FROM inbox_messages WHERE workspace_id=? AND direction='in' AND json_type(meta,'$.voice_note.sha256') IS NOT NULL",
+        )?;
+        let spoken: Vec<(String, String)> =
+            q.query_map([ws], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
+        for (id, _) in spoken.into_iter().filter(|(_, words)| who.is_in(words)) {
+            let _ = std::fs::remove_dir_all(root.join(format!("inbox/{id}")));
+        }
     }
 
     // Timers first: what was waiting to go to them must not wake up to a conversation that is gone.
@@ -246,6 +256,7 @@ pub fn forget(tx: &Tx, f: &Forget, home: Option<&Path>) -> Result<Vec<Kept>> {
         "DELETE FROM jobs WHERE workspace_id=?1 AND state IN ('queued','waiting') AND (
            (kind='inbox.follow_up' AND json_extract(payload,'$.id') IN (SELECT value FROM json_each(?2)))
         OR (kind='inbox.dispatch' AND json_extract(payload,'$.message_id') IN (SELECT value FROM json_each(?3)))
+        OR (kind='inbox.voice_note' AND json_extract(payload,'$.message_id') IN (SELECT value FROM json_each(?3)))
         OR (kind='inbox.resolve' AND json_extract(payload,'$.person_id') IN (SELECT value FROM json_each(?4)))
         OR (kind='inbox.reply_deadline' AND json_extract(payload,'$.thread_id') IN (SELECT value FROM json_each(?5))))",
         params![ws, list(&t.followups)?, messages, list(&t.people)?, list(&t.threads)?],

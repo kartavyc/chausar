@@ -597,6 +597,7 @@ pub fn register(s: &mut Setup) {
     super::assist::register(s);
     super::library::register(s);
     super::ingest::register(s);
+    super::voice_note::register(s);
     send::register(s);
     let o = &mut s.ops;
     o.add(

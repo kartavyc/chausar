@@ -7,6 +7,9 @@ use chausar_kernel::{Ctx, rusqlite::Connection};
 
 pub struct Telegram(Manifest);
 
+/// Set on a polled message that is a voice note, with how long Telegram says it is.
+pub(crate) const VOICE_FACT: &str = "telegram_voice";
+
 #[derive(Deserialize, JsonSchema)]
 pub struct Send {
     /// Chat id (a number) or @channelusername.
@@ -77,6 +80,42 @@ impl Telegram {
 /// A repair can replace the token without changing the account or the clock.
 pub(crate) fn revision(ctx: &Ctx, db: &Connection, id: &str) -> Result<Option<String>> {
     Ok(ctx.k.vault().versioned_in(db, &connection::secret_name(id, "token"))?.map(|(_, rev)| rev))
+}
+
+/// A file sent to the bot, or `None` when it is larger than `limit` or Telegram names no usable
+/// place for it. The address holds the token, so no error carries it and nothing logs it.
+pub(crate) async fn download(c: &Conn, file_id: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+    let file = api(c, "getFile", json!({ "file_id": file_id })).await?;
+    let path = file["file_path"].as_str().unwrap_or_default();
+    if file["file_size"].as_u64().is_some_and(|n| n > limit)
+        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+    {
+        return Ok(None);
+    }
+    // Built part by part, so the name Telegram gives cannot point anywhere else.
+    let Ok(mut url) = url::Url::parse(&c.base()) else { return Ok(None) };
+    let token = c.secret("token")?;
+    let Ok(mut parts) = url.path_segments_mut() else { return Ok(None) };
+    parts.pop_if_empty().push("file").push(&format!("bot{}", token.expose())).extend(path.split('/'));
+    drop(parts);
+    let mut response = c
+        .timed(c.http().get(url))
+        .send()
+        .await
+        .map_err(|e| crate::http::transport("Telegram", e.without_url()))?;
+    if !response.status().is_success() {
+        return Err(crate::http::status("Telegram", "telegram", response.status().as_u16(), "", None));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) =
+        response.chunk().await.map_err(|e| crate::http::transport("Telegram", e.without_url()))?
+    {
+        if (bytes.len() + chunk.len()) as u64 > limit {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(Some(bytes))
 }
 
 /// Telegram answers `{ok, result}` or `{ok:false, error_code, description, parameters}`.
@@ -205,7 +244,18 @@ impl Connector for Telegram {
                     reference: p["file_id"].as_str().map(str::to_string),
                 });
             }
+            let mut meta = Value::Null;
+            if let Some(v) = m.get("voice") {
+                attachments.push(crate::connector::Attachment {
+                    name: "voice-note.ogg".into(),
+                    mime: v["mime_type"].as_str().unwrap_or("audio/ogg").into(),
+                    size: v["file_size"].as_u64().unwrap_or(0),
+                    reference: v["file_id"].as_str().map(str::to_string),
+                });
+                meta = json!({ VOICE_FACT: { "seconds": v["duration"].as_u64().unwrap_or(0) } });
+            }
             items.push(Inbound {
+                meta,
                 external_id: format!("{}:{}", chat["id"], m["message_id"]),
                 thread: chat["id"].to_string(),
                 subject: chat["title"].as_str().map(str::to_string),

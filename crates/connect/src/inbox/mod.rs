@@ -28,6 +28,7 @@ mod sent;
 pub(crate) mod shown;
 mod teams;
 mod timer;
+mod voice_note;
 pub mod watch;
 mod whatsapp;
 pub use guard::{EmailSend, SendGuard};

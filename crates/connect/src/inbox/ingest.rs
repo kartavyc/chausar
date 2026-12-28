@@ -122,6 +122,8 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], from: Source) -> Resul
         let mut meta = it.meta.clone();
         if let Some(fields) = meta.as_object_mut() {
             fields.remove("approval_mailbox");
+            // Only the voice note job's own record counts, never one that arrived with the message.
+            fields.remove("voice_note");
             if let Some(mailbox) = &mailbox {
                 fields.insert("approval_mailbox".into(), json!(mailbox));
             }
@@ -162,6 +164,12 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], from: Source) -> Resul
         let opted_out =
             !it.group && rules::is_opt_out(&it.text) && record_opt_out(tx, c, it, &person_id, &id)?;
         let addressed = rules::addressed(it.group, it.mentioned, &mode);
+        // A voice note the owner asked to have written down is announced once it has been.
+        let written_first = polled
+            && addressed
+            && c.connector == "telegram"
+            && !is_held(tx, &person_id)
+            && super::voice_note::begin(tx, c, it, &id, &thread_id, opted_out)?;
         if is_held(tx, &person_id) {
             // Their own new act, kept. Nothing wakes an agent or a workflow: the owner is told.
             if addressed {
@@ -176,7 +184,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], from: Source) -> Resul
                     }),
                 ))?;
             }
-        } else if addressed {
+        } else if addressed && !written_first {
             let h = |k: &str| it.meta.get(k).cloned().unwrap_or(Value::Null);
             // Bind account-specific workflow starts to this exact route. No mailbox address
             // or access token is copied into the event.
