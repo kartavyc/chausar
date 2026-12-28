@@ -8,8 +8,11 @@ use anyhow::Context;
 use chausar_kernel::Sealer;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
+
+mod diagnostics;
+pub use diagnostics::diagnostics;
 
 pub async fn health(url: &str) -> anyhow::Result<Value> {
     let r =
@@ -289,59 +292,10 @@ pub async fn doctor(home: &Path) -> Vec<Check> {
     out
 }
 
-/// A bundle to attach to a bug report: doctor, status, versions and redacted logs. Never the
-/// database, the token, the key or the backups.
-pub async fn diagnostics(home: &Path, out: Option<PathBuf>) -> anyhow::Result<PathBuf> {
-    let at = chausar_kernel::Clock::System.now();
-    let path =
-        out.unwrap_or_else(|| home.join("diagnostics").join(format!("chausar-diagnostics-{at}.tar.gz")));
-    if let Some(p) = path.parent() {
-        std::fs::create_dir_all(p)?;
-    }
-    let file = std::fs::File::create(&path)?;
-    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(file, flate2::Compression::default()));
-    let mut add = |name: &str, bytes: &[u8]| -> anyhow::Result<()> {
-        let mut h = tar::Header::new_gnu();
-        h.set_size(bytes.len() as u64);
-        h.set_mode(0o600);
-        h.set_mtime((at / 1000) as u64);
-        h.set_cksum();
-        tar.append_data(&mut h, name, bytes)?;
-        Ok(())
-    };
-    add("doctor.json", &serde_json::to_vec_pretty(&doctor(home).await)?)?;
-    add("status.json", redact(&serde_json::to_string_pretty(&status(home).await)?).as_bytes())?;
-    add(
-        "about.json",
-        &serde_json::to_vec_pretty(&json!({
-            "version": crate::VERSION,
-            "os": std::env::consts::OS,
-            "arch": std::env::consts::ARCH,
-            "made_at": at,
-        }))?,
-    )?;
-    if let Ok(k) = std::fs::read(home.join("key.json")) {
-        add("key.json", &k)?; // store kind and check value only
-    }
-    let logs = home.join("logs");
-    for entry in std::fs::read_dir(&logs).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if let Ok(text) = std::fs::read_to_string(entry.path()) {
-            add(&format!("logs/{name}"), redact(&text).as_bytes())?;
-        }
-    }
-    tar.into_inner()?.finish()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn engine_url_follows_the_home_then_the_flag() {

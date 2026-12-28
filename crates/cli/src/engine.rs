@@ -137,7 +137,7 @@ pub enum EngineCmd {
         #[arg(long, required = true)]
         fresh: bool,
     },
-    /// Make a bundle for a bug report: checks, versions and redacted logs, never your data.
+    /// Save an offline support bundle with local checks and summary counts.
     Diagnostics {
         #[arg(long)]
         out: Option<PathBuf>,
@@ -325,11 +325,8 @@ pub async fn run(home: PathBuf, cmd: EngineCmd) -> anyhow::Result<i32> {
             println!("The damaged data is kept in {}. Chausar will start with empty data.", kept.display());
         }
         EngineCmd::Diagnostics { out } => {
-            let p = admin::diagnostics(&home, out).await?;
-            println!(
-                "Diagnostics saved to {}. It holds checks, versions and redacted logs, not your data.",
-                p.display()
-            );
+            let p = admin::diagnostics(&home, out)?;
+            println!("Diagnostics saved to {}.", p.display());
         }
         EngineCmd::Service { cmd } => {
             let exe = std::env::current_exe()?;
