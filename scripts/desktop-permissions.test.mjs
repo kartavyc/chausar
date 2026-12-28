@@ -23,6 +23,7 @@ test("only the app windows can subscribe, unsubscribe and read notification perm
   assert.deepEqual(permissions.sort(), [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:window:allow-set-theme",
     "notification:allow-is-permission-granted",
   ]);
   assert.deepEqual(extra, {});

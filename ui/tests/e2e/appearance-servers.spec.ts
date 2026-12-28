@@ -1,0 +1,83 @@
+import type { Page } from "@playwright/test";
+import { desktopComputers } from "./computers";
+import { expect, test } from "./fixtures";
+
+const desktop = "http://tauri.localhost";
+
+test("the desktop keeps light and dark apart for each computer and matches its frame", async ({
+  app,
+  second,
+  page,
+}) => {
+  const ws = await app.workspace("Day studio");
+  await second.workspace("Night studio");
+  const host = new URL(second.url).host;
+  await desktopComputers(page, app, ws, [{ id: host, name: host, url: second.url, token: second.token }]);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.context().addInitScript(
+    (seen) => {
+      if (location.origin !== "http://tauri.localhost") return;
+      // Settings from before choices were separate.
+      if (!localStorage.getItem("chausar.prefs"))
+        localStorage.setItem(
+          "chausar.prefs",
+          JSON.stringify({ theme: "dark", language: "en", sidebar: "open", lookedAround: seen }),
+        );
+      // One frame for the whole app, as on macOS.
+      const setTheme = async (theme: string | null) => localStorage.setItem("test.frame", String(theme));
+      Object.assign(window, { __TAURI__: { window: { getCurrentWindow: () => ({ setTheme }) } } });
+    },
+    [ws, app.url, second.url],
+  );
+  const frame = (at: Page) => at.evaluate(() => localStorage.getItem("test.frame"));
+  const choice = (at: Page, name: string) =>
+    at.locator("#setting-appearance").getByRole("radio", { name, exact: true });
+
+  await page.goto(desktop + "/settings/this-device");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(choice(page, "Dark")).toBeChecked();
+  await expect(page.getByText("Each connected computer keeps its own choice.")).toBeVisible();
+  await expect.poll(() => frame(page)).toBe("dark");
+
+  // The computer rail moves this window only.
+  await page
+    .getByRole("navigation", { name: "Computers", exact: true })
+    .getByRole("button", { name: new RegExp(`^${host.replaceAll(".", "\\.")}(,|$)`) })
+    .click();
+  const main = page.getByRole("navigation", { name: "Main", exact: true });
+  await main.getByRole("link", { name: "Settings", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Settings", exact: true })
+    .getByRole("link", { name: "This device", exact: true })
+    .click();
+  await expect(choice(page, "Dark")).toBeChecked();
+  await choice(page, "Light").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect.poll(() => frame(page)).toBe("light");
+
+  // A second window opens on this computer. The two disagree, so the frame follows the computer.
+  const other = await page.context().newPage();
+  await other.goto(desktop + "/settings/this-device");
+  await expect(choice(other, "Dark")).toBeChecked();
+  await expect(other.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(() => frame(other)).toBe("null");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  await other.close();
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      return frame(page);
+    })
+    .toBe("light");
+
+  const saved = await page.evaluate(() => localStorage.getItem("chausar.prefs")!);
+  expect(JSON.parse(saved)).toMatchObject({ theme: "dark", themes: { [second.url]: "light" } });
+  expect(saved).not.toContain(app.token);
+  expect(saved).not.toContain(second.token);
+
+  // A reload opens this computer again, still dark.
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(() => frame(page)).toBe("dark");
+});

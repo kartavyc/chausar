@@ -751,6 +751,7 @@ export const hi = {
   Look: "रूप",
   Appearance: "रंग",
   "Same as computer": "कंप्यूटर जैसा",
+  "Each connected computer keeps its own choice.": "हर जुड़े कंप्यूटर की अपनी पसंद रहती है।",
   Light: "हल्का",
   Dark: "गहरा",
   "Text size": "अक्षरों का आकार",

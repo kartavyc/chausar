@@ -1,3 +1,7 @@
+import { onNetworkChange } from "@/engine/network";
+import { servers, windowComputer } from "@/engine/servers";
+import { type Theme, themeFor, withTheme } from "./appearance";
+import { watchFrame } from "./frame";
 import { store } from "./store";
 import { type Palette, paletteKeys, themeOverrides, validPalette } from "./palette";
 import { paletteFiles, watchPalettes } from "./palette-files";
@@ -7,7 +11,9 @@ export type Prefs = {
   palette?: Palette | null;
   chatBackground?: string | null;
   bubbleStyle: "filled" | "outline" | "plain";
-  theme: "system" | "light" | "dark";
+  theme: Theme;
+  /** Desktop choices made for one computer. `theme` covers the rest. */
+  themes?: Record<string, Theme>;
   language: "en" | "hi";
   textScale: number;
   /** The fonts Chausar ships, or the ones this computer already uses. */
@@ -58,10 +64,15 @@ export const prefs = store<Prefs>("chausar.prefs", {
 });
 
 const dark = () => window.matchMedia("(prefers-color-scheme: dark)");
+
+/** Light, dark or the computer's own, for the computer this window shows. */
+export const chooseTheme = (theme: Theme) => prefs.set((p) => withTheme(p, theme));
+
 export function applyPrefs() {
   const p = prefs.get();
   const root = document.documentElement;
-  root.dataset.theme = p.theme === "system" ? (dark().matches ? "dark" : "light") : p.theme;
+  const theme = themeFor(p);
+  root.dataset.theme = theme === "system" ? (dark().matches ? "dark" : "light") : theme;
   const saved = validPalette(p.palette) ? p.palette : undefined;
   const selected = saved?.id ? paletteFiles.get().palettes.find((item) => item.id === saved.id) : saved;
   const values = themeOverrides(selected, root.dataset.theme === "dark", p.chatBackground);
@@ -80,8 +91,17 @@ export function applyPrefs() {
   else delete root.dataset.motion;
 }
 export function watchPrefs() {
-  applyPrefs();
-  prefs.subscribe(applyPrefs);
+  const frame = watchFrame(() => themeFor(prefs.get()));
+  const apply = () => {
+    applyPrefs();
+    frame();
+  };
+  apply();
+  prefs.subscribe(apply);
+  // Another computer in this window may have another appearance.
+  servers.subscribe(apply);
+  windowComputer.subscribe(apply);
+  onNetworkChange(apply);
   watchPalettes(() => !!prefs.get().palette?.id, applyPrefs);
   dark().addEventListener("change", applyPrefs);
 }

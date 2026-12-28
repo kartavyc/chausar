@@ -4,7 +4,9 @@ import { PaletteSettings } from "./palette";
 import type { ReactNode } from "react";
 import { SettingTarget } from "./target";
 import { t } from "@/i18n";
-import { Section, Segmented, Switch, prefs, useStore } from "@/kit";
+import { Section, Segmented, Switch, chooseTheme, prefs, useStore } from "@/kit";
+import { themeFor } from "@/kit/appearance";
+import { servers } from "@/engine/servers";
 import { DeviceMedia } from "./device-media";
 import { DeviceAccess } from "./device-access";
 import { DeviceConnection } from "./device-connection";
@@ -18,6 +20,7 @@ import { ChatPreferences } from "./chat-preferences";
 /** Kept on this device only: how it looks, how writing works, whether it may interrupt. */
 export function ThisDevice() {
   const p = useStore(prefs);
+  const several = useStore(servers, (s) => !!window.__CHAUSAR__ && s.servers.length > 1);
   const set = (change: Partial<typeof p>) => prefs.set((v) => ({ ...v, ...change }));
   return (
     <>
@@ -27,8 +30,8 @@ export function ThisDevice() {
             <Line label={t("Appearance")}>
               <Segmented
                 label={t("Appearance")}
-                value={p.theme}
-                onChange={(theme) => set({ theme })}
+                value={themeFor(p)}
+                onChange={chooseTheme}
                 options={[
                   { value: "system", label: t("Same as computer") },
                   { value: "light", label: t("Light") },
@@ -36,6 +39,9 @@ export function ThisDevice() {
                 ]}
               />
             </Line>
+            {several ? (
+              <p className="mt-1 text-sm text-mute">{t("Each connected computer keeps its own choice.")}</p>
+            ) : null}
           </SettingTarget>
           <SettingTarget name="accent">
             <PaletteSettings />
