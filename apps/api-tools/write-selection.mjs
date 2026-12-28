@@ -11,6 +11,7 @@ import {
 import { isDeepStrictEqual } from "node:util";
 import { graphSchema, fromSchema, openDocument } from "./imports.mjs";
 import { compile } from "./bridge.mjs";
+import { FORM } from "./forms.mjs";
 
 function* openWrites(spec, deletes) {
   const seen = new Set();
@@ -56,7 +57,10 @@ function operation(tool, operationId) {
       schema: inputs[name],
     })),
     ...(!tool.deletion && {
-      requestBody: { required: true, content: { "application/json": { schema: inputs.body } } },
+      requestBody: {
+        required: true,
+        content: tool.form ?? { "application/json": { schema: inputs.body } },
+      },
     }),
   };
 }
@@ -132,6 +136,13 @@ export async function chooseChanges(name, address, source, graph, ask, t, delete
           "ये कार्रवाइयाँ सेवा का डेटा बदलती हैं। Chausar में भेजने की अनुमति की समीक्षा चालू रखें। केवल समर्थित बदलाव दिखाए गए हैं।",
         ),
   );
+  if (options.some(({ operation }) => operation?.requestBody?.content[FORM]))
+    console.log(
+      t(
+        "A form sends only the values and file contents shown in the request. Chausar never opens a file path or a link for it. Decline a file you do not recognize.",
+        "फ़ॉर्म में केवल वही मान और फ़ाइल सामग्री भेजी जाती है जो अनुरोध में दिखती है। Chausar इसके लिए कोई फ़ाइल पथ या लिंक नहीं खोलता। जिस फ़ाइल को आप न पहचानें, उसे अस्वीकार करें।",
+      ),
+    );
   for (const [i, { info, entry }] of options.entries())
     console.log(`${i + 1}. ${deletes ? entry.operationId : info.name} · ${info.description}`);
   const picks = await ask(

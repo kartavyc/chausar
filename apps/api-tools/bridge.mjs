@@ -9,6 +9,7 @@ import { request as https } from "node:https";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { FORM, encodeForm, fileSchema, fileTypes, maskedName } from "./forms.mjs";
 
 // The optional kind lets setup explain a failure in the owner's language.
 class ReviewError extends Error {
@@ -71,7 +72,8 @@ function validate(value, schema) {
       "Wrong type.",
     );
     check(!schema.enum || schema.enum.includes(value), "Invalid choice.");
-    check(String(value).length <= 4096, "Value too long");
+    // Only the contents of a form file declare a higher limit. See limits().
+    check(String(value).length <= Math.max(4096, schema.maxLength ?? 0), "Value too long");
     if (type === "string") {
       const size = [...value].length;
       check(size >= (schema.minLength ?? 0) && size <= (schema.maxLength ?? 4096), "Wrong length.");
@@ -222,6 +224,81 @@ function deref(doc, p, expected) {
   check(resolved && !resolved.$ref, "Unresolved reference");
   return resolved;
 }
+// Each form field is a separate input, so the review names it and shows it whole.
+// `content` is the same form with only what was reviewed, for the settings file.
+function formBody(media, spec, budget) {
+  const value = deref(spec, media.schema, "schemas");
+  const encoding = media.encoding ?? {};
+  check(value?.type === "object", "Expected named form fields.");
+  limits(value, budget);
+  const { properties, required = [], additionalProperties = false } = value;
+  check(
+    properties &&
+      typeof properties === "object" &&
+      !Array.isArray(properties) &&
+      Object.keys(properties).length > 0 &&
+      additionalProperties === false &&
+      Array.isArray(required) &&
+      required.every((k) => Object.hasOwn(properties, k)),
+    "Expected named form fields.",
+  );
+  const inputs = Object.create(null);
+  const pinned = Object.create(null);
+  const types = {};
+  const files = new Map();
+  for (const [name, raw] of Object.entries(properties)) {
+    check(nameOK(name), "Unsupported form field.");
+    const field = deref(spec, raw, "schemas");
+    const file =
+      field?.type === "string" &&
+      (field.format === "binary" ||
+        (spec.openapi.startsWith("3.1.") && Object.hasOwn(field, "contentMediaType")));
+    files.set(name, file);
+    if (file) {
+      const { format, contentMediaType: declared, ...rest } = field;
+      check(format === undefined || format === "binary", "Unsupported file format.");
+      limits(rest, budget);
+      check(
+        Object.keys(rest).every((k) => ["type", "title", "description", "example"].includes(k)),
+        "Unsupported file limits.",
+      );
+      const entry = Object.hasOwn(encoding, name) ? encoding[name] : undefined;
+      check(
+        entry === undefined || (Object.keys(entry).length === 1 && Object.hasOwn(entry, "contentType")),
+        "Unsupported form encoding.",
+      );
+      const allowed = fileTypes(
+        entry?.contentType ?? (declared === "application/octet-stream" ? undefined : declared),
+      );
+      inputs[name] = fileSchema(allowed);
+      pinned[name] = { type: "string", format: "binary" };
+      if (allowed) types[name] = { contentType: allowed.join(", ") };
+    } else {
+      const schema = fieldFor(raw, spec, 1, budget);
+      check(
+        schema.type !== "object" &&
+          (schema.type !== "array" || !["object", "array"].includes(schema.items.type)),
+        "Unsupported form field.",
+      );
+      if (schema.type === "array") {
+        schema.minItems = Math.max(schema.minItems ?? 0, 1);
+        check(schema.minItems <= schema.maxItems, "Incompatible limits.");
+      }
+      inputs[name] = pinned[name] = schema;
+    }
+  }
+  check(
+    Object.keys(encoding).every((name) => files.get(name)),
+    "Unsupported form encoding.",
+  );
+  const schema = { type: "object", properties: pinned, required, additionalProperties: false };
+  return {
+    files,
+    inputs,
+    required,
+    content: { [FORM]: { schema, ...(Object.keys(types).length > 0 && { encoding: types }) } },
+  };
+}
 function writeBudget() {
   return { left: 4096, bytes: 256000 };
 }
@@ -245,7 +322,7 @@ function openApi(config, tools) {
       Array.isArray(writes ?? allow) &&
       (writes ?? allow).length > 0 &&
       (!writes || (!allow && writes.length <= 100)),
-    "Choose GET operations, JSON writes or deletions separately.",
+    "Choose GET operations, writes or deletions separately.",
   );
   if (deletes) {
     check(
@@ -332,18 +409,32 @@ function openApi(config, tools) {
     }
     const params = [...fields.values()];
     const inputs = [...params];
+    let form;
     if (writes && !deletes) {
-      const body = deref(spec, op.requestBody, "requestBodies");
-      const media = body?.content?.["application/json"];
+      const { content = {} } = deref(spec, op.requestBody, "requestBodies") ?? {};
+      const [kind, ...others] = Object.keys(content);
+      const media = content[kind];
       check(
         media?.schema &&
-          !media.encoding &&
-          Object.keys(body.content).length === 1,
-        "Expected one typed JSON body.",
+          !others.length &&
+          (kind === FORM || (kind === "application/json" && !media.encoding)),
+        "Expected one typed JSON or form body.",
       );
-      inputs.push({ name: "body", schema: media.schema, needed: true });
+      if (kind === FORM) form = formBody(media, spec, budget);
+      else inputs.push({ name: "body", schema: media.schema, needed: true });
     }
     const inputSchema = shape(inputs, spec, 0, budget);
+    if (form) {
+      for (const [name, schema] of Object.entries(form.inputs)) {
+        check(!Object.hasOwn(inputSchema.properties, name), "Duplicate field.");
+        inputSchema.properties[name] = schema;
+      }
+      inputSchema.required.push(...form.required);
+      check(
+        !Object.keys(inputSchema.properties).some(maskedName),
+        "A field with this name is not shown in the review.",
+      );
+    }
     for (const param of params) {
       const schema = inputSchema.properties[param.name];
       if (deletes)
@@ -376,12 +467,14 @@ function openApi(config, tools) {
       write: Boolean(writes),
       deletion: Boolean(deletes),
       params,
+      form: form?.content,
       info: {
         name,
         ...(writes && { annotations }),
         description:
           (deletes ? "DESTRUCTIVE · " : writes ? "WRITE · " : "") +
-          method + " " + origin.href.replace(/\/$/, "") + path,
+          method + " " + origin.href.replace(/\/$/, "") + path +
+          (form ? " · " + FORM : ""),
         inputSchema,
       },
       request(args) {
@@ -403,6 +496,7 @@ function openApi(config, tools) {
             else url.searchParams.set(p.name, String(value));
           }
         if (deletes) check(url.href.length <= 400, "Deletion address too long.");
+        if (form) return { url, method, ...encodeForm(form.files, args) };
         return { url, method, body: writes && !deletes ? JSON.stringify(args.body) : undefined };
       },
     });
@@ -537,11 +631,11 @@ export async function perform(tool, args, dispatch, limit = 1_000_000) {
     delete args._chausarReviewedDelete;
   }
   validate(args, tool.info.inputSchema);
-  const { url, method, body } = tool.request(args);
+  const { url, method, body, type = "application/json" } = tool.request(args);
   if (tool.deletion) check(reviewed === url.href, "Deletion address changed.");
   else if (tool.write) check(Buffer.byteLength(body) <= 256000, "Request too large.");
   const headers = { Accept: "application/json" };
-  if (body) headers["Content-Type"] = "application/json";
+  if (body) headers["Content-Type"] = type;
   const key = process.env.CHAUSAR_SERVICE_TOKEN;
   if (key) {
     check(url.protocol === "https:", "Credentials require HTTPS.", "key");

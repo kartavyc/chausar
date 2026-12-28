@@ -95,8 +95,8 @@ async function main() {
     );
   const mode = await ask(
     t(
-      "Reads only · 1 OpenAPI, 2 saved GraphQL queries, 3 local GraphQL schema.\nChanges requiring review · 4 OpenAPI JSON writes, 5 local GraphQL mutations, 6 OpenAPI DELETE (may permanently delete data).\nLoad the GraphQL schema from the service · 7 choose reads, 8 choose mutations requiring review. Choose a number.",
-      "केवल पढ़ने के लिए · 1 OpenAPI, 2 सहेजी हुई GraphQL क्वेरी, 3 स्थानीय GraphQL स्कीमा।\nसमीक्षा वाले बदलावों के लिए · 4 OpenAPI JSON, 5 स्थानीय GraphQL म्यूटेशन, 6 OpenAPI DELETE (डेटा हमेशा के लिए हट सकता है)।\nसेवा से GraphQL स्कीमा लोड करें · 7 रीड क्वेरी चुनें, 8 समीक्षा वाले म्यूटेशन चुनें। नंबर चुनें।",
+      "Reads only · 1 OpenAPI, 2 saved GraphQL queries, 3 local GraphQL schema.\nChanges requiring review · 4 OpenAPI writes (JSON or form uploads), 5 local GraphQL mutations, 6 OpenAPI DELETE (may permanently delete data).\nLoad the GraphQL schema from the service · 7 choose reads, 8 choose mutations requiring review. Choose a number.",
+      "केवल पढ़ने के लिए · 1 OpenAPI, 2 सहेजी हुई GraphQL क्वेरी, 3 स्थानीय GraphQL स्कीमा।\nसमीक्षा वाले बदलावों के लिए · 4 OpenAPI (JSON या फ़ॉर्म अपलोड), 5 स्थानीय GraphQL म्यूटेशन, 6 OpenAPI DELETE (डेटा हमेशा के लिए हट सकता है)।\nसेवा से GraphQL स्कीमा लोड करें · 7 रीड क्वेरी चुनें, 8 समीक्षा वाले म्यूटेशन चुनें। नंबर चुनें।",
     ),
   );
   if (!["1", "2", "3", "4", "5", "6", "7", "8"].includes(mode))
