@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { WorkflowChange, WorkflowCurrentRetryReview, WorkflowRunView } from "@/contracts";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
-import { t } from "@/i18n";
+import { locale, t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Waiting } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { go, Link } from "@/shell/router";
@@ -112,14 +112,29 @@ function RetryDialog({ run, close }: { run: WorkflowRunView; close: () => void }
 
 export function RetryReview({ review, run }: { review: Review; run: WorkflowRunView }) {
   const nodes = run.definition.nodes ?? [];
+  const passList = new Intl.ListFormat(locale());
   const name = (id: string) => {
     const node = nodes.find((n) => n.id === id);
     return node?.title?.trim() || (node ? t(kindNames[node.kind]) : id);
   };
   function stepName(tag: string) {
-    const [id = tag, pass] = tag.split("@");
-    const n = pass?.match(/^[a-z][a-z0-9_]*:(\d+)$/)?.[1];
-    return n === undefined ? name(id) : t("{step} (pass {n})", { step: name(id), n: Number(n) + 1 });
+    const [id = tag, iter, extra] = tag.split("@");
+    if (!id || extra !== undefined) return tag;
+    const step = name(id);
+    if (iter === undefined) return step;
+
+    const path = iter.split("/");
+    const passes: string[] = [];
+    for (const part of path) {
+      const match = part.match(/^([a-z][a-z0-9_]*):(\d+)$/);
+      const loopId = match?.[1];
+      const n = Number(match?.[2]) + 1;
+      if (!loopId || !Number.isSafeInteger(n)) return tag;
+      if (path.length === 1) return t("{step} (pass {n})", { step, n });
+      const loop = nodes.find((node) => node.id === loopId && node.kind === "each")?.title?.trim() || loopId;
+      passes.push(t("pass {n} of {loop}", { n, loop }));
+    }
+    return t("{step} ({passes})", { step, passes: passList.format(passes) });
   }
   function describe(change: WorkflowChange) {
     const setting = (change.field ?? "").replace(/^(config|settings)\./, "");

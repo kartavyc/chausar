@@ -22,6 +22,8 @@ const source = {
   error: { node_id: "shape" },
   definition: {
     nodes: [
+      { id: "outer", kind: "each", title: "Regions" },
+      { id: "inner", kind: "each", title: "Requests" },
       { id: "shape", kind: "transform", title: "Prepare amount" },
       { id: "first", kind: "tool", title: "Send acknowledgement", config: { tool: "shop.send" } },
     ],
@@ -99,4 +101,46 @@ it("distinguishes the failed pass and each carried result of a repeated step", (
   expect(english.match(/shop\.send/g)).toHaveLength(2);
   prefs.set({ ...initial, language: "hi" });
   expect(render()).toContain("असफल चरण · Prepare amount (चक्र 2)");
+});
+
+it("names both nested passes for the failure and carried results in English and Hindi", () => {
+  const render = () =>
+    renderToStaticMarkup(
+      <RetryReview
+        review={{
+          ...review,
+          failed_step: "shape@outer:0/inner:1",
+          kept_steps: ["first@outer:0/inner:0", "first@outer:0/inner:1", "first@outer:1/inner:0"],
+        }}
+        run={source}
+      />,
+    );
+  const english = render();
+  expect(english).toContain("Failed step · Prepare amount (pass 1 of Regions and pass 2 of Requests)");
+  expect(english).toContain("Send acknowledgement (pass 1 of Regions and pass 1 of Requests)");
+  expect(english).toContain("Send acknowledgement (pass 1 of Regions and pass 2 of Requests)");
+  expect(english).toContain("Send acknowledgement (pass 2 of Regions and pass 1 of Requests)");
+  expect(english.match(/shop\.send/g)).toHaveLength(3);
+  prefs.set({ ...initial, language: "hi" });
+  const hindi = render();
+  expect(hindi).toContain("असफल चरण · Prepare amount (Regions का चक्र 1 और Requests का चक्र 2)");
+  expect(hindi).toContain("Send acknowledgement (Regions का चक्र 1 और Requests का चक्र 1)");
+  expect(hindi).toContain("Send acknowledgement (Regions का चक्र 1 और Requests का चक्र 2)");
+  expect(hindi).toContain("Send acknowledgement (Regions का चक्र 2 और Requests का चक्र 1)");
+});
+
+it("keeps unknown IDs and malformed tags readable", () => {
+  const markup = renderToStaticMarkup(
+    <RetryReview
+      review={{
+        ...review,
+        failed_step: "shape@outer:0/inner:no",
+        kept_steps: ["missing@outer:0/unknown:1", "first@outer:0@inner:1"],
+      }}
+      run={source}
+    />,
+  );
+  expect(markup).toContain("Failed step · shape@outer:0/inner:no");
+  expect(markup).toContain("missing (pass 1 of Regions and pass 2 of unknown)");
+  expect(markup).toContain("first@outer:0@inner:1");
 });

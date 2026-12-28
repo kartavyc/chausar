@@ -299,3 +299,102 @@ for (const language of ["en", "hi"] as const) {
     expect((await run(id)).state).toBe("failed");
   });
 }
+
+test("review and retry a nested loop after restart without recording requests twice", async ({
+  fresh,
+  page,
+}) => {
+  const ws = await fresh.workspace("Retry nested requests");
+  const call = <Op extends keyof Ops>(op: Op, value: Ops[Op]["input"]) =>
+    fresh.call(op, value, ws) as Promise<Ops[Op]["output"]>;
+  const definition = (value: string): WorkflowDefinition => ({
+    nodes: [
+      { id: "start", kind: "trigger", config: { on: "manual" } },
+      { id: "outer", kind: "each", title: "Regions", config: { items: ["North", "South"] } },
+      { id: "inner", kind: "each", title: "Requests", config: { items: ["Asha", "Ravi"] } },
+      note("record", "Record request", "{{ loops.outer.item }} {{ item }}"),
+      {
+        id: "pick",
+        kind: "condition",
+        config: { expression: "loops.outer.index == 0 and index == 1" },
+      },
+      { id: "shape", kind: "transform", title: "Prepare result", config: { value } },
+      { id: "keep", kind: "transform", config: { value: "{{ nodes.record.output.id }}" } },
+      { id: "batch", kind: "transform", config: { value: "{{ nodes.inner.output.results }}" } },
+      { id: "end", kind: "end", config: { result: "{{ nodes.outer.output.results }}" } },
+    ],
+    edges: [
+      { from: "start", to: "outer" },
+      { from: "outer", port: "item", to: "inner" },
+      { from: "inner", port: "item", to: "record" },
+      { from: "record", to: "pick" },
+      { from: "pick", port: "yes", to: "shape" },
+      { from: "pick", port: "no", to: "keep" },
+      { from: "inner", port: "done", to: "batch" },
+      { from: "outer", port: "done", to: "end" },
+    ],
+  });
+  const saved = await call("workflows.save", {
+    title: "File regional requests",
+    definition: definition("{{ item | money }}"),
+  });
+  await call("workflows.publish", { id: saved.id, version: saved.version, hash: saved.hash });
+  const { id } = await call("workflows.run", { id: saved.id, input: {} });
+  const run = (id: string, iter?: string) => call("workflows.run_get", { id, iter });
+  const failed = { state: "failed", error: { node_id: "shape", iter: "outer:0/inner:1" } };
+  await expect.poll(() => run(id)).toMatchObject(failed);
+  const records = () => call("objects.query", { type: "note" });
+  const before = await records();
+  expect(before.total).toBe(2);
+  const updated = await call("workflows.save", {
+    id: saved.id,
+    definition: definition("Reviewed {{ loops.outer.item }} {{ item }}"),
+  });
+  await call("workflows.publish", { id: updated.id, version: updated.version, hash: updated.hash });
+  await fresh.kill();
+  await fresh.restart();
+
+  await fresh.open(page, runPath(id), ws);
+  const dialog = await openReview(page);
+  await expect(
+    dialog.getByText("Failed step · Prepare result (pass 1 of Regions and pass 2 of Requests)", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  for (const n of [1, 2]) {
+    await expect(
+      dialog
+        .getByRole("listitem")
+        .filter({ hasText: `Record request (pass 1 of Regions and pass ${n} of Requests)` }),
+    ).toContainText("objects.create");
+  }
+  expect(await records()).toEqual(before);
+  await dialog.getByRole("button", { name: "Start new attempt", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Open the original run", exact: true })).toHaveAttribute(
+    "href",
+    runPath(id),
+  );
+  const next = decodeURIComponent(new URL(page.url()).pathname.slice("/workflows/runs/".length));
+  expect(next).not.toBe(id);
+  await expect.poll(() => run(next)).toMatchObject({ state: "done", options: { retry_of: id } });
+  expect(await run(id)).toMatchObject(failed);
+
+  const after = await records();
+  expect(after.total).toBe(4);
+  expect(after.rows).toEqual(expect.arrayContaining(before.rows!));
+  const ids = ["North Asha", "North Ravi", "South Asha", "South Ravi"].map(
+    (request) => after.rows!.find((row) => row.fields.body === request)?.id,
+  );
+  expect(ids.every(Boolean)).toBe(true);
+  expect((await run(next)).output).toEqual([
+    [ids[0], "Reviewed North Ravi"],
+    [ids[2], ids[3]],
+  ]);
+  for (const index of [0, 1]) {
+    const passRun = await run(next, `outer:0/inner:${index}`);
+    expect(passRun.steps.find((step) => step.node_id === "record")).toMatchObject({
+      pinned: true,
+      output: { id: ids[index] },
+    });
+  }
+});

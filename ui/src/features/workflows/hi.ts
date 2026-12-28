@@ -12,6 +12,8 @@ export const hi = {
   "Earlier run used version {v}": "पहले के रन में संस्करण {v} इस्तेमाल हुआ था",
   "Failed step · {step}": "असफल चरण · {step}",
   "{step} (pass {n})": "{step} (चक्र {n})",
+  "pass {n} of {loop}": "{loop} का चक्र {n}",
+  "{step} ({passes})": "{step} ({passes})",
   "Completed results to carry forward": "पूरे हुए चरणों के इस्तेमाल होने वाले नतीजे",
   "Published changes": "प्रकाशित बदलाव",
   "Changed {setting} in {step}": "{step} में {setting} बदला",
