@@ -1,6 +1,6 @@
 //! An estimate is permission to ask a provider, never a bill. A generation owns at most one
 //! charge, even when a job is resumed or produces several assets.
-use super::{GenKind, GenerateInput, Generation, GenerationState, Quote, get};
+use super::{GenKind, GenerateInput, Generation, GenerationState, Quote, get, review};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{
     Actor, Code, Ctx, Effect, Empty, Error, Money, NewEvent, Op, Result, Setup, Tx, json_col,
@@ -147,6 +147,10 @@ fn manual(c: &Ctx, i: RecordGenerationCharge) -> Result<Generation> {
 pub struct PaidGenerationLimit {
     /// Paid pictures and videos combined per agent or workflow run. Zero blocks them.
     pub units: u32,
+    /// Omit to change only the picture and video limit.
+    pub always_ask: Option<bool>,
+    /// Required with always_ask. Use the revision shown by content.spend.
+    pub revision: Option<String>,
 }
 
 fn limit(db: &Connection, ws: &str) -> Result<u32> {
@@ -185,13 +189,17 @@ fn change_limit(c: &Ctx, i: PaidGenerationLimit) -> Result<PaidGenerationLimit> 
         return Err(Error::invalid("Choose a limit from 0 to 100."));
     }
     c.write(|tx| {
+        if let Some(ask) = i.always_ask {
+            review::change(tx, ws, limit(tx, ws)?, ask, i.revision.as_deref())?;
+        }
         tx.execute(
             "INSERT INTO content_paid_limits(workspace_id,units) VALUES(?,?)
              ON CONFLICT(workspace_id) DO UPDATE SET units=excluded.units",
             params![ws, i.units],
         )?;
         tx.emit(NewEvent::new(ws, "content", "paid_limit", ws, json!({"units":i.units})))?;
-        Ok(i)
+        let (always_ask, revision) = review::current(tx, ws, i.units)?;
+        Ok(PaidGenerationLimit { units: i.units, always_ask: Some(always_ask), revision: Some(revision) })
     })
 }
 
@@ -204,6 +212,9 @@ pub struct GenerationSpend {
     /// In progress or interrupted, without a confirmed charge.
     pub outstanding: usize,
     pub limit: u32,
+    /// Extra owner review of all paid generation by agents and workflows.
+    pub always_ask: bool,
+    pub revision: String,
 }
 
 fn add(totals: &mut BTreeMap<String, Money>, amount: Money) -> Result<()> {
@@ -248,12 +259,16 @@ fn report(c: &Ctx) -> Result<GenerationSpend> {
                 unpriced += 1;
             }
         }
+        let limit = limit(db, ws)?;
+        let (always_ask, revision) = review::current(db, ws, limit)?;
         Ok(GenerationSpend {
             actual: actual.into_values().collect(),
             estimates: estimates.into_values().collect(),
             unpriced,
             outstanding,
-            limit: limit(db, ws)?,
+            limit,
+            always_ask,
+            revision,
         })
     })
 }
@@ -267,8 +282,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: RecordGenerationCharge| async move { manual(&c, i) },
     );
     o.add(
-        Op::new(Effect::Admin, "content.paid_limit", "Set the paid picture and video limit per run")
-            .ui_only(),
+        Op::new(Effect::Admin, "content.paid_limit", "Set paid media limits and approvals").ui_only(),
         |c: Ctx, i: PaidGenerationLimit| async move { change_limit(&c, i) },
     );
 }

@@ -7,6 +7,7 @@ mod chat;
 mod draft;
 mod options;
 mod recovery;
+mod review;
 mod spend;
 pub use options::GenerationOptions;
 mod yes;
@@ -559,6 +560,7 @@ pub async fn generate(c: &Ctx, mut i: GenerateInput) -> Result<GenerateOutcome> 
         if p.paid {
             let a = recovery::account(tx, &c.k,&ws,&p)?.ok_or_else(||not_connected(i.kind,Some(&p)))?;
             input["_account"] = json!(a.binding);
+            review::bind(c, tx, &ws, &q, &mut input)?;
         }
         let units = spend::reserve(tx, &ws, run, &i, &q)?;
         tx.execute(
@@ -651,6 +653,9 @@ impl JobHandler for Generate {
                 // any reference pictures. If a stop won the race the transition is refused.
                 let (base, key) = match current.write(|tx| {
                     let a = recovery::bound(tx, &k, current.workspace()?, generation, &p)?;
+                    if p.paid {
+                        review::before_dispatch(tx, current.workspace()?, &gid)?;
+                    }
                     tx.advance::<GenerationMachine>(&gid, GenerationEvent::Dispatch, None)?;
                     Ok((a.base, a.key))
                 }) {

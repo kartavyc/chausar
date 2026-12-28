@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the content crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Paid media settings changed. Check the current settings and try again.":
+    "शुल्क वाले मीडिया की सेटिंग बदल गई है। मौजूदा सेटिंग जाँचकर फिर कोशिश करें।",
+  "This request now needs owner approval. Nothing was sent. Ask again.":
+    "अब इस अनुरोध के लिए मालिक की मंज़ूरी चाहिए। कुछ नहीं भेजा गया। दोबारा पूछें।",
   "That workspace no longer exists.": "वह कार्यक्षेत्र अब नहीं है।",
   "Convert a voice note on this computer": "इस कंप्यूटर पर वॉइस नोट का फ़ॉर्मैट बदलें",
   "Only the owner on this computer can convert voice notes.":
@@ -113,7 +117,7 @@ export const hi: Words = {
   "Only the owner can change generation costs and limits.": "सिर्फ़ मालिक बनाने का ख़र्च और सीमाएँ बदल सकते हैं।",
   "Record the amount on a generation receipt": "बनाने की रसीद वाली राशि दर्ज करें",
   "Review generation costs": "बनाने का ख़र्च देखें",
-  "Set the paid picture and video limit per run": "हर रन में शुल्क वाली तस्वीरों और वीडियो की सीमा तय करें",
+  "Set paid media limits and approvals": "शुल्क वाले मीडिया की सीमा और मंज़ूरी तय करें",
   "The charge changed. Check the current amount first.": "शुल्क बदल गया। पहले मौजूदा राशि देखें।",
   "This request would exceed the paid picture and video limit for this run.":
     "इस अनुरोध से इस रन की शुल्क वाली तस्वीरों और वीडियो की सीमा पार हो जाएगी।",

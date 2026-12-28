@@ -198,7 +198,18 @@ fn paid(provider: &str, prompt: &str) -> GenerateInput {
     .unwrap()
 }
 async fn order(agent: &Ctx, provider: &str, prompt: &str) -> String {
-    generate(agent, paid(provider, prompt)).await.unwrap().generation.unwrap().id
+    // Place the fixture order through the same owner review as a live agent.
+    let input = json!({"kind":"image","provider":provider,"prompt":prompt,"confirm_cost":true});
+    let e = agent.call("content.generate", input).await.unwrap_err();
+    assert_eq!(e.code, Code::ApprovalRequired, "{e:?}");
+    let approval = e.data.unwrap()["approval_id"].as_str().unwrap().to_owned();
+    owner(&agent.k)
+        .call("approvals.answer", json!({"id":approval,"seen":testkit::seen(&approval),"approve":true}))
+        .await
+        .unwrap();
+    let result = || agent.read(|db| chausar_kernel::approval::get(db, &approval)).unwrap().result;
+    testkit::eventually("reviewed generation", || result().is_some()).await;
+    id(&result().unwrap()["generation"])
 }
 fn hanging() -> Arc<Scripted> {
     Scripted::replying(|_| vec![Step::Hang])
@@ -284,6 +295,8 @@ async fn an_order_made_with_the_owners_yes_is_named_when_its_run_is_stopped() {
     ]))
     .await;
     d.brain.then([Step::Hang]);
+    let spend = d.ok("content.spend", json!({})).await;
+    d.ok("content.paid_limit", json!({"units":1,"always_ask":true,"revision":spend["revision"]})).await;
     let chat = d.chat().await;
     let sent = d.ok("messages.send", json!({ "conversation_id": chat, "text": "A red door please" })).await;
     let mut asked = json!([]);

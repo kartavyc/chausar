@@ -1,8 +1,8 @@
 import { useState } from "react";
-import type { Generation, Money } from "@/contracts";
+import type { Generation, GenerationSpend, Money } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, Field, Input, Load, minorDigits, money, parseMoney } from "@/kit";
+import { Button, Checkbox, Dialog, Field, Input, Load, minorDigits, money, parseMoney } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 
@@ -33,10 +33,24 @@ export function ReceiptPrice({ receipt, id }: { receipt: string; id: string }) {
   return item.data?.receipt_id === receipt ? <GenerationPrice g={item.data} /> : null;
 }
 
+// Older engines support the output cap alone.
+function review(report: GenerationSpend) {
+  if (
+    "always_ask" in report &&
+    typeof report.always_ask === "boolean" &&
+    "revision" in report &&
+    typeof report.revision === "string" &&
+    report.revision
+  ) {
+    return { always_ask: report.always_ask, revision: report.revision };
+  }
+}
+
 export function Spend() {
-  const data = useOp("content.spend", {}, { topics: ["content", "content_generations"] });
+  const data = useOp("content.spend", {}, { topics: ["content", "content_generations", "policies"] });
   const owner = useOwner();
-  const [edit, setEdit] = useState(false);
+  const [edit, setEdit] = useState<GenerationSpend>();
+  const current = data.data && review(data.data);
   return (
     <Load query={data} rows={1}>
       {(report) => (
@@ -74,28 +88,50 @@ export function Spend() {
                 </p>
               </div>
               {owner && (
-                <Button size="sm" onClick={() => setEdit(true)}>
+                <Button size="sm" disabled={!!data.error} onClick={() => setEdit(report)}>
                   {t("Edit limit")}
                 </Button>
               )}
             </div>
           </div>
-          <p className="mt-3 border-t border-line pt-2 text-sm text-mute">
+          <p className="mt-3 border-t border-line pt-2 text-sm text-fg2">
+            {t("Each provider charges its connected account directly.")}{" "}
+            {current &&
+              (current.always_ask
+                ? t("The owner must approve each paid media request from an agent or workflow.")
+                : t("The workspace’s usual approval rules apply to paid media."))}
+          </p>
+          <p className="mt-1 text-sm text-mute">
             {t("Estimates cover finished work without a recorded charge. Pending jobs may still cost money.")}{" "}
             {report.unpriced > 0 && t("No price yet · {count}", { count: report.unpriced })}{" "}
             {report.outstanding > 0 && t("Pending or interrupted · {count}", { count: report.outstanding })}
           </p>
-          {edit && <Limit value={report.limit} close={() => setEdit(false)} />}
+          {owner && edit && (
+            <Limit
+              original={edit}
+              stale={
+                !!data.error || edit.limit !== report.limit || review(edit)?.revision !== current?.revision
+              }
+              close={() => {
+                setEdit(undefined);
+                void data.refetch();
+              }}
+            />
+          )}
         </section>
       )}
     </Load>
   );
 }
 
-function Limit({ value, close }: { value: number; close: () => void }) {
-  const [units, set] = useState(String(value));
+function Limit({ original, stale, close }: { original: GenerationSpend; stale: boolean; close: () => void }) {
+  const previous = review(original);
+  const [units, set] = useState(String(original.limit));
+  const [ask, setAsk] = useState(previous?.always_ask ?? false);
   const save = useAction("content.paid_limit", { onSuccess: close });
+  const changed = stale || save.error?.code === "conflict";
   const valid = /^\d{1,3}$/.test(units) && Number(units) <= 100;
+  const update = { units: Number(units), ...(previous && { always_ask: ask, revision: previous.revision }) };
   return (
     <Dialog
       open
@@ -104,9 +140,9 @@ function Limit({ value, close }: { value: number; close: () => void }) {
       actions={
         <Button
           kind="primary"
-          disabled={!valid}
+          disabled={!valid || changed}
           busy={save.isPending}
-          onClick={() => save.mutate({ units: Number(units) })}
+          onClick={() => save.mutate(update)}
         >
           {t("Save limit")}
         </Button>
@@ -119,10 +155,41 @@ function Limit({ value, close }: { value: number; close: () => void }) {
       </p>
       <Field
         label={t("Paid pictures and videos per run")}
-        hint={t("Choose 0 to block automated requests, or a number up to 100.")}
+        hint={t(
+          "Choose 0 to block paid pictures and videos, or a number up to 100. Approval cannot raise this limit.",
+        )}
       >
-        <Input inputMode="numeric" maxLength={3} value={units} onChange={(e) => set(e.target.value)} />
+        <Input
+          disabled={changed || save.isPending}
+          inputMode="numeric"
+          maxLength={3}
+          value={units}
+          onChange={(e) => set(e.target.value)}
+        />
       </Field>
+      {previous && (
+        <div className="mt-4 space-y-1 border-t border-line pt-4">
+          <Checkbox
+            checked={ask}
+            onChange={setAsk}
+            disabled={changed || save.isPending}
+            label={t("Always ask before agents or workflows order paid media")}
+          />
+          <p className="text-sm text-fg2">
+            {t(
+              "This includes pictures, video, speech and 3D models in this workspace. Queued orders without approval will stop. Orders already sent may still cost money.",
+            )}
+          </p>
+          <p className="text-sm text-fg2">
+            {t("Turning this off restores your usual rules. It grants no new permission to spend.")}
+          </p>
+        </div>
+      )}
+      {changed && (
+        <p role="alert" className="mt-3 text-sm">
+          {t("Close and reopen this window to check the latest settings.")}
+        </p>
+      )}
     </Dialog>
   );
 }

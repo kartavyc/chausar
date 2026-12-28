@@ -18,8 +18,20 @@ export const spendHi = {
   "This applies to each agent or workflow run. A request for four pictures counts as four. Interrupted requests still count. Work you start yourself is unaffected.":
     "यह सीमा हर एजेंट या कार्यप्रवाह के एक बार चलने पर लागू होती है। चार तस्वीरों की एक माँग भी चार गिनी जाएगी। बीच में रुके अनुरोध भी गिने जाएँगे। खुद शुरू किए काम पर यह सीमा लागू नहीं होती।",
   "Paid pictures and videos per run": "हर रन में शुल्क वाली तस्वीरें और वीडियो",
-  "Choose 0 to block automated requests, or a number up to 100.":
-    "स्वचालित अनुरोध रोकने के लिए 0 चुनें, या 100 तक कोई संख्या दें।",
+  "Each provider charges its connected account directly.": "हर सेवा का शुल्क सीधे उससे जुड़े खाते से कटता है।",
+  "The owner must approve each paid media request from an agent or workflow.":
+    "एजेंट या कार्यप्रवाह को शुल्क वाला मीडिया बनवाने के लिए हर बार मालिक की मंज़ूरी चाहिए।",
+  "The workspace’s usual approval rules apply to paid media.":
+    "शुल्क वाले मीडिया पर इस कार्यक्षेत्र के सामान्य मंज़ूरी नियम लागू हैं।",
+  "Choose 0 to block paid pictures and videos, or a number up to 100. Approval cannot raise this limit.":
+    "शुल्क वाली तस्वीरें और वीडियो रोकने के लिए 0 चुनें या 100 तक कोई संख्या दें। मंज़ूरी देने पर भी यह सीमा लागू रहेगी।",
+  "Always ask before agents or workflows order paid media":
+    "एजेंट या कार्यप्रवाह के शुल्क वाला मीडिया बनवाने से पहले हर बार पूछें",
+  "This includes pictures, video, speech and 3D models in this workspace. Queued orders without approval will stop. Orders already sent may still cost money.":
+    "इसमें इस कार्यक्षेत्र की तस्वीरें, वीडियो, आवाज़ और 3D मॉडल शामिल हैं। कतार में बिना मंज़ूरी वाले अनुरोध रुक जाएँगे। पहले से भेजे अनुरोधों पर शुल्क लग सकता है।",
+  "Turning this off restores your usual rules. It grants no new permission to spend.":
+    "इसे बंद करने पर आपके सामान्य नियम फिर लागू होंगे। इससे ख़र्च करने की कोई नई अनुमति नहीं मिलती।",
+  "Close and reopen this window to check the latest settings.": "ताज़ा सेटिंग देखने के लिए यह विंडो बंद करके फिर खोलें।",
   "Edit charge": "शुल्क बदलें",
   "Record charge": "शुल्क दर्ज करें",
   "Amount on the provider bill": "प्रदाता के बिल की राशि",
