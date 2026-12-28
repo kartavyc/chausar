@@ -181,10 +181,12 @@ export const meetingHi = {
   "Put in reply box": "जवाब के खाने में डालें",
   "This summary covers only part of the meeting.": "यह सारांश बैठक के सिर्फ़ एक हिस्से का है।",
   "AI summary draft": "AI के बनाए सारांश का मसौदा",
+  "Transcript excerpts only. No AI summary.": "सिर्फ़ बातचीत के अंश। AI का सारांश नहीं है।",
+  "Preview excerpts without AI": "बिना AI के अंश देखें",
+  "Add excerpts to private notes": "निजी नोट्स में अंश जोड़ें",
   "Summary draft": "सारांश का मसौदा",
   "Draft a summary": "सारांश का मसौदा बनाएँ",
-  "No summary was added. Your notes are unchanged, and you can still mark excerpts.":
-    "कोई सारांश नहीं जोड़ा गया। आपके नोट्स जैसे थे वैसे हैं, और आप अब भी अंश चुन सकते हैं।",
+  "No summary was added.": "कोई सारांश नहीं जोड़ा गया।",
   "Added. Save your private notes to keep it.": "जोड़ दिया। इसे रखने के लिए निजी नोट्स सहेजें।",
   "Add to private notes": "निजी नोट्स में जोड़ें",
 };

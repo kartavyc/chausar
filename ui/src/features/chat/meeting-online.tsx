@@ -252,6 +252,8 @@ function Participant({
           ...(current.live_captions === true && { live_captions: true }),
           ...(finished && { terminal: current.phase }),
         };
+        // An in-call snapshot can miss the end. Ask for the final transcript before any recap.
+        if (current.captions !== "ready" || (finished && visit.terminal !== current.phase)) read(undefined);
         if (finished) track(false);
         setVisit(next);
         viewLive(next, continueLive ? liveReview : undefined);
@@ -260,6 +262,7 @@ function Participant({
         approve(undefined);
         viewLive(visit);
         report?.("unknown");
+        read(undefined);
         setStatus(undefined);
         throw e;
       }
@@ -498,7 +501,18 @@ function Participant({
             <Button
               className="self-start"
               disabled={busy}
-              onClick={() => void run(async () => read(await call("meetings.transcript", { id })))}
+              onClick={() =>
+                verify(async (signal) => {
+                  read(undefined);
+                  const words = await call("meetings.transcript", { id }, signal);
+                  if (
+                    !signal.aborted &&
+                    words.live == null &&
+                    !words.lines.some((l) => l.valid_for_ms != null)
+                  )
+                    read(words);
+                })
+              }
             >
               {transcript ? t("Refresh transcript") : t("Review meeting transcript")}
             </Button>

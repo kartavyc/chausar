@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type {
   MeetingAi,
   MeetingAnswer,
@@ -11,6 +11,7 @@ import { useCall } from "@/engine";
 import { dollars } from "@/features/settings/usage-dates";
 import { language, t } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Field, Textarea } from "@/kit";
+import { meetingQuotes } from "./meeting-quotes";
 import { useRequest } from "./meeting-request";
 
 export type AnswerSource = { line: string } | { pasted: string };
@@ -27,8 +28,10 @@ function useConsent(id: string, source: Source, seen: unknown[]) {
   const [agreed, agree] = useState(false);
   const [context, setContext] = useState(seen);
   const request = useRequest();
+  const [attempt, setAttempt] = useState<unknown[]>();
   if (seen.some((value, i) => !Object.is(value, context[i]))) {
     setContext(seen);
+    setAttempt(undefined);
     setReviewed(undefined);
     agree(false);
   }
@@ -36,6 +39,7 @@ function useConsent(id: string, source: Source, seen: unknown[]) {
   const ai = reviewed?.context === context ? reviewed.ai : undefined;
   function review() {
     void request.run(async () => {
+      setAttempt(context);
       agree(false);
       const input = { id, ...source };
       const shown = await call("meetings.review_ai", input);
@@ -57,7 +61,16 @@ function useConsent(id: string, source: Source, seen: unknown[]) {
       }
     });
   }
-  return { ...request, ai, agreed: !!ai && agreed, agree, review, spend, context };
+  return {
+    ...request,
+    error: attempt === context ? request.error : undefined,
+    ai,
+    agreed: !!ai && agreed,
+    agree,
+    review,
+    spend,
+    context,
+  };
 }
 
 function Consent({ consent }: { consent: ReturnType<typeof useConsent> }) {
@@ -245,10 +258,20 @@ export function SummaryDraft({
   const call = useCall();
   const written = language();
   const consent = useConsent(id, { summary: written }, [id, written, transcript]);
-  const [summary, setSummary] = useState<MeetingSummary>();
+  const [result, setResult] = useState<{ summary: MeetingSummary; context: unknown[] }>();
+  const [preview, setPreview] = useState<unknown[]>();
+  const idle = !consent.busy && !consent.ai;
+  const summary = idle && !consent.error && result?.context === consent.context ? result.summary : undefined;
+  // A changed review or a loss of access must not turn into a suggestion to save old words.
+  const fallback = consent.error
+    ? ["missing", "unavailable", "timeout", "rate_limited", "budget_exceeded", "not_allowed_now"].includes(
+        consent.error.code,
+      )
+    : preview === consent.context;
   const [added, mark] = useState(false);
   function write() {
     consent.spend(async (ai_review) => {
+      setResult(undefined);
       const next = await call("meetings.summarize", {
         id,
         ai_review,
@@ -256,7 +279,7 @@ export function SummaryDraft({
         language: written,
       });
       mark(false);
-      setSummary(next);
+      setResult({ summary: next, context: consent.context });
     });
   }
   function keep() {
@@ -277,13 +300,18 @@ export function SummaryDraft({
       {consent.error && (
         <>
           <ErrorNote error={consent.error} />
-          <p className="text-sm">
-            {t("No summary was added. Your notes are unchanged, and you can still mark excerpts.")}
-          </p>
+          <p className="text-sm">{t("No summary was added.")}</p>
         </>
+      )}
+      {idle && !summary && fallback && <QuoteDraft transcript={transcript} add={add} />}
+      {idle && !summary && !fallback && !consent.error && (
+        <Button className="self-start" size="sm" onClick={() => setPreview(consent.context)}>
+          {t("Preview excerpts without AI")}
+        </Button>
       )}
       {summary && (
         <div className="flex flex-col gap-2 rounded-md bg-wash p-2">
+          <p className="text-sm font-medium">{t("AI draft. Check the facts before using it.")}</p>
           {summary.incomplete && <p role="alert">{t("This summary covers only part of the meeting.")}</p>}
           <p className="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere">{summary.text}</p>
           <Cost usage={summary.usage} />
@@ -293,5 +321,30 @@ export function SummaryDraft({
         </div>
       )}
     </section>
+  );
+}
+
+function QuoteDraft({ transcript, add }: { transcript: MeetingTranscript; add?: (text: string) => void }) {
+  const [added, mark] = useState(false);
+  const quotes = useMemo(() => meetingQuotes(transcript), [transcript]);
+  if (!quotes) return null;
+  return (
+    <div className="flex flex-col gap-2 rounded-md bg-wash p-2">
+      <p tabIndex={0} className="max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere">
+        {quotes}
+      </p>
+      <Button
+        className="self-start"
+        size="sm"
+        disabled={!add || added}
+        onClick={() => {
+          if (!add || added) return;
+          add(quotes);
+          mark(true);
+        }}
+      >
+        {added ? t("Added. Save your private notes to keep it.") : t("Add excerpts to private notes")}
+      </Button>
+    </div>
   );
 }

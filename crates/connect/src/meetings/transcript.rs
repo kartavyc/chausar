@@ -1,6 +1,11 @@
 //! Outside words are never persisted. They reach a model only through the owner's explicit
 //! draft request in `assist`.
-use super::{live, owner, participant::session_at, recall::Api, streaming};
+use super::{
+    live, owner,
+    participant::{Session, session_at},
+    recall::Api,
+    streaming,
+};
 use crate::content_hash;
 use chausar_kernel::{Code, Ctx, Error, Result};
 use schemars::JsonSchema;
@@ -110,34 +115,39 @@ pub(super) fn stored_caption_review(streaming: bool) -> Result<()> {
     Ok(())
 }
 
+// A summary must meet the same access checks as opening the transcript. Bind the review to
+// this workspace revision so a hold followed by a restore cannot revive an earlier approval.
+pub(super) fn authorized(c: &Ctx, id: &str) -> Result<(Session, i64)> {
+    let workspace = owner(c)?;
+    if c.cancel.is_cancelled() || c.k.stopping().is_cancelled() {
+        return Err(Error::new(Code::Cancelled, "Stopped."));
+    }
+    c.read(|db| {
+        let s = session_at(c, db, workspace, id)?;
+        stored_caption_review(s.live_captions)?;
+        check_consent(s.consented)?;
+        let revision = streaming::workspace_revision(db, workspace)?.ok_or_else(live::changed)?;
+        Ok((s, revision))
+    })
+}
+
+pub(super) fn recheck(c: &Ctx, id: &str, review: &str, revision: i64) -> Result<()> {
+    let (current, current_revision) = authorized(c, id)?;
+    if current.review != review {
+        return Err(Error::conflict("Reconnect the original Recall.ai account to check this meeting."));
+    }
+    if current_revision != revision {
+        return Err(live::changed());
+    }
+    Ok(())
+}
+
 pub(super) async fn review(c: &Ctx, i: MeetingTranscriptRequest) -> Result<MeetingTranscript> {
     if let Some(review) = i.live_review {
         return live::snapshot(c, &i.id, &review).await;
     }
-    let workspace = owner(c)?;
-    let authorized = || {
-        if c.cancel.is_cancelled() || c.k.stopping().is_cancelled() {
-            return Err(Error::new(Code::Cancelled, "Stopped."));
-        }
-        c.read(|db| {
-            let s = session_at(c, db, workspace, &i.id)?;
-            stored_caption_review(s.live_captions)?;
-            check_consent(s.consented)?;
-            let revision = streaming::workspace_revision(db, workspace)?.ok_or_else(live::changed)?;
-            Ok((s, revision))
-        })
-    };
-    let (s, revision) = authorized()?;
-    let check = || {
-        let (current, current_revision) = authorized()?;
-        if current.review != s.review {
-            return Err(Error::conflict("Reconnect the original Recall.ai account to check this meeting."));
-        }
-        if current_revision != revision {
-            return Err(live::changed());
-        }
-        Ok(())
-    };
+    let (s, revision) = authorized(c, &i.id)?;
+    let check = || recheck(c, &i.id, &s.review, revision);
     let data = s.read(c, &i.id).await?;
     let words = fetch_guarded(&s.api, &data, &s.review, check).await?;
     check()?;

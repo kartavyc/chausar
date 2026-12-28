@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import { Button, Field, Textarea } from "@/kit";
 import { SummaryDraft } from "./meeting-ai";
 import { reference } from "./meeting-history";
+import { speakerLabel } from "./meeting-quotes";
 import { type Meeting, savedMeeting, saveMeeting } from "./meeting-store";
 
 // A note belongs to one admission, even if the room or the account is used again.
@@ -113,13 +114,7 @@ function Speakers({
   mark?: (excerpt: string) => void;
 }) {
   const parts = transcript.lines.some((l) => l.recording > 1);
-  const lines = transcript.lines.map((line) => {
-    const name = line.name || t("Speaker {number}", { number: line.participant_id });
-    const seconds = line.seconds;
-    const at = seconds == null ? "" : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-    const label = [parts && t("Part {n}", { n: line.recording }), at, name].filter(Boolean).join(" · ");
-    return { label, text: line.text };
-  });
+  const lines = transcript.lines.map((line) => ({ label: speakerLabel(line, parts), text: line.text }));
   function download() {
     const warning = transcript.incomplete
       ? t("Only part of this transcript is available here.") + "\n\n"

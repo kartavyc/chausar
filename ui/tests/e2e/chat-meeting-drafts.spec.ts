@@ -10,9 +10,14 @@ const consent = (page: Page) => page.getByRole("checkbox", { name: /approve its 
 const words = (page: Page) => page.getByRole("group", { name: "Meeting words to send" });
 
 async function visit(page: Page, hindi = false) {
-  await button(page, hindi ? "टूल" : "Tools").click();
-  await page.getByRole("menuitem", { name: hindi ? "बैठक के नोट्स" : "Meeting notes", exact: true }).click();
-  await button(page, hindi ? "ऑनलाइन बैठकें" : "Online meetings").click();
+  if (hindi) {
+    await button(page, "टूल").click();
+    await page.getByRole("menuitem", { name: "बैठक के नोट्स", exact: true }).click();
+    await button(page, "ऑनलाइन बैठकें").click();
+  } else {
+    await page.locator("textarea[data-message]").first().fill(link);
+    await button(page, "Invite Chausar to Google Meet").click();
+  }
   await page.getByRole("button", { name: /Google Meet ·/ }).click();
   await button(page, hindi ? "स्थिति जाँचें" : "Check status").click();
   await button(page, hindi ? "लिखी हुई बातचीत देखें" : "Review meeting transcript").click();
@@ -158,6 +163,8 @@ test("an addressed question and a summary stay drafts until the owner uses them"
     await expect(page.getByText(/Leave requested/)).toBeVisible();
     await button(page, "Check status").click();
     await expect(page.getByText("Meeting participant finished")).toBeVisible();
+    await expect(button(page, "Preview excerpts without AI")).toHaveCount(0);
+    await button(page, "Review meeting transcript").click();
     const notes = page.getByRole("textbox", { name: "Private summary and excerpts" });
     await notes.fill("My own highlight.");
     await button(page, "Mark excerpt").first().click();
@@ -171,16 +178,30 @@ test("an addressed question and a summary stay drafts until the owner uses them"
     await summary.click();
     await expect(page.getByText(/No summary was added/)).toBeVisible();
     await expect(notes).toHaveValue(kept);
+    await expect(page.getByText(/Transcript excerpts only/)).toBeVisible();
+    await button(page, "Add excerpts to private notes").click();
+    const quoted =
+      kept +
+      "\n\nTranscript excerpts only. No AI summary.\n\n0:12 · Neel Example\n> Chausar, when do the planets arrive?";
+    await expect(notes).toHaveValue(quoted);
+    await button(page, "Save private notes").click();
+    await expect(page.getByText("Saved on this device")).toBeVisible();
+    await button(page, "Back to invitation").click();
+    await page.getByRole("button", { name: /Google Meet ·/ }).click();
+    await expect(notes).toHaveValue(quoted);
+    await button(page, "Check status").click();
+    await button(page, "Review meeting transcript").click();
+    expect(posts).toHaveLength(3);
 
     fresh.ai.refused = [];
     await again.click();
     await consent(page).click();
     await summary.click();
     await expect(page.getByText("Arrival date for the planets is still open.")).toBeVisible();
-    await expect(notes).toHaveValue(kept);
+    await expect(notes).toHaveValue(quoted);
     await button(page, "Add to private notes").click();
     await expect(notes).toHaveValue(
-      kept + "\n\nAI summary draft\nArrival date for the planets is still open.",
+      quoted + "\n\nAI summary draft\nArrival date for the planets is still open.",
     );
     await button(page, "Save private notes").click();
     await expect(page.getByText("Saved on this device")).toBeVisible();
@@ -193,11 +214,16 @@ test("an addressed question and a summary stay drafts until the owner uses them"
     )) as { turns: number; turns_without_tokens: number }[];
     expect(used).toMatchObject([{ turns: 3, turns_without_tokens: 1 }]);
 
+    await button(page, "Close").click();
+    await expect(page.locator("textarea[data-message]").first()).toHaveValue(link);
+    await expect(page.getByRole("article")).toHaveCount(0);
     await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
     await visit(page, true);
     await expect(page.getByRole("heading", { name: "सारांश का मसौदा" })).toBeVisible();
+    await button(page, "बिना AI के अंश देखें").click();
+    await expect(page.getByText(/सिर्फ़ बातचीत के अंश/)).toBeVisible();
     await button(page, "AI और खर्च जाँचें").click();
     await expect(page.getByText(/इस मसौदे के लिए AI/)).toBeVisible();
     await expect(button(page, "सारांश का मसौदा बनाएँ")).toBeDisabled();

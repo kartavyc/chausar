@@ -255,3 +255,47 @@ async fn a_caption_answer_keeps_its_context_through_review_and_delivery() {
     assert!(!in_db(&k, "Wednesday") && !in_db(&k, "They arrive on Tuesday."));
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_private_summary_requires_current_transcript_access_and_the_same_recording() {
+    let brain = Scripted::new([answer("This must not run.")]);
+    let (k, c, s, meeting) = desk(brain.clone()).await;
+    let visit = c.call("meetings.join", approved(&c, &meeting).await).await.unwrap();
+    let id = visit["id"].as_str().unwrap();
+    let review = json!({"id":id,"summary":"en"});
+    let draft = |token: Value| json!({"id":id,"ai_review":token,"confirm_cost":true,"language":"en"});
+    s.state("done", captions(&s));
+    let old = ai(&c, review.clone()).await;
+    let mut replacement = captions(&s);
+    replacement[0]["id"] = json!("different-recording-with-identical-words");
+    s.state("done", replacement);
+    assert_eq!(c.call("meetings.summarize", draft(old)).await.unwrap_err().code, Code::Conflict);
+
+    let current = ai(&c, review.clone()).await;
+    k.db()
+        .write(|tx| chausar_kernel::hold::put(tx, c.workspace()?, chausar_kernel::hold::Why::Arrived))
+        .unwrap();
+    let reads = s.reads();
+    assert!(c.call("meetings.review_ai", review.clone()).await.is_err());
+    assert_eq!(s.reads(), reads);
+    k.db().write(|tx| chausar_kernel::hold::lift(tx, c.workspace()?)).unwrap();
+    assert_eq!(c.call("meetings.summarize", draft(current)).await.unwrap_err().code, Code::Conflict);
+
+    let current = ai(&c, review.clone()).await;
+    k.db()
+        .write(|tx| {
+            tx.execute(
+                "UPDATE receipts SET request=json_remove(request,'$.everyone_agreed') WHERE id=?",
+                [id],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let reads = s.reads();
+    assert_eq!(c.call("meetings.review_ai", review).await.unwrap_err().code, Code::Denied);
+    assert_eq!(c.call("meetings.summarize", draft(current)).await.unwrap_err().code, Code::Denied);
+    assert_eq!(s.reads(), reads);
+    assert!(brain.seen().is_empty());
+    assert_eq!(s.count(), 1);
+    k.shutdown().await;
+}
