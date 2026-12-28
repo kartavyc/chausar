@@ -25,7 +25,7 @@ struct Preferences {
     last_attempt: Option<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub(super) struct Consent {
     pub on: bool,
     pub revision: u64,
