@@ -1,5 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
-import type { Dashboard, Me, Published, PublishPreview } from "../../src/contracts";
+import type {
+  Dashboard,
+  Me,
+  Object as RecordRow,
+  PageListGrant,
+  Published,
+  PublishPreview,
+} from "../../src/contracts";
 import { expect, KEYS, test, type Stage } from "./fixtures";
 import { caller } from "./seed";
 
@@ -232,6 +239,132 @@ test("Hindi page sharing recovers from a stale reviewed version", async ({ fresh
       first_version: second.version,
     });
     expect(writes).toBe(2);
+  } finally {
+    await recipient.close();
+  }
+});
+
+test("a named reviewer edits the selected list until the owner removes that access", async ({
+  fresh: app,
+  page,
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const ws = await app.workspace("Sample dispatch workshop");
+  await app.call(
+    "objects.type_save",
+    {
+      name: "parcel",
+      title: "Parcel",
+      plural: "Parcels",
+      title_field: "name",
+      fields: [
+        { key: "name", title: "Name", kind: "text", required: true },
+        { key: "step", title: "Step", kind: "select", options: ["Open", "Waiting"] },
+        { key: "notes", title: "Notes", kind: "text" },
+      ],
+    },
+    ws,
+  );
+  const row = (await app.call(
+    "objects.create",
+    {
+      type: "parcel",
+      fields: { name: "Blue parcel", step: "Open", notes: "Owner note" },
+    },
+    ws,
+  )) as RecordRow;
+  const dashboard = (await app.call(
+    "dashboards.save",
+    {
+      title: "Dispatch review",
+      pages: [
+        {
+          id: "review",
+          title: "Review notes",
+          widgets: [
+            {
+              id: "steps",
+              kind: "records",
+              title: "Delivery steps",
+              query: { records: { type: "parcel" } },
+              options: { columns: ["step"], change: "step" },
+            },
+          ],
+        },
+      ],
+    },
+    ws,
+  )) as Dashboard;
+  const target = { id: dashboard.id, page: "review" };
+  const path = `/dashboards/${dashboard.id}?page=review`;
+  const recipient = await browser.newPage();
+  try {
+    const reviewed = await pair(app, recipient, ws);
+    await app.open(page, path, ws);
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Page reviewers" }).click();
+    const dialog = page.getByRole("dialog", { name: "Page reviewers" });
+    await choose(dialog, page, "Reviewer device", new RegExp(reviewed.id));
+    await dialog.getByRole("button", { name: "Review grant" }).click();
+    await dialog.getByRole("button", { name: "Grant page access" }).click();
+    await expect(dialog.getByRole("status")).toHaveText("Page access granted");
+
+    const access = dialog.getByRole("combobox", { name: new RegExp(`List access for .*${reviewed.id}`) });
+    await access.click();
+    await page.getByRole("option", { name: "Delivery steps (steps), Step (parcel.step)" }).click();
+    await expect(dialog).toContainText("Changes affect the original records");
+    await dialog.getByRole("button", { name: "Save list access" }).click();
+    await expect(dialog.getByRole("status")).toHaveText("List access updated");
+    await expect(access).toContainText("Delivery steps (steps), Step (parcel.step)");
+
+    await recipient.goto(app.url + path);
+    const edit = recipient.getByRole("button", { name: "Change Step for Blue parcel" });
+    await edit.click();
+    const change = recipient.getByRole("dialog", { name: "Change Step for Blue parcel" });
+    await choose(change, recipient, "New value", "Waiting");
+    await change.getByRole("button", { name: "Save change" }).click();
+    await expect(change).toHaveCount(0);
+    await expect
+      .poll(() => app.call("objects.get", { id: row.id }, ws))
+      .toMatchObject({
+        version: row.version + 1,
+        fields: { step: "Waiting", notes: "Owner note" },
+      });
+    await recipient.reload();
+    await expect(edit).toContainText("Waiting");
+    const review = (await reviewed.call("dashboards.page_review", target, ws)) as { edit: PageListGrant };
+    expect(review.edit).toMatchObject({ widget: "steps", field: "step" });
+
+    await access.click();
+    await page.getByRole("option", { name: "Read only" }).click();
+    await expect(dialog).toContainText("The device keeps read access to this page");
+    await dialog.getByRole("button", { name: "Save list access" }).click();
+    await expect(dialog.getByRole("status")).toHaveText("List access updated");
+    await recipient.reload();
+    await expect(recipient.getByText("Blue parcel", { exact: true })).toBeVisible();
+    await expect(edit).toHaveCount(0);
+    await expect(
+      reviewed.call(
+        "dashboards.page_update_record",
+        {
+          grant: review.edit,
+          record_id: row.id,
+          record_version: row.version + 1,
+          value: "Open",
+        },
+        ws,
+      ),
+    ).rejects.toThrow();
+
+    await dialog.getByRole("button", { name: new RegExp(`Remove page access for .*${reviewed.id}`) }).click();
+    await dialog.getByRole("button", { name: "Remove page access", exact: true }).click();
+    await expect(dialog.getByRole("status")).toHaveText("Page access removed");
+    await expect(reviewed.call("dashboards.page_review", target, ws)).rejects.toThrow();
+    await expect(app.call("objects.get", { id: row.id }, ws)).resolves.toMatchObject({
+      version: row.version + 1,
+      fields: { step: "Waiting", notes: "Owner note" },
+    });
   } finally {
     await recipient.close();
   }
