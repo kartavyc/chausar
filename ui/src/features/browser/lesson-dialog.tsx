@@ -23,7 +23,7 @@ export type LessonWords = {
   about: string;
   askIntro: string;
   askNote: string;
-  workflowNote: string;
+  workflowNote?: string;
 };
 
 export function LessonDialog({
@@ -173,7 +173,7 @@ export function LessonDialog({
                 )}
               </Choice>
             )}
-            {maySave && (
+            {maySave && words.workflowNote && (
               <Choice text={words.workflowNote}>
                 {saved ? (
                   <Button

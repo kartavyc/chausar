@@ -1,11 +1,13 @@
 /**
- * Teach a task from a chat: the owner types one worked example and reviews it as a lesson.
- * Nothing is watched, recorded or run.
+ * Review a worked example or the action categories from an existing in-app recording.
  */
 import { type RefObject, useState } from "react";
 import { LessonDialog } from "@/features/browser/lesson-dialog";
+import { LessonRecording, type RecordingLesson } from "@/features/browser/lesson-recording";
+import { BrowserLesson } from "@/features/browser/teach";
 import { t } from "@/i18n";
 import { Field, Input, Textarea } from "@/kit";
+import { useOwner } from "@/shell/role";
 import { stepLines, taskLesson, taskStepLimit } from "./teach-task-lesson";
 
 export function TeachTask({
@@ -17,6 +19,8 @@ export function TeachTask({
   close: () => void;
   returnTo?: RefObject<HTMLElement | null>;
 }) {
+  const owner = useOwner();
+  const [recording, setRecording] = useState<RecordingLesson>();
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [example, setExample] = useState("");
@@ -24,6 +28,11 @@ export function TeachTask({
   const [result, setResult] = useState("");
   const steps = stepLines(typed);
   const tooMany = steps.length > taskStepLimit;
+  if (recording && owner) {
+    return (
+      <BrowserLesson {...recording} adapt={adapt} close={() => setRecording(undefined)} returnTo={returnTo} />
+    );
+  }
   return (
     <LessonDialog
       name={name}
@@ -51,6 +60,7 @@ export function TeachTask({
       unsaved={!!(name || goal || example || typed || result)}
       returnTo={returnTo}
     >
+      {owner && <LessonRecording choose={setRecording} />}
       <Field label={t("Lesson name")}>
         <Input
           maxLength={64}

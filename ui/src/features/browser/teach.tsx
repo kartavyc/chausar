@@ -1,5 +1,5 @@
 import { GraduationCap } from "lucide-react";
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import { draftStore, useDraftKey } from "@/features/chat/drafts";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, Field, Input, Textarea } from "@/kit";
@@ -30,12 +30,46 @@ export function TeachRecording({ steps }: { steps: RecordedStep[] }) {
 const needsDetail = (step: LessonStep) => !["scroll", "back", "stop"].includes(step.action);
 
 export function Lesson({ steps, more, close }: { steps: LessonStep[]; more: boolean; close: () => void }) {
+  const key = useDraftKey("new");
+  return (
+    <BrowserLesson
+      steps={steps}
+      more={more}
+      close={close}
+      newChat
+      adapt={(prompt) => {
+        draftStore(key).set((d) => ({
+          ...d,
+          text: d.text.endsWith(prompt) ? d.text : [d.text, prompt].filter(Boolean).join("\n\n"),
+        }));
+        close();
+        closePanel();
+        go("/chat/new");
+      }}
+    />
+  );
+}
+
+export function BrowserLesson({
+  steps,
+  more,
+  close,
+  adapt,
+  newChat,
+  returnTo,
+}: {
+  steps: LessonStep[];
+  more: boolean;
+  close: () => void;
+  adapt: (prompt: string) => void;
+  newChat?: boolean;
+  returnTo?: RefObject<HTMLElement | null>;
+}) {
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [rows, setRows] = useState(() =>
     steps.map((step) => ({ ...step, keep: true, what: step.site ?? "" })),
   );
-  const key = useDraftKey("new");
   const selected = rows.filter((r) => r.keep);
   const parts = selected.map(
     (r, i) => i + 1 + ". " + [actionName(r.action), r.what.trim()].filter(Boolean).join(" — "),
@@ -67,23 +101,19 @@ export function Lesson({ steps, more, close }: { steps: LessonStep[]; more: bool
         askIntro: t(
           "Adapt this browser lesson into a reusable checklist. Ask about missing details. Do not run it or save changes.",
         ),
-        askNote: t(
-          "Append a request to adapt this lesson to your new chat draft. You decide whether to send it.",
-        ),
-        workflowNote: t(
-          "A manual workflow for the lead agent. Review and publish separately. No recorded clicks are replayed.",
-        ),
+        askNote: newChat
+          ? t("Append a request to adapt this lesson to your new chat draft. You decide whether to send it.")
+          : t("Append a request to adapt this lesson to this chat draft. You decide whether to send it."),
+        workflowNote: newChat
+          ? t(
+              "A manual workflow for the lead agent. Review and publish separately. No recorded clicks are replayed.",
+            )
+          : undefined,
       }}
-      adapt={(prompt) => {
-        draftStore(key).set((d) => ({
-          ...d,
-          text: d.text.endsWith(prompt) ? d.text : [d.text, prompt].filter(Boolean).join("\n\n"),
-        }));
-        close();
-        closePanel();
-        go("/chat/new");
-      }}
+      adapt={adapt}
       close={close}
+      unsaved={!!(name || goal || rows.some((r) => !r.keep || r.what !== (r.site ?? "")))}
+      returnTo={returnTo}
     >
       <Field label={t("Lesson name")}>
         <Input

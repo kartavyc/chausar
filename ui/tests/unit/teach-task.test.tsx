@@ -1,30 +1,51 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Recording, Step2 } from "@/contracts";
 import { TeachTask } from "@/features/chat/teach-task";
 import { stepLines } from "@/features/chat/teach-task-lesson";
+import { prefs } from "@/kit/prefs";
 import { Document, dispatch, type Element } from "./fake-dom";
 
 const fixture = vi.hoisted(() => ({
   writes: vi.fn(),
   ask: vi.fn(),
   fail: false,
+  owner: true,
+  browser: true,
+  reads: vi.fn(),
+  retry: vi.fn(),
+  steps: [] as Step2[],
+  recordings: [] as Recording[],
   may: (() => true) as (op: string) => boolean,
   fields: new Map<string, (e: { target: { value: string } }) => void>(),
 }));
 
 vi.mock("@/engine", () => ({
   useWorkspace: () => ({ id: "ws", name: "Sample studio" }),
+  useHasAll: () => fixture.browser,
+  useOp: (op: string, input: unknown) => {
+    fixture.reads(op, input);
+    return { data: fixture.recordings, refetch: fixture.retry };
+  },
   useAction: (op: string) => ({
     isPending: false,
-    mutate: (input: unknown, o: { onSuccess: (r: { id: string }) => void; onSettled: () => void }) => {
+    mutate: (
+      input: unknown,
+      o: { onSuccess: (r: { id: string } | Step2[]) => void; onSettled?: () => void },
+    ) => {
+      if (op === "browser.steps") {
+        fixture.reads(op, input);
+        o.onSuccess(fixture.steps);
+        return;
+      }
       fixture.writes(op, input);
       if (!fixture.fail) o.onSuccess({ id: "made" });
-      o.onSettled();
+      o.onSettled?.();
     },
   }),
 }));
-vi.mock("@/shell/role", () => ({ useMay: (op: string) => fixture.may(op) }));
+vi.mock("@/shell/role", () => ({ useOwner: () => fixture.owner, useMay: (op: string) => fixture.may(op) }));
 vi.mock("@/shell/router", () => ({ go: vi.fn() }));
 vi.mock("@/shell/panel", () => ({ closePanel: vi.fn() }));
 vi.mock("@/features/agents/skills", () => ({ SkillWindow: () => null }));
@@ -36,6 +57,19 @@ vi.mock("@/kit", () => {
   return {
     Input: field,
     Textarea: field,
+    full: () => "Sample date",
+    Checkbox: ({ label }: { label: string }) => <span>{label}</span>,
+    Select: (p: { options: { value: string; label: string }[]; onChange: (v: string) => void }) => (
+      <div>
+        {p.options.map(({ value, label }) => (
+          <button key={value} onClick={() => p.onChange(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
+    ),
+    Load: (p: { query: { data: unknown[] }; empty?: ReactNode; children: (data: unknown[]) => ReactNode }) =>
+      p.query.data.length || !p.empty ? p.children(p.query.data) : p.empty,
     Field: ({ label, children }: { label: string; children: ReactNode }) => (
       <label>
         {label}
@@ -69,6 +103,7 @@ let host: Element;
 const steps = "Read what was asked\nCheck the price list\nWrite the reply";
 const adapt = vi.fn();
 const close = vi.fn();
+const render = () => act(async () => root.render(<TeachTask adapt={adapt} close={close} />));
 const button = (label: string) =>
   host.find((el) => el.tagName === "BUTTON" && el.textContent === label)[0] as Element;
 async function click(label: string) {
@@ -97,13 +132,20 @@ beforeEach(async () => {
   fixture.ask.mockReset();
   fixture.fields.clear();
   fixture.fail = false;
+  fixture.owner = true;
+  fixture.browser = true;
+  fixture.reads.mockReset();
+  fixture.retry.mockReset();
+  fixture.steps = [];
+  fixture.recordings = [];
   fixture.may = () => true;
   adapt.mockReset();
   close.mockReset();
-  await act(async () => root.render(<TeachTask adapt={adapt} close={close} />));
+  await render();
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  prefs.set((p) => ({ ...p, language: "en" }));
   vi.unstubAllGlobals();
 });
 
@@ -193,4 +235,110 @@ it("asks before typed words are lost, and not when nothing was typed", async () 
   expect(close).not.toHaveBeenCalled();
   await click("Close");
   expect(close).toHaveBeenCalledOnce();
+});
+
+const recordingUrl = "https://fictional:password@demo.invalid/private?token=synthetic#hidden";
+const recordingLabel = "demo.invalid · Sample date · 3 steps";
+function setRecording() {
+  fixture.steps = ["open", "type", "pay"].map((action, id) => ({
+    id,
+    at: 1000 + id,
+    actor: "owner",
+    tab_id: "tab-example",
+    url: recordingUrl,
+    action: { op: `browser.${action}`, input: { text: "PRIVATE", target: { name: "Hidden label" } } },
+  }));
+  fixture.recordings = [
+    {
+      tab: "tab-example",
+      title: "Private page title",
+      first_url: recordingUrl,
+      url: recordingUrl,
+      first_at: 1000,
+      last_at: 1002,
+      steps: 3,
+      consequential: 1,
+      by: ["owner"],
+    },
+  ];
+}
+
+async function reviewRecording() {
+  setRecording();
+  expect(fixture.reads).not.toHaveBeenCalled();
+  await click("Use a browser recording");
+  expect(fixture.reads).toHaveBeenCalledWith("browser.recordings", {});
+  await click(recordingLabel);
+  await click("Use these steps");
+  expect(fixture.reads).toHaveBeenCalledWith("browser.steps", { tab: "tab-example" });
+  await type("Check new job openings", "Check illustration listings");
+  await type("Shortlist suitable roles and explain why each fits.", "Find illustration roles");
+  expect(button("Review lesson").attributes.has("disabled")).toBe(true);
+  await type("Describe the target or purpose", "Open the fictional jobs site");
+  await type("Field purpose only, such as job title", "Enter a job title");
+  await click("Review lesson");
+  expect(host.textContent).toContain("Review browser lesson");
+  expect(host.textContent).toContain("Stop for review");
+  expect(host.textContent).not.toMatch(
+    /demo\.invalid|PRIVATE|Private page title|token=|password|Hidden label/,
+  );
+  expect(fixture.writes).not.toHaveBeenCalled();
+  expect(button("Save workflow draft")).toBeUndefined();
+}
+
+it("proposes only the reviewed browser lesson and leaves acceptance for skill review", async () => {
+  await reviewRecording();
+  await click("Propose a skill");
+  expect(fixture.writes).toHaveBeenCalledExactlyOnceWith("skills.propose_lesson", {
+    name: "Check illustration listings",
+    description: "Find illustration roles",
+    body: expect.stringContaining("2. Fill a field — Enter a job title\n3. Stop for review"),
+  });
+  expect(button("Review skill")).toBeDefined();
+});
+
+it("hands the reviewed browser lesson to this chat draft without writes or recorded values", async () => {
+  await reviewRecording();
+  await click("Adapt in chat");
+  expect(adapt).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("1. Open the site — Open the fictional jobs site"),
+  );
+  expect(adapt.mock.calls[0]![0]).not.toMatch(
+    /demo\.invalid|PRIVATE|Private page title|token=|password|Hidden label/,
+  );
+  expect(fixture.writes).not.toHaveBeenCalled();
+});
+
+it("refreshes a stale recording selection and keeps the typed lesson when returning", async () => {
+  setRecording();
+  await fill();
+  fixture.steps[0]!.tab_id = "old-tab";
+  await click("Use a browser recording");
+  await click(recordingLabel);
+  await click("Use these steps");
+  expect(host.textContent).toContain("This recording has changed.");
+  expect(button("Use these steps")).toBeUndefined();
+  expect(fixture.retry).toHaveBeenCalledTimes(2);
+  setRecording();
+  await click(recordingLabel);
+  await click("Use these steps");
+  await click("Close");
+  await click("Review lesson");
+  expect(host.textContent).toContain("Quote a banner order");
+  expect(fixture.writes).not.toHaveBeenCalled();
+});
+
+it("shows the picker in Hindi only for an owner with recording support", async () => {
+  prefs.set((p) => ({ ...p, language: "hi" }));
+  fixture.owner = false;
+  await render();
+  expect(button("ब्राउज़र की रिकॉर्डिंग इस्तेमाल करें")).toBeUndefined();
+  fixture.owner = true;
+  fixture.browser = false;
+  await render();
+  expect(button("ब्राउज़र की रिकॉर्डिंग इस्तेमाल करें")).toBeUndefined();
+  fixture.browser = true;
+  await render();
+  await click("ब्राउज़र की रिकॉर्डिंग इस्तेमाल करें");
+  expect(host.textContent).toContain("इस वर्कस्पेस में ब्राउज़र की कोई रिकॉर्डिंग नहीं है।");
 });

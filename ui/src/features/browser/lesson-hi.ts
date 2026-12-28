@@ -8,6 +8,11 @@ export const lessonHi = {
   "Ask for the file": "फ़ाइल माँगें",
   "Stop for review": "समीक्षा के लिए रुकें",
   "Teach this task": "यह काम सिखाएँ",
+  "Use a browser recording": "ब्राउज़र की रिकॉर्डिंग इस्तेमाल करें",
+  "Browser recording": "ब्राउज़र की रिकॉर्डिंग",
+  "No browser recordings in this workspace.": "इस वर्कस्पेस में ब्राउज़र की कोई रिकॉर्डिंग नहीं है।",
+  "Use these steps": "इन चरणों का इस्तेमाल करें",
+  "This recording has changed. Choose a recording again.": "यह रिकॉर्डिंग बदल गई है। फिर से रिकॉर्डिंग चुनें।",
   "Teaching records action types on this tab until review. No entered text or page labels. Leaving discards unsaved steps.":
     "समीक्षा तक इस टैब की क्रियाओं के प्रकार दर्ज होंगे। टाइप किया गया टेक्स्ट और पेज के लेबल नहीं लिए जाते। यहाँ से जाने पर बिना सहेजे चरण हट जाएँगे।",
   "Some actions failed. Check your steps.": "कुछ क्रियाएँ विफल रहीं। चरण जाँचें।",
