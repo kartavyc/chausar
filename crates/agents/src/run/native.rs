@@ -1,16 +1,18 @@
-//! Recovery evidence for ACP turns. The provider cannot supply these records.
+//! Recovery evidence for native programs. The provider cannot supply these records.
 
 use super::{Run, drive, removed, write};
 use chausar_kernel::{Code, Error, NewEvent, Result, Tx};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
-pub(super) fn opened(tx: &Tx, run: &Run, provider: &str) -> Result<()> {
-    record(tx, run, "acp_turn_opened", json!({ "provider_id": provider, "tracks_prompt_dispatch": true }))
+pub(super) fn opened(tx: &Tx, run: &Run, provider: &str, acp: bool) -> Result<()> {
+    let kind = if acp { "acp_turn_opened" } else { "native_turn_opened" };
+    record(tx, run, kind, json!({ "provider_id": provider, "tracks_prompt_dispatch": true }))
 }
 
-pub(super) fn prompt_dispatching(tx: &Tx, run: &Run, provider: &str) -> Result<()> {
-    record(tx, run, "acp_prompt_dispatching", json!({ "provider_id": provider }))
+pub(super) fn prompt_dispatching(tx: &Tx, run: &Run, provider: &str, acp: bool) -> Result<()> {
+    let kind = if acp { "acp_prompt_dispatching" } else { "native_prompt_dispatching" };
+    record(tx, run, kind, json!({ "provider_id": provider }))
 }
 
 pub(super) fn dispatching(tx: &Tx, run: &Run, provider: &str, approval_id: Option<&str>) -> Result<()> {
@@ -61,7 +63,7 @@ fn prompt_may_have_run(tx: &Tx, run: &Run) -> Result<bool> {
     Ok(tx
         .prepare_cached(
             "SELECT 1 FROM events WHERE entity_id=?1 AND workspace_id=?2 AND topic='runs'
-             AND data->>'$.turn'=?3 AND (kind='acp_prompt_dispatching' OR (
+             AND data->>'$.turn'=?3 AND (kind IN ('acp_prompt_dispatching','native_prompt_dispatching') OR (
                  kind='acp_turn_opened' AND ?4 AND coalesce(data->>'$.tracks_prompt_dispatch', 0)=0
              ))",
         )?
@@ -73,11 +75,15 @@ pub(super) fn may_have_acted(tx: &Tx, run: &Run) -> Result<bool> {
 }
 
 pub(super) fn opened_provider(tx: &Tx, run: &Run) -> Result<Option<String>> {
+    provider_for(tx, run, true)
+}
+
+fn provider_for(tx: &Tx, run: &Run, include_native: bool) -> Result<Option<String>> {
     Ok(tx
         .query_row(
             "SELECT data->>'$.provider_id' FROM events WHERE entity_id=? AND workspace_id=? AND topic='runs'
-         AND kind='acp_turn_opened' AND data->>'$.turn'=?",
-            params![run.id, run.workspace_id, run.turn],
+         AND (kind='acp_turn_opened' OR (? AND kind='native_turn_opened')) AND data->>'$.turn'=?",
+            params![run.id, run.workspace_id, include_native, run.turn],
             |r| r.get(0),
         )
         .optional()?)
@@ -87,7 +93,7 @@ pub(super) fn opened_provider(tx: &Tx, run: &Run) -> Result<Option<String>> {
 /// history. Release its binding before recovery or another turn in this chat can restore it.
 pub(super) fn discard_session(tx: &Tx, run: &Run) -> Result<()> {
     if run.turn_open
-        && let Some(provider) = opened_provider(tx, run)?
+        && let Some(provider) = provider_for(tx, run, false)?
     {
         crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), Some(&provider))?;
     }
@@ -109,7 +115,9 @@ pub(super) fn fail_if_dispatched(tx: &Tx, run: &Run, taken: Option<&str>) -> Res
     let error = Error::new(Code::Uncertain, message).recovery(
         "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
     );
-    discard_session(tx, run)?;
+    if let Some(provider) = opened_provider(tx, run)? {
+        crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), Some(&provider))?;
+    }
     write::close_broken(tx, &run.id, write::CRASHED)?;
     crate::toolbox::lose_turn(tx, &run.id, run.turn)?;
     crate::permit::abandoned(tx, &run.id)?;

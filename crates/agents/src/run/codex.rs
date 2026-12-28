@@ -206,6 +206,9 @@ fn settle(k: &Kernel, run: &Run, found: Option<(String, Receipt, Reply)>) -> Res
         {
             return finish(tx, &current, &provider, &reply).map(Some);
         }
+        if let Some(failed) = super::native::fail_if_dispatched(tx, &current, None)? {
+            return Ok(Some(failed));
+        }
         write::close_broken(tx, &run.id, write::CRASHED)?;
         crate::toolbox::lose_turn(tx, &run.id, run.turn)?;
         let error = Error::new(Code::Uncertain, "This work was stopped.")

@@ -152,25 +152,7 @@ impl Acp {
         let params = json!({ "sessionId": session, "prompt": blocks });
         let mut stopping = None::<tokio::time::Instant>;
         let mut asks = Asks::default();
-        let native = if req.own_tools { req.tools.native_prompt_guard()? } else { None };
-        let private = req.prompt_guard.clone();
-        let cancel = req.cancel.clone();
-        let guard = (native.is_some() || private.is_some()).then(|| {
-            let dispatch: DispatchGuard = std::sync::Arc::new(move |write| {
-                if cancel.is_cancelled() {
-                    return Err(fault::stopped());
-                }
-                if let Some(check) = &private {
-                    check()?;
-                }
-                if let Some(check) = &native {
-                    return check(write);
-                }
-                write();
-                Ok(())
-            });
-            dispatch
-        });
+        let guard = Some(req.prompt_dispatch_guard()?);
         let answer = {
             let mut call = std::pin::pin!(peer.call_dispatch_guarded("session/prompt", params, TURN, guard));
             loop {

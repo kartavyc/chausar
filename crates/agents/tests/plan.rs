@@ -2,7 +2,7 @@
 //! anything happens, whatever the model calls and at whatever level the agent works.
 mod common;
 use chausar_kernel::Code;
-use chausar_providers::runtime::{OwnAct, OwnKind};
+use chausar_providers::runtime::{Capabilities, OwnAct, OwnKind, Runtime};
 use chausar_providers::testkit::{Scripted, Step, answer, call};
 use common::*;
 use serde_json::{Value, json};
@@ -99,6 +99,7 @@ async fn a_program_uses_nothing_of_its_own_before_the_yes() {
         wait: Duration::from_secs(20),
     };
     let d = Desk::new(Scripted::new([build(), call("runs.plan", PLAN()), answer("Waiting.")])).await;
+    d.brain.can(Capabilities { executes: true, ..d.brain.capabilities() });
     d.brain.then([build(), answer("Built.")]);
     let lead = text(&d.lead().await, "id");
     d.ok("agents.update", json!({ "id": lead, "autonomy": "autonomous", "plan_first": true })).await;

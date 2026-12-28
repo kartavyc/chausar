@@ -85,12 +85,16 @@ impl Revocation {
             if !(run.state == RunState::Checking || (run.state == RunState::Working && run.turn_open)) {
                 continue;
             }
-            let dispatched = run.turn_open && native::dispatched(tx, &run)?;
-            if !dispatched && !leases.runs.contains(&run.id) && (!run.turn_open || run.tools.is_some()) {
+            let opened = if run.turn_open { native::opened_provider(tx, &run)? } else { None };
+            let may_have_acted = native::may_have_acted(tx, &run)?;
+            let dispatched = may_have_acted || run.turn_open && native::dispatched(tx, &run)?;
+            if !dispatched
+                && !leases.runs.contains(&run.id)
+                && (opened.is_some() || !run.turn_open || run.tools.is_some())
+            {
                 continue;
             }
-            let acp = if run.turn_open { native::opened_provider(tx, &run)? } else { None };
-            let provider = acp.clone().or_else(|| live.provider(&run));
+            let provider = opened.clone().or_else(|| live.provider(&run));
             let choice =
                 provider.as_ref().map(|id| Choice { provider_id: Some(id.clone()), ..Default::default() });
             // A lease may already be in use before the live writer is registered. The current
@@ -99,7 +103,7 @@ impl Revocation {
                 (!leases.runs.contains(&run.id) && run.choice.provider_id.is_some()).then_some(&run.choice)
             });
             if !dispatched
-                && acp.is_none()
+                && opened.is_none()
                 && hub
                     .as_deref()
                     .zip(choice)
@@ -110,9 +114,8 @@ impl Revocation {
             let calls = tx
                 .prepare_cached("SELECT 1 FROM run_calls WHERE run_id=? AND turn=?")?
                 .exists(params![run.id, run.turn])?;
-            // Native programs can act without a tool event. Only ACP has dispatch evidence.
-            let uncertain =
-                native::may_have_acted(tx, &run)? || acp.is_none() || calls || super::reopen::routine(&run);
+            // Without dispatch tracking, an older native turn could have acted without a tool event.
+            let uncertain = may_have_acted || opened.is_none() || calls || super::reopen::routine(&run);
             cut(tx, &run, after, provider.as_deref(), uncertain)?;
             stopped.insert(run.id);
         }

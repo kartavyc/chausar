@@ -157,6 +157,10 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
                     continue;
                 }
                 if run.turn_open {
+                    // Codex can prove that an accepted turn finished without starting another turn.
+                    if super::codex::recover(k, &run).await? {
+                        return Ok(());
+                    }
                     let failed = k.db().write(|tx| {
                         if !super::holds(tx, id, run.turn)? {
                             return Ok(None);
@@ -181,9 +185,6 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
                             }
                             Ok(())
                         })?;
-                        return Ok(());
-                    }
-                    if super::codex::recover(k, &run).await? {
                         return Ok(());
                     }
                     k.db().write(|tx| {

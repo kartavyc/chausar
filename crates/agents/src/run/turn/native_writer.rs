@@ -1,4 +1,4 @@
-//! Authorize ACP writes that can release the program's own tools.
+//! Authorize program writes at the pipe and record possible native effects.
 
 use super::TurnTools;
 use crate::run::{get, holds, native};
@@ -9,18 +9,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 impl TurnTools {
-    pub(super) fn native_prompt(&self) -> Result<DispatchGuard> {
-        let check = self.native_authorization(None)?;
+    pub(super) fn native_prompt(&self, writable: bool) -> Result<DispatchGuard> {
+        let check = self.native_authorization(writable, None)?;
         let db = self.ctx.k.db().clone();
         let actor = self.ctx.actor.to_string();
         let (run, provider) = (self.run.clone(), self.provider.provider_id.clone());
+        let acp = self.provider.runtime.unattributed_tool_steps();
         let recorded = AtomicBool::new(false);
         Ok(Arc::new(move |write| {
-            if !recorded.load(Ordering::Relaxed) {
+            if writable && !recorded.load(Ordering::Relaxed) {
                 // Commit evidence before the first pipe poll, even if the engine dies while writing.
                 db.write_as(&actor, |tx| {
                     check(tx)?;
-                    native::prompt_dispatching(tx, &run, &provider)
+                    native::prompt_dispatching(tx, &run, &provider, acp)
                 })?;
                 recorded.store(true, Ordering::Relaxed);
             }
@@ -40,7 +41,7 @@ impl TurnTools {
         let request_id = act
             .map(|act| act.request_id.as_deref().filter(|id| !id.is_empty()).ok_or_else(stopped))
             .transpose()?;
-        let check = self.native_authorization(act.map(crate::permit::act_facts))?;
+        let check = self.native_authorization(true, act.map(crate::permit::act_facts))?;
         let db = self.ctx.k.db().clone();
         let actor = self.ctx.actor.to_string();
         db.write_as(&actor, |tx| {
@@ -62,7 +63,11 @@ impl TurnTools {
         }))
     }
 
-    fn native_authorization(&self, facts: Option<Facts>) -> Result<impl Fn(&Tx) -> Result<()> + use<>> {
+    fn native_authorization(
+        &self,
+        writable: bool,
+        facts: Option<Facts>,
+    ) -> Result<impl Fn(&Tx) -> Result<()> + use<>> {
         let ctx = self.ctx.clone();
         let hub = ctx.k.ext::<ProviderHub>().ok_or_else(stopped)?;
         let (run, provider, cancel) = (self.run.clone(), self.provider.clone(), self.cancel.clone());
@@ -70,10 +75,15 @@ impl TurnTools {
             if cancel.is_cancelled()
                 || ctx.k.stopping().is_cancelled()
                 || !holds(tx, &run.id, run.turn)?
-                || crate::plan::closed(tx, &run.agent_id, &run.id)?
                 || chausar_kernel::hold::is_held(tx, &run.workspace_id)?
                 || !crate::access::run_is_allowed(tx, &get(tx, &run.id)?)?
                 || hub.taken_away(tx, &run.workspace_id, &provider)?.is_some()
+            {
+                return Err(stopped());
+            }
+            if writable
+                && (crate::plan::closed(tx, &run.agent_id, &run.id)?
+                    || crate::agent::autonomy(tx, &run.agent_id, &run.id)? < run.autonomy)
             {
                 return Err(stopped());
             }

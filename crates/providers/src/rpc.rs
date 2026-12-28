@@ -2,7 +2,7 @@
 //! use it; they differ only in whether messages carry `"jsonrpc": "2.0"`.
 
 use crate::process::{Launch, Process};
-use crate::runtime::{DispatchGuard, PromptGuard};
+use crate::runtime::DispatchGuard;
 use chausar_kernel::approval::native::Reply;
 use chausar_kernel::{Error, Result};
 use serde_json::{Value, json};
@@ -115,26 +115,7 @@ impl Peer {
         params: Value,
         limit: Duration,
     ) -> std::result::Result<Value, CallError> {
-        self.call_guarded(method, params, limit, None).await
-    }
-
-    pub(crate) async fn call_guarded(
-        &self,
-        method: &str,
-        params: Value,
-        limit: Duration,
-        guard: Option<&PromptGuard>,
-    ) -> std::result::Result<Value, CallError> {
-        let guard = guard.map(|guard| {
-            let guard = guard.clone();
-            let dispatch: DispatchGuard = std::sync::Arc::new(move |write| {
-                guard()?;
-                write();
-                Ok(())
-            });
-            dispatch
-        });
-        self.call_dispatch_guarded(method, params, limit, guard).await
+        self.call_dispatch_guarded(method, params, limit, None).await
     }
 
     pub(crate) async fn call_dispatch_guarded(

@@ -1,6 +1,6 @@
 //! A child program that speaks JSON, one value per line, on its standard streams.
 
-use crate::runtime::{DispatchGuard, PromptGuard};
+use crate::runtime::DispatchGuard;
 use chausar_kernel::approval::native::{NativePermissionDelivery as Delivery, Reply};
 use chausar_kernel::{Code, Error, Result};
 use serde_json::Value;
@@ -292,21 +292,6 @@ impl Process {
     /// Queue one message. `false` means the program is gone.
     pub async fn send(&self, v: &Value) -> bool {
         self.queue(v, None).await
-    }
-
-    pub(crate) async fn send_guarded(&self, v: &Value, guard: Option<&PromptGuard>) -> Result<bool> {
-        let Some(guard) = guard else { return Ok(self.send(v).await) };
-        let guard = guard.clone();
-        self.send_dispatch_guarded(
-            v,
-            Arc::new(move |dispatch| {
-                guard()?;
-                dispatch();
-                Ok(())
-            }),
-            None,
-        )
-        .await
     }
 
     pub(crate) async fn send_dispatch_guarded(

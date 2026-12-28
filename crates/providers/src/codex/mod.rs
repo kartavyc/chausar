@@ -370,6 +370,9 @@ impl Runtime for Codex {
     fn capabilities(&self) -> Capabilities {
         capabilities()
     }
+    fn tracks_native_prompt_dispatch(&self) -> bool {
+        true
+    }
     async fn models(&self) -> Result<Vec<ModelInfo>> {
         let s = self.server().await?;
         s.models().await.map_err(|e| failed(e, &s.peer))
@@ -477,9 +480,10 @@ impl Runtime for Codex {
                 return Err(fault::stopped());
             }
         }
+        let dispatch = req.prompt_dispatch_guard()?;
         let started = s
             .peer
-            .call_guarded("turn/start", p, server::QUICK, req.prompt_guard.as_ref())
+            .call_dispatch_guarded("turn/start", p, server::QUICK, Some(dispatch.clone()))
             .await
             .map_err(|e| failed(e, &s.peer))?;
         let turn =
@@ -492,7 +496,7 @@ impl Runtime for Codex {
 
         let mut late = vec![];
         let end = self
-            .follow(&s, &mut req, &events, &mut news, &mut map, &thread, &turn, &mut late, receipts)
+            .follow(&s, &mut req, &events, &mut news, &mut map, &thread, &turn, &mut late, receipts, dispatch)
             .await;
         drop(news); // Decline any queued consent before waiting for unsubscribe.
         let finish = match end {
@@ -614,6 +618,7 @@ impl Codex {
         turn: &str,
         late: &mut Vec<Input>,
         receipts: &mut Steering,
+        dispatch: DispatchGuard,
     ) -> Result<Finish> {
         let (mut steering, mut stopping) = (true, None::<tokio::time::Instant>);
         let interrupt = json!({ "threadId": thread, "turnId": turn });
@@ -655,7 +660,9 @@ impl Codex {
                     Some(parts) => {
                         let ticket = receipts.received();
                         let p = json!({ "threadId": thread, "expectedTurnId": turn, "input": input(&parts) });
-                        if let Err(e) = s.call("turn/steer", p).await {
+                        if let Err(e) = s.peer.call_dispatch_guarded(
+                            "turn/steer", p, server::QUICK, Some(dispatch.clone()),
+                        ).await {
                             tracing::debug!(error = %e, "too late to steer");
                             late.extend(parts);
                         } else {

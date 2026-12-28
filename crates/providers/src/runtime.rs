@@ -134,6 +134,29 @@ pub struct TurnRequest {
     /// what was accepted but came too late is handed back in `Ended::leftover`.
     pub steer: mpsc::Receiver<Vec<Input>>,
 }
+
+impl TurnRequest {
+    /// The final program write may wait behind setup or a full pipe. Check on each poll.
+    pub fn prompt_dispatch_guard(&self) -> Result<DispatchGuard> {
+        let native = self.tools.native_prompt_guard(self.own_tools)?;
+        let private = self.prompt_guard.clone();
+        let cancel = self.cancel.clone();
+        Ok(Arc::new(move |write| {
+            if cancel.is_cancelled() {
+                return Err(crate::fault::stopped());
+            }
+            if let Some(check) = &private {
+                check()?;
+            }
+            if let Some(check) = &native {
+                return check(write);
+            }
+            write();
+            Ok(())
+        }))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct McpAddress {
     pub url: String,
@@ -152,8 +175,8 @@ pub trait ToolHost: Send + Sync {
     async fn permit(&self, _act: &OwnAct) -> Result<Permit> {
         Ok(Permit::No)
     }
-    /// Record possible native activity before sending a prompt to a program with its own tools.
-    fn native_prompt_guard(&self) -> Result<Option<DispatchGuard>> {
+    /// Check the worker's authority on the pipe, recording possible native activity if writable.
+    fn native_prompt_guard(&self, _writable: bool) -> Result<Option<DispatchGuard>> {
         Ok(None)
     }
     /// Commit a record that a native action may run and return the guard for writing its approval.
@@ -362,6 +385,10 @@ pub enum SessionRemoval {
 #[async_trait]
 pub trait Runtime: Send + Sync {
     fn capabilities(&self) -> Capabilities;
+    /// The adapter uses the host's dispatch guard for prompts that could start native work.
+    fn tracks_native_prompt_dispatch(&self) -> bool {
+        false
+    }
     /// Whether tool observations lack a reliable link to the calls the host dispatched.
     fn unattributed_tool_steps(&self) -> bool {
         false

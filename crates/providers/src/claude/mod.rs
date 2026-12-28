@@ -204,7 +204,8 @@ impl Claude {
         // Messages nobody has answered yet.
         let mut open: Vec<(String, Vec<Input>, Option<usize>)> = vec![];
         let id = uuid::Uuid::new_v4().to_string();
-        p.send_guarded(&message(&id, first), req.prompt_guard.as_ref()).await?;
+        let dispatch = req.prompt_dispatch_guard()?;
+        p.send_dispatch_guarded(&message(&id, first), dispatch.clone(), None).await?;
         open.push((id, vec![], None));
         let (mut steering, mut stopping) = (true, None::<tokio::time::Instant>);
         loop {
@@ -279,7 +280,7 @@ impl Claude {
                         let ticket = receipts.received();
                         let id = uuid::Uuid::new_v4().to_string();
                         let sent = match content(&parts, attached).await {
-                            Ok(c) => p.send(&message(&id, c)).await,
+                            Ok(c) => p.send_dispatch_guarded(&message(&id, c), dispatch.clone(), None).await.unwrap_or(false),
                             Err(e) => {
                                 tracing::warn!(error = %e.message, "could not pass on an attachment");
                                 false
@@ -343,6 +344,9 @@ async fn content(parts: &[Input], attached: &Private) -> Result<Vec<Value>> {
 impl Runtime for Claude {
     fn capabilities(&self) -> Capabilities {
         capabilities()
+    }
+    fn tracks_native_prompt_dispatch(&self) -> bool {
+        true
     }
     /// Claude Code has no list to ask for. These names always mean its newest model of that size.
     async fn models(&self) -> Result<Vec<ModelInfo>> {

@@ -64,11 +64,11 @@ async fn work_that_may_only_think_cannot_act_whatever_the_model_tries() {
     ] {
         assert_eq!(d.ok(op, i).await, json!([]), "{op}");
     }
-    // The same agent with all it has is as free as ever.
+    // The same API model with its full host tool list can do the work through Chausar.
     d.brain.then([call("fixture.note", json!({ "text": "y" })), answer("Noted.")]);
     let a = d.ok("agents.ask", json!({ "prompt": "Note this", "tools": ["*"] })).await;
     let s = d.brain.last().expect("a turn");
-    assert!(s.had_mcp && s.own_tools && !s.tools.is_empty());
+    assert!(s.had_mcp && !s.own_tools && !s.tools.is_empty());
     assert_eq!(only_run(&d, &a["run_id"]).await["tools"], Value::Null);
     assert_eq!(d.world.noted.load(Ordering::SeqCst), 1);
 }

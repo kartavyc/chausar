@@ -27,6 +27,8 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(test)]
+mod dispatch_tests;
 mod events;
 mod failed;
 mod native_writer;
@@ -122,8 +124,8 @@ impl ToolHost for TurnTools {
         self.host.permit(act).await
     }
 
-    fn native_prompt_guard(&self) -> Result<Option<DispatchGuard>> {
-        Ok(Some(self.native_prompt()?))
+    fn native_prompt_guard(&self, writable: bool) -> Result<Option<DispatchGuard>> {
+        Ok(Some(self.native_prompt(writable)?))
     }
 
     async fn before_native_action(
@@ -211,8 +213,22 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
 
     // A program's own tools change things the engine cannot see, so it has them only while the run
     // may change anything, and loses them the moment it may not.
-    let mut free =
-        if !answer_only && run.tools.is_none() { Free::take(k, &a.id, &run.id).await? } else { None };
+    let unattributed = r.runtime.unattributed_tool_steps();
+    let native_runtime = r.runtime.capabilities().executes || unattributed;
+    let read_only_at_suggest = !unattributed
+        && (r.runtime.tracks_native_prompt_dispatch()
+            || hub.is_codex(&r.provider_id)
+            || r.provider_id == chausar_providers::claude::ID);
+    let mut free = if native_runtime
+        && !answer_only
+        && run.tools.is_none()
+        && !(read_only_at_suggest
+            && k.db().read(|db| agent::autonomy(db, &a.id, &run.id))? == chausar_kernel::Autonomy::Suggest)
+    {
+        Free::take(k, &a.id, &run.id).await?
+    } else {
+        None
+    };
     // Open the turn: from here a restart knows something was in progress.
     let mut codex = None;
     let mut attempt = None;
@@ -274,7 +290,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?)
     };
     let none = answer_only || run.tools.as_ref().is_some_and(Vec::is_empty);
-    let tracked_tools = (!none && r.runtime.unattributed_tool_steps()).then(|| {
+    let guarded_tools = (native_runtime || r.runtime.tracks_native_prompt_dispatch()).then(|| {
         Arc::new(TurnTools {
             host: tools.clone(),
             calls: Semaphore::new(Semaphore::MAX_PERMITS),
@@ -285,7 +301,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             cancel: turn_cancel.clone(),
         })
     });
-    let tools: Arc<dyn ToolHost> = tracked_tools.as_ref().map_or(tools, |host| host.clone());
+    let tools: Arc<dyn ToolHost> = guarded_tools.as_ref().map_or(tools, |host| host.clone());
     let lease = if none { None } else { Some(crate::mcp::lend(k, tools.clone()).await?) };
     // ACP gives the runtime its working directory even when its own tools are off.
     let private = answer_only.then(PrivateDir::new).transpose()?;
@@ -340,7 +356,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         accepted: false,
         names,
         private_calls: HashSet::new(),
-        pending_tool_steps: tracked_tools.is_some().then(Vec::new),
+        pending_tool_steps: (!none && unattributed).then(Vec::new),
         unsettled_host_call: false,
         unclassified_tool_stream: false,
         provider_session: s.id.clone(),
@@ -400,10 +416,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         };
         // Codex and Claude Code can change files without asking. Apply the current ceiling
         // just before dispatch, including when a backup provider is used.
-        let reviewed =
-            suggest && (hub.is_codex(&t.r.provider_id) || t.r.provider_id == chausar_providers::claude::ID);
         req.network = !answer_only && !scoped && t.agent.profile.network && !suggest;
-        req.own_tools = t.run.tools.is_none() && free.is_some() && !reviewed;
+        req.own_tools = free.is_some() && !(suggest && read_only_at_suggest);
         let gone = super::removed::watch(k, &hub, &ws, &account, news);
         tokio::pin!(gone);
         let work = runtime.turn_tracked(req, events, &mut receipts);
@@ -496,7 +510,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         // It would not end by itself and is being killed as a group: that takes a moment.
         tokio::time::sleep(plan::free::KILLED).await;
     }
-    if let Some(host) = tracked_tools {
+    if let Some(host) = guarded_tools {
         host.calls.close();
         if host.calls.available_permits() != Semaphore::MAX_PERMITS {
             t.unsettled_host_call = true;
@@ -669,8 +683,9 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     )?;
     let mut run = get(tx, &run.id)?;
     run.autonomy = agent::autonomy(tx, &run.agent_id, &run.id)?;
-    if r.runtime.unattributed_tool_steps() {
-        native::opened(tx, &run, &r.provider_id)?;
+    let acp = r.runtime.unattributed_tool_steps();
+    if acp || r.runtime.tracks_native_prompt_dispatch() {
+        native::opened(tx, &run, &r.provider_id, acp)?;
     }
     if inputs.is_empty() {
         inputs.push(context::Told {

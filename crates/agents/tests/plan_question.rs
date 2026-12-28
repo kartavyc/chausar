@@ -1,6 +1,7 @@
 //! What the owner says yes to is exactly the plan they read, and one plan only.
 mod common;
 use chausar_kernel::{Actor, Code, Role};
+use chausar_providers::runtime::{Capabilities, Runtime};
 use chausar_providers::testkit::{Scripted, Seen, Step, answer, call};
 use common::*;
 use serde_json::{Value, json};
@@ -20,7 +21,9 @@ fn note() -> Step {
 /// A plan-first agent whose turns are these, with the work under way and waiting for the owner.
 async fn desk<const N: usize>(turns: [Vec<Step>; N]) -> (Desk, String, String) {
     let mut turns = turns.into_iter();
-    let d = Desk::new(Scripted::new(turns.next().expect("a turn"))).await;
+    let brain = Scripted::new(turns.next().expect("a turn"));
+    brain.can(Capabilities { executes: true, ..brain.capabilities() });
+    let d = Desk::new(brain).await;
     for t in turns {
         d.brain.then(t);
     }

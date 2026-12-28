@@ -109,8 +109,8 @@ async fn ok(c: &Ctx, op: &str, input: Value) -> Value {
 async fn list_backup(c: &Ctx) {
     ok(c, "providers.set_fallback", json!({ "providers": [{ "id": "second" }] })).await;
 }
-async fn ask(c: &Ctx) -> String {
-    let asked = json!({ "background": true, "prompt": "Write the weekly report.", "tools": ["*"] });
+async fn ask(c: &Ctx, tools: &[&str]) -> String {
+    let asked = json!({ "background": true, "prompt": "Write the weekly report.", "tools": tools });
     ok(c, "agents.ask", asked).await["run_id"].as_str().unwrap().to_string()
 }
 async fn until(c: &Ctx, id: &str, state: &str) -> Value {
@@ -139,7 +139,7 @@ async fn said(c: &Ctx, run: &Value) -> String {
 async fn work_that_had_done_nothing_yet_goes_on_with_the_listed_backup() {
     let (k, c, one, two) = two(Plays::Thinks).await;
     list_backup(&c).await;
-    let id = ask(&c).await;
+    let id = ask(&c, &[]).await;
     eventually("the first account to be at work", || one.asked().len() == 1).await;
     ok(&c, "providers.disconnect", json!({ "id": "first" })).await;
 
@@ -157,22 +157,42 @@ async fn work_that_had_done_nothing_yet_goes_on_with_the_listed_backup() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_writable_prompt_without_tool_events_requires_review_when_cancelled() {
+    let (k, c, one, two) = two(Plays::Thinks).await;
+    list_backup(&c).await;
+    let id = ask(&c, &["*"]).await;
+    eventually("the first account received the writable prompt", || one.asked().len() == 1).await;
+    ok(&c, "providers.disconnect", json!({ "id": "first" })).await;
+
+    let run = until(&c, &id, "failed").await;
+    assert_eq!(run["error"]["code"], "uncertain");
+    assert_eq!(ok(&c, "runs.calls", json!({ "id": id })).await, json!([]));
+    assert_eq!(record(&k), json!({ "turn": 1, "provider_id": "first", "calls": 0, "acted": true }));
+    assert!(two.asked().is_empty());
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn after_a_command_of_its_own_nothing_goes_on_until_the_owner_says_so() {
     let (k, c, one, two) = two(Plays::Acts).await;
     list_backup(&c).await;
-    let id = ask(&c).await;
+    let id = ask(&c, &["*"]).await;
     let sql = "SELECT EXISTS(SELECT 1 FROM message_parts WHERE body LIKE '%make report%')";
     let shown = || k.db().read(|db| Ok(db.query_row(sql, [], |r| r.get::<_, bool>(0))?)).unwrap();
     eventually("the command to be seen", shown).await;
     ok(&c, "providers.disconnect", json!({ "id": "first" })).await;
 
     let run = until(&c, &id, "failed").await;
-    assert!(run["error"]["message"].as_str().unwrap().starts_with("Claude one was taken out of use"));
-    assert!(run["error"]["recovery"].as_str().unwrap().contains("Check the steps before trying again"));
+    assert_eq!(run["error"]["code"], "uncertain");
     assert_eq!(record(&k)["acted"], true);
     assert_eq!((one.asked().len(), two.asked().len()), (1, 0));
 
-    ok(&c, "runs.resume", json!({ "id": id })).await;
+    assert_eq!(
+        c.call("runs.resume", json!({ "id": id })).await.unwrap_err().code,
+        chausar_kernel::Code::Uncertain
+    );
+    ok(&c, "providers.set_default", json!({ "id": "second" })).await;
+    ok(&c, "runs.resume", json!({ "id": id, "note": "I checked the report. Summarize what remains." })).await;
     assert_eq!(until(&c, &id, "done").await["result"], "Finished by two");
     k.shutdown().await;
 }
@@ -180,7 +200,7 @@ async fn after_a_command_of_its_own_nothing_goes_on_until_the_owner_says_so() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_only_account_left_is_not_a_choice_for_work_begun_on_another() {
     let (k, c, one, two) = two(Plays::Thinks).await;
-    let id = ask(&c).await;
+    let id = ask(&c, &[]).await;
     eventually("the first account to be at work", || one.asked().len() == 1).await;
     ok(&c, "providers.disconnect", json!({ "id": "first" })).await;
 
@@ -208,7 +228,7 @@ async fn an_agent_told_to_wait_does_not_use_the_shared_backup() {
     list_backup(&c).await;
     let lead = ok(&c, "agents.lead", json!({})).await["id"].clone();
     ok(&c, "agents.update", json!({ "id": lead, "provider_id": "first", "wait_for_ai": true })).await;
-    let id = ask(&c).await;
+    let id = ask(&c, &[]).await;
     eventually("the first account to be at work", || one.asked().len() == 1).await;
     ok(&c, "providers.disconnect", json!({ "id": "first" })).await;
     let run = until(&c, &id, "waiting").await;
@@ -228,7 +248,7 @@ async fn a_tool_that_ran_is_kept_on_record_and_never_run_again() {
     let k = start(testkit::temp_home(), account(&first), account(&second), &world).await;
     let c = testkit::owner(&k);
     list_backup(&c).await;
-    let id = ask(&c).await;
+    let id = ask(&c, &["*"]).await;
     eventually("the note to be written", || first.last().is_some_and(|s| s.results.len() == 1)).await;
     ok(&c, "providers.disconnect", json!({ "id": "first" })).await;
 
