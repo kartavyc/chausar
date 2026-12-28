@@ -544,7 +544,7 @@ impl Store {
         }
         self.check_quota(ws, &sha, size)?;
         let seen = if let Some(want) = o.expect_version {
-            let found = self.sync(ws, loc, "outside")?;
+            let found = self.sync_checked(ws, loc, "outside", access.as_ref())?;
             let now = found.as_ref().map_or(0, |f| f.version);
             if now != want {
                 return Err(version_changed(&loc.rel, now));
@@ -557,15 +557,15 @@ impl Store {
         let mtime = mtime_of(tmp);
         self.with_blob(tmp, &sha, |commit| {
             let check = |tx: &Tx, old: Option<&File>| {
+                if let Some(access) = &access {
+                    access.check(tx, ws)?;
+                }
                 crate::kept::refuse_key(tx, ws, &loc.rel.key(), loc.rel.as_str())?;
                 if let Some(want) = o.expect_version
                     && (old.map_or(0, |f| f.version) != want
                         || old.map(|f| &f.id) != seen.as_ref().map(|f| &f.id))
                 {
                     return Err(version_changed(&loc.rel, old.map_or(0, |f| f.version)));
-                }
-                if let Some(access) = &access {
-                    access.check(tx, ws)?;
                 }
                 if let Some(guard) = guard {
                     (guard.check)(tx)?;
@@ -711,6 +711,16 @@ impl Store {
 
     /// Bring the row for one location in line with the disk. Returns the live file, if any.
     pub fn sync(&self, ws: &str, loc: &Located, actor: &str) -> Result<Option<File>> {
+        self.sync_checked(ws, loc, actor, None)
+    }
+
+    fn sync_checked(
+        &self,
+        ws: &str,
+        loc: &Located,
+        actor: &str,
+        access: Option<&crate::http::UploadAccess>,
+    ) -> Result<Option<File>> {
         let row = self.by_path(ws, &loc.rel)?;
         let meta = match std::fs::symlink_metadata(&loc.disk) {
             Ok(m) if m.is_file() => m,
@@ -719,6 +729,9 @@ impl Store {
                 if let Some(f) = row {
                     // Removed outside Chausar: the last version is safe in the store, so it goes to the trash.
                     self.k.db().write_as(actor, |tx| {
+                        if let Some(access) = access {
+                            access.check(tx, ws)?;
+                        }
                         if get_row(tx, ws, &f.id).is_ok_and(|now| now.state == FileState::Live && now.version == f.version)
                             && matches!(std::fs::symlink_metadata(&loc.disk), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
                         {
@@ -750,7 +763,10 @@ impl Store {
             mime::sniff(loc.rel.name(), &head_of(&loc.disk)?)
         };
         let saved = self.with_blob(&loc.disk, &sha, |commit| {
-            let check = |_: &Tx, old: Option<&File>| {
+            let check = |tx: &Tx, old: Option<&File>| {
+                if let Some(access) = access {
+                    access.check(tx, ws)?;
+                }
                 if old.map(|f| (&f.id, f.version)) != row.as_ref().map(|f| (&f.id, f.version))
                     || !std::fs::symlink_metadata(&loc.disk).is_ok_and(|m| m.is_file() && m.len() == size)
                     || mtime_of(&loc.disk) != mtime
@@ -1175,6 +1191,7 @@ mod tests {
         let access = crate::http::UploadAccess {
             admitted: chausar_server::Admitted { actor: Actor::Owner, device: None },
             owner_draft: false,
+            expected_access: None,
             upload_key: None,
             interrupted: Default::default(),
         };

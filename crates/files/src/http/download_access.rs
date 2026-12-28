@@ -25,8 +25,11 @@ impl DownloadAccess {
     }
 
     pub(super) fn link(k: &Kernel, links: Arc<Links>, issued: Issued) -> Result<Self> {
-        let connection = match &issued.who {
-            Actor::Person { device_id, .. } if k.ext::<Sessions>().is_some() => {
+        let connection = match (&issued.device, &issued.who) {
+            (Some(device), actor) => {
+                Some(ConnectionGuard::track(k, device, paired_owner(actor)).map_err(|_| no_such_file())?)
+            }
+            (None, Actor::Person { device_id, .. }) if k.ext::<Sessions>().is_some() => {
                 // A link can still be used when the maker's role has changed but still allows reading.
                 Some(ConnectionGuard::track(k, device_id, None).map_err(|_| no_such_file())?)
             }
@@ -56,7 +59,7 @@ impl DownloadAccess {
                     return Err(no_such_file());
                 }
                 if let Some(connection) = &self.connection {
-                    connection.check(&self.k, None).map_err(|_| no_such_file())?;
+                    connection.check(&self.k, paired_owner(&issued.who)).map_err(|_| no_such_file())?;
                 }
                 if !links.still_open(issued, self.k.now()) {
                     return Err(no_such_file());
@@ -99,4 +102,10 @@ impl DownloadAccess {
             None => std::future::pending().await,
         }
     }
+}
+
+// An owner link was issued with owner authority. Other paired people may
+// keep reading across a role change that leaves their Files access intact.
+fn paired_owner(actor: &Actor) -> Option<&Actor> {
+    (*actor == Actor::Owner).then_some(actor)
 }

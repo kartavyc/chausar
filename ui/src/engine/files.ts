@@ -26,6 +26,7 @@ function filePath(id: string, version?: number | null) {
 
 type Transfer = {
   attempt: { id: string; path?: string };
+  expectedAccess?: string;
   signal: AbortSignal;
   report: (loaded: number) => void;
 };
@@ -86,7 +87,11 @@ export function useFiles() {
         const path = retryPath ?? `${folder}/${stem}${n > 1 ? ` ${n}` : ""}${ext}`;
         const guard = ownerDraft ? "&owner_draft=true" : "";
         const receipt = tracking ? "&upload_id=" + encodeURIComponent(tracking.attempt.id) : "";
-        const url = `/files?expect_version=0&path=${encodeURIComponent(path)}${guard}${receipt}`;
+        const review =
+          tracking?.expectedAccess === undefined
+            ? ""
+            : "&expected_access=" + encodeURIComponent(tracking.expectedAccess);
+        const url = `/files?expect_version=0&path=${encodeURIComponent(path)}${guard}${receipt}${review}`;
         const auth = {
           ...headers(server, workspace),
           "content-type": file.type || "application/octet-stream",

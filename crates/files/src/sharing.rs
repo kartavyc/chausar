@@ -140,17 +140,19 @@ pub fn register(s: &mut Setup) {
             let expires = now + minutes * MINUTE;
             let links = http::links(&c.k)?;
             if !i.outside {
-                let (made, url) = links.issue(&ws, &f.id, version, &c.actor, http::LinkOptions { made_at: now, expires_at: expires, download: i.download, outside: false });
+                let (made, url) = links.issue_for(&ws, &f.id, version, &c, http::LinkOptions { made_at: now, expires_at: expires, download: i.download, outside: false })?;
                 return Ok(LinkOut { url, expires_at: expires, id: made.id });
             }
             let key = format!("link:{ws}:{}:{}", f.id, uuid::Uuid::new_v4().simple());
             let summary = format!("Let anyone who has the link read {}, for {minutes} minutes", f.name);
-            let (actor, file, who_ws, download) = (c.actor.clone(), f.id.clone(), ws.clone(), i.download);
+            let (issuer, file, download) = (c.clone(), f.id.clone(), i.download);
             let l = links.clone();
             let receipt = c
                 .external("files.link", &key, &summary, json!({"file": f.id, "version": version, "minutes": minutes}), || async move {
-                    let (made, url) = l.issue(&who_ws, &file, version, &actor, http::LinkOptions { made_at: now, expires_at: expires, download, outside: true });
-                    Dispatch::Confirmed(json!({"url": url, "expires_at": expires, "id": made.id}))
+                    match l.issue_for(&ws, &file, version, &issuer, http::LinkOptions { made_at: now, expires_at: expires, download, outside: true }) {
+                        Ok((made, url)) => Dispatch::Confirmed(json!({"url": url, "expires_at": expires, "id": made.id})),
+                        Err(error) => Dispatch::Rejected(error),
+                    }
                 })
                 .await?;
             let out: LinkOut = serde_json::from_value(receipt.response.unwrap_or(Value::Null))

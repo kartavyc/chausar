@@ -113,12 +113,19 @@ export function useTeamPostFiles({
     setError(undefined);
     try {
       for (const item of files) {
-        if (!(await checkAudience())) break;
+        const expectedAccess = source.get().draft?.expected_access;
+        if (
+          !expectedAccess ||
+          !(await checkAudience()) ||
+          source.get().draft?.expected_access !== expectedAccess
+        )
+          break;
         controller.signal.throwIfAborted();
         const task = item.transfer!;
         try {
           const file = await upload(task.source, "Attachments", false, {
             attempt: task.attempt,
+            expectedAccess,
             signal: controller.signal,
             report: (loaded) => task.progress.set({ loaded }),
           });

@@ -2,7 +2,7 @@
 
 use crate::model::File;
 use crate::store::Store;
-use chausar_kernel::{Actor, MINUTE, Result};
+use chausar_kernel::{Ctx, MINUTE, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -79,24 +79,24 @@ fn start(
     ws: &str,
     f: File,
     version: Option<u32>,
-    who: &Actor,
+    issuer: &Ctx,
     kind: PreviewKind,
 ) -> Result<Preview> {
     let links = crate::http::links(&store.k)?;
     let now = store.k.now();
     // Short, for the one looking, and to the version they are looking at.
-    let (_, url) = links.issue(
+    let (_, url) = links.issue_for(
         ws,
         &f.id,
         Some(version.unwrap_or(f.version)),
-        who,
+        issuer,
         crate::http::LinkOptions {
             made_at: now,
             expires_at: now + 10 * MINUTE,
             download: false,
             outside: false,
         },
-    );
+    )?;
     Ok(Preview {
         kind,
         url,
@@ -118,7 +118,7 @@ pub async fn pdf_page(
     version: Option<u32>,
     page: u32,
     reviewed_sha256: Option<&str>,
-    who: &Actor,
+    issuer: &Ctx,
 ) -> Result<Preview> {
     let (Some(id), Some(version)) = (id, version.filter(|v| *v > 0)) else {
         return Err(crate::http::no_such_file());
@@ -147,7 +147,7 @@ pub async fn pdf_page(
     {
         return Err(crate::http::no_such_file());
     }
-    let mut out = start(store, ws, current, Some(version), who, PreviewKind::Pdf)?;
+    let mut out = start(store, ws, current, Some(version), issuer, PreviewKind::Pdf)?;
     if let Some((pages, png)) = ready {
         out.pages = Some(pages);
         out.pdf_png = Some(png);
@@ -171,7 +171,7 @@ pub fn preview(
     f: File,
     version: Option<u32>,
     reviewed_sha256: Option<&str>,
-    who: &Actor,
+    issuer: &Ctx,
 ) -> Result<Preview> {
     let path = store.content_path(ws, &f, version)?;
     check_review(&path, version, reviewed_sha256)?;
@@ -180,7 +180,7 @@ pub fn preview(
     if kind != PreviewKind::Pdf && version.is_some_and(|v| v < f.version) && is_pdf(&path)? {
         kind = PreviewKind::Pdf;
     }
-    let mut p = start(store, ws, f.clone(), version, who, kind)?;
+    let mut p = start(store, ws, f.clone(), version, issuer, kind)?;
     match p.kind {
         PreviewKind::Text | PreviewKind::Code | PreviewKind::Markdown | PreviewKind::Html => {
             let (bytes, truncated) = read_start(&path, TEXT_MAX)?;

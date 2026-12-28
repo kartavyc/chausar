@@ -65,10 +65,12 @@ async fn attachment_streams_stop_when_device_or_workspace_access_is_revoked() {
     for (device, operation, denied) in [
         ("removed_device", "devices.revoke", StatusCode::UNAUTHORIZED),
         ("removed_grant", "devices.set_workspaces", StatusCode::NOT_FOUND),
+        ("limited_agents", "devices.set_agents", StatusCode::NOT_FOUND),
     ] {
         let bearer = paired(&k, device, &ws, "member");
         let link = k
             .ctx(Actor::Person { device_id: device.into(), role: Role::Member }, Some(&ws))
+            .with_device(Some(device), true)
             .call("files.link", json!({"id":id, "download":true}))
             .await
             .unwrap();
@@ -87,10 +89,10 @@ async fn attachment_streams_stop_when_device_or_workspace_access_is_revoked() {
             streams.push((stream, chunk.len()));
         }
         assert_eq!(sessions.count(device), 2);
-        let input = if operation == "devices.revoke" {
-            json!({"id":device})
-        } else {
-            json!({"id":device, "workspaces":[other["id"]]})
+        let input = match operation {
+            "devices.revoke" => json!({"id":device}),
+            "devices.set_workspaces" => json!({"id":device, "workspaces":[other["id"]]}),
+            _ => json!({"id":device, "workspace_id":ws, "agents":{}}),
         };
         owner.call(operation, input).await.unwrap();
 
@@ -117,6 +119,69 @@ async fn attachment_streams_stop_when_device_or_workspace_access_is_revoked() {
     assert_eq!(sessions.count("still_allowed"), 1);
     drop(abandoned);
     assert_eq!(sessions.count("still_allowed"), 0);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn signed_links_lose_paired_owner_authority_on_revoke_or_downgrade() {
+    let (k, app, ws, id, _, contents) = attachment().await;
+    let owner = testkit::owner(&k);
+    let local = owner.call("files.link", json!({"id": id})).await.unwrap();
+    assert!(owner.clone().with_paired(true).call("files.link", json!({"id":id})).await.is_err());
+    let sessions = k.ext::<Sessions>().unwrap();
+
+    for device in ["revoked_owner", "downgraded_owner"] {
+        let bearer = paired(&k, device, &ws, "owner");
+        let paired_owner = owner.clone().with_device(Some(device), true);
+        let link = paired_owner.call("files.link", json!({"id":id, "latest":true})).await.unwrap();
+        let preview = paired_owner.call("files.preview", json!({"id":id})).await.unwrap();
+        let outside = paired_owner.call("files.link", json!({"id":id, "outside":true})).await.unwrap();
+        let urls = [&link, &preview, &outside].map(|v| v["url"].as_str().unwrap());
+        let mut streams = Vec::new();
+        for url in urls {
+            for (range, status) in
+                [(None, StatusCode::OK), (Some("bytes=16-262159"), StatusCode::PARTIAL_CONTENT)]
+            {
+                let response = get(&app, url, None, range).await;
+                assert_eq!(response.status(), status);
+                let mut stream = response.into_body().into_data_stream();
+                let first = stream.next().await.unwrap().unwrap();
+                let start = if range.is_some() { 16 } else { 0 };
+                assert!(!first.is_empty() && first.len() < 262_144);
+                assert_eq!(first.as_ref(), &contents.as_bytes()[start..start + first.len()]);
+                streams.push(stream);
+            }
+        }
+        assert_eq!(sessions.count(device), streams.len());
+        if device == "revoked_owner" {
+            owner.call("devices.revoke", json!({"id":device})).await.unwrap();
+        } else {
+            // Change the stored role before notifying connections. The device
+            // keeps its workspace and can still make a fresh link as a member.
+            k.db()
+                .write(|tx| {
+                    tx.execute("UPDATE devices SET role='member' WHERE id=?", [device])?;
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(sessions.count(device), streams.len());
+            let direct = format!("/files/{id}?ws={ws}");
+            assert_eq!(get(&app, &direct, Some(&bearer), None).await.status(), StatusCode::OK);
+        }
+        for mut stream in streams {
+            assert!(matches!(stream.next().await, Some(Err(_))));
+            assert!(stream.next().await.is_none());
+        }
+        assert_eq!(sessions.count(device), 0);
+        for url in urls {
+            for range in [None, Some("bytes=16-63")] {
+                assert_eq!(get(&app, url, None, range).await.status(), StatusCode::NOT_FOUND);
+            }
+        }
+    }
+    let response = get(&app, local["url"].as_str().unwrap(), None, Some("bytes=16-63")).await;
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(to_bytes(response.into_body(), 48).await.unwrap().as_ref(), &contents.as_bytes()[16..64]);
     k.shutdown().await;
 }
 

@@ -1,9 +1,10 @@
-//! Upload and download over HTTP, with the owner's bearer token or a short-lived signed link.
+//! Upload and download over HTTP, with a bearer token or a short-lived signed link.
 //!
 //! - `GET /files/{id}?ws=&v=&download=1` with `Authorization: Bearer`, or with `exp` and `sig` from
 //!   `files.link`. Byte ranges work, so videos seek.
 //! - `POST /files?ws=&path=` with a bearer token and the raw bytes as the body, or a multipart form
-//!   whose `file` fields land in the folder `path`.
+//!   whose `file` fields land in the folder `path`. Team attachments supply `expected_access`,
+//!   the workspace access revision from their review.
 
 use crate::model::FileState;
 use crate::store::{Store, WriteOpts};
@@ -13,7 +14,7 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use chausar_kernel::{Actor, Code, Error, Kernel, Ms, Result};
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Ms, Result};
 use chausar_server::{ApiError, Gate, Routes, devices::DeviceGate};
 use futures::StreamExt;
 use rusqlite::{OptionalExtension, params};
@@ -38,6 +39,8 @@ pub struct Issued {
     pub version: Option<u32>,
     #[serde(skip)]
     pub who: Actor,
+    #[serde(skip)]
+    device: Option<String>,
     pub by: String,
     pub made_at: Ms,
     pub expires_at: Ms,
@@ -92,6 +95,33 @@ impl Links {
         who: &Actor,
         options: LinkOptions,
     ) -> (Issued, String) {
+        self.issue_with_device(ws, file, version, who, None, options)
+    }
+
+    pub(crate) fn issue_for(
+        &self,
+        ws: &str,
+        file: &str,
+        version: Option<u32>,
+        issuer: &Ctx,
+        options: LinkOptions,
+    ) -> Result<(Issued, String)> {
+        let device = issuer.authenticated_device();
+        if issuer.actor == Actor::Owner && issuer.is_paired() && device.is_none() {
+            return Err(no_such_file());
+        }
+        Ok(self.issue_with_device(ws, file, version, &issuer.actor, device, options))
+    }
+
+    fn issue_with_device(
+        &self,
+        ws: &str,
+        file: &str,
+        version: Option<u32>,
+        who: &Actor,
+        device: Option<&str>,
+        options: LinkOptions,
+    ) -> (Issued, String) {
         let LinkOptions { made_at: now, expires_at, download, outside } = options;
         let i = Issued {
             id: format!("lnk_{}", uuid::Uuid::new_v4().simple()),
@@ -99,6 +129,7 @@ impl Links {
             file_id: file.into(),
             version,
             who: who.clone(),
+            device: device.map(str::to_owned),
             by: who.to_string(),
             made_at: now,
             expires_at,
@@ -209,6 +240,17 @@ fn may_still_read(k: &Kernel, i: &Issued) -> bool {
     };
     if !exists("SELECT 1 FROM workspaces WHERE id=?1 AND ?2=?2", ws) {
         return false;
+    }
+    if let Some(device) = &i.device {
+        return k
+            .db()
+            .read(|db| {
+                let snapshot = db.unchecked_transaction()?;
+                Ok(chausar_server::teammates::theirs(&snapshot, device)?
+                    .is_some_and(|scope| scope.contains(ws))
+                    && k.scope_in(&snapshot, device, ws)?.is_none())
+            })
+            .unwrap_or(false);
     }
     match &i.who {
         Actor::Owner | Actor::System { .. } => true,
@@ -362,6 +404,7 @@ struct UploadQ {
     path: String,
     expect_version: Option<u32>,
     upload_id: Option<String>,
+    expected_access: Option<String>,
     #[serde(default)]
     owner_draft: bool,
 }
@@ -370,17 +413,19 @@ struct UploadQ {
 pub(crate) struct UploadAccess {
     pub admitted: chausar_server::Admitted,
     pub owner_draft: bool,
+    pub expected_access: Option<String>,
     pub upload_key: Option<String>,
     pub interrupted: tokio_util::sync::CancellationToken,
 }
 impl UploadAccess {
     pub fn check(&self, tx: &chausar_kernel::Tx<'_>, ws: &str) -> Result<()> {
-        chausar_server::devices::check_upload(tx, &self.admitted, ws, self.owner_draft)?;
-        if let Actor::Person { device_id, .. } = &self.admitted.actor
-            && tx.agent_scope(device_id, ws)?.is_some()
-        {
-            return Err(chausar_kernel::people::nothing_here());
-        }
+        chausar_server::devices::check_upload(
+            tx,
+            &self.admitted,
+            ws,
+            self.owner_draft,
+            self.expected_access.as_deref(),
+        )?;
         if self.interrupted.is_cancelled() {
             return Err(Error::invalid("The upload was cut short."));
         }
@@ -451,7 +496,13 @@ async fn receive(k: Kernel, q: UploadQ, headers: HeaderMap, body: Body) -> Resul
     // disappears while it waits or hashes, do not publish that uncommitted file.
     let interrupted = tokio_util::sync::CancellationToken::new();
     let _cancel = interrupted.clone().drop_guard();
-    let access = UploadAccess { admitted, owner_draft: q.owner_draft, upload_key, interrupted };
+    let access = UploadAccess {
+        admitted,
+        owner_draft: q.owner_draft,
+        expected_access: q.expected_access,
+        upload_key,
+        interrupted,
+    };
     let spool = k.home().dir("tmp")?;
     if let Some(boundary) =
         ctype.strip_prefix("multipart/form-data").and_then(|r| r.split("boundary=").nth(1))

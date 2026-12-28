@@ -670,7 +670,7 @@ pub fn register(s: &mut Setup) {
         Ok(hits)
     });
     o.add(Op::read("files.preview", "Preview a file").ui_only(), |c: Ctx, i: PreviewIn| async move {
-        let (s, ws, who_is) = (store(&c), c.workspace()?.to_string(), c.actor.clone());
+        let (s, ws) = (store(&c), c.workspace()?.to_string());
         if let Some(page) = i.pdf_page {
             return preview::pdf_page(
                 &s,
@@ -679,13 +679,13 @@ pub fn register(s: &mut Setup) {
                 i.version,
                 page,
                 i.reviewed_sha256.as_deref(),
-                &who_is,
+                &c,
             )
             .await;
         }
         let p: Preview = blocking(move || {
             let f = s.find(&ws, i.id.as_deref(), i.path.as_deref())?;
-            preview::preview(&s, &ws, f, i.version, i.reviewed_sha256.as_deref(), &who_is)
+            preview::preview(&s, &ws, f, i.version, i.reviewed_sha256.as_deref(), &c)
         })
         .await?;
         Ok(p)
@@ -910,6 +910,7 @@ pub fn register(s: &mut Setup) {
                 }
                 let access = i.owner_draft.then_some(crate::http::UploadAccess {
                     upload_key: None,
+                    expected_access: None,
                     interrupted: Default::default(),
                     admitted: chausar_server::Admitted { actor: Actor::Owner, device: None },
                     owner_draft: true,
