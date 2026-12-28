@@ -13241,6 +13241,10 @@
       "crate": "agents"
     },
     {
+      "text": "Save your channel alert settings",
+      "crate": "agents"
+    },
+    {
       "text": "Save your private shared page notes",
       "crate": "dashboards"
     },
@@ -13931,6 +13935,10 @@
     {
       "text": "See who looks after people after a copy was put back",
       "crate": "careers"
+    },
+    {
+      "text": "See your channel alert settings",
+      "crate": "agents"
     },
     {
       "text": "Select a browser tab",
@@ -22831,6 +22839,10 @@
     {
       "text": "Your changes and the new version differ in {value}; settle them first.",
       "crate": "market"
+    },
+    {
+      "text": "Your channel alert settings changed. Review them and try again.",
+      "crate": "agents"
     },
     {
       "text": "Your figures and your sending limits go by these. Nothing in them says who the messages were for.",

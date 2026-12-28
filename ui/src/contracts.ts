@@ -2131,6 +2131,20 @@ export type ChannelAgent = {
   name: string;
 };
 
+export type ChannelAlertChange = {
+  id: string;
+  mode: ChannelAlertMode;
+  revision: string;
+};
+
+export type ChannelAlertMode = "default" | "finished" | "quiet";
+
+export type ChannelAlertPreference = {
+  mode: ChannelAlertMode;
+  default_quiet: boolean;
+  revision: string;
+};
+
 export type ChannelClearPreview = {
   revision: string;
   title: string;
@@ -20159,6 +20173,8 @@ export interface Ops {
   "conversations.catch_up": { input: ById; output: GroupCatchUp };
   /** See team chat settings (read) */
   "conversations.channel": { input: ById; output: ChannelSettings };
+  /** See your channel alert settings (read) */
+  "conversations.channel_alerts": { input: ById; output: ChannelAlertPreference };
   /** Choose the AI for this chat (write) */
   "conversations.choose_ai": { input: ChooseAi; output: Conversation };
   /** Clear a conversation (delete) */
@@ -20201,6 +20217,8 @@ export interface Ops {
   "conversations.schedule_ai": { input: ScheduleAi; output: Conversation };
   /** Change team chat settings (write) */
   "conversations.set_channel": { input: ChannelSettings; output: ChannelSettings };
+  /** Save your channel alert settings (write) */
+  "conversations.set_channel_alerts": { input: ChannelAlertChange; output: ChannelAlertPreference };
   /** Set when long chats are shortened (admin) */
   "conversations.set_context_policy": { input: SetContextPolicy; output: ContextPolicy };
   /** Change how a room groups automated updates (write) */

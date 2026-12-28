@@ -46,6 +46,9 @@ async fn readers_save_independent_choices_and_a_specialist_group_alerts_once_at_
     let discussion =
         call(&host, "conversations.discuss", json!({"channel_id":root,"title":"Discussion canary"})).await;
     let discussion = id(&discussion);
+    let model_chat =
+        call(&host, "conversations.create", json!({"agent_ids":[lead],"title":"Model account canary"})).await;
+    let model_chat = id(&model_chat);
     let alice = new_id("dev");
     let bob = new_id("dev");
     k.db()
@@ -99,7 +102,16 @@ async fn readers_save_independent_choices_and_a_specialist_group_alerts_once_at_
     let question = new_id("wait");
     let lead_reply = new_id("msg");
     let specialist_reply = new_id("msg");
+    let model_run = new_id("run");
+    let watch = new_id("ins");
     k.db().write(|tx| {
+        tx.execute("UPDATE conversations SET origin='model-client:private-fixture' WHERE id=?", [model_chat])?;
+        tx.execute(
+            "INSERT INTO runs(id,workspace_id,conversation_id,agent_id,root_run_id,depth,kind,title,state,
+              budget,choice,autonomy,actor,created_at,updated_at)
+             VALUES(?1,?2,?3,?4,?1,0,'chat','Model account canary','failed','{}','{}','prepare','owner',?5,?5)",
+            params![model_run,ws,model_chat,lead,tx.now],
+        )?;
         tx.execute(
             "INSERT INTO messages(id,workspace_id,conversation_id,sender,state,text,created_at,updated_at)
              VALUES(?1,?2,?3,'owner','complete','Prompt canary',?4,?4)",
@@ -167,6 +179,33 @@ async fn readers_save_independent_choices_and_a_specialist_group_alerts_once_at_
     assert_eq!(done["things"].as_array().unwrap().len(), 1);
     assert!(!format!("{rows:?}{words}").contains("canary"));
 
+    // Chosen-agent devices receive the scoped work alert through the desktop's list.
+    // The rest of the workspace's notification sources are outside those grants.
+    k.db()
+        .write(|tx| {
+            tx.execute(
+            "INSERT INTO insights(id,workspace_id,kind,key,fingerprint,title,body,severity,evidence,state,
+              seen_count,last_seen_at,created_at,updated_at)
+             VALUES(?1,?2,'watch_change','watch','test','Watch title canary','Watch body canary',
+              'info','[]','open',1,?3,?3,?3)",
+            params![watch,ws,tx.now],
+        )?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(call(&host, "notices.list", json!({})).await.to_string().contains("Watch body canary"));
+    call(
+        &host,
+        "devices.set_agents",
+        json!({"id":bob,"workspace_id":ws,"agents":{(lead):"view",(worker):"view"}}),
+    )
+    .await;
+    assert_eq!(notices(&b).await, rows);
+    let allowed = call(&b, "notices.list", json!({"language":"en"})).await;
+    assert_eq!(allowed["list"].as_array().unwrap().len(), 1);
+    assert_eq!(allowed["list"][0]["title"], "Work finished");
+    assert!(!allowed.to_string().contains("canary"));
+
     call(&a, SAVE, change(root, &preference(&a, root).await, "finished")).await;
     assert_eq!(notices(&a).await, rows);
     call(&a, "conversations.read", json!({"id":discussion})).await;
@@ -176,6 +215,7 @@ async fn readers_save_independent_choices_and_a_specialist_group_alerts_once_at_
     // Removing a participant's grant hides the alert and the preference surface.
     call(&host, "devices.set_agents", json!({"id":bob,"workspace_id":ws,"agents":{(lead):"view"}})).await;
     assert!(notices(&b).await.is_empty());
+    assert_eq!(call(&b, "notices.list", json!({})).await["list"], json!([]));
     assert_eq!(b.call(READ, json!({"id":root})).await.unwrap_err().code, Code::NotFound);
     assert_eq!(b.call(SAVE, change(root, &b_finished, "default")).await.unwrap_err().code, Code::NotFound);
     call(&owner, "devices.set_workspaces", json!({"id":alice,"workspaces":[private]})).await;

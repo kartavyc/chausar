@@ -58,6 +58,19 @@ fn hi(language: &str) -> bool {
 pub async fn now(c: &Ctx, ask: NoticesAsk) -> Result<NoticesNow> {
     let ws = c.workspace()?.to_string();
     let now = c.k.now();
+    // Agent-scoped readers can receive work notices under the same grants as runs.notices.
+    // The other notice sources include workspace-wide records outside those grants.
+    if c.k.agent_scope(&c.actor, Some(&ws))?.is_some() {
+        let (name, lang, quiet) = c.read(|db| {
+            let (name, lang) = workspace_words(db, &ws)?;
+            let quiet = quiet_until(&util::place(db, &ws)?, &settings(db, &ws)?, now).is_some();
+            Ok((name, lang, quiet))
+        })?;
+        let lang = ask.language.filter(|l| l == "en" || l == "hi").unwrap_or(lang);
+        let mut list = Vec::new();
+        add_work_updates(c, &mut list, hi(&lang)).await;
+        return Ok(NoticesNow { workspace_id: ws, workspace: name, quiet, list });
+    }
     let (name, lang, quiet, briefings, floods, watches) = c.read(|db| {
         let (name, lang) = workspace_words(db, &ws)?;
         let quiet = quiet_until(&util::place(db, &ws)?, &settings(db, &ws)?, now).is_some();
@@ -174,11 +187,7 @@ pub async fn now(c: &Ctx, ask: NoticesAsk) -> Result<NoticesNow> {
         });
     }
 
-    if c.k.ops().get("runs.notices").is_some()
-        && let Ok(Value::Array(work)) = Box::pin(c.call("runs.notices", json!({}))).await
-    {
-        work_updates(&mut list, &work, hi);
-    }
+    add_work_updates(c, &mut list, hi).await;
 
     for b in briefings {
         list.push(NoticeLine {
@@ -289,6 +298,14 @@ pub(super) fn claim(c: &Ctx, revision: &str) -> Result<Option<bool>> {
         }
         (source.claim)(&c.k, tx, ws, revision)
     })
+}
+
+async fn add_work_updates(c: &Ctx, list: &mut Vec<NoticeLine>, hi: bool) {
+    if c.k.ops().get("runs.notices").is_some()
+        && let Ok(Value::Array(work)) = Box::pin(c.call("runs.notices", json!({}))).await
+    {
+        work_updates(list, &work, hi);
+    }
 }
 
 // Keep a burst to two notices at most, one for work which needs help and
