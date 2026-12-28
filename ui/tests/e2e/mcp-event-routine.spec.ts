@@ -115,8 +115,8 @@ for (const hi of [false, true]) {
         db.exec("PRAGMA busy_timeout=4000; BEGIN IMMEDIATE");
         db.prepare("UPDATE routines SET anchor=?, next_at=? WHERE id=?").run(at - 60_000, at, draft.id);
         db.prepare(
-          "UPDATE jobs SET run_at=?, payload=json_set(payload,'$.at',CAST(? AS INTEGER)) WHERE kind='routines.tick' AND state='queued' AND json_extract(payload,'$.id')=?",
-        ).run(at, at, draft.id);
+          "UPDATE jobs SET run_at=?, dedupe=?, payload=json_set(payload,'$.at',CAST(? AS INTEGER)) WHERE kind='routines.tick' AND state='queued' AND json_extract(payload,'$.id')=?",
+        ).run(at, `routine:${draft.id}:${at}`, at, draft.id);
         db.exec("COMMIT");
       } finally {
         db.close();

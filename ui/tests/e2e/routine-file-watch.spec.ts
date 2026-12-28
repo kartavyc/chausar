@@ -27,9 +27,9 @@ function bringNextCheckDue(app: Stage, id: string) {
     db.prepare("UPDATE routines SET anchor=?, next_at=? WHERE id=?").run(at - 3_600_000, at, id);
     const updated = db
       .prepare(
-        "UPDATE jobs SET run_at=?, payload=json_set(payload,'$.at',CAST(? AS INTEGER)) WHERE kind='routines.tick' AND state='queued' AND json_extract(payload,'$.id')=?",
+        "UPDATE jobs SET run_at=?, dedupe=?, payload=json_set(payload,'$.at',CAST(? AS INTEGER)) WHERE kind='routines.tick' AND state='queued' AND json_extract(payload,'$.id')=?",
       )
-      .run(at, at, id);
+      .run(at, `routine:${id}:${at}`, at, id);
     db.exec("COMMIT");
     expect(updated.changes).toBeGreaterThanOrEqual(1);
   } finally {

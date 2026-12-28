@@ -103,9 +103,9 @@ function bringNextTickDue(home: string, routineId: string) {
     db.prepare("UPDATE routines SET anchor=?, next_at=? WHERE id=?").run(at - 3_600_000, at, routineId);
     const updated = db
       .prepare(
-        "UPDATE jobs SET run_at=?, payload=json_set(payload,'$.at',CAST(? AS INTEGER)) WHERE kind='routines.tick' AND state='queued' AND json_extract(payload,'$.id')=?",
+        "UPDATE jobs SET run_at=?, dedupe=?, payload=json_set(payload,'$.at',CAST(? AS INTEGER)) WHERE kind='routines.tick' AND state='queued' AND json_extract(payload,'$.id')=?",
       )
-      .run(at, at, routineId);
+      .run(at, `routine:${routineId}:${at}`, at, routineId);
     db.exec("COMMIT");
     expect(updated.changes).toBeGreaterThanOrEqual(1);
   } finally {
