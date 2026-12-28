@@ -26,7 +26,7 @@ use crate::fault;
 use crate::hub::{ProviderHub, RunUsage};
 use crate::runtime::*;
 use async_trait::async_trait;
-use chausar_kernel::{Code, Error, HOUR, Kernel, MINUTE, Migration, Module, Result, Setup, new_id};
+use chausar_kernel::{Error, HOUR, Kernel, MINUTE, Migration, Module, Result, Setup, new_id};
 use futures::FutureExt;
 use roster::{Listed, Make};
 use serde_json::Value;

@@ -2744,6 +2744,15 @@ export type ChatSuggestion = {
   text?: string | null;
 };
 
+export type ChatToolGrant = {
+  requested: RequestedTool;
+  agent_updated_at: number;
+  agent_name: string;
+  chat?: ReviewedToolChat | null;
+  server_updated_at: number;
+  definition: string;
+};
+
 /** How a criterion is checked without a model. Anything else is judged by a reviewer that did not do the work. */
 export type Check = {
   kind: "file";
@@ -14957,6 +14966,11 @@ export type ReviewedTask = {
   revision: string;
 };
 
+export type ReviewedToolChat = {
+  id: string;
+  updated_at: number;
+};
+
 export type RevisionAsk = {
   scope: RevisionScope;
   /** `content` from `dashboards.revision_brief`. */
@@ -23511,6 +23525,8 @@ export interface Ops {
   "people.set_chat_colour": { input: ChatColourChange; output: ChatColourPreference };
   /** Open my team and personal chats (read) */
   "people.team_rooms": { input: Empty; output: MemberRooms | null };
+  /** Allow a connected tool for one agent (admin) */
+  "permissions.allow_chat_tool": { input: ChatToolGrant; output: Policy };
   /** See approval defaults (read) */
   "permissions.approval_defaults": { input: Empty; output: ApprovalDefaults };
   /** Recent permission decisions (read) */

@@ -1385,6 +1385,10 @@
       "crate": "market"
     },
     {
+      "text": "Allow a connected tool for one agent",
+      "crate": "agents"
+    },
+    {
       "text": "Allow a flagged sign-up after looking at it",
       "crate": "careers"
     },
