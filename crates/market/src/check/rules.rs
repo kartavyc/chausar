@@ -4,6 +4,7 @@
 use super::tools::{self, Resolved};
 use crate::expr;
 use crate::format::*;
+use crate::job_search_fee;
 use crate::lint::{self, Hit};
 use crate::report::{Level, Report, locate};
 use crate::runtime;
@@ -12,6 +13,17 @@ use chausar_kernel::{Effect, Kernel};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod runs;
+
+// The fee operations have a fixed template and update target. Count those effects
+// only for an actual tool step in the one playbook the operations accept.
+fn uses_job_search_tool(pb: &Playbook, tool: &str) -> bool {
+    pb.manifest.id == job_search_fee::PLAYBOOK
+        && pb
+            .workflows
+            .iter()
+            .flat_map(|w| &w.definition.nodes)
+            .any(|n| n.kind == "tool" && n.config.get("tool").and_then(|v| v.as_str()) == Some(tool))
+}
 
 pub struct Ctx<'a> {
     pub pb: &'a Playbook,
@@ -1218,7 +1230,19 @@ fn workflows(c: &mut Ctx) {
             }
             let input = n.config.get("input");
             let named = |k: &str| input.and_then(|i| i.get(k)).and_then(|v| v.as_str()).map(str::to_string);
+            let tool = n.config.get("tool").and_then(|v| v.as_str());
+            if n.kind == "tool" && tool == Some(job_search_fee::QUOTE) && !c.message(job_search_fee::MESSAGE)
+            {
+                c.err(
+                    "unknown_message",
+                    &file,
+                    &at,
+                    format!("There is no message {}.", job_search_fee::MESSAGE),
+                );
+            }
+            // The bind operation's message is the incoming email ID, not a template.
             if let Some(m) = named("message")
+                && !(n.kind == "tool" && tool == Some(job_search_fee::TOOL))
                 && !c.message(&m)
             {
                 c.err("unknown_message", &file, &at, format!("There is no message {m}."));
@@ -1651,6 +1675,9 @@ fn messages(c: &mut Ctx) {
     c.min("messages", "", msgs.len(), 4, "message templates");
     let mut seen = BTreeSet::new();
     let mut used: BTreeSet<String> = BTreeSet::new();
+    if uses_job_search_tool(c.pb, job_search_fee::QUOTE) {
+        used.insert(job_search_fee::MESSAGE.to_owned());
+    }
     let all = serde_json::to_string(&(&c.pb.sales, &c.pb.billing, &c.pb.workflows, &c.pb.tests))
         .unwrap_or_default();
     for m in &msgs {
@@ -1856,6 +1883,9 @@ fn tests(c: &mut Ctx) {
         })
         .collect();
     rendered.extend(used_by_workflows("playbooks.render", "message"));
+    if uses_job_search_tool(c.pb, job_search_fee::QUOTE) {
+        rendered.insert(job_search_fee::MESSAGE.to_owned());
+    }
     rendered.extend(
         c.pb.workflows
             .iter()

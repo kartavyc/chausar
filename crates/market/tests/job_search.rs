@@ -314,3 +314,52 @@ async fn one_person_who_has_to_wait_does_not_stop_the_others() {
     let failed: Vec<_> = r.scenarios.iter().filter(|s| s.failed > 0).map(|s| s.id.as_str()).collect();
     assert!(failed.contains(&"one-has-to-wait"), "{}", shown(&r));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn fee_validation_tracks_the_operations_in_the_workflow() {
+    use chausar_market::check::rules;
+    use chausar_market::report::Report;
+    let m: Modules = Arc::new(modules);
+    let (k, home) = chausar_market::scratch_engine(&m).await;
+    let validate = |files: &BTreeMap<String, String>| {
+        let mut r = Report::default();
+        let pb = load::load(files, &mut r).expect("valid format");
+        rules::run(&mut rules::Ctx { pb: &pb, k: &k, r: &mut r, effects: &BTreeMap::new() });
+        r.problems.into_iter().map(|p| (p.code, p.message)).collect::<Vec<_>>()
+    };
+    let mut files = playbook();
+    let clean = validate(&files);
+    let has = |report: &[(String, String)], code: &str, detail: &str| {
+        report.iter().any(|(c, msg)| c == code && msg.contains(detail))
+    };
+    for (file, op, code, detail) in [
+        (
+            "workflows/say-the-fee.json",
+            "playbooks.job_search_fee_quote",
+            "value_never_given",
+            "fee-note reads said",
+        ),
+        (
+            "workflows/client-replies.json",
+            "playbooks.job_search_fee_bind",
+            "field_never_filled",
+            "js_client.fee_charge",
+        ),
+    ] {
+        assert!(!has(&clean, code, detail), "{clean:?}");
+        let mut changed = files.clone();
+        changed.insert(file.to_owned(), files[file].replace(op, "objects.get"));
+        let errors = validate(&changed);
+        assert!(has(&errors, code, detail), "{errors:?}");
+        if op.ends_with("_quote") {
+            assert!(has(&errors, "untested_message", "fee-note"));
+            assert!(has(&errors, "unused_message", "fee-note"));
+        } else {
+            assert!(has(&errors, "unknown_message", "trigger.data.message_id"));
+        }
+    }
+    files.remove("messages/fee-note.md").expect("fee letter");
+    assert!(has(&validate(&files), "unknown_message", "fee-note"));
+    k.shutdown().await;
+    let _ = std::fs::remove_dir_all(home);
+}

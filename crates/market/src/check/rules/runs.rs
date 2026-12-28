@@ -503,6 +503,9 @@ fn unfilled_fields(c: &mut Ctx) {
     let pb = c.pb;
     let split = |s: &str| s.split_once('.').map(|(a, b)| (a.to_string(), b.to_string()));
     let mut have: BTreeSet<(String, String)> = BTreeSet::new();
+    if uses_job_search_tool(pb, job_search_fee::TOOL) {
+        have.insert(("js_client".into(), "fee_charge".into()));
+    }
     for r in &pb.sales.research {
         have.extend(r.fills.iter().filter_map(|f| split(f)));
     }
@@ -789,7 +792,11 @@ fn ungiven_values(c: &mut Ctx) {
         let mut said = BTreeSet::new();
         for p in t.paths() {
             let root = p.split('.').next().unwrap_or_default().to_string();
-            let engine = (root == "invoice" && billed.contains(m.meta.id.as_str())) || root == "form";
+            let engine = (root == "invoice" && billed.contains(m.meta.id.as_str()))
+                || root == "form"
+                || (root == "said"
+                    && m.meta.id == job_search_fee::MESSAGE
+                    && uses_job_search_tool(pb, job_search_fee::QUOTE));
             if !given.contains(&root) && !engine && said.insert(root.clone()) {
                 c.err("value_never_given", &m.path, "", format!("{} reads {root}, but nothing in the playbook gives it, so it would render empty or fail.", m.meta.id))
                     .fix("Give it from a workflow's render step, or use a record field, an answer or a metric.");

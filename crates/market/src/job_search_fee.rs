@@ -18,8 +18,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-const TOOL: &str = "playbooks.job_search_fee_bind";
-const PLAYBOOK: &str = "job-search-service";
+pub(crate) const QUOTE: &str = "playbooks.job_search_fee_quote";
+pub(crate) const MESSAGE: &str = "fee-note";
+pub(crate) const TOOL: &str = "playbooks.job_search_fee_bind";
+pub(crate) const PLAYBOOK: &str = "job-search-service";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -140,7 +142,7 @@ fn offer(db: &Connection, ws: &str, installation: &str, record: &str) -> Result<
     ctx["record"]["id"] = json!(record);
     ctx["said"] = json!(sentence);
     runtime::decorate(&pb, "js_client", &mut ctx, None);
-    let letter = runtime::render(&pb, "fee-note", &ctx).map_err(|_| unavailable())?;
+    let letter = runtime::render(&pb, MESSAGE, &ctx).map_err(|_| unavailable())?;
     if !letter.body.contains(&sentence) || !letter.problems.is_empty() {
         return Err(unavailable());
     }
@@ -316,14 +318,11 @@ fn preview(c: &Ctx, i: &Bind) -> Result<Binding> {
 }
 
 pub(super) fn register(s: &mut Setup) {
-    s.ops.add(
-        Op::read("playbooks.job_search_fee_quote", "Read the candidate's exact fee letter"),
-        |c: Ctx, i: QuoteInput| async move {
-            check_actor(&c)?;
-            let ws = c.workspace()?;
-            c.read(|db| Ok(offer(db, ws, &i.installation, &i.record)?.quote))
-        },
-    );
+    s.ops.add(Op::read(QUOTE, "Read the candidate's exact fee letter"), |c: Ctx, i: QuoteInput| async move {
+        check_actor(&c)?;
+        let ws = c.workspace()?;
+        c.read(|db| Ok(offer(db, ws, &i.installation, &i.record)?.quote))
+    });
     s.ops.add(
         Op::new(Effect::Write, TOOL, "Record an agreed job search fee")
             .describe("Creates a new billing customer and links it to this candidate file once. Review the exact fee letter, the candidate's reply and the invoice address.")
