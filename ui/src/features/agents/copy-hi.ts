@@ -2,6 +2,7 @@ export const copyHi = {
   "{name} copy": "{name} की कॉपी",
   "Copied check-ins are paused. Review them in About.": "कॉपी की गई नियमित जाँचें रुकी हैं। उन्हें परिचय में देखें।",
   "Create copy": "कॉपी बनाएँ",
+  "Agent copy created": "एजेंट की कॉपी बन गई",
   "Archived agents cannot be copied.": "संग्रह में रखे एजेंट की कॉपी नहीं बना सकते।",
   "Update Chausar on this computer to review copies.":
     "कॉपी बनाने से पहले उसे देखने के लिए इस कंप्यूटर पर चौसर अपडेट करें।",

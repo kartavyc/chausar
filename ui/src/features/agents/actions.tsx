@@ -22,10 +22,11 @@ import {
 import { useId, useState, type RefObject } from "react";
 import { type Agent, useAction, useCurrentServer, useHasAll, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, Input, confirm, toast, type MenuItem } from "@/kit";
+import { Button, Dialog, ErrorNote, Field, Input, confirm, type MenuItem } from "@/kit";
 import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { useAgentWindow } from "@/features/chat/dock-target";
+import { canCopyAgentId, copyAgentId } from "./agent-id";
 import { agentName } from "./names";
 import { CopyAgent } from "./copy-agent";
 import { AgentHistory } from "./history";
@@ -105,21 +106,19 @@ export function useAgentActions(detail = false) {
         },
     ];
     const management: MenuItem[] = [
-      present &&
+      !sidebar &&
+        present &&
         mayCopy && {
           label: t("Make a copy"),
           icon: Copy,
           onSelect: () => show({ agent: a, view: "copy", returnTo: returnTo() }),
         },
-      !!navigator.clipboard?.writeText && {
-        label: t("Copy agent ID"),
-        icon: SquareCode,
-        onSelect: () =>
-          void navigator.clipboard.writeText(id).then(
-            () => toast(t("Agent ID copied")),
-            () => toast(t("Couldn’t copy the agent ID.")),
-          ),
-      },
+      !sidebar &&
+        canCopyAgentId() && {
+          label: t("Copy agent ID"),
+          icon: SquareCode,
+          onSelect: () => void copyAgentId(id),
+        },
       !a.lead &&
         (present
           ? manages &&

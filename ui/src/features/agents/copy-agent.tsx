@@ -1,7 +1,7 @@
 import { CalendarClock, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Agent, RoutineRow } from "@/contracts";
-import { asError, useAction, useCall, useHas, useWorkspace } from "@/engine";
+import { asError, EngineError, useAction, useCall, useHas, useWorkspace } from "@/engine";
 import { CheckInSummary } from "@/features/routines/check-in-ai";
 import { whenOf } from "@/features/routines/words";
 import { t } from "@/i18n";
@@ -45,10 +45,12 @@ export function CopyAgent({
   agent,
   returnTo,
   close,
+  stayOnPage = false,
 }: {
   agent: Agent;
   returnTo: RefObject<HTMLElement | null>;
   close: () => void;
+  stayOnPage?: boolean;
 }) {
   const ws = useWorkspace();
   const call = useCall();
@@ -71,23 +73,27 @@ export function CopyAgent({
       routines ? call("routines.list", {}, stop.signal) : Promise.resolve([]),
     ]).then(
       ([a, rows]) => {
-        if (!stop.signal.aborted) set({ agent: a, rows: choices(a, rows) });
+        if (stop.signal.aborted) return;
+        if (a.id !== agent.id || a.workspace_id !== ws.id) {
+          fail(new EngineError({ code: "not_found", message: t("This agent is unavailable.") }));
+          return;
+        }
+        set({ agent: a, rows: choices(a, rows) });
       },
       (error) => {
         if (!stop.signal.aborted) fail(asError(error));
       },
     );
     return () => stop.abort();
-  }, [agent.id, call, routines, refresh]);
+  }, [agent.id, call, routines, refresh, ws.id]);
 
-  const a = review?.agent;
+  const a = review?.agent.id === agent.id && review.agent.workspace_id === ws.id ? review.agent : undefined;
   const expected = a?.copy_revision;
   const rows = routines ? (review?.rows ?? []) : [];
-  const unavailable =
-    !!a && (!expected || a.state === "archived" || a.workspace_id !== ws.id || a.id !== agent.id);
+  const unavailable = !!a && (!expected || a.state === "archived");
   const busy = copy.isPending;
   const uncertain = copy.error?.code === "uncertain";
-  const disabled = busy || !!copy.error || !name.trim() || !review || unavailable;
+  const disabled = busy || !!copy.error || !name.trim() || !a || unavailable;
   function retry() {
     set(undefined);
     fail(undefined);
@@ -109,9 +115,13 @@ export function CopyAgent({
         },
         onSuccess: (result) => {
           close();
-          if (result.workspace_id !== ws.id) return;
-          if (selected.length) toast(t("Copied check-ins are paused. Review them in About."));
-          go("/agents/" + result.id + "?tab=may");
+          if (result.workspace_id !== ws.id || result.id === agent.id) return;
+          const note = selected.length ? t("Copied check-ins are paused. Review them in About.") : undefined;
+          if (stayOnPage) toast({ title: t("Agent copy created"), about: note });
+          else {
+            if (note) toast(note);
+            go("/agents/" + result.id + "?tab=may");
+          }
         },
       },
     );

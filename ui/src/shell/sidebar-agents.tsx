@@ -46,6 +46,7 @@ import { agentAccess, useCan, useOwner } from "./role";
 import { go, match, usePlace } from "./router";
 import { RailAgentRow, SidebarRows } from "./sidebar-agent-rows";
 import { useSidebarAgentChatActions } from "./sidebar-agent-chat-actions";
+import { useSidebarAgentIdentity } from "./sidebar-agent-identity";
 import { useSidebarFolders } from "./sidebar-folders";
 import type { AgentEntry, Entry, SidebarTree } from "./sidebar-tree";
 
@@ -254,6 +255,7 @@ function WorkspaceAgents({
   const agentEntries = [...tree.rows("top"), ...tree.below("")].filter((e) => e.kind === "agents");
   const visible = agentEntries.map((e) => e.agent);
   const chatActions = useSidebarAgentChatActions({ agents: visible, canStartChat, asleep });
+  const identity = useSidebarAgentIdentity(workspaceId, reader, agents);
   if (!tree.entries.length && !tree.folders.length) return null;
 
   const navigate = (to: string) => {
@@ -351,6 +353,7 @@ function WorkspaceAgents({
         icon: Bot,
         onSelect: () => navigate(`/agents/${encodeURIComponent(agent.id)}`),
       },
+      ...identity.items(agent, ref),
       {
         label: t("More"),
         icon: Ellipsis,
@@ -371,6 +374,7 @@ function WorkspaceAgents({
   const panels = (
     <>
       {chatActions.dialog}
+      {identity.dialog}
       {controls.panels}
       {org.dialog}
       {publishing && canShare && visible.some((a) => a.id === publishing) && (
