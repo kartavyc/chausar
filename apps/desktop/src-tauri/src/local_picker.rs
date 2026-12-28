@@ -62,12 +62,22 @@ pub(super) fn call(conn: &Conn, workspace: &str, op: &str, input: Value) -> Resu
     }
 }
 
-pub(super) fn idle(conn: &Conn, workspace: &str) -> Result<()> {
-    let sessions = call(conn, workspace, "computer.sessions", json!({}))?;
-    if !sessions["active"].as_array().is_some_and(Vec::is_empty) {
+// A sharing or control session that came and went while the picker was
+// open must invalidate its result, even when both snapshots look idle.
+fn idle_counters(sessions: &Value) -> Result<(u64, u64)> {
+    if !sessions["active"].as_array().is_some_and(Vec::is_empty) || sessions.get("view") != Some(&Value::Null)
+    {
         return Err("busy");
     }
-    Ok(())
+    Ok((sessions["starts"].as_u64().ok_or("changed")?, sessions["view_starts"].as_u64().ok_or("changed")?))
+}
+
+fn snapshot(conn: &Conn, workspace: &str) -> Result<(u64, u64)> {
+    idle_counters(&call(conn, workspace, "computer.sessions", json!({}))?)
+}
+
+pub(super) fn idle(conn: &Conn, workspace: &str) -> Result<()> {
+    snapshot(conn, workspace).map(|_| ())
 }
 
 // A selected path is shown for review. Only the separate, revision-checked
@@ -82,7 +92,7 @@ pub async fn choose_channel_folder(
     tauri::async_runtime::spawn_blocking(move || {
         let _lock = PICKER.try_lock().map_err(|_| "busy")?;
         let conn = current(&window, &server)?;
-        idle(&conn, &workspace)?;
+        let before = snapshot(&conn, &workspace)?;
         if current(&window, &server)? != conn {
             return Err("changed");
         }
@@ -101,8 +111,11 @@ pub async fn choose_channel_folder(
         if !path.is_absolute() || current(&window, &server)? != conn {
             return Err("changed");
         }
-        idle(&conn, &workspace)?;
-        if current(&window, &server)? != conn {
+        let path = path.canonicalize().map_err(|_| "invalid")?;
+        if !path.is_dir() {
+            return Err("invalid");
+        }
+        if snapshot(&conn, &workspace)? != before || current(&window, &server)? != conn {
             return Err("changed");
         }
         path.into_os_string().into_string().map(Some).map_err(|_| "invalid")
@@ -114,6 +127,24 @@ pub async fn choose_channel_folder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_control_and_viewing_must_stay_idle() {
+        let mut s = json!({"active": [], "view": null, "starts": 1, "view_starts": 7});
+        let before = idle_counters(&s).unwrap();
+        s["view"] = json!({"id":"view_1"});
+        assert!(idle_counters(&s).is_err());
+        s["view"] = Value::Null;
+        s["view_starts"] = json!(8);
+        assert_ne!(idle_counters(&s).unwrap(), before);
+        s["active"] = json!([{}]);
+        assert!(idle_counters(&s).is_err());
+        s["active"] = json!([]);
+        s["view_starts"] = json!(7);
+        s["starts"] = json!(2);
+        assert_ne!(idle_counters(&s).unwrap(), before);
+        assert!(idle_counters(&json!({"active":[]})).is_err());
+    }
 
     #[test]
     fn strict_local_address_only() {
