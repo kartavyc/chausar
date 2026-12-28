@@ -2,6 +2,19 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This server transfer exceeds the limit of 8 MB, 500 agents or 500 skills.":
+    "इस ट्रांसफ़र में 8 MB, 500 एजेंट या 500 कौशल की सीमा पार हो गई है।",
+  "Choose a complete Chausar server transfer ZIP without private or unsupported data.":
+    "चौसर सर्वर से ट्रांसफ़र के लिए पूरी ZIP फ़ाइल चुनें। उसमें निजी या असमर्थित डेटा नहीं होना चाहिए।",
+  "This transfer changed or expired. Open the ZIP again.":
+    "ट्रांसफ़र बदल गया है या उसकी अवधि खत्म हो गई है। ZIP फिर से खोलें।",
+  "Only the server owner can transfer agents and settings.":
+    "सिर्फ़ सर्वर का मालिक एजेंट और सेटिंग्स ट्रांसफ़र कर सकता है।",
+  "This server cannot transfer agents.": "इस सर्वर से एजेंट ट्रांसफ़र नहीं किए जा सकते।",
+  "Select an agent or a new setting to import.": "आयात करने के लिए कोई एजेंट या नई सेटिंग चुनें।",
+  "Export server agents and settings": "सर्वर के एजेंट और सेटिंग्स निर्यात करें",
+  "Review a server transfer": "सर्वर ट्रांसफ़र की समीक्षा करें",
+  "Import paused agents and new settings": "रुके हुए एजेंट और नई सेटिंग्स आयात करें",
   "An agent asked to revise a page works from a private chat on this engine.":
     "पेज में बदलाव करने का अनुरोध पाने वाला एजेंट इसी इंजन पर निजी चैट में काम करता है।",
   "Check this workspace’s calendar subscription": "इस कार्यस्थल की कैलेंडर सदस्यता जाँचें",
