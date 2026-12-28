@@ -1177,6 +1177,10 @@
       "crate": "business"
     },
     {
+      "text": "Add a payment method in your Cursor account, then try again.",
+      "crate": "providers"
+    },
+    {
       "text": "Add a private note for an agent",
       "crate": "agents"
     },
@@ -25085,6 +25089,10 @@
       "crate": "providers"
     },
     {
+      "text": "Upgrade your Cursor plan or choose another provider.",
+      "crate": "providers"
+    },
+    {
       "text": "Upscale by 2, 3 or 4.",
       "crate": "content"
     },
@@ -26797,6 +26805,10 @@
       "crate": "server"
     },
     {
+      "text": "You have used up your Cursor plan.",
+      "crate": "providers"
+    },
+    {
       "text": "You need permission to chat with this agent.",
       "crate": "kernel"
     },
@@ -26830,6 +26842,10 @@
     },
     {
       "text": "Your ChatGPT sign-in has expired.",
+      "crate": "providers"
+    },
+    {
+      "text": "Your Cursor account needs a payment method.",
       "crate": "providers"
     },
     {
