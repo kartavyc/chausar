@@ -1,4 +1,21 @@
 export const offersHi = {
+  "Team tool limits": "टीम के टूल की सीमाएँ",
+  "These limits apply to this saved team's workspaces. Each workspace can also choose a narrower list.":
+    "ये सीमाएँ इस सहेजी गई टीम के कार्यस्थानों पर लागू होती हैं। हर कार्यस्थान और छोटी सूची भी चुन सकता है।",
+  "All offered tools allowed": "प्रस्ताव में शामिल सभी टूल की अनुमति है",
+  "{n} tool choices": "{n} टूल चुने गए",
+  "Review team tools for {name}": "{name} के लिए टीम के टूल देखें",
+  "This limit covers this saved team's workspaces. Workspace choices and other permissions still apply.":
+    "यह सीमा इस सहेजी गई टीम के कार्यस्थानों पर लागू होती है। कार्यस्थान के चुनाव और अन्य अनुमतियाँ भी लागू रहती हैं।",
+  "Save team limit": "टीम की सीमा सहेजें",
+  "Review the offered tools and choose which the team may use. An empty selection blocks all tools.":
+    "प्रस्तावित टूल देखें और चुनें कि टीम कौन से इस्तेमाल कर सकती है। कुछ न चुनने पर सभी टूल बंद हो जाते हैं।",
+  "Allow the full fixed offer": "पूरे निश्चित प्रस्ताव की अनुमति दें",
+  "Earlier choices no longer match the offer. Remove them or choose the full offer before saving.":
+    "पहले चुने गए टूल अब प्रस्ताव से मेल नहीं खाते। सहेजने से पहले उन्हें हटाएँ या पूरा प्रस्ताव चुनें।",
+  "Keep earlier choice: {name}": "पहला चुनाव रखें: {name}",
+  "Review latest team limits": "टीम की नई सीमाएँ देखें",
+
   "Manage workspace offers": "कार्यस्थानों के प्रस्ताव सँभालें",
   "Workspace offers": "कार्यस्थानों के प्रस्ताव",
   "No workspace offers": "कार्यस्थानों के लिए कोई प्रस्ताव नहीं",

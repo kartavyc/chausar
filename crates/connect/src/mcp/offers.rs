@@ -8,7 +8,7 @@
 //! The limit is not copied to the server. Every read of a server looks up the offer it came from
 //! (`SERVERS`), so taking an offer back holds from that moment, for discovery and for calls. Being
 //! offered it again makes a new grant, and the server stays off until the owner switches it on in
-//! that workspace (`renew`). An offer never changes what it contains, so nothing can widen unseen.
+//! that workspace (`renew`). A saved team can further restrict this fixed list across its workspaces.
 use super::*;
 use chausar_kernel::Tx;
 
@@ -51,6 +51,8 @@ pub struct McpOffered {
     pub(super) offer_id: String,
     #[serde(skip)]
     tools: Vec<McpOfferTool>,
+    #[serde(skip)]
+    pub(super) team_limited: bool,
 }
 
 impl McpOffered {
@@ -60,15 +62,20 @@ impl McpOffered {
 }
 
 /// An offer that cannot be read allows nothing.
-pub(super) fn read(r: &rusqlite::Row) -> rusqlite::Result<Option<McpOffered>> {
+pub(super) fn read(db: &rusqlite::Connection, r: &rusqlite::Row) -> rusqlite::Result<Option<McpOffered>> {
     let Some(offer_id) = r.get::<_, Option<String>>("offer_id")? else { return Ok(None) };
     let raw: Option<String> = r.get("offer_tools")?;
-    let tools: Option<Vec<McpOfferTool>> = raw.and_then(|raw| serde_json::from_str(&raw).ok());
+    let mut stored = raw.as_deref().and_then(team_tools::OfferTools::read);
+    let team_limited = match &mut stored {
+        Some(list) => list.restrict(db, &r.get::<_, String>("workspace_id")?)?,
+        None => false,
+    };
     Ok(Some(McpOffered {
         offer_id,
-        current: tools.is_some(),
+        current: stored.is_some(),
+        team_limited,
         assigned: r.get("offer_assigned")?,
-        tools: tools.unwrap_or_default(),
+        tools: stored.map(|s| s.tools).unwrap_or_default(),
     }))
 }
 

@@ -53,7 +53,7 @@ pub(crate) async fn verify_named(ctx: &Ctx, hub: &Hub, name: &str) -> Result<()>
                     offers::SERVERS
                 ),
                 params![ws, namespace],
-                |r| load_row(r, true),
+                |r| load_row(db, r, true),
             )
             .optional()?)
     })?;

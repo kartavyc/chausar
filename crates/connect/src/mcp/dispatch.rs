@@ -33,6 +33,7 @@ impl Pending {
         let ctx = ctx.clone().with_write_check(move |db| {
             let current = get(db, &workspace, &server)?;
             current.ensure_enabled()?;
+            current.ensure_chosen(&name)?;
             let Some(selected) = current.tools.iter().find(|t| {
                 current.event_epoch == epoch
                     && current.available()

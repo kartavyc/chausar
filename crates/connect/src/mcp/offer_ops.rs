@@ -90,12 +90,20 @@ fn owner(ctx: &Ctx) -> Result<()> {
 }
 
 fn offer(r: &rusqlite::Row) -> rusqlite::Result<McpOffer> {
+    read_offer(r, None)
+}
+
+fn read_offer(r: &rusqlite::Row, here: Option<(&rusqlite::Connection, &str)>) -> rusqlite::Result<McpOffer> {
+    let mut stored = team_tools::OfferTools::read(&r.get::<_, String>("tools")?);
+    if let (Some(list), Some((db, ws))) = (&mut stored, here) {
+        list.restrict(db, ws)?;
+    }
     Ok(McpOffer {
         id: r.get("id")?,
         title: r.get("title")?,
         transport: json_col(r, "transport")?,
         // One that cannot be read allows nothing (`offers::read`), and is shown so.
-        tools: serde_json::from_str(&r.get::<_, String>("tools")?).unwrap_or_default(),
+        tools: stored.map(|s| s.tools).unwrap_or_default(),
         future: r.get("future")?,
         version: r.get("version")?,
         workspaces: vec![],
@@ -304,7 +312,8 @@ fn offered(ctx: &Ctx) -> Result<Vec<McpOfferHere>> {
             "SELECT o.*, g.id AS grant_id FROM mcp_offer_workspaces g JOIN mcp_offers o ON o.id=g.offer_id
              WHERE g.workspace_id=? ORDER BY o.title, o.id",
         )?;
-        let rows = q.query_map([ws], |r| Ok((offer(r)?, r.get::<_, String>("grant_id")?)))?;
+        let rows =
+            q.query_map([ws], |r| Ok((read_offer(r, Some((db, ws)))?, r.get::<_, String>("grant_id")?)))?;
         let mut out = vec![];
         for row in rows {
             let (o, grant) = row?;

@@ -629,6 +629,9 @@ export const hi: Words = {
   "The owner has not chosen {name} from {title} for this workspace.":
     "मालिक ने इस कार्यस्थान के लिए {title} का {name} टूल नहीं चुना है।",
   "The owner can choose it under this server in Connections.": "मालिक इसे कनेक्शन में इस सर्वर के अंदर चुन सकते हैं।",
+  "View shared tools for this team": "इस टीम के साझा टूल देखें",
+  "Choose shared tools for this team": "इस टीम के साझा टूल चुनें",
+  "Only the owner can manage team integration settings.": "सिर्फ़ मालिक टीम के इंटीग्रेशन की सेटिंग बदल सकते हैं।",
   "The list of chosen tools changed in another window.": "चुने हुए टूल की सूची दूसरी विंडो में बदल गई है।",
   "This server's tools changed since you looked.": "आपके देखने के बाद इस सर्वर के टूल बदल गए हैं।",
   "Look at the list again before saving.": "सहेजने से पहले सूची फिर से देखें।",

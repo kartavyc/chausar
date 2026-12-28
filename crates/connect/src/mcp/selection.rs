@@ -67,6 +67,10 @@ impl McpServer {
         }
         if let Some(t) = self.not_offered.iter().find(|t| t.tool == tool) {
             self.ensure_offered()?;
+            if self.offered.as_ref().is_some_and(|o| o.team_limited) {
+                return Err(Error::new(Code::Denied, "This tool is outside the team's shared tools.")
+                    .recovery("The owner can review the offer and the team's choices in Connections."));
+            }
             return Err(Error::new(
                 Code::Denied,
                 format!("{} is not part of what the owner offered from {}.", t.name, self.title),

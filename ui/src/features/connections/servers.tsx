@@ -1,3 +1,4 @@
+import { TeamTools } from "./team-tools";
 import { ImportPlugin } from "@/features/connections/import-plugin";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -95,6 +96,7 @@ export function Servers({ filter = "", expanded = false }: { filter?: string; ex
   if (!expanded && filter && !list.data?.some(match) && !owner) return null;
   return (
     <Section title={t("Tool servers")}>
+      <TeamTools />
       <p className="mb-2 max-w-prose text-fg2">
         {t("A tool server gives agents more tools, such as reading a calendar or searching a database.")}
       </p>

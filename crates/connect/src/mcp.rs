@@ -27,6 +27,7 @@ mod result;
 pub(crate) mod routing;
 pub(crate) mod selection;
 mod sessions;
+mod team_tools;
 
 use chausar_kernel::db::{enum_col, json_col};
 use chausar_kernel::rusqlite::{self, OptionalExtension, params};
@@ -187,6 +188,24 @@ impl McpServer {
         Err(Error::new(Code::NotAllowedNow, format!("{} is switched off.", self.title))
             .recovery("Switch it on in Connections to use it."))
     }
+    // Neither a refresh nor a saved local selection should reveal tools
+    // outside the current offer to another caller.
+    fn redact_for(&mut self, ctx: &Ctx) {
+        if matches!(ctx.actor, chausar_kernel::Actor::Owner) {
+            return;
+        }
+        self.not_offered.clear();
+        if self.offered.is_some() {
+            self.selection = None;
+        }
+        if matches!(self.transport, Transport::Stdio { .. }) {
+            self.last_error = None;
+        }
+        if self.restricted {
+            self.tools.clear();
+            self.withheld.clear();
+        }
+    }
     fn available(&self) -> bool {
         self.enabled
             && !self.restricted
@@ -197,12 +216,9 @@ impl McpServer {
     }
 }
 
-fn load(r: &rusqlite::Row) -> rusqlite::Result<McpServer> {
-    load_row(r, false)
-}
-fn load_row(r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
+fn load_row(db: &rusqlite::Connection, r: &rusqlite::Row, compare: bool) -> rusqlite::Result<McpServer> {
     let effects: BTreeMap<String, Effect> = json_col(r, "effects")?;
-    let offered = offers::read(r)?;
+    let offered = offers::read(db, r)?;
     let mut tools = catalog::read(r, compare)?;
     for t in &mut tools {
         t.definition = selection::definition(t);
@@ -265,7 +281,7 @@ pub fn get(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<McpServer> {
         .query_row(
             &format!("{} WHERE id=? AND workspace_id=? AND state<>'removed'", offers::SERVERS),
             params![id, ws],
-            load,
+            |r| load_row(c, r, false),
         )
         .optional()?
         .ok_or_else(|| Error::not_found("MCP server", id))?;
@@ -277,7 +293,7 @@ pub fn list(c: &rusqlite::Connection, ws: &str) -> Result<Vec<McpServer>> {
         "{} WHERE workspace_id=? AND state<>'removed' ORDER BY name",
         offers::SERVERS
     ))?;
-    let mut servers = q.query_map([ws], load)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut servers = q.query_map([ws], |r| load_row(c, r, false))?.collect::<rusqlite::Result<Vec<_>>>()?;
     if !servers.is_empty() && restrictions::restricted(c, ws)? {
         for server in &mut servers {
             server.restricted = server.offered.is_none();
@@ -1049,7 +1065,7 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
             .query_row(
                 &format!("{} WHERE id=? AND workspace_id=? AND state<>'removed'", offers::SERVERS),
                 params![id, ws],
-                |r| load_row(r, true),
+                |r| load_row(tx, r, true),
             )
             .optional()?
             .ok_or_else(|| Error::not_found("MCP server", id))?;
@@ -1314,6 +1330,7 @@ pub fn register(s: &mut Setup) {
     memory::register(s);
     offer_ops::register(s);
     selection::register(s);
+    team_tools::register(s);
     s.machine::<McpServerMachine>();
     let o = &mut s.ops;
     o.add(
@@ -1373,17 +1390,8 @@ pub fn register(s: &mut Setup) {
     o.add(Op::read("mcp.list", "List MCP servers"), |c: Ctx, _: chausar_kernel::Empty| async move {
         let ws = c.workspace()?;
         let mut servers = c.read(|db| list(db, ws))?;
-        if !matches!(c.actor, chausar_kernel::Actor::Owner) {
-            for server in &mut servers {
-                server.not_offered.clear();
-                if matches!(server.transport, Transport::Stdio { .. }) {
-                    server.last_error = None;
-                }
-                if server.restricted {
-                    server.tools.clear();
-                    server.withheld.clear();
-                }
-            }
+        for server in &mut servers {
+            server.redact_for(&c);
         }
         Ok::<_, Error>(servers)
     });
@@ -1391,7 +1399,11 @@ pub fn register(s: &mut Setup) {
         Op::new(Effect::Act, "mcp.test", "Start or check an MCP server")
             .describe("Start the server if needed and refresh its list of tools.")
             .ready(restrictions::ready),
-        |c: Ctx, i: ById| async move { refresh(&c, &*hub(&c)?, &i.id).await },
+        |c: Ctx, i: ById| async move {
+            let mut server = refresh(&c, &*hub(&c)?, &i.id).await?;
+            server.redact_for(&c);
+            Ok::<_, Error>(server)
+        },
     );
     o.add(
         Op::new(Effect::Admin, "mcp.sign_in", "Sign in to a remote MCP server")
