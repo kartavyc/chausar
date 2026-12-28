@@ -18,7 +18,7 @@ fn peer() -> Peer<'static> {
 async fn revoked_after_preflight_keeps_the_http_body_private() {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let address = listener.local_addr().unwrap();
-    let client = builder().no_proxy().retry(reqwest::retry::never()).build().unwrap();
+    let client = builder(true).retry(reqwest::retry::never()).build().unwrap();
     let request = client.post(format!("http://{address}/prompt"));
     let allowed = AtomicBool::new(true);
     let guard: PromptGuard = Arc::new(move || {
@@ -66,7 +66,7 @@ async fn revocation_between_http_body_polls_aborts_the_remainder() {
 async fn authorized_http_upload_keeps_json_and_content_length() {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let address = listener.local_addr().unwrap();
-    let client = builder().no_proxy().retry(reqwest::retry::never()).build().unwrap();
+    let client = builder(true).retry(reqwest::retry::never()).build().unwrap();
     let request = client.post(format!("http://{address}/prompt"));
     let body = json!({ "text": "अच्छा".repeat(BODY_CHUNK) });
     let expected_length = serde_json::to_vec(&body).unwrap().len();

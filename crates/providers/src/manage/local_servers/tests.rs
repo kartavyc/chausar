@@ -68,7 +68,7 @@ async fn registry_rejects_every_non_host_caller_and_caller_supplied_target() {
     for ctx in [
         local.clone().with_paired(true),
         local.clone().with_remote_origin(true),
-        local.clone().with_actor(Actor::System),
+        local.clone().with_actor(Actor::System { name: "fixture".into() }),
         agent(&k, "fixture"),
     ] {
         assert_eq!(ctx.call(op, serde_json::json!({})).await.unwrap_err().code, Code::Denied);
