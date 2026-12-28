@@ -737,6 +737,16 @@ export type ApplyCustomRole = {
   reviewed_agents: Record<string, AgentLevel>;
 };
 
+export type ApplyCustomRoles = {
+  workspace_id: string;
+  device_id: string;
+  /** The full set reviewed before editing. Null means no previous assignment. */
+  prior?: CustomRoleReview[] | null;
+  /** The full desired set. An empty list explicitly closes access to agents in this workspace. */
+  roles: CustomRoleReview[];
+  reviewed_agents: Record<string, AgentLevel>;
+};
+
 export type ApplyRules = {
   id: string;
   /** The exact disk revision shown to the owner. */
@@ -3836,8 +3846,10 @@ export type DeviceCustomRole = {
 
 export type DeviceCustomRoles = {
   roles: DeviceCustomRole[];
-  /** Device ID to role ID. A null role marks revoked access. */
+  /** Legacy view of zero- and one-role assignments. Null marks closed access. */
   assignments: Record<string, string | null>;
+  /** Device ID to its explicit role IDs. An empty list keeps agent access closed. */
+  assignment_sets: Record<string, string[]>;
 };
 
 export type DevicePosition = {
@@ -8571,6 +8583,16 @@ export type MeetingVisit = {
   terminal?: MeetingPhase | null;
 };
 
+export type MemberImpact = {
+  device_id: string;
+  device_name: string;
+  /** Whether the device's current workspace and paired role still use these grants. */
+  active: boolean;
+  remaining_roles: string[];
+  before: Record<string, AgentLevel>;
+  after: Record<string, AgentLevel>;
+};
+
 export type MemberRooms = {
   team_id: string;
   shared_id: string;
@@ -9078,6 +9100,8 @@ export type Move = {
   /** A step of the type's lifecycle, such as `win` or `start`. */
   event: string;
   reason?: string | null;
+  /** The version you saw. A different saved version is a conflict. */
+  version?: number | null;
 };
 
 export type Move2 = {
@@ -9105,6 +9129,8 @@ export type MoveInput = {
   answers?: Record<string, unknown> | null;
   record: string;
   event: string;
+  /** The version you saw. A different saved version is a conflict. */
+  version?: number | null;
 };
 
 export type MoveTimezone = {
@@ -11897,6 +11923,11 @@ export type PreviewRecord = {
   type?: string | null;
 };
 
+export type PreviewRemoval = {
+  workspace_id: string;
+  review: CustomRoleReview;
+};
+
 export type PreviewRequest = {
   id: string;
   protection?: LinkProtection | null;
@@ -13110,9 +13141,20 @@ export type ReminderCalendar = {
   issue?: Issue3 | null;
 };
 
+export type RemovalPreview = {
+  role: DeviceCustomRole;
+  members: MemberImpact[];
+};
+
 export type RemoveRecordings = {
   /** Leave out to delete them all. */
   ids?: string[] | null;
+};
+
+export type RemoveRole = {
+  workspace_id: string;
+  /** The exact role and membership impact returned by the preview. */
+  preview: RemovalPreview;
 };
 
 export type Removed = {
@@ -19354,6 +19396,7 @@ export const fixedApprovalTools: ReadonlySet<string> = new Set([
   "objects.customer_edit",
   "playbooks.erase_departing_client",
   "playbooks.job_search_fee_bind",
+  "runs.own_tool",
 ]);
 export interface Ops {
   /** Set up email sign-in (admin) */
@@ -20524,6 +20567,8 @@ export interface Ops {
   "dashboards.workflow_health": { input: Window; output: unknown };
   /** Apply or revoke a scoped custom role (admin) */
   "devices.apply_custom_role": { input: ApplyCustomRole; output: Done };
+  /** Change a device's custom roles (admin) */
+  "devices.apply_custom_roles": { input: ApplyCustomRoles; output: Done };
   /** Check access to signed-in Chrome (read) */
   "devices.chrome_access": { input: Empty; output: ChromeAccess | null };
   /** Review client keys in this workspace (read) */
@@ -20564,6 +20609,10 @@ export interface Ops {
   "devices.pair_start": { input: PairStart; output: Pairing };
   /** List unused device codes (read) */
   "devices.pairings": { input: Empty; output: PendingPairing[] };
+  /** Review removing a custom role (read) */
+  "devices.preview_remove_custom_role": { input: PreviewRemoval; output: RemovalPreview };
+  /** Remove a custom role (admin) */
+  "devices.remove_custom_role": { input: RemoveRole; output: Done };
   /** Rename a device (admin) */
   "devices.rename": { input: Rename; output: Done };
   /** Disconnect a device (admin) */
@@ -21740,6 +21789,8 @@ export interface Ops {
   "team_names.accept": { input: AcceptTeamNameOffer; output: Done };
   /** Cancel a shared workspace naming offer (admin) */
   "team_names.cancel": { input: TeamNameOfferId; output: Done };
+  /** Decline a shared workspace naming offer (write) */
+  "team_names.decline": { input: TeamNameOfferId; output: Done };
   /** Offer shared workspace naming (admin) */
   "team_names.offer": { input: StartTeamNameOffer; output: Done };
   /** Take back shared workspace naming (admin) */

@@ -7110,6 +7110,7 @@
     "events": [
       "accept",
       "cancel",
+      "decline",
       "expire"
     ],
     "transitions": [
@@ -7121,6 +7122,11 @@
       [
         "pending",
         "cancel",
+        "cancelled"
+      ],
+      [
+        "pending",
+        "decline",
         "cancelled"
       ],
       [

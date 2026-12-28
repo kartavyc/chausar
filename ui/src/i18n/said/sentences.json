@@ -2477,6 +2477,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change a device's custom roles",
+      "crate": "server"
+    },
+    {
       "text": "Change a draft invoice",
       "crate": "business"
     },
@@ -4085,6 +4089,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose each custom role only once.",
+      "crate": "server"
+    },
+    {
       "text": "Choose either no skills or a list of skills.",
       "crate": "agents"
     },
@@ -5139,6 +5147,10 @@
     {
       "text": "Decline",
       "crate": "workflows"
+    },
+    {
+      "text": "Decline a shared workspace naming offer",
+      "crate": "server"
     },
     {
       "text": "Decline an incoming agent call",
@@ -12501,6 +12513,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Remove a custom role",
+      "crate": "server"
+    },
+    {
       "text": "Remove a dashboard",
       "crate": "dashboards"
     },
@@ -13007,6 +13023,10 @@
     {
       "text": "Review pending tool questions",
       "crate": "connect"
+    },
+    {
+      "text": "Review removing a custom role",
+      "crate": "server"
     },
     {
       "text": "Review sharing history",
@@ -20739,6 +20759,10 @@
     {
       "text": "This role is not at a point where an interview can happen.",
       "crate": "careers"
+    },
+    {
+      "text": "This role's effect on devices changed. Review the removal again.",
+      "crate": "server"
     },
     {
       "text": "This routine has ended.",

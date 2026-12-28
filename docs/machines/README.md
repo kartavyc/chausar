@@ -2302,6 +2302,7 @@ stateDiagram-v2
     [*] --> pending
     pending --> accepted: accept
     pending --> cancelled: cancel
+    pending --> cancelled: decline
     pending --> expired: expire
     accepted --> [*]
     cancelled --> [*]
