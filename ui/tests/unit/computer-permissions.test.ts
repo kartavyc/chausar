@@ -18,7 +18,7 @@ it("keeps missing Accessibility and optional screen recording distinct", () => {
       {
         permission: "accessibility",
         steps:
-          "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar.",
+          "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. On macOS 27, look for System & App Protection Override. If Chausar is already on, turn it off and on again after an update.",
       },
       {
         permission: "screen_recording",
@@ -31,7 +31,7 @@ it("keeps missing Accessibility and optional screen recording distinct", () => {
   expect(controlPermissionIssue({ ...permissions, control: true })).toBeNull();
   expect(screenPermissionIssue(permissions)).toContain("Screen & System Audio Recording");
   prefs.set({ ...original, language: "hi" });
-  expect(controlPermissionIssue(permissions)).toContain("ऐक्सेसिबिलिटी");
+  expect(controlPermissionIssue(permissions)).toContain("System & App Protection Override खोजें");
   expect(screenPermissionIssue(permissions)).toContain("Chausar दोबारा खोलें");
 });
 
@@ -45,15 +45,14 @@ it("explains server and locked desktop problems without prompting for Mac permis
       {
         permission: "session",
         steps:
-          "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.",
+          "The computer running Chausar has no X11 display. If it is a server without a desktop, connect to Chausar on a computer that has the app you need. If it has a desktop, choose an X11 session when signing in there.",
       },
     ],
   };
-  expect(controlPermissionIssue(permissions)).toContain(
-    "run Chausar on a computer with a supported desktop session",
-  );
+  expect(controlPermissionIssue(permissions)).toContain("server without a desktop");
   prefs.set({ ...original, language: "hi" });
   expect(controlPermissionIssue(permissions)).toContain("X11 डिस्प्ले नहीं है");
+  expect(controlPermissionIssue(permissions)).toContain("जिस पर ज़रूरी ऐप है");
   expect(
     controlPermissionIssue({
       ...permissions,
