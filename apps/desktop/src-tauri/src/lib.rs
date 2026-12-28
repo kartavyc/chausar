@@ -10,6 +10,7 @@ mod awake;
 mod badge;
 mod chat_drop;
 mod computer;
+mod database_recovery;
 mod dock;
 mod element_picker;
 mod engine;
@@ -336,40 +337,6 @@ fn stop_then_exit(app: &AppHandle) {
     });
 }
 
-fn damaged(app: &AppHandle, detail: String) {
-    let app = app.clone();
-    let e = app.state::<Arc<Engine>>().inner().clone();
-    e.stopping.store(true, Ordering::SeqCst);
-    app.dialog()
-        .message(format!("{detail}\n\nUse the latest backup? The damaged file is kept either way."))
-        .title("Chausar's data needs attention")
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::YesNoCancelCustom(
-            "Use the latest backup".into(),
-            "Start with empty data".into(),
-            "Decide later".into(),
-        ))
-        .show_with_result(move |r| {
-            let outcome = match r {
-                MessageDialogResult::Custom(s) if s.starts_with("Use") => Some(e.restore_latest()),
-                MessageDialogResult::Yes => Some(e.restore_latest()),
-                MessageDialogResult::Custom(s) if s.starts_with("Start") => Some(e.recover_fresh()),
-                MessageDialogResult::No => Some(e.recover_fresh()),
-                _ => None,
-            };
-            if let Some(res) = outcome {
-                if let Err(err) = res {
-                    app.dialog()
-                        .message(err)
-                        .title("That did not work")
-                        .kind(MessageDialogKind::Error)
-                        .show(|_| {});
-                }
-                e.stopping.store(false, Ordering::SeqCst);
-            }
-        });
-}
-
 /// Shows what is new in `notices.list` of every workspace. What was already open when the app
 /// started is on Home, not news; in the quiet hours nothing is shown and it waits until they end; a
 /// briefing or subscription warning is shown only by the device that claims it first.
@@ -451,13 +418,14 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
     let mut told: HashSet<String> = HashSet::new();
     let mut first = true;
     let mut opened = false;
-    let mut damaged_shown = false;
+    let recovery = app.state::<database_recovery::Recovery>();
     let mut round: u32 = 0;
     let mut use_of_computer = computer::Monitor::default();
     loop {
         #[cfg(target_os = "macos")]
         awake::mac::poll(&app);
-        match e.ensure() {
+        let connection = if recovery.paused() { Ok(None) } else { e.ensure() };
+        match connection {
             Ok(Some(c)) => {
                 if !opened {
                     opened = true;
@@ -477,13 +445,9 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
                 }
             }
             Ok(None) => {}
-            Err(Problem::Damaged(d)) if !damaged_shown => {
-                damaged_shown = true;
-                damaged(&app, d);
-            }
-            Err(Problem::Damaged(_)) => {}
-            Err(Problem::Other(d)) => {
-                let _ = status.set_text(format!("Engine not running: {}", d.lines().next().unwrap_or("")));
+            Err(Problem::Damaged) => database_recovery::damaged(&app),
+            Err(Problem::Other(message)) => {
+                let _ = status.set_text(message);
             }
         }
         if let Some(h) = e.call("system.health", json!({})) {
@@ -647,6 +611,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.manage(awake::mac::Control::new(&app.state::<Arc<Engine>>().home));
             let status = MenuItem::with_id(app, "status", "Starting", false, None::<&str>)?;
+            app.manage(database_recovery::Recovery::new(status.clone()));
             let open = MenuItem::with_id(app, "open", "Open Chausar", true, None::<&str>)?;
             let screen =
                 MenuItem::with_id(app, "ask-screen", "Ask about screen…", screen::available(), None::<&str>)?;
@@ -711,6 +676,7 @@ pub fn run() {
                     #[cfg(target_os = "macos")]
                     "strip" => activity::mac::toggle(app),
                     "stop-computer" => computer::stop(app),
+                    "status" => database_recovery::reopen(app),
                     "open" => show_main(app),
                     "new" => new_window(app, WebviewUrl::default()),
                     "compact" => dock::toggle(app),

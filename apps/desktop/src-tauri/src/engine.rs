@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -22,8 +22,8 @@ pub struct Conn {
 
 pub enum Problem {
     /// Exit 4: the data file is damaged; a person must choose what to do.
-    Damaged(String),
-    Other(String),
+    Damaged,
+    Other(&'static str),
 }
 
 pub struct Engine {
@@ -130,13 +130,10 @@ impl Engine {
             if let Some(ui) = &self.ui {
                 c.arg("--ui").arg(ui);
             }
-            let out = c.output().map_err(|e| Problem::Other(e.to_string()))?;
-            match out.status.code() {
+            match quiet_status(&mut c).map_err(|_| Problem::Other("Could not open the engine."))?.code() {
                 Some(0) => return Ok(()),
-                Some(4) => return Err(Problem::Damaged(String::from_utf8_lossy(&out.stderr).into_owned())),
-                _ if addr.ends_with(":0") => {
-                    return Err(Problem::Other(String::from_utf8_lossy(&out.stderr).into_owned()));
-                }
+                Some(4) => return Err(Problem::Damaged),
+                _ if addr.ends_with(":0") => return Err(Problem::Other("Could not start the engine.")),
                 _ => {} // the usual port is taken: let the system choose one
             }
         }
@@ -184,7 +181,7 @@ impl Engine {
             // to start a second copy or use an incompatible one while we wait.
             let stop = self.cmd().args(["stop", "--wait", "30"]).output();
             if !stop.is_ok_and(|out| out.status.success()) {
-                return Err(Problem::Other("Waiting for the previous version of Chausar to finish.".into()));
+                return Err(Problem::Other("Waiting for the previous version of Chausar to finish."));
             }
             current = None;
         }
@@ -195,7 +192,7 @@ impl Engine {
         // The CLI may return success for an existing process, including one that won
         // a concurrent start. Check what is actually listening before sharing a token.
         if current.as_ref().is_some_and(|c| mismatch(c) || !self.answers(c)) {
-            return Err(Problem::Other("Could not verify that the running version matches this app.".into()));
+            return Err(Problem::Other("Could not verify that the running version matches this app."));
         }
         let mut g = self.conn.lock().unwrap_or_else(|p| p.into_inner());
         if self.stopping.load(std::sync::atomic::Ordering::SeqCst) {
@@ -253,14 +250,18 @@ impl Engine {
         let v: Value = r.body_mut().read_json().ok()?;
         v.get("ok").cloned()
     }
-    pub fn restore_latest(&self) -> Result<(), String> {
-        let out = self.cmd().args(["restore", "--latest"]).output().map_err(|e| e.to_string())?;
-        if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
+    pub fn restore_latest(&self) -> bool {
+        quiet_status(self.cmd().args(["restore", "--latest"])).is_ok_and(|s| s.success())
     }
-    pub fn recover_fresh(&self) -> Result<(), String> {
-        let out = self.cmd().args(["recover", "--fresh"]).output().map_err(|e| e.to_string())?;
-        if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
+    pub fn recover_fresh(&self) -> bool {
+        quiet_status(self.cmd().args(["recover", "--fresh"])).is_ok_and(|s| s.success())
     }
+}
+
+// Startup and recovery can print private paths and arbitrary SQLite diagnostics.
+// Only the sidecar's exit status is part of the native recovery interface.
+fn quiet_status(cmd: &mut Command) -> std::io::Result<ExitStatus> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
 }
 
 #[cfg(test)]
@@ -394,6 +395,29 @@ mod tests {
             "another build is looked at"
         );
         std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn damaged_start_waits_for_retry_without_switching_ports_or_running_recovery() {
+        let home = std::env::temp_dir().join(format!("chausar-damaged-{}", std::process::id()));
+        let (bin, log) = counting_bin(&home);
+        std::fs::write(
+            &bin,
+            r#"#!/bin/sh
+echo "$3" >> "$2/started.log"
+echo "synthetic private detail: $2" >&2
+exit 4
+"#,
+        )
+        .unwrap();
+        let engine = Engine { home: home.clone(), bin, ..Engine::new() };
+        assert!(matches!(engine.start(), Err(Problem::Damaged)));
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "start\n");
+        assert!(matches!(engine.start(), Err(Problem::Damaged)));
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "start\nstart\n");
+        assert!(engine.conn().is_none());
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[cfg(unix)]
