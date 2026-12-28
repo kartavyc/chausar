@@ -344,7 +344,7 @@ export const hi: Words = {
   "Choose an existing mail folder other than Inbox.": "इनबॉक्स के अलावा कोई मौजूदा ईमेल फ़ोल्डर चुनें।",
   "Choose between 1 and 25 received emails to move.": "ले जाने के लिए मिले हुए 1 से 25 ईमेल चुनें।",
   "Destination folder": "जिस फ़ोल्डर में ले जाना है",
-  "Email in Inbox": "इनबॉक्स का ईमेल",
+  Folder: "फ़ोल्डर",
   "Fill in each email address between separators.": "अल्पविरामों के बीच हर ईमेल पता भरें।",
   "Keep each email header and attachment name on one line.":
     "ईमेल का हर हेडर और साथ लगी हर फ़ाइल का नाम एक ही पंक्ति में रखें।",
@@ -677,7 +677,6 @@ export const hi: Words = {
     "जब तक आउटरीच की जाँचें उपलब्ध नहीं होतीं, संदेश नहीं भेजे जा सकते।",
   "Meta charges per message for templates outside the 24-hour window; replies inside it are free. Check Meta's current rate card for your country.":
     "24 घंटे की खिड़की के बाहर के टेम्पलेट के लिए Meta हर संदेश के पैसे लेता है; उसके भीतर के जवाब मुफ़्त हैं। अपने देश की मौजूदा दर Meta की रेट कार्ड में देखें।",
-  "More than one {name} account could send this.": "एक से ज़्यादा {name} खाते इसे भेज सकते थे।",
   "More than one {name} account could send this. Say which one.":
     "एक से ज़्यादा {name} खाते इसे भेज सकते थे। बताएँ कि कौन सा।",
   "Move an event": "कार्यक्रम को खिसकाएँ",
@@ -737,7 +736,6 @@ export const hi: Words = {
   "Say when to follow up (after_hours or at).": "बताएँ कि फिर संपर्क कब करना है (after_hours या at)।",
   "Say which conversation to reply in, or who to write to and on which channel.":
     "बताएँ कि किस बातचीत में जवाब देना है, या किसे और किस चैनल पर लिखना है।",
-  "Say which one with connection_id. Nothing was sent.": "connection_id से बताएँ कि कौन सा। कुछ नहीं भेजा गया।",
   "Say which program starts the server.": "बताएँ कि सर्वर कौन सा प्रोग्राम शुरू करता है।",
   "Say whose an account is": "बताएँ कि कोई खाता किसका है",
   "Say why: what did they write or say to ask to be in touch again?":

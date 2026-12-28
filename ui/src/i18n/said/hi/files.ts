@@ -260,7 +260,6 @@ export const hi: Words = {
   "See the links that are open": "खुले हुए लिंक देखें",
   "That file is in the trash.": "वह फ़ाइल रद्दी में है।",
   "There is no such file.": "ऐसी कोई फ़ाइल नहीं है।",
-  Folder: "फ़ोल्डर",
   "An interactive shell. Whatever is typed into it later runs with the access below; it is not shown now.":
     "एक इंटरैक्टिव शेल। उसमें आगे जो भी टाइप होगा वह नीचे लिखी पहुँच के साथ चलेगा; वह अभी दिखाया नहीं जा सकता।",
   Code: "कोड",
