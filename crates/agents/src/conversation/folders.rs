@@ -1,9 +1,11 @@
 //! Host-only folder grants for one main team chat and its discussions.
 
+mod disk;
 mod links;
 use crate::{agent::dirs, queue::openai};
-use chausar_kernel::{ById, Code, Ctx, Effect, Error, Op, Result, Setup};
-use links::{Links, linked};
+use chausar_kernel::{ById, Code, Ctx, Effect, Error, Op, Result, Setup, Tx};
+use disk::Scope;
+use links::Directory;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -17,7 +19,7 @@ use std::time::{Duration, UNIX_EPOCH};
 const LIMIT: usize = 8;
 const REVIEW_LIMIT: usize = 128;
 
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Root {
     pub(super) id: String,
     pub(super) name: String,
@@ -85,7 +87,13 @@ fn owner(c: &Ctx) -> Result<()> {
     Ok(())
 }
 
-fn saved(db: &Connection, ws: &str, id: &str) -> Result<Option<(String, Vec<Root>)>> {
+#[derive(PartialEq, Eq)]
+struct Saved {
+    generation: String,
+    roots: Vec<Root>,
+}
+
+fn saved(db: &Connection, ws: &str, id: &str) -> Result<Option<Saved>> {
     let row: Option<(String, String)> = db
         .prepare_cached(
             "SELECT coalesce(f.revision, ''), coalesce(f.folders, '[]') FROM conversations c
@@ -97,11 +105,11 @@ fn saved(db: &Connection, ws: &str, id: &str) -> Result<Option<(String, Vec<Root
         )?
         .query_row([id, ws], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?;
-    let Some((revision, folders)) = row else { return Ok(None) };
+    let Some((generation, folders)) = row else { return Ok(None) };
     if openai::private_chat(db, id)? {
         return Ok(None);
     }
-    Ok(Some((revision, serde_json::from_str(&folders)?)))
+    Ok(Some(Saved { generation, roots: serde_json::from_str(&folders)? }))
 }
 
 #[cfg(unix)]
@@ -113,30 +121,6 @@ fn directory_identity(meta: &Metadata) -> Option<(u64, u64)> {
 #[cfg(not(unix))]
 fn directory_identity(_: &Metadata) -> Option<(u64, u64)> {
     None
-}
-
-fn identity(path: &Path) -> Option<(u64, u64)> {
-    directory_identity(&path.metadata().ok()?)
-}
-
-fn project(db: &Connection, path: &str) -> Option<Root> {
-    if path.chars().any(char::is_control) {
-        return None;
-    }
-    let mut dirs = [path.to_owned()];
-    // Only a generic validation failure leaves this module.
-    dirs::resolve(db, &mut dirs).ok()?;
-    let [real] = dirs;
-    if real.chars().any(char::is_control) {
-        return None;
-    }
-    let real = PathBuf::from(real);
-    let meta = real.symlink_metadata().ok()?;
-    let (dev, ino) = directory_identity(&meta)?;
-    let created = created_at(&meta);
-    let name = real.file_name()?.to_str()?.to_owned();
-    let root = Root { id: String::new(), name, path: real, dev, ino, created };
-    super::folder_access::can_open(&root).then_some(root)
 }
 
 fn created_at(meta: &Metadata) -> Option<Duration> {
@@ -157,19 +141,32 @@ fn same_directory(saved: &Root, current: &Root) -> bool {
         && saved.created.is_none_or(|created| current.created == Some(created))
 }
 
-fn overlaps(a: &Path, b: &Path) -> bool {
-    // Identity also catches alternate spellings on case-insensitive volumes.
-    a.starts_with(b)
-        || b.starts_with(a)
-        || identity(b).is_some_and(|key| a.ancestors().any(|p| identity(p) == Some(key)))
-        || identity(a).is_some_and(|key| b.ancestors().any(|p| identity(p) == Some(key)))
+#[derive(PartialEq, Eq)]
+struct DiskInputs {
+    database: Option<PathBuf>,
+    linked: Vec<PathBuf>,
+    closed: Vec<PathBuf>,
 }
 
-fn available(db: &Connection, root: &Root, links: &Links) -> bool {
+impl DiskInputs {
+    fn read(db: &Connection) -> Result<Self> {
+        Ok(Self {
+            database: dirs::database_home(db),
+            linked: links::paths(db)?,
+            closed: chausar_providers::jail::closed(),
+        })
+    }
+
+    fn scope(&self) -> Option<Arc<Scope>> {
+        Scope::load(self.database.clone(), self.linked.clone(), self.closed.clone())
+    }
+}
+
+fn available(root: &Root, scope: &Option<Arc<Scope>>) -> bool {
     root.path
         .to_str()
-        .and_then(|p| project(db, p))
-        .is_some_and(|current| same_directory(root, &current) && links.permits(&current))
+        .and_then(|p| scope.as_ref()?.project(p))
+        .is_some_and(|(current, _)| same_directory(root, &current))
 }
 
 /// Resolve the saved roots in the current database snapshot. The caller checks
@@ -189,21 +186,34 @@ pub(super) fn roots(
     if saved.is_empty() {
         return Ok(saved);
     }
-    let links = linked(db)?;
-    Ok(saved.into_iter().filter(|root| available(db, root, &links)).collect())
+    let scope = DiskInputs::read(db)?.scope();
+    Ok(saved.into_iter().filter(|root| available(root, &scope)).collect())
 }
 
 /// Check for revocation inside the writer without touching the filesystem.
 /// The caller must also have resolved the same root with `roots` and checked its open descriptor.
 pub(super) fn recorded_roots(db: &Connection, ws: &str, channel_id: &str) -> Result<Vec<Root>> {
-    Ok(saved(db, ws, channel_id)?.map_or_else(Vec::new, |(_, roots)| roots))
+    Ok(saved(db, ws, channel_id)?.map_or_else(Vec::new, |saved| saved.roots))
 }
 
-fn revision(id: &str, saved_revision: &str, roots: &[Root], availability: &[bool]) -> Result<String> {
-    // A review of a root that has since disappeared or changed identity must
-    // fail even if nobody has written to this table in the meantime.
-    let key = serde_json::to_vec(&(id, saved_revision, roots, availability))?;
-    Ok(hex::encode(Sha256::digest(key)))
+fn revision(id: &str, generation: &str, roots: &[Root], mask: u8) -> Result<String> {
+    let key = serde_json::to_vec(&(id, generation, roots, mask))?;
+    Ok(format!("{mask:02x}.{}", hex::encode(Sha256::digest(key))))
+}
+
+impl Saved {
+    fn observed(&self, id: &str, expected: &str) -> Result<u8> {
+        // The revision changes when availability changes, but its observed flags can
+        // be verified against the saved generation without consulting any mount.
+        let mask = expected
+            .split_once('.')
+            .and_then(|(mask, _)| u8::from_str_radix(mask, 16).ok())
+            .ok_or_else(changed)?;
+        if revision(id, &self.generation, &self.roots, mask)? != expected {
+            return Err(changed());
+        }
+        Ok(mask)
+    }
 }
 
 fn owner_folders(roots: Vec<Root>, availability: Vec<bool>) -> Vec<OwnerFolder> {
@@ -212,10 +222,6 @@ fn owner_folders(roots: Vec<Root>, availability: Vec<bool>) -> Vec<OwnerFolder> 
         .zip(availability)
         .map(|(r, available)| OwnerFolder { id: r.id, name: r.name, path: r.path, available })
         .collect()
-}
-
-fn channel(db: &Connection, ws: &str, id: &str) -> Result<(String, Vec<Root>)> {
-    saved(db, ws, id)?.ok_or_else(|| Error::invalid("Choose an open main team chat."))
 }
 
 fn changed() -> Error {
@@ -233,38 +239,25 @@ fn check_limit(paths: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn current(
-    db: &Connection,
-    ws: &str,
-    id: &str,
-    expected: &str,
-    paths: &[String],
-) -> Result<(Vec<Root>, Vec<bool>, Links)> {
-    let Some((previous, saved)) = saved(db, ws, id)? else { return Err(changed()) };
-    let links = if saved.is_empty() && paths.is_empty() { Links::Clear } else { linked(db)? };
-    let availability: Vec<_> = saved.iter().map(|root| available(db, root, &links)).collect();
-    if expected != revision(id, &previous, &saved, &availability)? {
-        return Err(changed());
-    }
-    Ok((saved, availability, links))
+fn availability_mask(availability: &[bool]) -> u8 {
+    availability.iter().enumerate().filter(|(_, available)| **available).fold(0, |mask, (n, _)| mask | 1 << n)
 }
 
-fn proposal(
-    db: &Connection,
-    paths: &[String],
-    saved: &[Root],
-    availability: &[bool],
-    links: &Links,
-) -> Result<Vec<Root>> {
+fn proposal(paths: &[String], saved: &[Root], observed: u8, scope: &Arc<Scope>) -> Result<Vec<Root>> {
     let unavailable = || Error::invalid("Remove unavailable folders before saving.");
-    let mut picked: Vec<Root> = Vec::with_capacity(paths.len());
+    let was_available = |n: usize| observed & (1 << n) != 0;
+    let mut picked: Vec<(Root, Directory)> = Vec::with_capacity(paths.len());
     for requested in paths {
-        if saved.iter().zip(availability).any(|(root, valid)| root.path == Path::new(requested) && !valid) {
+        if saved.iter().enumerate().any(|(n, root)| root.path == Path::new(requested) && !was_available(n)) {
             return Err(unavailable());
         }
-        let mut root = project(db, requested).ok_or_else(invalid_folder)?;
-        if let Some((old, valid)) = saved.iter().zip(availability).find(|(old, _)| old.path == root.path) {
-            if !valid {
+        let (mut root, directory) = scope.project(requested).ok_or_else(invalid_folder)?;
+        if let Some((n, old)) = saved
+            .iter()
+            .enumerate()
+            .find(|(_, old)| old.path == root.path || (old.dev, old.ino) == (root.dev, root.ino))
+        {
+            if !was_available(n) {
                 return Err(unavailable());
             }
             if !same_directory(old, &root) {
@@ -272,30 +265,49 @@ fn proposal(
             }
             root.id = old.id.clone();
         }
-        if !links.permits(&root) {
-            return Err(invalid_folder());
-        }
-        if picked.iter().any(|other| overlaps(&root.path, &other.path)) {
+        if picked.iter().any(|(_, other)| directory.overlaps(other)) {
             return Err(Error::invalid("Choose folders that do not overlap."));
         }
-        picked.push(root);
+        picked.push((root, directory));
     }
-    Ok(picked)
+    Ok(picked.into_iter().map(|(root, _)| root).collect())
 }
 
 fn fingerprint(ws: &str, id: &str, revision: &str, picked: &[Root]) -> Result<[u8; 32]> {
     Ok(Sha256::digest(serde_json::to_vec(&(ws, id, revision, picked))?).into())
 }
 
+fn checked_proposal(
+    c: &Ctx,
+    ws: &str,
+    id: &str,
+    expected: &str,
+    paths: &[String],
+) -> Result<(Saved, DiskInputs, Vec<Root>)> {
+    let (prior, observed, disk) = c.read(|db| {
+        let snapshot = db.unchecked_transaction()?;
+        let prior = saved(&snapshot, ws, id)?.ok_or_else(changed)?;
+        let observed = prior.observed(id, expected)?;
+        Ok((prior, observed, DiskInputs::read(&snapshot)?))
+    })?;
+    let scope = disk.scope().ok_or_else(invalid_folder)?;
+    let picked = proposal(paths, &prior.roots, observed, &scope)?;
+    Ok((prior, disk, picked))
+}
+
 fn review(c: &Ctx, reviews: &Reviews, i: ReviewChannelFolders) -> Result<ChannelFolderReview> {
     owner(c)?;
     let ws = c.workspace()?;
     check_limit(&i.paths)?;
-    let mut picked = c.read(|db| {
-        let snapshot = db.unchecked_transaction()?;
-        let (saved, availability, links) = current(&snapshot, ws, &i.id, &i.revision, &i.paths)?;
-        proposal(&snapshot, &i.paths, &saved, &availability, &links)
-    })?;
+    let mut picked = if i.paths.is_empty() {
+        c.read(|db| {
+            let snapshot = db.unchecked_transaction()?;
+            saved(&snapshot, ws, &i.id)?.ok_or_else(changed)?.observed(&i.id, &i.revision)
+        })?;
+        Vec::new()
+    } else {
+        checked_proposal(c, ws, &i.id, &i.revision, &i.paths)?.2
+    };
     let fingerprint = fingerprint(ws, &i.id, &i.revision, &picked)?;
     for root in &mut picked {
         if root.id.is_empty() {
@@ -313,57 +325,90 @@ fn review(c: &Ctx, reviews: &Reviews, i: ReviewChannelFolders) -> Result<Channel
     Ok(ChannelFolderReview { review: token, folders: owner_folders(picked, availability) })
 }
 
+fn apply_review(reviews: &Reviews, ws: &str, i: &SetChannelFolders, picked: &mut [Root]) -> Result<()> {
+    let token = i.review.as_deref().ok_or_else(changed)?;
+    if !picked.iter().zip(&i.paths).all(|(root, path)| root.path.to_str() == Some(path.as_str())) {
+        return Err(changed());
+    }
+    let fingerprint = fingerprint(ws, &i.id, &i.revision, picked)?;
+    let pending = reviews.0.lock().unwrap_or_else(|e| e.into_inner());
+    let review = pending
+        .iter()
+        .find(|review| review.token == token && review.fingerprint == fingerprint)
+        .ok_or_else(changed)?;
+    for (root, id) in picked.iter_mut().zip(&review.ids) {
+        root.id.clone_from(id);
+    }
+    Ok(())
+}
+
+fn store(tx: &Tx, id: &str, picked: Vec<Root>) -> Result<ChannelFolders> {
+    let generation = uuid::Uuid::new_v4().simple().to_string();
+    let availability = vec![true; picked.len()];
+    let revision = revision(id, &generation, &picked, availability_mask(&availability))?;
+    tx.execute(
+        "INSERT INTO channel_folders(conversation_id, revision, folders) VALUES(?,?,?)
+         ON CONFLICT(conversation_id) DO UPDATE SET revision=excluded.revision, folders=excluded.folders",
+        params![id, generation, serde_json::to_string(&picked)?],
+    )?;
+    Ok(ChannelFolders { revision, folders: owner_folders(picked, availability) })
+}
+
 fn save(c: &Ctx, reviews: &Reviews, i: SetChannelFolders) -> Result<ChannelFolders> {
     owner(c)?;
     let ws = c.workspace()?;
     check_limit(&i.paths)?;
-    c.write(|tx| {
-        let (saved, availability, links) = current(tx, ws, &i.id, &i.revision, &i.paths)?;
-        let mut picked = Vec::new();
-        if !i.paths.is_empty() || i.review.is_some() {
-            let token = i.review.as_deref().ok_or_else(changed)?;
-            picked = proposal(tx, &i.paths, &saved, &availability, &links).map_err(|_| changed())?;
-            if !picked.iter().zip(&i.paths).all(|(root, path)| root.path.to_str() == Some(path.as_str())) {
-                return Err(changed());
-            }
-            let fingerprint = fingerprint(ws, &i.id, &i.revision, &picked)?;
-            let pending = reviews.0.lock().unwrap_or_else(|e| e.into_inner());
-            let review = pending
-                .iter()
-                .find(|review| review.token == token && review.fingerprint == fingerprint)
-                .ok_or_else(changed)?;
-            for (root, id) in picked.iter_mut().zip(&review.ids) {
-                root.id.clone_from(id);
-            }
+    if i.paths.is_empty() {
+        if i.review.is_some() {
+            apply_review(reviews, ws, &i, &mut [])?;
         }
-        let generation = uuid::Uuid::new_v4().simple().to_string();
-        let availability = vec![true; picked.len()];
-        let revision = revision(&i.id, &generation, &picked, &availability)?;
-        tx.execute(
-            "INSERT INTO channel_folders(conversation_id, revision, folders) VALUES(?,?,?)
-             ON CONFLICT(conversation_id) DO UPDATE SET revision=excluded.revision, folders=excluded.folders",
-            params![i.id, generation, serde_json::to_string(&picked)?],
-        )?;
-        Ok(ChannelFolders { revision, folders: owner_folders(picked, availability) })
+        return c.write(|tx| {
+            saved(tx, ws, &i.id)?.ok_or_else(changed)?.observed(&i.id, &i.revision)?;
+            store(tx, &i.id, Vec::new())
+        });
+    }
+
+    if i.review.is_none() {
+        return Err(changed());
+    }
+    let (prior, disk, mut picked) =
+        checked_proposal(c, ws, &i.id, &i.revision, &i.paths).map_err(|_| changed())?;
+    apply_review(reviews, ws, &i, &mut picked)?;
+    #[cfg(all(test, unix))]
+    tests::wait_at(&i.id);
+    c.write(|tx| {
+        // A revoke, roster edit or workspace link can win while the disk is being checked.
+        if saved(tx, ws, &i.id)?.as_ref() != Some(&prior) || DiskInputs::read(tx)? != disk {
+            return Err(changed());
+        }
+        store(tx, &i.id, picked)
     })
+}
+
+fn list(c: &Ctx, i: ById) -> Result<ChannelFolders> {
+    owner(c)?;
+    let ws = c.workspace()?;
+    let (saved, disk) = c.read(|db| {
+        let snapshot = db.unchecked_transaction()?;
+        let saved =
+            saved(&snapshot, ws, &i.id)?.ok_or_else(|| Error::invalid("Choose an open main team chat."))?;
+        let disk = (!saved.roots.is_empty()).then(|| DiskInputs::read(&snapshot)).transpose()?;
+        Ok((saved, disk))
+    })?;
+    let scope = disk.and_then(|disk| disk.scope());
+    let availability: Vec<_> = saved.roots.iter().map(|root| available(root, &scope)).collect();
+    let revision = revision(&i.id, &saved.generation, &saved.roots, availability_mask(&availability))?;
+    Ok(ChannelFolders { revision, folders: owner_folders(saved.roots, availability) })
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work).await.map_err(|_| changed())?
 }
 
 pub(super) fn register(s: &mut Setup) {
     s.ops.add(
         Op::read("conversations.channel_folders", "See team chat folders").ui_only().owner_only(),
-        |c: Ctx, i: ById| async move {
-            owner(&c)?;
-            let ws = c.workspace()?;
-            c.read(|db| {
-                let snapshot = db.unchecked_transaction()?;
-                let (generation, saved) = channel(&snapshot, ws, &i.id)?;
-                let links = if saved.is_empty() { Links::Clear } else { linked(&snapshot)? };
-                let availability: Vec<_> =
-                    saved.iter().map(|root| available(&snapshot, root, &links)).collect();
-                let revision = revision(&i.id, &generation, &saved, &availability)?;
-                Ok(ChannelFolders { revision, folders: owner_folders(saved, availability) })
-            })
-        },
+        |c: Ctx, i: ById| blocking(move || list(&c, i)),
     );
     let reviews = Arc::new(Reviews::default());
     let pending = reviews.clone();
@@ -371,7 +416,7 @@ pub(super) fn register(s: &mut Setup) {
         Op::read("conversations.review_channel_folders", "Review team chat folders").ui_only().owner_only(),
         move |c: Ctx, i: ReviewChannelFolders| {
             let pending = pending.clone();
-            async move { review(&c, &pending, i) }
+            blocking(move || review(&c, &pending, i))
         },
     );
     s.ops.add(
@@ -380,7 +425,13 @@ pub(super) fn register(s: &mut Setup) {
             .owner_only(),
         move |c: Ctx, i: SetChannelFolders| {
             let reviews = reviews.clone();
-            async move { save(&c, &reviews, i) }
+            async move {
+                if i.paths.is_empty() {
+                    save(&c, &reviews, i)
+                } else {
+                    blocking(move || save(&c, &reviews, i)).await
+                }
+            }
         },
     );
 }

@@ -4,6 +4,9 @@ use chausar_providers::testkit::Scripted;
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
+mod blocked;
+pub(super) use blocked::wait_at;
+
 const GET: &str = "conversations.channel_folders";
 const REVIEW: &str = "conversations.review_channel_folders";
 const SET: &str = "conversations.set_channel_folders";

@@ -21,23 +21,10 @@ fn resolve_with_home(c: &Connection, dirs: &mut [String], home: Option<PathBuf>)
     let home = home.map(|h| h.canonicalize().unwrap_or(h));
     // Chausar's own home, where its database is: a program given it would read the keys, the
     // sign-ins of its programs and every workspace's files.
-    let ours = c.path().filter(|p| !p.is_empty()).and_then(|p| Path::new(p).parent()?.canonicalize().ok());
+    let ours = database_home(c).and_then(|p| p.canonicalize().ok());
     for d in dirs {
-        let p = Path::new(d);
-        if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(Error::invalid(format!("\"{d}\" is not a full folder path.")));
-        }
-        let real = p.canonicalize().ok().filter(|path| path.is_dir()).ok_or_else(|| {
-            Error::invalid(format!("The folder \"{d}\" is not there."))
-                .recovery("Choose the project folder itself.")
-        })?;
-        let parts = real.components().count();
-        let private =
-            [".ssh", ".aws", ".gnupg", ".codex", ".claude", ".config", "Library", "AppData", "Keychains"];
-        if parts < 3
-            || home.as_ref().is_some_and(|h| h.starts_with(&real))
-            || real.components().any(|c| private.iter().any(|x| c.as_os_str() == *x))
-        {
+        let real = real_folder(d)?;
+        if private_folder(&real, false) || home.as_ref().is_some_and(|h| h.starts_with(&real)) {
             return Err(Error::invalid(format!("\"{d}\" is too broad or holds private settings."))
                 .recovery("Choose the project folder itself."));
         }
@@ -54,6 +41,33 @@ fn resolve_with_home(c: &Connection, dirs: &mut [String], home: Option<PathBuf>)
             .map_err(|_| Error::invalid(format!("\"{d}\" is not a full folder path.")))?;
     }
     Ok(())
+}
+
+/// Copy this path before leaving the database snapshot. Resolution can block on a mounted drive.
+pub(crate) fn database_home(c: &Connection) -> Option<PathBuf> {
+    c.path().filter(|p| !p.is_empty()).and_then(|p| Path::new(p).parent()).map(Path::to_path_buf)
+}
+
+pub(crate) fn real_folder(d: &str) -> Result<PathBuf> {
+    let p = Path::new(d);
+    if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(Error::invalid(format!("\"{d}\" is not a full folder path.")));
+    }
+    p.canonicalize().ok().filter(|path| path.is_dir()).ok_or_else(|| {
+        Error::invalid(format!("The folder \"{d}\" is not there."))
+            .recovery("Choose the project folder itself.")
+    })
+}
+
+pub(crate) fn private_folder(real: &Path, ignore_ascii_case: bool) -> bool {
+    let private =
+        [".ssh", ".aws", ".gnupg", ".codex", ".claude", ".config", "Library", "AppData", "Keychains"];
+    real.components().count() < 3
+        || real.components().any(|c| {
+            private.iter().any(|name| {
+                c.as_os_str() == *name || (ignore_ascii_case && c.as_os_str().eq_ignore_ascii_case(name))
+            })
+        })
 }
 
 // Bind the list itself, even if two different lists look alike when joined with commas.
