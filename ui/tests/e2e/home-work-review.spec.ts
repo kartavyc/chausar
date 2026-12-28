@@ -81,7 +81,12 @@ for (const hindi of [false, true]) {
       const review = page.getByRole("button", { name, exact: true });
       await expect(review).toBeVisible();
       expect(delayed).toHaveLength(0);
-      await review.press("Enter");
+      if (hindi) await review.click();
+      else {
+        await review.focus();
+        await expect(review).toBeFocused();
+        await page.keyboard.press("Enter");
+      }
       const dialog = page.getByRole("dialog", { name });
       await expect.poll(() => delayed.length).toBeGreaterThan(0);
       const refreshed = dialog.getByText(hindi ? /सूची .* अपडेट हुई/ : /List refreshed at/);

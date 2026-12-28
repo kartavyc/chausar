@@ -1,15 +1,33 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DeviceTeam, PendingPairing, Workspace } from "@/contracts";
+import { TeamAccess } from "@/features/settings/team-access";
 import { removalProblem, TeamRemovalImpact, type TeamRemovalReview } from "@/features/settings/team-removal";
 import { prefs } from "@/kit/prefs";
 
+const context = vi.hoisted(() => ({ workspace: "workshop", owner: true }));
+vi.mock("@/engine", async (original) => ({
+  ...(await original<typeof import("@/engine")>()),
+  useAction: () => ({}),
+  useHas: () => true,
+  useOperations: () => ({
+    data: new Set(["devices.preview_remove_team_member", "devices.remove_team_member"]),
+  }),
+  useWorkspace: () => ({ id: context.workspace }),
+}));
+vi.mock("@/shell/role", () => ({ useOwner: () => context.owner }));
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
+  useNow: () => 1000,
   Time: ({ at }: { at: number }) => <time dateTime={new Date(at).toISOString()}>{at}</time>,
 }));
 
 const original = prefs.get();
-afterEach(() => prefs.set(original));
+afterEach(() => {
+  prefs.set(original);
+  context.workspace = "workshop";
+  context.owner = true;
+});
 
 const review: TeamRemovalReview = {
   revision: "synthetic-review",
@@ -34,6 +52,7 @@ describe.each([
     "Team access changed",
     "same reviewed removal",
     "No unused invitations",
+    "This teammate has no confirmed devices",
   ],
   [
     "hi",
@@ -44,10 +63,11 @@ describe.each([
     "टीम की पहुँच बदल गई है",
     "वही कार्रवाई फिर से आज़मा सकते हैं",
     "कोई इस्तेमाल न किया गया निमंत्रण नहीं है",
+    "इस टीम सदस्य के किसी पुष्टि किए गए डिवाइस के पास",
   ],
 ] as const)(
   "team removal review in %s",
-  (language, devices, invites, unnamed, reconnect, conflict, retry, empty) => {
+  (language, devices, invites, unnamed, reconnect, conflict, retry, empty, noDevices) => {
     it("names the affected devices and invitations and describes scoped access", () => {
       prefs.set({ ...original, language });
       const markup = renderToStaticMarkup(<TeamRemovalImpact review={review} />);
@@ -63,6 +83,16 @@ describe.each([
       );
     });
 
+    it("shows which invitations will be cancelled when nobody has paired", () => {
+      prefs.set({ ...original, language });
+      const markup = renderToStaticMarkup(<TeamRemovalImpact review={{ ...review, devices: [] }} />);
+      expect(markup).toContain(noDevices);
+      expect(markup).toContain(`aria-label="${invites}"`);
+      expect(markup).toContain(unnamed);
+      expect(markup).not.toContain(`aria-label="${devices}"`);
+      expect(markup).not.toContain(reconnect);
+    });
+
     it("gives different recovery instructions for changed access and an uncertain reply", () => {
       prefs.set({ ...original, language });
       expect(removalProblem("conflict")).toContain(conflict);
@@ -70,3 +100,55 @@ describe.each([
     });
   },
 );
+
+it("offers removal for an attributable invitation to the open workspace", () => {
+  prefs.set({ ...original, language: "en" });
+  const target = "Review removal of Lee from this workspace";
+  const teams: DeviceTeam[] = [
+    {
+      id: "team",
+      shared_id: review.workspace_id,
+      first_id: review.personal_id,
+      first_name: "Lee",
+      second_id: "workspace-nila",
+      second_name: "Nila",
+      created_at: 500,
+    },
+  ];
+  const workspaces: Workspace[] = [
+    {
+      id: review.workspace_id,
+      name: review.workspace_name,
+      kind: "business",
+      currency: "INR",
+      timezone: "Asia/Kolkata",
+      language: "en",
+      state: "active",
+      settings: {},
+      created_at: 500,
+      updated_at: 500,
+    },
+  ];
+  const invite: PendingPairing = {
+    id: "synthetic-invite",
+    name: "Lee",
+    role: "member",
+    team_room: review.personal_id,
+    workspaces: [review.workspace_id, review.personal_id],
+    expires_at: 3000,
+  };
+  const access = (pending: PendingPairing) =>
+    renderToStaticMarkup(
+      <TeamAccess teams={teams} workspaces={workspaces} devices={[]} pending={[pending]} add={vi.fn()} />,
+    );
+  expect(access(invite)).toContain(target);
+  expect(access({ ...invite, workspaces: [review.personal_id, "unrelated"] })).not.toContain(target);
+  expect(access({ ...invite, team_room: null })).not.toContain(target);
+  expect(access({ ...invite, expires_at: 1000 })).not.toContain(target);
+  expect(access({ ...invite, role: "owner" })).not.toContain(target);
+  context.workspace = "unrelated";
+  expect(access(invite)).not.toContain(target);
+  context.workspace = review.workspace_id;
+  context.owner = false;
+  expect(access(invite)).not.toContain(target);
+});

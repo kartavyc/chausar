@@ -24,12 +24,16 @@ pub struct TeamAccess {
 }
 
 /// Compute under the same snapshot as the review or the delivery. Include
-/// current membership grants and outstanding invitations in this workspace,
+/// current membership, agent grants and outstanding invitations in this workspace,
 /// never the list of other rooms on a device, its name or its pairing code.
 pub fn team_access(db: &Connection, ws: &str, actor: &Actor, now: Ms) -> Result<TeamAccess> {
     let readers = super::workspace_people(db, ws, actor)?;
-    let mut ids: Vec<_> = readers.iter().map(|p| (&p.device_id, p.role)).collect();
-    ids.sort_unstable_by_key(|p| p.0);
+    let mut reader_grants = Vec::with_capacity(readers.len());
+    for p in &readers {
+        let scope = super::agent_access::scope(db, &p.device_id, ws)?.map(|scope| scope.0);
+        reader_grants.push((&p.device_id, p.role, scope));
+    }
+    reader_grants.sort_unstable_by_key(|p| p.0);
     let mut grants: Vec<_> = super::task_people::list(db, ws, actor)?.into_iter().map(|p| p.key).collect();
     grants.sort_unstable();
     let pending: Vec<_> = super::teams::pending(db, now)?
@@ -37,7 +41,7 @@ pub fn team_access(db: &Connection, ws: &str, actor: &Actor, now: Ms) -> Result<
         .filter(|p| p.workspaces.as_ref().is_none_or(|v| v.iter().any(|id| id == ws)))
         .map(|p| p.id)
         .collect();
-    let revision = super::hash(&serde_json::to_string(&(ws, ids, grants, &pending))?);
+    let revision = super::hash(&serde_json::to_string(&(ws, reader_grants, grants, &pending))?);
     Ok(TeamAccess { revision, readers, pending_invite: !pending.is_empty() })
 }
 
@@ -175,26 +179,41 @@ pub(super) fn register(s: &mut Setup) {
 
 /// Check again after a possibly slow upload, under the write lock that guards file placement.
 /// Draft uploads are opt-in only for confirmed owner-only workspaces with no outstanding code.
-pub fn check_upload(tx: &Tx, admitted: &Admitted, ws: &str, owner_draft: bool) -> Result<()> {
-    if let Some(id) = admitted.device.as_deref()
-        && !tx.member_can_write(id, ws)?
-    {
-        return Err(chausar_kernel::people::nothing_here());
+pub fn check_upload(
+    tx: &Tx,
+    admitted: &Admitted,
+    ws: &str,
+    owner_draft: bool,
+    expected_access: Option<&str>,
+) -> Result<()> {
+    let denied = chausar_kernel::people::nothing_here;
+    if let Some(id) = admitted.device.as_deref() {
+        let role = match &admitted.actor {
+            Actor::Owner => "owner",
+            Actor::Person { device_id, role: chausar_kernel::Role::Member } if device_id == id => "member",
+            _ => return Err(denied()),
+        };
+        if !tx
+            .prepare_cached("SELECT 1 FROM devices WHERE id=? AND role=? AND revoked_at IS NULL")?
+            .exists((id, role))?
+            || !tx.member_can_write(id, ws)?
+            || tx.agent_scope(id, ws)?.is_some()
+        {
+            return Err(denied());
+        }
+    } else if admitted.actor != Actor::Owner {
+        return Err(denied());
     }
     if owner_draft {
-        let still_owner = matches!(admitted.actor, Actor::Owner)
-            && match admitted.device.as_deref() {
-                None => true,
-                Some(id) => tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM devices WHERE id=? AND role='owner' AND revoked_at IS NULL)",
-                    [id],
-                    |r| r.get::<_, bool>(0),
-                )?,
-            };
         let access = Grants::read(tx, tx.now, None)?.audience(ws.to_string());
-        if !still_owner || access.other_devices != 0 || access.pending_invite {
+        if admitted.actor != Actor::Owner || access.other_devices != 0 || access.pending_invite {
             return Err(Error::new(Code::Denied, "Check workspace access before saving this attachment."));
         }
+    }
+    if let Some(expected) = expected_access
+        && team_access(tx, ws, &admitted.actor, tx.now)?.revision != expected
+    {
+        return Err(Error::new(Code::NotAllowedNow, "Check workspace access before saving this attachment."));
     }
     Ok(())
 }

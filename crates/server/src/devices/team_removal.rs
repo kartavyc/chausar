@@ -129,10 +129,6 @@ fn plan(db: &Connection, ws: &str, personal: &str, now: i64) -> Result<RemovalPl
             created_at: row.get("created_at")?,
         });
     }
-    if review.devices.is_empty() {
-        return Err(stale());
-    }
-
     // A saved team invite explicitly binds the recipient's room. Inspect only those invitations
     // for this workspace, including a code whose sponsoring device has already gone away.
     let mut invites = db.prepare(
@@ -151,6 +147,9 @@ fn plan(db: &Connection, ws: &str, personal: &str, now: i64) -> Result<RemovalPl
             name: row.get("name")?,
             expires_at: row.get("expires_at")?,
         });
+    }
+    if review.devices.is_empty() && review.invites.is_empty() {
+        return Err(stale());
     }
     review.revision = hash(&serde_json::to_string(&(
         REMOVED,

@@ -62,6 +62,8 @@ export const hi = {
   "All listed devices will lose access to this workspace. Their open connections will close, and they can reconnect to their other workspaces.":
     "सूची में दिए गए सभी डिवाइस इस कार्यक्षेत्र की पहुँच खो देंगे। उनके खुले कनेक्शन बंद हो जाएँगे और वे अपने दूसरे कार्यक्षेत्रों से फिर जुड़ सकेंगे।",
   "Confirmed devices losing access": "पुष्टि किए गए डिवाइस जिनकी पहुँच हटेगी",
+  "This teammate has no confirmed devices with access to this workspace.":
+    "इस टीम सदस्य के किसी पुष्टि किए गए डिवाइस के पास इस कार्यक्षेत्र की पहुँच नहीं है।",
   "Unused invitations to cancel": "इस्तेमाल न किए गए निमंत्रण जो रद्द होंगे",
   "Unnamed invitation": "बिना नाम का निमंत्रण",
   Expires: "समाप्ति",

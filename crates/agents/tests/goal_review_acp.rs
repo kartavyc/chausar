@@ -223,7 +223,12 @@ async fn a_restarted_reviewers_endpoint_expires_when_its_worker_turn_changes() {
     let place = PrivateDir::new().unwrap();
     let d = open(testkit::temp_home(), place.path(), "before", None).await;
     let lead = id(&d.lead().await);
-    d.ok("agents.update", json!({"id":lead,"provider_id":ACP,"tools":["fixture.held_read"]})).await;
+    // The ACP fixture asks for fixture.find before it holds the review open.
+    d.ok(
+        "agents.update",
+        json!({"id":lead,"provider_id":ACP,"tools":["fixture.find","fixture.held_read"]}),
+    )
+    .await;
     let task = d
         .ok(
             "tasks.create",
@@ -233,6 +238,7 @@ async fn a_restarted_reviewers_endpoint_expires_when_its_worker_turn_changes() {
     let run = text(&task, "run_id");
     testkit::eventually("the first ACP review is waiting to answer", || !records(place.path()).is_empty())
         .await;
+    assert_eq!(records(place.path()), [held("before", false)]);
     let worker_turn = d.run(&run).await["turn"].as_i64().unwrap();
 
     let home = testkit::power_cut(&d.k).home(&d.k).await;
@@ -240,10 +246,11 @@ async fn a_restarted_reviewers_endpoint_expires_when_its_worker_turn_changes() {
     let (endpoint_tx, mut endpoint_rx) = mpsc::unbounded_channel();
     let read = HeldRead { calls: Arc::default(), release: Arc::new(Semaphore::new(0)) };
     let d = open(home, place.path(), "held", Some((endpoint_tx, read.clone()))).await;
-    testkit::eventually("the restarted ACP review received its prompt", || {
-        records(place.path()) == [held("before", false), held("held", false)]
+    testkit::eventually("the restarted ACP review recorded its permission decisions", || {
+        records(place.path()).len() >= 2
     })
     .await;
+    assert_eq!(records(place.path()), [held("before", false), held("held", false)]);
     let endpoint = endpoint_rx.try_recv().expect("the restarted review has an endpoint");
     let router = Mcp.routes(&d.k);
     let list = mcp(router.clone(), &endpoint.token, "tools/list", json!({})).await;

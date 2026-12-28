@@ -139,20 +139,26 @@ export function removalProblem(code: EngineError["code"]) {
 export function TeamRemovalImpact({ review }: { review: TeamRemovalReview }) {
   return (
     <>
-      <p>
-        {t(
-          "All listed devices will lose access to this workspace. Their open connections will close, and they can reconnect to their other workspaces.",
-        )}
-      </p>
-      <h3 className="font-semibold">{t("Confirmed devices losing access")}</h3>
-      <ul aria-label={t("Confirmed devices losing access")} className="list-inside list-disc">
-        {review.devices.map((device) => (
-          <li key={device.id}>
-            {device.name} · {device.role === "member" ? t("Member") : t("Viewer")}
-            {device.platform && <> · {device.platform}</>} · <Time at={device.created_at} />
-          </li>
-        ))}
-      </ul>
+      {review.devices.length ? (
+        <>
+          <p>
+            {t(
+              "All listed devices will lose access to this workspace. Their open connections will close, and they can reconnect to their other workspaces.",
+            )}
+          </p>
+          <h3 className="font-semibold">{t("Confirmed devices losing access")}</h3>
+          <ul aria-label={t("Confirmed devices losing access")} className="list-inside list-disc">
+            {review.devices.map((device) => (
+              <li key={device.id}>
+                {device.name} · {device.role === "member" ? t("Member") : t("Viewer")}
+                {device.platform && <> · {device.platform}</>} · <Time at={device.created_at} />
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p>{t("This teammate has no confirmed devices with access to this workspace.")}</p>
+      )}
       <h3 className="font-semibold">{t("Unused invitations to cancel")}</h3>
       {review.invites.length ? (
         <ul aria-label={t("Unused invitations to cancel")} className="list-inside list-disc">

@@ -1,6 +1,6 @@
 //! A conversation between people must not turn into agent work.
 mod common;
-use chausar_kernel::{Actor, Clock, Ctx, Role, testkit};
+use chausar_kernel::{Actor, Clock, Code, Ctx, Role, testkit};
 use chausar_providers::testkit::{Scripted, Step, answer};
 use common::*;
 use serde_json::{Value, json};
@@ -197,6 +197,45 @@ async fn a_new_viewer_or_invite_requires_review_but_other_rooms_and_agent_order_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn granting_a_workspace_viewer_chat_access_requires_a_new_review() {
+    let d = desk(Scripted::echo()).await;
+    let ws = testkit::first_workspace(&d.k);
+    let other = d.ok("workspaces.create", json!({"name":"Private notebook","kind":"personal"})).await;
+    d.ok("devices.set_workspaces", json!({"id":"View","workspaces":[ws,other["id"]]})).await;
+    let mut i = draft(&d).await;
+    let chat = json!({"id":i["conversation_id"]});
+    let agents = i["expected_agents"].as_array().unwrap().clone();
+    let first = agents[0].as_str().unwrap();
+    let second = agents[1].as_str().unwrap();
+    d.ok("devices.set_agents", json!({"id":"View","workspace_id":ws,"agents":{(first):"view"}})).await;
+    let viewer = person(&d, "View");
+    assert_eq!(viewer.call("conversations.get", chat.clone()).await.unwrap_err().code, Code::NotFound);
+
+    let mina = person(&d, "Mina");
+    let review = || mina.call("people.audiences", json!({"for_post":true}));
+    let before = review().await.unwrap();
+    i["expected_access"] = before[0]["review"]["revision"].clone();
+    d.ok("devices.set_agents", json!({"id":"View","workspace_id":other["id"],"agents":{}})).await;
+    assert_eq!(review().await.unwrap(), before);
+
+    d.ok(
+        "devices.set_agents",
+        json!({"id":"View","workspace_id":ws,"agents":{(first):"view",(second):"view"}}),
+    )
+    .await;
+    assert_eq!(viewer.call("conversations.get", chat).await.unwrap()["id"], i["conversation_id"]);
+    assert_eq!(mina.call(POST, i.clone()).await.unwrap_err().code, Code::Conflict);
+    let messages = json!({"conversation_id":i["conversation_id"]});
+    assert_eq!(viewer.call("messages.list", messages.clone()).await.unwrap(), json!([]));
+    let after = review().await.unwrap();
+    assert_eq!(before[0]["review"]["readers"], after[0]["review"]["readers"]);
+    assert!(!after.to_string().contains(first) && !after.to_string().contains(second));
+    i["expected_access"] = after[0]["review"]["revision"].clone();
+    let posted = mina.call(POST, i).await.unwrap();
+    assert_eq!(viewer.call("messages.list", messages).await.unwrap()[0]["id"], posted["id"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn posting_does_not_refresh_the_cap_on_agents_answering_each_other() {
     let brain = Scripted::new([answer("@Asha")]);
     for turn in 2..=8 {
@@ -210,6 +249,10 @@ async fn posting_does_not_refresh_the_cap_on_agents_answering_each_other() {
     let d = desk(brain).await;
     let i = draft(&d).await;
     let chat = text(&i, "conversation_id");
+    // The first reply and seven handoffs use up the channel budget.
+    let mut settings = d.ok("conversations.channel", json!({"id":chat})).await;
+    settings["handoff_limit"] = json!(7);
+    d.ok("conversations.set_channel", settings).await;
     d.say(&chat, "Discuss this together").await;
     d.turns(8).await;
     d.ok(POST, i).await;
@@ -228,6 +271,9 @@ async fn posting_does_not_refresh_the_cap_on_agents_answering_each_other() {
     .await;
     assert_eq!(d.ok("runs.list", json!({})).await.as_array().unwrap().len(), 8);
     assert_eq!(d.brain.seen().len(), 8);
+    let held = d.ok("messages.queue", json!({"conversation_id":chat})).await;
+    assert_eq!(held.as_array().unwrap().len(), 1);
+    assert_eq!(held[0]["reason"], "handoff_limit");
 }
 
 const CATCH: &str = "conversations.catch_up";

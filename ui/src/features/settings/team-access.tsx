@@ -52,19 +52,22 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
             personal = room(id);
           const readers = devices.filter((d) => !d.revoked_at && d.role !== "owner" && grant(d, id));
           const legacy = readers.filter((d) => d.team_room !== id);
+          const waiting = pending.filter((p) => p.expires_at > now && p.role !== "owner" && grant(p, id));
           const removable =
             owner &&
             removalSupported &&
             shared?.id === workspace.id &&
-            readers.some(
+            (readers.some(
               (d) => !d.directory_managed && d.team_room === id && d.workspaces?.includes(shared.id),
-            );
+            ) ||
+              waiting.some(
+                (p) => p.role === "member" && p.team_room === id && p.workspaces?.includes(shared.id),
+              ));
           const sponsor = readers.find(
             (d) => d.role === "member" && d.team_room === id && grant(d, team.shared_id),
           );
-          const waiting = pending.filter((p) => p.expires_at > now && p.role !== "owner" && grant(p, id));
           const earlier = waiting.some((p) => p.team_room !== id);
-          if (!readers.length && !earlier) return null;
+          if (!readers.length && !earlier && !removable) return null;
           return (
             <section
               aria-label={t("Access for {name}", { name })}

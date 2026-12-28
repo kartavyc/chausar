@@ -1,8 +1,12 @@
 use super::{REMOVED, Sessions};
-use crate::{ServerModule, devices::task_people, teammates};
+use crate::devices::{DeviceGate, PairRequest, pair, task_people};
+use crate::{ApiError, App, ServerModule, guard::RateLimit, teammates};
+use axum::extract::{ConnectInfo, State};
+use axum::{Json, http::HeaderMap};
 use chausar_kernel::rusqlite::params;
 use chausar_kernel::{Actor, Autonomy, Code, Ctx, Kernel, Reach, Role, testkit};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 const PREVIEW: &str = "devices.preview_remove_team_member";
 const REMOVE: &str = "devices.remove_team_member";
@@ -16,7 +20,7 @@ struct Team {
 }
 
 impl Team {
-    async fn start() -> Self {
+    async fn empty() -> Self {
         let k = testkit::kernel(vec![Box::new(ServerModule::default())]).await;
         let other = testkit::first_workspace(&k);
         let team = testkit::owner(&k)
@@ -33,7 +37,11 @@ impl Team {
         let shared = team["shared_id"].as_str().unwrap().to_owned();
         let personal = team["first_id"].as_str().unwrap().to_owned();
         let other_personal = team["second_id"].as_str().unwrap().to_owned();
-        let team = Self { k, shared, personal, other_personal, other };
+        Self { k, shared, personal, other_personal, other }
+    }
+
+    async fn start() -> Self {
+        let team = Self::empty().await;
         team.device(
             "laptop",
             "Lee",
@@ -96,6 +104,36 @@ impl Team {
         self.owner().call(PREVIEW, json!({"personal_id":self.personal})).await.unwrap()
     }
 
+    async fn invite_lee(&self) -> Value {
+        self.owner()
+            .call(
+                "devices.pair_start",
+                json!({"team_id":"fictional-team","name":"Lee","role":"member",
+                    "workspaces":[self.shared,self.personal]}),
+            )
+            .await
+            .unwrap()
+    }
+
+    async fn redeem(&self, invite: &Value) -> Result<Value, ApiError> {
+        let app = App { k: self.k.clone(), gate: Arc::new(DeviceGate { owner: String::new() }) };
+        let request = PairRequest {
+            code: invite["code"].as_str().unwrap().into(),
+            name: None,
+            platform: Some("test".into()),
+            revision: None,
+            panel_protocol: None,
+        };
+        let Json(response) = pair(
+            State((app, Arc::new(RateLimit::pairing()))),
+            ConnectInfo(([127, 0, 0, 1], 12345).into()),
+            HeaderMap::new(),
+            Json(request),
+        )
+        .await?;
+        Ok(response["ok"].clone())
+    }
+
     fn input(&self, preview: &Value) -> Value {
         json!({"personal_id":self.personal,"revision":preview["revision"]})
     }
@@ -123,6 +161,65 @@ impl Team {
             .read(|db| Ok(db.query_row("SELECT COUNT(*) FROM events WHERE kind=?", [REMOVED], |r| r.get(0))?))
             .unwrap()
     }
+}
+
+#[tokio::test]
+async fn removes_only_the_attributed_invitation_when_no_device_has_joined() {
+    let team = Team::empty().await;
+    let invite = team.invite_lee().await;
+    let id = invite["id"].as_str().unwrap();
+    let review = team.preview().await;
+    assert_eq!(review["devices"], json!([]));
+    assert_eq!(review["invites"][0]["id"], id);
+    assert!(!review.to_string().contains(invite["code"].as_str().unwrap()));
+
+    team.invite("namesake-invite", None, "", &[&team.shared]);
+    team.invite("other-workspace", Some(&team.personal), "", &[&team.other, &team.personal]);
+    assert_eq!(team.preview().await, review);
+
+    let input = team.input(&review);
+    let unrelated = team.k.ctx(Actor::Owner, Some(&team.other));
+    assert_eq!(unrelated.call(REMOVE, input.clone()).await.unwrap_err().code, Code::Conflict);
+    team.device("paired-owner", "Owner's tablet", "owner", None, &[]);
+    let c = team.owner().with_device(Some("paired-owner"), true);
+    assert_eq!(c.call(PREVIEW, json!({"personal_id":team.personal})).await.unwrap(), review);
+    assert_eq!(c.call(REMOVE, input.clone()).await.unwrap(), json!({"ok":true}));
+    assert_eq!(c.call(REMOVE, input).await.unwrap(), json!({"ok":true}));
+    assert_eq!(team.receipt_count(), 1);
+    assert!(!team.invite_active(id));
+    assert!(team.redeem(&invite).await.is_err());
+    assert!(team.invite_active("namesake-invite") && team.invite_active("other-workspace"));
+    assert_eq!(c.call(PREVIEW, json!({"personal_id":team.personal})).await.unwrap_err().code, Code::Conflict);
+    team.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn pairing_during_an_invitation_only_review_requires_a_new_review() {
+    let team = Team::empty().await;
+    let invite = team.invite_lee().await;
+    let review = team.preview().await;
+    assert_eq!(review["devices"], json!([]));
+    let device = match team.redeem(&invite).await {
+        Ok(device) => device,
+        Err(error) => panic!("pairing failed: {:?}", error.0),
+    };
+    let id = device["device_id"].as_str().unwrap();
+    let sessions = team.k.ext::<Sessions>().unwrap();
+    let (_, reader) = sessions.open(id);
+    let c = team.owner();
+    assert_eq!(c.call(REMOVE, team.input(&review)).await.unwrap_err().code, Code::Conflict);
+    assert!(team.access(id, &team.shared));
+    assert!(!reader.is_cancelled());
+    assert_eq!(team.receipt_count(), 0);
+
+    let review = team.preview().await;
+    assert_eq!(review["devices"][0]["id"], id);
+    assert_eq!(review["invites"], json!([]));
+    c.call(REMOVE, team.input(&review)).await.unwrap();
+    assert!(!team.access(id, &team.shared));
+    assert!(team.access(id, &team.personal));
+    assert!(reader.is_cancelled());
+    team.k.shutdown().await;
 }
 
 #[tokio::test]

@@ -487,7 +487,8 @@ async fn clearing_a_channel_stops_its_turn_and_reports_only_its_provider_cleanup
         finish: tokio::sync::Notify::new(),
     });
     hub.add("stops", "Stops", runtime.clone());
-    let d = Desk::on(hub.clone(), brain).await;
+    let d = Desk::on(hub, brain).await;
+    let hub = d.k.ext::<ProviderHub>().unwrap();
     let lead = id(&d.lead().await);
     let partner = d.agent("Mira").await;
     let channel = in_chat(&d, &[&lead, &partner]).await;
