@@ -19,6 +19,7 @@ export const hi: Words = {
     "उपयोगकर्ता नाम और पासवर्ड तय लंबाई की सीमा में दर्ज करें।",
   "Only the owner on this computer can erase a browser profile.":
     "ब्राउज़र प्रोफ़ाइल सिर्फ़ मालिक इसी कंप्यूटर पर मिटा सकते हैं।",
+  "Check the saved sign-in fields and try again.": "सहेजे गए साइन-इन के फ़ील्ड जाँचकर फिर कोशिश करें।",
   "Saved sign-ins": "सहेजे गए साइन-इन",
   "Saved sign-ins are unavailable. Lock and open them again.":
     "सहेजे गए साइन-इन अभी उपलब्ध नहीं हैं। उन्हें लॉक करके फिर से खोलें।",

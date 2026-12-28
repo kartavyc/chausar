@@ -252,6 +252,8 @@ export type Add = {
   hosts?: string[];
   /** As for `providers.connect`. */
   agreed?: boolean;
+  /** Exact raw `before_connect` warning the owner reviewed. */
+  reviewed_access?: string | null;
 };
 
 export type Address = {
@@ -3123,8 +3125,10 @@ export type Connect = {
   base_url?: string | null;
   /** For a custom Chat Completions server only. An empty string restores discovery. */
   manual_model?: string | null;
-  /** The owner read `before_connect` and said yes. Without it, such a provider is not started. */
+  /** The owner said yes to `reviewed_access`. Required for a provider with `before_connect`. */
   agreed?: boolean;
+  /** Exact raw `before_connect` warning the owner reviewed. */
+  reviewed_access?: string | null;
 };
 
 /** What the owner does next to finish connecting. */
@@ -12930,7 +12934,7 @@ export type Provider = {
   note?: string | null;
   /** For one with a `note`, in a business: whether the owner lets it work there (`providers.allow_work`). Empty where that needs no permission. */
   works_here?: boolean | null;
-  /** What connecting it does outside Chausar. Show it, and pass `agreed` to `providers.connect` only after the owner said yes. Empty once it is connected. */
+  /** Raw warning about what connecting does outside Chausar. Show it before connecting or signing in, then pass it as `reviewed_access` after the owner says yes. */
   before_connect?: string | null;
   /** Addresses the owner lets it reach besides those of its service. Only for programs. */
   hosts?: string[];
@@ -14969,8 +14973,26 @@ export type SavedSigninUpdate = {
   password: string;
 };
 
+export type SavedSigninsImport = {
+  profile: string;
+  ticket: string;
+  csv: string;
+};
+
+export type SavedSigninsImported = {
+  imported: number;
+  existing: number;
+  duplicate: number;
+  invalid: number;
+  full: number;
+};
+
 export type SavedSigninsProfile = {
   profile: string;
+};
+
+export type SavedSigninsSelection = {
+  ticket: string;
 };
 
 export type Scan = Record<string, unknown>;
@@ -15848,6 +15870,8 @@ export type SignInTo = {
   id: string;
   /** `code` when the engine runs on another computer than the browser. */
   way?: SignInWay;
+  /** Exact raw `before_connect` warning the owner agreed to before signing in. */
+  reviewed_access?: string | null;
 };
 
 export type SignInWay = "browser" | "code";
@@ -20476,10 +20500,14 @@ export interface Ops {
   "browser.saved_signins_create": { input: SavedSigninCreate; output: SavedSigninEntry };
   /** Delete a saved sign-in (delete) */
   "browser.saved_signins_delete": { input: SavedSigninDelete; output: Done };
+  /** Import saved sign-ins (write) */
+  "browser.saved_signins_import": { input: SavedSigninsImport; output: SavedSigninsImported };
   /** List saved sign-ins (read) */
   "browser.saved_signins_list": { input: SavedSigninsProfile; output: SavedSigninList };
   /** Lock saved sign-ins (write) */
   "browser.saved_signins_lock": { input: SavedSigninsProfile; output: Done };
+  /** Choose a saved sign-in file (write) */
+  "browser.saved_signins_prepare_import": { input: SavedSigninsProfile; output: SavedSigninsSelection };
   /** Unlock saved sign-ins (write) */
   "browser.saved_signins_unlock": { input: SavedSigninsProfile; output: Done };
   /** Update a saved sign-in (write) */
