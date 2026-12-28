@@ -4,6 +4,31 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Change an app project": "ऐप प्रोजेक्ट में बदलाव करें",
+  "Check the app controls and try a smaller change.": "ऐप के नियंत्रण जाँचें और छोटा बदलाव करके देखें।",
+  "Describe the app change in up to 8,000 bytes.": "ऐप में बदलाव का विवरण 8,000 बाइट तक रखें।",
+  "Reload the app and review the latest version.": "ऐप फिर से लोड करें और सबसे नया संस्करण जाँचें।",
+  "Remove keys or tokens from the app and request before using AI.":
+    "एआई इस्तेमाल करने से पहले ऐप और अनुरोध से कुंजियाँ या टोकन हटा दें।",
+  "Resume the project chat before using AI.": "एआई इस्तेमाल करने से पहले प्रोजेक्ट की चैट फिर से शुरू करें।",
+  "That app project no longer exists.": "वह ऐप प्रोजेक्ट अब मौजूद नहीं है।",
+  "That app version no longer exists.": "ऐप का वह संस्करण अब मौजूद नहीं है।",
+  "The app change does not contain a valid declarative blueprint.":
+    "इस बदलाव में ऐप की बनावट का मान्य खाका नहीं है।",
+  "The app change was cancelled.": "ऐप में बदलाव रद्द हो गया।",
+  "The model declined to change this app.": "मॉडल ने इस ऐप में बदलाव करने से मना कर दिया।",
+  "This app change contains text that looks like a secret.":
+    "ऐप के इस बदलाव में ऐसी जानकारी है जो गोपनीय हो सकती है।",
+  "This app project changed while you were working.": "आपके काम करते समय इस ऐप प्रोजेक्ट में बदलाव हुआ।",
+  "This app project does not have readable declarative project files.":
+    "इस प्रोजेक्ट में ऐप की बनावट बताने वाली फ़ाइलें पढ़ी नहीं जा सकतीं।",
+  "This app project is busy.": "इस ऐप प्रोजेक्ट पर अभी काम चल रहा है।",
+  "This change leaves the app as it is.": "इससे ऐप में कोई बदलाव नहीं होगा।",
+  "Wait for the current app change or chat reply to finish.":
+    "ऐप में चल रहा बदलाव या चैट का जवाब पूरा होने तक रुकें।",
+  "Your role does not allow changes to this app project.":
+    "आपकी भूमिका इस ऐप प्रोजेक्ट में बदलाव की अनुमति नहीं देती।",
+  busy: "व्यस्त",
   ...agentMessageQuotesHi,
   ...agentMessageSidesHi,
   "Supply {to} only. Remove {from}.": "सिर्फ़ {to} दें। {from} हटाएँ।",

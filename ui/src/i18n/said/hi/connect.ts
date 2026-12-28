@@ -2,6 +2,16 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Cancel a sender pairing code": "भेजने वाले को जोड़ने का कोड रद्द करें",
+  "Check sender pairing": "भेजने वाले का जुड़ाव जाँचें",
+  "Give it to the person another way, such as in person or by phone.":
+    "इसे उस व्यक्ति को किसी और तरीके से दें, जैसे मिलकर या फ़ोन पर।",
+  "Leave the pairing code out of this message.": "इस संदेश से जोड़ने का कोड हटा दें।",
+  "Make a sender pairing code": "भेजने वाले को जोड़ने का कोड बनाएँ",
+  "Only the owner can pair a sender with an agent.": "सिर्फ़ मालिक किसी संदेश भेजने वाले को एजेंट से जोड़ सकते हैं।",
+  "Pairing needs a direct Telegram or WhatsApp Business chat that this person has written in.":
+    "जोड़ने के लिए Telegram या WhatsApp Business पर इस व्यक्ति की निजी चैट चाहिए, जिसमें उन्होंने संदेश भेजा हो।",
+  "This agent already handles the conversation.": "यह एजेंट पहले से इस बातचीत को संभाल रहा है।",
   "Ask Recall.ai to join one meeting and process its audio for live captions, with additional charges possible":
     "Recall.ai को एक बैठक में शामिल होकर लाइव कैप्शन के लिए आवाज़ प्रोसेस करने को कहें। अतिरिक्त शुल्क लग सकता है।",
   "MCP connection": "MCP कनेक्शन",
