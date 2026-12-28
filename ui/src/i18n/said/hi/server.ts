@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "An agent asked to revise a page works from a private chat on this engine.":
+    "पेज में बदलाव करने का अनुरोध पाने वाला एजेंट इसी इंजन पर निजी चैट में काम करता है।",
   "Check this workspace’s calendar subscription": "इस कार्यस्थल की कैलेंडर सदस्यता जाँचें",
   "Manage this workspace’s calendar subscription": "इस कार्यस्थल की कैलेंडर सदस्यता सँभालें",
   "Show the private calendar link": "कैलेंडर का निजी लिंक दिखाएँ",

@@ -1173,6 +1173,28 @@ stateDiagram-v2
 | published | yes | The draft became the dashboard. |
 | discarded | yes | The draft was put aside. |
 
+## dashboard revision request
+
+Stored in `dashboard_revision_requests`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> working
+    working --> ready: finish
+    working --> failed: fail
+    working --> stopped: stop
+    ready --> [*]
+    failed --> [*]
+    stopped --> [*]
+```
+
+| State | Final | Meaning |
+|---|---|---|
+| working |  | The agent is working on a draft. |
+| ready | yes | Its answer became a draft. |
+| failed | yes | No draft came of it. The owner can ask again. |
+| stopped | yes | It was stopped before there was a draft. |
+
 ## directory_member
 
 Stored in `scim_users`.

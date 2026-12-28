@@ -3624,6 +3624,54 @@
     ]
   },
   {
+    "name": "dashboard revision request",
+    "table": "dashboard_revision_requests",
+    "states": [
+      {
+        "name": "working",
+        "terminal": false,
+        "explain": "The agent is working on a draft."
+      },
+      {
+        "name": "ready",
+        "terminal": true,
+        "explain": "Its answer became a draft."
+      },
+      {
+        "name": "failed",
+        "terminal": true,
+        "explain": "No draft came of it. The owner can ask again."
+      },
+      {
+        "name": "stopped",
+        "terminal": true,
+        "explain": "It was stopped before there was a draft."
+      }
+    ],
+    "events": [
+      "finish",
+      "fail",
+      "stop"
+    ],
+    "transitions": [
+      [
+        "working",
+        "finish",
+        "ready"
+      ],
+      [
+        "working",
+        "fail",
+        "failed"
+      ],
+      [
+        "working",
+        "stop",
+        "stopped"
+      ]
+    ]
+  },
+  {
     "name": "directory_member",
     "table": "scim_users",
     "states": [

@@ -449,8 +449,16 @@
       "crate": "agents"
     },
     {
+      "text": "A check script can only be given what this engine already holds.",
+      "crate": "workflows"
+    },
+    {
       "text": "A check-in changed or cannot be copied. Review the check-ins again.",
       "crate": "workflows"
+    },
+    {
+      "text": "A chosen card is not on this page.",
+      "crate": "dashboards"
     },
     {
       "text": "A claim behind it is no longer confirmed.",
@@ -807,6 +815,10 @@
     {
       "text": "A reply leaves from the account the conversation came in on, which is not the one given.",
       "crate": "connect"
+    },
+    {
+      "text": "A report page cannot be revised from a comment.",
+      "crate": "dashboards"
     },
     {
       "text": "A report since the last one is about a record: give record.",
@@ -1481,6 +1493,10 @@
       "crate": "social"
     },
     {
+      "text": "An agent asked to revise a page works from a private chat on this engine.",
+      "crate": "server"
+    },
+    {
       "text": "An agent can have up to 32 extra folders.",
       "crate": "agents"
     },
@@ -1757,6 +1773,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Approve a routine's check script",
+      "crate": "workflows"
+    },
+    {
       "text": "Approve an answer to a common question",
       "crate": "careers"
     },
@@ -1885,6 +1905,10 @@
       "crate": "market"
     },
     {
+      "text": "Ask again.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Ask an active agent in an open chat.",
       "crate": "agents"
     },
@@ -1943,6 +1967,10 @@
     {
       "text": "Ask the AI for a summary of earlier messages while a one-to-one chat is idle. Keep the full transcript.",
       "crate": "agents"
+    },
+    {
+      "text": "Ask the agent that made a page for a revision",
+      "crate": "dashboards"
     },
     {
       "text": "Ask the agent to create its own table.",
@@ -3909,6 +3937,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose a JavaScript file from this workspace.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose a PNG, JPEG or WebP picture up to 40 megapixels.",
       "crate": "content"
     },
@@ -4309,6 +4341,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose an MCP event or a check script, not both.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose an account in this workspace.",
       "crate": "workflows"
     },
@@ -4513,6 +4549,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose fewer cards or write a shorter request.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Choose fields or a lifecycle step to change.",
       "crate": "business"
     },
@@ -4585,6 +4625,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose one of the latest 50 workflow versions to restore.",
+      "crate": "workflows"
+    },
+    {
       "text": "Choose one of the record's dates to watch.",
       "crate": "business"
     },
@@ -4623,6 +4667,10 @@
     {
       "text": "Choose someone from the waiting list",
       "crate": "careers"
+    },
+    {
+      "text": "Choose something that does not contact another service.",
+      "crate": "workflows"
     },
     {
       "text": "Choose specific workspaces. For a team member’s personal space, use their saved team in Phones and computers.",
@@ -4759,6 +4807,10 @@
     {
       "text": "Choose valid dates in order.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose what the script is given first.",
+      "crate": "workflows"
     },
     {
       "text": "Choose what to use when the default fails",
@@ -5669,6 +5721,10 @@
       "crate": "market"
     },
     {
+      "text": "Decided by a script",
+      "crate": "workflows"
+    },
+    {
       "text": "Decline",
       "crate": "workflows"
     },
@@ -5982,6 +6038,10 @@
     },
     {
       "text": "Draft a revision from a comment",
+      "crate": "dashboards"
+    },
+    {
+      "text": "Draft a revision from the comment yourself.",
       "crate": "dashboards"
     },
     {
@@ -8193,12 +8253,20 @@
       "crate": "workflows"
     },
     {
+      "text": "It has five seconds. Shorten it or give it less to go through, then approve it again.",
+      "crate": "workflows"
+    },
+    {
       "text": "It has no account to look at.",
       "crate": "social"
     },
     {
       "text": "It has no usable posting date.",
       "crate": "careers"
+    },
+    {
+      "text": "It has to return an object with wake set to true or false. It may add a result.",
+      "crate": "workflows"
     },
     {
       "text": "It is",
@@ -8465,6 +8533,10 @@
       "crate": "agents"
     },
     {
+      "text": "Its name ends in .js, such as Scripts/check.js.",
+      "crate": "workflows"
+    },
+    {
       "text": "Its numbers are no longer kept by themselves. What was kept stays.",
       "crate": "dashboards"
     },
@@ -8555,6 +8627,10 @@
     {
       "text": "Keep it to one short sentence.",
       "crate": "plans"
+    },
+    {
+      "text": "Keep it under 64 KB.",
+      "crate": "workflows"
     },
     {
       "text": "Keep passwords, codes and keys out of reply facts.",
@@ -9369,6 +9445,10 @@
       "crate": "business"
     },
     {
+      "text": "Look at it again, then ask.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Look at it again, then share what you see.",
       "crate": "dashboards"
     },
@@ -9434,6 +9514,10 @@
     },
     {
       "text": "Look at the discussion again, then choose.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "Look at the draft, then publish or discard it.",
       "crate": "dashboards"
     },
     {
@@ -11913,6 +11997,18 @@
       "crate": "business"
     },
     {
+      "text": "Open the report to edit it.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "Open the routine, read the script again and approve it.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Open the routine, read the script and approve it.",
+      "crate": "workflows"
+    },
+    {
       "text": "Open the statement line again and review the latest details.",
       "crate": "business"
     },
@@ -12633,6 +12729,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Publish or discard that draft first.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Publish the workflow first.",
       "crate": "workflows"
     },
@@ -12857,6 +12957,10 @@
       "crate": "agents"
     },
     {
+      "text": "Read a routine's check script",
+      "crate": "workflows"
+    },
+    {
       "text": "Read a schedule back",
       "crate": "workflows"
     },
@@ -12943,6 +13047,10 @@
     {
       "text": "Read it again as it is now, and answer that.",
       "crate": "kernel"
+    },
+    {
+      "text": "Read it again before you approve it.",
+      "crate": "workflows"
     },
     {
       "text": "Read it again, merge your change, and write with the new version.",
@@ -13953,6 +14061,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Return less than 64 KB.",
+      "crate": "workflows"
+    },
+    {
       "text": "Return result to",
       "crate": "agents"
     },
@@ -14271,6 +14383,10 @@
     {
       "text": "Review this reply again.",
       "crate": "connect"
+    },
+    {
+      "text": "Review this routine before switching it on.",
+      "crate": "workflows"
     },
     {
       "text": "Review visible text for one agent",
@@ -14601,6 +14717,10 @@
       "crate": "agents"
     },
     {
+      "text": "Save it as a plain UTF-8 file with some code in it.",
+      "crate": "workflows"
+    },
+    {
       "text": "Save it first, then choose it here.",
       "crate": "workflows"
     },
@@ -14634,6 +14754,10 @@
     },
     {
       "text": "Save this MCP event routine paused, then review and switch it on.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Save this routine paused, then approve its check script and switch it on.",
       "crate": "workflows"
     },
     {
@@ -14731,6 +14855,10 @@
     {
       "text": "Say it in shorter parts, or type it.",
       "crate": "content"
+    },
+    {
+      "text": "Say more exactly what should change, then ask again.",
+      "crate": "dashboards"
     },
     {
       "text": "Say no to a change in the plan",
@@ -15331,6 +15459,10 @@
     {
       "text": "See what a client's file becomes, line by line",
       "crate": "business"
+    },
+    {
+      "text": "See what an agent would get for a revision",
+      "crate": "dashboards"
     },
     {
       "text": "See what forgetting a person removes",
@@ -16577,6 +16709,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Stop an agent's revision",
+      "crate": "dashboards"
+    },
+    {
       "text": "Stop at {end} or when the agent reports success.",
       "crate": "workflows"
     },
@@ -17346,6 +17482,10 @@
     },
     {
       "text": "That dashboard page no longer exists.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "That dashboard revision request no longer exists.",
       "crate": "dashboards"
     },
     {
@@ -18577,6 +18717,10 @@
       "crate": "agents"
     },
     {
+      "text": "The agent is still working on a draft for this comment.",
+      "crate": "dashboards"
+    },
+    {
       "text": "The agent is stuck: {value}",
       "crate": "agents"
     },
@@ -18633,6 +18777,10 @@
       "crate": "agents"
     },
     {
+      "text": "The agent suggested nothing that can be used.",
+      "crate": "dashboards"
+    },
+    {
       "text": "The agent was deleted. Some work is still stopping.",
       "crate": "agents"
     },
@@ -18641,7 +18789,19 @@
       "crate": "files"
     },
     {
+      "text": "The agent's answer could not be read as changes.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "The agent's answer could not be turned into a draft.",
+      "crate": "dashboards"
+    },
+    {
       "text": "The agent's dashboard was not in the right shape.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "The agent's draft is already there.",
       "crate": "dashboards"
     },
     {
@@ -18951,6 +19111,38 @@
     {
       "text": "The check prints only inside its own home.",
       "crate": "market"
+    },
+    {
+      "text": "The check script cannot be read as text.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The check script changed since it was approved.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The check script changed while you were reading it.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The check script did not give a clear answer.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The check script is not approved.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The check script is too large.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The check script ran for too long and was stopped.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The check script returned too much.",
+      "crate": "workflows"
     },
     {
       "text": "The clipboard cannot be read here.",
@@ -20505,6 +20697,18 @@
       "crate": "computer"
     },
     {
+      "text": "The script decides alone. Remove the other conditions.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The script says so",
+      "crate": "workflows"
+    },
+    {
+      "text": "The script {path} decides whether to go on. It has no files, network or accounts.",
+      "crate": "workflows"
+    },
+    {
       "text": "The selected calendar is busy at that time. Choose another time or clear the overlap.",
       "crate": "connect"
     },
@@ -21797,7 +22001,19 @@
       "crate": "server"
     },
     {
+      "text": "This comment already has a draft.",
+      "crate": "dashboards"
+    },
+    {
       "text": "This comment changed since you opened it.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "This comment has a newer request to the agent.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "This comment is about a card on another page.",
       "crate": "dashboards"
     },
     {
@@ -22209,6 +22425,10 @@
       "crate": "connect"
     },
     {
+      "text": "This is too much text to share at once.",
+      "crate": "dashboards"
+    },
+    {
       "text": "This job is no longer open for applications.",
       "crate": "careers"
     },
@@ -22402,6 +22622,10 @@
     },
     {
       "text": "This page has no open private chat with the agent that made it.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "This page is full, so choose a card to change.",
       "crate": "dashboards"
     },
     {
@@ -22649,6 +22873,10 @@
       "crate": "providers"
     },
     {
+      "text": "This request was stopped.",
+      "crate": "dashboards"
+    },
+    {
       "text": "This request would exceed the paid picture and video limit for this run.",
       "crate": "content"
     },
@@ -22678,6 +22906,10 @@
     },
     {
       "text": "This routine has ended.",
+      "crate": "workflows"
+    },
+    {
+      "text": "This routine has no check script.",
       "crate": "workflows"
     },
     {
@@ -24145,6 +24377,10 @@
       "crate": "market"
     },
     {
+      "text": "Wait for it, or stop it first.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Wait for its approval, or choose another one.",
       "crate": "careers"
     },
@@ -24557,6 +24793,10 @@
       "crate": "plans"
     },
     {
+      "text": "What would be shared changed since you looked at it.",
+      "crate": "dashboards"
+    },
+    {
       "text": "What would start here differs from what you saw there, so it stays there.",
       "crate": "server"
     },
@@ -24781,6 +25021,10 @@
       "crate": "careers"
     },
     {
+      "text": "Withdraw approval of a check script",
+      "crate": "workflows"
+    },
+    {
       "text": "Without the words there is no proof. If you do not have them, ask the person again.",
       "crate": "outreach"
     },
@@ -24935,6 +25179,10 @@
     {
       "text": "Write a question for the agent, up to 1,000 characters.",
       "crate": "browser"
+    },
+    {
+      "text": "Write a request of up to 2,000 characters.",
+      "crate": "dashboards"
     },
     {
       "text": "Write a short correction without passwords, keys or templates.",

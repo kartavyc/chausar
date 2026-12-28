@@ -3109,6 +3109,8 @@ export type Comment = {
   may_resolve: boolean;
   /** A draft made from it that waits to be published. Only the owner is told. */
   draft?: string | null;
+  /** The newest time the agent that made the page was asked for a draft. Only the owner is told. */
+  request?: RevisionRequest | null;
   /** The version a draft made from it became. */
   published_version?: number | null;
 };
@@ -4144,6 +4146,8 @@ export type DashboardRevision = {
   changes: RevisionChange[];
   /** It can still be published: the dashboard and the comment are as they were. */
   current: boolean;
+  /** The request it came from, when the agent that made the page wrote it. */
+  request?: RevisionRequest | null;
 };
 
 export type DataIn = {
@@ -14576,6 +14580,35 @@ export type ReviewedTask = {
   revision: string;
 };
 
+export type RevisionAsk = {
+  scope: RevisionScope;
+  /** `content` from `dashboards.revision_brief`. */
+  content: string;
+  /** The newest request for this comment that was on screen. Asking the same again after a lost answer finds the request that was made. */
+  after?: string | null;
+};
+
+/** Everything the agent would get from this dashboard, and which agent that is. */
+export type RevisionBrief = {
+  agent_id: string;
+  instructions: string;
+  context: RevisionContext;
+  /** Marks exactly this. Asking needs it, so what was read is what is shared. */
+  content: string;
+};
+
+/** A card the owner chose to share, by its number in the request. */
+export type RevisionCard = {
+  card: number;
+  title: string;
+  kind: string;
+  width: number;
+  height: number;
+  change_chart: boolean;
+  /** Only when the owner chose to share the text of notes. */
+  note?: string | null;
+};
+
 /** One difference between the dashboard and the draft, worked out from the two documents. */
 export type RevisionChange = {
   widget_id: string;
@@ -14584,6 +14617,13 @@ export type RevisionChange = {
   field: RevisionField;
   before: string;
   after: string;
+};
+
+/** Everything from the dashboard that the agent gets. */
+export type RevisionContext = {
+  request: string;
+  cards: RevisionCard[];
+  comments: RevisionNote[];
 };
 
 export type RevisionDraft = {
@@ -14599,9 +14639,58 @@ export type RevisionDraft = {
 
 export type RevisionField = "title" | "chart" | "width" | "height" | "note" | "add_note" | "place";
 
+export type RevisionNote = {
+  /** The number of the card it is about, or 0. */
+  card: number;
+  text: string;
+};
+
+/** Why there is no draft, in plain words. */
+export type RevisionProblem = {
+  message: string;
+  recovery?: string | null;
+};
+
 export type RevisionRef = {
   id: string;
   revision: string;
+};
+
+export type RevisionRequest = {
+  id: string;
+  state: RevisionRequestState;
+  at: number;
+  agent_id: string;
+  /** What was shared, to look at again or to ask once more. */
+  scope: RevisionScope;
+  /** Suggestions that could not be used and are not in the draft. */
+  left_out: number;
+  problem?: RevisionProblem | null;
+};
+
+export type RevisionRequestRef = {
+  id: string;
+  request: string;
+};
+
+export type RevisionRequestState = "working" | "ready" | "failed" | "stopped";
+
+/** What the owner chose to share, and the comment and version it is about. */
+export type RevisionScope = {
+  id: string;
+  /** The open comment to answer. Its text is always shared. */
+  comment: string;
+  /** `stamp` of that comment as it was on screen. */
+  stamp: number;
+  /** The version that was on screen. */
+  version: number;
+  page: string;
+  /** Widget ids of the cards it may see and change. With none it can only suggest a new note. */
+  cards: string[];
+  /** Share the text of chosen notes too. */
+  notes?: boolean;
+  /** Anything to add to the comment. */
+  request?: string;
 };
 
 export type RevisionState = "ready" | "published" | "discarded";
@@ -14811,6 +14900,8 @@ export type RoutineChange = {
 export type RoutineCheck = {
   /** Poll the chosen event on a configured MCP connection. */
   mcp_event?: McpEventWatch | null;
+  /** Let a reviewed script from the workspace decide. `query` or `op` then say what it is given. */
+  script?: RoutineScript | null;
   /** What to ask `objects.query`. Or use `op`. */
   query?: unknown;
   /** Any operation that only reads. */
@@ -14993,6 +15084,40 @@ export type RoutineSave = {
   paused?: boolean;
   /** Where it came from, such as `playbook:...`. Only the owner and Chausar itself can say so. */
   origin?: string | null;
+};
+
+export type RoutineScript = {
+  /** A `.js` file in the workspace's files. It decides with `return { wake: true, result? }`. */
+  path: string;
+};
+
+export type RoutineScriptApprove = {
+  id: string;
+  /** `revision` of the review that was read. */
+  expected: string;
+  /** `sha256` of the review that was read. */
+  sha256: string;
+};
+
+/** The script as it is in the file now, for the owner to read. */
+export type RoutineScriptReview = {
+  path: string;
+  text: string;
+  /** Send it back when approving, so the yes is for this text. */
+  sha256: string;
+  /** Revision of the routine this was read for. */
+  revision: string;
+  state: RoutineScriptState;
+  approved_at?: number | null;
+  /** What the script is given, in words. Empty when it is given only the time. */
+  reads: string[];
+};
+
+export type RoutineScriptState = "approved" | "unreviewed" | "changed";
+
+export type RoutineScriptWithdraw = {
+  id: string;
+  expected: string;
 };
 
 export type RoutineState = "active" | "failing" | "paused" | "finished" | "removed";
@@ -20455,7 +20580,7 @@ export type WorkflowVersion = {
 
 export type WorkflowVersions = {
   id: string;
-  /** To read older versions, pass the last version number from the previous page. */
+  /** Only versions below this number within the latest 50. */
   before?: number | null;
 };
 
@@ -21904,12 +22029,18 @@ export interface Ops {
   "dashboards.restore": { input: Restore; output: Dashboard };
   /** Look at a draft revision (read) */
   "dashboards.revision": { input: RevisionRef; output: DashboardRevision };
+  /** Ask the agent that made a page for a revision (write) */
+  "dashboards.revision_ask": { input: RevisionAsk; output: RevisionRequest };
+  /** See what an agent would get for a revision (read) */
+  "dashboards.revision_brief": { input: RevisionScope; output: RevisionBrief };
   /** Discard a draft revision (write) */
   "dashboards.revision_discard": { input: RevisionRef; output: Done };
   /** Draft a revision from a comment (write) */
   "dashboards.revision_draft": { input: RevisionDraft; output: DashboardRevision };
   /** Publish a draft revision to the dashboard (write) */
   "dashboards.revision_publish": { input: RevisionRef; output: Dashboard };
+  /** Stop an agent's revision (write) */
+  "dashboards.revision_stop": { input: RevisionRequestRef; output: Done };
   /** Save a dashboard (write) */
   "dashboards.save": { input: Save2; output: Dashboard };
   /** Take snapshots on a schedule (write) */
@@ -22968,6 +23099,12 @@ export interface Ops {
   "routines.save": { input: RoutineSave; output: Routine };
   /** Read a schedule back (read) */
   "routines.schedule_preview": { input: RoutinePreview; output: SchedulePreview };
+  /** Approve a routine's check script (admin) */
+  "routines.script_approve": { input: RoutineScriptApprove; output: Routine };
+  /** Read a routine's check script (read) */
+  "routines.script_review": { input: ById; output: RoutineScriptReview };
+  /** Withdraw approval of a check script (write) */
+  "routines.script_withdraw": { input: RoutineScriptWithdraw; output: Routine };
   /** Test in a separate conversation (act) */
   "routines.test": { input: RoutineRunNow; output: WorkflowRun };
   /** Review agent access to a routine (read) */
