@@ -141,6 +141,31 @@ async fn a_spent_account_is_not_ready_because_it_answers_a_check() {
 }
 
 #[tokio::test]
+async fn an_openrouter_concurrency_ceiling_does_not_mark_the_account_spent() {
+    let (k, d, _) = setup(Found::Proven).await;
+    k.db().write(|tx| store::connect(tx, "a")).unwrap();
+    d.hub.report(&k, "a", None).unwrap();
+    let spend = |reason| {
+        chausar_kernel::Error::new(chausar_kernel::Code::BudgetExceeded, "Fixture spending limit")
+            .recovery("Review the limit.")
+            .data(serde_json::json!({"provider":"a","reason":reason}))
+    };
+    d.hub.report(&k, "a", Some(&spend("openrouter_in_flight_budget"))).unwrap();
+    let p = state(&k);
+    assert_eq!(p.state, ProviderState::Ready);
+    assert!(!p.spent);
+    assert!(p.reason.is_none());
+
+    d.hub.report(&k, "a", Some(&spend("openrouter_key_limit"))).unwrap();
+    let p = state(&k);
+    assert_eq!(p.state, ProviderState::Unhealthy);
+    assert!(p.spent);
+    let fix = p.fix.unwrap();
+    assert_eq!((fix.kind, fix.label.as_str()), (FixKind::Test, "Review the limit."));
+    k.shutdown().await;
+}
+
+#[tokio::test]
 async fn the_clock_never_sends_a_test() {
     let brain = Scripted::echo();
     let a = Account::new(brain.clone(), health(Found::Proven));

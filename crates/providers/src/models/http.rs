@@ -76,6 +76,7 @@ pub struct Peer<'a> {
     pub place: Place,
     pub model: Option<&'a str>,
     pub private: bool,
+    pub native_openrouter: bool,
 }
 impl Peer<'_> {
     pub fn detail<'a>(self, text: &'a str) -> &'a str {
@@ -194,9 +195,21 @@ pub fn sort(
     p: Peer<'_>,
     now: Ms,
 ) -> Trouble {
+    let n = status.map_or(0, |s| s.as_u16());
+    if p.native_openrouter
+        && let Some(error) = super::openrouter::spend_error(p.id, n, c)
+    {
+        // A declined charge is terminal, including errors delivered inside a successful HTTP stream.
+        return Trouble::last(error);
+    }
     let (code, text) = (c.code.to_lowercase(), c.message.to_lowercase());
     let said = |words: &[&str]| words.iter().any(|w| code.contains(w) || text.contains(w));
-    let n = status.map_or(0, |s| s.as_u16());
+    if p.native_openrouter
+        && (matches!(n, 400 | 404 | 422) || n == 0 && matches!(code.as_str(), "400" | "404" | "422"))
+        && said(&["service_tier", "service tier"])
+    {
+        return Trouble::last(super::openrouter::tier_unavailable());
+    }
     let detail = if p.private {
         format!("{n} {}", p.detail(""))
     } else {
@@ -295,14 +308,17 @@ pub fn failed(e: &reqwest::Error, p: Peer<'_>) -> Trouble {
 }
 
 /// A model list or error from an arbitrary compatible server must fit in memory.
-pub(super) async fn limited_body(mut r: Response) -> Option<Vec<u8>> {
-    const MAX_BYTES: usize = 1024 * 1024;
-    if r.content_length().is_some_and(|n| n > MAX_BYTES as u64) {
+pub(super) async fn limited_body(r: Response) -> Option<Vec<u8>> {
+    body_up_to(r, 1024 * 1024).await
+}
+
+pub(super) async fn body_up_to(mut r: Response, limit: usize) -> Option<Vec<u8>> {
+    if r.content_length().is_some_and(|n| n > limit as u64) {
         return None;
     }
     let mut body = Vec::new();
     while let Some(chunk) = r.chunk().await.ok()? {
-        if chunk.len() > MAX_BYTES - body.len() {
+        if chunk.len() > limit - body.len() {
             return None;
         }
         body.extend_from_slice(&chunk);

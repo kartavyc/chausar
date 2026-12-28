@@ -574,7 +574,7 @@ pub fn register(s: &mut Setup, desk: Desk) {
             }
             let r = d.try_out(&c.k, &payer(&c)?, &i.id, i.model).await;
             let message = r.as_ref().err().map(|e| match (why::explain(&before, e), &e.recovery) {
-                (Some(w), _) => format!("{} {}.", w.reason, w.fix.label),
+                (Some(w), _) => format!("{} {}.", w.reason, w.fix.label.trim_end_matches('.')),
                 (None, Some(next)) => format!("{} {next}", e.message),
                 (None, None) => e.message.clone(),
             });

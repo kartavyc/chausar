@@ -6,6 +6,7 @@ mod chat;
 pub(crate) mod compatible;
 mod gemini;
 pub(crate) mod http;
+pub(crate) mod openrouter;
 mod responses;
 mod run;
 mod wire;
@@ -109,6 +110,7 @@ pub struct Api {
     key: KeySource,
     wire: Arc<dyn Wire>,
     models: Arc<Mutex<Option<(Instant, Vec<ModelInfo>)>>>,
+    openrouter: Arc<openrouter::Catalog>,
     manual: Option<String>,
     verify_model: bool,
     cache: Option<WorkspaceMode>,
@@ -129,6 +131,7 @@ impl Api {
             key,
             wire: Arc::from(kind.wire()),
             models: Arc::default(),
+            openrouter: Arc::default(),
             manual: None,
             verify_model: false,
             cache: None,
@@ -196,7 +199,14 @@ impl Api {
             (true, true) => Place::Here,
             (true, false) => Place::Moved,
         };
-        Peer { id: &self.id, name: &self.name, place, model, private: self.kind == Kind::Compatible }
+        Peer {
+            id: &self.id,
+            name: &self.name,
+            place,
+            model,
+            private: self.kind == Kind::Compatible,
+            native_openrouter: self.official && self.kind == Kind::OpenRouter,
+        }
     }
     fn direct(&self) -> bool {
         self.kind == Kind::Compatible
@@ -352,6 +362,12 @@ impl Api {
         })
     }
 
+    async fn catalog(&self, refresh: bool) -> Result<Vec<ModelInfo>> {
+        let mut models = self.list(refresh).await?;
+        self.openrouter_choices(&mut models).await;
+        Ok(models)
+    }
+
     /// The program and app of a local server, and where to get it.
     fn program(&self) -> (&'static str, &'static str, &'static str) {
         match self.kind {
@@ -401,7 +417,7 @@ impl Runtime for Api {
         }
     }
     async fn models(&self) -> Result<Vec<ModelInfo>> {
-        self.list(false).await
+        self.catalog(false).await
     }
     fn review_cost_bound(&self, model: &str, bytes: usize, now: Ms) -> Option<u64> {
         if !self.official || self.kind != Kind::OpenAi || bytes > 256_000 {
@@ -486,7 +502,7 @@ impl Backend for Api {
         // OpenRouter shows its models to anyone, so ask about the key itself.
         let key = if self.kind == Kind::OpenRouter { self.get("/key").await.map(Some) } else { Ok(None) };
         let models = match key {
-            Ok(_) => self.list(true).await,
+            Ok(_) => self.catalog(true).await,
             Err(e) => Err(e),
         };
         let mut h = Health::new(Found::Proven);

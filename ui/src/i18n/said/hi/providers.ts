@@ -2,6 +2,20 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "That OpenRouter speed is no longer available for this model.":
+    "इस मॉडल के लिए OpenRouter की यह रफ़्तार अब उपलब्ध नहीं है।",
+  "Choose a listed speed or a different model.": "सूची में दी गई रफ़्तार या कोई दूसरा मॉडल चुनें।",
+  "Active requests have reached OpenRouter's temporary spending limit.":
+    "अभी चल रहे अनुरोध OpenRouter की अस्थायी खर्च सीमा तक पहुँच गए हैं।",
+  "Wait for the other requests to finish, then try again.": "दूसरे अनुरोध पूरे होने का इंतज़ार करें और फिर कोशिश करें।",
+  "This request exceeds the spending limit on the saved OpenRouter key.":
+    "यह अनुरोध सहेजी गई OpenRouter कुंजी की खर्च सीमा से ज़्यादा है।",
+  "Check the key limit in OpenRouter or choose a lower-cost model.":
+    "OpenRouter में कुंजी की खर्च सीमा जाँचें या कम खर्च वाला मॉडल चुनें।",
+  "OpenRouter refused this request because of a credit or spending limit.":
+    "क्रेडिट या खर्च सीमा की वजह से OpenRouter ने यह अनुरोध अस्वीकार कर दिया।",
+  "Check the saved key's limit and the credit balance in OpenRouter, or choose a lower-cost model.":
+    "OpenRouter में सहेजी गई कुंजी की खर्च सीमा और बचे क्रेडिट जाँचें या कम खर्च वाला मॉडल चुनें।",
   "Find local model servers": "स्थानीय मॉडल सर्वर ढूँढें",
   "Only the host owner can look for local model servers.": "सिर्फ़ होस्ट का मालिक स्थानीय मॉडल सर्वर ढूँढ सकता है।",
   "The server's model list changed. Check it and choose again.":

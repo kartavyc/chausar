@@ -11,7 +11,14 @@ fn revoked() -> Error {
 }
 
 fn peer() -> Peer<'static> {
-    Peer { id: "fixture", name: "Fixture", place: Place::Here, model: None, private: false }
+    Peer {
+        id: "fixture",
+        name: "Fixture",
+        place: Place::Here,
+        model: None,
+        private: false,
+        native_openrouter: false,
+    }
 }
 
 #[tokio::test]

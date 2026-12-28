@@ -42,6 +42,7 @@ pub struct Ask {
     /// Off for the last round, when the model has to answer with what it has.
     pub may_call: bool,
     pub effort: Option<Effort>,
+    pub(super) service_tier: Option<super::openrouter::Tier>,
     pub info: Option<ModelInfo>,
     /// Already in the strict dialect.
     pub format: Option<Value>,
@@ -110,6 +111,7 @@ pub struct Reply {
 pub struct Complaint {
     pub code: String,
     pub message: String,
+    pub limit_source: Option<String>,
 }
 
 pub trait Wire: Send + Sync {
@@ -156,5 +158,7 @@ pub fn complaint(v: &Value) -> Complaint {
     Complaint {
         code: code.or_else(|| e["code"].as_i64().map(|n| n.to_string())).unwrap_or_default(),
         message: s("message").or_else(|| e.as_str().map(Into::into)).unwrap_or_default(),
+        limit_source: s("limit_source")
+            .or_else(|| e["metadata"]["limit_source"].as_str().map(str::to_string)),
     }
 }

@@ -4,6 +4,7 @@ use super::roster;
 use super::store::{Provider, ProviderKind, ProviderState};
 use crate::backend::{Fix, FixKind};
 use crate::fault::{self, reason};
+use crate::models::openrouter;
 use chausar_kernel::{Code, Error};
 
 pub struct Why {
@@ -55,11 +56,20 @@ pub fn explain(p: &Provider, e: &Error) -> Option<Why> {
             e.message.clone(),
             Fix::new(FixKind::CheckAgain, format!("Install {name}, then check again")),
         ),
+        // This is a ceiling on concurrent requests. A later request can work with the same key.
+        Code::BudgetExceeded if openrouter::temporary_spend_error(e) => None,
         Code::BudgetExceeded => why(
             ProviderState::Unhealthy,
             e.message.clone(),
             // Even if it answered before: being signed in does not show that there is credit again.
-            Fix::new(FixKind::Test, format!("Add credit, then test {name} again")),
+            Fix::new(
+                FixKind::Test,
+                if openrouter::account_spend_error(e) {
+                    e.recovery.clone().unwrap_or_else(|| format!("Test {name}"))
+                } else {
+                    format!("Add credit, then test {name} again")
+                },
+            ),
         ),
         // It works, it is only used up for now.
         Code::RateLimited if answered => {

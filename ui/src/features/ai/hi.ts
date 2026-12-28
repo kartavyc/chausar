@@ -51,6 +51,10 @@ export const hi = {
   "Applies to all chats in this workspace.": "यह इस कार्यस्थान की सभी बातचीत पर लागू होता है।",
   Earlier: "पहले",
   Standard: "सामान्य",
+  Fast: "तेज़",
+  Ultrafast: "बहुत तेज़",
+  "Faster tiers can cost more. OpenRouter may use a slower tier and charges for the tier it uses.":
+    "ज़्यादा रफ़्तार पर खर्च बढ़ सकता है। OpenRouter कम रफ़्तार वाला विकल्प इस्तेमाल कर सकता है और शुल्क इस्तेमाल किए गए विकल्प के हिसाब से लेता है।",
   Later: "बाद में",
   "Summary timing for this workspace": "इस कार्यस्थान में सार कब बनाएँ",
   "At {percent}% of a reported session limit, or above about {tokens} tokens of chat history without a session.":

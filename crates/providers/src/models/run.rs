@@ -3,7 +3,7 @@
 
 use super::http::{self, Events, Gap, Trouble};
 use super::wire::*;
-use super::{Api, now};
+use super::{Api, now, openrouter};
 use crate::attach::{Part, read};
 use crate::manage::prompt_cache::CacheMode;
 use crate::runtime::*;
@@ -47,14 +47,24 @@ pub(super) async fn turn(
 ) -> Result<Ended> {
     let cache = api.prompt_cache()?;
     let wire = api.wire();
-    let model = match &req.model {
+    let selected = match &req.model {
         Some(m) => m.clone(),
         None => api.default_model().await?,
     };
-    if api.manual.as_ref().is_some_and(|chosen| chosen != &model) {
-        return Err(crate::fault::no_model(api.id(), api.name(), Some(&model)));
+    if api.manual.as_ref().is_some_and(|chosen| chosen != &selected) {
+        return Err(crate::fault::no_model(api.id(), api.name(), Some(&selected)));
     }
+    let (model, service_tier) = match (api.kind, openrouter::selection(&selected)) {
+        (super::Kind::OpenRouter, Some((model, Some(tier)))) if api.openrouter_offers(model, tier).await => {
+            (model.to_owned(), Some(tier))
+        }
+        (super::Kind::OpenRouter, Some(_)) => return Err(openrouter::tier_unavailable()),
+        _ => (selected, None),
+    };
     let info = api.info(&model).await;
+    if service_tier.is_some() && info.is_none() {
+        return Err(openrouter::tier_unavailable());
+    }
     let (tools, real) = offer(req.tools.tools().await?);
     let mut format = req.output_schema.as_ref().and_then(schema::strict);
     if info.as_ref().is_some_and(|i| !i.capabilities.structured) {
@@ -81,6 +91,7 @@ pub(super) async fn turn(
         tools,
         may_call: true,
         effort: req.effort,
+        service_tier,
         format,
         without: if api.verify_model && api.kind == super::Kind::Compatible {
             // A one-shot setup check only needs the basic Chat Completions fields.
@@ -255,6 +266,7 @@ pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<Tur
         tools: vec![],
         may_call: false,
         effort: req.effort,
+        service_tier: None,
         info: None,
         format: req.output_schema,
         without: vec![Extra::Summary],
@@ -623,6 +635,7 @@ mod review_tests {
             tools: vec![],
             may_call: false,
             effort: None,
+            service_tier: None,
             info: None,
             format: None,
             without: vec![Extra::Summary],

@@ -101,6 +101,11 @@ impl Wire for Chat {
         }
         messages.extend(a.talk.iter().cloned());
         let mut b = json!({ "model": a.model, "messages": messages, "stream": true });
+        if self.0 == Flavour::OpenRouter
+            && let Some(tier) = a.service_tier
+        {
+            b["service_tier"] = tier.wire().into();
+        }
         if a.has(Extra::UsageInStream) {
             b["stream_options"] = json!({ "include_usage": true });
         }

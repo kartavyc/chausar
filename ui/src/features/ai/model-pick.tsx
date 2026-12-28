@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import { Field, Select } from "@/kit";
 
 import { ArrangeModels, useModelList } from "./model-list";
+import { OpenRouterSpeed, openRouterRoute } from "./openrouter-speed";
 
 export const effortWords: Record<Effort, string> = {
   minimal: "Hardly any",
@@ -33,10 +34,11 @@ export function ModelPick({
   keepEffort?: boolean;
 }) {
   const p = list.find((x) => x.id === value.provider_id);
-  const models = useModelList(p, value.model);
   const model = value.model
     ? p?.models.find((m) => m.id === value.model)
     : p?.models.find((m) => m.is_default);
+  const baseId = openRouterRoute(p, model?.id) ?? model?.id;
+  const models = useModelList(p, baseId ?? value.model);
   const thinks = model?.efforts ?? [];
   return (
     <div className="flex flex-wrap gap-3">
@@ -53,7 +55,7 @@ export function ModelPick({
       {p && (models.length > 0 || !!value.model) && (
         <Field label={t("Model")} className="min-w-44 flex-1">
           <Select
-            value={value.model ? "id/" + value.model : USUAL}
+            value={value.model ? "id/" + (baseId ?? value.model) : USUAL}
             onChange={(v) => onChange({ provider_id: p.id, model: v === USUAL ? null : v.slice(3) })}
             options={[
               { value: USUAL, label: t("Its usual one") },
@@ -71,7 +73,17 @@ export function ModelPick({
           />
         </Field>
       )}
-      {p && p.models.length > 1 && <ArrangeModels key={p.id} p={p} />}
+      {p && p.models.filter((m) => !openRouterRoute(p, m.id)).length > 1 && (
+        <ArrangeModels key={p.id} p={p} />
+      )}
+      {p && model && baseId && (
+        <OpenRouterSpeed
+          p={p}
+          model={baseId}
+          selected={model.id}
+          onChange={(id) => onChange({ ...value, model: id })}
+        />
+      )}
       {p && thinks.length > 1 && (
         <Field label={t("How much it thinks")} className="min-w-36 flex-1">
           <Select

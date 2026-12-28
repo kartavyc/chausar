@@ -18,6 +18,7 @@ import { isModelServer } from "./local-models";
 import { ManualModel, useAccountSetup } from "./accounts";
 import { useAsk, useAsking } from "./ask";
 import { type Next, nextFor } from "./next";
+import { openRouterRoute } from "./openrouter-speed";
 import { said as engine } from "@/i18n/said";
 import { said } from "./said";
 import { defaultProtocol, keyFormat, protocolLine } from "./server-protocol";
@@ -272,7 +273,9 @@ function ModelDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" |
         <Select
           value={model}
           onChange={setModel}
-          options={p.models.map((m) => ({ value: m.id, label: m.name || m.id }))}
+          options={p.models
+            .filter((m) => !openRouterRoute(p, m.id))
+            .map((m) => ({ value: m.id, label: m.name || m.id }))}
         />
       </Field>
     </Dialog>

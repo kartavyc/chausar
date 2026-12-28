@@ -4,6 +4,7 @@ import { useCurrentServer, useOp, useWorkspace, type Provider } from "@/engine";
 import type { ModelInfo } from "@/contracts";
 import { locale, t } from "@/i18n";
 import { Button, Dialog, IconButton, SearchField, toast } from "@/kit";
+import { openRouterRoute } from "./openrouter-speed";
 
 type Mark = "hide" | "pin";
 type Rules = Map<string, Mark>;
@@ -89,7 +90,7 @@ function canHide(m: ModelInfo, models: ModelInfo[], rules: Rules) {
 
 export function useModelList(p: Provider | undefined, selected?: string | null) {
   const { rules } = useRules(p?.id);
-  const models = p?.models ?? [];
+  const models = p?.models.filter((m) => m.id === selected || !openRouterRoute(p, m.id)) ?? [];
   const shown = models.filter((m) => m.is_default || m.id === selected || rules.get(m.id) !== "hide");
   // Keep a way out when the provider retires the last visible model.
   return (shown.length ? shown : models).toSorted(
@@ -117,7 +118,11 @@ export function ModelList({ p, close }: { p: Provider; close: () => void }) {
   const [q, search] = useState("");
   const [limit, show] = useState(50);
   const { rules, change, ready } = useRules(p.id);
-  const models = p.models.filter((m) =>
+  const usual = openRouterRoute(p, p.models.find((m) => m.is_default)?.id);
+  const base = p.models
+    .filter((m) => !openRouterRoute(p, m.id))
+    .map((m) => (m.id === usual ? { ...m, is_default: true } : m));
+  const models = base.filter((m) =>
     [m.id, m.name].some((s) => s.toLowerCase().includes(q.trim().toLowerCase())),
   );
   return (
@@ -176,7 +181,7 @@ export function ModelList({ p, close }: { p: Provider; close: () => void }) {
               />
               <IconButton
                 icon={hidden ? Eye : EyeOff}
-                disabled={!ready || (!hidden && !canHide(m, p.models, rules))}
+                disabled={!ready || (!hidden && !canHide(m, base, rules))}
                 label={hidden ? t("Show {model}", { model: m.id }) : t("Hide {model}", { model: m.id })}
                 onClick={() => change(m.id, hidden ? undefined : "hide")}
               />
