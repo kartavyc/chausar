@@ -290,10 +290,15 @@ async fn recovered_chats_keep_their_cards_and_release_both_waits() {
         assert_eq!(state(&k, &id), ApprovalState::Pending);
         rooms.push((device, chat, sent["run_id"].as_str().unwrap().to_owned(), id));
     }
-    // Reopen with a removal event that has committed before the approval subscriber sees it.
-    k.shutdown().await;
-    op(&owner, "mcp.remove", json!({"id":s["id"]})).await;
+    // Commit removal before any subscriber can process it. A shut-down kernel cancels
+    // operation contexts, so use a fresh kernel without starting its event workers.
     let home = testkit::power_cut(&k).home(&k).await;
+    let offline = testkit::open(home, Clock::manual(testkit::START), chat_modules(Scripted::echo()));
+    op(&testkit::owner(&offline), "mcp.remove", json!({"id":s["id"]})).await;
+    for (_, _, _, id) in &rooms {
+        assert_eq!(state(&offline, id), ApprovalState::Withdrawn);
+    }
+    let home = testkit::power_cut(&offline).home(&offline).await;
     let restarted = testkit::open(home, Clock::manual(testkit::START), chat_modules(Scripted::echo()));
     restarted.start().await.unwrap();
     for (device, chat, run, id) in rooms {
