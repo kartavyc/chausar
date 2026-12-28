@@ -527,7 +527,7 @@ async fn result_download_rechecks_reader_grants_and_source_while_the_file_is_ope
                 call(
                     &owner,
                     "devices.set_agents",
-                    json!({"id":reader,"workspace_id":ws,"agents":{(first):"view"}}),
+                    json!({"id":reader,"workspace_id":ws,"agents":{(first.as_str()):"view"}}),
                 )
                 .await;
             }

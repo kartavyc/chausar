@@ -43,7 +43,7 @@ impl Runtime for Delayed {
             _ => None,
         });
         let Some(input) = input else { return self.brain.turn(req, events).await };
-        assert!(req.session.is_none(), "the delayed turn must open a fresh session");
+        assert_eq!(req.session.is_some(), self.quoted && self.streaming, "unexpected session binding");
         if self.quoted {
             assert!(input.contains(&format!("<outside source=\"quoted passage\">\n{SOURCE}\n</outside>")));
         } else {
@@ -130,8 +130,10 @@ async fn change_quoted_source(delete: bool, streaming: bool) {
         json!({"message_id":m["id"],"revision":m["updated_at"],"part":0,"start":start,
                "end":start + words.len(),"comment":comment})
     };
+    // Cover both the original agent’s existing session and a new reader of the same quotes.
+    let reader = if streaming { "Asha" } else { "Ravi" };
     let sent = d.ok("messages.send", json!({
-        "conversation_id":chat,"text":format!("@Asha {HOLD}"),"request_id":uuid::Uuid::new_v4().to_string(),
+        "conversation_id":chat,"text":format!("@{reader} {HOLD}"),"request_id":uuid::Uuid::new_v4().to_string(),
         "quotes":[quoted(&other,"Another fictional passage","Keep this passage."), quoted(&source,SOURCE,"Keep this comment.")],
     })).await;
     let run = text(&sent, "run_id");
