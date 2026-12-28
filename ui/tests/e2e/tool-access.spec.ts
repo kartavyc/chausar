@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, KEYS } from "./fixtures";
 import { fileURLToPath } from "node:url";
 import type { Agent, Conversation, Policy, McpServer } from "../../src/contracts";
 import { namedAccounts } from "./named-accounts";
@@ -85,9 +85,11 @@ test("catalogs and public documentation are searchable in chat", async ({ app, p
 
 for (const hindi of [false, true]) {
   test(`review a chat connection for one agent ${hindi ? "in Hindi" : "in English"}`, async ({
-    app,
+    fresh: app,
     page,
   }) => {
+    await app.call("providers.connect", { id: "openai", key: KEYS.good });
+    const setupCalls = [...app.ai.seen];
     const ws = await app.workspace("Review desk");
     const other = await app.workspace("Another desk");
     const agent = (await app.call("agents.create", { name: "Sample analyst" }, ws)) as Agent;
@@ -179,7 +181,7 @@ for (const hindi of [false, true]) {
       await dialog.getByRole("button", { name: hindi ? "अभी नहीं" : "Not now", exact: true }).click();
       await setup.getByRole("button", { name: hindi ? "हो गया" : "Done", exact: true }).click();
       await expect(box).toHaveValue(draft);
-      expect(app.ai.seen).toEqual([]);
+      expect(app.ai.seen).toEqual(setupCalls);
     } finally {
       standIn.server.close();
     }

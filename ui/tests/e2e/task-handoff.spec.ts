@@ -137,9 +137,10 @@ test("two windows cannot create the same follow-up twice", async ({ app, page, c
   await page.getByRole("button", { name: "Start follow-up" }).click();
   await expect.poll(async () => (await children()).length).toBe(1);
   await other.getByRole("button", { name: "Start follow-up" }).click();
-  await expect(other.getByRole("dialog", { name: "Start a follow-up" })).toContainText(
-    "Close this review and choose again.",
-  );
+  const stale = other.getByRole("dialog", { name: "Start a follow-up" });
+  // Either the subscription or the transactional save can report the change first.
+  await expect(stale).toContainText("The task or team changed.");
+  await expect(stale.getByRole("button", { name: "Start follow-up" })).toBeDisabled();
   expect(await children()).toHaveLength(1);
   await other.close();
 });
