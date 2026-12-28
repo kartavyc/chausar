@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+const FEE: &str = "Our help costs 3,000 rupees once.";
+
 async fn call(c: &Ctx, tool: &str, input: Value) -> Value {
     c.call(tool, input).await.unwrap_or_else(|err| panic!("{tool}: {err:?}"))
 }
@@ -31,14 +33,14 @@ fn prior(current: &BTreeMap<String, String>) -> BTreeMap<String, String> {
                 "settings": {"max_running": 1},
                 "inputs": [{"id":"record","label":"Candidate file","kind":"text","required":true}],
                 "nodes": [
-                    {"id":"start","kind":"trigger","config":{"on":"manual"}},
-                    {"id":"note","kind":"tool","config":{"tool":"objects.update","input":{
+                    {"id":"start","title":"start","kind":"trigger","config":{"on":"manual"}},
+                    {"id":"note","title":"note","kind":"tool","config":{"tool":"objects.update","input":{
                         "id":"{{ trigger.record }}","fields":{"asked":"fee"}
                     }}},
-                    {"id":"customer","kind":"tool","config":{"tool":"objects.create","input":{
+                    {"id":"customer","title":"customer","kind":"tool","config":{"tool":"objects.create","input":{
                         "type":"customer","fields":{"name":"Legacy candidate","email":"reply@desk.example"}
                     }}},
-                    {"id":"fee_yes","kind":"tool","config":{"tool":"objects.update","input":{
+                    {"id":"fee_yes","title":"fee_yes","kind":"tool","config":{"tool":"objects.update","input":{
                         "id":"{{ trigger.record }}","fields":{
                             "fee_agreed_on":"2026-12-23","customer":"{{ nodes.customer.output.id }}"
                         }
@@ -55,23 +57,118 @@ fn prior(current: &BTreeMap<String, String>) -> BTreeMap<String, String> {
         json!({
             "id":"say-the-fee","title":"Tell a candidate the fee",
             "definition":{
-                "inputs":[{"id":"record","label":"Candidate file","kind":"text","required":true}],
-                "nodes":[{"id":"start","kind":"trigger","config":{"on":"manual"}},
-                    {"id":"say","kind":"tool","config":{"tool":"careers.terms_say","input":{"term":"price"}}},
-                    {"id":"fee_send","kind":"tool","config":{"tool":"outreach.start","input":{
-                        "recipient":{"channel":"email","address":"reply@desk.example"},
+                "inputs":[{"id":"record","label":"Candidate file","kind":"text","required":true},
+                          {"id":"email","label":"Email address","kind":"text","required":true}],
+                "nodes":[{"id":"start","title":"start","kind":"trigger","config":{"on":"manual"}},
+                    {"id":"say","title":"say","kind":"tool","config":{"tool":"careers.terms_say","input":{"term":"price"}}},
+                    {"id":"fee_send","title":"fee_send","kind":"tool","config":{"tool":"outreach.start","input":{
+                        "recipient":{"channel":"email","address":"{{ trigger.email }}"},
                         "from":{"connection_id":"{{ settings.params.desk_mailbox }}"},
                         "purpose":"service","approval":"each",
                         "about":{"type":"js_client","id":"{{ trigger.record }}"},
                         "basis":{"type":"js_client","id":"{{ trigger.record }}"},
                         "steps":[{"subject":"About our fee","text":"{{ nodes.say.output.text }}"}]
-                    }}}],
-                "edges":[{"from":"start","to":"say"},{"from":"say","to":"fee_send"}]
+                    }}},
+                    {"id":"asked","title":"asked","kind":"tool","config":{"tool":"objects.update","input":{
+                        "id":"{{ trigger.record }}","fields":{"asked":"fee",
+                            "asked_on":"{{ now | date('%Y-%m-%d') }}","asked_about":"",
+                            "fee_words":"{{ nodes.say.output.text }}"}
+                    }}}
+                ],
+                "edges":[{"from":"start","to":"say"},{"from":"say","to":"fee_send"},
+                         {"from":"fee_send","to":"asked"}]
             }
         })
         .to_string(),
     );
     files
+}
+
+async fn client(c: &Ctx, name: &str) -> Value {
+    let email = format!("{}@desk.example", name.to_ascii_lowercase().replace(' ', "."));
+    let candidate =
+        call(c, "careers.candidate_create", json!({"name":name,"email":email,"is_test":true})).await;
+    let record = call(
+        c,
+        "objects.create",
+        json!({"type":"js_client","fields":{
+            "name":name,"candidate":candidate["id"],"ref":candidate["ref"],
+            "email":email,"service_email_confirmed":true
+        }}),
+    )
+    .await;
+    // These desk cases have already finished profile and papers.
+    c.write(|tx| {
+        tx.execute("UPDATE objects SET state='active' WHERE id=?", [record["id"].as_str().unwrap()])?;
+        Ok(())
+    })
+    .unwrap();
+    record["id"].clone()
+}
+
+async fn finished(c: &Ctx, run: &Value) {
+    testkit::eventually("the fee workflow has finished", || {
+        c.read(|db| {
+            Ok(db.query_row(
+                "SELECT state FROM workflow_runs WHERE id=?",
+                [run["id"].as_str().unwrap()],
+                |r| r.get::<_, String>(0),
+            )?)
+        })
+        .unwrap()
+            == "done"
+    })
+    .await;
+}
+
+async fn legacy_draft(c: &Ctx, workflow: &Value, record: &Value) -> Value {
+    let about = json!({"type":"js_client","id":record});
+    let client = call(c, "objects.get", json!({"id":record})).await;
+    let email = &client["fields"]["email"];
+    let input = json!({
+        "recipient":{"channel":"email","address":email},
+        "from":{"connection_id":"con_desk"},
+        "purpose":"service","approval":"each","about":about,"basis":about,
+        "steps":[{"subject":"About our fee","text":FEE}]
+    });
+    // The current send guard refuses this obsolete format. Seed the historical draft and its
+    // saved send step, then let the real workflow write the old question and its history.
+    let draft = call(c, "outreach.start", input.clone()).await;
+    let run = call(
+        c,
+        "workflows.run",
+        json!({"id":workflow,"input":{"record":record,"email":email},
+            "pins":{"say":{"is_set":true,"text":FEE},"fee_send":draft}
+        }),
+    )
+    .await;
+    finished(c, &run).await;
+    c.write(|tx| {
+        tx.execute(
+            "UPDATE outreach_sequences SET created_by=? WHERE id=?",
+            rusqlite::params![format!("workflow:{}", workflow.as_str().unwrap()), draft["id"].as_str()],
+        )?;
+        tx.execute(
+            "UPDATE workflow_steps SET pinned=0, input=? WHERE run_id=? AND node_id='fee_send'",
+            rusqlite::params![json!({"tool":"outreach.start","input":input}).to_string(), run["id"].as_str()],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    draft["id"].clone()
+}
+
+async fn prepared_fee(c: &Ctx, workflow: &Value, record: &Value) -> Value {
+    let run = call(c, "workflows.run", json!({"id":workflow,"input":{"client_id":record}})).await;
+    finished(c, &run).await;
+    let client = call(c, "objects.get", json!({"id":record})).await;
+    let fields = &client["fields"];
+    assert_eq!(fields["asked"], "fee");
+    assert!(fields["asked_sequence"].is_string());
+    let draft = call(c, "outreach.get", json!({"id":fields["asked_sequence"]})).await;
+    assert_eq!(draft["steps"][0]["state"], "draft");
+    assert_eq!(fields["asked_message_version"], draft["steps"][0]["fingerprint"]);
+    draft["id"].clone()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -86,7 +183,8 @@ async fn reviewed_update_retires_legacy_replies_and_keeps_owner_edits() {
     let old = prior(&current);
     let answers = json!({
         "business_name":"Practice Desk","owner_name":"Mira Example","city":"Pune","desk_mailbox":"con_desk",
-        "form_link":"https://desk.example/join","payment_details":"Practice Desk account","accounts_kept_years":"8"
+        "form_link":"https://desk.example/join","payment_details":"Practice Desk account","accounts_kept_years":"8",
+        "service_fee":"3000"
     });
     let plan = call(&c, "playbooks.preview", json!({"files": old, "answers": answers})).await;
     let installed = call(
@@ -117,60 +215,74 @@ async fn reviewed_update_retires_legacy_replies_and_keeps_owner_edits() {
         }}),
     )
     .await;
-    let candidate = call(
+    let record = &client(&c, "Waiting client").await;
+    let draft = legacy_draft(&c, &fee_letter, record).await;
+    let waiting = call(&c, "objects.get", json!({"id":record})).await;
+    assert_eq!(waiting["fields"]["asked"], "fee");
+    assert!(waiting["fields"]["asked_on"].is_string());
+    let replaced = &client(&c, "Fee question replaced by hand").await;
+    let replaced_draft = legacy_draft(&c, &fee_letter, replaced).await;
+    call(&c, "objects.update", json!({"id":replaced,"fields":{"asked":"nothing"}})).await;
+    let replacement = call(&c, "objects.update", json!({"id":replaced,"fields":{"asked":"fee"}})).await;
+    let unrelated = &client(&c, "Waiting for a profile").await;
+    let unrelated_draft = legacy_draft(&c, &fee_letter, unrelated).await;
+    let unrelated_client = call(&c, "objects.get", json!({"id":unrelated})).await;
+    let profile = call(
         &c,
-        "careers.candidate_create",
+        "outreach.start",
         json!({
-            "name":"Waiting client","email":"reply@desk.example","is_test":true
+            "recipient":{"channel":"email","address":unrelated_client["fields"]["email"]},
+            "from":{"connection_id":"con_desk"},"purpose":"reply","approval":"each",
+            "about":{"type":"js_client","id":unrelated},"basis":{"type":"js_client","id":unrelated},
+            "steps":[{"subject":"Your profile","text":"Is this how you would describe your work?"}]
         }),
     )
     .await;
-    let waiting = call(
-        &c,
-        "objects.create",
-        json!({"type":"js_client","fields":{
-            "name":"Waiting client","candidate":candidate["id"],"ref":candidate["ref"],
-            "email":"reply@desk.example","service_email_confirmed":true
-        }}),
-    )
-    .await;
-    let record = &waiting["id"];
-    // Make an unsent draft using the sandbox and give it the saved provenance of a completed old
-    // run. This represents a draft from before the new sending guard without sending any email.
-    let draft = call(&c, "outreach.start", json!({
-        "recipient":{"channel":"email","address":"reply@desk.example"},
-        "from":{"connection_id":"con_desk"},
-        "purpose":"service","approval":"each",
-        "about":{"type":"js_client","id":record},"basis":{"type":"js_client","id":record},
-        "steps":[{"subject":"About our fee","text":"The service fee is three thousand rupees. Do you agree?"}]
-    })).await;
-    let quote_run = call(
-        &c,
-        "workflows.run",
-        json!({"id":fee_letter,"input":{"record":record},
-            "pins":{"say":{"is_set":true,"text":"The service fee is three thousand rupees."},"fee_send":draft}
-        }),
-    )
-    .await;
-    testkit::eventually("the legacy draft has a saved workflow result", || {
-        c.read(|db| {
-            Ok(db.query_row(
-                "SELECT state='done' FROM workflow_runs WHERE id=?",
-                [quote_run["id"].as_str().unwrap()],
-                |r| r.get::<_, bool>(0),
-            )?)
-        })
-        .unwrap()
-    })
-    .await;
+    let other_question = json!({"asked":"profile","asked_on":"2026-12-16","asked_about":"another-question",
+        "asked_version":"profile-v2","asked_sequence":profile["id"],
+        "asked_message_version":profile["steps"][0]["fingerprint"]});
+    call(&c, "objects.update", json!({"id":unrelated,"fields":other_question})).await;
+    let sent = &client(&c, "Already sent").await;
+    let sent_letter = legacy_draft(&c, &fee_letter, sent).await;
     c.write(|tx| {
         tx.execute(
-            "UPDATE outreach_sequences SET created_by=? WHERE id=?",
-            rusqlite::params![format!("workflow:{}", fee_letter.as_str().unwrap()), draft["id"].as_str()],
+            "UPDATE outreach_steps SET state='approved' WHERE sequence_id=?",
+            [unrelated_draft.as_str()],
         )?;
+        tx.execute(
+            "UPDATE outreach_steps SET state='sent', sending_at=?2, sent_at=?2 WHERE sequence_id=?1",
+            rusqlite::params![sent_letter.as_str(), tx.now],
+        )?;
+        tx.execute("UPDATE outreach_sequences SET state='finished' WHERE id=?", [sent_letter.as_str()])?;
         Ok(())
     })
     .unwrap();
+    let before_sent = call(&c, "objects.get", json!({"id":sent})).await;
+    let new_record = &client(&c, "Current fee draft").await;
+    call(
+        &c,
+        "careers.terms_set",
+        json!({"term":"price","value":{"minor":300000,"currency":"INR"},
+        "sentence":FEE}),
+    )
+    .await;
+    let mut supported: Value = serde_json::from_str(&current["workflows/say-the-fee.json"]).unwrap();
+    let definition = &mut supported["definition"];
+    let old_flow = call(&c, "workflows.get", json!({"id":fee_letter})).await;
+    definition["settings"] = old_flow["definition"]["settings"].clone();
+    let saved = call(
+        &c,
+        "workflows.save",
+        json!({"id":fee_letter,"title":"Our desk's fee letter",
+        "definition":definition}),
+    )
+    .await;
+    call(&c, "workflows.publish", json!({"id":fee_letter,"version":saved["version"],"hash":saved["hash"]}))
+        .await;
+    let new_draft = prepared_fee(&c, &fee_letter, new_record).await;
+    let before_new = call(&c, "objects.get", json!({"id":new_record})).await;
+    let may_ask = json!({"installation":installation,"check":"may_ask","record":record});
+    assert_eq!(call(&c, "playbooks.run_check", may_ask.clone()).await["pass"], false);
     call(
         &c,
         "permissions.save",
@@ -217,14 +329,13 @@ async fn reviewed_update_retires_legacy_replies_and_keeps_owner_edits() {
         .unwrap_err();
     assert_eq!(error.code, Code::Denied);
 
-    call(&c, "workflows.save", json!({"id":fee_letter,"title":"Our desk's fee letter"})).await;
     let review =
         call(&c, "playbooks.update", json!({"installation":installation,"path":path,"dry_run":true})).await;
     assert_eq!(review["outcome"], "would_update", "{review}");
     assert_eq!(review["to_version"], "1.0.1");
     assert!(review["grant_changes"].to_string().contains("pending questions"));
     assert_eq!(call(&c, "approvals.get", json!({"id":approval})).await["state"], "pending");
-    assert_eq!(call(&c, "outreach.get", json!({"id":draft["id"]})).await["steps"][0]["state"], "draft");
+    assert_eq!(call(&c, "outreach.get", json!({"id":draft})).await["steps"][0]["state"], "draft");
     let wrong = c
         .call(
             "playbooks.update",
@@ -247,7 +358,22 @@ async fn reviewed_update_retires_legacy_replies_and_keeps_owner_edits() {
         assert_eq!(call(&c, "workflows.run_get", json!({"id":run["id"]})).await["state"], "cancelled");
     }
     assert_eq!(call(&c, "approvals.get", json!({"id":approval})).await["state"], "withdrawn");
-    assert_eq!(call(&c, "outreach.get", json!({"id":draft["id"]})).await["steps"][0]["state"], "cancelled");
+    for id in [&draft, &unrelated_draft, &replaced_draft] {
+        assert_eq!(call(&c, "outreach.get", json!({"id":id})).await["steps"][0]["state"], "cancelled");
+    }
+    let cleared = call(&c, "objects.get", json!({"id":record})).await;
+    assert_eq!(cleared["fields"]["asked"], "nothing");
+    assert!(cleared["fields"]["asked_on"].is_null());
+    assert_eq!(call(&c, "objects.get", json!({"id":replaced})).await["fields"], replacement["fields"]);
+    let other = call(&c, "objects.get", json!({"id":unrelated})).await;
+    for (key, value) in other_question.as_object().unwrap() {
+        assert_eq!(&other["fields"][key], value, "{key}");
+    }
+    assert_eq!(call(&c, "outreach.get", json!({"id":profile["id"]})).await["steps"][0]["state"], "draft");
+    assert_eq!(call(&c, "outreach.get", json!({"id":sent_letter})).await["steps"][0]["state"], "sent");
+    assert_eq!(call(&c, "objects.get", json!({"id":sent})).await["fields"], before_sent["fields"]);
+    assert_eq!(call(&c, "outreach.get", json!({"id":new_draft})).await["steps"][0]["state"], "draft");
+    assert_eq!(call(&c, "objects.get", json!({"id":new_record})).await["fields"], before_new["fields"]);
     let rewritten = call(&c, "workflows.get", json!({"id":replies})).await;
     assert_eq!(rewritten["state"], "paused");
     assert!(rewritten["definition"].to_string().contains("playbooks.job_search_fee_bind"));
@@ -255,7 +381,9 @@ async fn reviewed_update_retires_legacy_replies_and_keeps_owner_edits() {
     let unchanged = call(&c, "objects.get", json!({"id":agreed["id"]})).await;
     assert_eq!(unchanged["fields"]["customer"], buyer["id"]);
     assert_eq!(unchanged["fields"]["fee_agreed_on"], "2026-12-20");
-    assert!(call(&c, "objects.get", json!({"id":record})).await["fields"]["customer"].is_null());
+    assert!(cleared["fields"]["customer"].is_null());
+    assert_eq!(call(&c, "playbooks.run_check", may_ask).await["pass"], true);
+    assert_ne!(prepared_fee(&c, &fee_letter, record).await, draft);
     k.shutdown().await;
     std::fs::remove_dir_all(home).unwrap();
 }
