@@ -140,7 +140,7 @@ async fn cancellation_and_review_match_only_the_exact_download() {
     let tmp = tempfile::tempdir().unwrap();
     let m = Copies::new(tmp.path().join("library"));
     let (r, _) = bundle("0.181.0", release::TARGET, "0.181.0", "");
-    Checks::check(&m.root, &Clock::manual(0), false, || async { Ok(r.clone()) }).await.unwrap();
+    Checks::check(&m.root, &Clock::manual(0), false, |_| async { Ok(Some(r.clone())) }).await.unwrap();
     assert_eq!(m.offer(&r.version, &r.sha256).unwrap(), r);
     assert!(m.offer("0.182.0", &r.sha256).is_err());
     assert!(m.offer(&r.version, "different").is_err());
@@ -158,7 +158,7 @@ async fn automatic_check_needs_consent_and_a_selected_chausar_copy() {
     let m = Copies::new(tmp.path().join("library"));
     let other = Copies::new(tmp.path().join("other-profile"));
     let clock = Clock::manual(0);
-    let no_fetch = || async { panic!("a check was not authorized or due") };
+    let no_fetch = |_| async { panic!("a check was not authorized or due") };
     m.hourly_check(&clock, no_fetch).await.unwrap();
     Checks::set_hourly(&m.root, clock.now(), true).unwrap();
     clock.advance(chausar_kernel::HOUR);
@@ -178,7 +178,7 @@ async fn automatic_check_needs_consent_and_a_selected_chausar_copy() {
     let revision = m.library().unwrap().revision;
     let restarted = Copies::new(m.root.clone());
     other.hourly_check(&clock, no_fetch).await.unwrap();
-    restarted.hourly_check(&clock, || async { Ok(two.clone()) }).await.unwrap();
+    restarted.hourly_check(&clock, |_| async { Ok(Some(two.clone())) }).await.unwrap();
     m.hourly_check(&clock, no_fetch).await.unwrap();
     assert_eq!(m.offer(&two.version, &two.sha256).unwrap(), two);
     assert!(m.offer(&two.version, &one.sha256).is_err());

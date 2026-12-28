@@ -9,7 +9,7 @@ mod tests;
 
 use super::Codex;
 use chausar_kernel::{Clock, Code, Error, Ms, Result, new_id};
-use checks::{CheckStatus, Checks};
+use checks::{CheckStatus, Checks, Dispatch};
 use package::CopyRecord;
 use release::CodexRelease;
 use schemars::JsonSchema;
@@ -357,9 +357,9 @@ impl Copies {
         }
     }
 
-    async fn hourly_check<F>(&self, clock: &Clock, fetch: impl FnOnce() -> F) -> Result<()>
+    async fn hourly_check<F>(&self, clock: &Clock, fetch: impl FnOnce(Dispatch) -> F) -> Result<()>
     where
-        F: Future<Output = Result<CodexRelease>>,
+        F: Future<Output = Result<Option<CodexRelease>>>,
     {
         let Ok(_lock) = self.changing.try_lock() else { return Ok(()) };
         if self.library()?.selected.is_none() {

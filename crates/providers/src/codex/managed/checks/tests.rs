@@ -1,6 +1,10 @@
 use super::*;
 use chausar_kernel::Error;
-use std::future::pending;
+use std::{
+    cell::Cell,
+    future::{pending, ready},
+};
+use tokio::sync::oneshot;
 
 fn release() -> CodexRelease {
     CodexRelease { version: "0.182.0".into(), sha256: "ab".repeat(32), bytes: 123 }
@@ -11,7 +15,7 @@ async fn repeated_opt_in_keeps_the_deadline_and_failures_back_off_across_restart
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let clock = Clock::manual(0);
-    let no_fetch = || async { panic!("not due") };
+    let no_fetch = |_| async { panic!("not due") };
     Checks::set_hourly(root, clock.now(), true).unwrap();
     clock.advance(HOUR - 1);
     Checks::set_hourly(root, clock.now(), true).unwrap();
@@ -20,7 +24,9 @@ async fn repeated_opt_in_keeps_the_deadline_and_failures_back_off_across_restart
     for (index, delay) in [2, 4, 8, 16, 24, 24].into_iter().enumerate() {
         let now = clock.now();
         assert!(
-            Checks::check(root, &clock, true, || async { Err(Error::unavailable("fixture")) }).await.is_err()
+            Checks::check(root, &clock, true, |_| async { Err(Error::unavailable("fixture")) })
+                .await
+                .is_err()
         );
         let saved = Checks::load(root).unwrap();
         assert!(saved.offer().is_none());
@@ -34,7 +40,7 @@ async fn repeated_opt_in_keeps_the_deadline_and_failures_back_off_across_restart
             clock.advance(1);
         }
     }
-    Checks::check(root, &clock, false, || async { Ok(release()) }).await.unwrap();
+    Checks::check(root, &clock, false, |_| async { Ok(Some(release())) }).await.unwrap();
     let saved = Checks::load(root).unwrap();
     assert_eq!(saved.offer(), Some(&release()));
     let status = saved.status(clock.now(), true);
@@ -42,27 +48,134 @@ async fn repeated_opt_in_keeps_the_deadline_and_failures_back_off_across_restart
     assert_eq!(status.next_check_at, Some(clock.now() + HOUR));
     Checks::check(root, &clock, true, no_fetch).await.unwrap();
     assert!(
-        Checks::check(root, &clock, false, || async { Err(Error::unavailable("fixture")) }).await.is_err()
+        Checks::check(root, &clock, false, |_| async { Err(Error::unavailable("fixture")) }).await.is_err()
     );
     assert!(Checks::load(root).unwrap().offer().is_none());
 }
 
 #[tokio::test]
-async fn opt_out_during_a_check_discards_its_result_even_after_reenabling() {
+async fn opt_out_drops_pending_dns_before_it_can_dispatch_even_after_reenabling() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let clock = Clock::manual(0);
     Checks::set_hourly(root, clock.now(), true).unwrap();
     clock.advance(HOUR);
-    Checks::check(root, &clock, true, || async {
-        Checks::check(root, &clock, true, || async { panic!("the due check was already claimed") })
-            .await
-            .unwrap();
+    let (resolve, dns) = oneshot::channel::<()>();
+    let mut running = Box::pin(Checks::check(root, &clock, true, |dispatch| {
+        let dns = async {
+            dns.await.unwrap();
+            Ok(())
+        };
+        dispatch.send(dns, |()| async { panic!("a revoked check cannot dispatch") })
+    }));
+    assert!(futures::poll!(&mut running).is_pending());
+    Checks::check(root, &clock, true, |_| async { panic!("the due check was already claimed") })
+        .await
+        .unwrap();
+    Checks::set_hourly(root, clock.now(), false).unwrap();
+    Checks::set_hourly(root, clock.now(), false).unwrap();
+    assert!(!Checks::load(root).unwrap().status(clock.now(), true).hourly);
+    Checks::set_hourly(root, clock.now(), true).unwrap();
+    assert!(matches!(futures::poll!(&mut running), Poll::Ready(Ok(()))));
+    assert!(resolve.send(()).is_err());
+    let saved = Checks::load(root).unwrap();
+    assert!(saved.offer().is_none());
+    assert_eq!(saved.status(clock.now(), true).last_checked_at, None);
+    assert_eq!(saved.status(clock.now(), true).next_check_at, Some(2 * HOUR));
+}
+
+#[tokio::test]
+async fn dispatch_revalidates_the_claim_after_dns_even_with_a_new_hourly_attempt() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let clock = Clock::manual(0);
+    Checks::set_hourly(root, clock.now(), true).unwrap();
+    clock.advance(HOUR);
+    Checks::check(root, &clock, true, |dispatch| {
+        let dns = async {
+            // Revoke after the last cancellation poll and before dispatch.
+            Checks::set_hourly(root, clock.now(), false).unwrap();
+            Checks::set_hourly(root, clock.now(), true).unwrap();
+            clock.advance(HOUR);
+            let mut successor = Box::pin(Checks::check(root, &clock, true, |_| pending()));
+            assert!(futures::poll!(&mut successor).is_pending());
+            Ok(())
+        };
+        dispatch.send(dns, |()| async { panic!("a new claim cannot authorize the old request") })
+    })
+    .await
+    .unwrap();
+    let saved = Checks::load(root).unwrap();
+    assert!(saved.offer().is_none());
+    assert_eq!(saved.status(clock.now(), true).last_checked_at, None);
+    assert_eq!(saved.status(clock.now(), true).outcome, CheckOutcome::Checking);
+}
+
+#[tokio::test]
+async fn opt_out_drops_a_dispatched_check_and_keeps_the_previous_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let clock = Clock::manual(0);
+    Checks::check(root, &clock, false, |_| async { Ok(Some(release())) }).await.unwrap();
+    Checks::set_hourly(root, clock.now(), true).unwrap();
+    clock.advance(HOUR);
+    let started = Cell::new(false);
+    let (finish, response) = oneshot::channel::<()>();
+    let mut running = Box::pin(Checks::check(root, &clock, true, |dispatch| {
+        let started = &started;
+        dispatch.send(ready(Ok(())), |()| async move {
+            started.set(true);
+            response.await.unwrap();
+            Err(Error::unavailable("fixture"))
+        })
+    }));
+    assert!(futures::poll!(&mut running).is_pending());
+    assert!(started.get());
+    Checks::set_hourly(root, clock.now(), false).unwrap();
+    assert!(matches!(futures::poll!(&mut running), Poll::Ready(Ok(()))));
+    assert!(finish.send(()).is_err());
+    let saved = Checks::load(root).unwrap();
+    assert_eq!(saved.offer(), Some(&release()));
+    assert_eq!(saved.status(clock.now(), true).last_checked_at, Some(0));
+}
+
+#[tokio::test]
+async fn opt_out_leaves_a_pending_manual_check_authorized() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let clock = Clock::manual(0);
+    Checks::set_hourly(root, clock.now(), true).unwrap();
+    let (resolve, dns) = oneshot::channel::<()>();
+    let mut manual = Box::pin(Checks::check(root, &clock, false, |dispatch| {
+        let dns = async {
+            dns.await.unwrap();
+            Ok(())
+        };
+        dispatch.send(dns, |()| async { Ok(release()) })
+    }));
+    assert!(futures::poll!(&mut manual).is_pending());
+    Checks::set_hourly(root, clock.now(), false).unwrap();
+    assert_eq!(Checks::load(root).unwrap().status(clock.now(), true).outcome, CheckOutcome::Checking);
+    resolve.send(()).unwrap();
+    manual.await.unwrap();
+    let saved = Checks::load(root).unwrap();
+    assert_eq!(saved.offer(), Some(&release()));
+    assert!(!saved.status(clock.now(), true).hourly);
+    assert_eq!(saved.status(clock.now(), true).last_checked_at, Some(0));
+}
+
+#[tokio::test]
+async fn a_result_that_finishes_while_opt_out_is_saved_is_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let clock = Clock::manual(0);
+    Checks::set_hourly(root, clock.now(), true).unwrap();
+    clock.advance(HOUR);
+    Checks::check(root, &clock, true, |dispatch| async {
+        let result = dispatch.send(ready(Ok(())), |()| async { Ok(release()) }).await;
         Checks::set_hourly(root, clock.now(), false).unwrap();
-        Checks::set_hourly(root, clock.now(), false).unwrap();
-        assert!(!Checks::load(root).unwrap().status(clock.now(), true).hourly);
         Checks::set_hourly(root, clock.now(), true).unwrap();
-        Ok(release())
+        result
     })
     .await
     .unwrap();
@@ -78,7 +191,8 @@ async fn restart_after_dispatch_reports_interruption_and_preserves_the_cooldown(
     let clock = Clock::manual(0);
     Checks::set_hourly(root, clock.now(), true).unwrap();
     clock.advance(HOUR);
-    let mut running = Box::pin(Checks::check(root, &clock, true, pending));
+    let mut running =
+        Box::pin(Checks::check(root, &clock, true, |dispatch| dispatch.send(ready(Ok(())), |()| pending())));
     assert!(futures::poll!(&mut running).is_pending());
     drop(running);
     clock.advance(CHECK_LEASE);
@@ -86,8 +200,8 @@ async fn restart_after_dispatch_reports_interruption_and_preserves_the_cooldown(
     let status = saved.status(clock.now(), true);
     assert_eq!(status.outcome, CheckOutcome::Interrupted);
     assert_eq!(status.next_check_at, Some(2 * HOUR));
-    Checks::check(root, &clock, true, || async { panic!("the cooldown survives a restart") }).await.unwrap();
+    Checks::check(root, &clock, true, |_| async { panic!("the cooldown survives a restart") }).await.unwrap();
     clock.advance(HOUR - CHECK_LEASE);
-    Checks::check(root, &clock, true, || async { Ok(release()) }).await.unwrap();
+    Checks::check(root, &clock, true, |_| async { Ok(Some(release())) }).await.unwrap();
     assert_eq!(Checks::load(root).unwrap().offer(), Some(&release()));
 }

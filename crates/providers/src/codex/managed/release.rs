@@ -1,6 +1,6 @@
 //! Only the stable OpenAI Codex release and its exact Mac package.
 //! The GUI can repeat a version and digest for review, never supply a URL or file.
-use super::{Progress, bad};
+use super::{Progress, bad, checks::Dispatch};
 use chausar_kernel::{Code, Error, Result};
 use chausar_net::{Guard, Url};
 use futures::StreamExt;
@@ -67,11 +67,13 @@ fn parse(bytes: &[u8]) -> Result<CodexRelease> {
     Ok(release)
 }
 
-async fn request(url: Url, timeout: Duration) -> Result<reqwest::Response> {
+async fn resolve_request(url: Url, timeout: Duration) -> Result<reqwest::RequestBuilder> {
     let hosts = chausar_net::resolve(&url, &Guard::default()).await.map_err(|_| network())?;
-    let response =
-        chausar_net::pinned(&url, &hosts, timeout)?.get(url).send().await.map_err(|_| network())?;
-    Ok(response)
+    Ok(chausar_net::pinned(&url, &hosts, timeout)?.get(url))
+}
+
+async fn request(url: Url, timeout: Duration) -> Result<reqwest::Response> {
+    resolve_request(url, timeout).await?.send().await.map_err(|_| network())
 }
 
 fn redirected(location: &str) -> Result<Url> {
@@ -88,12 +90,17 @@ fn redirected(location: &str) -> Result<Url> {
     Ok(url)
 }
 
-pub(super) async fn check() -> Result<CodexRelease> {
-    tokio::time::timeout(Duration::from_secs(30), fetch_metadata()).await.map_err(|_| network())?
+pub(super) async fn check(dispatch: Dispatch) -> Result<Option<CodexRelease>> {
+    tokio::time::timeout(Duration::from_secs(30), fetch_metadata(dispatch)).await.map_err(|_| network())?
 }
 
-async fn fetch_metadata() -> Result<CodexRelease> {
-    let response = request(Url::parse(API).map_err(Error::internal)?, Duration::from_secs(20)).await?;
+async fn fetch_metadata(dispatch: Dispatch) -> Result<Option<CodexRelease>> {
+    let resolve = resolve_request(Url::parse(API).map_err(Error::internal)?, Duration::from_secs(20));
+    let Some(response) =
+        dispatch.send(resolve, |request| async { request.send().await.map_err(|_| network()) }).await?
+    else {
+        return Ok(None);
+    };
     if response.status() != 200 {
         return Err(network());
     }
@@ -105,7 +112,7 @@ async fn fetch_metadata() -> Result<CodexRelease> {
             return Err(bad());
         }
     }
-    parse(&bytes)
+    parse(&bytes).map(Some)
 }
 
 pub(super) async fn download(release: &CodexRelease, archive: &Path, job: &Progress) -> Result<()> {

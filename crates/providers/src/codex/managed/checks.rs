@@ -6,13 +6,19 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, TryLockError},
-    future::Future,
+    future::{Future, poll_fn},
     io::{ErrorKind, Write},
-    path::Path,
+    path::{Path, PathBuf},
+    pin::pin,
+    sync::LazyLock,
+    task::Poll,
+    time::Duration,
 };
+use tokio::sync::watch;
 
 const FILE: &str = "release-checks.json";
 const CHECK_LEASE: Ms = MINUTE;
+static OPT_OUT: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::Sender::new(()));
 
 #[cfg(test)]
 mod tests;
@@ -57,6 +63,67 @@ struct Receipt {
     release: Option<CodexRelease>,
 }
 
+pub(super) struct Dispatch(Option<HourlyAttempt>);
+
+#[derive(Clone)]
+struct HourlyAttempt {
+    root: PathBuf,
+    id: String,
+    clock: Clock,
+}
+
+impl HourlyAttempt {
+    fn current(&self) -> Result<bool> {
+        let state = Checks::load(&self.root)?;
+        Ok(state.hourly && state.active.is_some_and(|a| a.id == self.id && a.until > self.clock.now()))
+    }
+
+    async fn revoked(&self) -> Result<()> {
+        let mut opt_out = OPT_OUT.subscribe();
+        while self.current()? {
+            tokio::select! {
+                _ = opt_out.changed() => {},
+                // Another process can edit the same home without an in-process wakeup.
+                _ = tokio::time::sleep(Duration::from_secs(1)) => {},
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Dispatch {
+    pub(super) async fn send<Request, Response, F>(
+        self,
+        resolve: impl Future<Output = Result<Request>>,
+        send: impl FnOnce(Request) -> F,
+    ) -> Result<Option<Response>>
+    where
+        F: Future<Output = Result<Response>>,
+    {
+        let request = resolve.await?;
+        let send = async { send(request).await };
+        let Some(attempt) = self.0 else { return send.await.map(Some) };
+        let mut send = pin!(send);
+        let mut dispatched = false;
+        poll_fn(|cx| {
+            // The first poll starts the request. Serialize it with the persisted opt-out,
+            // including when DNS and the preference edit finish on different threads.
+            let _lock = if dispatched {
+                None
+            } else {
+                let lock = Checks::lock(&attempt.root)?;
+                if !attempt.current()? {
+                    return Poll::Ready(Ok(None));
+                }
+                dispatched = true;
+                Some(lock)
+            };
+            send.as_mut().poll(cx).map(|result| result.map(Some))
+        })
+        .await
+    }
+}
+
 impl Checks {
     pub fn load(root: &Path) -> Result<Self> {
         let path = root.join(FILE);
@@ -94,7 +161,7 @@ impl Checks {
     }
 
     pub fn set_hourly(root: &Path, now: Ms, hourly: bool) -> Result<()> {
-        Self::change(root, |state| {
+        let changed = Self::change(root, |state| {
             if state.hourly == hourly {
                 return Ok(None);
             }
@@ -103,11 +170,13 @@ impl Checks {
                 let first = now.saturating_add(HOUR);
                 state.next_check_at = Some(state.next_check_at.map_or(first, |at| at.max(first)));
             } else if state.active.as_ref().is_some_and(|a| a.hourly) {
-                // A request already dispatched may finish. Its response can no longer publish an offer.
                 state.active = None;
             }
             Ok(Some(()))
         })?;
+        if changed.is_some() && !hourly {
+            OPT_OUT.send_replace(());
+        }
         Ok(())
     }
 
@@ -115,9 +184,14 @@ impl Checks {
         self.hourly && self.next_check_at.is_some_and(|t| t <= now)
     }
 
-    pub async fn check<F>(root: &Path, clock: &Clock, hourly: bool, fetch: impl FnOnce() -> F) -> Result<()>
+    pub async fn check<F>(
+        root: &Path,
+        clock: &Clock,
+        hourly: bool,
+        fetch: impl FnOnce(Dispatch) -> F,
+    ) -> Result<()>
     where
-        F: Future<Output = Result<CodexRelease>>,
+        F: Future<Output = Result<Option<CodexRelease>>>,
     {
         if hourly && !Self::load(root)?.due(clock.now()) {
             return Ok(());
@@ -137,8 +211,27 @@ impl Checks {
             Ok(Some(attempt))
         })?;
         let Some(attempt) = attempt else { return Ok(()) };
-        let result = fetch().await;
-        Self::change(root, |state| {
+        let hourly = hourly.then(|| HourlyAttempt {
+            root: root.to_owned(),
+            id: attempt.id.clone(),
+            clock: clock.clone(),
+        });
+        let dispatch = Dispatch(hourly.clone());
+        let result = if let Some(hourly) = hourly {
+            tokio::select! {
+                biased;
+                result = hourly.revoked() => return result,
+                result = async { fetch(dispatch).await } => result,
+            }
+        } else {
+            fetch(dispatch).await
+        };
+        let result = match result {
+            Ok(Some(release)) => Ok(release),
+            Ok(None) => return Ok(()),
+            Err(error) => Err(error),
+        };
+        let completed = Self::change(root, |state| {
             if state.active.as_ref().is_none_or(|a| a.id != attempt.id) {
                 return Ok(None);
             }
@@ -150,14 +243,10 @@ impl Checks {
             state.last = Some(Receipt { at, release: result.as_ref().ok().cloned() });
             Ok(Some(()))
         })?;
-        result.map(|_| ())
+        if completed.is_none() { Ok(()) } else { result.map(|_| ()) }
     }
 
-    fn change<T>(root: &Path, edit: impl FnOnce(&mut Self) -> Result<Option<T>>) -> Result<Option<T>> {
-        package::dir(root.parent().ok_or_else(bad)?)?;
-        if root.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound) {
-            crate::private::only_ours(root)?;
-        }
+    fn lock(root: &Path) -> Result<File> {
         package::dir(root)?;
         let lock_path = root.join("release-checks.lock");
         if lock_path.symlink_metadata().is_ok_and(|m| !m.is_file()) {
@@ -173,10 +262,18 @@ impl Checks {
         let lock = options.open(lock_path)?;
         // Managers may be rebuilt on reconnect. Serialize edits by home, including across processes.
         match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(busy()),
-            Err(TryLockError::Error(e)) => return Err(e.into()),
+            Ok(()) => Ok(lock),
+            Err(TryLockError::WouldBlock) => Err(busy()),
+            Err(TryLockError::Error(e)) => Err(e.into()),
         }
+    }
+
+    fn change<T>(root: &Path, edit: impl FnOnce(&mut Self) -> Result<Option<T>>) -> Result<Option<T>> {
+        package::dir(root.parent().ok_or_else(bad)?)?;
+        if root.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+            crate::private::only_ours(root)?;
+        }
+        let _lock = Self::lock(root)?;
         let mut state = Self::load(root)?;
         let Some(value) = edit(&mut state)? else { return Ok(None) };
         let tmp = root.join(new_id("release-checks"));
