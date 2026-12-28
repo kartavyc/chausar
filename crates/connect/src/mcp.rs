@@ -8,6 +8,7 @@ mod account_status;
 pub(crate) mod accounts;
 pub(crate) mod catalog;
 pub(crate) mod choice;
+mod decisions;
 mod diagnostics;
 mod dispatch;
 pub(crate) mod email;
@@ -1228,6 +1229,7 @@ fn hub(ctx: &Ctx) -> Result<Arc<Hub>> {
 
 pub fn register(s: &mut Setup) {
     s.provide(Arc::new(chausar_kernel::tool_choice::ToolChoices(choice::choices)));
+    decisions::register(s);
     account_status::register(s);
     events::register(s);
     accounts::register(s);
@@ -1430,7 +1432,9 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let h = hub(&c)?;
             c.write(|tx| {
-                get(tx, &ws, &i.id)?.ensure_policy()?;
+                let server = get(tx, &ws, &i.id)?;
+                server.ensure_policy()?;
+                decisions::dismiss(tx, &server)?;
                 c.k.vault().remove_prefix(tx, &format!("mcp:{}:", i.id))?;
                 tx.advance::<McpServerMachine>(&i.id, McpServerEvent::Remove, None)?;
                 Ok(())

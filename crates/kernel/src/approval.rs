@@ -74,6 +74,13 @@ pub struct RecheckFollowUps(pub fn(&Ctx, &Tx, &Approval) -> Result<Value>);
 /// The actor on the approval is the requester. Later approval events can be emitted by jobs.
 pub struct RecordAnswerOrigin(pub fn(&Ctx, &Tx, &Approval) -> Result<()>);
 
+/// Check a tool's installation in the transaction that binds an approval, and identify it
+/// for later revocation. Return `None` for operations without a revocable source.
+pub struct BindSource {
+    pub bind: fn(&Connection, &str, &str, &Value, &Facts) -> Result<Option<String>>,
+    pub legacy_matches: fn(&Connection, &Approval, &str, i64) -> Result<bool>,
+}
+
 /// Recover a tool's committed result before rechecking the records it already changed. The
 /// reader must verify durable proof tied to the exact request and return only its saved result.
 /// Use for local changes through `Ctx::write`, which refuses new writes during shutdown while
@@ -150,7 +157,7 @@ pub(crate) struct Ask<'a> {
     pub tool_call: Option<&'a str>,
 }
 /// Ask once: the same actor repeating the same call gets the same pending request.
-pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
+pub(crate) fn ask(k: &Kernel, tx: &Tx, a: Ask) -> Result<Approval> {
     let actor = serde_json::to_string(a.actor)?;
     let digest = request_digest(a.ws, &actor, a.tool, a.input);
     let old: Option<String> = tx
@@ -158,11 +165,11 @@ pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
         .optional()?;
     if let Some(id) = old {
         let previous = get(tx, &id)?;
-        if !a.fixed || previous.facts.bound == a.facts.bound {
+        if (!a.fixed || previous.facts.bound == a.facts.bound) && same_source(k, tx, &previous, a.facts)? {
             return Ok(previous);
         }
-        // A fixed request cannot be edited. Keep it available for rejection until a
-        // replacement is actually requested, then retire it in the same transaction.
+        // Keep a changed request available for rejection until a replacement is actually
+        // requested, then retire it in the same transaction.
         tx.advance::<ApprovalMachine>(&id, ApprovalEvent::Withdraw, None)?;
         tx.wake_jobs(&format!("approval:{id}"))?;
     }
@@ -174,6 +181,9 @@ pub(crate) fn ask(tx: &Tx, a: Ask) -> Result<Approval> {
         params![id, a.ws, a.tool, a.title, summary, crate::db::enum_str(&a.effect)?, a.input.to_string(), serde_json::to_string(a.facts)?, a.decision.because, actor, serde_json::to_string(a.agents)?, digest, tx.now + 7 * DAY, tx.now, tx.now, delivery],
     )?;
     let mut created = json!({"tool": a.tool, "summary": summary});
+    if let Some(source) = &a.facts.approval_source {
+        created["source_id"] = json!(source);
+    }
     if let Some(call) = a.tool_call.filter(|_| a.actor.agent_id().is_some()) {
         // The origin must survive a stop between saving the approval and returning it to the agent.
         created["call_id"] = json!(call);
@@ -272,9 +282,36 @@ pub struct EditedRequest {
 /// What a request would do now, bound as it is now, worked out as the one who asked would see it.
 pub async fn now(ctx: &Ctx, req: &Approval, input: &Value) -> Result<Facts> {
     let as_them = ctx.k.ctx(req.actor.clone(), Some(&req.workspace_id));
-    let mut f = as_them.facts(&req.tool, input).await?.1;
-    as_them.read(|c| as_them.bind(c, &req.workspace_id, &req.tool, input, &mut f))?;
+    bound_facts(&as_them, req, input).await
+}
+
+async fn bound_facts(ctx: &Ctx, req: &Approval, input: &Value) -> Result<Facts> {
+    let mut f = ctx.facts(&req.tool, input).await?.1;
+    ctx.read(|c| {
+        ctx.bind(c, &req.workspace_id, &req.tool, input, &mut f)?;
+        if !same_source(&ctx.k, c, req, &f)? {
+            return Err(Error::conflict("This request changed. Ask the agent to make a new request."));
+        }
+        Ok(())
+    })?;
     Ok(f)
+}
+
+fn same_source(k: &Kernel, c: &Connection, req: &Approval, facts: &Facts) -> Result<bool> {
+    let Some(check) = k.ext::<BindSource>() else { return Ok(true) };
+    let event: Option<(Option<String>, i64)> = c
+        .query_row(
+            "SELECT data->>'$.source_id', seq FROM events
+             WHERE workspace_id=? AND topic='approvals' AND kind='created' AND entity_id=?",
+            params![req.workspace_id, req.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match (event, facts.approval_source.as_deref()) {
+        (Some((Some(saved), _)), now) => Ok(now == Some(saved.as_str())),
+        (Some((None, seq)), Some(now)) => (check.legacy_matches)(c, req, now, seq),
+        _ => Ok(true),
+    }
 }
 
 /// An exact yes answers an ask. A current refusal still applies to the requester and their work.
@@ -524,8 +561,7 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
 /// The approved call, unless what it would do has changed since the yes: a draft was rewritten, a
 /// version replaced, a price went up.
 async fn run_approved(ctx: &Ctx, req: &Approval) -> Result<Value> {
-    let mut now = ctx.facts(&req.tool, &req.input).await?.1;
-    ctx.read(|c| ctx.bind(c, &req.workspace_id, &req.tool, &req.input, &mut now))?;
+    let now = bound_facts(ctx, req, &req.input).await?;
     let mut agreed = req.facts.clone();
     agreed.effect = Some(req.effect);
     let changes = crate::shown::diff(&req.facts, &now, None);

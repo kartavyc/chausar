@@ -112,6 +112,10 @@ pub struct Facts {
     #[serde(skip)]
     #[schemars(skip)]
     pub unread: Option<Error>,
+    /// The installation resolved during review, rechecked when binding an approval.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub approval_source: Option<String>,
 }
 impl Facts {
     /// What changed since the owner agreed to `self`: one fixed word for programs, and the words for

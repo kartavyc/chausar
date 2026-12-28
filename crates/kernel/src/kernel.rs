@@ -1587,7 +1587,7 @@ impl Ctx {
                     let mut facts = facts.clone();
                     crate::shown::bind(&self.k, &key, tx, ws, &spec.name, input, &mut facts)?;
                     let facts = &facts;
-                    let a = approval::ask(tx, Ask {
+                    let a = approval::ask(&self.k, tx, Ask {
                         fixed: self.k.ops().get(&spec.name).is_some_and(|op| op.fixed_approval),
                         ws, tool: &spec.name, title: &spec.title, effect, input, facts,
                         decision: &d, actor: &self.actor, agents: &hands, tool_call: self.tool_call(),
@@ -1773,7 +1773,7 @@ impl Ctx {
                     let mut facts = facts.clone();
                     crate::shown::bind(&self.k, key, tx, ws, &spec.name, input, &mut facts)?;
                     let facts = &facts;
-                    let a = approval::ask(tx, Ask {
+                    let a = approval::ask(&self.k, tx, Ask {
                         fixed: self.k.ops().get(&spec.name).is_some_and(|op| op.fixed_approval),
                         ws, tool: &spec.name, title: &spec.title, effect, input, facts,
                         decision: d, actor: &self.actor, agents: q.authors, tool_call: self.tool_call(),

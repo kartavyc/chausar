@@ -588,6 +588,9 @@ pub(crate) fn bind(
     if let Some(e) = facts.unread.clone() {
         return Err(e);
     }
+    if let Some(source) = k.ext::<crate::approval::BindSource>() {
+        facts.approval_source = (source.bind)(c, ws, tool, input, facts)?;
+    }
     // Every id is stamped, or nothing is asked: a question is never tied to fewer than it names
     // (safety review six, finding 52).
     let ids = ids_in(input);

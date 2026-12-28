@@ -621,6 +621,7 @@ impl ToolSource for Tools {
                     }
                     crate::mcp::routing::review(&server, tool, input, &mut f);
                     f.object_id = tool.access_id.clone();
+                    f.approval_source = Some(server.id.clone());
                     Some(server)
                 })
             });
