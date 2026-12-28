@@ -1,4 +1,7 @@
-use super::{DISCOVER, FileText, Folder, Folders, LIST, List, Listing, READ, Read, unavailable};
+use super::{
+    DISCOVER, LIST, ListProjectFolder, ProjectFileText, ProjectFolder, ProjectFolders, ProjectListing, READ,
+    ReadProjectFile, unavailable,
+};
 use crate::agent::{self, AgentState};
 use crate::conversation::folders::{Root, recorded_roots, roots};
 use crate::{access, only, run};
@@ -205,26 +208,26 @@ async fn with_grant<T: Send + 'static>(
     Ok(output)
 }
 
-pub(super) async fn discover(c: Ctx) -> Result<Folders> {
+pub(super) async fn discover(c: Ctx) -> Result<ProjectFolders> {
     with_grant(c, DISCOVER, |grant| {
         let folders = grant
             .roots
             .iter()
             .filter(|root| folder_id(&root.id).is_ok() && disk::open_root(root).is_ok())
-            .map(|root| Folder { id: root.id.clone(), name: root.name.clone() })
+            .map(|root| ProjectFolder { id: root.id.clone(), name: root.name.clone() })
             .collect();
-        Ok(Folders { folders, untrusted: true })
+        Ok(ProjectFolders { folders, untrusted: true })
     })
     .await
 }
 
-pub(super) async fn list(c: Ctx, i: List) -> Result<Listing> {
+pub(super) async fn list(c: Ctx, i: ListProjectFolder) -> Result<ProjectListing> {
     folder_id(&i.folder_id)?;
     disk::check_path(&i.path, true)?;
     with_grant(c, LIST, move |grant| disk::list(grant.root(&i.folder_id)?, &i.path)).await
 }
 
-pub(super) async fn read(c: Ctx, i: Read) -> Result<FileText> {
+pub(super) async fn read(c: Ctx, i: ReadProjectFile) -> Result<ProjectFileText> {
     folder_id(&i.folder_id)?;
     disk::check_path(&i.path, false)?;
     with_grant(c, READ, move |grant| disk::read(grant.root(&i.folder_id)?, &i.path)).await

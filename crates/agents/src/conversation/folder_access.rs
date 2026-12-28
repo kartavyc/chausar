@@ -44,11 +44,11 @@ pub(crate) fn delivery_check(
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Discover {}
+struct DiscoverProjectFolders {}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct List {
+struct ListProjectFolder {
     folder_id: String,
     #[serde(default)]
     path: String,
@@ -56,45 +56,45 @@ struct List {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct Read {
+struct ReadProjectFile {
     folder_id: String,
     path: String,
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Folder {
+struct ProjectFolder {
     id: String,
     name: String,
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Folders {
-    folders: Vec<Folder>,
+struct ProjectFolders {
+    folders: Vec<ProjectFolder>,
     untrusted: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+enum ProjectEntryKind {
     Directory,
     File,
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Entry {
+struct ProjectEntry {
     name: String,
-    kind: Kind,
+    kind: ProjectEntryKind,
 }
 
 #[derive(Serialize, JsonSchema)]
-struct Listing {
-    entries: Vec<Entry>,
+struct ProjectListing {
+    entries: Vec<ProjectEntry>,
     truncated: bool,
     untrusted: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
-struct FileText {
+struct ProjectFileText {
     text: String,
     untrusted: bool,
 }
@@ -107,19 +107,19 @@ pub(super) fn register(s: &mut Setup) {
     s.ops.add(
         read_op(DISCOVER, "Find project folders for this chat", |c| available_for(c, Some(DISCOVER)))
             .describe("Get the project folder IDs available to the current team chat."),
-        |c: Ctx, _: Discover| async move { discover(c).await },
+        |c: Ctx, _: DiscoverProjectFolders| async move { discover(c).await },
     );
     s.ops.add(
         read_op(LIST, "List a project folder for this chat", |c| available_for(c, Some(LIST))).describe(
             "Use a folder ID from conversations.project_folders and an optional relative directory path.",
         ),
-        |c: Ctx, i: List| async move { list(c, i).await },
+        |c: Ctx, i: ListProjectFolder| async move { list(c, i).await },
     );
     s.ops.add(
         read_op(READ, "Read a project file for this chat", |c| available_for(c, Some(READ))).describe(
             "Use a folder ID from conversations.project_folders and a relative path to a small UTF-8 file.",
         ),
-        |c: Ctx, i: Read| async move { read(c, i).await },
+        |c: Ctx, i: ReadProjectFile| async move { read(c, i).await },
     );
 }
 
@@ -132,18 +132,18 @@ fn read_op(name: &str, title: &str, discover: fn(&Ctx) -> bool) -> Op {
 use supported::{discover, list, read};
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-async fn discover(_: Ctx) -> Result<Folders> {
+async fn discover(_: Ctx) -> Result<ProjectFolders> {
     Err(unavailable())
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-async fn list(_: Ctx, List { folder_id, path }: List) -> Result<Listing> {
-    let _ = (folder_id, path, Kind::Directory, Kind::File);
+async fn list(_: Ctx, ListProjectFolder { folder_id, path }: ListProjectFolder) -> Result<ProjectListing> {
+    let _ = (folder_id, path, ProjectEntryKind::Directory, ProjectEntryKind::File);
     Err(unavailable())
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-async fn read(_: Ctx, Read { folder_id, path }: Read) -> Result<FileText> {
+async fn read(_: Ctx, ReadProjectFile { folder_id, path }: ReadProjectFile) -> Result<ProjectFileText> {
     let _ = (folder_id, path);
     Err(unavailable())
 }

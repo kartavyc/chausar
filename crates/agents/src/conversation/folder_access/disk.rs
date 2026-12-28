@@ -1,4 +1,4 @@
-use super::super::{Entry, FileText, Kind, Listing, unavailable};
+use super::super::{ProjectEntry, ProjectEntryKind, ProjectFileText, ProjectListing, unavailable};
 use crate::conversation::folders::Root;
 use chausar_kernel::Result;
 use rustix::fs::{self, Dir, FileType, Mode, OFlags, Stat};
@@ -145,13 +145,15 @@ fn check_name(file: &File, root: &Root, relative: &str) -> Result<()> {
     Ok(())
 }
 
-fn entry_kind(stat: &Stat, dev: u64) -> Option<Kind> {
+fn entry_kind(stat: &Stat, dev: u64) -> Option<ProjectEntryKind> {
     if i128::from(stat.st_dev) != i128::from(dev) || !visible_stat(stat) {
         return None;
     }
     match FileType::from_raw_mode(stat.st_mode) {
-        FileType::Directory => Some(Kind::Directory),
-        FileType::RegularFile if stat.st_nlink == 1 && stat.st_mode & 0o6000 == 0 => Some(Kind::File),
+        FileType::Directory => Some(ProjectEntryKind::Directory),
+        FileType::RegularFile if stat.st_nlink == 1 && stat.st_mode & 0o6000 == 0 => {
+            Some(ProjectEntryKind::File)
+        }
         _ => None,
     }
 }
@@ -170,7 +172,7 @@ fn directory(root: &Root, path: &str) -> Result<File> {
         for part in path.split('/') {
             dir = open_beneath(&dir, part, DIRECTORY)?;
             let stat = fs::fstat(&dir).map_err(|_| unavailable())?;
-            if !matches!(entry_kind(&stat, root.dev), Some(Kind::Directory)) {
+            if !matches!(entry_kind(&stat, root.dev), Some(ProjectEntryKind::Directory)) {
                 return Err(unavailable());
             }
         }
@@ -191,7 +193,7 @@ fn unchanged(before: &Metadata, after: &Metadata) -> bool {
         && before.ctime_nsec() == after.ctime_nsec()
 }
 
-pub(super) fn list(root: &Root, path: &str) -> Result<Listing> {
+pub(super) fn list(root: &Root, path: &str) -> Result<ProjectListing> {
     let dir = directory(root, path)?;
     let before = dir.metadata().map_err(|_| unavailable())?;
     let mut entries = Vec::new();
@@ -214,21 +216,21 @@ pub(super) fn list(root: &Root, path: &str) -> Result<Listing> {
             truncated = true;
             break;
         }
-        entries.push(Entry { name: name.to_owned(), kind });
+        entries.push(ProjectEntry { name: name.to_owned(), kind });
     }
     let after = directory(root, path)?.metadata().map_err(|_| unavailable())?;
     if !unchanged(&before, &after) {
         return Err(unavailable());
     }
     entries.sort_unstable_by(|a, b| a.name.cmp(&b.name));
-    Ok(Listing { entries, truncated, untrusted: true })
+    Ok(ProjectListing { entries, truncated, untrusted: true })
 }
 
 fn small_file(root: &Root, path: &str) -> Result<(File, Metadata)> {
     let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
     let dir = directory(root, parent)?;
     let checked = child_stat(&dir, name)?;
-    if !matches!(entry_kind(&checked, root.dev), Some(Kind::File))
+    if !matches!(entry_kind(&checked, root.dev), Some(ProjectEntryKind::File))
         || !(0..=MAX_BYTES as i64).contains(&checked.st_size)
     {
         return Err(unavailable());
@@ -239,7 +241,7 @@ fn small_file(root: &Root, path: &str) -> Result<(File, Metadata)> {
     let file = open_beneath(&dir, name, READ)?;
     let opened = fs::fstat(&file).map_err(|_| unavailable())?;
     let meta = file.metadata().map_err(|_| unavailable())?;
-    if !matches!(entry_kind(&opened, root.dev), Some(Kind::File))
+    if !matches!(entry_kind(&opened, root.dev), Some(ProjectEntryKind::File))
         || opened.st_ino != checked.st_ino
         || meta.len() > MAX_BYTES as u64
     {
@@ -250,7 +252,7 @@ fn small_file(root: &Root, path: &str) -> Result<(File, Metadata)> {
     Ok((file, meta))
 }
 
-pub(super) fn read(root: &Root, path: &str) -> Result<FileText> {
+pub(super) fn read(root: &Root, path: &str) -> Result<ProjectFileText> {
     let (file, before) = small_file(root, path)?;
     let mut bytes = Vec::new();
     (&file).take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|_| unavailable())?;
@@ -262,5 +264,5 @@ pub(super) fn read(root: &Root, path: &str) -> Result<FileText> {
     if text.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r')) {
         return Err(unavailable());
     }
-    Ok(FileText { text, untrusted: true })
+    Ok(ProjectFileText { text, untrusted: true })
 }
