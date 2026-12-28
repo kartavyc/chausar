@@ -1,8 +1,8 @@
 export const fileSkillHi = {
   "Choose a SKILL.md with a name and description between two --- lines, followed by the instructions.":
     "ऐसी SKILL.md फ़ाइल चुनें जिसमें दो --- लाइनों के बीच नाम और विवरण हों, फिर निर्देश हों।",
-  "Use plain text, small PNG images or small WebP images. Baseline JPEGs without metadata also work. Remove scripts, private files and sign-in details first.":
-    "सादा टेक्स्ट, छोटी PNG या WebP तस्वीरें इस्तेमाल करें। बिना मेटाडेटा वाली बेसलाइन JPEG तस्वीरें भी चलेंगी। पहले स्क्रिप्ट, निजी फ़ाइलें और साइन इन की जानकारी हटाएँ।",
+  "Use plain text, small PNG images or small WebP images. Baseline JPEGs without metadata also work. Remove unsupported files, private files and sign-in details first.":
+    "सादा टेक्स्ट, छोटी PNG या WebP तस्वीरें इस्तेमाल करें। बिना मेटाडेटा वाली बेसलाइन JPEG तस्वीरें भी चलेंगी। पहले असमर्थित फ़ाइलें, निजी फ़ाइलें और साइन इन की जानकारी हटाएँ।",
   "Use one SKILL.md up to 200 KB and up to 50 supporting files totalling 1 MB after image encoding.":
     "200 KB तक की एक SKILL.md फ़ाइल और ज़्यादा से ज़्यादा 50 सहायक फ़ाइलें चुनें। तस्वीरें एन्कोड करने के बाद सहायक फ़ाइलों का कुल आकार 1 MB तक होना चाहिए।",
   "A reference is missing. Choose the whole skill folder with its supporting files.":
@@ -12,10 +12,10 @@ export const fileSkillHi = {
   "Not enabled": "चालू नहीं",
   "Import skill": "कौशल आयात करें",
   "Choose another skill file.": "कौशल की दूसरी फ़ाइल चुनें।",
-  "Choose a trusted SKILL.md, a skill folder or a pack. You’ll review the skills before installing.":
-    "भरोसेमंद SKILL.md, कौशल फ़ोल्डर या पैक चुनें। इंस्टॉल करने से पहले आप कौशल जाँचेंगे।",
-  "Choose SKILL.md to keep supporting files, or a whole folder to replace them. You’ll review all changes first.":
-    "सहायक फ़ाइलें रखने के लिए SKILL.md चुनें या उन्हें बदलने के लिए पूरा फ़ोल्डर चुनें। पहले आप सारे बदलाव देखेंगे।",
+  "Choose a trusted SKILL.md, skill folder or ZIP. You’ll review the skills before installing.":
+    "भरोसेमंद SKILL.md, कौशल फ़ोल्डर या ZIP चुनें। इंस्टॉल करने से पहले आप कौशल जाँचेंगे।",
+  "Choose SKILL.md to keep supporting files, or a folder or ZIP to replace them. You’ll review all changes first.":
+    "सहायक फ़ाइलें रखने के लिए SKILL.md चुनें या उन्हें बदलने के लिए फ़ोल्डर या ZIP चुनें। पहले आप सारे बदलाव देखेंगे।",
   "Choose one skill folder or a pack with one folder per skill. Shared files can be supported text files, PNGs, WebPs or baseline JPEGs.":
     "एक कौशल फ़ोल्डर या ऐसा पैक चुनें जिसमें हर कौशल का अलग फ़ोल्डर हो। साझा फ़ाइलों के लिए मान्य टेक्स्ट फ़ॉर्मैट, PNG, WebP या बेसलाइन JPEG तस्वीरें इस्तेमाल करें।",
   "A reference points to a file outside this skill. Choose the whole pack and keep that file outside the other skill folders.":
@@ -60,8 +60,20 @@ export const fileSkillHi = {
   "Choose SKILL.md": "SKILL.md चुनें",
   "Skill folder": "कौशल का फ़ोल्डर",
   "Choose folder": "फ़ोल्डर चुनें",
-  "Review YAML, HTML, SVG, templates and .snippet files as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out scripts, private files and sign-in details.":
-    "YAML, HTML, SVG, टेम्पलेट और .snippet जैसी सहायक फ़ाइलों को टेक्स्ट के रूप में जाँचें। हर स्थिर PNG, WebP या बेसलाइन JPEG तस्वीर 200 KB तक की हो सकती है। स्क्रिप्ट, निजी फ़ाइलें और साइन इन की जानकारी शामिल न करें।",
+  "Skill ZIP": "कौशल की ZIP फ़ाइल",
+  "Choose ZIP": "ZIP चुनें",
+  "Choose a ZIP of skill folders with regular files and supported compression.":
+    "ऐसे कौशल फ़ोल्डर की ZIP चुनें जिसमें सामान्य फ़ाइलें हों और संपीड़न का समर्थित तरीका इस्तेमाल हुआ हो।",
+  "Choose a skill ZIP up to 16 MB before and after unpacking.":
+    "ऐसी कौशल ZIP चुनें जिसका आकार खोलने से पहले और बाद में 16 MB तक हो।",
+  "Choose UTF-8 script source files up to 64 KB each from this skill’s scripts folder.":
+    "इस कौशल के scripts फ़ोल्डर से 64 KB तक की UTF-8 स्क्रिप्ट स्रोत फ़ाइलें चुनें।",
+  "Bundled scripts are available as read-only source text.":
+    "साथ आई स्क्रिप्ट का स्रोत टेक्स्ट केवल पढ़ने के लिए उपलब्ध है।",
+  "I reviewed the new or changed scripts and agree to share their source with this workspace.":
+    "मैंने नई या बदली हुई स्क्रिप्ट जाँच ली हैं और उनका स्रोत इस कार्यक्षेत्र में साझा करने के लिए सहमत हूँ।",
+  "Review templates and supported script sources as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out private files and sign-in details.":
+    "टेम्पलेट और समर्थित स्क्रिप्ट के स्रोत टेक्स्ट के रूप में जाँचें। हर स्थिर PNG, WebP या बेसलाइन JPEG तस्वीर 200 KB तक की हो सकती है। निजी फ़ाइलें और साइन इन की जानकारी शामिल न करें।",
   "Use a still, 8-bit grayscale or RGB PNG up to 200 KB and 1024 × 1024 pixels. Export without interlacing or extra metadata.":
     "200 KB और 1024 × 1024 पिक्सेल तक की स्थिर, 8-बिट ग्रेस्केल या RGB PNG तस्वीर चुनें। इंटरलेसिंग या अतिरिक्त मेटाडेटा के बिना एक्सपोर्ट करें।",
   "Use a baseline JPEG up to 200 KB and 1024 × 1024 pixels. Export without metadata or thumbnails.":

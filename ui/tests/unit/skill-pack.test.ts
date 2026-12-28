@@ -6,7 +6,7 @@ import { EngineError } from "@/engine";
 import { skillFolders } from "@/features/market/skill-file";
 import { packSaveInput, packTarget, readPack, savePack, type PackWrite } from "@/features/market/skill-pack";
 import { VersionFiles } from "@/features/market/skill-resources";
-import { compareFiles, SupportingChanges } from "@/features/market/skill-revision";
+import { compareFiles, needsScriptReview, SupportingChanges } from "@/features/market/skill-revision";
 
 const source = "---\nname: Review\ndescription: Check the date.\n---\nCompare the dates.";
 const plan = { name: "review", instructions: () => source, files: [] };
@@ -244,4 +244,26 @@ it("shows only the selected revision's inert snippets and rows without interpret
   expect(html).not.toContain("Replacement");
   expect(render(current)).toContain("Replacement");
   expect(render(current)).not.toContain("example.invalid");
+});
+
+it("shows bundled source as plain text and only asks for renewed review of added or changed scripts", async () => {
+  const path = "scripts/example.js";
+  const text = "// <script>example</script>\r\n";
+  const [entry] = await readPack(
+    skillFolders([local("Pack/Review/SKILL.md"), local("Pack/Review/" + path, text)]),
+  );
+  if (!entry || "error" in entry) throw new Error("Expected a pack preview");
+  const current = skill.current!;
+  const rows = compareFiles(current, entry.plan);
+  expect(needsScriptReview(rows)).toBe(true);
+  const markup = renderToStaticMarkup(createElement(SupportingChanges, { rows }));
+  expect(markup).toContain("&lt;script&gt;example&lt;/script&gt;");
+  expect(markup).not.toContain("<script>");
+  expect(packSaveInput("review", entry.plan, { kind: "install" }).files).toEqual([{ path, text }]);
+  const installed = { ...current, files: [{ path, text }] };
+  expect(needsScriptReview(compareFiles(installed, entry.plan))).toBe(false);
+  expect(needsScriptReview(compareFiles(installed, plan))).toBe(false);
+  expect(
+    needsScriptReview(compareFiles({ ...installed, files: [{ path, text: "// earlier" }] }, entry.plan)),
+  ).toBe(true);
 });

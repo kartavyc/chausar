@@ -18,10 +18,12 @@ import {
   Current,
   ImageReview,
   needsImageReview,
+  needsScriptReview,
   Plain,
   SharedFiles,
   SupportingChanges,
 } from "./skill-revision";
+import { ScriptReview } from "./skill-resources";
 import {
   packSaveInput,
   packTarget,
@@ -57,8 +59,14 @@ export function PackReview(props: PackProps) {
   );
 }
 
-type Choice = { images: boolean; name: string; selected: boolean; removed: boolean };
-const initial = (name: string): Choice => ({ name, selected: false, removed: false, images: false });
+type Choice = { images: boolean; scripts: boolean; name: string; selected: boolean; removed: boolean };
+const initial = (name: string): Choice => ({
+  name,
+  selected: false,
+  removed: false,
+  images: false,
+  scripts: false,
+});
 
 function Review({
   entries,
@@ -120,7 +128,8 @@ function Review({
       const changes = compareFiles(target.kind === "update" ? target.skill.current : undefined, plan);
       return (
         (choice.removed || !changes.some((f) => f.next === undefined)) &&
-        (choice.images || !needsImageReview(changes))
+        (choice.images || !needsImageReview(changes)) &&
+        (choice.scripts || !needsScriptReview(changes))
       );
     });
 
@@ -435,6 +444,13 @@ function PackRow({
               onChange={(images) => change({ ...choice, images, selected: choice.selected && images })}
             />
           )}
+          {needsScriptReview(changes) && (
+            <ScriptReview
+              checked={choice.scripts}
+              disabled={disabled}
+              onChange={(scripts) => change({ ...choice, scripts, selected: choice.selected && scripts })}
+            />
+          )}
           {removes && (
             <Checkbox
               label={t("Leave out the files marked as removed in this version.")}
@@ -454,7 +470,8 @@ function PackRow({
                   (target.kind === "collision" ||
                     target.kind === "stale" ||
                     (removes && !choice.removed) ||
-                    (needsImageReview(changes) && !choice.images)))
+                    (needsImageReview(changes) && !choice.images) ||
+                    (needsScriptReview(changes) && !choice.scripts)))
               }
               onChange={(selected) => change({ ...choice, selected })}
             />

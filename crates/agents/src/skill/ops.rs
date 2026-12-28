@@ -2,7 +2,7 @@
 
 use super::{
     Skill, SkillEvent, SkillFile, SkillMachine, SkillSave, SkillState, SkillVersionMachine, VersionEvent,
-    VersionState, get, list, put_to_use, save, versions,
+    VersionState, get, list, put_to_use, resource, save, versions,
 };
 use crate::run;
 use crate::skill_md;
@@ -103,6 +103,7 @@ pub(crate) fn register(s: &mut Setup) {
                     {
                         saved.current = None;
                     }
+                    resource::hide_scripts(&mut saved);
                 }
                 Ok(saved)
             })
@@ -116,6 +117,7 @@ pub(crate) fn register(s: &mut Setup) {
                 let pins = super::requests(db, &c.actor)?;
                 let mut skills = super::offered(db, &crate::agent::in_workspace(db, &ws, id)?)?;
                 skills.retain(|s| super::matches_request(&pins, s) && (!scoped || super::selected(&pins, s)));
+                skills.iter_mut().for_each(resource::hide_scripts);
                 Ok(skills)
             }
             None => list(db, &ws),
@@ -139,6 +141,7 @@ pub(crate) fn register(s: &mut Setup) {
                     return Err(super::changed());
                 }
                 skill.proposed = None;
+                resource::hide_scripts(&mut skill);
             }
             Ok(skill)
         })
@@ -153,7 +156,7 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let run = run::current(&c).ok();
             c.write(|tx| {
-                // By who asks, not by the run: an agent whose run cannot be found is refused, not let through.
+                // Check the caller’s skill access even when there is no associated run.
                 let reader = match &c.actor {
                     chausar_kernel::Actor::Agent { agent_id, .. } => Some(crate::agent::in_workspace(tx, &ws, agent_id)?),
                     _ => None,
@@ -183,7 +186,17 @@ pub(crate) fn register(s: &mut Setup) {
                 }
                 let files = v.files.iter().map(|f| f.path.clone()).collect();
                 let text = match &i.file {
-                    Some(p) => v.files.iter().find(|f| f.path == *p).map(|f| f.text.clone()).ok_or_else(|| Error::not_found("file in this skill", p))?,
+                    Some(p) => {
+                        let file = v.files.iter().find(|f| f.path == *p).ok_or_else(|| Error::not_found("file in this skill", p))?;
+                        if reader.is_some() && resource::is_script_source(&file.path) {
+                            if run.is_none() {
+                                return Err(Error::new(Code::Denied, "The owner has not given you this skill."));
+                            }
+                            crate::mark::untrusted("bundled script source", &file.text)
+                        } else {
+                            file.text.clone()
+                        }
+                    }
                     None => v.body,
                 };
                 Ok(SkillText { name: s.name, text, files })

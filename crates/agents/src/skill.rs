@@ -16,10 +16,12 @@ use serde_json::{Value, json};
 
 mod lesson;
 mod ops;
+mod resource;
 pub(crate) mod session;
 pub(crate) mod teach;
 pub(crate) use ops::register;
 pub use ops::{SkillAccept, SkillMd, SkillRead, SkillReject, SkillRollback, SkillSwitch, SkillText};
+pub(crate) use resource::hide_scripts;
 pub(crate) const READ: &str = "skills.read";
 
 chausar_kernel::machine! {
@@ -328,6 +330,11 @@ pub fn save(tx: &Tx, ws: &str, mut i: SkillSave, accept: bool) -> Result<Skill> 
             "That skill name already exists. Choose another name or review the existing skill.",
         ));
     }
+    resource::validate_import(
+        old.as_ref().map(|(_, origin)| origin.as_str()).or(i.origin.as_deref()),
+        &i.files,
+        accept && tx.actor() == "owner",
+    )?;
     if !accept && let Some((id, origin)) = &old {
         session::protect_pending(tx, ws, id, origin)?;
     }

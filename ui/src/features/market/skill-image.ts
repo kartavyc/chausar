@@ -70,7 +70,7 @@ export function storedImageSize(path: string, size: number) {
 }
 
 // A canonical data URL preserves the original bytes through JSON, revisions and rollback.
-export async function readImage(file: File) {
+export async function readImage(file: Pick<File, "name" | "size" | "arrayBuffer">) {
   const type = imageType(file.name);
   if (!type) throw new Error();
   storedImageSize(file.name, file.size);

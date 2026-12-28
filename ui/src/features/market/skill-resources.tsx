@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { SkillFile, SkillVersion } from "@/contracts";
 import { t } from "@/i18n";
-import { Waiting } from "@/kit";
+import { Checkbox, Waiting } from "@/kit";
+import { isSkillScript } from "./skill-file";
 import { inspectImage, isSkillImage } from "./skill-image";
 
 export function Plain({ text }: { text: string }) {
@@ -49,9 +50,31 @@ function ImagePreview({ path, text }: SkillFile) {
   );
 }
 
+export function ScriptReview(props: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="mt-2 space-y-2 text-sm">
+      <p className="text-fg2">{t("Bundled scripts are available as read-only source text.")}</p>
+      <Checkbox
+        {...props}
+        label={t(
+          "I reviewed the new or changed scripts and agree to share their source with this workspace.",
+        )}
+      />
+    </div>
+  );
+}
+
 export function SupportingFiles({ files }: { files: SkillFile[] }) {
   return files.map((file, i) => (
-    <details key={i + ":" + file.path} open={isSkillImage(file.path)} className="border-b border-line py-2">
+    <details
+      key={i + ":" + file.path}
+      open={isSkillImage(file.path) || isSkillScript(file.path)}
+      className="border-b border-line py-2"
+    >
       <summary className="cursor-pointer break-all text-sm font-medium">{file.path}</summary>
       <FileContent {...file} />
     </details>

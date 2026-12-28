@@ -286,6 +286,9 @@ fn export(c: &Ctx, ids: &[String]) -> Result<AgentBundle> {
                 if s.current.is_none() {
                     return Err(Error::invalid("Accept the assigned skill before exporting this agent."));
                 }
+                if reader.is_some() {
+                    skill::hide_scripts(&mut s);
+                }
                 names.push(s.name.clone());
                 if let Some(v) = s.current.filter(|_| !skills.iter().any(|x| x.name == s.name)) {
                     skills.push(BundledSkill {

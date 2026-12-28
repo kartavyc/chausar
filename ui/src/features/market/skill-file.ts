@@ -15,7 +15,7 @@ export type ImportPlan = {
 const unsafe = () =>
   new Error(
     t(
-      "Use plain text, small PNG images or small WebP images. Baseline JPEGs without metadata also work. Remove scripts, private files and sign-in details first.",
+      "Use plain text, small PNG images or small WebP images. Baseline JPEGs without metadata also work. Remove unsupported files, private files and sign-in details first.",
     ),
   );
 const large = () =>
@@ -40,6 +40,7 @@ export function skillName(name: string) {
 
 export function safeName(name: string) {
   try {
+    if (/^#!/m.test(name) || scriptReference.test(name)) return "";
     check(name);
     return skillName(name);
   } catch {
@@ -50,7 +51,7 @@ export function safeName(name: string) {
 function check(text: string) {
   if (
     /[\p{Cc}\p{Cf}]/u.test(text.replace(/[\n\r\t]/g, "")) ||
-    /(?:https?:\/\/[^/\s]{1,300}@|[?&](?:key|secret|access_token|api_key|signature|token)=|(?:password|api[_-]?key|secret|token|private[_-]?key|authorization)["']?\s*[:=]\s*\S|^#!|(?:^|[\s(/])scripts\/)/im.test(
+    /(?:https?:\/\/[^/\s]{1,300}@|[?&](?:key|secret|access_token|api_key|signature|token)=|(?:password|api[_-]?key|secret|token|private[_-]?key|authorization)["']?\s*[:=]\s*\S)/im.test(
       text,
     )
   )
@@ -61,6 +62,8 @@ function check(text: string) {
     throw unsafe();
   }
 }
+
+const scriptReference = /(?:^|[\s(/])scripts\//im;
 
 // Only rewrite the name line. The engine remains responsible for parsing the
 // complete Markdown, including metadata and folded descriptions.
@@ -114,12 +117,13 @@ function plan(text: string, files: SkillFile[], shared?: ImportPlan["shared"]): 
   };
 }
 
-const plainPath = (path: string) =>
-  path
-    .split("/")
-    .every(
-      (p) => /^[\p{L}\p{N}_-][\p{L}\p{N}\p{M}_. -]*$/u.test(p) && !/[. ]$/.test(p) && !/^scripts$/i.test(p),
-    );
+export const plainSkillPath = (path: string) =>
+  path.split("/").every((p) => /^[\p{L}\p{N}_-][\p{L}\p{N}\p{M}_. -]*$/u.test(p) && !/[. ]$/.test(p));
+const scriptFolder = /(?:^|\/)scripts(?:\/|$)/i;
+export const isSkillScript = (path: string) => /^scripts\/.+\.(?:sh|bash|py|js|mjs|ts)$/i.test(path);
+const scriptLimit = 64_000;
+const scriptError = () =>
+  new Error(t("Choose UTF-8 script source files up to 64 KB each from this skill’s scripts folder."));
 function checkPath(path: string) {
   check(path);
   if (
@@ -133,13 +137,17 @@ function checkPath(path: string) {
 const resourceFile =
   /\.(?:md|txt|csv|tsv|json|jsonl|jsonc|snippet|tmpl|ya?ml|toml|xml|html?|css|svg|mustache|hbs|liquid|j2|jinja2?)$/i;
 const supported = (path: string) => resourceFile.test(path) || isSkillImage(path);
-function storedSize(path: string, file: File) {
+export type SkillImportFile = Pick<File, "name" | "size" | "type" | "webkitRelativePath" | "arrayBuffer">;
+
+function storedSize(path: string, file: SkillImportFile) {
   // Only the picker supplies bytes. Never open a path from a document or an alias.
   if (
     file.name !== path.split("/").at(-1) ||
-    /symlink|alias|shortcut|executable|shellscript|javascript|ecmascript|x-python/i.test(file.type)
+    /symlink|alias|shortcut|executable/i.test(file.type) ||
+    (!isSkillScript(path) && /shellscript|javascript|ecmascript|x-python/i.test(file.type))
   )
     throw unsafe();
+  if (isSkillScript(path) && file.size > scriptLimit) throw scriptError();
   return isSkillImage(path) ? storedImageSize(path, file.size) : file.size;
 }
 const packNote = /^(?:readme\.md|licen[cs]e(?:\.txt|\.md)?)$/i;
@@ -148,9 +156,10 @@ const pathKey = (path: string) => path.normalize().toLowerCase();
 /** `shared` holds files outside every skill folder, by their path in the pack. */
 export type SkillFolder = {
   name: string;
-  files: File[];
+  files: SkillImportFile[];
   folder: string;
-  shared?: ReadonlyMap<string, File>;
+  shared?: ReadonlyMap<string, SkillImportFile>;
+  allowScripts?: boolean;
 };
 export const maxPackFiles = 512;
 const packError = () =>
@@ -162,7 +171,7 @@ const packError = () =>
 
 // Inspect names only. Reading the contents of a sibling before a choice could
 // reveal a private document from a different folder.
-export function skillFolders(input: FileList | File[]): SkillFolder[] {
+export function skillFolders(input: ArrayLike<SkillImportFile>): SkillFolder[] {
   if (input.length > maxPackFiles)
     throw new Error(t("This pack has over 512 files. Choose a smaller folder."));
   const files = Array.from(input);
@@ -171,20 +180,18 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
   const root = main[0]!.webkitRelativePath.split("/")[0]!;
   const paths = new Set<string>();
   const groups = new Map<string, SkillFolder>();
-  const shared = new Map<string, File>();
+  const shared = new Map<string, SkillImportFile>();
   for (const file of main) {
     const folder = file.webkitRelativePath.slice(0, -"/SKILL.md".length);
     if (!folder.startsWith(root + "/") || folder.length > 260 || folder.split("/").length > 8)
       throw packError();
-    const parts = folder.split("/");
-    if (parts.some((p) => !/^[\p{L}\p{N}_-][\p{L}\p{N}\p{M}_. -]*$/u.test(p) || /[. ]$/.test(p)))
-      throw packError();
+    if (!plainSkillPath(folder) || scriptFolder.test(folder)) throw packError();
     const name = folder.slice(root.length + 1);
     check(name);
     const key = pathKey(folder);
     if (paths.has(key)) throw packError();
     paths.add(key);
-    groups.set(folder, { name, folder, files: [], shared });
+    groups.set(folder, { name, folder, files: [], shared, allowScripts: true });
   }
   for (const file of files) {
     const path = file.webkitRelativePath;
@@ -200,7 +207,13 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
     if (!matches.length) {
       const name = path.slice(root.length + 1);
       if (packNote.test(name) && !resourceFile.test(name)) continue;
-      if (parts.length > 10 || !plainPath(name) || !supported(name) || paths.has(pathKey(path)))
+      if (
+        parts.length > 10 ||
+        !plainSkillPath(name) ||
+        scriptFolder.test(name) ||
+        !supported(name) ||
+        paths.has(pathKey(path))
+      )
         throw packError();
       checkPath(name);
       paths.add(pathKey(path));
@@ -213,51 +226,65 @@ export function skillFolders(input: FileList | File[]): SkillFolder[] {
   return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function readText(file: File) {
+async function readText(path: string, file: SkillImportFile, allowScripts: boolean) {
   let text;
   try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer());
+    const bytes = await file.arrayBuffer();
+    if (bytes.byteLength !== file.size) throw unsafe();
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw unsafe();
   }
-  checkResourceText(text);
+  checkResourceText(path, text, allowScripts);
   return text;
 }
-function checkResourceText(text: string) {
+function checkResourceText(path: string, text: string, allowScripts: boolean) {
   // Keep a UTF-8 BOM in the saved resource, while scanning all the source that follows it.
-  check(text.replace(/^\uFEFF/u, ""));
+  const source = text.replace(/^\uFEFF/u, "");
+  check(source);
+  if (isSkillScript(path)) {
+    if (new Blob([text]).size > scriptLimit) throw scriptError();
+  } else if (
+    /^#!/m.test(source) ||
+    ((!allowScripts || !/\.md$/i.test(path)) && scriptReference.test(source))
+  ) {
+    throw unsafe();
+  }
 }
-function readResource(path: string, file: File) {
-  return isSkillImage(path) ? readImage(file) : readText(file);
+function readResource(path: string, file: SkillImportFile, allowScripts = false) {
+  return isSkillImage(path) ? readImage(file) : readText(path, file, allowScripts);
 }
 // Skills in a pack often link to the same file. Read and hold its contents once.
-const sharedContent = new WeakMap<File, Promise<string>>();
-function readShared(path: string, file: File) {
+const sharedContent = new WeakMap<SkillImportFile, Promise<string>>();
+function readShared(path: string, file: SkillImportFile) {
   const text = sharedContent.get(file) ?? readResource(path, file);
   sharedContent.set(file, text);
   return text;
 }
 
 export async function readSkill(
-  input: File[],
+  input: SkillImportFile[],
   options: Partial<Omit<SkillFolder, "files">> & { keep?: SkillFile[] } = {},
 ): Promise<ImportPlan> {
   if (!input.length) throw malformed();
   if (input.length > 51) throw large();
   const root = options.folder ?? input[0]?.webkitRelativePath?.split("/")[0];
+  const allowScripts = options.allowScripts ?? false;
+  if (root && scriptFolder.test(root)) throw unsafe();
   const seen = new Set<string>();
   let total = 0;
   function claimPath(path: string) {
     checkPath(path);
     const key = pathKey(path);
-    if (!supported(path) || /\/skill\.md$/i.test(path) || seen.has(key)) throw unsafe();
+    const allowed = scriptFolder.test(path) ? allowScripts && isSkillScript(path) : supported(path);
+    if (!allowed || /\/skill\.md$/i.test(path) || seen.has(key)) throw unsafe();
     seen.add(key);
   }
   const selected = input.map((file) => {
     const relative = file.webkitRelativePath || file.name;
     if (relative.length > 320 || (root ? !relative.startsWith(root + "/") : !!file.webkitRelativePath))
       throw unsafe();
-    if (relative.split("/").length > 10 || !plainPath(relative)) throw unsafe();
+    if (relative.split("/").length > 10 || !plainSkillPath(relative)) throw unsafe();
     const path = root ? relative.slice(root.length + 1) : relative;
     claimPath(path);
     const main = /^skill\.md$/i.test(path);
@@ -269,7 +296,7 @@ export async function readSkill(
   const files: SkillFile[] = [];
   let entry = "";
   for (const { file, path, main } of selected) {
-    const text = await readResource(path, file);
+    const text = await readResource(path, file, allowScripts);
     if (main) entry = text;
     else files.push({ path, text });
   }
@@ -278,11 +305,11 @@ export async function readSkill(
     if (options.keep.length > 50) throw large();
     for (const file of options.keep) {
       const { path, text } = file;
-      if (path.length > 320 || path.split("/").length > 10 || !plainPath(path)) throw unsafe();
+      if (path.length > 320 || path.split("/").length > 10 || !plainSkillPath(path)) throw unsafe();
       claimPath(path);
       if ((total += new Blob([text]).size) > 1000000) throw large();
       if (isSkillImage(path)) await inspectImage(path, text);
-      else checkResourceText(text);
+      else checkResourceText(path, text, allowScripts);
       files.push(file);
     }
   }
@@ -297,7 +324,7 @@ export async function readSkill(
       const local = resolvePath(parentOf(at), path);
       if (local !== undefined && (own.has(local) || /^skill\.md$/i.test(local))) return path;
       const target = resolvePath(name + "/" + parentOf(at), path);
-      if (target === undefined || !shared.has(target)) return undefined;
+      if (target === undefined || scriptFolder.test(target) || !shared.has(target)) return undefined;
       if (seen.has(pathKey(target))) throw clash();
       copied.add(target);
       return relativePath(parentOf(at), target);
@@ -314,7 +341,7 @@ export async function readSkill(
     if (/\.md$/i.test(path))
       text = followLinks(text, parentOf(path), (to) => {
         const target = resolvePath(parentOf(path), to);
-        if (target === undefined || !shared.has(target)) return undefined;
+        if (target === undefined || scriptFolder.test(target) || !shared.has(target)) return undefined;
         if (seen.has(pathKey(target))) throw clash();
         copied.add(target);
         return to;

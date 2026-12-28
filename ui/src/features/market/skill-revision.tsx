@@ -7,9 +7,10 @@ import { agentName } from "../agents/names";
 import { hasSkill } from "../agents/skill-access";
 import { useAgents } from "../agents/use-agents";
 import { safeName, type ImportPlan } from "./skill-file";
+import { isSkillScript } from "./skill-file";
 import { isSkillImage } from "./skill-image";
 import { sameSkillRevision } from "./skill-pack";
-import { FileContent, Plain, SupportingFiles } from "./skill-resources";
+import { FileContent, Plain, ScriptReview, SupportingFiles } from "./skill-resources";
 
 export { Plain, SupportingFiles } from "./skill-resources";
 
@@ -130,6 +131,10 @@ export function needsImageReview(rows: ReturnType<typeof compareFiles>) {
   return rows.some(({ path, old, next }) => isSkillImage(path) && next !== undefined && old !== next);
 }
 
+export function needsScriptReview(rows: ReturnType<typeof compareFiles>) {
+  return rows.some(({ path, old, next }) => isSkillScript(path) && next !== undefined && old !== next);
+}
+
 export function SupportingChanges({
   rows,
   version,
@@ -142,7 +147,11 @@ export function SupportingChanges({
     <div>
       <h3 className="font-medium">{t("Supporting files")}</h3>
       {rows.map(({ path, old, next, state }) => (
-        <details key={path} open={isSkillImage(path)} className="border-b border-line py-2">
+        <details
+          key={path}
+          open={isSkillImage(path) || isSkillScript(path)}
+          className="border-b border-line py-2"
+        >
           <summary className="cursor-pointer text-sm font-medium wrap-anywhere">
             {state} · {path}
           </summary>
@@ -208,6 +217,7 @@ export function Revision(
   const can = useHas("skills.save");
   const { team, query } = useAgents();
   const [images, setImages] = useState(false);
+  const [scripts, setScripts] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [renamed, setRenamed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -226,6 +236,7 @@ export function Revision(
     !query.error &&
     (!removed.length || confirmed) &&
     (!needsImageReview(rows) || images) &&
+    (!needsScriptReview(rows) || scripts) &&
     (!rename || renamed);
   async function update() {
     if (lock.current || !ready) return;
@@ -299,6 +310,7 @@ export function Revision(
         <SharedFiles plan={plan} />
         <SupportingChanges rows={rows} version={current.version} />
         {needsImageReview(rows) && <ImageReview checked={images} onChange={setImages} disabled={busy} />}
+        {needsScriptReview(rows) && <ScriptReview checked={scripts} onChange={setScripts} disabled={busy} />}
         {!!removed.length && (
           <Checkbox
             checked={confirmed}

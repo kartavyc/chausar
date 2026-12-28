@@ -95,7 +95,7 @@ it("never echoes a suspected credential from the file name, instructions or a re
     [skill(), local("Client/notes.md", sample)],
   ]) {
     await expect(readSkill(files)).rejects.toThrow(
-      /^Use plain text, small PNG images or small WebP images\. Baseline JPEGs without metadata also work\. Remove scripts, private files and sign-in details first\.$/,
+      /^Use plain text, small PNG images or small WebP images\. Baseline JPEGs without metadata also work\. Remove unsupported files, private files and sign-in details first\.$/,
     );
   }
 });
@@ -271,4 +271,65 @@ it("resolves portable skill-root references from nested documents without crossi
   ]) {
     await expect(readSkill([skill(text + "\n[price](" + path + ")"), template])).rejects.toThrow(/reference/);
   }
+});
+
+it("keeps an opted-in skill’s own script sources byte-for-byte and checks their references", async () => {
+  const path = "scripts/helpers/जाँच.py";
+  const source = "\uFEFF#!/usr/bin/env python3\r\n# समीक्षा का उदाहरण\r\n";
+  const guide = text + "\nRead [the example]({baseDir}/" + path + ").";
+  const files = [skill(guide), local("Client/" + path, source, "text/x-python")];
+  const plan = await readSkill(files, { allowScripts: true });
+  expect(plan.files).toEqual([{ path, text: source }]);
+  expect(plan.instructions(plan.name)).toContain("[the example](" + path + ")");
+  const repair = await readSkill([local("SKILL.md", guide)], { allowScripts: true, keep: plan.files });
+  expect(repair.files).toEqual(plan.files);
+  await expect(readSkill(files)).rejects.toThrow();
+  await expect(readSkill([skill(text + "\nRead " + path + ".")], { allowScripts: true })).rejects.toThrow(
+    /reference/,
+  );
+  await expect(
+    readSkill([skill(text + "\nRead scripts/."), files[1]!], { allowScripts: true }),
+  ).rejects.toThrow(/reference/);
+  await expect(
+    readSkill([skill(text + "\n[example](https://example.invalid/scripts/example.py)")], {
+      allowScripts: true,
+    }),
+  ).rejects.toThrow(/reference/);
+});
+
+it("rejects disguised scripts, unsafe bytes and scripts outside the selected folder", async () => {
+  const files = [
+    local("Client/scripts/sample.py", new Uint8Array([255])),
+    local("Client/scripts/sample.py", "sample\u0000"),
+    local("Client/scripts/sample.py", "sample\u202e"),
+    local("Client/scripts/sample.py", 'sample = "fixture"\npassword = "example"'),
+    local("Client/scripts/sample.py", "sample", "application/x-symlink"),
+    local("Client/scripts/sample.py", "sample", "application/x-executable"),
+    local("Client/scripts/sample.exe", "sample"),
+    local("Client/scripts/sample.py.txt", "sample"),
+    local("Client/scripts/token.py", "sample"),
+    local("Client/scripts/../sample.py", "sample"),
+    local("Client/examples/scripts/sample.py", "sample"),
+  ];
+  for (const file of files) {
+    await expect(readSkill([skill(), file], { allowScripts: true })).rejects.toThrow();
+  }
+  const huge = local("Client/scripts/sample.py", "é".repeat(32_001));
+  const read = vi.spyOn(huge, "arrayBuffer");
+  await expect(readSkill([skill(), huge], { allowScripts: true })).rejects.toThrow(/64 KB/);
+  expect(read).not.toHaveBeenCalled();
+  await expect(
+    readSkill([skill(), local("Client/scripts/Task.py"), local("Client/scripts/task.py")], {
+      allowScripts: true,
+    }),
+  ).rejects.toThrow();
+  const sibling = local("Pack/B/scripts/sample.py", "# For B only");
+  const readSibling = vi.spyOn(sibling, "arrayBuffer");
+  const [first] = skillFolders([
+    local("Pack/A/SKILL.md", text + "\n[example](../B/scripts/sample.py)"),
+    local("Pack/B/SKILL.md", text),
+    sibling,
+  ]);
+  await expect(readSkill(first!.files, first)).rejects.toThrow(/reference/);
+  expect(readSibling).not.toHaveBeenCalled();
 });

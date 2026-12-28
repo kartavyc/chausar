@@ -11,8 +11,17 @@ import { useAgents } from "../agents/use-agents";
 import { PackReview } from "./skill-pack-review";
 import { fileSkillOrigin as origin, readPack, type PackEntry } from "./skill-pack";
 import { ImageReview, Inspect, Plain, Revision, SharedFiles, SupportingFiles } from "./skill-revision";
+import { ScriptReview } from "./skill-resources";
+import { skillZip } from "./skill-zip";
 import { isSkillImage } from "./skill-image";
-import { readSkill, safeName, skillFolders, type SkillFolder, type ImportPlan } from "./skill-file";
+import {
+  isSkillScript,
+  readSkill,
+  safeName,
+  skillFolders,
+  type SkillFolder,
+  type ImportPlan,
+} from "./skill-file";
 
 const topics = ["skills", "skill_versions"];
 
@@ -153,6 +162,7 @@ function Picker({
   const [picking, start] = useState(!base);
   const [folders, list] = useState<SkillFolder[]>([]);
   const single = useRef<HTMLInputElement>(null);
+  const archive = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
@@ -165,14 +175,21 @@ function Picker({
     setError("");
     try {
       const pack = "folder" in input;
+      const files = pack
+        ? input.files
+        : input.length === 1 && !input[0]!.webkitRelativePath && /\.zip$/i.test(input[0]!.name)
+          ? await skillZip(input[0]!)
+          : Array.from(input);
+      if (current !== ticket.current) return;
       if (!pack) {
-        const groups = skillFolders(input);
+        const groups = skillFolders(files);
         if (groups.length) {
           list(groups);
           return;
         }
       }
-      const preview = await readSkill(pack ? input.files : Array.from(input), {
+      const preview = await readSkill(files, {
+        allowScripts: true,
         ...(pack && { name: input.name, folder: input.folder, shared: input.shared }),
         keep: base?.current?.files,
       });
@@ -277,10 +294,10 @@ function Picker({
         <p>
           {base
             ? t(
-                "Choose SKILL.md to keep supporting files, or a whole folder to replace them. You’ll review all changes first.",
+                "Choose SKILL.md to keep supporting files, or a folder or ZIP to replace them. You’ll review all changes first.",
               )
             : t(
-                "Choose a trusted SKILL.md, a skill folder or a pack. You’ll review the skills before installing.",
+                "Choose a trusted SKILL.md, skill folder or ZIP. You’ll review the skills before installing.",
               )}
         </p>
         <div className="rounded-xl border border-dashed border-line-strong bg-hover p-5 text-center">
@@ -308,10 +325,21 @@ function Picker({
             <Button icon={FolderOpen} disabled={reading} onClick={() => folder.current?.click()}>
               {t("Choose folder")}
             </Button>
+            <input
+              hidden
+              ref={archive}
+              type="file"
+              accept=".zip,application/zip"
+              aria-label={t("Skill ZIP")}
+              onChange={(e) => select(e.currentTarget)}
+            />
+            <Button icon={FileText} disabled={reading} onClick={() => archive.current?.click()}>
+              {t("Choose ZIP")}
+            </Button>
           </div>
           <p className="mt-3 text-sm text-fg2">
             {t(
-              "Review YAML, HTML, SVG, templates and .snippet files as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out scripts, private files and sign-in details.",
+              "Review templates and supported script sources as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out private files and sign-in details.",
             )}
           </p>
         </div>
@@ -341,6 +369,8 @@ function Review({
   done: (id: string) => void;
 }) {
   const [images, setImages] = useState(false);
+  const [scripts, setScripts] = useState(false);
+  const hasScripts = plan.files.some((f) => isSkillScript(f.path));
   const hasImages = plan.files.some((f) => isSkillImage(f.path));
   const [name, rename] = useState(plan.name);
   const ws = useWorkspace();
@@ -356,6 +386,7 @@ function Review({
   const exists = !uncertain && (list.data?.some((s) => s.name === slug) || failed?.code === "conflict");
   const ready =
     (!hasImages || images) &&
+    (!hasScripts || scripts) &&
     !!slug &&
     !exists &&
     !failed &&
@@ -408,6 +439,7 @@ function Review({
             onChange={(e) => {
               rename(e.target.value);
               setImages(false);
+              setScripts(false);
               setFailed(undefined);
             }}
           />
@@ -429,6 +461,9 @@ function Review({
           <SupportingFiles files={plan.files} />
           {hasImages && (
             <ImageReview checked={images} onChange={setImages} disabled={saving || !!uncertain} />
+          )}
+          {hasScripts && (
+            <ScriptReview checked={scripts} onChange={setScripts} disabled={saving || !!uncertain} />
           )}
         </div>
         <div className="space-y-1.5 rounded-lg bg-wash p-3 text-sm">
