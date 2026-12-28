@@ -1046,14 +1046,15 @@ impl Store {
         )?.exists(params![ws, sha])? {
             return Ok(());
         }
-        let quota: u64 = tx
-            .query_row("SELECT bytes FROM file_quotas WHERE workspace_id=?", [ws], |r| r.get(0))
+        let quota = tx
+            .query_row("SELECT bytes FROM file_quotas WHERE workspace_id=?", [ws], |r| r.get::<_, i64>(0))
             .optional()?
-            .unwrap_or(DEFAULT_QUOTA);
-        let used: u64 = tx.query_row(
+            .map_or(DEFAULT_QUOTA, |n| n.max(0) as u64);
+        let used: i64 = tx.query_row(
             "SELECT coalesce(sum(size),0) FROM (SELECT DISTINCT v.sha256, v.size FROM file_versions v JOIN files f ON f.id=v.file_id WHERE f.workspace_id=?)",
-            [ws], |r| r.get(0),
+            [ws], |r| r.get::<_, i64>(0),
         )?;
+        let used = used.max(0) as u64;
         if size > quota.saturating_sub(used) || used > quota {
             return Err(Error::new(
                 Code::BudgetExceeded,
