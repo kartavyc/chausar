@@ -4,8 +4,10 @@ use super::{
     APPROVAL_ANSWER, Origin, WaitEvent, WaitKind, WaitMachine, heard, kind, on, tell_with_origin, withdraw,
 };
 use crate::mark::inline;
+use crate::run::{Run, holds};
 use chausar_kernel::approval::{self, Approval, ApprovalEvent, ApprovalMachine, ApprovalState};
-use chausar_kernel::{Ctx, Event, Kernel, Result, Setup, Subscriber, Tx};
+use chausar_kernel::{Code, Ctx, Error, Event, Kernel, Result, Setup, Subscriber, Tx};
+use chausar_providers::runtime::PromptGuard;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -82,16 +84,17 @@ fn private_notice(a: &Approval) -> Option<&'static str> {
 pub(in crate::run) fn private_results(
     ctx: &chausar_kernel::Ctx,
     tx: &Tx,
+    run: &Run,
     inputs: &mut [crate::context::Told],
-) -> Result<()> {
+) -> Result<Option<PromptGuard>> {
+    let mut checked = Vec::new();
     for input in inputs.iter_mut().filter(|i| i.kind == kind::NEWS) {
         let Some(id) = input.reference.as_deref().and_then(|key| key.strip_prefix("approval:")) else {
             continue;
         };
-        if let Some(run) = ctx.actor.run_id()
-            && !crate::queue::owner_origin::approval_input_is_current(tx, run, input.id)?
-        {
-            input.text = "The original review is unavailable. Do not repeat the action.".into();
+        let current = crate::queue::owner_origin::approval_input_is_current(tx, &run.id, input.id)?;
+        if current == Some(false) {
+            input.text = REVIEW_UNAVAILABLE.into();
             continue;
         }
         let a = approval::get(tx, id)
@@ -99,9 +102,12 @@ pub(in crate::run) fn private_results(
             .filter(|a| a.actor == ctx.actor && ctx.workspace().ok() == Some(a.workspace_id.as_str()));
         let Some(a) = a else {
             // Older versions may have put the page itself in the queue.
-            input.text = "The original review is unavailable. Do not repeat the action.".into();
+            input.text = REVIEW_UNAVAILABLE.into();
             continue;
         };
+        if current == Some(true) {
+            checked.push(input.id);
+        }
         let Some(notice) = private_notice(&a) else { continue };
         // Rows written before this check could include a private note even
         // when a read was declined or a change produced no result.
@@ -121,7 +127,33 @@ pub(in crate::run) fn private_results(
                 None => PRIVATE_READ.into(),
             };
     }
-    Ok(())
+    Ok(prompt_guard(ctx, run, checked))
+}
+
+const REVIEW_UNAVAILABLE: &str = "The original review is unavailable. Do not repeat the action.";
+
+fn prompt_guard(ctx: &Ctx, run: &Run, inputs: Vec<i64>) -> Option<PromptGuard> {
+    if inputs.is_empty() {
+        return None;
+    }
+    let (k, id, turn) = (ctx.k.clone(), run.id.clone(), run.turn);
+    let cancel = ctx.cancel.clone();
+    Some(Arc::new(move || {
+        k.db().write(|tx| {
+            if cancel.is_cancelled() || !holds(tx, &id, turn)? {
+                return Err(Error::new(Code::Cancelled, "This work was stopped."));
+            }
+            for input in &inputs {
+                if crate::queue::owner_origin::approval_input_is_current(tx, &id, *input)? != Some(true) {
+                    return Err(Error::new(
+                        Code::NotAllowedNow,
+                        "The approval answer is no longer available. Review the request again.",
+                    ));
+                }
+            }
+            Ok(())
+        })
+    }))
 }
 
 fn meet_approval(tx: &Tx, a: &Approval, text: &str) -> Result<()> {

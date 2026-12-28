@@ -340,6 +340,7 @@ impl Desk {
             history: vec![],
             session: None,
             reopen: None,
+            prompt_guard: None,
             cwd: cwd.clone(),
             extra_dirs: vec![],
             mcp: None,

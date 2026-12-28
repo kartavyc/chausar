@@ -1,15 +1,19 @@
 //! A child program that speaks JSON, one value per line, on its standard streams.
 
+use crate::runtime::PromptGuard;
 use chausar_kernel::{Error, Result};
 use serde_json::Value;
 use std::collections::VecDeque;
+use std::future::poll_fn;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
-use tokio::sync::mpsc;
+use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::process::{ChildStdin, Command};
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 // What a program learns from Chausar's own environment, shared with every other program Chausar
@@ -66,9 +70,38 @@ impl Launch {
     }
 }
 
+struct Outgoing {
+    line: String,
+    guarded: Option<(PromptGuard, oneshot::Sender<Result<bool>>)>,
+}
+
+async fn write_guarded(
+    input: &mut ChildStdin,
+    line: &[u8],
+    guard: &PromptGuard,
+    reply: &oneshot::Sender<Result<bool>>,
+) -> Result<bool> {
+    // A queued prompt can wait for an earlier write or a writable pipe. Recheck until it starts.
+    let first = poll_fn(|cx| {
+        if reply.is_closed() {
+            return Poll::Ready(Ok(None));
+        }
+        if let Err(e) = guard() {
+            return Poll::Ready(Err(e));
+        }
+        Pin::new(&mut *input).poll_write(cx, line).map(|result| Ok(Some(result)))
+    })
+    .await?;
+    match first {
+        None => Ok(true),
+        Some(Ok(n)) if n > 0 => Ok(input.write_all(&line[n..]).await.is_ok() && input.flush().await.is_ok()),
+        Some(_) => Ok(false),
+    }
+}
+
 pub struct Process {
     /// Gone once we have said everything.
-    stdin: Mutex<Option<mpsc::Sender<String>>>,
+    stdin: Mutex<Option<mpsc::Sender<Outgoing>>>,
     #[cfg(unix)]
     id: Option<u32>,
     stop: CancellationToken,
@@ -96,15 +129,23 @@ impl Process {
         let (Some(mut input), Some(output), Some(errors)) = pipes else {
             return Err(Error::internal("child started without pipes"));
         };
-        let (stdin, mut lines) = mpsc::channel::<String>(256);
+        let (stdin, mut lines) = mpsc::channel::<Outgoing>(256);
         let (out, values) = mpsc::channel::<Value>(1024);
         let (stop, gone) = (CancellationToken::new(), CancellationToken::new());
         let words = Arc::new(Mutex::new(VecDeque::new()));
 
         tokio::spawn(async move {
-            while let Some(mut line) = lines.recv().await {
+            while let Some(Outgoing { mut line, guarded }) = lines.recv().await {
                 line.push('\n');
-                if input.write_all(line.as_bytes()).await.is_err() || input.flush().await.is_err() {
+                let open = if let Some((guard, reply)) = guarded {
+                    let sent = write_guarded(&mut input, line.as_bytes(), &guard, &reply).await;
+                    let open = !matches!(sent, Ok(false));
+                    let _ = reply.send(sent);
+                    open
+                } else {
+                    input.write_all(line.as_bytes()).await.is_ok() && input.flush().await.is_ok()
+                };
+                if !open {
                     break;
                 }
             }
@@ -177,9 +218,22 @@ impl Process {
     }
     /// Queue one message. `false` means the program is gone.
     pub async fn send(&self, v: &Value) -> bool {
+        self.queue(v, None).await
+    }
+
+    pub(crate) async fn send_guarded(&self, v: &Value, guard: Option<&PromptGuard>) -> Result<bool> {
+        let Some(guard) = guard else { return Ok(self.send(v).await) };
+        let (reply, sent) = oneshot::channel();
+        if !self.queue(v, Some((guard.clone(), reply))).await {
+            return Ok(false);
+        }
+        sent.await.unwrap_or(Ok(false))
+    }
+
+    async fn queue(&self, v: &Value, guarded: Option<(PromptGuard, oneshot::Sender<Result<bool>>)>) -> bool {
         let to = self.stdin.lock().unwrap_or_else(|p| p.into_inner()).clone();
         let Some(to) = to.filter(|_| !self.is_gone()) else { return false };
-        to.send(v.to_string()).await.is_ok()
+        to.send(Outgoing { line: v.to_string(), guarded }).await.is_ok()
     }
     /// Say nothing more and let it finish by itself. Stopped if it takes longer than `limit`.
     pub async fn finish(&self, limit: Duration) {

@@ -193,7 +193,7 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::new(Effect::Delete, "browser.profile_forget", "Forget a browser profile and its sign-ins")
             .ui_only()
-            .describe("Close its tabs and delete the browser folder it keeps: its sign-ins, cookies and saved pages. This cannot be undone. Notes, downloads in your files and recorded steps are kept.")
+            .describe("Close its tabs and delete the browser folder it keeps: its cookies and saved pages. Delete its saved sign-ins on this computer. This cannot be undone. Notes, downloads in your files and recorded steps are kept.")
             .facts(|v| Facts {
                 summary: Some(format!(
                     "Forget browser profile {} and everything it is signed in to",
@@ -202,6 +202,7 @@ pub fn register(s: &mut Setup) {
                 ..Default::default()
             }),
         |c: Ctx, i: ForgetIn| async move {
+            crate::saved_signins::require_profile_reset_owner(&c)?;
             let ws = c.workspace()?.to_string();
             let found: Option<ProfileKind> = c.read(|db| {
                 Ok(db
@@ -230,7 +231,7 @@ pub fn register(s: &mut Setup) {
             if dir.exists() {
                 std::fs::remove_dir_all(&dir)?;
             }
-            c.write(|tx| {
+            crate::saved_signins::reset_profile(&c, &ws, &i.id, |tx| {
                 for tab in &open {
                     tx.advance::<crate::model::HandoffMachine>(tab, TabEvent::Close, None)?;
                 }

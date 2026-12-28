@@ -204,6 +204,7 @@ pub(crate) fn unreachable(url: &str, e: impl std::fmt::Display) -> Error {
 
 /// One call to another engine with its stored token.
 pub async fn remote_call(c: &Ctx, id: &str, op: &str, input: Value, ws: Option<&str>) -> Result<Value> {
+    chausar_kernel::saved_signins::check_indirect(op, &input)?;
     let s: Server = c.read(|db| {
         db.query_row("SELECT * FROM servers WHERE id=?", [id], load)
             .optional()?

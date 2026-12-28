@@ -1,5 +1,7 @@
 //! A runtime can see private call arguments even when nothing reaches the tool host.
 
+#[path = "common/acp_permission.rs"]
+mod acp_permission;
 mod common;
 
 use chausar_kernel::testkit::eventually;
@@ -140,6 +142,46 @@ async fn a_successful_turn_cannot_bind_a_session_with_an_unidentified_wrapper() 
     d.until(&run, "done").await;
     assert!(!bound(&d, &chat));
     assert!(disposal_queued(&d, &chat, "scripted_0"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_standalone_wrapper_permission_releases_the_session_before_a_crash() {
+    use chausar_providers::{PrivateDir, ProviderHub, testkit::PROVIDER};
+
+    let place = PrivateDir::new().unwrap();
+    let brain = Scripted::replying(|_| vec![answer("Checked after restart.")]);
+    let hub = ProviderHub::empty();
+    hub.add(PROVIDER, "Fixture ACP", acp_permission::runtime("wrapper", &place));
+    let d = Desk::on(hub, brain.clone()).await;
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Check the sample.").await, "run_id");
+    let disposed = |d: &Desk| {
+        d.k.db()
+            .read(|db| {
+                Ok(db.prepare_cached(
+                    "SELECT 1 FROM jobs WHERE kind='agents.leave_session' AND json_extract(payload,'$.conversation_id')=?
+                     AND json_extract(payload,'$.session') LIKE ?",
+                )?.exists([chat.as_str(), &format!("{}#%", acp_permission::SESSION)])?)
+            })
+            .unwrap()
+    };
+    eventually("the denied permission reply", || {
+        std::fs::read_to_string(place.path().join("outcome")).is_ok_and(|outcome| outcome == "no")
+    })
+    .await;
+    eventually("the pending session disposal", || disposed(&d)).await;
+    assert_eq!(d.run(&run).await["state"], "working");
+    assert!(!bound(&d, &chat));
+    assert_eq!(d.ok("runs.calls", json!({"id":run})).await, json!([]));
+    let messages = d.ok("messages.list", json!({"conversation_id":chat})).await.to_string();
+    assert!(!messages.contains(acp_permission::LOCATION));
+
+    let d = d.crash().await;
+    assert!(disposed(&d));
+    assert_eq!(d.until(&run, "done").await["result"], "Checked after restart.");
+    let resumed = brain.last().expect("the interrupted turn ran again");
+    assert_eq!(resumed.session, None);
+    d.k.shutdown().await;
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

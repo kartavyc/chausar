@@ -740,6 +740,8 @@ export const hi: Words = {
   "This work was cut off too many times, so it was not started again.":
     "यह काम बहुत बार बीच में कट गया, इसलिए इसे फिर शुरू नहीं किया गया।",
   "This work was stopped.": "यह काम रोक दिया गया।",
+  "The approval answer is no longer available. Review the request again.":
+    "मंज़ूरी पर दिया गया जवाब अब उपलब्ध नहीं है। अनुरोध की फिर से समीक्षा करें।",
   "Those tasks would wait for each other for ever.": "ये काम हमेशा एक-दूसरे का इंतज़ार करते रह जाएँगे।",
   "Try it again when Chausar is steady.": "जब Chausar स्थिर हो जाए तब इसे फिर आज़माएँ।",
   "Turn a skill on or off": "स्किल चालू या बंद करें",

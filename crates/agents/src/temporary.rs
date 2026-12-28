@@ -196,6 +196,7 @@ async fn draft(c: Ctx, reviews: &Reviews, i: TemporaryDraft) -> Result<Temporary
         history: vec![],
         session: None,
         reopen: None,
+        prompt_guard: None,
         cwd: std::env::temp_dir().join(&id),
         extra_dirs: vec![],
         mcp: None,

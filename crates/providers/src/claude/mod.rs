@@ -204,7 +204,7 @@ impl Claude {
         // Messages nobody has answered yet.
         let mut open: Vec<(String, Vec<Input>, Option<usize>)> = vec![];
         let id = uuid::Uuid::new_v4().to_string();
-        p.send(&message(&id, first)).await;
+        p.send_guarded(&message(&id, first), req.prompt_guard.as_ref()).await?;
         open.push((id, vec![], None));
         let (mut steering, mut stopping) = (true, None::<tokio::time::Instant>);
         loop {
@@ -511,6 +511,7 @@ impl Runtime for Claude {
             history: vec![],
             session: Some(session.into()),
             reopen: None,
+            prompt_guard: None,
             cwd,
             extra_dirs: vec![],
             mcp: None,

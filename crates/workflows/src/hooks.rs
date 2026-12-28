@@ -112,6 +112,7 @@ enum Refusal {
     Nobody,
     Wrong,
     Old,
+    SavedSignin,
 }
 fn same(a: &[u8], b: &[u8]) -> bool {
     // Comparing digests takes the same time wherever the two differ.
@@ -273,6 +274,10 @@ async fn receive(
         Ok(Ok(Err(Refusal::Old))) => {
             say(StatusCode::UNAUTHORIZED, json!({"ok": false, "error": "The signed time is too old."}))
         }
+        Ok(Ok(Err(Refusal::SavedSignin))) => say(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": chausar_kernel::saved_signins::denied().message}),
+        ),
         other => {
             // Not saved, so the sender must try again.
             tracing::error!(error = ?other, "could not accept a web call");
@@ -340,6 +345,12 @@ fn accept(
         "body": read_body(headers, body), "headers": shown(headers), "query": query,
         "received_at": crate::engine::data::iso(now, tz),
     });
+    if ["body", "query"]
+        .iter()
+        .any(|key| chausar_kernel::saved_signins::check_embedded(&input[*key]).is_err())
+    {
+        return Ok(Err(Refusal::SavedSignin));
+    }
     if !matches(only, &input["body"]) {
         return Ok(Ok(Delivery::Filtered));
     }

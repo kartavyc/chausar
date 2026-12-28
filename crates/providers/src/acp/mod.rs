@@ -211,6 +211,7 @@ impl Acp {
     async fn explain(&self, live: &Live, e: CallError) -> Error {
         let (id, name) = (&*self.about.id, &*self.about.name);
         match e {
+            CallError::Blocked(e) => e,
             CallError::Refused(e) => self.sort(&e),
             CallError::Timeout => fault::down(id, name).detail("no answer in time"),
             CallError::Gone => {

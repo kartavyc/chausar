@@ -306,6 +306,9 @@ impl Runtime for Scripted {
     ) -> Result<Ended> {
         let receipts = receipts.insert(Steering::default());
         let tools = req.tools.tools().await?.into_iter().map(|t| t.name).collect();
+        if let Some(guard) = &req.prompt_guard {
+            guard()?;
+        }
         let seen = Seen {
             run_id: req.run_id.clone(),
             model: req.model.clone(),
@@ -479,6 +482,7 @@ pub fn request(
         history: vec![],
         session: None,
         reopen: None,
+        prompt_guard: None,
         cwd: cwd.to_path_buf(),
         extra_dirs: vec![],
         mcp: None,

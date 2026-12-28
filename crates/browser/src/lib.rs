@@ -32,6 +32,7 @@ mod reader;
 pub mod reading;
 pub mod recordings;
 mod repeat;
+pub mod saved_signins;
 mod site_reset;
 pub mod sites;
 mod snapshot_delta;
@@ -90,6 +91,7 @@ impl Module for BrowserModule {
         pictures::register(s);
         private::register(s);
         reader::register(s);
+        saved_signins::register(s);
         site_reset::register(s);
         network::register(s);
         chrome_panel::register(s);

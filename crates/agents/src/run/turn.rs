@@ -14,7 +14,9 @@ use crate::session;
 use crate::toolbox::{Toolbox, project_called};
 use crate::types::*;
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, ToolSpec, Tx, kernel::WorkflowForm};
-use chausar_providers::runtime::{Ended, Input, OwnAct, Permit, ToolHost, TurnEvent, TurnRequest, Usage};
+use chausar_providers::runtime::{
+    Ended, Input, OwnAct, Permit, PromptGuard, ToolHost, TurnEvent, TurnRequest, Usage,
+};
 use chausar_providers::{PrivateDir, ProviderHub, Resolved, RunUsage};
 use rusqlite::params;
 use serde_json::{Value, json};
@@ -80,6 +82,14 @@ struct Turn<'a> {
     codex: Option<super::codex::Origin>,
     reopen: Option<String>,
     supervised_excerpt: bool,
+}
+
+struct Opened {
+    run: Run,
+    agent: Agent,
+    session: Session,
+    told: Assembled,
+    prompt_guard: Option<PromptGuard>,
 }
 
 /// An MCP request may already hold the host when its lease is dropped. Stop admitting calls
@@ -198,7 +208,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             return Ok(None);
         }
         let opened = open(&ctx, tx, &run, &r, s)?;
-        if let Some((run, _, session, _)) = &opened {
+        if let Some(Opened { run, session, .. }) = &opened {
             let people = crate::access::of_run(tx, &run.id)?;
             scoped = crate::access::limited(tx, &run.workspace_id, &people)?;
             if excerpt.is_none() {
@@ -208,7 +218,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         }
         Ok(opened)
     })?;
-    let Some((run, a, s, told)) = opened else { return Ok(()) };
+    let Some(Opened { run, agent: a, session: s, told, prompt_guard }) = opened else { return Ok(()) };
     live::signal(k, &run, None);
     let mut input = told.input.clone();
     let mut teammate_receipt = false;
@@ -265,6 +275,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         effort: r.effort,
         system,
         input,
+        prompt_guard,
         history: if excerpt.is_some() { vec![] } else { told.history.clone() },
         session: s.id.clone(),
         cwd,
@@ -565,13 +576,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
 /// Number the turn and hand over everything the run has not heard yet. `None` if it was stopped.
 /// The agent and its session are read again here: making room may have taken minutes, and someone
 /// may have been forgotten since.
-fn open(
-    ctx: &Ctx,
-    tx: &Tx,
-    run: &Run,
-    r: &Resolved,
-    s: Session,
-) -> Result<Option<(Run, Agent, Session, Assembled)>> {
+fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Option<Opened>> {
     if get(tx, &run.id)?.state != RunState::Working {
         return Ok(None);
     }
@@ -607,13 +612,13 @@ fn open(
             text: "Carry on.".into(),
         });
     }
-    waits::private_results(ctx, tx, &mut inputs)?;
+    let prompt_guard = waits::private_results(ctx, tx, &run, &mut inputs)?;
     let told = context::assemble(tx, &run, &a, &s, &inputs)?;
     for i in &inputs {
         tx.execute("UPDATE run_inputs SET turn=? WHERE id=?", params![run.turn, i.id])?;
     }
     crate::memory::used(tx, &run, &told.memories)?;
-    Ok(Some((run, a, s, told)))
+    Ok(Some(Opened { run, agent: a, session: s, told, prompt_guard }))
 }
 fn deliver(tx: &Tx, run: &Run, ids: &[i64]) -> Result<()> {
     for id in ids {

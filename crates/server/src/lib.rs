@@ -24,6 +24,7 @@ pub use openai::{MODEL_CHAT_PREFIX, ModelClientWork};
 mod protocol;
 pub mod pwa;
 pub mod resources;
+mod saved_signins;
 pub mod servers;
 pub mod teammates;
 pub mod tls;
@@ -258,10 +259,22 @@ impl Config {
 }
 
 pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
+    router_with_saved_signins(app, extra, cfg, None)
+}
+
+fn router_with_saved_signins(
+    app: App,
+    extra: &[Box<dyn Routes>],
+    cfg: &Config,
+    saved_signin_grant: Option<saved_signins::Grant>,
+) -> Router {
     let limit = Arc::new(guard::RateLimit::pairing());
     let mut r = Router::new()
         .route("/rpc", get(rpc))
-        .route("/api/op/{name}", post(one_call))
+        .route(
+            "/api/op/{name}",
+            post(one_call).layer(axum::middleware::from_fn(saved_signins::ordinary_http)),
+        )
         .route("/api/shutdown", post(shutdown))
         .route("/health", get(|| async { Json(json!({ "ok": true, "version": chausar_kernel::VERSION })) }))
         .with_state(app.clone())
@@ -281,7 +294,8 @@ pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
         )
         .merge(devices::scim::routes(app.k.clone()))
         .merge(pwa::routes(cfg.ui.clone()))
-        .merge(transfer::http::routes(app.clone()));
+        .merge(transfer::http::routes(app.clone()))
+        .merge(saved_signins::routes(app.clone(), saved_signin_grant));
     if cfg.openai_compat {
         r = r.merge(openai::routes(app.k.clone(), cfg.addr.ip().is_loopback()));
     }
@@ -362,9 +376,10 @@ pub async fn serve(
                 model: (loopback && cfg.openai_compat).then(|| format!("{origin}/v1")),
             };
     }
-    ready(local);
     let stop = app.k.stopping();
-    let r = router(app, &extra, &cfg);
+    let grant = saved_signins::Grant::publish(app.k.home().root()).ok();
+    let r = router_with_saved_signins(app, &extra, &cfg, grant);
+    ready(local);
     match acceptor {
         Some(a) => {
             let service = r
@@ -566,6 +581,10 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
         let Message::Text(text) = msg else { continue };
         match serde_json::from_str::<Incoming>(&text) {
             Ok(Incoming::Call { id, op, input, workspace }) => {
+                if let Err(error) = chausar_kernel::saved_signins::check_indirect(&op, &input) {
+                    let _ = tx.send(json!({ "id": id, "error": error })).await;
+                    continue;
+                }
                 let ctx = app
                     .k
                     .ctx(actor.clone(), workspace.as_deref())

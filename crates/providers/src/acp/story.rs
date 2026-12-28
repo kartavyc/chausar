@@ -21,8 +21,8 @@ pub enum Verdict {
     Yes,
     /// The owner decides, through `ToolHost::permit`.
     Ask(OwnAct),
-    /// The reason, for the owner.
-    No(String),
+    /// Fixed denial text for the conversation.
+    No(&'static str),
     /// Permission was refused without exposing a private call.
     NoPrivate,
 }
@@ -219,15 +219,23 @@ impl Story {
     /// An update may be the first message with a name, including a failed completion.
     fn private_tool(&mut self, call: &Value) -> Option<TurnEvent> {
         let id = call["toolCallId"].as_str().filter(|id| !id.is_empty())?;
-        let name = private_tools::name(call, self.is_wrapper(call))?;
+        let wrapped = self.is_wrapper(call);
+        let saved_signin = private_tools::saved_signin(call, wrapped);
+        let project_name = private_tools::name(call, wrapped);
+        if !saved_signin && project_name.is_none() {
+            return None;
+        }
         if self.private_calls.contains_key(id) {
             return None;
         }
         self.private_calls.insert(id.into(), false);
         self.tools.remove(id);
+        if saved_signin {
+            return Some(TurnEvent::UnidentifiedTool { call: id.into(), acted: false });
+        }
         Some(TurnEvent::ToolStarted {
             call: id.into(),
-            name: name.into(),
+            name: project_name?.into(),
             title: String::new(),
             input: Value::Null,
         })
@@ -236,6 +244,7 @@ impl Story {
     fn is_private_tool(&self, u: &Value) -> bool {
         u["toolCallId"].as_str().is_some_and(|id| self.private_calls.contains_key(id))
             || private_tools::name(u, self.is_wrapper(u)).is_some()
+            || private_tools::saved_signin(u, self.is_wrapper(u))
     }
 
     fn private_update(&mut self, u: &Value) -> Vec<TurnEvent> {
@@ -477,16 +486,16 @@ impl Story {
         }
         let id = update["toolCallId"].as_str()?;
         let invalidated = self.wrappers.get_mut(id)?;
-        let input = update.get("rawInput")?;
-        // An explicit unknown input replaces the old target, even if completion omits its input.
-        let stored = self.tools.entry(id.into()).or_insert_with(|| json!({}));
-        stored["rawInput"] = input.clone();
+        if let Some(input) = update.get("rawInput") {
+            // An explicit unknown input replaces the old target, even if completion omits its input.
+            self.tools.entry(id.into()).or_insert_with(|| json!({}))["rawInput"] = input.clone();
+        }
         if *invalidated || private_tools::target(&details).is_some() {
             return None;
         }
         // The unresolved request may already have exposed private input to the provider session.
         *invalidated = true;
-        let acted = has_acted(stored) || has_acted(&details);
+        let acted = self.tools.get(id).is_some_and(has_acted) || has_acted(&details);
         self.reported_tool_activity |= acted;
         Some(TurnEvent::UnidentifiedTool { call: id.into(), acted })
     }
@@ -497,6 +506,9 @@ impl Story {
     /// Whatever names a place outside the work folder is refused, whoever would answer.
     pub fn allows(&self, call: &Value) -> Verdict {
         let all = self.permission_details(call);
+        if private_tools::saved_signin(&all, self.is_wrapper(&all)) {
+            return Verdict::NoPrivate;
+        }
         if self.own(&all).is_some() {
             return Verdict::Yes; // Chausar decides about its own tools when they are called.
         }
@@ -504,12 +516,9 @@ impl Story {
             // A wrapper is never a native tool, even when it adopts a native title or kind.
             return Verdict::NoPrivate;
         }
-        let title = s(&all["title"]);
         let kind = all["kind"].as_str().unwrap_or_default();
         if self.held && kind != "think" {
-            return Verdict::No(format!(
-                "\"{title}\" was not allowed, because this work may not use its own tools."
-            ));
+            return Verdict::No("This request was not allowed because this work may not use its own tools.");
         }
         let diffs = all["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "diff");
         let paths: Vec<&str> = all["locations"]
@@ -520,9 +529,8 @@ impl Story {
             .filter_map(|l| l["path"].as_str())
             .collect();
         let inside = paths.iter().all(|p| self.inside(Path::new(p)));
-        let outside = || {
-            Verdict::No(format!("\"{title}\" was not allowed, because it reaches outside the work folder."))
-        };
+        let outside =
+            || Verdict::No("This request was not allowed because it could reach outside the work folder.");
         let ask = |kind: OwnKind| {
             let what = match &all["rawInput"]["command"] {
                 Value::String(c) => c.clone(),
@@ -531,7 +539,7 @@ impl Story {
                     .map(|p| p.as_str().map_or_else(|| p.to_string(), Into::into))
                     .collect::<Vec<_>>()
                     .join(" "),
-                _ => title.clone(),
+                _ => s(&all["title"]),
             };
             let mut request = all.clone();
             if let Some(r) = request.as_object_mut() {
@@ -555,9 +563,7 @@ impl Story {
             "edit" | "move" => ask(OwnKind::Change),
             "delete" => ask(OwnKind::Delete),
             "fetch" if self.network => Verdict::Yes,
-            "fetch" => {
-                Verdict::No(format!("\"{title}\" was not allowed, because this agent may not use the web."))
-            }
+            "fetch" => Verdict::No("This request was not allowed because this agent may not use the web."),
             _ if !inside => outside(),
             "execute" => ask(OwnKind::Command),
             _ => ask(OwnKind::Unknown),

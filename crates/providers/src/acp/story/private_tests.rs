@@ -6,6 +6,32 @@ const DISCOVER: &str = "conversations.project_folders";
 const ARGUMENT: &str = "sample-private-path.txt";
 const RESULT: &str = "sample-private-content";
 
+#[test]
+fn saved_signins_never_supply_a_tool_card_or_permission_payload() {
+    let mut story = Story::default();
+    for (id, name, args) in [
+        ("direct", "mcp__chausar__browser_saved_signins_create", json!({"password":ARGUMENT})),
+        (
+            "wrapped",
+            "tools_call (chausar MCP Server)",
+            json!({"name":"browser.saved_signins_update","input":{"username":ARGUMENT}}).to_string().into(),
+        ),
+    ] {
+        let request = json!({
+            "toolCallId":id, "sessionUpdate":"tool_call", "name":name, "kind":"read", "rawInput":args,
+        });
+        assert_eq!(story.allows(&request), Verdict::NoPrivate);
+        assert!(matches!(story.private_permission(&request),
+            Some(TurnEvent::UnidentifiedTool { call, acted: false }) if call == id));
+        assert!(story.on(&request).is_empty());
+        let completion = json!({
+            "toolCallId":id, "sessionUpdate":"tool_call_update", "status":"failed", "rawOutput":RESULT,
+        });
+        assert!(story.on(&completion).is_empty());
+    }
+    assert!(story.finish_tools(true).is_empty());
+}
+
 fn assert_observation(events: &[TurnEvent], id: &str, op: &str) {
     assert!(
         matches!(events, [TurnEvent::ToolStarted { call, name, title, input }]
@@ -108,6 +134,35 @@ fn a_permission_request_can_identify_a_partial_private_call_without_showing_an_a
         LIST,
     );
     assert!(story.finish_tools(true).is_empty());
+}
+
+#[test]
+fn a_standalone_wrapper_permission_without_input_invalidates_the_session_immediately() {
+    let mut story = Story::default();
+    let permission = json!({"toolCallId":"wrapped","title":"tools.call","kind":"read",
+        "locations":[{"path":ARGUMENT}]});
+    assert_eq!(story.allows(&permission), Verdict::NoPrivate);
+    assert!(matches!(story.private_permission(&permission),
+        Some(TurnEvent::UnidentifiedTool { call, acted: false }) if call == "wrapped"));
+    assert!(story.private_permission(&permission).is_none());
+    assert!(story.finish_tools(true).is_empty());
+}
+
+#[test]
+fn a_sparse_permission_preserves_an_open_wrapper_with_an_identified_public_target() {
+    let mut story = Story::default();
+    let start = json!({"sessionUpdate":"tool_call","toolCallId":"wrapped","title":"tools.call",
+        "rawInput":{"name":"weather.today","input":{"city":"Oslo"}}});
+    assert!(story.on(&start).is_empty());
+    let permission = json!({"toolCallId":"wrapped","title":"tools.call","kind":"read",
+        "locations":[{"path":"sample.txt"}]});
+    assert!(story.private_permission(&permission).is_none());
+    let end = json!({"sessionUpdate":"tool_call_update","toolCallId":"wrapped",
+        "status":"completed","rawOutput":"Clear"});
+    assert!(story.on(&end).is_empty());
+    assert!(matches!(story.finish_tools(true).as_slice(),
+        [TurnEvent::ToolStarted { name, input, .. }, TurnEvent::ToolEnded { ok: true, output, .. }]
+        if name == "tools.call" && input["name"] == "weather.today" && output == "Clear"));
 }
 
 #[test]

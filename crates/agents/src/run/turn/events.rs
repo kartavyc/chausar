@@ -83,6 +83,10 @@ impl Turn<'_> {
                 if self.private_calls.contains(&call) {
                     return Ok(());
                 }
+                if chausar_kernel::saved_signins::check_indirect(&name, &input).is_err() {
+                    self.observe_private_tool(call)?;
+                    return Ok(());
+                }
                 if !late {
                     self.calls += 1;
                 }
@@ -106,6 +110,10 @@ impl Turn<'_> {
                     return Ok(());
                 }
                 let input = toolbox::object_input(input);
+                if chausar_kernel::saved_signins::check_indirect(&name, &input).is_err() {
+                    self.observe_private_tool(call)?;
+                    return Ok(());
+                }
                 if name == "messages.ask" && crate::own::private_input::sensitive(&input) {
                     return Ok(());
                 }

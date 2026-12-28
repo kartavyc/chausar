@@ -761,6 +761,7 @@ impl Kernel {
             remote: false,
             model_request: None,
             desktop_question: None,
+            direct_saved_signins: false,
             actor,
             workspace: workspace.map(str::to_string),
             cancel: self.0.stop.child_token(),
@@ -782,12 +783,14 @@ impl Kernel {
         let mut out: Vec<ToolSpec> = self
             .ops()
             .iter()
-            .filter(|o| o.spec.agent && o.discoverable(ctx))
+            .filter(|o| {
+                o.spec.agent && !crate::saved_signins::is_operation(&o.spec.name) && o.discoverable(ctx)
+            })
             .map(|o| o.spec.clone())
             .collect();
         for (name, s) in &self.0.setup.sources {
             match s.tools(ctx).await {
-                Ok(t) => out.extend(t),
+                Ok(t) => out.extend(t.into_iter().filter(|t| !crate::saved_signins::is_operation(&t.name))),
                 Err(e) => tracing::warn!(source = %name, error = ?e, "tool source unavailable"),
             }
         }
@@ -822,6 +825,8 @@ pub struct Ctx {
     model_request: Option<String>,
     /// Set by the desktop dashboard operation after checking the installed grant.
     desktop_question: Option<String>,
+    /// Only set in the context passed to a single saved sign-in handler.
+    direct_saved_signins: bool,
     workspace: Option<String>,
     pub cancel: CancellationToken,
     yes: Option<String>,
@@ -898,6 +903,44 @@ impl Ctx {
 
     pub fn is_host_owner(&self) -> bool {
         matches!(self.actor, Actor::Owner) && !self.remote && !self.paired
+    }
+
+    pub fn is_direct_saved_signins(&self) -> bool {
+        self.direct_saved_signins && self.is_host_owner()
+    }
+
+    /// The dedicated authenticated desktop POST is the only transport allowed
+    /// to call this. Normally a call can prepare facts, a preview or an approval.
+    /// These six handlers instead receive their input directly, once.
+    pub async fn call_saved_signins(&self, name: &str, input: Value) -> Result<Value> {
+        use crate::saved_signins::{NAMES, denied, private_error};
+
+        if !self.is_host_owner()
+            || self.direct_saved_signins
+            || self.yes.is_some()
+            || self.call.is_some()
+            || self.model_request.is_some()
+            || self.desktop_question.is_some()
+            || !NAMES.contains(&name)
+        {
+            return Err(denied());
+        }
+        let op = self.k.ops().get(name).ok_or_else(|| private_error(Code::Unavailable))?;
+        if op.spec.effect > Effect::Fetch
+            && self.read(|c| self.held_back(c)).map_err(|e| private_error(e.code))?.is_some()
+        {
+            return Err(denied());
+        }
+        crate::shape::check(&op.spec.input_schema, &input).map_err(|e| private_error(e.code))?;
+        let mut run = self.fresh();
+        run.direct_saved_signins = true;
+        let work = (op.handler)(run, input);
+        tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => Err(private_error(Code::Cancelled)),
+            answer = tokio::time::timeout(Duration::from_secs(op.spec.timeout_secs), work) =>
+                answer.map_err(|_| private_error(Code::Timeout))?.map_err(|e| private_error(e.code)),
+        }
     }
 
     /// How far this actor may go here without being asked.
@@ -1062,6 +1105,7 @@ impl Ctx {
 
     /// Look up tool metadata by name, respecting any discovery predicate.
     pub async fn tool(&self, name: &str) -> Result<ToolSpec> {
+        crate::saved_signins::check_indirect(name, &Value::Null)?;
         if self.k.ops().get(name).is_some_and(|op| !op.discoverable(self)) {
             return Err(no_tool(name));
         }
@@ -1071,6 +1115,7 @@ impl Ctx {
     /// What one particular call would do, without doing it: for previews and dry runs. The effect in
     /// the facts is always set and already includes the tool's own.
     pub async fn facts(&self, name: &str, input: &Value) -> Result<(ToolSpec, Facts)> {
+        crate::saved_signins::check_indirect(name, input)?;
         let (spec, source) = self.resolve(name).await?;
         crate::shape::check(&spec.input_schema, input)?;
         let facts = self.facts_of(&spec, &source, input).await;
@@ -1167,6 +1212,7 @@ impl Ctx {
         }
     }
     async fn call_with(&self, name: &str, mut input: Value, yes: Option<&str>) -> Result<Value> {
+        crate::saved_signins::check_indirect(name, &input)?;
         self.awake()?;
         let (spec, source) = self.resolve(name).await?;
         crate::shape::check(&spec.input_schema, &input)?;
@@ -1515,6 +1561,7 @@ impl Ctx {
 
     /// Run a call whose authority was settled elsewhere (an approved request).
     pub(crate) async fn call_unchecked(&self, name: &str, input: Value) -> Result<Value> {
+        crate::saved_signins::check_indirect(name, &input)?;
         self.awake()?;
         let (spec, source) = self.resolve(name).await?;
         self.dispatch(&spec, source, input).await

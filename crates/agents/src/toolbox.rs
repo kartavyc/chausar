@@ -558,6 +558,7 @@ impl ToolHost for Toolbox {
         Ok(out)
     }
     async fn call(&self, name: &str, input: Value) -> Result<Value> {
+        chausar_kernel::saved_signins::check_indirect(name, &input)?;
         let (mut name, mut input) = (self.real_name(name).await?, input);
         if name == "tools.call" {
             input = object_input(input);
@@ -572,6 +573,7 @@ impl ToolHost for Toolbox {
             }
         }
         input = object_input(input);
+        chausar_kernel::saved_signins::check_indirect(&name, &input)?;
         if folder_access::is_tool(&name) {
             return self.project(&name, input).await;
         }

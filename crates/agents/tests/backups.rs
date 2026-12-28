@@ -1,4 +1,6 @@
 //! The account that actually receives a question, including what happens after a tool ran.
+#[path = "common/acp_permission.rs"]
+mod acp_permission;
 mod common;
 use chausar_kernel::{Code, Error, MINUTE, testkit::START};
 use chausar_providers::{
@@ -71,6 +73,58 @@ async fn provider_tool_activity_without_a_payload_blocks_automatic_fallback() {
         assert_eq!(d.ok("runs.calls", json!({"id":r})).await, json!([]));
         assert_eq!(d.brain.seen().len(), 1);
         assert!(b.seen().is_empty());
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_acp_command_approval_blocks_fallback_without_tool_updates() {
+    use chausar_kernel::testkit;
+    use chausar_providers::PrivateDir;
+    use std::time::Duration;
+
+    for (approve, state, option) in [(true, "failed", "yes"), (false, "done", "no")] {
+        let place = PrivateDir::new().unwrap();
+        let backup = Scripted::new([answer("Backup answered")]);
+        let hub = ProviderHub::empty();
+        hub.add("first", "First", acp_permission::runtime("command", &place));
+        hub.add("second", "Second", backup.clone());
+        let d = Desk::on(hub, backup.clone()).await;
+        let lead = id(&d.lead().await);
+        d.ok(
+            "agents.update",
+            json!({"id":lead,"provider_id":"first","fallbacks":[{"provider_id":"second"}]}),
+        )
+        .await;
+        let chat = d.chat().await;
+        let run = text(&d.say(&chat, "Run the sample.").await, "run_id");
+        let approval = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let approvals = d.ok("approvals.list", json!({"state":"pending"})).await;
+                if let Some(approval) = approvals.as_array().and_then(|all| all.first()) {
+                    break approval.clone();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the program asked before acting");
+        assert!(text(&approval, "summary").contains("echo sample"));
+        d.ok(
+            "approvals.answer",
+            json!({"id":approval["id"],"seen":testkit::seen(&approval["id"]),"approve":approve}),
+        )
+        .await;
+        let result = d.until(&run, state).await;
+        assert_eq!(std::fs::read_to_string(place.path().join("outcome")).unwrap(), option);
+        assert_eq!(d.ok("runs.calls", json!({"id":run})).await, json!([]));
+        if approve {
+            assert_eq!(result["error"]["code"], "uncertain");
+            assert!(backup.seen().is_empty());
+        } else {
+            assert_eq!(result["result"], "Backup answered");
+            assert_eq!(backup.seen().len(), 1);
+        }
         d.k.shutdown().await;
     }
 }

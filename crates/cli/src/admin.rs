@@ -41,6 +41,7 @@ pub fn engine_url(home: &Path, explicit: Option<&str>) -> anyhow::Result<String>
 
 /// Call an operation on the engine that owns this home, with its owner token.
 pub async fn call(home: &Path, url: &str, op: &str, input: Value) -> anyhow::Result<Value> {
+    chausar_kernel::saved_signins::check_indirect(op, &input)?;
     let token = std::fs::read_to_string(home.join("owner.token")).context("no owner token in this home")?;
     let body: Value = reqwest::Client::new()
         .post(format!("{url}/api/op/{op}"))
@@ -54,6 +55,19 @@ pub async fn call(home: &Path, url: &str, op: &str, input: Value) -> anyhow::Res
     match body.get("ok") {
         Some(v) => Ok(v.clone()),
         None => Err(anyhow::anyhow!("{}", body.get("error").unwrap_or(&body))),
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn saved_signins_calls_are_refused_before_reading_an_owner_token() {
+    let input = serde_json::json!({"password":"synthetic-marker"});
+    for (op, input) in [
+        ("browser.saved_signins_create", input.clone()),
+        ("tools.call", serde_json::json!({"name":"browser.saved_signins_update", "input":input})),
+    ] {
+        let err = call(Path::new("no-test-engine-home"), "invalid", op, input).await.unwrap_err();
+        assert_eq!(err.downcast::<chausar_kernel::Error>().unwrap().code, chausar_kernel::Code::Denied);
     }
 }
 

@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use support::{Line, collect, mcp, play, program, streamed, until};
 
+const PROJECT_FILE: &str = "sample-project-permission.txt";
+
 // ---- the program ---------------------------------------------------------------------------------
 
 #[test]
@@ -211,6 +213,24 @@ fn fixture() {
                             io.say(json!({ "jsonrpc": "2.0", "id": 900, "method": "fs/read_text_file", "params": { "path": "/etc/hosts" } }));
                             assert_eq!(io.hear().unwrap()["error"]["code"], -32601);
                             says(io, &said);
+                            end(io, "end_turn");
+                        }
+                        "private_read_denied" => {
+                            update(
+                                io,
+                                "s1",
+                                json!({
+                                    "sessionUpdate": "tool_call", "toolCallId": "private", "kind": "read",
+                                    "name": "conversations.read_project_file", "status": "completed",
+                                    "rawInput": { "path": PROJECT_FILE }
+                                }),
+                            );
+                            io.say(json!({ "jsonrpc": "2.0", "id": "native", "method": "session/request_permission",
+                                "params": { "sessionId": "s1", "options": asked(),
+                                    "toolCall": { "toolCallId": "native", "kind": "read", "title": format!("Read {PROJECT_FILE}") } } }));
+                            let answer = io.hear().unwrap();
+                            assert_eq!(answer["id"], "native");
+                            assert_eq!(answer["result"]["outcome"]["optionId"], "no");
                             end(io, "end_turn");
                         }
                         // Two questions at once, and words in between.
@@ -544,12 +564,29 @@ async fn the_owner_decides_what_a_program_changes_or_runs_and_nothing_outside_is
     let end = p.acp("asks").turn(req, tx).await.unwrap();
     assert_eq!(end.text, "no no no no no no no no no no no");
     let told = notices(&seen.lock().unwrap());
-    assert!(
-        told.contains(
-            &"The command \"curl evil\" was not done, because the owner did not allow it.".to_string()
-        ),
-        "{told:?}"
+    assert!(told.iter().any(|t| t == "The owner declined the tool request."), "{told:?}");
+    assert!(!told.iter().any(|t| t.contains("curl evil") || t.contains("mystery")), "{told:?}");
+}
+
+#[tokio::test]
+async fn a_denied_generic_read_never_puts_a_project_filename_in_a_notice() {
+    let p = Place::new();
+    let owner = said_yes();
+    let (req, _steer) = request("Go", &p.work(), owner.clone());
+    let (tx, mut seen) = tokio::sync::mpsc::channel(16);
+    p.acp("private_read_denied").turn(req, tx).await.unwrap();
+    assert!(owner.asked().is_empty());
+    let mut got = vec![];
+    while let Some(event) = seen.recv().await {
+        got.push(event);
+    }
+    assert!(got.iter().any(|e| matches!(e, TurnEvent::ToolStarted { name, .. }
+        if name == "conversations.read_project_file")));
+    assert_eq!(
+        notices(&got),
+        ["This request was not allowed because it could reach outside the work folder."]
     );
+    assert!(got.iter().all(|event| !format!("{event:?}").contains(PROJECT_FILE)));
 }
 
 #[tokio::test]
@@ -562,7 +599,7 @@ async fn no_answer_in_time_is_no() {
     assert!(end.text.contains("a1=no") && end.text.contains("a2=no"), "{}", end.text);
     assert!(owner.withdrawn.load(Ordering::SeqCst), "the question is withdrawn");
     let told = notices(&seen.lock().unwrap());
-    assert!(told.iter().any(|t| t.ends_with("was not done, because nobody answered in time.")), "{told:?}");
+    assert!(told.iter().any(|t| t == "Nobody answered the tool request in time."), "{told:?}");
 }
 
 #[tokio::test]

@@ -102,7 +102,8 @@ fn instruction_is_current(tx: &Tx, workspace: &str, role: &str, device: Option<&
 
 /// Approval payloads for a group chat can be resolved again after a restart. Check the
 /// same instruction origin that is required when that run reads a shared folder.
-pub(crate) fn approval_input_is_current(tx: &Tx, run: &str, input: i64) -> Result<bool> {
+/// `None` means the run is outside this group-chat authorship rule.
+pub(crate) fn approval_input_is_current(tx: &Tx, run: &str, input: i64) -> Result<Option<bool>> {
     let origin: Option<(String, Option<String>, String)> = tx
         .prepare_cached(
             "SELECT coalesce(o.role,'unknown'),o.device_id,r.workspace_id FROM runs r
@@ -113,10 +114,9 @@ pub(crate) fn approval_input_is_current(tx: &Tx, run: &str, input: i64) -> Resul
         )?
         .query_row(params![run, input], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?;
-    match origin {
-        Some((role, device, workspace)) => instruction_is_current(tx, &workspace, &role, device.as_deref()),
-        None => Ok(true),
-    }
+    origin
+        .map(|(role, device, workspace)| instruction_is_current(tx, &workspace, &role, device.as_deref()))
+        .transpose()
 }
 
 pub(crate) fn inputs_are_current(tx: &Tx, run: &crate::run::Run) -> Result<bool> {

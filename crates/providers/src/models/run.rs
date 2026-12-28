@@ -88,8 +88,17 @@ pub(super) async fn turn(
         review_output_limit: None,
         info,
     };
-    let mut t =
-        Turn { api, wire, events, usage: Usage::default(), costed: true, asked: 0, model: None, mode };
+    let mut t = Turn {
+        api,
+        wire,
+        events,
+        usage: Usage::default(),
+        costed: true,
+        asked: 0,
+        model: None,
+        mode,
+        prompt_guard: req.prompt_guard.take(),
+    };
     t.usage.context_window = ask.info.as_ref().and_then(|i| i.context_window);
     let cancel = req.cancel.clone();
     let mut corrected = false;
@@ -124,6 +133,13 @@ pub(super) async fn turn(
         }
         for ticket in pending.drain(..) {
             receipts.confirm(ticket);
+        }
+        // The native reply is sent back on the next round. Keep refused
+        // saved sign-in arguments out of that prompt as well as the tool log.
+        for call in &reply.calls {
+            let input = call.args.as_ref().unwrap_or(&Value::Null);
+            let name = real.get(&call.name).map_or(call.name.as_str(), |(name, _)| name.as_str());
+            chausar_kernel::saved_signins::check_indirect(name, input)?;
         }
         ask.talk.extend(reply.native);
         let last_text = reply.texts.last().map(|x| x.1.clone()).unwrap_or_default();
@@ -247,6 +263,7 @@ pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<Tur
         asked: 1,
         model: None,
         mode: Mode::OneRequest,
+        prompt_guard: req.prompt_guard,
     };
     let input_limit = review_input_limit(ask.system.len().saturating_add(text.len()));
     let mut quiet = true;
@@ -317,6 +334,7 @@ struct Turn<'a> {
     asked: usize,
     model: Option<String>,
     mode: Mode,
+    prompt_guard: Option<PromptGuard>,
 }
 
 impl Turn<'_> {
@@ -369,7 +387,7 @@ impl Turn<'_> {
     async fn once(&mut self, ask: &Ask, shown: &mut bool) -> Result<Reply, Trouble> {
         let quiet = *shown;
         let peer = self.api.peer(Some(&ask.model));
-        let request = if self.mode == Mode::OneRequest {
+        let request = if self.mode == Mode::OneRequest || self.prompt_guard.is_some() {
             let url = format!("{}{}", self.api.base, self.wire.path());
             self.api.request(http::one_request_client().post(url))?
         } else {
@@ -377,6 +395,9 @@ impl Turn<'_> {
         }
         .json(&self.wire.body(ask));
         let idle = self.api.idle();
+        if let Some(guard) = &self.prompt_guard {
+            guard().map_err(Trouble::last)?;
+        }
         let sent = tokio::time::timeout(idle, request.send()).await;
         let sent =
             sent.map_err(|_| Trouble::passing(fault::down(peer.id, peer.name).detail("no answer in time")))?;

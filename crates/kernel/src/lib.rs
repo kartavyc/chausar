@@ -25,6 +25,7 @@ pub mod people;
 pub mod policy;
 pub mod quotation;
 pub mod review;
+pub mod saved_signins;
 pub mod schema_ts;
 mod shape;
 pub mod shown;

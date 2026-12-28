@@ -175,6 +175,7 @@ fn prepare(tx: &Tx, run: &Run, plan: &Plan, node: &Node, iter: &str) -> Result<V
                 tool = input["name"].as_str().unwrap_or_default().to_string();
                 input = input["input"].take();
             }
+            chausar_kernel::saved_signins::check_indirect(&tool, &input)?;
             json!({"tool": tool, "input": if input.is_null() { json!({}) } else { input }})
         }
         Kind::Http => {

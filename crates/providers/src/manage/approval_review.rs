@@ -85,6 +85,7 @@ impl ReviewModel for Model {
                     history: vec![],
                     session: None,
                     reopen: None,
+                    prompt_guard: None,
                     cwd: Default::default(),
                     extra_dirs: vec![],
                     mcp: None,

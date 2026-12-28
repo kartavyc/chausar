@@ -2,7 +2,8 @@
 //! use it; they differ only in whether messages carry `"jsonrpc": "2.0"`.
 
 use crate::process::{Launch, Process};
-use chausar_kernel::Result;
+use crate::runtime::PromptGuard;
+use chausar_kernel::{Error, Result};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,6 +22,7 @@ pub enum CallError {
     /// The program ended before it answered.
     Gone,
     Timeout,
+    Blocked(Error),
     Refused(RpcError),
 }
 impl std::fmt::Display for CallError {
@@ -28,6 +30,7 @@ impl std::fmt::Display for CallError {
         match self {
             CallError::Gone => f.write_str("the program ended"),
             CallError::Timeout => f.write_str("no answer in time"),
+            CallError::Blocked(e) => f.write_str(&e.message),
             CallError::Refused(e) if e.data.is_null() => write!(f, "{} ({})", e.message, e.code),
             CallError::Refused(e) => write!(f, "{} ({}): {}", e.message, e.code, e.data),
         }
@@ -111,14 +114,29 @@ impl Peer {
         params: Value,
         limit: Duration,
     ) -> std::result::Result<Value, CallError> {
+        self.call_guarded(method, params, limit, None).await
+    }
+
+    pub(crate) async fn call_guarded(
+        &self,
+        method: &str,
+        params: Value,
+        limit: Duration,
+        guard: Option<&PromptGuard>,
+    ) -> std::result::Result<Value, CallError> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         lock(&self.waiting).insert(id, tx);
-        let sent =
-            self.process.send(&self.frame(json!({ "id": id, "method": method, "params": params }))).await;
-        if !sent {
+        let frame = self.frame(json!({ "id": id, "method": method, "params": params }));
+        let send = async { self.process.send_guarded(&frame, guard).await.map_err(CallError::Blocked) };
+        let sent = if guard.is_some() {
+            tokio::time::timeout(limit, send).await.unwrap_or(Err(CallError::Timeout))
+        } else {
+            send.await
+        };
+        if !matches!(sent, Ok(true)) {
             lock(&self.waiting).remove(&id);
-            return Err(CallError::Gone);
+            return Err(sent.err().unwrap_or(CallError::Gone));
         }
         let gone = self.process.gone();
         tokio::select! {

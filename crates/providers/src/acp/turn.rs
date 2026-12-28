@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 impl Acp {
     /// Continue the old session, or start a new one. Also says whether it knows the past.
@@ -152,7 +153,8 @@ impl Acp {
         let mut stopping = None::<tokio::time::Instant>;
         let mut asks = Asks::default();
         let answer = {
-            let mut call = std::pin::pin!(peer.call("session/prompt", params, TURN));
+            let mut call =
+                std::pin::pin!(peer.call_guarded("session/prompt", params, TURN, req.prompt_guard.as_ref()));
             loop {
                 let give_up = stopping.unwrap_or_else(|| tokio::time::Instant::now() + TURN);
                 if let Some(what) = &story.broke_out {
@@ -168,7 +170,7 @@ impl Acp {
                             asks.add(ask, req.tools.clone(), self.ask_for);
                         }
                     }
-                    Some(done) = asks.next(), if asks.any() => asks.answer(peer, done, events).await,
+                    Some(done) = asks.next(), if asks.any() => asks.answer(peer, done, events, &req.cancel).await,
                     r = &mut call => break r,
                     _ = req.cancel.cancelled(), if stopping.is_none() => {
                         // Every question still open is withdrawn, and the program hears so.
@@ -256,7 +258,7 @@ impl Acp {
                     Verdict::Yes => peer.reply(id, choose(&options, true)).await,
                     Verdict::No(text) => {
                         peer.reply(id, choose(&options, false)).await;
-                        let _ = events.send(TurnEvent::Notice { text }).await;
+                        let _ = events.send(TurnEvent::Notice { text: text.into() }).await;
                     }
                     Verdict::NoPrivate => peer.reply(id, choose(&options, false)).await,
                     Verdict::Ask(act) => return Some(Ask { id, options, act }),
@@ -417,7 +419,11 @@ impl Acp {
 /// One answer to a permission request. Never "always": each request is decided anew.
 fn choose(options: &Value, yes: bool) -> Value {
     let kind = if yes { "allow_once" } else { "reject_once" };
-    let choice = options.as_array().into_iter().flatten().find(|o| o["kind"] == kind);
+    let choice = options
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|o| o["kind"] == kind && o["optionId"].as_str().is_some_and(|id| !id.is_empty()));
     match choice {
         Some(o) => json!({ "outcome": { "outcome": "selected", "optionId": o["optionId"] } }),
         None => cancelled(),
@@ -448,7 +454,7 @@ impl Asks {
             let got = match tokio::time::timeout(wait, host.permit(&ask.act)).await {
                 Ok(Ok(p)) => Some(p),
                 Ok(Err(e)) => {
-                    tracing::warn!(error = %e.message, "a permission could not be asked for");
+                    tracing::warn!(code = ?e.code, "a permission could not be asked for");
                     Some(Permit::No)
                 }
                 Err(_) => None,
@@ -472,20 +478,26 @@ impl Asks {
         peer: &Peer,
         (ask, got): (Ask, Option<Permit>),
         events: &mpsc::Sender<TurnEvent>,
+        cancel: &CancellationToken,
     ) {
         self.ids.retain(|i| *i != ask.id);
         let yes = got == Some(Permit::Yes);
-        peer.reply(ask.id, choose(&ask.options, yes)).await;
-        let why = match got {
+        let reply = choose(&ask.options, yes);
+        let allowing = yes && reply["outcome"]["outcome"] == "selected";
+        // After an allow reply the provider can act without sending any further tool updates.
+        if cancel.is_cancelled()
+            || allowing && (events.send(TurnEvent::ToolActivity).await.is_err() || cancel.is_cancelled())
+        {
+            peer.reply(ask.id, cancelled()).await;
+            return;
+        }
+        peer.reply(ask.id, reply).await;
+        let permission_notice = match got {
             Some(Permit::Yes) => return,
-            Some(Permit::No) => "the owner did not allow it",
-            None => "nobody answered in time",
+            Some(Permit::No) => "The owner declined the tool request.",
+            None => "Nobody answered the tool request in time.",
         };
-        let what = match ask.act.kind {
-            OwnKind::Command => format!("The command \"{}\"", ask.act.what),
-            _ => format!("\"{}\"", ask.act.what),
-        };
-        let _ = events.send(TurnEvent::Notice { text: format!("{what} was not done, because {why}.") }).await;
+        let _ = events.send(TurnEvent::Notice { text: permission_notice.into() }).await;
     }
     /// Stop waiting for every open request, and tell the program each was cancelled.
     async fn withdraw(&mut self, peer: &Peer) {

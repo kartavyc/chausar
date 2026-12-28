@@ -153,6 +153,7 @@ async fn run(
             history: vec![],
             session: None,
             reopen: None,
+            prompt_guard: None,
             cwd: cwd.clone(),
             extra_dirs: vec![],
             mcp: lease.as_ref().map(|l| l.address.clone()),

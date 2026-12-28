@@ -477,7 +477,11 @@ impl Runtime for Codex {
                 return Err(fault::stopped());
             }
         }
-        let started = s.call("turn/start", p).await.map_err(|e| failed(e, &s.peer))?;
+        let started = s
+            .peer
+            .call_guarded("turn/start", p, server::QUICK, req.prompt_guard.as_ref())
+            .await
+            .map_err(|e| failed(e, &s.peer))?;
         let turn =
             text(&started["turn"]["id"]).ok_or_else(|| fault::protocol(ID, NAME, "turn without an id"))?;
         guard.turn = Some(turn.clone());

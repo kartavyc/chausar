@@ -152,7 +152,10 @@ async fn main() -> anyhow::Result<()> {
             }
         }
         Cmd::Call { op, input, workspace, url } => {
+            chausar_kernel::saved_signins::check_indirect(&op, &serde_json::Value::Null)?;
             let input = if input == "-" { ask::stdin()? } else { input };
+            let input = serde_json::from_str::<serde_json::Value>(&input).context("input must be JSON")?;
+            chausar_kernel::saved_signins::check_indirect(&op, &input)?;
             let home = home(cli.home)?;
             let url = admin::engine_url(&home, url.as_deref())?;
             let token = std::fs::read_to_string(home.join("owner.token"))
@@ -160,7 +163,7 @@ async fn main() -> anyhow::Result<()> {
             let mut req = reqwest::Client::new()
                 .post(format!("{url}/api/op/{op}"))
                 .bearer_auth(token.trim())
-                .json(&serde_json::from_str::<serde_json::Value>(&input).context("input must be JSON")?);
+                .json(&input);
             if let Some(w) = workspace {
                 req = req.header("x-chausar-workspace", w);
             }

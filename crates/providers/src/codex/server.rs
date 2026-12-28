@@ -325,6 +325,7 @@ impl Server {
 /// What an RPC failure means when it is not about a conversation.
 pub fn failed(e: CallError, peer: &Peer) -> Error {
     match &e {
+        CallError::Blocked(e) => e.clone(),
         CallError::Gone => fault::lost(super::ID, super::NAME).detail(peer.last_words()),
         CallError::Timeout => fault::down(super::ID, super::NAME).detail(&e),
         CallError::Refused(r)

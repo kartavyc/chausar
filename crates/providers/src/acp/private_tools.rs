@@ -49,3 +49,11 @@ pub(super) fn name(call: &Value, wrapped: bool) -> Option<&'static str> {
         .find_map(project)
         .or_else(|| wrapped.then(|| target(call)).flatten().as_deref().and_then(project))
 }
+
+pub(super) fn saved_signin(call: &Value, wrapped: bool) -> bool {
+    use chausar_kernel::saved_signins::check_indirect;
+
+    let input = &call["rawInput"];
+    labels(call).any(|label| check_indirect(&flat(label), input).is_err())
+        || wrapped && check_indirect("tools.call", input).is_err()
+}

@@ -100,6 +100,7 @@ fn shown(h: &Holds) -> Vec<Shown> {
             format!("Everything these sites keep is deleted: {}", h.sites.join(", "))
         },
     )];
+    out.push(Shown::new("Saved sign-ins", "Saved sign-ins for this profile are also deleted."));
     let mb = h.bytes.div_ceil(1_000_000);
     out.push(Shown::new(
         "Also deleted",
@@ -130,7 +131,7 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::new(Effect::Admin, "browser.profile_empty", "Make a browser profile empty again")
             .ui_only()
-            .describe("Delete everything a profile's browser keeps: its cookies and sign-ins, storage, cache and service workers. It is then a browser for looking until you click or type in it again. What you said sites are for stays.")
+            .describe("Delete this browser profile's cookies, saved sign-ins, storage, cache and service workers. It is then a browser for looking until you click or type in it again. What you said sites are for stays.")
             .shows_in(|c: Ctx, v: Value| async move {
                 let id = v["id"].as_str().unwrap_or("").to_string();
                 match holds(&c, &id).await {
@@ -139,6 +140,7 @@ pub fn register(s: &mut Setup) {
                 }
             }),
         |c: Ctx, i: EmptyIn| async move {
+            crate::saved_signins::require_profile_reset_owner(&c)?;
             let before = holds(&c, &i.id).await?;
             let ws = c.workspace()?.to_string();
             let dir = hub::profile_dir(&c.k, &i.id)?;
@@ -155,7 +157,7 @@ pub fn register(s: &mut Setup) {
             if dir.exists() {
                 std::fs::remove_dir_all(&dir)?;
             }
-            c.write(|tx| {
+            crate::saved_signins::reset_profile(&c, &ws, &i.id, |tx| {
                 for tab in &open {
                     tx.advance::<crate::model::HandoffMachine>(tab, TabEvent::Close, None)?;
                 }

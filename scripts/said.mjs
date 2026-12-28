@@ -44,6 +44,7 @@ export const CALLS = {
   "Error::conflict": [0],
   "Error::unavailable": [0],
   "Error::missing": [1],
+  "Verdict::No": [0],
   "Withheld::Never": [0],
   ".recovery": [0],
   "Op::read": [1],
@@ -67,6 +68,7 @@ export const CALLS = {
 };
 /** Where a closure or a variable, not a listed call, hands the sentence on: `say(rule, policy, because)` in policy.rs. */
 export const SCOPED = [
+  { file: "providers/src/acp/turn.rs", calls: {}, lets: ["permission_notice"] },
   { file: "connect/src/poll/mail_folders.rs", calls: {}, lets: ["message"] },
   { file: "agents/src/compact.rs", calls: {}, lets: [], constants: ["COMPACT_DESCRIPTION"] },
   { file: "agents/src/conversation.rs", calls: {}, lets: [], constants: ["RESET_DESCRIPTION", "RESET_NOTICE"] },

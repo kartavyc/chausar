@@ -89,6 +89,9 @@ pub struct Past {
     pub text: String,
 }
 
+/// Rechecks whether locally assembled input may still leave for the provider.
+pub type PromptGuard = Arc<dyn Fn() -> Result<()> + Send + Sync>;
+
 pub struct TurnRequest {
     pub run_id: String,
     pub model: Option<String>,
@@ -98,6 +101,8 @@ pub struct TurnRequest {
     /// text to its model whenever it changes. Put what is new this turn in `input`.
     pub system: String,
     pub input: Vec<Input>,
+    /// Apply at dispatch time, including requests that replay this turn's input.
+    pub prompt_guard: Option<PromptGuard>,
     /// Used only when there is no usable `session`. Always pass it: a session can be gone.
     pub history: Vec<Past>,
     /// The runtime's own session id from an earlier `Started` or `Ended`. Opaque. If the runtime no

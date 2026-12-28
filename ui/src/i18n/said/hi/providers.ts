@@ -2,6 +2,14 @@ import type { Words } from "../../said-match";
 
 /** What the providers crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "This request was not allowed because this work may not use its own tools.":
+    "इस काम में AI अपने टूल इस्तेमाल नहीं कर सकती, इसलिए अनुरोध की अनुमति नहीं मिली।",
+  "This request was not allowed because it could reach outside the work folder.":
+    "यह अनुरोध काम के फ़ोल्डर से बाहर पहुँच सकता था, इसलिए इसकी अनुमति नहीं मिली।",
+  "This request was not allowed because this agent may not use the web.":
+    "इस एजेंट को वेब इस्तेमाल करने की अनुमति नहीं है, इसलिए अनुरोध की अनुमति नहीं मिली।",
+  "The owner declined the tool request.": "मालिक ने टूल का अनुरोध अस्वीकार किया।",
+  "Nobody answered the tool request in time.": "टूल के अनुरोध का समय पर कोई जवाब नहीं आया।",
   "Change a provider's prompt cache settings": "AI सेवा की प्रॉम्प्ट कैश सेटिंग बदलें",
   "Only the host owner can change prompt cache settings.": "सिर्फ़ होस्ट का मालिक प्रॉम्प्ट कैश सेटिंग बदल सकता है।",
   "This connection does not support that prompt cache setting.":

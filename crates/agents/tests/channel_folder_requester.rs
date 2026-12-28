@@ -1,11 +1,13 @@
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+#[path = "channel_folder_requester/acp.rs"]
+mod acp;
 mod common;
 
 use chausar_agents::Agents;
 use chausar_kernel::{Actor, Clock, Ctx, Home, Role, testkit};
 use chausar_providers::{
-    backend::{Found, Health},
+    backend::{Backend, Found, Health},
     manage::{ProviderKind, Providers},
     runtime::Runtime,
     testkit::{Account, PROVIDER, Scripted, Step, answer, call, data},
@@ -36,6 +38,16 @@ impl Drop for Project {
 async fn open(home: Home, clock: Clock, brain: Arc<Scripted>, world: Arc<World>) -> Desk {
     let health = Health { models: brain.models().await.unwrap(), ..Health::new(Found::Proven) };
     let account = Account::with_one_request(brain.clone(), health);
+    open_with(home, clock, brain, world, account).await
+}
+
+async fn open_with(
+    home: Home,
+    clock: Clock,
+    brain: Arc<Scripted>,
+    world: Arc<World>,
+    account: Arc<dyn Backend>,
+) -> Desk {
     let k = testkit::open(
         home.clone(),
         clock.clone(),
@@ -59,6 +71,11 @@ async fn desk() -> Desk {
         Arc::new(World::default()),
     )
     .await;
+    prepare(&d).await;
+    d
+}
+
+async fn prepare(d: &Desk) {
     assert_eq!(d.ok("providers.connect", json!({"id":PROVIDER})).await["state"], "ready");
     let ws = testkit::first_workspace(&d.k);
     d.k.db()
@@ -70,7 +87,6 @@ async fn desk() -> Desk {
             Ok(())
         })
         .unwrap();
-    d
 }
 
 async fn share(d: &Desk, agents: &[&str]) -> (String, String, Project) {
