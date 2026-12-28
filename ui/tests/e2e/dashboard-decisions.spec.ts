@@ -65,7 +65,8 @@ test("owners can filter and review one exact request while another window works"
   await total.press("Enter");
   await expect(queue.getByText(/Maple estimates/)).toHaveCount(0);
   await total.press("Space");
-  await expect(queue).toContainText("Maple estimates");
+  // The preview shows only three rows, and several requests can expire together.
+  await expect(queue.getByRole("listitem")).toHaveCount(3);
   await page.screenshot({ path: info.outputPath("queue.png"), animations: "disabled" });
   await queue.getByRole("button", { name: "Move to trash 1" }).click();
   await expect(queue).toContainText("Expired listings");
@@ -90,6 +91,7 @@ test("owners can filter and review one exact request while another window works"
     await expect(review).toContainText("You said no");
     await review.getByRole("button", { name: "Close" }).click();
   };
+  await peer.getByRole("button", { name: "Show all 4 decisions" }).click();
   await decline(/Oak Terrace/);
   await expect(page.getByText("Pending decisions", { exact: false }).first()).toContainText("3");
   await expect(note).toHaveValue("Recheck the appraisal");
@@ -128,6 +130,7 @@ test("pending decisions stay out of presentations, exports, copies and paired ac
   await page.screenshot({ path: info.outputPath("board.png"), animations: "disabled" });
   await button.press("Enter");
   const tray = page.getByRole("dialog", { name: "Pending decisions" });
+  await tray.getByRole("button", { name: "Show all 4 decisions" }).click();
   await expect(tray).toContainText("Maple estimates");
   await page.screenshot({ path: info.outputPath("tray.png"), animations: "disabled" });
   await tray.getByRole("button", { name: /Maple estimates/ }).click();
@@ -200,6 +203,7 @@ test("owners can review in narrow Hindi and expired requests leave the queue", a
   );
   await app.open(page, "/dashboards", ws);
   const queue = page.getByRole("region", { name: "बाकी फ़ैसले" });
+  await queue.getByRole("button", { name: "सभी 4 फ़ैसले दिखाएँ" }).click();
   await expect(queue).toContainText("Maple estimates");
   await expect(queue).toContainText("फ़ाइल में बदलाव");
   await page.screenshot({ path: info.outputPath("hindi.png"), animations: "disabled" });
@@ -215,6 +219,7 @@ test("owners can review in narrow Hindi and expired requests leave the queue", a
   await page.screenshot({ path: info.outputPath("hindi-board.png"), animations: "disabled" });
   await button.click();
   const tray = page.getByRole("dialog", { name: "बाकी फ़ैसले" });
+  await tray.getByRole("button", { name: "सभी 4 फ़ैसले दिखाएँ" }).click();
   await expect(tray).toContainText("Maple estimates");
   await page.screenshot({ path: info.outputPath("hindi-tray.png"), animations: "disabled" });
   await page.clock.setFixedTime(new Date(Date.now() + 8 * 24 * 3600000));
