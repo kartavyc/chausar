@@ -3,7 +3,7 @@ import { use, useState } from "react";
 import type { Message } from "@/contracts";
 import { useOp, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, IconButton, Input } from "@/kit";
+import { Button, Dialog, IconButton, Input, preserveMovedFocus } from "@/kit";
 import { useMay } from "@/shell/role";
 import { AddQuote } from "./quote-context";
 import {
@@ -105,6 +105,7 @@ function PassagePicker({
       onOpenChange={(open) => {
         if (!open) close();
       }}
+      onCloseAutoFocus={preserveMovedFocus}
       title={t("Quote a passage")}
     >
       {sources.length && message ? (
@@ -170,8 +171,8 @@ export function DraftQuoteList({
   quotes: readonly CheckedQuote[];
   chat: string;
   stale?: ReadonlySet<string>;
-  change?: (index: number, quote: CheckedQuote, reselected?: boolean) => boolean;
-  remove?: (index: number, keepComment: boolean) => void;
+  change?: (value: CheckedQuote, previous: CheckedQuote, reselected?: boolean) => boolean;
+  remove?: (quote: CheckedQuote, keepComment: boolean) => void;
 }) {
   if (!quotes.length) return null;
   return (
@@ -203,8 +204,8 @@ function DraftQuoteRow({
   chat: string;
   index: number;
   stale?: boolean;
-  change?: (index: number, quote: CheckedQuote, reselected?: boolean) => boolean;
-  remove?: (index: number, keepComment: boolean) => void;
+  change?: (value: CheckedQuote, previous: CheckedQuote, reselected?: boolean) => boolean;
+  remove?: (quote: CheckedQuote, keepComment: boolean) => void;
 }) {
   const [review, setReview] = useState(false);
   const { message, loading } = useSource(quote.message_id, chat);
@@ -218,7 +219,7 @@ function DraftQuoteRow({
             size="sm"
             icon={X}
             label={t("Remove passage {n}", { n: index + 1 })}
-            onClick={() => remove(index, false)}
+            onClick={() => remove(quote, false)}
           />
         )}
       </div>
@@ -228,7 +229,7 @@ function DraftQuoteRow({
           placeholder={t("Add a comment")}
           maxLength={maxComment}
           value={quote.comment}
-          onChange={(event) => change(index, { ...quote, comment: event.target.value })}
+          onChange={(event) => change({ ...quote, comment: event.currentTarget.value }, quote)}
         />
       ) : (
         quote.comment && (
@@ -245,7 +246,7 @@ function DraftQuoteRow({
             </Button>
           )}
           {quote.comment.trim() && (
-            <Button size="sm" onClick={() => remove(index, true)}>
+            <Button size="sm" onClick={() => remove(quote, true)}>
               {t("Move comment to message")}
             </Button>
           )}
@@ -256,7 +257,7 @@ function DraftQuoteRow({
           message={message}
           close={() => setReview(false)}
           choose={(replacement) => {
-            if (!change(index, { ...replacement, comment: quote.comment }, true)) return false;
+            if (!change(replacement, quote, true)) return false;
             setReview(false);
             return true;
           }}

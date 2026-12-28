@@ -43,6 +43,7 @@ import { ElementPicker, ElementPreview, quoteElement } from "./element-picker";
 import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
 import { sideNotice, useSideQuestion } from "./side-question";
+import { isMessageSide } from "./message-side";
 
 import { AttachmentTray, useAttachments } from "./attachments";
 import { draftStore, hasContents, useDraftKey, park, quotedDraft, removeSaved, restore } from "./drafts";
@@ -142,10 +143,11 @@ export function Composer({
   const queries = useQueryClient();
   const draftKey = useDraftKey(draftArea);
   const areaKey = draftArea.startsWith("new:") ? "new" : draftArea;
+  const privateSide = isMessageSide(conversation);
   // A shortcut opens its own question. Never merge it with an existing draft,
   // or copy the question to shared storage before the owner decides to send.
   const [scratch] = useState(() =>
-    areaKey === "new" && window.__CHAUSAR_SCREEN__ ? draftStore(null) : null,
+    privateSide || (areaKey === "new" && window.__CHAUSAR_SCREEN__) ? draftStore(null) : null,
   );
   const draftSource = scratch ?? draftStore(draftKey);
   const draft = useStore(draftSource);
@@ -167,9 +169,9 @@ export function Composer({
   const [temporary, setTemporary] = useState<{ key: string; text: string }>();
   const sideText = temporary?.key === draftKey ? temporary.text : undefined;
   const text = sideText ?? savedText;
-  const isSide = (v: string) => /^\s*\/btw(?:\s|$)/i.test(v);
+  const isSide = (v: string) => !privateSide && /^\s*\/btw(?:\s|$)/i.test(v);
   const side = sideText !== undefined || isSide(text);
-  const aside = useSideQuestion(conversation, team);
+  const aside = useSideQuestion(privateSide ? undefined : conversation, team);
   if (temporary && temporary.key !== draftKey) setTemporary(undefined);
   const workspace = useWorkspace();
   const mayRead = useMay("messages.get");
@@ -192,7 +194,7 @@ export function Composer({
       ? original.data
       : undefined;
   const clearReply = () => draftSource.set((d) => ({ ...d, replyTo: undefined }));
-  const tray = useAttachments(draftSource, draftKey, !!scratch);
+  const tray = useAttachments(draftSource, draftKey, !!scratch, !privateSide);
   const { files, add, attach, attachments, ready, uploading, failed, hasLocal, allowed } = tray;
   const filesBlocked = !allowed && files.length > 0;
   const owner = useOwner();
@@ -263,20 +265,29 @@ export function Composer({
           ? recipients
           : undefined;
   const target = targets?.length === 1 ? targets[0] : undefined;
-  const to = mentioned.length ? mentioned : team.filter((a) => mentions(text, a.name)).map((a) => a.id);
-  const editQuote = (value: CheckedQuote, index?: number, reselected = false) => {
-    if (!conversationId || !quoteSupported || !mayRead || sending || recovering || side) return false;
+  const to = privateSide
+    ? []
+    : mentioned.length
+      ? mentioned
+      : team.filter((a) => mentions(text, a.name)).map((a) => a.id);
+  const editQuote = (value: CheckedQuote, previous?: CheckedQuote, reselected = false) => {
+    if (privateSide || !conversationId || !quoteSupported || !mayRead || sending || recovering || side)
+      return false;
     const current = draftSource.get();
     const passages = current.quotes ?? [];
+    const index = previous ? passages.findIndex((q) => quoteKey(q) === quoteKey(previous)) : passages.length;
+    const existing = passages[index];
+    if (previous && !existing) return false;
     if (passages.some((q, i) => i !== index && quoteKey(q) === quoteKey(value))) {
       toastError({ message: t("That passage is already in the draft.") });
       return false;
     }
-    if (index == null && passages.length >= maxQuotes) {
+    if (!previous && passages.length >= maxQuotes) {
       toastError({ message: t("Quote up to 10 passages in one message.") });
       return false;
     }
-    const next = index == null ? [...passages, value] : passages.map((q, i) => (i === index ? value : q));
+    const next = [...passages];
+    next[index] = reselected && existing ? { ...value, comment: existing.comment } : value;
     draftSource.set({ ...current, replyTo: undefined, quotes: next });
     if (reselected) {
       setStaleQuotes((state) => {
@@ -289,8 +300,9 @@ export function Composer({
     return true;
   };
   const quote = (words: string | CheckedQuote) => {
-    if (typeof words === "string") draftSource.set((d) => ({ ...d, text: quotedDraft(d.text, words) }));
-    else if (!editQuote(words)) return false;
+    // The passage picker owns its closing focus. A later focus on the message box can interrupt a comment.
+    if (typeof words !== "string") return editQuote(words);
+    draftSource.set((d) => ({ ...d, text: quotedDraft(d.text, words) }));
     requestAnimationFrame(() => area.current?.focus());
     return true;
   };
@@ -302,11 +314,11 @@ export function Composer({
     aside.enabled,
     draftSource,
     target,
-    side || sending || to.some((id) => id !== target?.id),
+    privateSide || side || sending || to.some((id) => id !== target?.id),
     {
       attach,
       quote,
-      disabled: side || sending || !!voice.mode || recovering,
+      disabled: privateSide || side || sending || !!voice.mode || recovering,
       tabs: !scratch && (areaKey === "new" || !!conversationId),
       direct: !conversation || conversation.kind === "direct",
     },
@@ -402,6 +414,7 @@ export function Composer({
   const returnAgent = conversation?.agent_ids[0];
   const returnTo =
     owner &&
+    !privateSide &&
     hasSideWork &&
     conversation?.kind === "side" &&
     conversation.state === "open" &&
@@ -727,17 +740,16 @@ export function Composer({
             quotes={quotes}
             chat={conversationId}
             stale={staleQuotes?.key === draftKey ? staleQuotes.passages : undefined}
-            change={
-              sending ? undefined : (index, passage, reselected) => editQuote(passage, index, reselected)
-            }
+            change={sending ? undefined : editQuote}
             remove={
               sending
                 ? undefined
-                : (index, keep) =>
-                    draftSource.set((d) => ({
-                      ...d,
-                      ...withoutPassage(d.quotes ?? [], index, d.text, keep),
-                    }))
+                : (passage, keep) =>
+                    draftSource.set((d) => {
+                      const quotes = d.quotes ?? [];
+                      const index = quotes.findIndex((q) => quoteKey(q) === quoteKey(passage));
+                      return index < 0 ? d : { ...d, ...withoutPassage(quotes, index, d.text, keep) };
+                    })
             }
           />
         )}
@@ -867,7 +879,7 @@ export function Composer({
               onClick={() => pick.current?.click()}
             />
           </Tip>
-          {!side && (
+          {!side && !privateSide && (
             <>
               <ComposerTools
                 key={"tools" + draftKey}

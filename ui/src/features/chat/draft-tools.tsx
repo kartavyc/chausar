@@ -1,8 +1,8 @@
 import { SavedTool } from "./use-tool-choice";
 import { Archive, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { t } from "@/i18n";
-import { Button, Dialog, IconButton, useStore } from "@/kit";
+import { Button, Dialog, IconButton, preserveMovedFocus, useStore } from "@/kit";
 import { type DraftStore, hasContents, removeSaved, restore } from "./drafts";
 
 export function DraftTools({
@@ -18,6 +18,7 @@ export function DraftTools({
 }) {
   const [open, show] = useState(false);
   const [deleting, ask] = useState("");
+  const openedDraft = useRef(false);
   const draft = useStore(source);
   const { saved, unsaved } = draft;
   const recovering = draft.channelReceipt?.review;
@@ -52,6 +53,14 @@ export function DraftTools({
         <Dialog
           open
           onOpenChange={show}
+          onCloseAutoFocus={(event) => {
+            preserveMovedFocus(event);
+            if (!openedDraft.current) return;
+            openedDraft.current = false;
+            if (event.defaultPrevented) return;
+            event.preventDefault();
+            focus();
+          }}
           title={t("Saved drafts")}
           about={
             full
@@ -117,9 +126,9 @@ export function DraftTools({
                         size="sm"
                         disabled={full && !save}
                         onClick={() => {
+                          openedDraft.current = true;
                           restore(source, entry.id, "open");
                           show(false);
-                          requestAnimationFrame(focus);
                         }}
                       >
                         {t("Open draft")}

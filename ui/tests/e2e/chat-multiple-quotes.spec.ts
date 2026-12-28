@@ -54,6 +54,14 @@ async function addPassage(page: Page, id: string, source: { text: string; excerp
   await selectPassage(page, source);
 }
 
+async function fillComment(page: Page, position: number, comment: string, body: string) {
+  const field = commentFor(page, position);
+  await field.fill(comment);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(comment);
+  await expect(draft(page)).toHaveValue(body);
+}
+
 function savedPassage(origin: Message, source: { text: string; excerpt: string }, comment: string) {
   const start = Buffer.byteLength(source.text.slice(0, source.text.indexOf(source.excerpt)));
   return {
@@ -81,9 +89,9 @@ test("two passages and their comments survive draft recovery and link to both or
   await draft(page).fill(words);
   // Quote in reverse transcript order so the saved draft has to retain selection order.
   await addPassage(page, second.id, delivery);
-  await commentFor(page, 1).fill(doorComment);
+  await fillComment(page, 1, doorComment, words);
   await addPassage(page, first.id, packing);
-  await commentFor(page, 2).fill(cardComment);
+  await fillComment(page, 2, cardComment, words);
   await expect(passages(page).locator("blockquote")).toHaveText([delivery.excerpt, packing.excerpt]);
   await button(page, "Set aside").click();
   await expect(draft(page)).toHaveValue("");
@@ -116,7 +124,7 @@ test("two passages and their comments survive draft recovery and link to both or
 
   const saved = await get(id);
   expect(saved.reply_to).toBeNull();
-  expect(saved.parts).toContainEqual({ type: "text", text: words });
+  expect(saved.parts.filter((part) => part.type === "text")).toEqual([{ type: "text", text: words }]);
   expect(saved.parts.filter((part) => String(part.type) === "message_quote")).toEqual([
     savedPassage(second, delivery, doorComment),
     savedPassage(first, packing, cardComment),
@@ -146,17 +154,19 @@ test("a changed source blocks delivery until reviewed and a deleted original no 
 
   await draft(page).fill(words);
   await addPassage(page, first.id, packing);
-  await commentFor(page, 1).fill(keepComment);
+  await fillComment(page, 1, keepComment, words);
   await addPassage(page, second.id, delivery);
-  await commentFor(page, 2).fill(dropComment);
+  await fillComment(page, 2, dropComment, words);
 
   // Change the original through the engine, as a separate window could do while this draft is open.
   const revised = { text: "नमूना: Pack the green cards 📦 after lunch.", excerpt: "green cards 📦" };
   await app.call("messages.edit", { id: first.id, text: revised.text }, workspace);
   await button(page, "Send").click();
   const rejection = page.getByText("Some quoted passages are no longer available.", { exact: true });
-  await expect(rejection).toBeVisible();
-  await rejection.locator("..").getByRole("button", { name: "Dismiss", exact: true }).click();
+  const notice = page.getByRole("listitem").filter({ has: rejection });
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(notice).toHaveCount(0);
   expect(
     (await list())
       .filter((m) => m.sender.kind === "owner")
@@ -177,6 +187,13 @@ test("a changed source blocks delivery until reviewed and a deleted original no 
   await button(page, "Remove passage 2").click();
   await expect(rows).toHaveCount(1);
   await expect(draft(page)).toHaveValue(words);
+  await expect(commentFor(page, 1)).toHaveValue(keepComment);
+
+  await page.reload();
+  await expect(draft(page)).toHaveValue(words);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.locator("blockquote")).toHaveText(revised.excerpt);
+  await expect(commentFor(page, 1)).toHaveValue(keepComment);
   await button(page, "Send").click();
   const reply = sentReply(page, words);
   await expect(reply.locator("blockquote")).toHaveText([revised.excerpt]);
