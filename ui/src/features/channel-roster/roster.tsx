@@ -1,9 +1,8 @@
-import { type ReactNode, type RefObject, useRef, useState } from "react";
+import { useState } from "react";
 import type { Agent } from "@/contracts";
-import type { EngineError } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { t } from "@/i18n";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Input } from "@/kit";
+import { Button, Checkbox, Field, Input } from "@/kit";
 
 export const rosterLimit = 12;
 
@@ -97,66 +96,5 @@ export function ChannelRoster({
         <p className="text-sm text-mute">{t("A group can have up to 12 agents.")}</p>
       )}
     </div>
-  );
-}
-
-export function ReviewRosterRemoval({
-  agents,
-  discussions,
-  pending,
-  disabled,
-  notice,
-  error,
-  returnTo,
-  onCancel,
-  onSave,
-}: {
-  agents: { id: string; name: string }[];
-  discussions: boolean;
-  pending: boolean;
-  disabled: boolean;
-  notice: ReactNode;
-  error: EngineError | null;
-  returnTo: RefObject<HTMLButtonElement | null>;
-  onCancel: () => void;
-  onSave: () => void;
-}) {
-  const cancel = useRef<HTMLButtonElement>(null);
-  return (
-    <Dialog
-      open
-      title={t("Remove agents from this chat?")}
-      about={
-        discussions
-          ? t(
-              "This changes the team in the main chat and its discussions. It stops current replies and assigned work for the agents you remove.",
-            )
-          : t("This stops current replies and assigned work for the agents you remove.")
-      }
-      onOpenChange={(open) => !open && !pending && onCancel()}
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        cancel.current?.focus();
-      }}
-      returnTo={returnTo}
-      actions={
-        <>
-          <Button ref={cancel} disabled={pending} onClick={onCancel}>
-            {t("Keep editing")}
-          </Button>
-          <Button kind="danger" busy={pending} disabled={disabled} onClick={onSave}>
-            {t("Remove and save")}
-          </Button>
-        </>
-      }
-    >
-      <ul className="list-disc space-y-1 pl-5 wrap-anywhere">
-        {agents.map(({ id, name }) => (
-          <li key={id}>{name}</li>
-        ))}
-      </ul>
-      {notice}
-      {error && <ErrorNote error={error} />}
-    </Dialog>
   );
 }

@@ -1,10 +1,10 @@
 import { Search, Users } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ActiveRun, Conversation } from "@/contracts";
 import { useAction } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
-import { ChannelRoster, ReviewRosterRemoval, rosterLimit } from "@/features/channel-roster/roster";
+import { ChannelRoster, rosterLimit } from "@/features/channel-roster/roster";
 import { useTaskSearch } from "@/features/work/task-search";
 import { ChecklistEntry, CheckItem, checklistItem } from "./checklist";
 import { NewTask } from "@/features/work/new-task";
@@ -96,29 +96,79 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
   ) : waiting ? (
     <p role="status">{t("Clear or deliver queued messages before changing who receives them.")}</p>
   ) : null;
+  // A review is the next step in this dialog. Keep one Escape handler and
+  // focus trap throughout, even when the team changes during the review.
+  const review = reviewing && editable;
+  const keepEditing = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const wasReviewing = useRef(false);
+  useLayoutEffect(() => {
+    if (review) keepEditing.current?.focus();
+    else if (wasReviewing.current)
+      (saveButton.current && !saveButton.current.disabled ? saveButton : cancel).current?.focus();
+    wasReviewing.current = review;
+  }, [review]);
+  const back = () => {
+    if (busy) return;
+    if (review) reviewRemoval(false);
+    else close();
+  };
   return (
     <Dialog
       open
-      onOpenChange={(o) => !o && !reviewing && close()}
-      title={c ? t("Team and tasks") : t("New team chat")}
+      onOpenChange={(o) => !o && back()}
+      title={review ? t("Remove agents from this chat?") : c ? t("Team and tasks") : t("New team chat")}
+      about={
+        review
+          ? !c?.parent_id
+            ? t(
+                "This changes the team in the main chat and its discussions. It stops current replies and assigned work for the agents you remove.",
+              )
+            : t("This stops current replies and assigned work for the agents you remove.")
+          : undefined
+      }
       actions={
-        <>
-          <Button onClick={close}>{c && !changed ? t("Done") : t("Cancel")}</Button>
-          {editable && (
-            <Button
-              ref={saveButton}
-              kind="primary"
-              busy={busy}
-              disabled={!valid}
-              onClick={() => (removed.length ? reviewRemoval(true) : submit())}
-            >
-              {c ? t("Save team") : t("Create team chat")}
+        review ? (
+          <>
+            <Button ref={keepEditing} disabled={busy} onClick={back}>
+              {t("Keep editing")}
             </Button>
-          )}
-        </>
+            <Button kind="danger" busy={busy} disabled={!valid} onClick={submit}>
+              {t("Remove and save")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button ref={cancel} disabled={busy} onClick={back}>
+              {c && !changed ? t("Done") : t("Cancel")}
+            </Button>
+            {editable && (
+              <Button
+                ref={saveButton}
+                kind="primary"
+                busy={busy}
+                disabled={!valid}
+                onClick={() => (removed.length ? reviewRemoval(true) : submit())}
+              >
+                {c ? t("Save team") : t("Create team chat")}
+              </Button>
+            )}
+          </>
+        )
       }
     >
-      <div className="space-y-5">
+      {review && (
+        <>
+          <ul className="list-disc space-y-1 pl-5 wrap-anywhere">
+            {removed.map((id) => (
+              <li key={id}>{agentName(byId.get(id))}</li>
+            ))}
+          </ul>
+          {notice}
+          {!stale && error && <ErrorNote error={error} />}
+        </>
+      )}
+      <div className="space-y-5" hidden={review}>
         {!c && (
           <Field label={t("Chat name")}>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoFocus />
@@ -173,19 +223,6 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
           <ChatTasks key={c.id} c={c} disabled={busy || changed || stale} close={close} newTask={newTask} />
         )}
       </div>
-      {reviewing && editable && (
-        <ReviewRosterRemoval
-          agents={removed.map((id) => ({ id, name: agentName(byId.get(id)) }))}
-          discussions={!c?.parent_id}
-          pending={busy}
-          disabled={!valid}
-          notice={notice}
-          error={stale ? null : error}
-          returnTo={saveButton}
-          onCancel={() => reviewRemoval(false)}
-          onSave={submit}
-        />
-      )}
     </Dialog>
   );
 }
