@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { installLocalSpeech, realSpeech } from "./local-speech";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
@@ -36,13 +36,14 @@ async function microphone(page: Page, wav = "") {
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-async function begin(page: Page) {
+async function begin(page: Page, choose?: () => Promise<void>) {
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   await page.getByRole("menuitem", { name: "Meeting notes", exact: true }).click();
   await expect(button(page, "Record meeting")).toBeDisabled();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem("mic"))).toBeNull();
   await page.getByRole("textbox", { name: /Meeting name/ }).fill("Friday review");
   await page.getByRole("checkbox", { name: /agreed to be recorded/ }).click();
+  await choose?.();
   await button(page, "Record meeting").click();
   await expect(page.getByText("00:01", { exact: true })).toBeVisible();
 }
@@ -133,6 +134,59 @@ test("meeting recovery, private audio, manual transcription and reviewed follow-
       }),
     )
     .toBe(0);
+});
+
+test("missed live transcription survives a restart and catches up locally", async ({ page, fresh }) => {
+  test.setTimeout(60_000);
+  const ws = await fresh.workspace("Patchy room");
+  // Speech fails for as long as this file exists, like a recogniser that is down.
+  const down = join(fresh.home, "speech-down");
+  writeFileSync(down, "");
+  const whisper = join(fresh.home, "patchy-whisper");
+  writeFileSync(
+    whisper,
+    `#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -of) out="$2"; shift;; -l) lang="$2"; shift;; esac; shift; done\n[ ! -e "${down}" ] || exit 1\necho "Heard in $lang" > "$out.txt"\n`,
+  );
+  chmodSync(whisper, 0o755);
+  await fresh.call("settings.set", { key: "voice.stand_in", value: whisper });
+  await fresh.call("voice.setup", { listen: "openai", agree_outside: true, keep: true }, ws);
+  await microphone(page);
+  const audio: string[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.input?.audio) audio.push(frame.op);
+    }),
+  );
+  await fresh.open(page, "/", ws);
+  const language = page.getByRole("combobox", { name: /Spoken language/ });
+  await begin(page, async () => {
+    const live = page.getByRole("checkbox", { name: "Transcribe on this computer while recording" });
+    await expect(live).not.toBeChecked();
+    await live.click();
+    await language.selectOption("hi");
+  });
+  await expect(page.getByText(/Transcription paused/)).toBeVisible({ timeout: 12_000 });
+  await expect(page.getByText("00:07", { exact: true })).toBeVisible();
+  expect(audio).toEqual(["voice.hear_local"]);
+
+  await page.reload();
+  expect(await page.evaluate(() => sessionStorage.getItem("mic"))).toBe("stopped");
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Meeting notes", exact: true }).click();
+  await page.getByRole("button", { name: /Friday review.*Interrupted/ }).click();
+  await expect(language).toHaveValue("hi");
+  expect(audio).toEqual(["voice.hear_local"]);
+  const transcribe = button(page, "Transcribe on this computer");
+  await transcribe.click();
+  await expect(page.getByText(/Your recording is safe/)).toBeVisible();
+  rmSync(down);
+  await transcribe.click();
+  await expect(page.getByRole("textbox", { name: "Transcript and notes" })).toHaveValue(
+    "[00:00] Heard in hi",
+  );
+  expect(audio).toEqual(["voice.hear_local", "voice.hear_local", "voice.hear_local"]);
+  expect(await fresh.call("voice.status", {}, ws)).toMatchObject({ listen: "openai", keep: true, kept: 0 });
 });
 
 test("dictation refuses to retain speech when its settings change during recording", async ({

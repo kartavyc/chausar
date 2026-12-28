@@ -8,7 +8,13 @@ import {
 } from "@/features/chat/meeting-recorder";
 import { ReviewMeeting } from "@/features/chat/meeting-review";
 import { useMeetingNotes } from "@/features/chat/meetings";
-import { type Meeting, recording, recordingSlice, saveMeeting } from "@/features/chat/meeting-store";
+import {
+  type Meeting,
+  recording,
+  recordingSlice,
+  savedMeetings,
+  saveMeeting,
+} from "@/features/chat/meeting-store";
 import { RATE } from "@/features/chat/voice";
 import { Document } from "./fake-dom";
 
@@ -16,8 +22,12 @@ const SECOND = RATE * 2;
 
 type Props = { children?: ReactNode; [name: string]: unknown };
 
-const { call, on, earHooks, storeApi } = vi.hoisted(() => ({
+const { call, on, earHooks, storeApi, speech } = vi.hoisted(() => ({
   call: vi.fn(),
+  speech: {
+    server: "http://127.0.0.1:4123",
+    voice: {} as Record<string, unknown>,
+  },
   on: new Map<string, Props>(),
   earHooks: {
     active: null as {
@@ -26,6 +36,8 @@ const { call, on, earHooks, storeApi } = vi.hoisted(() => ({
       onEnded?: () => void;
     } | null,
     stopped: 0,
+    /** Permission answers to hand out, one per request. Without one the microphone opens at once. */
+    requests: [] as Promise<void>[],
   },
   storeApi: {
     meetings: new Map<string, Meeting>(),
@@ -37,7 +49,7 @@ const language = vi.hoisted(() => ({ current: "en" }));
 
 vi.mock("@/engine", () => ({
   useCall: () => call,
-  useCurrentServer: () => ({ id: "local", url: "http://127.0.0.1:4123" }),
+  useCurrentServer: () => ({ id: "local", url: speech.server }),
   useWorkspace: () => ({ id: "ws-1" }),
   useHasAll: () => true,
   useOp: (op: string) => {
@@ -54,6 +66,7 @@ vi.mock("@/engine", () => ({
           leaves: null,
           keep: false,
           kept: 0,
+          ...speech.voice,
         },
       };
     }
@@ -94,6 +107,7 @@ vi.mock("@/features/chat/voice", async () => {
     onFrame?: (samples: Float32Array) => void;
     onEnded?: () => void;
     async start() {
+      await earHooks.requests.shift();
       earHooks.active = this;
     }
     stop() {
@@ -423,6 +437,9 @@ describe("meeting recording offline recovery (RZ-164)", () => {
     call.mockReset();
     earHooks.active = null;
     earHooks.stopped = 0;
+    earHooks.requests.length = 0;
+    speech.server = "http://127.0.0.1:4123";
+    speech.voice = {};
     storeApi.meetings.clear();
     storeApi.audio.clear();
   });
@@ -938,4 +955,162 @@ describe("meeting recording offline recovery (RZ-164)", () => {
       );
     },
   );
+
+  /** The recorder's screen on a desktop whose engine is at `speech.server`. */
+  async function openMeetings() {
+    installFakeIndexedDb();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    fakeDoc = makeFakeDocument();
+    vi.stubGlobal("document", fakeDoc);
+    vi.stubGlobal(
+      "window",
+      Object.assign(new EventTarget(), {
+        HTMLIFrameElement: class {},
+        location: { origin: speech.server },
+      }),
+    );
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test-audio");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    fakeDoc.defaultView = window;
+    root = createRoot(fakeDoc.body as never);
+    let openMenu: (() => void) | undefined;
+    function Host() {
+      const notes = useMeetingNotes(() => {});
+      openMenu = notes?.item.onSelect;
+      return <>{notes?.dialog}</>;
+    }
+    await act(async () => {
+      root!.render(<Host />);
+      await flush();
+    });
+    await act(async () => {
+      openMenu?.();
+      await flush();
+    });
+  }
+
+  async function press(name: string) {
+    await act(async () => {
+      (on.get(name)!.onClick as () => void)();
+      await flush();
+    });
+  }
+
+  async function tick(name: string) {
+    await act(async () => {
+      (on.get(name)!.onChange as (v: boolean) => void)(true);
+    });
+  }
+
+  it.each([
+    ["speech leaves this computer", { leaves: "OpenAI" }, undefined],
+    ["speech is set to OpenAI", { listen: "openai" }, undefined],
+    ["recordings are kept", { keep: true }, undefined],
+    ["the speech model is missing", { ready: false }, undefined],
+    ["the engine is on another computer", {}, "https://engine.example.test"],
+  ] as const)("records audio only and offers no live transcription when %s", async (_why, voice, server) => {
+    speech.voice = voice;
+    if (server) speech.server = server;
+    await openMeetings();
+    expect(on.has("Transcribe on this computer while recording")).toBe(false);
+    await tick("Everyone has agreed to be recorded.");
+    await press("Record meeting");
+    for (let s = 0; s < 16; s++) {
+      await act(async () => {
+        earHooks.active?.onFrame?.(tone(1));
+        await flush();
+      });
+    }
+    await press("Stop recording");
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("keeps the next recording controllable when a cancelled microphone request fails late", async () => {
+    const abandoned = deferred();
+    earHooks.requests.push(abandoned.promise);
+    await openMeetings();
+    await tick("Everyone has agreed to be recorded.");
+    await press("Record meeting");
+    await press("Cancel");
+
+    await tick("Everyone has agreed to be recorded.");
+    await press("Record meeting");
+    const microphone = earHooks.active;
+    expect(microphone).not.toBeNull();
+    await act(async () => {
+      abandoned.reject(new DOMException("denied", "NotAllowedError"));
+      await flush();
+    });
+
+    expect(fakeDoc!.body.textContent).toContain("Recording meeting");
+    expect(fakeDoc!.body.textContent).not.toContain("The microphone is not allowed");
+    await press("Stop recording");
+    expect(earHooks.active).toBeNull();
+  });
+
+  it("restarts after every live part was missed: same language, whole backlog in order, abortable", async () => {
+    installFakeIndexedDb();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    fakeDoc = makeFakeDocument();
+    vi.stubGlobal("document", fakeDoc);
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test-audio");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    fakeDoc.defaultView = window;
+    root = createRoot(fakeDoc.body as never);
+
+    // Hindi was chosen for the recording while the app itself stays in English.
+    const offline = vi.fn(async () => Promise.reject(new Error("offline")));
+    const scope = blankMeeting().scope;
+    const recorder = new MeetingRecorder(
+      blankMeeting(),
+      { level: () => {}, saved: () => {}, done: () => {} },
+      { live: { language: "hi", transcribe: offline } },
+    );
+    for (let block = 0; block < 15; block++) {
+      recorder.push(tone(5));
+      await flush();
+    }
+    recorder.stop(true);
+    await flush();
+    expect(offline).toHaveBeenCalledTimes(1);
+
+    // A restart has nothing but what was saved.
+    const [saved] = await savedMeetings(scope);
+    expect(saved).toMatchObject({ finished: false, bytes: 75 * SECOND, heard: 0, language: "hi" });
+
+    let stalled: AbortSignal | undefined;
+    call
+      .mockImplementationOnce((_op, _input, signal: AbortSignal) => {
+        stalled = signal;
+        return new Promise((_resolve, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason)),
+        );
+      })
+      .mockResolvedValueOnce({ text: "Earlier part" })
+      .mockResolvedValueOnce({ text: "Later part" });
+    await act(async () => {
+      root!.render(<ReviewMeeting meeting={saved!} local back={() => {}} add={() => {}} />);
+      await flush();
+    });
+    await press("Transcribe on this computer");
+    await act(async () => vi.waitFor(() => expect(call).toHaveBeenCalledTimes(1)));
+    await press("Stop transcription");
+    expect(stalled?.aborted).toBe(true);
+    expect(fakeDoc.body.textContent).not.toContain("Transcription stopped");
+    expect((await savedMeetings(scope))[0]).toMatchObject({ heard: 0, notes: "" });
+
+    await press("Transcribe on this computer");
+    await act(async () => {
+      await vi.waitFor(() => expect(on.get("textarea")?.value).toContain("Later part"));
+      await flush();
+    });
+    const sent = call.mock.calls.slice(1).map(([, input]) => input);
+    expect(sent.map((input) => input.language)).toEqual(["hi", "hi"]);
+    const parts = sent.map((input) => decodedWavPcmBytes(input.audio));
+    expect(parts[0]).toBeLessThanOrEqual(60 * SECOND);
+    expect(parts[0]! + parts[1]!).toBe(75 * SECOND);
+    expect(on.get("textarea")?.value).toMatch(/^\[00:00\] Earlier part\n\[00:\d\d\] Later part$/);
+    expect((await savedMeetings(scope))[0]).toMatchObject({ heard: 75 * SECOND });
+  });
 });

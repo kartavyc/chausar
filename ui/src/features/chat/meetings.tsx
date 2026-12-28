@@ -233,6 +233,8 @@ function Meetings({
       await session.start();
       if (session === recorder.current) setState("recording");
     } catch (e) {
+      // A cancelled request can fail after the next recording began. That one still needs Stop.
+      if (recorder.current !== session) return;
       recorder.current = null;
       setState("idle");
       const why = micProblem(e);

@@ -56,8 +56,9 @@ export class MeetingRecorder {
       store?: MeetingRecorderStore;
     },
   ) {
-    this.meeting = { ...meeting, finished: false };
     this.live = options?.live;
+    // Saved with the first audio, so a restart knows the chosen language even if every part was missed.
+    this.meeting = { ...meeting, finished: false, ...(this.live && { language: this.live.language }) };
     this.store = options?.store ?? {
       save: (m, piece) => saveMeeting(m, piece),
       slice: recordingSlice,
