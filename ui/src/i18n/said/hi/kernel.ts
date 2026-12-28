@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Keep a request open while reviewing it": "समीक्षा के दौरान अनुरोध खुला रखें",
   "Check the workspace pause": "कार्यक्षेत्र के विराम की स्थिति देखें",
   "Pause or resume this workspace": "इस कार्यक्षेत्र को विराम दें या फिर शुरू करें",
   "The workspace changed. Check its status again.": "कार्यक्षेत्र बदल गया है। उसकी स्थिति फिर से देखें।",
@@ -120,7 +121,8 @@ export const hi: Words = {
     "Chausar को उस फ़ोल्डर की पहुँच दें, या कोई और फ़ोल्डर चुनें।",
   "Give the permission a name.": "अनुमति को कोई नाम दें।",
   "Give the workspace a name.": "कार्यक्षेत्र को कोई नाम दें।",
-  "If it is still wanted, it will be asked again.": "अगर अब भी चाहिए होगा, तो फिर पूछा जाएगा।",
+  "Start a new request if you still want this action.":
+    "अगर आप अब भी यह काम करवाना चाहते हैं, तो नया अनुरोध शुरू करें।",
   "List background work": "बैकग्राउंड काम की सूची",
   "List every operation": "हर ऑपरेशन की सूची",
   "List external actions": "बाहरी कार्रवाइयों की सूची",

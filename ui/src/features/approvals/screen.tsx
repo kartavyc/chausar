@@ -5,7 +5,7 @@ import { Button, Empty, List, Load, Page, Row, Section, StateLabel, Status, Time
 import { openPanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
 import { useWho } from "@/features/agents/use-agents";
-import { ApprovalCard } from "./card";
+import { WatchedApproval } from "./watching";
 import { ownPermissionStanding } from "./own-permission";
 import { useWaiting } from "./waiting";
 import { heading } from "./who";
@@ -39,7 +39,7 @@ export default function Approvals() {
         {() => (
           <div className="flex flex-col gap-3">
             {waiting.list.map((a) => (
-              <ApprovalCard key={a.id} approval={a} />
+              <WatchedApproval key={a.id} approval={a} />
             ))}
           </div>
         )}

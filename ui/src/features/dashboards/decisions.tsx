@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Clock3, LockKeyhole } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import type { Approval, Effect } from "@/contracts";
 import { opQuery, useEngine, useHasAll, useStatus, useWorkspace } from "@/engine";
 import { useWho } from "@/features/agents/use-agents";
-import { ApprovalCard } from "@/features/approvals/card";
+import { WatchedApproval } from "@/features/approvals/watching";
 import { heading } from "@/features/approvals/who";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Waiting, clock, cx, date, daysBetween, full, useNow } from "@/kit";
@@ -34,11 +34,23 @@ function useDecisionRevision(id?: string) {
   const engine = useEngine();
   const workspace = useWorkspace().id;
   const [revision, set] = useState(0);
+  const cache = useQueryClient();
   useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = engine.onEvent((e) => {
       if (e.topic !== "approvals" || e.workspace_id !== workspace) return;
       if (id) {
+        // Renewing the deadline must not unmount an edit in progress.
+        if (id === e.entity_id && e.kind === "watching") {
+          const until = (e.data as { expires_at?: unknown } | null)?.expires_at;
+          if (typeof until === "number") {
+            cache.setQueriesData<Approval>(
+              { queryKey: ["approvals.get", workspace, { id }, "dashboard"] },
+              (a) => (a?.state === "pending" && until > a.expires_at ? { ...a, expires_at: until } : a),
+            );
+          }
+          return;
+        }
         // Retire a changed answer immediately without resetting another request's draft.
         if (id === e.entity_id) set((n) => n + 1);
       } else {
@@ -53,7 +65,7 @@ function useDecisionRevision(id?: string) {
       off();
       clearTimeout(timer);
     };
-  }, [engine, workspace, id]);
+  }, [engine, workspace, id, cache]);
   return revision;
 }
 
@@ -312,7 +324,7 @@ function Review({ id, close }: { id: string; close: () => void }) {
       ) : !a || a.id !== id || a.workspace_id !== workspace ? (
         <p role="status">{t("This request is unavailable.")}</p>
       ) : (
-        <ApprovalCard
+        <WatchedApproval
           approval={a.state === "pending" && a.expires_at <= now ? { ...a, state: "expired" } : a}
           all
         />

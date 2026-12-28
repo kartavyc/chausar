@@ -820,6 +820,7 @@ impl Kernel {
             yes: None,
             agent_email_grant: None,
             call: None,
+            approval_deadline: None,
             person_door: None,
             write_check: None,
             optional_fetch: OptionalFetch::Allowed,
@@ -906,6 +907,8 @@ pub struct Ctx {
     agent_email_grant: Option<policy::AgentEmailGrant>,
     /// The agent's tool call this is done for, kept with every receipt it leads to.
     call: Option<String>,
+    /// A workflow step that waits for a decision may have an earlier cutoff.
+    approval_deadline: Option<Ms>,
     /// Recheck the paired device’s grant and the records it named inside writes.
     person_door: Option<Arc<crate::people::Door>>,
     write_check: Option<WriteCheck>,
@@ -1148,6 +1151,22 @@ impl Ctx {
     }
     pub(crate) fn tool_call(&self) -> Option<&str> {
         self.call.as_deref()
+    }
+    /// Only the workflow runner sets this, never a tool argument.
+    pub fn with_approval_wait(mut self, deadline: Option<Ms>) -> Self {
+        self.approval_deadline = Some(deadline.unwrap_or(Ms::MAX));
+        self
+    }
+    fn review_until(&self, tool: &str) -> Option<Ms> {
+        // A side proposal remains available after the turn finishes. Other
+        // synthetic actors (scheduled deliveries, etc.) have no waiting turn.
+        if self.actor.agent_id().is_some()
+            && (self.call.is_some() || tool == approval::native::TOOL)
+            && tool != "messages.request_side_work"
+        {
+            return self.approval_deadline.or(Some(Ms::MAX));
+        }
+        self.approval_deadline
     }
     pub fn with_actor(mut self, a: Actor) -> Self {
         self.actor = a;
@@ -1594,6 +1613,11 @@ impl Ctx {
                 autonomy: self.autonomy_in(tx)?,
                 timezone: tz.as_deref().unwrap_or("Asia/Kolkata"),
             };
+            if self.review_until(&spec.name).is_some()
+                && let Some(error) = approval::expired_call(tx, ws, &self.actor, &spec.name, input)?
+            {
+                return Ok(Err(error));
+            }
             let d = policy::decide(tx, &q)?;
             let d = match d.rule {
                 Rule::Deny => d,
@@ -1621,6 +1645,7 @@ impl Ctx {
                         fixed: self.k.ops().get(&spec.name).is_some_and(|op| op.fixed_approval),
                         ws, tool: &spec.name, title: &spec.title, effect, input, facts,
                         decision: &d, actor: &self.actor, agents: &hands, tool_call: self.tool_call(),
+                        review_until: self.review_until(&spec.name),
                     })?;
                     Ok(Err(Error::new(Code::ApprovalRequired, format!("Waiting for the owner: {}", a.summary))
                         .recovery("The owner has been asked. If they agree it runs exactly as requested and you will be told. Do not repeat it; continue with anything that does not depend on it.")
@@ -1700,6 +1725,11 @@ impl Ctx {
                     autonomy: self.autonomy_in(tx)?,
                     timezone: tz.as_deref().unwrap_or("Asia/Kolkata"),
                 };
+                if self.review_until(&spec.name).is_some()
+                    && let Some(error) = approval::expired_call(tx, ws, &self.actor, &spec.name, input)?
+                {
+                    return Ok(ReviewedCall::Settled(Err(error)));
+                }
                 let mut d = policy::preview(tx, &q)?;
                 if self.is_optional_fetch() && d.rule != Rule::Allow {
                     return Ok(ReviewedCall::Settled(Err(Error::new(Code::Denied, d.because))));
@@ -1807,6 +1837,7 @@ impl Ctx {
                         fixed: self.k.ops().get(&spec.name).is_some_and(|op| op.fixed_approval),
                         ws, tool: &spec.name, title: &spec.title, effect, input, facts,
                         decision: d, actor: &self.actor, agents: q.authors, tool_call: self.tool_call(),
+                        review_until: self.review_until(&spec.name),
                     })?;
                     Err(Error::new(Code::ApprovalRequired, format!("Waiting for the owner: {}", a.summary))
                         .recovery("The owner has been asked. If they agree it runs exactly as requested and you will be told. Do not repeat it; continue with anything that does not depend on it.")

@@ -18,7 +18,11 @@ use sha2::{Digest, Sha256};
 use std::fs::{File, TryLockError};
 use tokio_util::sync::CancellationToken;
 
+mod expiry;
 pub mod native;
+pub(crate) use expiry::{ApprovalExpiry, WatchApproval, expired_call, watch};
+
+const LIFETIME: Ms = 7 * DAY;
 
 pub const TOOL_DISPATCHED: &str = "tool_approval_dispatched";
 pub const TOOL_REVOKED_WHILE_RUNNING: &str = "tool_approval_revoked_while_running";
@@ -155,6 +159,7 @@ pub(crate) struct Ask<'a> {
     pub actor: &'a Actor,
     pub agents: &'a [String],
     pub tool_call: Option<&'a str>,
+    pub review_until: Option<Ms>,
 }
 /// Ask once: the same actor repeating the same call gets the same pending request.
 pub(crate) fn ask(k: &Kernel, tx: &Tx, a: Ask) -> Result<Approval> {
@@ -176,9 +181,11 @@ pub(crate) fn ask(k: &Kernel, tx: &Tx, a: Ask) -> Result<Approval> {
     let id = new_id("apr");
     let summary = a.facts.summary.clone().unwrap_or_else(|| a.title.to_string());
     let delivery = native::initial(a.tool, a.input);
+    let review_until = a.review_until.map(|limit| limit.min(tx.now + LIFETIME));
+    let expires_at = review_until.map_or(tx.now + LIFETIME, |limit| limit.min(tx.now + expiry::UNATTENDED));
     tx.execute(
         "INSERT INTO approvals(id,workspace_id,tool,title,summary,effect,input,facts,because,actor,agents,digest,state,expires_at,created_at,updated_at,native_permission_delivery) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?,?)",
-        params![id, a.ws, a.tool, a.title, summary, crate::db::enum_str(&a.effect)?, a.input.to_string(), serde_json::to_string(a.facts)?, a.decision.because, actor, serde_json::to_string(a.agents)?, digest, tx.now + 7 * DAY, tx.now, tx.now, delivery],
+        params![id, a.ws, a.tool, a.title, summary, crate::db::enum_str(&a.effect)?, a.input.to_string(), serde_json::to_string(a.facts)?, a.decision.because, actor, serde_json::to_string(a.agents)?, digest, expires_at, tx.now, tx.now, delivery],
     )?;
     let mut created = json!({"tool": a.tool, "summary": summary});
     if let Some(source) = &a.facts.approval_source {
@@ -190,8 +197,8 @@ pub(crate) fn ask(k: &Kernel, tx: &Tx, a: Ask) -> Result<Approval> {
     }
     tx.emit(NewEvent::new(a.ws, "approvals", "created", &id, created))?;
     tx.enqueue(
-        NewJob::new(a.ws, "kernel.approval_expiry", json!({"id": id}))
-            .at(tx.now + 7 * DAY)
+        NewJob::new(a.ws, "kernel.approval_expiry", json!({"id": id, "review_until": review_until}))
+            .at(expires_at)
             .dedupe(format!("expiry:{id}")),
     )?;
     get(tx, &id)
@@ -212,11 +219,15 @@ pub(crate) fn already_reviewed(
     input: &Value,
 ) -> Result<Option<Error>> {
     let digest = request_digest(ws, &serde_json::to_string(actor)?, tool, input);
+    // An earlier deadline for an unanswered card must not shorten the
+    // replay protection on a review that already received an answer.
     let mut rows = tx.prepare_cached(
-        "SELECT id, state, because FROM approvals WHERE workspace_id=? AND digest=? AND expires_at>?
-         AND state IN ('pending','approved','done','failed','declined','withdrawn') ORDER BY created_at DESC",
+        "SELECT id, state, because FROM approvals WHERE workspace_id=? AND digest=?
+         AND ((state='pending' AND expires_at>?) OR
+              (state IN ('approved','done','failed','declined','withdrawn') AND created_at>?))
+         ORDER BY created_at DESC",
     )?;
-    let mut rows = rows.query(params![ws, digest, tx.now])?;
+    let mut rows = rows.query(params![ws, digest, tx.now, tx.now - LIFETIME])?;
     while let Some(row) = rows.next()? {
         let because = row.get::<_, String>("because")?;
         if crate::review::asks_owner(&because) {
@@ -370,11 +381,9 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
             crate::hold::require_running(tx, &req.workspace_id)?;
         }
         // The clock decides, not the job that usually does this: that job can be late.
-        if req.state == ApprovalState::Pending && req.expires_at <= tx.now {
-            tx.advance::<ApprovalMachine>(&a.id, ApprovalEvent::Expire, None)?;
-            tx.wake_jobs(&format!("approval:{}", a.id))?;
+        if req.state == ApprovalState::Expired || expiry::expire_due(tx, &req)? {
             return Ok(Err(Error::new(Code::NotAllowedNow, "This request is too old to answer.")
-                .recovery("If it is still wanted, it will be asked again.")));
+                .recovery("Start a new request if you still want this action.")));
         }
         if let Some(now) = current.as_ref().filter(|_| req.state == ApprovalState::Pending)
             && (a.seen.is_none() || a.seen != now.bound || fixed && req.facts.bound != now.bound)
@@ -818,21 +827,6 @@ impl JobHandler for ApprovedCall {
             }
         })
         .await?
-    }
-}
-pub(crate) struct ApprovalExpiry;
-#[async_trait::async_trait]
-impl JobHandler for ApprovalExpiry {
-    async fn run(&self, job: JobCtx) -> Result<Outcome> {
-        let id = job.payload::<crate::op::ById>()?.id;
-        job.k.db().write(|tx| {
-            if get(tx, &id)?.state == ApprovalState::Pending {
-                tx.advance::<ApprovalMachine>(&id, ApprovalEvent::Expire, None)?;
-                tx.wake_jobs(&format!("approval:{id}"))?;
-            }
-            Ok(())
-        })?;
-        Outcome::done()
     }
 }
 /// A call approved just before a crash may or may not have run. Its receipt, if any, says which.

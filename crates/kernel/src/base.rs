@@ -748,6 +748,10 @@ pub(crate) fn register(s: &mut Setup) {
         here(&c, Some(&a.workspace_id), "request", &i.id)?;
         Ok(actions::request(&c, a))
     });
+    o.add(
+        Op::write("approvals.watch", "Keep a request open while reviewing it").ui_only().owner_only(),
+        |c: Ctx, i: approval::WatchApproval| async move { approval::watch(&c, i) },
+    );
     // The same look `approvals.answer` takes, early enough for the owner to see the new price.
     o.add(
         Op::read("approvals.preview", "Look at an edited request").ui_only(),

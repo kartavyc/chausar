@@ -9,7 +9,7 @@ import { useResponsiblePeople } from "@/features/work/people";
 import { needsActionReview, taskProblem } from "@/features/work/words";
 import { Link, go } from "@/shell/router";
 import { Face, useAgents } from "@/features/agents/use-agents";
-import { ApprovalCard } from "@/features/approvals/card";
+import { WatchedApproval } from "@/features/approvals/watching";
 import type { Need } from "./use-needs-you";
 import { agentName } from "@/features/agents/names";
 import { useMay } from "@/shell/role";
@@ -26,7 +26,7 @@ export function NeedsYou({ list }: { list: Need[] }) {
     <section aria-label={t("Needs you")} className="mb-5 flex flex-col gap-3 last:mb-0">
       {shown.map((n) =>
         n.kind === "approval" ? (
-          <ApprovalCard key={n.key} approval={n.approval} />
+          <WatchedApproval key={n.key} approval={n.approval} />
         ) : n.kind === "wait" ? (
           <Held key={n.key} need={n} />
         ) : (

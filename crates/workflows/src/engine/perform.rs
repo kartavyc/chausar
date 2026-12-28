@@ -41,12 +41,14 @@ struct Work {
     fresh: bool,
     /// When this turn was first claimed.
     since: Ms,
+    approval_deadline: Option<Ms>,
     /// How far it may go, worked out when the step begins.
     reach: Option<Reach>,
 }
 impl Work {
-    fn actor(&self) -> Actor {
-        self.run.actor(&self.step.tag(), self.reach.clone())
+    fn context(&self, k: &Kernel) -> chausar_kernel::Ctx {
+        let actor = self.run.actor(&self.step.tag(), self.reach.clone());
+        k.ctx(actor, Some(&self.run.workspace_id)).with_approval_wait(self.approval_deadline)
     }
     fn resume(&self, key: &str) -> Option<&Value> {
         self.step.resume.as_ref()?.get(key)
@@ -153,7 +155,16 @@ fn claim(tx: &Tx, t: &Turn) -> Result<Option<Work>> {
         store::put_step(tx, &step)?;
         step.state = tx.advance::<StepMachine>(&step.id, StepEvent::Start, None)?;
     }
-    Ok(Some(Work { run, step, node, fresh, since, reach: None }))
+    let run_limit = plan
+        .def
+        .settings
+        .timeout_minutes
+        .filter(|m| *m > 0)
+        .zip(run.started_at)
+        .map(|(m, at)| at + Ms::from(m) * MINUTE);
+    let step_limit = node.timeout_secs.filter(|s| *s > 0).map(|s| since + Ms::from(s) * SECOND);
+    let approval_deadline = run_limit.into_iter().chain(step_limit).min();
+    Ok(Some(Work { run, step, node, fresh, since, reach: None, approval_deadline }))
 }
 
 /// Fill in the step's settings. The result is saved, so every later try does exactly the same.
@@ -198,10 +209,14 @@ fn prepare(tx: &Tx, run: &Run, plan: &Plan, node: &Node, iter: &str) -> Result<V
                 && expr::plain_path(&c.prompt).is_some_and(|p| p.starts_with("trigger."));
             let prompt = if own { text(&c.prompt)? } else { expr::prompt(&c.prompt, &ctx)? };
             let context = c.context.as_ref().map(|x| expr::fill_all(x, &ctx)).transpose()?;
-            json!({
+            let mut input = json!({
                 "prompt": prompt, "context": context, "agent_id": some(&c.agent_id)?,
                 "conversation_id": some(&c.conversation_id)?, "budget_micros": c.budget_micros,
-            })
+            });
+            if crate::routines::task_review::occurrence(tx, run)? {
+                input["tools"] = json!([]);
+            }
+            input
         }
         other => return Err(Error::internal(format!("{} has no work of its own", other.as_str()))),
     })
@@ -311,7 +326,7 @@ struct Call<'a> {
 }
 
 async fn call(k: &Kernel, w: &Work, name: &str, mut input: Value, light: &CancellationToken) -> Report {
-    let ctx = k.ctx(w.actor(), Some(&w.run.workspace_id));
+    let ctx = w.context(k);
     let probe = ctx.clone().with_cancel(light.clone());
     if let Ok(spec) = probe.tool(name).await {
         Shape::new(spec.input_schema, true).fit(&mut input);
@@ -708,7 +723,7 @@ pub(super) fn ask_input(run: &Run, step: &Step, node: &Node, cfg: &AgentConfig, 
         i.insert("output_schema".into(), shape::fields_schema(&cfg.answer));
     }
     // A model only thinks. An agent has its own tools, which must be said: left out means none.
-    let tools = if node.kind == Kind::Model { json!([]) } else { json!(["*"]) };
+    let tools = if node.kind == Kind::Model || input["tools"].is_array() { json!([]) } else { json!(["*"]) };
     i.insert("tools".into(), tools);
     i.insert("title".into(), json!(format!("{}: {}", run.title, node.label())));
     i.insert("background".into(), json!(true));
@@ -729,7 +744,7 @@ async fn ask(k: &Kernel, w: &Work, request: Value) -> Result<String> {
             let agent = request["agent_id"].as_str().unwrap_or_default().to_owned();
             (k.ext::<chausar_server::RoutineScriptAgent>(), w.run.workspace_id.clone(), agent)
         });
-    let ctx = k.ctx(w.actor(), Some(&w.run.workspace_id)).with_write_check(move |db| {
+    let ctx = w.context(k).with_write_check(move |db| {
         let step = store::step(db, &id)?;
         if step.turn != turn || step.state != StepState::Running {
             return Err(Error::new(Code::Cancelled, "Stopped."));

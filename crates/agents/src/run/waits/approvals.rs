@@ -183,6 +183,9 @@ struct Approvals;
 #[async_trait::async_trait]
 impl Subscriber for Approvals {
     async fn on_event(&self, k: &Kernel, e: &Event) -> Result<()> {
+        if e.kind == "watching" {
+            return Ok(());
+        }
         let a = match k.db().read(|c| approval::get(c, &e.entity_id)) {
             Ok(a) => a,
             Err(_) => return Ok(()),
@@ -222,7 +225,7 @@ impl Subscriber for Approvals {
                     }
                 }
                 ApprovalState::Declined => format!("The owner said no to: {asked}.{note} Do not look for another way to do the same thing. Carry on without it, or adjust if they said how."),
-                ApprovalState::Expired => format!("Nobody answered in time about: {asked}. It was not done."),
+                ApprovalState::Expired => format!("Nobody answered in time about: {asked}. It was not done. Do not repeat the request or try another route."),
                 ApprovalState::Withdrawn => format!("The request was withdrawn: {asked}. It was not done."),
             };
             crate::toolbox::settle_asked(tx, &a)?;

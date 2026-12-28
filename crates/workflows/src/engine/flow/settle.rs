@@ -162,10 +162,14 @@ impl Flow<'_, '_> {
                             None => e.recovery("Change the step, or give it another path for when it fails."),
                         })
                     }
-                    ApprovalState::Expired | ApprovalState::Withdrawn => Verdict::Fail(match a.answer_note {
+                    ApprovalState::Expired => Verdict::Fail(
+                        Error::new(Code::Denied, format!("Nobody agreed in time to: {}", a.summary))
+                            .recovery("Change the step, or give it another path for when it fails."),
+                    ),
+                    ApprovalState::Withdrawn => Verdict::Fail(match a.answer_note {
                         // Taken back for a reason of its own: it would not be asked again.
-                        Some(why) if a.state == ApprovalState::Withdrawn => Error::new(Code::Denied, why),
-                        _ => Error::new(Code::Denied, format!("Nobody agreed in time to: {}", a.summary))
+                        Some(why) => Error::new(Code::Denied, why),
+                        None => Error::new(Code::Denied, format!("Nobody agreed in time to: {}", a.summary))
                             .recovery("Continue the run to be asked again."),
                     }),
                 };
