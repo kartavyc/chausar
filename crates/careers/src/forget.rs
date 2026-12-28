@@ -145,6 +145,33 @@ fn them(c: &Connection, f: &Forget) -> Result<(Vec<String>, Vec<String>)> {
     ))
 }
 
+/// A reviewed Switchkar fee binds a buyer to the candidate even after their addresses change.
+fn reviewed_fee_parties(c: &Connection, ws: &str, ids: &[&str]) -> Result<Vec<String>> {
+    let pairs: Vec<[String; 2]> = all(
+        c,
+        "SELECT DISTINCT candidate.id, buyer.id FROM objects desk
+         JOIN careers_candidates candidate ON candidate.workspace_id=desk.workspace_id
+            AND candidate.id=desk.fields ->> '$.candidate' AND candidate.ref=desk.fields ->> '$.ref'
+         JOIN objects buyer ON buyer.workspace_id=desk.workspace_id AND buyer.type='customer'
+            AND buyer.id=desk.fields ->> '$.customer'
+         JOIN object_changes review ON review.workspace_id=desk.workspace_id AND review.object_id=desk.id
+            AND review.kind='updated' AND review.source='playbooks.job_search_fee_bind:price_reviewed'
+            AND review.changes ->> '$.customer.to'=buyer.id
+            AND json_type(review.changes,'$.fee_charge.to')='text'
+         WHERE desk.workspace_id=?1 AND desk.type='js_client' AND desk.merged_into IS NULL
+           AND candidate.name<>'Erased'
+           AND (candidate.id IN (SELECT value FROM json_each(?2))
+                OR buyer.id IN (SELECT value FROM json_each(?2)))
+           AND NOT EXISTS (SELECT 1 FROM object_changes later
+               WHERE later.workspace_id=desk.workspace_id AND later.object_id=desk.id AND later.id>review.id
+                 AND (json_type(later.changes,'$.candidate') IS NOT NULL
+                      OR json_type(later.changes,'$.ref') IS NOT NULL))",
+        params![ws, serde_json::to_string(ids)?],
+        |r| Ok([r.get(0)?, r.get(1)?]),
+    )?;
+    Ok(pairs.into_iter().flatten().collect())
+}
+
 /// What else this module knows about the same person: how to reach them, the sign-up they came
 /// from, and the copies of their records that others can see.
 pub fn also_known(c: &Connection, f: &Forget) -> Result<Known> {
@@ -154,6 +181,9 @@ pub fn also_known(c: &Connection, f: &Forget) -> Result<Known> {
     let has_desk =
         opt(c, "SELECT 1 FROM sqlite_schema WHERE name='objects' AND type='table'", [], |_| Ok(()))?
             .is_some();
+    if has_desk {
+        k.record_ids.extend(reviewed_fee_parties(c, ws, &f.ids())?);
+    }
     for id in candidates {
         if has_desk {
             k.record_ids.extend(strings(

@@ -117,7 +117,8 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
     // record's id must survive in the invoices that point at it.
     let no_ids = Forget { record_id: String::new(), other_ids: vec![], copies: vec![], ..f.clone() };
     let who = Who::new(&no_ids)?;
-    // Issued money documents must show the buyer's name and address; only email and phone go.
+    // Preserve names on issued billing documents. Payment paper has its own payer snapshot,
+    // so the ledger title, reference and history need no separate copy of the name.
     let reach = Who::new(&Forget { names: vec![], ..no_ids.clone() })?;
     let drafts = drafts::plan(tx, f)?;
     let mut kept = Vec::new();
@@ -187,6 +188,13 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
     }
     if !stubs.is_empty() {
         kept.push(money_kept(tx, ws, issued)?);
+        // An unrelated Desk file can still have an old, unreviewed billing link. Its editable
+        // relation must go along with the link row, even though Money still needs the buyer id.
+        tx.execute(
+            "UPDATE objects SET fields=json_remove(fields,'$.customer') WHERE workspace_id=?1
+             AND type='js_client' AND fields ->> '$.customer' IN (SELECT value FROM json_each(?2))",
+            params![ws, serde_json::to_string(&stubs)?],
+        )?;
     }
     // Other records lose their pointers to what was deleted.
     let all_gone = serde_json::to_string(&gone)?;
@@ -216,7 +224,7 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
         )?;
     }
     // Their values leave every other record, its history and the search index. Records linked to
-    // them also lose a first name alone; issued money documents keep names.
+    // them also lose a first name alone, outside final money documents.
     let linked: Vec<String> = related.iter().map(|o| o.id.clone()).chain(touched).collect();
     let rows: Vec<Row> = {
         let mut q = tx.prepare(
@@ -230,7 +238,7 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
     for (id, ty, state, title, fields, lineage) in rows {
         let final_doc = matches!(ty.as_str(), "invoice" | "credit_note" | "payment" | "refund")
             && !matches!(state.as_deref(), Some("draft") | Some("discarded"));
-        let m = if final_doc { &reach } else { &who };
+        let m = if final_doc && ty != "payment" { &reach } else { &who };
         let close = linked.contains(&id) && !final_doc;
         let clear = |t: &str| if close { m.text_linked(t) } else { m.text(t) };
         let mut hit = false;
@@ -248,7 +256,7 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
             objects::reindex(tx, ws, &id)?;
         }
     }
-    let finals = "object_id IN (SELECT id FROM objects WHERE type IN ('invoice','credit_note','payment','refund') AND coalesce(state,'') NOT IN ('draft','discarded'))";
+    let finals = "object_id IN (SELECT id FROM objects WHERE type IN ('invoice','credit_note','refund') AND coalesce(state,'') NOT IN ('draft','discarded'))";
     scrub_table_where(tx, "object_changes", "id", &["changes", "source"], Some(ws), &reach, finals)?;
     scrub_table_where(
         tx,
