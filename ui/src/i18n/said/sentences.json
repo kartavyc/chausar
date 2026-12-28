@@ -677,6 +677,10 @@
       "crate": "workflows"
     },
     {
+      "text": "A one-way fingerprint keeps them from being contacted again.",
+      "crate": "business"
+    },
+    {
       "text": "A paired device already has access to this personal workspace. Review its access first.",
       "crate": "server"
     },
@@ -1185,6 +1189,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Addresses",
+      "crate": "business"
+    },
+    {
       "text": "Adjust the caption boundaries first, or keep the current caption times.",
       "crate": "content"
     },
@@ -1471,6 +1479,10 @@
     {
       "text": "An interactive shell. Whatever is typed into it later runs with the access below; it is not shown now.",
       "crate": "files"
+    },
+    {
+      "text": "An interrupted bill could not be linked to an invoice. Review the customer's invoices in Money.",
+      "crate": "market"
     },
     {
       "text": "An interview has a time, and they should confirm it.",
@@ -2381,10 +2393,6 @@
       "crate": "careers"
     },
     {
-      "text": "Candidate's reply",
-      "crate": "market"
-    },
-    {
       "text": "Cannot be judged",
       "crate": "market"
     },
@@ -2809,6 +2817,10 @@
       "crate": "server"
     },
     {
+      "text": "Chausar could not complete the saved sign-in request.",
+      "crate": "server"
+    },
+    {
       "text": "Chausar could not confirm whether this step happened. It will not run again.",
       "crate": "business"
     },
@@ -2819,6 +2831,10 @@
     {
       "text": "Chausar could not reach this computer's secure storage.",
       "crate": "cli"
+    },
+    {
+      "text": "Chausar could not verify who sent this reply. By approving, you confirm that you contacted the candidate through a separate trusted channel and verified they sent this exact reply, agreed to this fee and gave this invoice address and state.",
+      "crate": "market"
     },
     {
       "text": "Chausar counts each of its tools as sending until you say otherwise, so agents ask you first.",
@@ -3063,6 +3079,10 @@
     {
       "text": "Check for newly installed AI programs",
       "crate": "providers"
+    },
+    {
+      "text": "Check its customer, lines, currency and tax before billing again.",
+      "crate": "market"
     },
     {
       "text": "Check on-device transcription",
@@ -3458,6 +3478,14 @@
     },
     {
       "text": "Check what is being sent.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Check what the agent did, add a note when continuing its work, and wait for it to finish.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Check what the agent did.",
       "crate": "workflows"
     },
     {
@@ -4143,6 +4171,10 @@
     {
       "text": "Choose one from your WhatsApp account, with its language.",
       "crate": "careers"
+    },
+    {
+      "text": "Choose one invoice or split the payment across invoices.",
+      "crate": "business"
     },
     {
       "text": "Choose one local package.json by path or file ID.",
@@ -5599,6 +5631,10 @@
     {
       "text": "Email attachments can total up to 20 MB.",
       "crate": "connect"
+    },
+    {
+      "text": "Email reply",
+      "crate": "market"
     },
     {
       "text": "Email sign-in is unavailable. Try again later.",
@@ -7370,6 +7406,14 @@
     },
     {
       "text": "Issue it first. A paid or voided invoice takes no more payments.",
+      "crate": "business"
+    },
+    {
+      "text": "Issued money records kept ({n}). If you are {applies_to}, {law} says to {rule} (source: {source}).",
+      "crate": "business"
+    },
+    {
+      "text": "Issued money records kept ({n}). Tax law usually requires keeping them for several years. Check the rule where you are registered.",
       "crate": "business"
     },
     {
@@ -10905,6 +10949,10 @@
       "crate": "agents"
     },
     {
+      "text": "Open runs of the old fee letter and candidate reply workflows will stop. Their pending questions and fee drafts that have yet to start sending will be cancelled. Review any waiting replies in your desk mailbox. For a new agreement, send the fee again with the updated workflow.",
+      "crate": "market"
+    },
+    {
       "text": "Open the agent's work to see how far it got, then continue the run.",
       "crate": "workflows"
     },
@@ -10933,8 +10981,16 @@
       "crate": "business"
     },
     {
+      "text": "Open the invoice and review the current billing details before issuing.",
+      "crate": "business"
+    },
+    {
       "text": "Open the invoice and save its lines again.",
       "crate": "business"
+    },
+    {
+      "text": "Open the issued document in Money or Files to review it.",
+      "crate": "files"
     },
     {
       "text": "Open the latest draft before changing this routine.",
@@ -10959,6 +11015,10 @@
     {
       "text": "Open the money summary",
       "crate": "business"
+    },
+    {
+      "text": "Open the original run, check what happened, and add a note about what still needs to be done before continuing.",
+      "crate": "agents"
     },
     {
       "text": "Open the page again.",
@@ -13211,6 +13271,10 @@
     {
       "text": "Run image, video and audio models from Replicate in the content studio.",
       "crate": "connect"
+    },
+    {
+      "text": "Run playbook billing again to check this draft first.",
+      "crate": "market"
     },
     {
       "text": "Run steps on one page",
@@ -17149,6 +17213,14 @@
       "crate": "dashboards"
     },
     {
+      "text": "The agent's result could not be checked.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The agent's work needs to be checked.",
+      "crate": "workflows"
+    },
+    {
       "text": "The agent’s picture changed. Open it again before saving.",
       "crate": "agents"
     },
@@ -17299,6 +17371,10 @@
     {
       "text": "The business in this file could not be read.",
       "crate": "market"
+    },
+    {
+      "text": "The buyer details from the time of issue are unavailable.",
+      "crate": "business"
     },
     {
       "text": "The calendar account changed.",
@@ -17569,6 +17645,10 @@
       "crate": "browser"
     },
     {
+      "text": "The draft invoice does not match the playbook bill.",
+      "crate": "market"
+    },
+    {
       "text": "The draft, team or lead changed. Review the recipients again.",
       "crate": "agents"
     },
@@ -17603,6 +17683,14 @@
     {
       "text": "The event must end after it starts.",
       "crate": "connect"
+    },
+    {
+      "text": "The fee letter still needs to be linked to the candidate file.",
+      "crate": "market"
+    },
+    {
+      "text": "The fee reply needs both a postal address and a state for the invoice.",
+      "crate": "market"
     },
     {
       "text": "The field \"{key}\" appears twice.",
@@ -17809,6 +17897,10 @@
       "crate": "market"
     },
     {
+      "text": "The invoice's billing details changed after approval.",
+      "crate": "business"
+    },
+    {
       "text": "The job posting changed after this application was prepared.",
       "crate": "careers"
     },
@@ -17927,6 +18019,18 @@
     {
       "text": "The mail account or the selected email changed. Check them and try again.",
       "crate": "connect"
+    },
+    {
+      "text": "The mail provider supplied no sender verification for this fee reply.",
+      "crate": "market"
+    },
+    {
+      "text": "The mail provider verified a different sender for this fee reply.",
+      "crate": "market"
+    },
+    {
+      "text": "The mail provider verified that this reply came from the candidate's confirmed email address.",
+      "crate": "market"
     },
     {
       "text": "The mail server confirmed {count} of {count2} moves.",
@@ -18121,6 +18225,14 @@
       "crate": "careers"
     },
     {
+      "text": "The original agent run is unavailable.",
+      "crate": "workflows"
+    },
+    {
+      "text": "The original billing name, address and tax details saved at issue stay on issued invoices and credit notes. A standalone receipt keeps only the payer's name as billing identity.",
+      "crate": "business"
+    },
+    {
       "text": "The original chart or table is no longer available.",
       "crate": "dashboards"
     },
@@ -18293,6 +18405,10 @@
       "crate": "agents"
     },
     {
+      "text": "The owner reviews the candidate's fee reply and billing customer together.",
+      "crate": "business"
+    },
+    {
       "text": "The owner reviews the fee reply and the new billing customer together.",
       "crate": "market"
     },
@@ -18417,6 +18533,10 @@
       "crate": "market"
     },
     {
+      "text": "The payment customer must match every invoice it pays.",
+      "crate": "business"
+    },
+    {
       "text": "The payment provider confirmed this payment.",
       "crate": "careers"
     },
@@ -18522,6 +18642,10 @@
     },
     {
       "text": "The playbook or the answers changed since the preview the owner agreed to.",
+      "crate": "market"
+    },
+    {
+      "text": "The playbook update stopped this old fee workflow.",
       "crate": "market"
     },
     {
@@ -20177,6 +20301,10 @@
       "crate": "careers"
     },
     {
+      "text": "This fee letter is out of date. Prepare a new fee letter before sending.",
+      "crate": "market"
+    },
+    {
       "text": "This field takes a password, card number or code. Only the owner types those.",
       "crate": "browser"
     },
@@ -20891,6 +21019,10 @@
     {
       "text": "This task can only use the open app you selected.",
       "crate": "computer"
+    },
+    {
+      "text": "This task needs a review of an action that may have happened.",
+      "crate": "agents"
     },
     {
       "text": "This team is already saved. Open it to continue.",
@@ -21913,6 +22045,10 @@
       "crate": "business"
     },
     {
+      "text": "Use the original document if you saved a copy.",
+      "crate": "business"
+    },
+    {
       "text": "Use the same version on both computers, then export it again.",
       "crate": "server"
     },
@@ -21927,6 +22063,10 @@
     {
       "text": "Use the shared workspace naming control to change this name.",
       "crate": "server"
+    },
+    {
+      "text": "Use the updated Job search fee workflow or ask the owner to review the candidate file.",
+      "crate": "business"
     },
     {
       "text": "Use this computer or a securely connected owner device for agent calls.",
@@ -22462,10 +22602,6 @@
     },
     {
       "text": "What the computer may tell you by itself",
-      "crate": "business"
-    },
-    {
-      "text": "What the law needs on issued invoices, and a one-way fingerprint so they are not contacted again",
       "crate": "business"
     },
     {

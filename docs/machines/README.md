@@ -2035,8 +2035,10 @@ stateDiagram-v2
     checking --> failed: fail
     checking --> stopped: stop
     blocked --> working: resume
+    blocked --> failed: fail
     blocked --> stopped: stop
     over_budget --> queued: retry
+    over_budget --> failed: fail
     over_budget --> stopped: stop
     failed --> queued: retry
     failed --> stopped: stop

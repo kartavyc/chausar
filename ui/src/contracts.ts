@@ -454,6 +454,8 @@ export type AgentUpdate = {
   hidden?: boolean | null;
   /** Reject a stale edit if the saved selection no longer matches what the owner saw. */
   expected_skills?: string[] | null;
+  /** All limits shown when editing one of them. An empty object means no limits were set. */
+  expected_budget?: Budget | null;
   /** Required with chat_color. Use the agent's current colour, or empty for the default. */
   expected_chat_color?: string | null;
   expected_name?: string | null;
@@ -3472,7 +3474,7 @@ export type CopyGeneration = {
 
 export type Count = {
   n: number;
-  /** The customers counted. */
+  /** The customers counted whose records are still visible. */
   ids: string[];
 };
 
@@ -6580,7 +6582,7 @@ export type Inventory = {
   assignments: Assignment[];
 };
 
-export type InvoiceInput = {
+export type InvoiceDraft = {
   /** Leave out to create a draft; give it to change one. */
   id?: string | null;
   /** Who pays. Taken from the order when invoicing one. */
@@ -6602,6 +6604,8 @@ export type InvoiceInput = {
   /** Whether tax on this supply is payable by the buyer (reverse charge). Printed on the paper. */
   reverse_charge?: boolean | null;
   version?: number | null;
+  /** A claim reserved by playbook billing for these exact invoice terms. */
+  bill_key?: string | null;
 };
 
 export type Is = {
@@ -10324,6 +10328,7 @@ export type PaymentInput = {
   /** `bank_transfer upi card cash cheque payment_link other`. A cheque waits until it clears. */
   method?: string | null;
   received_on?: string | null;
+  /** The payer of a standalone payment. For invoice payments the invoices determine the customer. */
   customer?: string | null;
   /** Settle this one invoice, up to what is left on it. */
   invoice?: string | null;
@@ -16496,6 +16501,8 @@ export type Task = {
   result?: string | null;
   /** What is in the way, when it is stuck or failed. */
   problem?: string | null;
+  /** The current attempt must be reviewed and continued from its original run. */
+  review_required?: boolean;
   state: TaskState;
   origin: string;
   created_at: number;
@@ -18599,7 +18606,7 @@ export type WorkflowFile = {
 export type WorkflowFix = {
   kind: WorkflowFixKind;
   text: string;
-  /** The app to connect, or the request to answer. */
+  /** The app to connect, request to answer, or agent run to review. */
   target?: string | null;
 };
 
@@ -19190,6 +19197,12 @@ export type WorkflowVersion = {
   hands?: WorkflowHand[];
   created_at: number;
   updated_at: number;
+};
+
+export type WorkflowVersions = {
+  id: string;
+  /** To read older versions, pass the last version number from the previous page. */
+  before?: number | null;
 };
 
 export type WorkflowView = {
@@ -21134,11 +21147,11 @@ export interface Ops {
   /** Check a GSTIN (read) */
   "money.gstin_check": { input: GstinCheck; output: GstinChecked };
   /** Draft an invoice (write) */
-  "money.invoice_create": { input: InvoiceInput; output: Object };
+  "money.invoice_create": { input: InvoiceDraft; output: Object };
   /** Issue an invoice (publish) */
   "money.invoice_issue": { input: Issue2; output: Object };
   /** Change a draft invoice (write) */
-  "money.invoice_update": { input: InvoiceInput; output: Object };
+  "money.invoice_update": { input: InvoiceDraft; output: Object };
   /** Cancel an invoice (write) */
   "money.invoice_void": { input: WithReason; output: Object };
   /** Accept an offer (write) */
@@ -21980,7 +21993,7 @@ export interface Ops {
   /** List the values a step can use (read) */
   "workflows.values": { input: WorkflowValuesQuery; output: WorkflowOfferGroup[] };
   /** List the versions of a workflow (read) */
-  "workflows.versions": { input: ById; output: WorkflowVersion[] };
+  "workflows.versions": { input: WorkflowVersions; output: WorkflowVersion[] };
   /** Remove a web secret (admin) */
   "workflows.web_secret_remove": { input: ByName; output: Done };
   /** Save a web secret (admin) */

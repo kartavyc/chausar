@@ -6310,6 +6310,11 @@
       ],
       [
         "blocked",
+        "fail",
+        "failed"
+      ],
+      [
+        "blocked",
         "stop",
         "stopped"
       ],
@@ -6317,6 +6322,11 @@
         "over_budget",
         "retry",
         "queued"
+      ],
+      [
+        "over_budget",
+        "fail",
+        "failed"
       ],
       [
         "over_budget",
