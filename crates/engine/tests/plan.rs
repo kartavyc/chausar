@@ -15,13 +15,13 @@ use std::time::Duration;
 const HELD: &str = "The owner wants to see your plan";
 const APPROVED: &str = "The owner approved your plan";
 fn plan() -> Step {
-    call("runs.plan", json!({ "steps": [{ "text": "Write the customer down", "state": "active" }] }))
+    call("runs.plan", json!({ "steps": [{ "text": "Write the contact down", "state": "active" }] }))
 }
-fn customer(name: &str) -> Value {
-    json!({ "type": "customer", "fields": { "name": name } })
+fn contact(name: &str) -> Value {
+    json!({ "type": "person", "fields": { "name": name } })
 }
 fn change() -> Step {
-    call("objects.create", customer("Planned Change"))
+    call("objects.create", contact("Planned Change"))
 }
 
 type Steps = Arc<Mutex<Vec<Step>>>;
@@ -95,8 +95,8 @@ impl Desk {
         let q = key.strip_prefix("question:").expect("a question");
         self.ok("messages.answer", json!({ "id": q, "answer": "Yes, start" })).await;
     }
-    async fn customers(&self) -> usize {
-        let all = self.ok("objects.query", json!({ "type": "customer" })).await;
+    async fn contacts(&self) -> usize {
+        let all = self.ok("objects.query", json!({ "type": "person" })).await;
         all.to_string().matches("\"name\":\"Planned ").count()
     }
     /// Every row of every table, to see that nothing changed. `but` are left out.
@@ -162,16 +162,16 @@ const FIRST: &[(&str, &str)] = &[
 async fn nothing_is_set_going_anywhere_before_the_yes() {
     let d = Desk::new(vec![]).await;
     d.plan_first(true).await;
-    let put = json!({ "id": "work", "kind": "tool", "config": { "tool": "objects.create", "input": customer("Planned by workflow") } });
+    let put = json!({ "id": "work", "kind": "tool", "config": { "tool": "objects.create", "input": contact("Planned by workflow") } });
     let wf = d.ok("workflows.save", json!({ "title": "Add one", "definition": flow(put) })).await;
     d.ok("workflows.publish", json!({ "id": wf["id"] })).await;
     let daily = json!({
         "title": "Every day", "schedule": { "at": "2026-12-28T15:00" },
-        "do": { "op": "objects.create", "input": customer("Planned by routine") },
+        "do": { "op": "objects.create", "input": contact("Planned by routine") },
     });
     let routine = d.ok("routines.save", daily.clone()).await;
     let helper = id(&d.ok("agents.create", json!({ "name": "Helper", "autonomy": "autonomous" })).await);
-    let put = json!({ "type": "customer", "fields": { "name": "Planned by plan" } });
+    let put = contact("Planned by plan");
     let all: Vec<(&str, Value)> = vec![
         ("objects.create", put),
         ("workflows.run", json!({ "id": wf["id"] })),
@@ -192,7 +192,7 @@ async fn nothing_is_set_going_anywhere_before_the_yes() {
     *d.tries.lock().expect("tries") = all.iter().map(|(op, i)| call(op, i.clone())).collect();
     let own = [BOOKS, WORK].concat();
     let before = d.rows(&own);
-    let run = d.say("Add the customer").await;
+    let run = d.say("Add the contact").await;
     let r = d.asked("the plan", &run).await;
     let results = d.brain.last().expect("a turn").results;
     for ((op, _), r) in all.iter().zip(&results) {
@@ -205,7 +205,7 @@ async fn nothing_is_set_going_anywhere_before_the_yes() {
     assert!(changed.is_empty(), "changed before the yes: {changed:?}");
     d.yes(&r).await;
     d.until("the work", &run, |r| r["state"] == "done").await;
-    assert_eq!(d.customers().await, 1, "it goes ahead after the yes");
+    assert_eq!(d.contacts().await, 1, "it goes ahead after the yes");
 }
 
 /// Findings 30 and 31, and the same for work that a workflow or a routine asked for.
@@ -221,18 +221,18 @@ async fn work_shows_its_plan_whoever_set_it_going() {
         d.plan_first(!under_way).await;
         let run = match how {
             "blocked" | "failed" => {
-                let run = d.say("Add the customer").await;
+                let run = d.say("Add the contact").await;
                 d.until(how, &run, |r| r["state"] == how).await;
                 d.plan_first(true).await;
                 d.ok("runs.resume", json!({ "id": run })).await;
                 run
             }
             "asked with tools" => {
-                let i = json!({ "agent_id": d.lead, "prompt": "Add the customer", "tools": ["*"], "background": true });
+                let i = json!({ "agent_id": d.lead, "prompt": "Add the contact", "tools": ["*"], "background": true });
                 d.ok("agents.ask", i).await["run_id"].as_str().expect("a run").into()
             }
             "workflow" => {
-                let ask = json!({ "agent_id": d.lead, "prompt": "Add the customer" });
+                let ask = json!({ "agent_id": d.lead, "prompt": "Add the contact" });
                 let def = flow(json!({ "id": "work", "kind": "agent", "config": ask }));
                 let wf = d.ok("workflows.save", json!({ "title": "Nightly", "definition": def })).await;
                 d.ok("workflows.publish", json!({ "id": wf["id"] })).await;
@@ -242,7 +242,7 @@ async fn work_shows_its_plan_whoever_set_it_going() {
             _ => {
                 let r = json!({
                     "title": "Every day", "schedule": { "at": "2026-12-28T15:00" },
-                    "do": { "agent_id": d.lead, "prompt": "Add the customer" },
+                    "do": { "agent_id": d.lead, "prompt": "Add the contact" },
                 });
                 let r = d.ok("routines.save", r).await;
                 d.ok("routines.run_now", json!({ "id": r["id"] })).await;
@@ -250,12 +250,12 @@ async fn work_shows_its_plan_whoever_set_it_going() {
             }
         };
         let r = d.asked(how, &run).await;
-        assert_eq!(d.customers().await, 0, "{how}: changed without a yes");
+        assert_eq!(d.contacts().await, 0, "{how}: changed without a yes");
         let refused = d.brain.last().expect("a turn").results[0].clone().expect_err(how);
         assert_eq!(refused.code, Code::Denied, "{how}: {refused:?}");
         d.yes(&r).await;
         d.until(how, &run, |r| r["state"] == "done").await;
-        assert_eq!(d.customers().await, 1, "{how}: it goes ahead after the yes");
+        assert_eq!(d.contacts().await, 1, "{how}: it goes ahead after the yes");
     }
 }
 async fn started(d: &Desk) -> String {
@@ -275,7 +275,7 @@ async fn started(d: &Desk) -> String {
 async fn looking_changes_nothing() {
     let d = Desk::new(vec![]).await;
     d.plan_first(true).await;
-    let run = d.say("Add the customer").await;
+    let run = d.say("Add the contact").await;
     d.asked("the plan", &run).await;
     let me = Actor::Agent { agent_id: d.lead.clone(), run_id: run };
     let agent: Ctx = d.k.ctx(me, Some(&d.ws));
@@ -348,7 +348,7 @@ fn fill(s: &Value, defs: &Value, id: &str, name: &str) -> Value {
     let kind = s["type"].as_array().map_or(&s["type"], |a| &a[0]);
     match kind.as_str().unwrap_or("null") {
         "string" if name.ends_with("id") => json!(id),
-        "string" if name == "type" => json!("customer"),
+        "string" if name == "type" => json!("person"),
         "string" => json!("x"),
         "integer" | "number" => json!(1),
         "boolean" => json!(true),

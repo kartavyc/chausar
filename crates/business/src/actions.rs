@@ -172,9 +172,11 @@ pub fn press(
     let ws = c.workspace()?.to_string();
     let now = c.k.now();
     let (object, t) = c.read(|db| {
-        let o = objects::get(db, &ws, id, false, false, now)?;
-        let t = types::get(db, &ws, &o.type_)?;
-        Ok((o, t))
+        objects::read_record(db, &ws, id, c.bound(), |db| {
+            let o = objects::get(db, &ws, id, false, false, now)?;
+            let t = types::get(db, &ws, &o.type_)?;
+            Ok((o, t))
+        })
     })?;
     let a = t
         .actions

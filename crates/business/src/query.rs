@@ -375,12 +375,7 @@ fn where_clause(
     today: NaiveDate,
 ) -> Result<Built> {
     let mut params: Vec<Sql> = vec![Sql::Text(ws.into()), Sql::Text(t.name.clone())];
-    let mut parts = vec![
-        "o.workspace_id = ?".to_string(),
-        "o.type = ?".into(),
-        "o.merged_into IS NULL".into(),
-        objects::visible_sql("o"),
-    ];
+    let mut parts = vec!["o.workspace_id = ?".to_string(), "o.type = ?".into(), objects::live_sql("o")];
     if !q.include_archived {
         parts.push("o.archived_at IS NULL".into());
     }
@@ -416,7 +411,7 @@ fn where_clause(
                 "EXISTS (SELECT 1 FROM object_links l JOIN objects r ON r.id = l.to_id
                 WHERE l.from_id = o.id AND l.workspace_id = o.workspace_id AND r.workspace_id = o.workspace_id
                 AND l.rel = '{rel}' AND {} AND {cond})",
-                objects::visible_sql("r")
+                objects::live_sql("r")
             ));
         } else {
             let cc = col(t, &flt.field, "o")?;

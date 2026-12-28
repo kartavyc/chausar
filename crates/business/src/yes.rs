@@ -391,7 +391,14 @@ pub async fn merge(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let ws = c.workspace()?.to_string();
     let into = v.get("into").and_then(Value::as_str).unwrap_or_default().to_string();
     let from = strings(&v, "from");
-    let items = c.read(|db| merged(db, &ws, &into, &from))?;
+    let items = c.read(|db| {
+        if c.bound() {
+            for id in std::iter::once(&into).chain(&from) {
+                objects::load_live(db, &ws, id)?;
+            }
+        }
+        merged(db, &ws, &into, &from)
+    })?;
     let mut out = chausar_kernel::shown::all_of("Records in the merge", &items, None)?;
     out.push(Shown::new("Undo", "It can be undone with Undo merge, except for a record changed since"));
     Ok(out)

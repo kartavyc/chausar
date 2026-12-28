@@ -11,8 +11,18 @@ pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::write("objects.import", "Import records from CSV").facts_in(crate::says::of("objects.import"))
-            .describe("Maps columns to fields (guessed from headers unless given). With preview nothing is saved: you see the mapping, sample rows and problems. Bad rows are skipped and listed."),
+            .describe("Maps columns to fields (guessed from headers unless given). With preview nothing is saved: you see the mapping, sample rows and problems. Bad rows are skipped and listed.")
+            .ready(|c, v| async move {
+                let i: ImportInput = chausar_kernel::op::parse(v)?;
+                if !i.preview {
+                    crate::crm::check_create(&c, &i.type_)?;
+                }
+                Ok(())
+            }),
         |c: Ctx, i: ImportInput| async move {
+            if !i.preview {
+                crate::crm::check_create(&c, &i.type_)?;
+            }
             let ws = c.workspace()?.to_string();
             let now = c.k.now();
             let out: ImportResult = c.write(|tx| {
@@ -65,6 +75,16 @@ pub fn register(s: &mut Setup) {
             let out: privacy::ForgetPreview = c.read(|db| {
                 let start = privacy::who(db, &ws, &i.subject)?;
                 let found = c.k.recognise(db, &start)?;
+                if c.bound() {
+                    let mut merged = db.prepare_cached(
+                        "SELECT 1 FROM objects WHERE workspace_id=? AND id=? AND merged_into IS NOT NULL",
+                    )?;
+                    for id in found.ids() {
+                        if merged.exists([ws.as_str(), id])? {
+                            return Err(chausar_kernel::Error::not_found("person", &i.subject));
+                        }
+                    }
+                }
                 privacy::preview(db, found)
             })?;
             Ok(out)

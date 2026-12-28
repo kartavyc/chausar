@@ -4,11 +4,12 @@
 //! included) by received date; earned = invoices before tax by supply date, less credit notes;
 //! profit = earned less expenses. A forecast is labelled a projection and lists its assumptions.
 
-use super::docs::{minor, text};
+use super::buyer;
+use super::docs::{billing_party, minor, text};
 use super::recurring::{self, Schedule};
 use crate::objects::{self, Object};
 use crate::util::{self, Place};
-use chausar_kernel::{Ms, Result, money::div_round};
+use chausar_kernel::{Code, Ms, Result, money::div_round};
 
 /// Rounded integer division; the inputs here never overflow.
 fn dr(a: i128, b: i128) -> i64 {
@@ -234,10 +235,7 @@ pub fn receivables(c: &Connection, ws: &str, now: Ms, as_of: Option<&str>) -> Re
         }
         let due = text(&i.fields, "due_date").map(util::parse_date).transpose()?;
         let late = due.map_or(0, |d| (day - d).num_days().max(0));
-        let customer = match text(&i.fields, "customer") {
-            Some(id) if !objects::forgotten(c, ws, id)? => Some(id.to_string()),
-            _ => None,
-        };
+        let customer = buyer::live_party(c, ws, &i)?.map(|party| party.id);
         owed.push(Owed {
             invoice: i.id.clone(),
             number: text(&i.fields, "number").map(str::to_string),
@@ -284,7 +282,7 @@ pub fn receivables(c: &Connection, ws: &str, now: Ms, as_of: Option<&str>) -> Re
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Line {
-    /// Customer or service id; empty when the records did not say.
+    /// Customer or service id; empty when the report has no current record to link.
     pub id: String,
     pub title: String,
     pub currency: String,
@@ -298,11 +296,12 @@ pub struct Line {
     pub orders: usize,
 }
 
-fn title_of(c: &Connection, ws: &str, id: &str) -> String {
-    if id.is_empty() {
-        return "Not linked".into();
+fn live_customer_title(c: &Connection, ws: &str, id: &str) -> Result<Option<String>> {
+    match billing_party(c, ws, id) {
+        Ok(o) => Ok(Some(o.title)),
+        Err(e) if e.code == Code::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
-    objects::load_visible(c, ws, id).map(|o| o.title).unwrap_or_else(|_| id.to_string())
 }
 
 /// Who or what a record belongs to: `by` is `customer` or `service`.
@@ -345,7 +344,6 @@ pub fn breakdown(c: &Connection, ws: &str, now: Ms, p: &Period, by: &str) -> Res
     let (from, to) = period(&place, now, p)?;
     let mut out = breakdown_totals(c, ws, &from, &to, by, true)?;
     for l in &mut out {
-        l.title = title_of(c, ws, &l.id);
         l.profit = l.earned.minor - l.costs.minor;
         l.margin_bps = (l.earned.minor > 0).then(|| dr(l.profit as i128 * 10_000, l.earned.minor as i128));
     }
@@ -359,18 +357,42 @@ fn breakdown_totals(
     from: &str,
     to: &str,
     by: &str,
-    hide_forgotten: bool,
+    show_identities: bool,
 ) -> Result<Vec<Line>> {
     let mut cache = BTreeMap::new();
+    let mut titles: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut lines: BTreeMap<(String, String), Line> = BTreeMap::new();
     let mut entry = |o: &Object, k: &str| -> Result<(String, String)> {
         let mut key = owner_of(c, ws, o, by, &mut cache);
-        if hide_forgotten && !key.is_empty() && objects::forgotten(c, ws, &key)? {
+        let title = if !show_identities || key.is_empty() {
+            None
+        } else {
+            match titles.get(&key) {
+                Some(title) => title.clone(),
+                None => {
+                    let title = if by == "customer" {
+                        live_customer_title(c, ws, &key)?
+                    } else if objects::forgotten(c, ws, &key)? {
+                        None
+                    } else {
+                        Some(
+                            objects::load_visible(c, ws, &key)
+                                .map(|o| o.title)
+                                .unwrap_or_else(|_| key.clone()),
+                        )
+                    };
+                    titles.insert(key.clone(), title.clone());
+                    title
+                }
+            }
+        };
+        if show_identities && title.is_none() {
             key.clear();
         }
         let id = (key, k.to_string());
         lines.entry(id.clone()).or_insert_with(|| Line {
             id: id.0.clone(),
+            title: title.unwrap_or_else(|| "Not linked".into()),
             currency: k.into(),
             earned: Figure { currency: k.into(), ..Default::default() },
             costs: Figure { currency: k.into(), ..Default::default() },
@@ -656,7 +678,7 @@ pub fn economics(c: &Connection, ws: &str, now: Ms, p: &Period) -> Result<Econom
     let mut out = Economics { from: from.clone(), to: to.clone(), estimate: true, ..Default::default() };
     for (who, ds) in &days {
         let first = ds.iter().min().expect("at least one day");
-        let visible = !objects::forgotten(c, ws, who)?;
+        let visible = live_customer_title(c, ws, who)?.is_some();
         if inside(first, &from, &to) {
             out.won.include(who, visible);
         }

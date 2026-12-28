@@ -64,7 +64,7 @@ impl Look<'_> {
                 .query_row(
                     &format!(
                         "SELECT type, title FROM objects o WHERE id = ?1 AND workspace_id = ?2 AND {}",
-                        crate::objects::visible_sql("o")
+                        crate::objects::live_sql("o")
                     ),
                     [id, &self.ws],
                     |r| Ok((r.get(0)?, r.get(1)?)),

@@ -30,7 +30,7 @@ async fn live_tables_refresh_without_copying_rows_into_exports_snapshots_or_vers
     let input = json!({"id":board["id"]});
     let initial = ok(&c, "dashboards.data", input.clone()).await;
     assert_eq!(initial["live"]["total"], 0, "{initial}");
-    let row=ok(&agent(&k,"one"),"objects.create",json!({"type":"customer","fields":{"name":"Private contact","city":"Pune","email":"hidden@example.org"}})).await;
+    let row=ok(&c,"objects.create",json!({"type":"customer","fields":{"name":"Private contact","city":"Pune","email":"hidden@example.org"}})).await;
     let data = ok(&c, "dashboards.data", input.clone()).await;
     assert_eq!(data["live"]["rows"][0]["title"], "Private contact");
     assert_eq!(data["live"]["rows"][0]["fields"], json!({"city":"Pune"}));

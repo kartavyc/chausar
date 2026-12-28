@@ -27,6 +27,10 @@ export const hi: Words = {
   Stage: "चरण",
   "The owner reviews each change to a customer or lead.":
     "ग्राहक या संभावित ग्राहक की जानकारी में हर बदलाव की समीक्षा मालिक करते हैं।",
+  "Create a customer or lead": "ग्राहक या संभावित ग्राहक जोड़ें",
+  "The owner reviews each new customer or lead.": "मालिक हर नए ग्राहक या संभावित ग्राहक की समीक्षा करते हैं।",
+  "Choose customer or lead as the record type.": "रिकॉर्ड के प्रकार में ग्राहक या संभावित ग्राहक चुनें।",
+  "The new record changed. Ask for approval again.": "नए रिकॉर्ड की जानकारी बदल गई है। दोबारा मंज़ूरी माँगें।",
   "Open the recurring plan again and use its current version.":
     "नियमित बिल की योजना दोबारा खोलें और उसके मौजूदा संस्करण का इस्तेमाल करें।",
   "The owner reviews changes to recurring billing.": "नियमित बिल में बदलावों की समीक्षा मालिक करते हैं।",

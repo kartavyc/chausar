@@ -142,6 +142,38 @@ pub(crate) fn load_visible(c: &Connection, ws: &str, id: &str) -> Result<Object>
     .optional()?
     .ok_or_else(|| Error::not_found("record", id))
 }
+
+/// Merged records are kept for recovery and history, outside the live record surface.
+pub(crate) fn live_sql(alias: &str) -> String {
+    format!("{alias}.merged_into IS NULL AND {}", visible_sql(alias))
+}
+
+pub(crate) fn load_live(c: &Connection, ws: &str, id: &str) -> Result<Object> {
+    c.prepare_cached(&format!(
+        "SELECT {COLS} FROM objects o WHERE id=? AND workspace_id=? AND {}",
+        live_sql("o")
+    ))?
+    .query_row(params![id, ws], row)
+    .optional()?
+    .ok_or_else(|| Error::not_found("record", id))
+}
+
+/// Check the record and its dependent reads in one snapshot. Owner recovery can read merge history.
+pub(crate) fn read_record<T>(
+    c: &Connection,
+    ws: &str,
+    id: &str,
+    live_only: bool,
+    read: impl FnOnce(&Connection) -> Result<T>,
+) -> Result<T> {
+    if !live_only {
+        return read(c);
+    }
+    let snapshot = c.unchecked_transaction()?;
+    load_live(&snapshot, ws, id)?;
+    read(&snapshot)
+}
+
 fn lineage_of(c: &Connection, id: &str) -> Result<Map<String, Value>> {
     let raw: String = c.query_row("SELECT lineage FROM objects WHERE id=?", [id], |r| r.get(0))?;
     Ok(serde_json::from_str(&raw).unwrap_or_default())
@@ -178,7 +210,7 @@ pub fn get(c: &Connection, ws: &str, id: &str, links: bool, lineage: bool, now: 
 
 pub fn related(c: &Connection, ws: &str, id: &str, rel: Option<&str>) -> Result<Vec<Link>> {
     load_visible(c, ws, id)?;
-    let visible = visible_sql("o");
+    let visible = live_sql("o");
     let mut q = c.prepare_cached(&format!(
         "SELECT l.rel, 'out' AS dir, o.id, o.type, o.title FROM object_links l JOIN objects o ON o.id=l.to_id
            WHERE l.from_id=?1 AND l.workspace_id=?2 AND o.workspace_id=?2 AND (?3 IS NULL OR l.rel=?3) AND {visible}
@@ -550,35 +582,9 @@ pub struct NewObject {
 
 pub fn create(tx: &Tx, ws: &str, n: NewObject, src: &Source, managed: Managed) -> Result<Object> {
     let t = types::get(tx, ws, &n.type_)?;
-    refuse_managed(&t, managed)?;
-    let mut fields = Fields::new();
-    for (k, v) in n.fields {
-        let f = t.field(&k).ok_or_else(|| unknown_field(&t, &k))?;
-        let v = validate_value(tx, ws, f, v, managed)?;
-        if !v.is_null() {
-            fields.insert(k, v);
-        }
-    }
-    for f in t.live_fields() {
-        if !fields.contains_key(&f.key)
-            && let Some(d) = &f.default
-        {
-            fields.insert(f.key.clone(), validate_value(tx, ws, f, d.clone(), managed)?);
-        }
-        if f.required && fields.get(&f.key).is_none_or(Value::is_null) {
-            return Err(bad(f, "is needed.").recovery(format!("Fill in {}.", f.title)));
-        }
-    }
+    let (fields, state) = checked_create(tx, ws, &t, n.fields, n.state, managed)?;
     let id = new_id(&t.name.chars().take(4).collect::<String>());
     check_unique(tx, ws, &t, &fields, &id)?;
-    let state = match (&t.states, n.state) {
-        (Some(m), Some(s)) if managed == Managed::Yes || m.states.iter().any(|x| x.name == s) => Some(s),
-        (Some(_), Some(s)) => {
-            return Err(Error::invalid(format!("\"{s}\" is not a state of {}.", t.plural.to_lowercase())));
-        }
-        (Some(m), None) => m.initial().map(str::to_string),
-        (None, _) => None,
-    };
     let title = title_of(&t, &fields);
     let keys: Vec<String> = fields.keys().cloned().collect();
     let mut lineage = Map::new();
@@ -613,6 +619,45 @@ pub fn create(tx: &Tx, ws: &str, n: NewObject, src: &Source, managed: Managed) -
         with_batch(json!({"type": t.name, "fields": keys, "state": state, "source": src.source}), src),
     ))?;
     load(tx, ws, &id)
+}
+
+/// The values and starting stage a create would save, including type defaults.
+pub(crate) fn checked_create(
+    c: &Connection,
+    ws: &str,
+    t: &TypeDef,
+    input: Fields,
+    state: Option<String>,
+    managed: Managed,
+) -> Result<(Fields, Option<String>)> {
+    refuse_managed(t, managed)?;
+    let mut fields = Fields::new();
+    for (k, v) in input {
+        let f = t.field(&k).ok_or_else(|| unknown_field(t, &k))?;
+        let v = validate_value(c, ws, f, v, managed)?;
+        if !v.is_null() {
+            fields.insert(k, v);
+        }
+    }
+    for f in t.live_fields() {
+        if !fields.contains_key(&f.key)
+            && let Some(d) = &f.default
+        {
+            fields.insert(f.key.clone(), validate_value(c, ws, f, d.clone(), managed)?);
+        }
+        if f.required && fields.get(&f.key).is_none_or(Value::is_null) {
+            return Err(bad(f, "is needed.").recovery(format!("Fill in {}.", f.title)));
+        }
+    }
+    let state = match (&t.states, state) {
+        (Some(m), Some(s)) if managed == Managed::Yes || m.states.iter().any(|x| x.name == s) => Some(s),
+        (Some(_), Some(s)) => {
+            return Err(Error::invalid(format!("\"{s}\" is not a state of {}.", t.plural.to_lowercase())));
+        }
+        (Some(m), None) => m.initial().map(str::to_string),
+        (None, _) => None,
+    };
+    Ok((fields, state))
 }
 
 pub(crate) fn unknown_field(t: &TypeDef, k: &str) -> Error {

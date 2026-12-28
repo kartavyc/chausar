@@ -188,7 +188,7 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::write("objects.create", "Create a record").facts_in(crate::says::of("objects.create"))
             .ready(general_create)
-            .describe("Create a customer, lead, project or any other record. Fields are checked against the type; relation fields take the other record's id.")
+            .describe("Create a record. Agents use objects.customer_create for customers and leads. Fields are checked against the type; relation fields take the other record's id.")
             .facts(|v| Facts { summary: Some(format!("Create a {}", id_of(v, "type"))), ..Default::default() }),
         |c: Ctx, i: Create| async move {
             check_source(i.source.as_deref())?;
@@ -243,10 +243,9 @@ pub fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             let now = c.k.now();
             c.read(|db| {
-                if c.bound() && crate::crm::forgotten(db, &ws, &i.id)? {
-                    return Err(Error::not_found("record", &i.id));
-                }
-                objects::get(db, &ws, &i.id, i.links, i.lineage, now)
+                objects::read_record(db, &ws, &i.id, c.bound(), |db| {
+                    objects::get(db, &ws, &i.id, i.links, i.lineage, now)
+                })
             })
         },
     );
@@ -283,7 +282,11 @@ pub fn register(s: &mut Setup) {
             .facts_in(crate::says::of("objects.related")),
         |c: Ctx, i: Related| async move {
             let ws = c.workspace()?.to_string();
-            let out: Vec<Link> = c.read(|db| objects::related(db, &ws, &i.id, i.rel.as_deref()))?;
+            let out: Vec<Link> = c.read(|db| {
+                objects::read_record(db, &ws, &i.id, c.bound(), |db| {
+                    objects::related(db, &ws, &i.id, i.rel.as_deref())
+                })
+            })?;
             Ok(out)
         },
     );
@@ -308,7 +311,9 @@ pub fn register(s: &mut Setup) {
             .facts_in(crate::says::of("objects.history")),
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
-            let out: Vec<Change> = c.read(|db| objects::history(db, &ws, &i.id))?;
+            let out: Vec<Change> = c.read(|db| {
+                objects::read_record(db, &ws, &i.id, c.bound(), |db| objects::history(db, &ws, &i.id))
+            })?;
             Ok(out)
         },
     );
@@ -374,7 +379,9 @@ pub fn register(s: &mut Setup) {
             .describe("What the engine remembers a record pointed at through its relation fields, by type, from the first time, and what it points at now. Nobody writes this; it moves with a merge the owner agreed to."),
         |c: Ctx, i: ById| async move {
             let ws = c.workspace()?.to_string();
-            c.read(|db| crate::whose::of(db, &ws, &i.id))
+            c.read(|db| {
+                objects::read_record(db, &ws, &i.id, c.bound(), |db| crate::whose::of(db, &ws, &i.id))
+            })
         },
     );
     o.add(
@@ -462,6 +469,11 @@ fn merge_facts(c: Ctx, v: Value) -> futures::future::BoxFuture<'static, Facts> {
         };
         let words = c
             .read(|db| {
+                if c.bound() {
+                    for id in std::iter::once(&into).chain(&from) {
+                        objects::load_live(db, &ws, id)?;
+                    }
+                }
                 let keep = title_or(db, &ws, &into);
                 let mut parts = Vec::new();
                 for f in from.iter().filter(|f| **f != into) {

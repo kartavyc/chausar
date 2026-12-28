@@ -67,7 +67,7 @@ fn target(c: &Ctx, db: &Connection, ws: &str, id: &str) -> Result<()> {
     }
 }
 
-fn ids(v: &Value) -> impl Iterator<Item = &str> {
+pub(crate) fn ids(v: &Value) -> impl Iterator<Item = &str> {
     v.as_str().into_iter().chain(v.as_array().into_iter().flatten().filter_map(Value::as_str))
 }
 
@@ -90,6 +90,7 @@ fn new_edges<'a>(
 
 pub(super) fn create(c: &Ctx, db: &Connection, ws: &str, t: &TypeDef, i: &Create) -> Result<()> {
     check_legacy_fee_buyer(c, db, ws, &t.name)?;
+    crm::check_create(c, &t.name)?;
     check_fee_fields(c, &t.name, |key| {
         i.fields
             .get(key)

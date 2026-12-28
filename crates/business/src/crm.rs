@@ -1,5 +1,7 @@
 //! Review customer and lead edits through the ordinary approval queue.
 
+mod create;
+
 use crate::objects::{self, Fields, Managed, Object, Source};
 use crate::{types, writers};
 use chausar_kernel::op::parse;
@@ -29,6 +31,7 @@ struct CustomerEdit {
 }
 
 pub fn register(s: &mut Setup) {
+    create::register(s);
     s.ops.add(
         Op::write(EDIT, "Edit a customer or lead")
             .describe("Propose changes to customer or lead fields, tags or lifecycle. Read the current version with objects.get before asking for an edit.")
@@ -63,10 +66,17 @@ fn is_customer(type_: &str) -> bool {
 }
 
 pub fn agent_work(c: &Ctx) -> bool {
+    // The runtime adds a reach when an agent shaped or started the workflow.
     matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { reach: Some(_), .. })
 }
 
-pub(crate) use objects::forgotten;
+pub(crate) fn check_create(c: &Ctx, type_: &str) -> Result<()> {
+    if is_customer(type_) && agent_work(c) {
+        return Err(create::review_error()
+            .recovery("Use objects.customer_create to ask the owner to review the new record."));
+    }
+    Ok(())
+}
 
 /// Existing callers still use the general record operations. Agent-authored CRM edits use the
 /// review operation, including when a record action or workflow calls the general one by name.

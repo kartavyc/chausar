@@ -212,3 +212,21 @@ async fn no_question_takes_fields_it_does_not_declare() {
     assert!(e.message.contains("\"about_ids\""), "{e:?}");
     k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn crm_creation_says_which_record_will_be_saved() {
+    let k = testkit::kernel(chausar_engine::modules()).await;
+    let agent = testkit::agent(&k, "agt_intake");
+    let op = "objects.customer_create";
+    let input = json!({"type":"lead","state":"contacted","fields":{
+        "name":"Harbour Lighting inquiry","email":"DESK@HARBOUR-LIGHTING.EXAMPLE","source":"referral"
+    }});
+    let (_, facts) = agent.facts(op, &input).await.unwrap();
+    assert!(facts.unread.is_none());
+    for value in
+        ["Lead", "contacted", "Harbour Lighting inquiry", "desk@harbour-lighting.example", "referral"]
+    {
+        assert!(facts.shown.iter().any(|line| line.text == value), "{:?}", facts.shown);
+    }
+    k.shutdown().await;
+}
