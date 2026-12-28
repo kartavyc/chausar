@@ -184,7 +184,16 @@ async fn sign_in_during_the_failed_call_continues_the_run_once_without_another_s
     let seen = d.brain.seen();
     assert_eq!(seen.len(), 2);
     assert!(seen.iter().all(|turn| turn.run_id == run));
-    assert_eq!(seen[1].results[0].as_ref().unwrap()["connection_id"], ACCOUNT);
+    // The model sees a marked external tool response, never trusted raw JSON.
+    let response = seen[1].results[0].as_ref().unwrap().as_str().unwrap();
+    let body = response
+        .strip_prefix("<outside source=\"fixture.repair\">\n")
+        .and_then(|text| text.strip_suffix("\n</outside>"))
+        .expect("outside account output must stay marked");
+    assert_eq!(
+        serde_json::from_str::<Value>(body).unwrap(),
+        json!({"notes":"Sample note","connection_id":ACCOUNT})
+    );
     assert_eq!(accounts.attempts.load(Ordering::SeqCst), 2);
     assert!(d.heard().contains("notes is connected now"));
     assert_eq!(d.ok("runs.list", json!({"conversation_id":conv})).await.as_array().unwrap().len(), 1);
