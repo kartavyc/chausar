@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Agent, Approval, Conversation, Facts, WebRoutine } from "../../src/contracts";
-import { expect, test, type Stage } from "./fixtures";
+import { expect, KEYS, test, type Stage } from "./fixtures";
 
 const routineTitle = "Read parcel events";
 const requestTitle = "Start a routine with an event";
@@ -125,6 +125,7 @@ for (const words of variants) {
         localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })),
       );
     }
+    await app.call("providers.connect", { id: "openai", key: KEYS.good });
     const ws = await app.workspace("Parcel desk");
     const createAgent = (name: string) =>
       app.call("agents.create", { name, autonomy: "prepare" }, ws) as Promise<Agent>;
