@@ -1,7 +1,7 @@
 //! OpenCode setup with a synthetic ACP program. No installation, account or service is used.
 mod support;
 
-use chausar_kernel::testkit::kernel;
+use chausar_kernel::{Actor, testkit::kernel};
 use chausar_providers::acp::{Acp, catalog};
 use chausar_providers::backend::Backend;
 use chausar_providers::manage::{ProviderKind, Providers};
@@ -112,15 +112,17 @@ async fn opencode_discovers_and_tests_the_selected_model_only_after_consent() {
         assert!(op(&k, "providers.connect", json!({ "id": "opencode" })).await.is_err());
         assert!(methods(path).is_empty());
 
-        let connected = op(
-            &k,
-            "providers.connect",
-            json!({
-                "id": "opencode", "agreed": true, "reviewed_access": before["before_connect"]
-            }),
-        )
-        .await
-        .unwrap();
+        let shop = op(&k, "workspaces.create", json!({"name": "Shop", "kind": "business"})).await.unwrap();
+        let owner = k.ctx(Actor::Owner, Some(shop["id"].as_str().unwrap()));
+        let connected = owner
+            .call(
+                "providers.connect",
+                json!({
+                    "id": "opencode", "agreed": true, "reviewed_access": before["before_connect"]
+                }),
+            )
+            .await
+            .unwrap();
         assert_eq!(connected["connected"], true);
         assert_eq!(connected["works_here"], false);
         assert_eq!(connected["state"], "unhealthy");
@@ -134,19 +136,22 @@ async fn opencode_discovers_and_tests_the_selected_model_only_after_consent() {
         assert_eq!(ids, [PAID, FIRST_FREE, CHOSEN_FREE]);
         assert_eq!(methods(path), ["initialize", "session/new", "session/delete"]);
 
-        let stale = op(&k, "providers.test", json!({ "id": "opencode", "model": "opencode/retired-free" }))
+        let stale = owner
+            .call("providers.test", json!({ "id": "opencode", "model": "opencode/retired-free" }))
             .await
             .unwrap();
         assert_eq!(stale["ok"], false);
         assert!(!methods(path).iter().any(|m| m == "session/prompt"));
 
         let tested =
-            op(&k, "providers.test", json!({ "id": "opencode", "model": CHOSEN_FREE })).await.unwrap();
+            owner.call("providers.test", json!({ "id": "opencode", "model": CHOSEN_FREE })).await.unwrap();
         assert_eq!(tested["ok"], true);
         assert_eq!(tested["provider"]["works_here"], false);
         assert_eq!(methods(path).iter().filter(|m| *m == "session/prompt").count(), 1);
-        let choice =
-            op(&k, "providers.set_default", json!({ "id": "opencode", "model": CHOSEN_FREE })).await.unwrap();
+        let choice = owner
+            .call("providers.set_default", json!({ "id": "opencode", "model": CHOSEN_FREE }))
+            .await
+            .unwrap();
         assert_eq!(choice["default"]["model"], CHOSEN_FREE);
         k.shutdown().await;
     }
