@@ -69,7 +69,7 @@ export function ThisDevice() {
               />
             </Line>
           </SettingTarget>
-          <SettingTarget name="motion">
+          <SettingTarget name="motion" className="pr-2">
             <Switch
               label={t("Reduce motion")}
               hint={t(
