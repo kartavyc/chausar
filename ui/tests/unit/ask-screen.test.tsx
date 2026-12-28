@@ -1,13 +1,16 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { AskScreen } from "@/features/chat/ask-screen";
+import { AskScreen, DockScreenDestination } from "@/features/chat/ask-screen";
 import { Document, dispatch } from "./fake-dom";
 
 vi.mock("@/engine", () => ({ useWorkspace: () => ({ id: "one", name: "Test" }) }));
 vi.mock("@/shell/commands", () => ({ useCommands: () => [] }));
 vi.mock("@/kit/format", () => ({ isMac: false }));
-vi.mock("@/i18n", () => ({ t: (key: string) => key }));
+vi.mock("@/i18n", () => ({
+  t: (key: string, values?: Record<string, string>) =>
+    key.replace(/\{(\w+)\}/g, (match, field: string) => values?.[field] ?? match),
+}));
 vi.mock("@/kit", () => ({
   isMac: false,
   toast: vi.fn(),
@@ -17,8 +20,9 @@ vi.mock("@/kit", () => ({
   IconButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
     <button onClick={onClick}>{label}</button>
   ),
-  Dialog: ({ children, actions }: { children: ReactNode; actions: ReactNode }) => (
+  Dialog: ({ children, actions, about }: { children: ReactNode; actions: ReactNode; about: ReactNode }) => (
     <div>
+      {about}
       {children}
       {actions}
     </div>
@@ -71,16 +75,22 @@ async function mount(available: boolean, shortcut = false, prompt = false) {
   const host = page.createElement("div");
   page.body.appendChild(host);
   const root = createRoot(host as unknown as HTMLElement);
+  const render = (destination?: { agent: string; server: string } | null) =>
+    act(async () =>
+      root.render(
+        <DockScreenDestination value={destination}>
+          <AskScreen shortcut={shortcut} prompt={prompt} disabled={false} attach={attach} />
+        </DockScreenDestination>,
+      ),
+    );
   const click = async (name: string) => {
     const button = host.find((node) => node.tagName === "BUTTON" && node.textContent === name)[0]!;
     expect(button).toBeDefined();
     await act(async () => void dispatch(host, button, "click", { button: 0 }));
   };
-  await act(async () =>
-    root.render(<AskScreen shortcut={shortcut} prompt={prompt} disabled={false} attach={attach} />),
-  );
+  await render();
   await act(async () => vi.advanceTimersByTimeAsync(1));
-  return { host, invoke, draw, attach, click, close: () => act(() => root.unmount()) };
+  return { host, invoke, draw, attach, click, render, close: () => act(() => root.unmount()) };
 }
 
 it("does not offer an unsupported picker or consume a selection even with a startup flag", async () => {
@@ -134,5 +144,32 @@ it("drops a preview on focus loss without adding it to the draft", async () => {
   expect(screen.host.textContent).not.toContain("Add to message");
   expect(screen.attach).not.toHaveBeenCalled();
   expect(screen.invoke).toHaveBeenCalledOnce();
+  await screen.close();
+});
+
+it("discards a pending dock capture when access changes and reviews the next destination", async () => {
+  const screen = await mount(true);
+  await screen.render({ agent: "Meera", server: "Studio server" });
+  const capture = Promise.withResolvers<number[]>();
+  screen.invoke.mockReturnValueOnce(capture.promise);
+  await screen.click("Ask about screen");
+  expect(screen.invoke).toHaveBeenCalledExactlyOnceWith("select_screen");
+
+  await screen.render(null);
+  expect(screen.host.textContent).toBe("");
+  await screen.render({ agent: "Ira", server: "Workshop server" });
+  await act(async () => capture.resolve([1, 2, 3]));
+  expect(screen.draw).not.toHaveBeenCalled();
+  expect(screen.attach).not.toHaveBeenCalled();
+  expect(screen.host.textContent).not.toContain("Add to message");
+
+  await screen.click("Ask about screen");
+  expect(screen.host.textContent).toContain("Agent: Ira");
+  expect(screen.host.textContent).toContain("Server: Workshop server");
+  expect(screen.host.textContent).toContain("Workspace: Test");
+  expect(screen.attach).not.toHaveBeenCalled();
+  await screen.click("Add to message");
+  expect(screen.attach).toHaveBeenCalledOnce();
+  expect(screen.invoke.mock.calls).toEqual([["select_screen"], ["select_screen"]]);
   await screen.close();
 });

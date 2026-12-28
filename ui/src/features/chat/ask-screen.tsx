@@ -1,6 +1,8 @@
 import { Scan, Undo2 } from "lucide-react";
 import {
   type PointerEvent,
+  createContext,
+  use,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -25,6 +27,16 @@ declare global {
 type Point = { x: number; y: number };
 type Mask = { start: Point; end: Point };
 type Shell = { core?: { invoke: (name: string) => Promise<ArrayBuffer | number[]> } };
+type Destination = { agent: string; server: string };
+type AskScreenProps = {
+  shortcut: boolean;
+  prompt?: boolean;
+  disabled: boolean;
+  attach: (file: File, question: string) => void;
+};
+
+// The dock supplies the destination only while this device can send to it.
+export const DockScreenDestination = createContext<Destination | null | undefined>(undefined);
 
 function point(e: PointerEvent<HTMLCanvasElement>): Point {
   const c = e.currentTarget;
@@ -47,17 +59,19 @@ function paint(ctx: CanvasRenderingContext2D, image: HTMLImageElement, masks: Ma
   }
 }
 
-export function AskScreen({
+export function AskScreen(props: AskScreenProps) {
+  const destination = use(DockScreenDestination);
+  if (destination === null) return null;
+  return <ScreenSelection {...props} destination={destination} />;
+}
+
+function ScreenSelection({
   shortcut,
   prompt,
   disabled,
   attach,
-}: {
-  shortcut: boolean;
-  prompt?: boolean;
-  disabled: boolean;
-  attach: (file: File, question: string) => void;
-}) {
+  destination,
+}: AskScreenProps & { destination?: Destination }) {
   const workspace = useWorkspace();
   const command = useCommands().find((c) => c.id === "chat.screen");
   const invoke = (window.__TAURI__ as Shell | undefined)?.core?.invoke;
@@ -124,7 +138,7 @@ export function AskScreen({
     setQuestion("");
   }
   async function pick(fromShortcut = false) {
-    if (!invoke || busy) return;
+    if (!invoke || busy || disabled) return;
     setBusy(true);
     setHelp(false);
     const current = ++ticket.current;
@@ -160,7 +174,7 @@ export function AskScreen({
   }
   function flatten() {
     const c = canvas.current;
-    if (!c || !image || busy || drag || !c.getContext("2d")) return;
+    if (!c || !image || disabled || busy || drag || !c.getContext("2d")) return;
     const current = ticket.current;
     setBusy(true);
     c.toBlob((blob) => {
@@ -231,6 +245,16 @@ export function AskScreen({
               <span className="block break-words font-medium">
                 {t("Workspace: {name}", { name: workspace.name })}
               </span>
+              {destination && (
+                <>
+                  <span className="block break-words font-medium">
+                    {t("Agent: {name}", { name: destination.agent })}
+                  </span>
+                  <span className="block break-words font-medium">
+                    {t("Server: {name}", { name: destination.server })}
+                  </span>
+                </>
+              )}
               {t(
                 "Drag over private details to cover them. Only the edited image goes to your workspace when you send.",
               )}

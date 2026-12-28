@@ -24,6 +24,7 @@ import { PanelSlot } from "@/shell/panel-scope";
 import { ConversationView } from "./conversation";
 import { Composer } from "./composer";
 import { Audience } from "./audience";
+import { DockScreenDestination } from "./ask-screen";
 import { useStartChat } from "./send";
 import { useDockScope } from "./dock-target";
 import { useDraftWriter } from "./draft-writer";
@@ -155,7 +156,10 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
             icon={ChevronLeft}
             disabled={sending}
             label={menu ? t("Back to dock") : t("Choose an agent")}
-            onClick={() => (menu ? setMenu(false) : select(undefined))}
+            onClick={() => {
+              if (menu) setMenu(false);
+              else if (canLeaveChat(sending)) select(undefined);
+            }}
           />
         )}
         {active && !menu && <Face size={30} agent={active} />}
@@ -185,7 +189,7 @@ function Dock({ team, scope, targetScope }: { team: Agent[]; scope: string; targ
             icon={Settings2}
             disabled={sending}
             label={t("Dock settings")}
-            onClick={() => setMenu(true)}
+            onClick={() => canLeaveChat(sending) && setMenu(true)}
           />
         )}
         {(!fixed || chat) && (
@@ -395,12 +399,18 @@ function Direct({
 }) {
   const can = useCan();
   const ws = useWorkspace();
+  const server = useCurrentServer();
   const asleep = useAsleep();
   const online = useStatus().state === "online";
   const start = useStartChat();
   const access = useAgentAccess();
-  const writable =
-    online && !asleep && access([agent.id], "chat") && can("messages.send") && can("conversations.create");
+  const person = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  const maySend = online && !asleep && access([agent.id], "chat") && can("messages.send");
+  const writable = maySend && can("conversations.create");
+  const destination =
+    maySend && agent.state === "active" && person.data && !person.error && person.data.agents == null
+      ? { agent: agentName(agent), server: server.name }
+      : null;
   const writer = useDraftWriter("dock-" + agent.id, !chat && writable);
   const current = useOp(
     "conversations.get",
@@ -430,7 +440,11 @@ function Direct({
         </div>
       );
     }
-    return <ConversationView key={c.id} conversation={c} docked />;
+    return (
+      <DockScreenDestination value={destination}>
+        <ConversationView key={c.id} conversation={c} docked />
+      </DockScreenDestination>
+    );
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
@@ -444,23 +458,25 @@ function Direct({
         <p className="text-xs text-fg2">{t("Drafts stay separate in this window.")}</p>
       )}
       {writer.owns ? (
-        <Composer
-          draftKey={writer.area}
-          recipients={[agent]}
-          team={[agent]}
-          placeholder={t("Message {name}", { name: agentName(agent) })}
-          autoFocus
-          onSend={async (draft) => {
-            sending(true);
-            try {
-              await start(draft, [agent.id], {
-                delivered: (thread) => remember(agent.id, thread.id),
-              });
-            } finally {
-              sending(false);
-            }
-          }}
-        />
+        <DockScreenDestination value={destination}>
+          <Composer
+            draftKey={writer.area}
+            recipients={[agent]}
+            team={[agent]}
+            placeholder={t("Message {name}", { name: agentName(agent) })}
+            autoFocus
+            onSend={async (draft) => {
+              sending(true);
+              try {
+                await start(draft, [agent.id], {
+                  delivered: (thread) => remember(agent.id, thread.id),
+                });
+              } finally {
+                sending(false);
+              }
+            }}
+          />
+        </DockScreenDestination>
       ) : writable ? (
         <div className="flex flex-col items-center gap-2">
           <p role="status">

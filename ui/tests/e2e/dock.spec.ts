@@ -1,4 +1,6 @@
-import { expect, test } from "./fixtures";
+import type { Conversation, Message } from "@/contracts";
+import { desktopComputers } from "./computers";
+import { expect, KEYS, test } from "./fixtures";
 
 test("the agent dock pins an agent, sends once and reopens the same chat", async ({ page, app }, info) => {
   const ws = await app.workspace("Mango studio");
@@ -124,4 +126,132 @@ test("a small desktop dock keeps keyboard shortcuts, hides chat history and does
   await expect(page.getByRole("article")).toHaveCount(0);
   await ira.click();
   await expect(page.getByRole("article").nth(1)).toBeVisible();
+});
+
+test("the reviewed screen question and its reply stay with the selected dock agent and workspace", async ({
+  page,
+  app,
+  second,
+}) => {
+  const studio = "Mango studio";
+  const here = await app.workspace(studio);
+  const there = await second.workspace(studio);
+  const other = await second.workspace("Other studio");
+  await app.call("agents.create", { name: "Meera" }, here);
+  await second.call("agents.create", { name: "Meera" }, other);
+  const { id } = (await second.call("agents.create", { name: "Meera" }, there)) as { id: string };
+  await second.call("agents.create", { name: "Rohan" }, there);
+  await second.call("providers.connect", { id: "openai", key: KEYS.good });
+  const question = "What is left in the edited selection?";
+  const answer = "The green area is still visible.";
+  second.ai.turns = [{ when: question, steps: [() => ({ text: answer })] }];
+
+  const server = {
+    id: new URL(second.url).host,
+    name: "Studio server",
+    url: second.url,
+    token: second.token,
+  };
+  await desktopComputers(page, app, here, [server]);
+  await page.setViewportSize({ width: 370, height: 490 });
+  await page.addInitScript(
+    ({ serverId, workspace }) => {
+      if (location.origin !== "http://tauri.localhost" || !location.search.includes("compact=1")) return;
+      const saved = JSON.parse(localStorage.getItem("chausar.servers")!);
+      localStorage.setItem("chausar.servers", JSON.stringify({ ...saved, current: serverId }));
+      sessionStorage.setItem("chausar.window-workspace." + serverId, workspace);
+      Object.assign(window, {
+        __CHAUSAR_SCREEN_PICKER__: true,
+        __TAURI__: {
+          core: {
+            invoke: async (command: string) => {
+              if (command === "agent_dock") return;
+              if (command === "device_palettes") return { palettes: [], skipped: 0, limited: false };
+              if (command !== "select_screen") throw new Error(command);
+              const canvas = document.createElement("canvas");
+              canvas.width = 100;
+              canvas.height = 60;
+              const ctx = canvas.getContext("2d")!;
+              ctx.fillStyle = "#00ff00";
+              ctx.fillRect(0, 0, 100, 60);
+              ctx.fillStyle = "#ff0000";
+              ctx.fillRect(45, 25, 10, 10);
+              const blob = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!)));
+              return blob.arrayBuffer();
+            },
+          },
+        },
+      });
+    },
+    { serverId: server.id, workspace: there },
+  );
+  const uploads: { origin: string; workspace: string | undefined }[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "POST" && url.pathname === "/files") {
+      uploads.push({ origin: url.origin, workspace: request.headers()["x-chausar-workspace"] });
+    }
+  });
+
+  // Seed the saved computer before loading the dock.
+  await page.goto("http://tauri.localhost/");
+  await page.goto("http://tauri.localhost/?compact=1");
+  await page.getByRole("button", { name: /^Meera/ }).click();
+  const ask = page.getByRole("button", { name: "Ask about screen" });
+  await ask.click();
+  const dialog = page.getByRole("dialog", { name: "Ask about screen" });
+  await expect(dialog).toContainText("Agent: Meera");
+  await expect(dialog).toContainText("Server: Studio server");
+  await expect(dialog).toContainText("Workspace: Mango studio");
+  await dialog.getByRole("textbox").fill("Discarded question");
+  await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+  const editor = page.locator("textarea[data-message]");
+  await expect(editor).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Remove Screen selection.png" })).toHaveCount(0);
+  expect(uploads).toEqual([]);
+
+  await ask.click();
+  const canvas = dialog.locator('canvas[aria-label="Screen selection"]');
+  await canvas.scrollIntoViewIfNeeded();
+  const bounds = (await canvas.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.7, bounds.y + bounds.height * 0.7);
+  await page.mouse.up();
+  await expect(dialog.getByRole("button", { name: "Undo cover" })).toBeEnabled();
+  await dialog.getByRole("textbox", { name: "Add a question" }).fill(question);
+  await dialog.getByRole("button", { name: "Add to message" }).click();
+  await expect(editor).toHaveValue(question);
+  await expect(page.getByRole("button", { name: "Remove Screen selection.png" })).toBeVisible();
+  expect(uploads).toEqual([]);
+  expect(await second.call("conversations.list", {}, there)).toEqual([]);
+
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("article", { name: "You said" })).toContainText(question);
+  await expect(page.getByRole("article", { name: "Meera said" })).toContainText(answer);
+  await expect(page).toHaveURL("http://tauri.localhost/?compact=1");
+  expect(uploads).toEqual([{ origin: second.url, workspace: there }]);
+  const pixels = await page.getByRole("img", { name: "Screen selection.png" }).evaluate(async (element) => {
+    const image = element as HTMLImageElement;
+    await image.decode();
+    const ctx = new OffscreenCanvas(100, 60).getContext("2d")!;
+    ctx.drawImage(image, 0, 0);
+    return [Array.from(ctx.getImageData(50, 30, 1, 1).data), Array.from(ctx.getImageData(5, 5, 1, 1).data)];
+  });
+  expect(pixels).toEqual([
+    [0, 0, 0, 255],
+    [0, 255, 0, 255],
+  ]);
+  const chats = (await second.call("conversations.list", {}, there)) as Conversation[];
+  expect(chats).toHaveLength(1);
+  expect(chats[0]).toMatchObject({ workspace_id: there, agent_ids: [id], kind: "direct" });
+  const messages = (await second.call(
+    "messages.list",
+    { conversation_id: chats[0]!.id },
+    there,
+  )) as Message[];
+  expect(messages.filter((message) => message.sender.kind === "owner")).toHaveLength(1);
+  expect(messages.find((message) => message.sender.kind === "agent")?.sender).toMatchObject({ agent_id: id });
+  expect(await app.call("conversations.list", {}, here)).toEqual([]);
+  expect(await second.call("conversations.list", {}, other)).toEqual([]);
 });
