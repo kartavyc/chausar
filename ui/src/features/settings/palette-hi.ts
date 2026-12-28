@@ -1,4 +1,9 @@
 export const paletteHi = {
+  Font: "फ़ॉन्ट",
+  "Computer font": "कंप्यूटर का फ़ॉन्ट",
+  "Reduce motion": "हलचल कम करें",
+  "Stop animations and transitions on this device. Your computer's reduced motion setting applies even when this is off.":
+    "इस डिवाइस पर एनिमेशन और बदलाव के प्रभाव रोकें। यह बंद हो तब भी कंप्यूटर की कम हलचल वाली सेटिंग लागू रहती है।",
   "Button preview": "बटन का नमूना",
   "Accent colour": "मुख्य रंग",
   "Chausar green": "चौसर हरा",

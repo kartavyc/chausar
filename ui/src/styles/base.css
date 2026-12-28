@@ -6,6 +6,15 @@
 @custom-variant narrow (@media (width < 48rem));
 @custom-variant wide (@media (width >= 80rem));
 @custom-variant touch (@media (pointer: coarse));
+/* The computer's setting, or the switch in Settings. */
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where([data-motion="reduced"] *) {
+    @slot;
+  }
+}
 
 @layer base {
   * {
@@ -206,6 +215,16 @@
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+/* The same when reduced motion is chosen in Settings. Keep the two alike. */
+:root[data-motion="reduced"],
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] ::before,
+:root[data-motion="reduced"] ::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }
 
 /* On a phone a window rises from the bottom. Its notes go above it, in the room it leaves at the top. */

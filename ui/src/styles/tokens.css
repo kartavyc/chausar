@@ -75,6 +75,15 @@
   --scrim: rgb(17 18 20 / 0.36);
   --lift: 0 1px 2px rgb(16 24 40 / 0.08), 0 10px 28px -8px rgb(16 24 40 / 0.22);
   --select: #cdeedd;
+
+  --ui-sans: "Geist", "Anek Devanagari", system-ui, sans-serif;
+  --ui-mono: "Geist Mono", "Anek Devanagari", ui-monospace, Menlo, Consolas, monospace;
+}
+
+/* Chosen in Settings, This device. */
+:root[data-font="system"] {
+  --ui-sans: system-ui, "Anek Devanagari", sans-serif;
+  --ui-mono: ui-monospace, Menlo, Consolas, "Anek Devanagari", monospace;
 }
 
 :root[data-theme="dark"] {
@@ -195,8 +204,8 @@
   --color-focus: var(--focus);
   --color-scrim: var(--scrim);
 
-  --font-sans: "Geist", "Anek Devanagari", system-ui, sans-serif;
-  --font-mono: "Geist Mono", "Anek Devanagari", ui-monospace, Menlo, Consolas, monospace;
+  --font-sans: var(--ui-sans);
+  --font-mono: var(--ui-mono);
 
   /* 12 facts, 13 dense, 14 default, 15 reading, then headings. */
   --text-*: initial;

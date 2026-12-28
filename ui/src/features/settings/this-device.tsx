@@ -56,6 +56,29 @@ export function ThisDevice() {
               />
             </Line>
           </SettingTarget>
+          <SettingTarget name="font">
+            <Line label={t("Font")}>
+              <Segmented
+                label={t("Font")}
+                value={p.font === "system" ? "system" : "chausar"}
+                onChange={(font) => set({ font })}
+                options={[
+                  { value: "chausar", label: "Geist" },
+                  { value: "system", label: t("Computer font") },
+                ]}
+              />
+            </Line>
+          </SettingTarget>
+          <SettingTarget name="motion">
+            <Switch
+              label={t("Reduce motion")}
+              hint={t(
+                "Stop animations and transitions on this device. Your computer's reduced motion setting applies even when this is off.",
+              )}
+              checked={p.reduceMotion === true}
+              onChange={(reduceMotion) => set({ reduceMotion })}
+            />
+          </SettingTarget>
           <SettingTarget name="tool-names">
             <Switch
               label={t("Show exact tool names")}

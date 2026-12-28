@@ -19,6 +19,13 @@ export const destinations = [
     words: "accent color palette theme buttons रंग",
   },
   { id: "text-size", title: "Text size", section: "this-device", words: "font scale large zoom अक्षर" },
+  { id: "font", title: "Font", section: "this-device", words: "typeface typography Geist system फ़ॉन्ट" },
+  {
+    id: "motion",
+    title: "Reduce motion",
+    section: "this-device",
+    words: "animation transition movement still accessibility एनिमेशन हलचल",
+  },
   {
     id: "tool-names",
     title: "Show exact tool names",

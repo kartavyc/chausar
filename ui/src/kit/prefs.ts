@@ -10,6 +10,10 @@ export type Prefs = {
   theme: "system" | "light" | "dark";
   language: "en" | "hi";
   textScale: number;
+  /** The fonts Chausar ships, or the ones this computer already uses. */
+  font: "chausar" | "system";
+  /** Stops movement here too. The computer's own reduced motion setting applies either way. */
+  reduceMotion: boolean;
   sidebar: "open" | "rail";
   sidebarWidth: number;
   /** Enter sends, or Enter makes a new line and Cmd+Enter sends. */
@@ -36,6 +40,8 @@ export const prefs = store<Prefs>("chausar.prefs", {
   bubbleStyle: "filled",
   language: "en",
   textScale: 1,
+  font: "chausar",
+  reduceMotion: false,
   sidebar: "open",
   sidebarWidth: 224,
   enterSends: true,
@@ -68,6 +74,10 @@ export function applyPrefs() {
   }
   root.lang = p.language;
   root.style.setProperty("--text-scale", String(p.textScale));
+  if (p.font === "system") root.dataset.font = "system";
+  else delete root.dataset.font;
+  if (p.reduceMotion === true) root.dataset.motion = "reduced";
+  else delete root.dataset.motion;
 }
 export function watchPrefs() {
   applyPrefs();
