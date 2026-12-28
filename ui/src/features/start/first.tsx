@@ -5,7 +5,7 @@ import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
 import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
 import { useLocalSetup } from "./local-review";
-import { useWorkspace } from "@/engine";
+import { useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
 import { go } from "@/shell/router";
@@ -39,6 +39,7 @@ export function useFirstStart(): boolean | undefined {
 
 export function First() {
   const ws = useWorkspace().id;
+  const { url } = useCurrentServer();
   const language = useStore(prefs, (p) => p.language);
   const start = (to = "/") => {
     prefs.set((p) => ({ ...p, lookedAround: [...new Set([...p.lookedAround, ws])] }));
@@ -85,7 +86,7 @@ export function First() {
           </p>
         </section>
         <LocalModelOffer onReady={() => start()} onReview={() => start("/settings/ai?show=default-ai")} />
-        <Choices checkOnOpen={false} onReady={() => start()} />
+        <Choices key={JSON.stringify([url, ws])} firstSetup checkOnOpen={false} onReady={() => start()} />
         <div className="mt-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-t border-line pt-5">
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => start()}>{t("Look around first")}</Button>

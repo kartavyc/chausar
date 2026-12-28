@@ -9,9 +9,18 @@ import { useComputer } from "@/features/ai/where";
 import { t } from "@/i18n";
 import { Button, ErrorNote, List, Section, Spinner } from "@/kit";
 import { useMay } from "@/shell/role";
+import { ProgramChoice } from "./program-choice";
 
 /** First launch and Home offer the same real connections, including a way to finish a failed attempt. */
-export function Choices({ onReady, checkOnOpen = true }: { onReady?: () => void; checkOnOpen?: boolean }) {
+export function Choices({
+  onReady,
+  checkOnOpen = true,
+  firstSetup = false,
+}: {
+  onReady?: () => void;
+  checkOnOpen?: boolean;
+  firstSetup?: boolean;
+}) {
   const { error, list, looking, look, query } = useProviders(checkOnOpen);
   const hasDetect = useHas("providers.detect");
   const mayDetect = useMay("providers.detect");
@@ -32,15 +41,18 @@ export function Choices({ onReady, checkOnOpen = true }: { onReady?: () => void;
   const plans = offered.every((p) => p.kind === "program");
   const rows = (some: Provider[], { main = false, plain = false } = {}) => (
     <List>
-      {some.map((p, i) => (
-        <ProviderRow
-          key={p.id}
-          p={p}
-          plain={plain}
-          main={main && !busy && i === 0 && !p.note && nextFor(p) !== null}
-          onReady={onReady}
-        />
-      ))}
+      {some.map((p, i) => {
+        const Choice = firstSetup && p.kind === "program" ? ProgramChoice : ProviderRow;
+        return (
+          <Choice
+            key={p.id}
+            p={p}
+            plain={plain}
+            main={main && !busy && i === 0 && !p.before_connect && !p.note && nextFor(p) !== null}
+            onReady={onReady}
+          />
+        );
+      })}
     </List>
   );
   return (

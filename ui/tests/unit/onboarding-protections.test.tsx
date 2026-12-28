@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Agent, Provider } from "@/contracts";
+import { EngineError } from "@/engine";
 import { Powers } from "@/features/agents/powers";
 import { First } from "@/features/start/first";
 import { prefs } from "@/kit/prefs";
@@ -48,6 +49,13 @@ vi.mock("@/kit", async (original) => ({
   confirm,
   Avatar: () => null,
   Segmented: () => null,
+  Dialog: ({ title, about, children, actions }: Record<string, ReactNode>) => (
+    <div role="dialog" aria-label={title as string}>
+      {about}
+      {children}
+      {actions}
+    </div>
+  ),
   Choices: ({
     options,
     onChange,
@@ -117,6 +125,7 @@ const render = (child: ReactNode) =>
   act(() => root.render(<QueryClientProvider client={new QueryClient()}>{child}</QueryClientProvider>));
 
 const button = (name: string) => host.find((el) => el.tagName === "BUTTON" && el.textContent === name)[0];
+const dialog = () => host.find((el) => el.getAttribute("role") === "dialog")[0];
 const click = async (name: string) => {
   const control = button(name);
   expect(control, name).toBeDefined();
@@ -163,31 +172,71 @@ it.each([
 );
 
 it.each([
-  ["en", "Use it", "Before you connect Sample program", "Agree and connect", "it may not ask you first"],
-  ["hi", "इसे इस्तेमाल करें", "Sample program जोड़ने से पहले", "ठीक है, जोड़ें", "आपसे पहले पूछे बिना"],
+  [
+    "en",
+    "Use it",
+    "Before you connect Sample program",
+    "Agree and connect",
+    "Cancel",
+    "it may not ask you first",
+  ],
+  ["hi", "इसे इस्तेमाल करें", "Sample program जोड़ने से पहले", "ठीक है, जोड़ें", "रद्द करें", "आपसे पहले पूछे बिना"],
 ] as const)(
-  "submits native program access only after the owner approves the warning in %s",
-  async (language, use, title, action, risk) => {
+  "submits native program access only after the owner approves that attempt in %s",
+  async (language, use, title, action, cancel, risk) => {
     prefs.set({ ...initialPrefs, language, lookedAround: [] });
     providers.mockReturnValue([program]);
-    const decision = Promise.withResolvers<boolean>();
-    confirm.mockReturnValueOnce(decision.promise).mockResolvedValueOnce(true);
-    call.mockResolvedValue({ ...program, state: "ready", connected: true, answered_at: 1 });
+    call
+      .mockResolvedValueOnce([program])
+      .mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Fixture connection failed" }))
+      .mockResolvedValueOnce([program])
+      .mockResolvedValueOnce({ ...program, state: "ready", connected: true, answered_at: 1 });
     await render(<First />);
-    expect(confirm).not.toHaveBeenCalled();
+    expect(dialog()).toBeUndefined();
     await click(use + program.name);
-    const notice = confirm.mock.calls[0]![0];
-    expect(notice.title).toBe(title);
-    expect(notice.action).toBe(action);
-    expect(renderToStaticMarkup(notice.about)).toContain(risk);
+    expect(dialog()?.getAttribute("aria-label")).toBe(title);
+    expect(dialog()?.textContent).toContain(risk);
     expect(call).not.toHaveBeenCalled();
-    await act(() => decision.resolve(false));
+    await click(cancel);
     expect(call).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
     await click(use + program.name);
-    expect(call).toHaveBeenCalledExactlyOnceWith("providers.connect", { id: program.id, agreed: true });
+    await click(action);
+    expect(host.textContent).toContain("Fixture connection failed");
+    await click(use + program.name);
+    expect(dialog()?.getAttribute("aria-label")).toBe(title);
+    expect(call.mock.calls.filter(([op]) => op === "providers.connect")).toHaveLength(1);
+    await click(action);
+    expect(call.mock.calls.filter(([op]) => op === "providers.connect")).toEqual([
+      ["providers.connect", { id: program.id, agreed: true }],
+      ["providers.connect", { id: program.id, agreed: true }],
+    ]);
   },
 );
+
+it("discards an open decision when the fresh disclosure differs", async () => {
+  providers.mockReturnValue([program]);
+  call.mockResolvedValueOnce([{ ...program, before_connect: "The program requires different access." }]);
+  await render(<First />);
+  await click("Use itSample program");
+  await click("Agree and connect");
+  expect(call.mock.calls.map(([op]) => op)).toEqual(["providers.list"]);
+  expect(host.textContent).toContain("The program changed. Review its access again.");
+  expect(go).not.toHaveBeenCalled();
+});
+
+it("drops an approved attempt when setup closes before the fresh provider list arrives", async () => {
+  providers.mockReturnValue([program]);
+  const list = Promise.withResolvers<Provider[]>();
+  call.mockReturnValueOnce(list.promise);
+  await render(<First />);
+  await click("Use itSample program");
+  await click("Agree and connect");
+  await render(null);
+  await act(() => list.resolve([program]));
+  expect(call.mock.calls.map(([op]) => op)).toEqual(["providers.list"]);
+  expect(go).not.toHaveBeenCalled();
+});
 
 it("connects a program that requires no access agreement without sending consent", async () => {
   providers.mockReturnValue([{ ...program, before_connect: null, note: null }]);
