@@ -115,6 +115,7 @@ impl Module for ServerModule {
             Migration { module: "server", version: 17, sql: include_str!("server_17.sql") },
             Migration { module: "server", version: 18, sql: include_str!("server_18.sql") },
             Migration { module: "server", version: 19, sql: include_str!("server_19.sql") },
+            Migration { module: "server", version: 20, sql: include_str!("server_20.sql") },
             Migration { module: "follow_ups", version: 1, sql: follow_ups::MIGRATION },
         ]
     }

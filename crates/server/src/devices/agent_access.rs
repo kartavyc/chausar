@@ -35,6 +35,16 @@ pub struct SetAgents {
 
 /// For the kernel: the choice for `device` in `ws`, `None` when there is none.
 pub(super) fn scope(c: &Connection, device: &str, ws: &str) -> Result<Option<AgentScope>> {
+    scope_excluding(c, device, ws, None)
+}
+
+/// The same device limits with one role omitted, for an owner's removal preview.
+pub(super) fn scope_excluding(
+    c: &Connection,
+    device: &str,
+    ws: &str,
+    excluding_role: Option<&str>,
+) -> Result<Option<AgentScope>> {
     let row: Option<(String, Option<String>)> = c
         .prepare_cached("SELECT role, agent_access FROM devices WHERE id=?")?
         .query_row([device], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -49,7 +59,7 @@ pub(super) fn scope(c: &Connection, device: &str, ws: &str) -> Result<Option<Age
         Some(Ok(mut all)) => all.remove(ws).map(AgentScope),
         Some(Err(_)) => return Ok(Some(AgentScope::default())),
     };
-    let combined = match (custom_roles::limit(c, device, ws)?, manual) {
+    let combined = match (custom_roles::limit(c, device, ws, excluding_role)?, manual) {
         (Some(mut role), Some(manual)) => {
             role.0.retain(|id, level| {
                 *level = (*level).min(manual.level(id));

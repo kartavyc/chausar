@@ -265,6 +265,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("device_access_history", ENGINE),
     // Custom roles and assignments refer to linked devices on this engine.
     ("device_custom_role_assignments", ENGINE),
+    ("device_custom_role_grants", ENGINE),
     ("device_custom_roles", ENGINE),
     ("device_teams", ENGINE),
     // Device agent grants stay with their devices on this engine.

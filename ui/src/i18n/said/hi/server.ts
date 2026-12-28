@@ -101,6 +101,12 @@ export const hi: Words = {
   "List custom roles for linked devices": "जुड़े डिवाइस की कस्टम भूमिकाएँ दिखाएँ",
   "Save a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका सहेजें",
   "Apply or revoke a scoped custom role": "सीमित पहुँच वाली कस्टम भूमिका लागू करें या वापस लें",
+  "Change a device's custom roles": "डिवाइस की कस्टम भूमिकाएँ बदलें",
+  "Choose each custom role only once.": "हर कस्टम भूमिका सिर्फ़ एक बार चुनें।",
+  "Review removing a custom role": "कस्टम भूमिका हटाने की समीक्षा करें",
+  "Remove a custom role": "कस्टम भूमिका हटाएँ",
+  "This role's effect on devices changed. Review the removal again.":
+    "डिवाइस पर इस भूमिका का असर बदल गया है। इसे हटाने की फिर से समीक्षा करें।",
   "This custom role changed. Review it again.": "यह कस्टम भूमिका बदल गई है। इसकी फिर से समीक्षा करें।",
   "Give the custom role a name of up to 80 characters.": "कस्टम भूमिका को 80 अक्षरों तक का नाम दें।",
   "A custom role in this workspace already has that name.": "इस कार्यक्षेत्र में उस नाम की कस्टम भूमिका पहले से है।",
