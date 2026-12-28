@@ -138,11 +138,33 @@ async fn long_results_are_cut_and_can_be_read_on() {
     assert!(first.contains("runs.output") && first.len() < 20_000 && !first.contains("THE END"));
     let id =
         first.split("\"call_id\": \"").nth(1).and_then(|s| s.split('"').next()).expect("an id").to_string();
-    d.brain.then([call("runs.output", json!({ "call_id": id, "offset": 32_000 })), answer("Read on.")]);
-    let again = text(&d.say(&conv, "And the rest?").await, "run_id");
-    d.until(&again, "done").await;
-    let rest = d.brain.last().expect("a turn").results[0].clone();
-    assert!(rest.as_ref().is_ok_and(|r| r.to_string().contains("THE END")), "{rest:?}");
+    *d.world.page.lock().expect("page") = "The source has changed.".into();
+    let mut offset = 32_000;
+    let mut rest = String::new();
+    loop {
+        d.brain.then([call("runs.output", json!({ "call_id": id, "offset": offset })), answer("Read on.")]);
+        let again = text(&d.say(&conv, "And the rest?").await, "run_id");
+        d.until(&again, "done").await;
+        let turn = d.brain.last().expect("a turn");
+        let page = turn.results[0].as_ref().expect("a saved page");
+        assert!(page.to_string().len() <= 4096);
+        assert_eq!(page["offset"], offset);
+        let part = page["text"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("<outside source=\"fixture.page\">\n")
+            .unwrap()
+            .strip_suffix("\n</outside>")
+            .unwrap();
+        rest.push_str(part);
+        let Some(next) = page["next_offset"].as_u64() else { break };
+        assert_eq!(next, offset + part.chars().count() as u64);
+        assert!(next > offset && next < 40_100);
+        offset = next;
+    }
+    let expected =
+        serde_json::to_string_pretty(&json!({"text":format!("{}THE END", "x".repeat(40_000))})).unwrap();
+    assert_eq!(rest, &expected[32_000..]);
 }
 
 /// A runtime that uses the MCP address, as a real one does.

@@ -939,6 +939,8 @@ export const hi: Words = {
   "That task belongs to a teammate.": "वह काम किसी साथी का है।",
   "That task no longer exists.": "वह काम अब नहीं है।",
   "That tool no longer exists.": "वह टूल अब नहीं है।",
+  "That position is not valid. Use the previous page’s next_offset or omit offset and limit to start again.":
+    "यह जगह सही नहीं है। पिछले पेज का next_offset इस्तेमाल करें या फिर से शुरू करने के लिए offset और limit हटा दें।",
   "That tool result no longer exists.": "उस टूल का नतीजा अब नहीं है।",
   "That version no longer exists.": "वह संस्करण अब नहीं है।",
   "That version of skill no longer exists.": "स्किल का वह संस्करण अब नहीं है।",

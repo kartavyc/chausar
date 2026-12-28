@@ -21,12 +21,14 @@ use std::sync::Arc;
 
 mod browser_input;
 mod calls;
+mod continuation;
 mod reconnect;
 mod review;
 mod scope;
-pub use calls::{call_key, calls, cut_off, lose_open, lose_turn, output};
+pub use calls::{call_key, calls, cut_off, lose_open, lose_turn};
 use calls::{in_words, load_call};
 pub(crate) use calls::{object_input, project_called, project_name};
+pub use continuation::output;
 pub use reconnect::settle_asked;
 use scope::Scope;
 pub(crate) use scope::{REVOKED, native_tools, profile_allows, unrestricted};
@@ -472,7 +474,13 @@ impl Toolbox {
                     (serde_json::to_string(e)?, CallEvent::Fail)
                 }
             };
-            let out = if out.len() > KEPT { json!(cut(&out, 0, KEPT / 4).0).to_string() } else { out };
+            let out = if out.len() <= KEPT {
+                out
+            } else if let Ok(value) = r {
+                continuation::preview(value)
+            } else {
+                json!(cut(&out, 0, KEPT / 4).0).to_string()
+            };
             calls::save_output(tx, id, &out)?;
             tx.advance::<CallMachine>(id, event, None)?;
             if let Some(request) = asked {
@@ -506,20 +514,8 @@ impl Toolbox {
                     )?;
                 }
                 let text = as_text(&v);
-                let (first, total) = cut(&text, 0, SHOWN);
-                if total > SHOWN {
-                    let body = if outside { untrusted(&spec.name, &first) } else { first };
-                    if id.is_empty() {
-                        return Ok(json!(format!("{body}\n\n[Showing {SHOWN} of {total} characters.]")));
-                    }
-                    if self.check_tool("runs.output").is_err() {
-                        return Ok(json!(format!(
-                            "{body}\n\n[Showing {SHOWN} of {total} characters. Ask for less at a time to see the rest.]"
-                        )));
-                    }
-                    return Ok(json!(format!(
-                        "{body}\n\n[Showing {SHOWN} of {total} characters. Read on with runs.output {{\"call_id\": \"{id}\", \"offset\": {SHOWN}}}.]"
-                    )));
+                if text.chars().count() > SHOWN {
+                    return self.shortened(id, &spec.name, &v, outside);
                 }
                 Ok(if outside { json!(untrusted(&spec.name, &text)) } else { v })
             }

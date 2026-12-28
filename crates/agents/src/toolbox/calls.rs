@@ -1,8 +1,7 @@
 //! The record of tool calls: reading it, and how a call that was cut off or asked about ends.
 
-use super::{CallEvent, CallMachine, CallState, SHOWN, Toolbox, as_text, cut, shown};
+use super::{CallEvent, CallMachine, CallState, Toolbox, cut, shown};
 use crate::conversation::folder_access::{self, DISCOVER, LIST, READ, is_tool};
-use crate::mark::untrusted;
 use crate::redact;
 use crate::run::{RunCall, call_history, outside};
 use chausar_kernel::approval::{Approval, ApprovalState};
@@ -43,30 +42,6 @@ pub(super) fn load_call(r: &Row) -> rusqlite::Result<RunCall> {
 }
 pub fn calls(c: &Connection, run: &str) -> Result<Vec<RunCall>> {
     call_history::list(c, run, call_history::Payload::Diagnostics)
-}
-/// The rest of a result that was too long to show, from any of this agent's work in the same
-/// conversation: its session may still mention an earlier one.
-pub fn output(c: &Connection, run: &str, id: &str, offset: usize, limit: usize) -> Result<Value> {
-    let snapshot = c.unchecked_transaction()?;
-    let (name, source, output): (String, String, Option<String>) = snapshot
-        .query_row(
-            "SELECT c.name,c.run_id,c.output FROM run_calls c JOIN runs r ON r.id=c.run_id JOIN runs now ON now.id=?2
-             WHERE c.id=?1 AND c.workspace_id=r.workspace_id AND r.workspace_id=now.workspace_id
-               AND r.conversation_id=now.conversation_id AND r.agent_id=now.agent_id",
-            [id, run],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?
-        .ok_or_else(|| Error::not_found("tool result", id))?;
-    if !call_history::may_page(&snapshot, &source, run, &name)? {
-        return Err(Error::not_found("tool result", id));
-    }
-    let output = output.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
-    let (text, total) = cut(&as_text(&output), offset, limit.clamp(1, SHOWN));
-    let next = offset + text.chars().count();
-    Ok(
-        json!({ "text": untrusted(&name, &text), "offset": offset, "total": total, "next_offset": (next < total).then_some(next) }),
-    )
 }
 // Run history and runs.output are shared surfaces. Private results belong to the requesting turn.
 pub(super) fn save_output(tx: &Tx, id: &str, out: &str) -> Result<()> {
