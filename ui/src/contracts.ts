@@ -4445,10 +4445,13 @@ export type DigestEntry = {
   excerpt: string;
 };
 
+export type DigestMode = "rollup" | "ignore" | "action" | "user";
+
 export type DigestSender = {
   sender_id: string;
   name: string;
   revision: string;
+  mode: DigestMode;
   hours?: number | null;
   count_unread: boolean;
 };
@@ -11142,6 +11145,7 @@ export type Part = {
   id: string;
 } | {
   type: "automated_update";
+  attention?: UpdateAttention | null;
   sender_name: string;
   text: string;
 } | {
@@ -16412,6 +16416,8 @@ export type SetDigest = {
   conversation_id: string;
   sender_id: string;
   revision: string;
+  /** Older clients send just the interval for grouped or individual updates. */
+  mode?: DigestMode | null;
   hours?: number | null;
   count_unread: boolean;
 };
@@ -17073,6 +17079,11 @@ export type SkillSwitch = {
   on: boolean;
 };
 
+export type SkillTeachingSession = {
+  id: string;
+  proposal_id?: string | null;
+};
+
 export type SkillText = {
   name: string;
   text: string;
@@ -17426,6 +17437,11 @@ export type StartSideWork = {
   parent_id: string;
   agent_id: string;
   text: string;
+};
+
+export type StartSkillTeaching = {
+  agent_id: string;
+  title: string;
 };
 
 export type StartTeamNameOffer = {
@@ -19179,6 +19195,9 @@ export type Update = {
   version?: number | null;
   source?: string | null;
 };
+
+/** Fixed presentation of a reader-only update, independent of later sender settings. */
+export type UpdateAttention = "silent" | "review";
 
 export type UpdateInput = {
   installation: string;
@@ -23735,6 +23754,8 @@ export interface Ops {
   "sites.versions": { input: SiteId; output: VersionSummary[] };
   /** Accept a proposed skill (admin) */
   "skills.accept": { input: SkillAccept; output: Skill };
+  /** Cancel a skill teaching session (write) */
+  "skills.cancel_teaching": { input: ById; output: Done };
   /** Export a skill as SKILL.md (read) */
   "skills.export": { input: ById; output: SkillMd };
   /** Look at a skill (read) */
@@ -23763,10 +23784,14 @@ export interface Ops {
   "skills.set_learning": { input: SetLearning; output: Workspace };
   /** Choose when to review chats for learning (admin) */
   "skills.set_review_timing": { input: SetReviewTiming; output: Workspace };
+  /** Start a skill teaching session (write) */
+  "skills.start_teaching": { input: StartSkillTeaching; output: SkillTeachingSession };
   /** Turn a skill on or off (write) */
   "skills.switch": { input: SkillSwitch; output: Skill };
   /** Save a correction for future work (admin) */
   "skills.teach": { input: TeachCorrection; output: Skill };
+  /** Find an unfinished skill lesson (read) */
+  "skills.teaching_session": { input: ById; output: SkillTeachingSession | null };
   /** Versions of a skill (read) */
   "skills.versions": { input: ById; output: SkillVersion[] };
   /** Say yes to posts (publish) */

@@ -389,6 +389,10 @@
       "crate": "kernel"
     },
     {
+      "text": "140 Sendblue messages have gone unanswered. Wait for this person to reply.",
+      "crate": "connect"
+    },
+    {
       "text": "A 3D model",
       "crate": "content"
     },
@@ -1307,6 +1311,10 @@
     {
       "text": "After the owner said yes, {what} changed, so nothing was done.",
       "crate": "kernel"
+    },
+    {
+      "text": "After they reply, review the saved text in Inbox and send it again.",
+      "crate": "connect"
     },
     {
       "text": "After your yes",
@@ -2601,6 +2609,10 @@
       "crate": "server"
     },
     {
+      "text": "Cancel a skill teaching session",
+      "crate": "agents"
+    },
+    {
       "text": "Cancel an account passkey request",
       "crate": "server"
     },
@@ -3633,6 +3645,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Check the earlier Sendblue message and settle its receipt in Activity first.",
+      "crate": "connect"
+    },
+    {
       "text": "Check the earlier phone receipt in Activity and Twilio first.",
       "crate": "connect"
     },
@@ -3722,6 +3738,10 @@
     },
     {
       "text": "Check the original Outlook account.",
+      "crate": "connect"
+    },
+    {
+      "text": "Check the original Sendblue number and credentials in Connections.",
       "crate": "connect"
     },
     {
@@ -4125,6 +4145,10 @@
       "crate": "server"
     },
     {
+      "text": "Choose a different skill origin.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose a direct WhatsApp chat.",
       "crate": "connect"
     },
@@ -4475,6 +4499,10 @@
     {
       "text": "Choose an account in this workspace.",
       "crate": "workflows"
+    },
+    {
+      "text": "Choose an active agent for this lesson.",
+      "crate": "agents"
     },
     {
       "text": "Choose an active agent in this workspace.",
@@ -6970,6 +6998,10 @@
     },
     {
       "text": "Find agent results",
+      "crate": "agents"
+    },
+    {
+      "text": "Find an unfinished skill lesson",
       "crate": "agents"
     },
     {
@@ -10013,6 +10045,10 @@
       "crate": "kernel"
     },
     {
+      "text": "Manage this teaching session from the agent's skills.",
+      "crate": "agents"
+    },
+    {
       "text": "Manage this workspace’s calendar subscription",
       "crate": "server"
     },
@@ -11581,6 +11617,10 @@
       "crate": "agents"
     },
     {
+      "text": "Only the owner can manage skill teaching sessions.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can manage team integration settings.",
       "crate": "connect"
     },
@@ -11687,6 +11727,10 @@
     {
       "text": "Only the owner can set up a webhook secret.",
       "crate": "workflows"
+    },
+    {
+      "text": "Only the owner can set up or reply through Sendblue.",
+      "crate": "connect"
     },
     {
       "text": "Only the owner can settle an imported reply.",
@@ -12203,6 +12247,10 @@
     {
       "text": "Open the new attempt to see how it went.",
       "crate": "workflows"
+    },
+    {
+      "text": "Open the original direct conversation in Inbox and check the Sendblue number.",
+      "crate": "connect"
     },
     {
       "text": "Open the original run, check what happened, and add a note about what still needs to be done before continuing.",
@@ -12941,6 +12989,10 @@
       "crate": "business"
     },
     {
+      "text": "Propose one new skill with a short name and plain steps. Leave out private details.",
+      "crate": "agents"
+    },
+    {
       "text": "Propose one to five ways to earn at a time. Two or three are usually right.",
       "crate": "plans"
     },
@@ -13542,6 +13594,10 @@
     },
     {
       "text": "Receive and answer Telegram messages through your own bot.",
+      "crate": "connect"
+    },
+    {
+      "text": "Receive direct messages on a dedicated Sendblue number and reply by text from Inbox.",
       "crate": "connect"
     },
     {
@@ -14679,6 +14735,10 @@
     {
       "text": "Review the routine and agent again before allowing access.",
       "crate": "workflows"
+    },
+    {
+      "text": "Review the teaching proposal before changing this skill.",
+      "crate": "agents"
     },
     {
       "text": "Review this MCP event routine before switching it on.",
@@ -15893,6 +15953,10 @@
       "crate": "server"
     },
     {
+      "text": "Send a Sendblue message to {to}",
+      "crate": "connect"
+    },
+    {
       "text": "Send a direct message to a teammate",
       "crate": "server"
     },
@@ -16085,6 +16149,10 @@
       "crate": "market"
     },
     {
+      "text": "Sendblue checks these credentials when you send a reply from Inbox.",
+      "crate": "connect"
+    },
+    {
       "text": "Sending health",
       "crate": "outreach"
     },
@@ -16203,6 +16271,10 @@
     {
       "text": "Set the wording of a service message",
       "crate": "careers"
+    },
+    {
+      "text": "Set up Sendblue using its connection form.",
+      "crate": "connect"
     },
     {
       "text": "Set up Teams using the Microsoft sign-in form.",
@@ -16847,6 +16919,10 @@
     {
       "text": "Start a separate run for the other candidate.",
       "crate": "careers"
+    },
+    {
+      "text": "Start a skill teaching session",
+      "crate": "agents"
     },
     {
       "text": "Start a task in the selected app",
@@ -18670,6 +18746,10 @@
     },
     {
       "text": "That task no longer exists.",
+      "crate": "agents"
+    },
+    {
+      "text": "That teaching session no longer exists.",
       "crate": "agents"
     },
     {
@@ -23509,6 +23589,14 @@
       "crate": "agents"
     },
     {
+      "text": "This teaching session already has a proposal.",
+      "crate": "agents"
+    },
+    {
+      "text": "This teaching session has ended.",
+      "crate": "agents"
+    },
+    {
       "text": "This team is already saved. Open it to continue.",
       "crate": "server"
     },
@@ -25955,6 +26043,10 @@
     {
       "text": "Your ChatGPT sign-in has expired.",
       "crate": "providers"
+    },
+    {
+      "text": "Your Sendblue plan and carrier charges apply.",
+      "crate": "connect"
     },
     {
       "text": "Your calendar is kept by its own service. Delete them there if you want them gone.",

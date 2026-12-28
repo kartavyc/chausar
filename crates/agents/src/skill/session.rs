@@ -1,5 +1,5 @@
 //! A teaching chat can draft one new skill. The usual owner review puts it into use.
-use super::{Skill, SkillSave, SkillState, get, ops::reject_proposal, save, slug, teach};
+use super::{Skill, SkillSave, SkillState, get, ops::reject_proposal, slug, teach};
 use crate::{agent, conversation as chat, run};
 use chausar_kernel::{Actor, ById, Code, Ctx, DONE, Error, Op, Result, Setup, Tx};
 use rusqlite::{Connection, OptionalExtension, params};
