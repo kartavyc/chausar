@@ -1,4 +1,8 @@
 export const clientKeysHi = {
+  "Requests an hour per agent": "हर एजेंट के लिए प्रति घंटे अनुरोध",
+  "Each agent has its own limit on this computer. MCP tasks and model API messages count together. Reading results and chatting here do not count.":
+    "इस कंप्यूटर पर हर एजेंट की अपनी सीमा है। MCP के काम और मॉडल API के संदेश एक साथ गिने जाते हैं। नतीजे पढ़ना और यहाँ चैट करना नहीं गिना जाता।",
+  "Save hourly limit": "प्रति घंटे की सीमा सहेजें",
   "MCP and model API keys": "MCP और मॉडल API की कुंजियाँ",
   "Client keys for {workspace}": "{workspace} के लिए क्लाइंट कुंजियाँ",
   "MCP client keys": "MCP क्लाइंट की कुंजियाँ",

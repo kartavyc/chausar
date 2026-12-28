@@ -2800,6 +2800,7 @@ export type ClientKeyReader = {
 };
 
 export type ClientKeySettings = {
+  requests_per_hour: number;
   mcp: ClientKeyGroup;
   model: ClientKeyGroup;
   readers: ClientKeyReader[];
@@ -15567,6 +15568,11 @@ export type SetChannelFolders = {
   review?: string | null;
 };
 
+export type SetClientRequestLimit = {
+  per_hour: number;
+  expected_per_hour: number;
+};
+
 export type SetContextPolicy = {
   previous: Timing;
   timing: Timing;
@@ -21512,6 +21518,8 @@ export interface Ops {
   "devices.set_agents": { input: SetAgents; output: Done };
   /** Change access to signed-in Chrome (admin) */
   "devices.set_chrome_access": { input: ChromeAccess; output: ChromeAccess };
+  /** Set the hourly request limit for local scripts (admin) */
+  "devices.set_client_request_limit": { input: SetClientRequestLimit; output: Done };
   /** Change what a device may do (admin) */
   "devices.set_role": { input: SetRole; output: Done };
   /** Change team integration settings (admin) */

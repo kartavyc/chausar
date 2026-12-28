@@ -126,6 +126,25 @@ test("desktop issues and revokes separately scoped keys without showing a secret
   );
   await desktop(app, page, here, "/settings");
   await page.getByRole("link", { name: section, exact: true }).click();
+  const limit = page.getByRole("combobox", { name: "Requests an hour per agent" });
+  await expect(limit).toHaveText("30");
+  await limit.click();
+  await page.getByRole("option", { name: "60", exact: true }).click();
+  await page.getByRole("button", { name: "Save hourly limit" }).click();
+  await expect
+    .poll(
+      async () =>
+        (
+          (await app.call(
+            "devices.client_key_settings",
+            {},
+            here,
+          )) as Ops["devices.client_key_settings"]["output"]
+        ).requests_per_hour,
+    )
+    .toBe(60);
+  await page.reload();
+  await expect(limit).toHaveText("60");
   const mcpRegion = page.getByRole("region", { name: "MCP client keys", exact: true });
   const modelRegion = page.getByRole("region", { name: "Model API keys", exact: true });
   await expect(mcpRegion.getByText("Endpoint on for this computer")).toBeVisible();
@@ -244,6 +263,7 @@ test("desktop explains disabled endpoints in Hindi and only the host owner can m
   await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
   await desktop(fresh, page, here, "/settings");
   await page.getByRole("link", { name: "MCP और मॉडल API की कुंजियाँ", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "हर एजेंट के लिए प्रति घंटे अनुरोध" })).toHaveText("30");
   const mcpRegion = page.getByRole("region", { name: "MCP क्लाइंट की कुंजियाँ", exact: true });
   const modelRegion = page.getByRole("region", { name: "मॉडल API की कुंजियाँ", exact: true });
   await expect(mcpRegion.getByText("कनेक्शन बंद है", { exact: true })).toBeVisible();

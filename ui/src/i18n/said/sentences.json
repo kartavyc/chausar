@@ -3789,6 +3789,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose 30, 60, 120, 300 or 1,000 requests an hour.",
+      "crate": "server"
+    },
+    {
       "text": "Choose 5 to 10 different requests, each up to 400 characters. Leave out passwords and keys.",
       "crate": "agents"
     },
@@ -15301,6 +15305,10 @@
       "crate": "files"
     },
     {
+      "text": "Set the hourly request limit for local scripts",
+      "crate": "server"
+    },
+    {
       "text": "Set the monthly money goal",
       "crate": "business"
     },
@@ -18877,6 +18885,10 @@
       "crate": "content"
     },
     {
+      "text": "The hourly limit changed. Reload before saving.",
+      "crate": "server"
+    },
+    {
       "text": "The import stopped at {source} row {key}. {message}",
       "crate": "careers"
     },
@@ -21105,6 +21117,10 @@
       "crate": "workflows"
     },
     {
+      "text": "This agent has reached its hourly limit for local scripts.",
+      "crate": "server"
+    },
+    {
       "text": "This agent is not paused, so there is nothing to resume.",
       "crate": "agents"
     },
@@ -22679,6 +22695,10 @@
     {
       "text": "Try again in {s} seconds.",
       "crate": "connect"
+    },
+    {
+      "text": "Try again later or change the limit in client key settings.",
+      "crate": "server"
     },
     {
       "text": "Try again later, or ask whoever runs the server.",

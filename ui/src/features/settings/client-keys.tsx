@@ -2,7 +2,16 @@ import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Agent } from "@/contracts";
-import { asError, type EngineError, type Output, useAction, useCall, useOp, useWorkspace } from "@/engine";
+import {
+  asError,
+  type EngineError,
+  type Output,
+  useAction,
+  useCall,
+  useHasAll,
+  useOp,
+  useWorkspace,
+} from "@/engine";
 import { workspaceName } from "@/engine/workspace-name";
 import { t } from "@/i18n";
 import {
@@ -18,6 +27,7 @@ import {
   Section,
   Select,
   Time,
+  toast,
 } from "@/kit";
 
 const client = {
@@ -52,6 +62,7 @@ type Reader = Settings["readers"][number];
 
 export function ClientKeys() {
   const workspace = useWorkspace();
+  const canLimit = useHasAll(["devices.set_client_request_limit"]);
   const spaces = useOp("workspaces.list", {});
   const agents = useOp("agents.list", { include_archived: true });
   const settings = useOp(
@@ -68,20 +79,73 @@ export function ClientKeys() {
       <p className="mb-4 text-sm text-fg2">{t("Client keys for {workspace}", { workspace: name })}</p>
       {agents.error && <ErrorNote error={agents.error} onRetry={() => void agents.refetch()} />}
       <Load query={settings}>
-        {(data) =>
-          (["mcp", "model"] as const).map((audience) => (
-            <KeyGroup
-              key={`${workspace.id}/${audience}`}
-              audience={audience}
-              group={data[audience]}
-              readers={data.readers}
-              agents={agents.data}
-              workspace={name}
-            />
-          ))
-        }
+        {(data) => (
+          <>
+            {canLimit && data.requests_per_hour != null && (
+              <RequestLimit
+                key={data.requests_per_hour}
+                saved={data.requests_per_hour}
+                refresh={() => void settings.refetch()}
+              />
+            )}
+            {(["mcp", "model"] as const).map((audience) => (
+              <KeyGroup
+                key={`${workspace.id}/${audience}`}
+                audience={audience}
+                group={data[audience]}
+                readers={data.readers}
+                agents={agents.data}
+                workspace={name}
+              />
+            ))}
+          </>
+        )}
       </Load>
     </>
+  );
+}
+
+function RequestLimit({ saved, refresh }: { saved: number; refresh: () => void }) {
+  const [value, choose] = useState(String(saved));
+  const save = useAction("devices.set_client_request_limit", {
+    quiet: true,
+    onSuccess: () => {
+      refresh();
+      toast(t("Saved"));
+    },
+  });
+  return (
+    <Section title={t("Local scripts")}>
+      <Field
+        label={t("Requests an hour per agent")}
+        hint={t(
+          "Each agent has its own limit on this computer. MCP tasks and model API messages count together. Reading results and chatting here do not count.",
+        )}
+      >
+        <Select
+          value={value}
+          onChange={choose}
+          disabled={save.isPending}
+          options={["30", "60", "120", "300", "1000"].map((n) => ({ value: n, label: n }))}
+        />
+      </Field>
+      <Button
+        busy={save.isPending}
+        disabled={Number(value) === saved || save.error?.code === "conflict"}
+        onClick={() => save.mutate({ per_hour: Number(value), expected_per_hour: saved })}
+      >
+        {t("Save hourly limit")}
+      </Button>
+      {save.error && (
+        <ErrorNote
+          error={save.error}
+          onRetry={() => {
+            save.reset();
+            refresh();
+          }}
+        />
+      )}
+    </Section>
   );
 }
 
