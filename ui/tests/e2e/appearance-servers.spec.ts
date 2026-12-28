@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { desktopComputers } from "./computers";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 const desktop = "http://tauri.localhost";
 
@@ -88,16 +88,10 @@ test("two desktop windows keep and share each computer's appearance", async ({
   page: first,
 }) => {
   const ws = await own.workspace("Printing");
-  const studio = await remote.workspace("Studio");
+  await remote.call("providers.connect", { id: "openai", key: KEYS.good });
+  await remote.workspace("Studio");
   const host = new URL(remote.url).host;
   await desktopComputers(first, own, ws, [{ id: host, name: host, url: remote.url, token: remote.token }]);
-  await first.context().addInitScript(
-    (seen) => {
-      if (location.origin === "http://tauri.localhost" && !localStorage.getItem("chausar.prefs"))
-        localStorage.setItem("chausar.prefs", JSON.stringify({ lookedAround: seen }));
-    },
-    [ws, studio, own.url, remote.url],
-  );
   const second = await first.context().newPage();
   const choice = (page: Page, name: string) =>
     page.locator("#setting-appearance").getByRole("radio", { name, exact: true });
@@ -106,6 +100,15 @@ test("two desktop windows keep and share each computer's appearance", async ({
       .getByRole("navigation", { name: "Computers", exact: true })
       .getByRole("button", { name: new RegExp(`^${host.replaceAll(".", "\\.")}(,|$)`) })
       .click();
+    await openDevice(page);
+  };
+  const reopenLocal = async (page: Page) => {
+    // A remote Settings visit loses its in-memory authorization on reload.
+    await expect(page.getByRole("alert")).toHaveText("Choose a computer, then reopen Settings.");
+    await page.getByRole("button", { name: "Go to Home", exact: true }).click();
+    await openDevice(page);
+  };
+  const openDevice = async (page: Page) => {
     await page
       .getByRole("navigation", { name: "Main", exact: true })
       .getByRole("link", { name: "Settings", exact: true })
@@ -138,6 +141,8 @@ test("two desktop windows keep and share each computer's appearance", async ({
     expect(saved).not.toContain(own.token);
     expect(saved).not.toContain(remote.token);
     await first.reload();
+    await expect(first.locator("html")).toHaveAttribute("data-theme", "dark");
+    await reopenLocal(first);
     await expect(choice(first, "Dark")).toBeChecked();
     await select(first);
     await expect(choice(first, "Light")).toBeChecked();
@@ -154,6 +159,8 @@ test("two desktop windows keep and share each computer's appearance", async ({
     await expect(choice(first, "Same as computer")).toBeChecked();
     await expect(first.locator("html")).toHaveAttribute("data-theme", "light");
     await second.reload();
+    await expect(second.locator("html")).toHaveAttribute("data-theme", "light");
+    await reopenLocal(second);
     await expect(choice(second, "Same as computer")).toBeChecked();
   } finally {
     await second.close();
