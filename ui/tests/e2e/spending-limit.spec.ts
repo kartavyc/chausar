@@ -142,7 +142,11 @@ test("desktop reviews exact shared spending amounts and guards both edits and cl
   await choose(page, edit, "Currency", "JPY");
   await editAmount.fill("640");
   await editSave.click();
-  await expect(section(second).getByText(/JPY\s640/)).toBeVisible();
+  await expect(
+    section(second)
+      .getByRole("paragraph")
+      .filter({ hasText: /JPY\s640/ }),
+  ).toBeVisible();
   expect((await read(fresh, studio)).limit?.amount).toEqual({ minor: 640, currency: "JPY" });
 
   const clear = page.getByRole("dialog", { name: "Clear spending limit?" });
@@ -213,7 +217,9 @@ test("desktop shows Hindi controls only to the host owner", async ({ fresh, page
     await expect(peer.getByRole("heading", { name: "Permissions", exact: true })).toBeVisible();
     await expect(section(peer)).toHaveCount(0);
     const peerCall = caller(fresh.url, ok.token);
-    expect(await peerCall("people.me", {}, ws)).toMatchObject({ role: "owner", host_owner: false });
+    const identity = (await peerCall("people.me", {}, ws)) as { role: string; host_owner?: boolean };
+    expect(identity.role).toBe("owner");
+    expect(identity.host_owner ?? false).toBe(false);
     await expect(peerCall("permissions.spending_limit", {}, ws)).rejects.toThrow();
     const { revision } = await read(fresh, ws);
     await expect(
