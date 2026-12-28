@@ -127,21 +127,32 @@ pub(crate) struct RunContributor {
     pub autonomy: Autonomy,
 }
 
-/// Current profiles of everyone who contributed to this work within its workspace.
+fn contributor_query(seeds: &str, select: &str) -> String {
+    format!(
+        "WITH RECURSIVE line(run, agent, parent, hands) AS (
+            SELECT id, agent_id, parent_run_id, hands FROM runs WHERE workspace_id=?1 AND ({seeds})
+            UNION SELECT p.run, r.agent_id, r.parent_run_id, r.hands
+              FROM line p JOIN runs r ON r.id=p.parent WHERE r.workspace_id=?1
+        ), contributors(run, agent, in_line) AS (
+            SELECT run, agent, 1 FROM line
+            UNION ALL SELECT run, h.value, 0 FROM line, json_each(line.hands) h WHERE h.type='text'
+        ) {select}"
+    )
+}
+
+/// Local contributors retain a ceiling after deletion. Historical hand lists can also contain
+/// imported references, so a missing hand alone does not establish that it was local.
 pub(crate) fn run_contributors(c: &Connection, ws: &str, run: &str) -> Result<Vec<RunContributor>> {
-    let mut q = c.prepare_cached(
-        "WITH RECURSIVE line(agent, parent, hands) AS (
-            SELECT agent_id, parent_run_id, hands FROM runs WHERE id=?1 AND workspace_id=?2
-            UNION SELECT r.agent_id, r.parent_run_id, r.hands
-              FROM runs r JOIN line p ON r.id=p.parent WHERE r.workspace_id=?2
-        ), contributors(agent, in_line) AS (
-            SELECT agent, 1 FROM line
-            UNION SELECT h.value, 0 FROM line, json_each(line.hands) h WHERE h.type='text'
-        ) SELECT a.id, max(c.in_line), a.profile->>'$.autonomy'
-          FROM contributors c JOIN agents a ON a.id=c.agent
-          WHERE a.workspace_id=?2 GROUP BY a.id",
-    )?;
-    let contributors = q.query_map([run, ws], |r| {
+    let mut q = c.prepare_cached(&contributor_query(
+        "id=?2",
+        "SELECT c.agent, max(c.in_line), CASE WHEN a.workspace_id=?1 THEN a.profile->>'$.autonomy' END
+         FROM contributors c LEFT JOIN agents a ON a.id=c.agent
+         WHERE a.workspace_id=?1 OR (a.id IS NULL AND c.in_line=1) OR EXISTS (
+             SELECT 1 FROM events e WHERE e.entity_id=c.agent AND e.workspace_id=?1
+                 AND e.topic='agents' AND e.kind='deleted'
+         ) GROUP BY c.agent",
+    ))?;
+    let contributors = q.query_map([ws, run], |r| {
         let raw: Option<String> = r.get(2)?;
         Ok(RunContributor {
             id: r.get(0)?,
@@ -152,6 +163,22 @@ pub(crate) fn run_contributors(c: &Connection, ws: &str, run: &str) -> Result<Ve
         })
     })?;
     Ok(contributors.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Work affected by removing a local contributor. With lease IDs, include ended runs that are draining.
+pub(crate) fn contributor_work(
+    c: &Connection,
+    ws: &str,
+    agent: &str,
+    leased: Option<&BTreeSet<String>>,
+) -> Result<Vec<(String, String)>> {
+    let mut q = c.prepare_cached(&contributor_query(
+        &format!("(?3 IS NULL AND state IN {}) OR id IN (SELECT value FROM json_each(?3))", run::OPEN),
+        "SELECT id,title FROM runs WHERE id IN (SELECT run FROM contributors WHERE agent=?2) ORDER BY id",
+    ))?;
+    let leased = leased.map(serde_json::to_string).transpose()?;
+    let rows = q.query_map(params![ws, agent, leased], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// They may do less than before: what they had going ends. A message still in line is looked at

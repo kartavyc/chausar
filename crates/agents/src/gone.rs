@@ -210,6 +210,7 @@ pub fn conversation_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
 
 pub(crate) struct AgentRemoval {
     pub chats: Vec<String>,
+    pub runs: Vec<String>,
     pub shown: Vec<Shown>,
     pub revision: String,
 }
@@ -233,14 +234,7 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
         Shown::new("Last worked", last.map_or_else(|| "Never".to_string(), day)),
         Shown::new("Removed", "The agent’s profile and settings, including its instructions."),
     ];
-    let runs = affected(
-        db,
-        &format!(
-            "SELECT id,title FROM runs WHERE agent_id=? AND workspace_id=? AND state IN {} ORDER BY id",
-            crate::run::OPEN
-        ),
-        a,
-    )?;
+    let runs = crate::access::contributor_work(db, &a.workspace_id, id, None)?;
     for (_, title) in &runs {
         out.push(Shown::new("Work stopped", title));
     }
@@ -279,5 +273,5 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
     let revision = hex::encode(Sha256::digest(serde_json::to_vec(&(a, kept_ids, runs, tasks, &out))?));
     seal.digest = Some(revision.clone());
     out.push(seal);
-    Ok(AgentRemoval { chats, shown: out, revision })
+    Ok(AgentRemoval { chats, runs: runs.into_iter().map(|(id, _)| id).collect(), shown: out, revision })
 }

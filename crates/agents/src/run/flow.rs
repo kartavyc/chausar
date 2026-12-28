@@ -1,6 +1,8 @@
 //! Starting, continuing and ending runs. Every function here works inside the caller's transaction,
 //! so what a run decides and what follows from it are saved together or not at all.
 
+pub(crate) mod agent_removal;
+
 use super::waits::{self, WaitKind, kind};
 use super::{OPEN, Run, RunEvent, RunKind, RunMachine, RunResume, RunState, get, in_workspace, many};
 use crate::access;
@@ -360,19 +362,35 @@ pub(crate) fn stop_all(tx: &Tx, runs: Vec<Run>, reason: &str, hold_queue: bool) 
 }
 fn halt(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
     let run = get(tx, id)?;
-    let people = access::caller(tx);
-    access::check(tx, &run.workspace_id, &people, &run.agent_id)?;
-    access::check_chat(tx, &run.workspace_id, &people, &run.conversation_id)?;
+    check_stop(tx, &run)?;
     let mut out = vec![];
     for child in many(tx, &format!("parent_run_id=?1 AND state IN {OPEN}"), [id])? {
         out.extend(halt(tx, &child.id, reason, false)?);
     }
+    out.extend(halt_one(tx, &run, reason, hold_queue, false)?);
+    Ok(out)
+}
+
+fn check_stop(tx: &Tx, run: &Run) -> Result<()> {
+    let people = access::caller(tx);
+    access::check(tx, &run.workspace_id, &people, &run.agent_id)?;
+    access::check_chat(tx, &run.workspace_id, &people, &run.conversation_id)
+}
+
+fn halt_one(
+    tx: &Tx,
+    run: &Run,
+    reason: &str,
+    hold_queue: bool,
+    untracked_native: bool,
+) -> Result<Option<Run>> {
+    let id = &run.id;
     if matches!(run.state, RunState::Done | RunState::Stopped)
         // A second Stop must not turn an action awaiting review into an
         // ordinary stopped run, including when a provider reported the uncertainty.
         || run.state == RunState::Failed && run.error.as_ref().is_some_and(|e| e.code == Code::Uncertain)
     {
-        return Ok(out);
+        return Ok(None);
     }
     // Freeze only the older messages. A manual pause stays a pause. Otherwise a new
     // correction can start without releasing anything written before Stop.
@@ -380,15 +398,17 @@ fn halt(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
         crate::queue::after_stop(tx, &run.workspace_id, &run.conversation_id)?;
     }
     // Classify the work before ending it. A dispatch can have left without its answer.
-    if let Some(failed) = super::native::fail_if_dispatched(tx, &run, None)? {
-        out.push(failed);
-        return Ok(out);
+    if let Some(failed) = super::native::fail_if_dispatched(tx, run, None)? {
+        return Ok(Some(failed));
     }
-    super::native::discard_session(tx, &run)?;
-    let mut unresolved = super::outside::unresolved_turns(tx, &run)?;
-    if unresolved.is_empty() && !crate::task::recovery::resumed(tx, &run)? {
-        out.push(end(tx, id, RunEvent::Stop, Some(reason))?);
-        return Ok(out);
+    super::native::discard_session(tx, run)?;
+    let mut unresolved = super::outside::unresolved_turns(tx, run)?;
+    if !untracked_native && unresolved.is_empty() && !crate::task::recovery::resumed(tx, run)? {
+        return end(tx, id, RunEvent::Stop, Some(reason)).map(Some);
+    }
+    if untracked_native {
+        crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), None)?;
+        crate::permit::abandoned(tx, id)?;
     }
     let error = action_review();
     // Keep the same attempt resumable, even if Stop arrived before the reviewed turn opened.
@@ -397,17 +417,17 @@ fn halt(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
         if !unresolved.contains(&run.turn) {
             unresolved.push(run.turn);
         }
-        super::drive::turn_interrupted(tx, &run)?;
+        super::drive::turn_interrupted(tx, run)?;
     }
     for turn in unresolved {
         crate::toolbox::lose_turn(tx, id, turn)?;
     }
     if run.state == RunState::Failed {
         set_json(tx, id, "error", &error)?;
+        Ok(None)
     } else {
-        out.push(super::drive::fail(tx, &run, &error)?);
+        super::drive::fail(tx, run, &error).map(Some)
     }
-    Ok(out)
 }
 
 fn action_review() -> Error {

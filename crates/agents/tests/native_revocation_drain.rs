@@ -327,3 +327,86 @@ async fn downgrading_the_author_drains_a_parentless_task_in_its_own_workspace() 
     .await;
     d.k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_task_author_waits_for_the_native_worker_and_requires_review() {
+    let (d, mut running) = desk().await;
+    let owner = d.owner();
+    let author = agent(&owner, "Task author", PROVIDER).await;
+    let worker = agent(&owner, "Task worker", claude::ID).await;
+    let task = task_by(&d, &owner, &author).await;
+    let old = d.ok("agents.remove_preview", json!({"id":author})).await;
+    let task = d.ok("tasks.delegate", json!({"id":task["id"],"agent":worker})).await;
+    let run = text(&task, "run_id");
+    let program = started(&mut running, &run).await;
+    let task_run = d.run(&run).await;
+    assert!(task_run["parent_run_id"].is_null());
+    assert_eq!(task_run["agent_id"], worker);
+    assert_eq!(task_run["autonomy"], "autonomous");
+
+    d.clock.advance(1);
+    let other_ws = id(&d.ok("workspaces.create", json!({"name":"Separate shop","kind":"business"})).await);
+    let other = d.k.ctx(Actor::Owner, Some(&other_ws));
+    let peer = agent(&other, "Separate worker", claude::ID).await;
+    let unrelated = start(&other, &peer).await;
+    let other_program = started(&mut running, &unrelated).await;
+    d.k.db()
+        .write(|tx| {
+            assert!(tx
+                .prepare("SELECT 1 FROM runs, json_each(runs.hands) h WHERE runs.id=? AND h.value=?")?
+                .exists([&run, &author])?);
+            tx.execute(
+                "UPDATE runs SET hands=json_insert(hands,'$[#]',?,'$[#]','agt_historical_fixture') WHERE id=?",
+                [&author, &unrelated],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+    let stale = d.call("agents.remove", json!({"id":author,"reviewed":old["revision"]})).await.unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    assert!(!program.cancel.is_cancelled());
+    let preview = d.ok("agents.remove_preview", json!({"id":author})).await;
+    assert!(
+        preview["shown"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| { line["label"] == "Work stopped" && line["text"] == task_run["title"] })
+    );
+    let input = json!({"id":author,"reviewed":preview["revision"]});
+    let mut removing = tokio::spawn({
+        let owner = owner.clone();
+        let input = input.clone();
+        async move { owner.call("agents.remove", input).await }
+    });
+    timeout(DEADLINE, program.cancel.cancelled()).await.unwrap();
+    let ended = d.until(&run, "failed").await;
+    assert_eq!(ended["error"]["code"], "uncertain");
+    let mut retry = tokio::spawn({
+        let owner = owner.clone();
+        async move { owner.call("agents.remove", input).await }
+    });
+    assert!(timeout(BEFORE_EXIT, &mut removing).await.is_err());
+    assert!(timeout(BEFORE_EXIT, &mut retry).await.is_err());
+    assert!(!other_program.cancel.is_cancelled());
+    let separate = d.k.ctx(Actor::Agent { agent_id: peer, run_id: unrelated }, Some(&other_ws));
+    assert_eq!(separate.autonomy().unwrap(), Autonomy::Autonomous);
+    program.exit.send(()).unwrap();
+    for removal in [removing, retry] {
+        assert_eq!(timeout(DEADLINE, removal).await.unwrap().unwrap().unwrap()["ok"], true);
+    }
+    other_program.exit.send(()).unwrap();
+
+    let worker =
+        d.k.ctx(Actor::Agent { agent_id: worker, run_id: run.clone() }, Some(owner.workspace().unwrap()));
+    assert_eq!(worker.autonomy().unwrap(), Autonomy::Suggest);
+    let denied = d.call("runs.resume", json!({"id":run})).await.unwrap_err();
+    assert_eq!(denied.code, Code::Uncertain);
+    d.ok("runs.resume", json!({"id":run,"note":"I reviewed what happened. Summarize what remains."})).await;
+    tokio::select! {
+        next = running.recv() => panic!("unexpected native lease: {}", next.unwrap().run),
+        _ = d.until(&run, "done") => {}
+    }
+    d.k.shutdown().await;
+}

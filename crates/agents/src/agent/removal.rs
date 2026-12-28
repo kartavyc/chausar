@@ -1,11 +1,15 @@
 use super::{Agent, AgentEvent, AgentMachine, AgentState, in_workspace};
+use crate::access::contributor_work;
 use crate::gone::{AgentRemoval, agent_removal};
+use crate::plan::free::Bar;
+use crate::run::flow::agent_removal::fence;
 use chausar_kernel::shown::{self, Shown};
 use chausar_kernel::{Actor, ById, Code, Ctx, DONE, Done, Effect, Error, NewEvent, Op, Result, Setup};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 const REMOVE: &str = "agents.remove";
 
@@ -40,17 +44,19 @@ fn changed() -> Error {
         .recovery("Review the agent again before deleting it.")
 }
 
-fn removed(db: &Connection, ws: &str, id: &str, revision: &str) -> Result<bool> {
-    Ok(db
+fn removed(db: &Connection, ws: &str, id: &str, revision: &str) -> Result<Option<BTreeSet<String>>> {
+    let runs: Option<String> = db
         .prepare_cached(
-            "SELECT 1 FROM events
+            "SELECT coalesce(data->>'$.draining_runs', '[]') FROM events
              WHERE workspace_id=? AND topic='agents' AND kind='deleted' AND entity_id=?
                AND data->>'$.removal_revision'=?",
         )?
-        .exists(params![ws, id, revision])?)
+        .query_row(params![ws, id, revision], |r| r.get(0))
+        .optional()?;
+    Ok(runs.map(|runs| serde_json::from_str(&runs)).transpose()?)
 }
 
-fn remove(c: &Ctx, i: RemoveAgent) -> Result<Done> {
+fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) -> Result<Done> {
     let ws = c.workspace()?;
     let agreed = c.agreed()?;
     c.write_with_approval_result(REMOVE, |tx| {
@@ -58,8 +64,9 @@ fn remove(c: &Ctx, i: RemoveAgent) -> Result<Done> {
             Ok(agent) => agent,
             Err(e) if e.code == Code::NotFound && c.actor == Actor::Owner => {
                 if let Some(revision) = &i.reviewed
-                    && removed(tx, ws, &i.id, revision)?
+                    && let Some(runs) = removed(tx, ws, &i.id, revision)?
                 {
+                    *draining = runs;
                     return Ok(DONE);
                 }
                 return Err(e);
@@ -80,7 +87,12 @@ fn remove(c: &Ctx, i: RemoveAgent) -> Result<Done> {
         if a.state == AgentState::Active {
             tx.advance::<AgentMachine>(&a.id, AgentEvent::Pause, None)?;
         }
-        crate::run::stop_agent(tx, &a.id, "The agent was deleted.")?;
+        let leased = bar.leases(ws).runs;
+        if !leased.is_empty() {
+            *draining =
+                contributor_work(tx, ws, &a.id, Some(&leased))?.into_iter().map(|(id, _)| id).collect();
+        }
+        fence(&c.k, tx, ws, &plan.runs, &leased)?;
         for id in plan.chats {
             crate::conversation::remove(tx, &id)?;
         }
@@ -99,15 +111,39 @@ fn remove(c: &Ctx, i: RemoveAgent) -> Result<Done> {
         }
         tx.execute("UPDATE tasks SET agent_id=NULL WHERE agent_id=? AND workspace_id=?", params![a.id, ws])?;
         tx.execute("DELETE FROM agents WHERE id=?", [&a.id])?;
+        // A lease can outlive its run row when the private chat is removed. A retry still waits for it.
         tx.emit(NewEvent::new(
             ws,
             "agents",
             "deleted",
             &a.id,
-            json!({"name": a.name, "removal_revision": i.reviewed}),
+            json!({"name": a.name, "removal_revision": i.reviewed, "draining_runs": draining}),
         ))?;
         Ok(DONE)
     })
+}
+
+async fn remove(c: &Ctx, i: RemoveAgent) -> Result<Done> {
+    let ws = c.workspace()?;
+    let bar = Bar::reserve(&c.k, &i.id)?;
+    let mut draining = BTreeSet::new();
+    let pending = {
+        let _settings = bar.settings();
+        commit(c, &i, &bar, &mut draining)?;
+        bar.interrupt_runs(ws, &draining)
+    };
+    if !pending.is_empty() {
+        // Keep admission closed while the worker exits, even if the removal caller disconnects.
+        tokio::spawn(async move { bar.wait(&pending).await })
+            .await
+            .map_err(|e| Error::internal(e.to_string()))?
+            .map_err(|_| {
+                let title = "Delete an agent";
+                Error::new(Code::Timeout, format!("\"{title}\" took too long."))
+                    .recovery("Open the interrupted run to review what happened.")
+            })?;
+    }
+    Ok(DONE)
 }
 
 pub(super) fn register(s: &mut Setup) {
@@ -131,6 +167,6 @@ pub(super) fn register(s: &mut Setup) {
             .shows_or(|c: Ctx, v: Value| async move {
                 Ok(review(&c, v["id"].as_str().unwrap_or_default())?.shown)
             }),
-        |c: Ctx, i: RemoveAgent| async move { remove(&c, i) },
+        |c: Ctx, i: RemoveAgent| async move { remove(&c, i).await },
     );
 }
