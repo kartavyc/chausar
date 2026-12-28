@@ -1,4 +1,41 @@
 export const appHi = {
+  "Browse app directory": "ऐप सूची देखें",
+  "Browse services by name or category. Check setup and account options before using an app in chat.":
+    "सेवाएँ नाम या श्रेणी से खोजें। चैट में ऐप इस्तेमाल करने से पहले सेटअप और खाते के विकल्प जाँचें।",
+  "App category": "ऐप की श्रेणी",
+  "All categories": "सभी श्रेणियाँ",
+  Automation: "स्वचालन",
+  Coding: "कोडिंग",
+  "Data and analytics": "डेटा और विश्लेषण",
+  Design: "डिज़ाइन",
+  Documents: "दस्तावेज़",
+  Productivity: "कामकाज",
+  Other: "अन्य",
+  "Included services": "सूची में शामिल सेवाएँ",
+  "Services {first}–{last} of {total}": "{total} में से {first}–{last} सेवाएँ",
+  "Service listing": "सेवा की जानकारी",
+  "Task idea": "काम का सुझाव",
+  "Map the steps in a recurring task and mark where someone should review the result.":
+    "बार-बार किए जाने वाले काम के चरण लिखें और बताएँ कि नतीजे की जाँच कहाँ करनी चाहिए।",
+  "Make a checklist for reviewing a proposed code change.":
+    "कोड में सुझाए गए बदलाव की समीक्षा के लिए जाँच सूची बनाएँ।",
+  "Outline how to compare two periods and explain what the numbers can tell us.":
+    "दो अवधियों की तुलना की रूपरेखा बनाएँ और समझाएँ कि आँकड़ों से क्या पता चल सकता है।",
+  "Review a design brief and suggest three questions to ask before making a mockup.":
+    "डिज़ाइन की ज़रूरतें पढ़ें और नमूना बनाने से पहले पूछने के लिए तीन सवाल सुझाएँ।",
+  "Outline a handover document from the notes I provide.": "मेरे दिए नोट से काम सौंपने के दस्तावेज़ की रूपरेखा बनाएँ।",
+  "Turn my notes into a short list of priorities and questions for the team.":
+    "मेरे नोट से टीम की प्राथमिकताओं और सवालों की छोटी सूची बनाएँ।",
+  "Plan a source check for a claim and list the evidence we would need.":
+    "किसी दावे के स्रोत जाँचने की योजना बनाएँ और ज़रूरी सबूतों की सूची दें।",
+  "Help me define the outcome I want and the information I need to get started.":
+    "तय करने में मदद करें कि मुझे क्या नतीजा चाहिए और शुरू करने के लिए कौन सी जानकारी चाहिए।",
+  "Connection depends on a compatible web tool. If you have a plugin file from the provider, inspect it here.":
+    "कनेक्शन के लिए संगत वेब टूल चाहिए। अगर सेवा देने वाले ने प्लगइन फ़ाइल दी है, तो उसे यहाँ जाँचें।",
+  "If you already set up this service, choose its saved account and check the address.":
+    "अगर आपने यह सेवा पहले जोड़ी है, तो उसका सेव किया हुआ खाता चुनें और पता जाँचें।",
+  "Saved web account": "सेव किया हुआ वेब खाता",
+  "Review selected account": "चुना हुआ खाता जाँचें",
   "Compare prices": "कीमतों की तुलना करें",
   "Compare two offers in a table. Include the source links, dates and fees. Ask me which offers first.":
     "दो प्रस्तावों की तुलना एक तालिका में करें। स्रोत के लिंक, तारीखें और शुल्क भी दिखाएँ। पहले मुझसे पूछें कि किन प्रस्तावों को देखना है।",
@@ -43,8 +80,6 @@ export const appHi = {
     "नई चैट में पहले से एक ड्राफ़्ट है। यह ड्राफ़्ट शुरू करने से पहले आप उसे अलग रख सकते हैं।",
   "Set aside and start draft": "अलग रखकर नया ड्राफ़्ट शुरू करें",
   "Find an app for a task": "काम के लिए ऐप खोजें",
-  "Browse locally. Review the address, then check which tools the service offers for chat.":
-    "इसी डिवाइस पर ऐप देखें। पता मिलाएँ, फिर जाँचें कि सेवा चैट के लिए कौन से टूल देती है।",
   "Search apps, tasks or websites": "ऐप, काम या वेबसाइट खोजें",
   Setup: "जोड़ने का तरीका",
   "Check first": "पहले जाँचें",

@@ -228,8 +228,9 @@ function Browse({
   const setupCount = scope.filter((x) => x.installed && x.installed.health.state !== "working").length;
   const updateCount = scope.filter((x) => x.update).length;
   const fitCount = scope.filter((x) => x.fits && !x.installed).length;
+  const hasApps = apps.list.length > 0 || apps.services.length > 0;
   const showFilters =
-    (all.length > 0 || localCount > 0 || filtered) && (!apps.list.length || !!eligible.length || !!kind);
+    (all.length > 0 || localCount > 0 || filtered) && (!hasApps || !!eligible.length || !!kind);
   return (
     <>
       {data.problems.length > 0 && (
@@ -257,7 +258,7 @@ function Browse({
       {showFilters && (
         <div className="mb-6 space-y-2">
           <div role="group" aria-label={t("Kind")} className="flex flex-wrap items-center gap-1.5">
-            {bar(apps.list.length ? t("All packages") : t("All"), eligible.length + localCount, !kind, () =>
+            {bar(hasApps ? t("All packages") : t("All"), eligible.length + localCount, !kind, () =>
               filterBy(null),
             )}
             {order.map((k) =>
@@ -298,10 +299,12 @@ function Browse({
         <>
           {updates.length > 0 && <Rows title={t("Updates")} items={updates} />}
           {setup.length > 0 && <Rows title={t("Needs setup")} items={setup} />}
-          {apps.show && (appQuery || kind) && <AppChoices list={apps.list} query={appQuery} />}
+          {apps.show && (appQuery || kind) && (
+            <AppChoices list={apps.list} query={appQuery} services={apps.services} />
+          )}
           {showLocal && <FileSkills items={local.items} />}
           {showSkills && local.error && <ErrorNote error={local.error} />}
-          {!showLocal && !local.loading && !local.error && items.length === 0 && apps.list.length === 0 && (
+          {!showLocal && !local.loading && !local.error && items.length === 0 && !hasApps && (
             <Empty
               title={
                 !filtered && installed

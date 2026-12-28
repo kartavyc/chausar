@@ -1,15 +1,27 @@
 import { sameAddress } from "@/features/connections/plugin-folder";
 import { ChevronRight, Globe2 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { McpServer } from "@/contracts";
 import { useAction, useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { cleanText } from "@/features/agents/names";
 import { AppMark } from "@/features/connections/app-mark";
 import { t, tn } from "@/i18n";
-import { Button, ErrorNote, Load, SearchField, Segmented } from "@/kit";
+import { Button, ErrorNote, SearchField, Segmented, Select, Waiting } from "@/kit";
 import { Link, useQueryValue } from "@/shell/router";
 import { guides, matchesApp, publicGuides, searchAllowed, webAccounts, type AppGuide } from "./app-catalog";
 import { AppReview, type ReviewTarget } from "./app-review";
+import { AppServiceReview } from "./app-service-review";
+import {
+  categories,
+  categoryNames,
+  reviewedDestination,
+  searchServices,
+  serviceById,
+  serviceByName,
+  serviceLink,
+  type Category,
+  type Service,
+} from "./app-services-index";
 
 type Filter = "all" | "check" | "login" | "added";
 
@@ -25,33 +37,86 @@ function Directory() {
   const [term, search] = useState("");
   const query = term.trim().toLowerCase();
   const [filter, setFilter] = useState<Filter>("all");
+  const [category, setCategory] = useState<Category | "all">("all");
   const [app, select] = useQueryValue("app");
   const [target, review] = useState<ReviewTarget>();
   const canSearch = useHas("mcp.directory");
   const local = guides();
-  const preview = local.find((d) => d.id === app);
-  // Only an included guide has a bookmark. A link cannot name a server,
-  // preselect a saved account, start a check or populate a draft.
-  const selected: ReviewTarget | undefined = preview ? { guide: preview, url: preview.url } : target;
-  const matches = local.filter(
-    (item) =>
-      matchesApp(item, query) &&
-      (filter === "all" || (filter === "login" && item.login) || (filter === "check" && !item.login)),
+  const byName = new Map(local.map((g) => [g.name, g]));
+  const listing = app ? serviceById.get(app) : undefined;
+  const preview = listing ? byName.get(listing.name) : local.find((g) => g.id === app);
+  // Bookmarks can only open something included in the UI. Account and server
+  // selection always come from this workspace, never from the address bar.
+  const selected = preview ? { guide: preview, url: preview.url } : target;
+  const close = () => {
+    review(undefined);
+    if (app) select(null);
+  };
+  const refresh = () => void saved.refetch();
+  const rows = saved.error ? undefined : saved.data;
+  const accounts = useMemo(() => webAccounts(rows ?? [], ws), [rows, ws]);
+  const matches = local.filter((g) => {
+    const service = serviceByName.get(g.name);
+    if (category !== "all" && service?.category !== category) return false;
+    if (!matchesApp(g, query)) return false;
+    if (filter === "check") return !g.login;
+    if (filter === "login") return g.login;
+    return filter === "all" && !service;
+  });
+  const catalog = filter === "all" || filter === "login" ? searchServices(query, category, byName) : [];
+  const listings = filter === "login" ? catalog.filter(reviewedDestination) : catalog;
+  const added =
+    filter === "added"
+      ? accounts.filter((s) => {
+          const haystack = [s.title, s.transport.url, ...s.tools.map((tool) => tool.name)]
+            .join(" ")
+            .toLowerCase();
+          return (
+            query.split(/\s+/).every((word) => haystack.includes(word)) ||
+            local.some((g) => sameAddress(g.url, s.transport.url) && matchesApp(g, query))
+          );
+        })
+      : [];
+  const guideDetails = (g: AppGuide) => (
+    <Details
+      name={g.name}
+      url={g.url}
+      category={serviceByName.get(g.name)?.category}
+      note={
+        accounts.some((s) => sameAddress(s.transport.url, g.url))
+          ? t("Already added")
+          : g.login
+            ? t("Browser sign-in")
+            : t("Check first")
+      }
+    />
   );
   return (
     <section aria-label={t("Apps for chat")}>
       <h2 className="text-lg font-semibold">{t("Find an app for a task")}</h2>
       <p className="mt-1 text-sm text-fg2">
-        {t("Browse locally. Review the address, then check which tools the service offers for chat.")}
+        {t(
+          "Browse services by name or category. Check setup and account options before using an app in chat.",
+        )}
       </p>
       <div className="my-4 flex flex-wrap items-center gap-3">
         <SearchField
-          className="min-w-0 flex-1 basis-64"
+          className="min-w-0 flex-1 basis-56"
           value={term}
           maxLength={120}
           onChange={search}
           autoComplete="off"
           placeholder={t("Search apps, tasks or websites")}
+        />
+        <Select<Category | "all">
+          label={t("App category")}
+          value={filter === "added" ? "all" : category}
+          onChange={setCategory}
+          disabled={filter === "added"}
+          options={[
+            { value: "all", label: t("All categories") },
+            ...categories.map((c) => ({ value: c, label: t(categoryNames[c]) })),
+          ]}
         />
         <Segmented<Filter>
           label={t("Setup")}
@@ -65,128 +130,191 @@ function Directory() {
           ]}
         />
       </div>
-      {app && !preview && (
+      {app && !preview && !listing && (
         <div role="alert" className="flex flex-wrap items-center gap-2">
           {t("This app is not in the included directory.")}
-          <Button size="sm" onClick={() => select(null)}>
+          <Button size="sm" onClick={close}>
             {t("Dismiss")}
           </Button>
         </div>
       )}
-      {saved.error ? (
-        <ErrorNote error={saved.error} onRetry={() => void saved.refetch()} />
+      {filter === "added" ? (
+        saved.error ? (
+          <ErrorNote error={saved.error} onRetry={refresh} />
+        ) : !rows ? (
+          <Waiting />
+        ) : added.length ? (
+          <div className="grid gap-x-6 md:grid-cols-2">
+            {added.map((s) => {
+              const url = s.transport.url;
+              const guide = local.find((g) => sameAddress(g.url, url));
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={row}
+                  onClick={() => review({ url, guide, account: s.id })}
+                >
+                  <Details name={cleanText(s.title)} url={url} note={accountState(s)} />
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p role="status">
+            {accounts.length ? t("No matches. Try another name or filter.") : t("No web apps added yet.")}
+          </p>
+        )
       ) : (
-        <Load query={saved}>
-          {(rows) => {
-            const accounts = webAccounts(rows, ws);
-            const added =
-              filter !== "added"
-                ? []
-                : accounts.filter(
-                    (s) =>
-                      query
-                        .split(/\s+/)
-                        .every((word) =>
-                          [s.title, s.transport.url, ...s.tools.map((tool) => tool.name)]
-                            .join(" ")
-                            .toLowerCase()
-                            .includes(word),
-                        ) || local.some((g) => sameAddress(g.url, s.transport.url) && matchesApp(g, query)),
-                  );
-            return (
-              <>
-                {filter === "added" ? (
-                  added.length ? (
-                    <div className="grid gap-x-6 md:grid-cols-2">
-                      {added.map((s) => {
-                        const url = s.transport.url;
-                        const guide = local.find((g) => sameAddress(g.url, url));
-                        return (
-                          <button
-                            key={s.id}
-                            type="button"
-                            className={row}
-                            onClick={() => review({ url, guide, account: s.id })}
-                          >
-                            <Details name={cleanText(s.title)} url={url} note={accountState(s)} />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p role="status">
-                      {accounts.length
-                        ? t("No matches. Try another name or filter.")
-                        : t("No web apps added yet.")}
-                    </p>
-                  )
+        <>
+          {listings.length > 0 && (
+            <ServiceResults key={JSON.stringify([query, category, filter])} listings={listings}>
+              {(s) => {
+                const guide = byName.get(s.name);
+                return guide ? (
+                  <Link className={row} to={"/market?view=apps&app=" + guide.id}>
+                    {guideDetails(guide)}
+                  </Link>
                 ) : (
-                  <>
-                    {canSearch && filter === "all" && !!query && (
-                      <PublicSearch key={term.trim()} term={term.trim()} local={local} review={review} />
-                    )}
-                    {!matches.length && (
-                      <p role="status">{t("No included apps match. Try another name or filter.")}</p>
-                    )}
-                    {[...new Set(matches.map((g) => g.task))].map((task) => (
-                      <section key={task} aria-label={task} className="mb-5">
-                        <h3 className="mb-1 font-medium">{task}</h3>
-                        <div className="grid gap-x-6 md:grid-cols-2">
-                          {matches
-                            .filter((g) => g.task === task)
-                            .map((g) => {
-                              const existing = accounts.some((s) => sameAddress(s.transport.url, g.url));
-                              return (
-                                <Link key={g.id} className={row} to={"/market?view=apps&app=" + g.id}>
-                                  <Details
-                                    name={g.name}
-                                    url={g.url}
-                                    note={
-                                      existing
-                                        ? t("Already added")
-                                        : g.login
-                                          ? t("Browser sign-in")
-                                          : t("Check first")
-                                    }
-                                  />
-                                </Link>
-                              );
-                            })}
-                        </div>
-                      </section>
-                    ))}
-                  </>
-                )}
-                {selected && (
-                  <AppReview
-                    key={JSON.stringify([app, selected.url, target?.account])}
-                    target={selected}
-                    accounts={accounts}
-                    refreshing={saved.isFetching}
-                    refresh={() => void saved.refetch()}
-                    close={() => {
-                      review(undefined);
-                      if (app) select(null);
-                    }}
-                  />
-                )}
-              </>
-            );
-          }}
-        </Load>
+                  <ServiceLink service={s} />
+                );
+              }}
+            </ServiceResults>
+          )}
+          {!matches.length && !listings.length && (
+            <p role="status">{t("No included apps match. Try another name or filter.")}</p>
+          )}
+          {[...new Set(matches.map((g) => g.task))].map((task) => (
+            <section key={task} aria-label={task} className="mb-5">
+              <h3 className="mb-1 font-medium">{task}</h3>
+              <div className="grid gap-x-6 md:grid-cols-2">
+                {matches
+                  .filter((g) => g.task === task)
+                  .map((g) => (
+                    <Link key={g.id} className={row} to={"/market?view=apps&app=" + g.id}>
+                      {guideDetails(g)}
+                    </Link>
+                  ))}
+              </div>
+            </section>
+          ))}
+          {canSearch && filter === "all" && category === "all" && !!query && (
+            <PublicSearch key={term.trim()} term={term.trim()} local={local} review={review} />
+          )}
+        </>
+      )}
+      {selected ? (
+        rows ? (
+          <AppReview
+            key={JSON.stringify([app, selected.url, selected.account])}
+            target={selected}
+            accounts={accounts}
+            refreshing={saved.isFetching}
+            refresh={refresh}
+            close={close}
+          />
+        ) : saved.error ? (
+          <ErrorNote error={saved.error} onRetry={refresh} />
+        ) : (
+          <Waiting />
+        )
+      ) : (
+        listing && (
+          <AppServiceReview
+            key={listing.id}
+            service={listing}
+            accounts={accounts}
+            loading={saved.isFetching}
+            unavailable={!!saved.error}
+            refresh={refresh}
+            close={close}
+          />
+        )
       )}
     </section>
   );
 }
 
+const pageSize = 18;
+function ServiceResults({
+  listings,
+  children,
+}: {
+  listings: Service[];
+  children: (s: Service) => ReactNode;
+}) {
+  const [page, setPage] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const start = page * pageSize;
+  const end = Math.min(start + pageSize, listings.length);
+  function turn(next: number) {
+    setPage(next);
+    heading.current?.focus();
+  }
+  return (
+    <section className="mb-5" aria-label={t("Included services")}>
+      <h3
+        tabIndex={-1}
+        ref={heading}
+        className="mb-2 text-sm font-medium"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {t("Services {first}–{last} of {total}", { first: start + 1, last: end, total: listings.length })}
+      </h3>
+      <ul className="grid gap-x-6 md:grid-cols-2">
+        {listings.slice(start, end).map((s) => (
+          <li key={s.id}>{children(s)}</li>
+        ))}
+      </ul>
+      {listings.length > pageSize && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => turn(page - 1)} disabled={page === 0}>
+            {t("Previous page")}
+          </Button>
+          <Button size="sm" onClick={() => turn(page + 1)} disabled={end === listings.length}>
+            {t("Next page")}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ServiceLink({ service }: { service: Service }) {
+  return (
+    <Link className={row} to={serviceLink(service)}>
+      <span className="min-w-0 flex-1">
+        <bdi className="font-medium wrap-anywhere">{service.name}</bdi>
+        <span className="block text-xs text-fg2">{t(categoryNames[service.category])}</span>
+      </span>
+      <span className="text-xs text-fg2">
+        {reviewedDestination(service) ? t("Review setup") : t("Service listing")}
+      </span>
+      <ChevronRight aria-hidden className="shrink-0 text-mute" size={16} />
+    </Link>
+  );
+}
+
 const row = "flex min-w-0 items-center gap-3 rounded-lg border-t border-line p-2.5 text-left hover:bg-hover";
-function Details({ name, url, note }: { name: string; url: string; note: string }) {
+function Details({
+  name,
+  url,
+  note,
+  category,
+}: {
+  name: string;
+  url: string;
+  note: string;
+  category?: Category;
+}) {
   return (
     <>
       <AppMark id={name.toLowerCase()} />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2">
           <bdi className="font-medium wrap-anywhere">{name}</bdi>
+          {category && <span className="text-xs text-fg2">{t(categoryNames[category])}</span>}
           <span className="text-xs text-fg2">{note}</span>
         </span>
         <span className="block break-all text-sm text-mute" dir="ltr">

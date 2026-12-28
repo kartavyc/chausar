@@ -10,6 +10,8 @@ import { Add } from "@/features/connections/servers";
 import { matchingServers, type Destination } from "@/features/connections/catalog";
 import { Link } from "@/shell/router";
 import { guides, matchesApp, type AppGuide } from "./app-catalog";
+import { ServiceLink } from "./app-directory";
+import { searchServices, type Service } from "./app-services-index";
 import type { Listing } from "./words";
 
 // Directory shortcuts and installed packages are different objects. Only
@@ -23,6 +25,7 @@ export function useAppChoices(query: string, packages: Listing[], allowed: boole
   const can = useHasAll(["mcp.list", "mcp.add", "mcp.test", "mcp.sign_in"]);
   const show = allowed && owner === true && can;
   const list: Choice[] = [];
+  let services: Service[] = [];
   if (query.trim() && show) {
     const local = guides();
     const covered = (url: string) =>
@@ -37,17 +40,23 @@ export function useAppChoices(query: string, packages: Listing[], allowed: boole
         list.push({ name: guide.name, url: guide.url, guide });
       }
     }
+    const shown = new Set(list.map((item) => item.name));
+    for (const guide of local) {
+      if (covered(guide.url)) shown.add(guide.name);
+    }
+    services = searchServices(query, "all").filter((item) => !shown.has(item.name));
   }
-  return { show, list };
+  return { show, list, services };
 }
 
 type Choice = Destination & { guide?: AppGuide; quick?: boolean };
 
-export function AppChoices({ list, query }: { list: Choice[]; query: string }) {
+type ChoicesProps = { list: Choice[]; query: string; services?: Service[] };
+export function AppChoices(props: ChoicesProps) {
   const ws = useWorkspace();
-  return <Choices key={ws.id} list={list} query={query} />;
+  return <Choices key={ws.id} {...props} />;
 }
-function Choices({ list, query }: { list: Choice[]; query: string }) {
+function Choices({ list, query, services = [] }: ChoicesProps) {
   const [expanded, expand] = useState<string>();
   const [directory, open] = useState(false);
   const [add, setAdd] = useState<Destination>();
@@ -56,11 +65,18 @@ function Choices({ list, query }: { list: Choice[]; query: string }) {
     open(false);
     setAdd(dest);
   }
-  const title = list.length ? t("Apps for chat") : t("App directory");
+  const title = list.length || services.length ? t("Apps for chat") : t("App directory");
   return (
     <section aria-label={title} className={query ? "mb-5" : undefined}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {query && <h2 className="flex-1 text-base font-semibold">{title}</h2>}
+        <Link
+          to="/market?view=apps"
+          className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-sm font-medium text-accent-text hover:bg-hover touch:min-h-10"
+        >
+          {t("Browse app directory")}
+          <ChevronRight size={14} aria-hidden />
+        </Link>
         <Button size="sm" icon={Blocks} onClick={() => open(true)}>
           {t("Browse apps")}
           <ChevronRight size={14} aria-hidden />
@@ -114,6 +130,15 @@ function Choices({ list, query }: { list: Choice[]; query: string }) {
             </Button>
           )}
         </>
+      )}
+      {services.length > 0 && (
+        <ul aria-label={t("Included services")} className="mt-3 grid gap-x-6 md:grid-cols-2">
+          {services.slice(0, 4).map((service) => (
+            <li key={service.id}>
+              <ServiceLink service={service} />
+            </li>
+          ))}
+        </ul>
       )}
       {directory && (
         <Directory
