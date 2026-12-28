@@ -207,7 +207,9 @@ for (const change of ["edit", "remove"] as const) {
       await app.call("messages.edit", { id, text: "Updated before download." }, workspace);
     else await app.call("messages.remove", { id }, workspace);
     release?.();
-    await expect(page.getByText("The conversation changed. Open it again to download it.")).toBeVisible();
+    await expect(
+      page.getByText("The conversation changed. Open it again to download it.", { exact: true }),
+    ).toBeVisible();
     expect(files).toEqual([]);
     await page.getByRole("button", { name: "More for this conversation", exact: true }).click();
     const ready = page.waitForEvent("download");
