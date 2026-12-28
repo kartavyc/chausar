@@ -54,8 +54,8 @@
       {
         "id": "OB-agents-009",
         "status": "partial",
-        "file": "crates/agents/tests/goal_review_acp.rs",
-        "note": "Higher autonomy and cost changes require separate review. Local checks cover ACP restrictions, goal review and revoking tools during a run. Final handoff and approval recovery across providers still need verification."
+        "file": "crates/agents/tests/tool_revocation.rs",
+        "note": "Seventeen approval checks and two file placement checks passed locally, including changes to authority during a run. First-use consent and recovery across all provider actions still need verification."
       },
       {
         "id": "OB-agents-010",
@@ -420,8 +420,8 @@
       {
         "id": "OB-workspace-003",
         "status": "partial",
-        "file": "ui/tests/e2e/sidebar-agent-identity.spec.ts",
-        "note": "Three desktop checks cover copying the intended agent ID. Earlier checks cover wide and compact menus, pins, read state and marketplace review. Direct mute, publication and native window switching remain open."
+        "file": "ui/tests/e2e/sidebar-agent-notifications.spec.ts",
+        "note": "Four desktop checks cover muting one agent in English and Hindi, stale changes and paired member restrictions. Three more cover ID copying and duplicate review. Publication and native window switching remain open."
       },
       {
         "id": "OB-workspace-004",
@@ -487,7 +487,7 @@
         "id": "OB-workspace-014",
         "status": "partial",
         "file": "ui/tests/e2e/bank-reversal.spec.ts",
-        "note": "Two desktop checks cover historical bank reversals and matching totals after restart. Local checks also cover customer review, allocation and retained invoices. Erasure through fee review and connected payment sync remain open."
+        "note": "Two desktop checks cover bank reversals across restart. Two engine checks cover erasure, including different fee buyers and contacts, while keeping reversal history. Connected payment sync remains open."
       },
       {
         "id": "OB-workspace-015",
@@ -607,7 +607,7 @@
         "id": "OB-providers-009",
         "status": "partial",
         "file": "ui/tests/e2e/ai-accounts.spec.ts",
-        "note": "A local Chat Completions service can advertise models or use a model name you enter. Tests cover an actual reply from a simulated service, access boundaries and removing credentials when switching servers. Discovery and logs still need wider checks."
+        "note": "Desktop checks cover a simulated service without a model list, manual model entry, clearing the key when changing services, usage windows and backup order. Live endpoints and wider log checks remain open."
       },
       {
         "id": "OB-providers-010",
@@ -978,8 +978,8 @@
       {
         "id": "OB-marketplace-009",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-tool-table.spec.ts",
-        "note": "Named tool logins are separate. Only verified model-visible definitions are advertised, and tools reserved for an app stay hidden from the model. Account relay and universal hosted setup remain open."
+        "file": "ui/tests/e2e/mcp-library.spec.ts",
+        "note": "Six desktop checks cover local server setup, startup failure and recovery, sign-in checks and saved settings. Named logins are separate. Remote account relay and hosted setup remain open."
       },
       {
         "id": "OB-marketplace-010",
@@ -1255,7 +1255,7 @@
         "id": "OB-workflows-002",
         "status": "partial",
         "file": "ui/tests/e2e/workflow-current-retry.spec.ts",
-        "note": "Five desktop checks and eleven engine checks cover retry with current settings, a fresh review and reuse of completed work. A sequential loop preserves two notes across restart without repeating writes. Nested and concurrent retries remain unsupported."
+        "note": "Five desktop checks and eleven engine checks cover retry with current settings and preserving completed work. Fixes for private events, interrupted note creation and uncertain sends await combined verification. Nested and concurrent retries remain open."
       },
       {
         "id": "OB-workflows-003",
