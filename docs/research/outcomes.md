@@ -8,9 +8,14 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Start → Choose an AI | Explore without connecting. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 4 | start.png explore.png resumed.png |
 | Start → Choose a specialist | Skip, edit a template or choose examples from a history file. Verify that only reviewed examples reach the chosen AI after consent and only an edited, confirmed specialist is created. | specialists | 4 | |
 | Start → Join a computer | Ask for the full link on the desktop and accept a short code on the host’s web page. Preview the role and spaces without using the invitation. Test cancellation, reuse and a saved login. | invitation | 4 | invite.png desktop.png |
+| Settings → AI cache | Keep separate account and workspace choices across a restart. Refuse stale changes and paired writes. | provider-cache | 2 | |
+| Browser → Supervised access | Assign a single site origin to a profile and revoke it after reload. Deny paired members and owners access to the controls. | browser-supervised | 3 | |
 | Settings → Integration inventory | Inspect provider totals for a saved team in English and Hindi. Refuse a paired member both the report and the action behind it. | integration-inventory | 2 | |
 | Settings → Member roles | Apply a named role within a linked device’s existing grants and revoke the role in English and Hindi. | device-custom-roles | 2 | |
 | Settings → This device | Revoke one login across tabs. Retry a failed sign-out, archive the last space and forget a login during an outage. Check the other person still has access. | account-access | 5 | |
+| Sidebar → Agent menu | Change read state, pin one row and open a side chat without disturbing the original draft. Check both menu layouts. | sidebar-agent-actions | 4 | |
+| Side panel → Resize groups | Drag or use the keyboard, cancel a drag and restore separate sizes for two and three groups. | panel-split-heights | 2 | |
+| Side panel → Files and discussions | Browse files and threads beside the active chat. Verify that a viewer only sees permitted discussions. | workspace-list-tabs | 2 | |
 | Sidebar → Your agents | Open the latest chat, filter beyond 200 conversations and switch with an unsent draft and create a workspace from chat. Verify that a paired reader sees only allowed items. | sidebar-agents | 7 | desktop-folders.png filtered-chat-list.png narrow-hindi-drawer.png |
 | Sidebar → Agent history | Use the keyboard or a narrow Hindi screen. Keep unsent drafts with their recipients, protect viewer permissions and leave other readers’ counts unchanged. | agent-navigation | 7 | menu.png narrow.png |
 | Sidebar → Older chats | Find an older title after a thousand newer chats. Filter by access before filling a history page. | agent-history-pages | 1 | |
@@ -38,6 +43,8 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Chat → Split side tabs | Split groups, move a live editor and keep unsaved work across layout changes. Check mobile and Hindi controls. | panel-tabs | 7 | related.png related-mobile.png |
 | Chat → Trusted sites | Remember one approved HTTPS site for this workspace and login. Check subdomains and misleading addresses separately. | chat-trusted-sites | 3 | |
 | Agents → Workspace instructions | Save, review and apply instructions as separate decisions. Keep edits through a stale revision and isolate folders across workspaces. | agent-workspace-rules | 3 | |
+| Chat → Team members | Start with one agent, find a teammate by keyboard, review a removal and recover from roster changes. Keep the saved picture through a reload and verify removal. | channel-roster | 7 | |
+| Chat → Personal alerts | Let a viewer override the default for a team and its discussions without changing another reader’s choice. | channel-alerts | 1 | |
 | Chat → Review a channel request | Keep human posts private from AI. See why each agent was picked, confirm the recipients and recover the draft on a membership change. | chat-channel-routing | 5 | |
 | Chat → Automatic team routing | Opt in as owner, inspect the lead’s choice and open each assigned task and its reply in English and Hindi. | chat-automatic-routing | 2 | |
 | Chat → Address a teammate | Preserve a selected recipient through composition, saved drafts and retries. Stop when the person loses access. | chat-composer-tokens | 3 | |
