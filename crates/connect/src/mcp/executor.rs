@@ -92,7 +92,7 @@ fn rows(db: &Connection, s: &McpServer, t: &McpTool, input: &Value) -> Result<Ve
     let paths = paths(input).ok_or_else(email::batch::invalid)?;
     let mut lines = vec![
         Shown::new("Server", &s.title),
-        Shown { digest: Some(email::binding(db, s, t)?), ..Shown::new("MCP action", "call") },
+        Shown { digest: Some(email::binding(db, s, t)?), ..Shown::new("MCP action", &t.name) },
     ];
     let digest = reader(s).map(|tool| email::binding(db, s, tool)).transpose()?;
     for path in paths {
@@ -111,7 +111,7 @@ pub(super) fn review(ctx: &Ctx, s: &McpServer, t: &McpTool, input: &Value, facts
         Ok(lines) => facts.shown = lines,
         Err(error) => {
             facts.unread = Some(error);
-            facts.shown = vec![Shown::new("MCP action", "call")];
+            facts.shown = vec![Shown::new("MCP action", &t.name)];
         }
     }
     true

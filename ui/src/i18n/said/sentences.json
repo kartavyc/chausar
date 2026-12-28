@@ -26417,10 +26417,6 @@
       "crate": "agents"
     },
     {
-      "text": "call",
-      "crate": "connect"
-    },
-    {
       "text": "closing a message",
       "crate": "browser"
     },
