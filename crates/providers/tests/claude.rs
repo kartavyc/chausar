@@ -129,6 +129,14 @@ fn fixture() {
                 "content": [{ "type": "tool_result", "tool_use_id": call, "is_error": bad, "content": c }] } }));
         };
         match role {
+            "compact" => {
+                let script: Value =
+                    serde_json::from_str(&std::fs::read_to_string(dir.join("compact")).unwrap()).unwrap();
+                for notice in script["notices"].as_array().unwrap() {
+                    io.say(notice.clone());
+                }
+                done(io, &[&id], script["result"].clone());
+            }
             "works" | "metered" | "forgetful" | "deaf" => {
                 event(
                     io,
@@ -484,6 +492,80 @@ async fn resuming_charges_only_the_new_part_and_a_lost_conversation_is_retold() 
     assert_eq!((end.text.as_str(), end.usage.input_tokens), ("Violet drizzle.", 625));
     let heard = std::fs::read_to_string(p.dir.path().join("heard")).unwrap();
     assert!(heard.contains("7291") && heard.contains("And now?"));
+}
+
+#[tokio::test]
+async fn compact_requires_confirmation_for_the_resumed_session() {
+    let p = Place::new();
+    let claude = p.claude("compact");
+    let session = format!("{SESSION}@chausar#10000.0.0.10000");
+    let boundary = json!({"type":"system","subtype":"compact_boundary","session_id":SESSION,
+        "compact_metadata":{"trigger":"manual","pre_tokens":9000}});
+    let status = |result: &str| {
+        json!({"type":"system","subtype":"status","session_id":SESSION,
+        "status":null,"compact_result":result})
+    };
+    let script = |notices: Value, result: Value| {
+        p.put("compact", &json!({"notices": notices, "result": result}).to_string());
+    };
+    for notice in [boundary.clone(), status("success")] {
+        script(json!([notice]), json!({}));
+        let shorter = claude.compact(&session).await.unwrap().unwrap();
+        assert_eq!(shorter, format!("{SESSION}@chausar#10625.500.42.22300"));
+    }
+    let heard: Value =
+        serde_json::from_str(&std::fs::read_to_string(p.dir.path().join("heard")).unwrap()).unwrap();
+    assert_eq!(heard["message"]["content"], json!([{"type":"text","text":"/compact"}]));
+    let log = p.log(0);
+    let args = log["args"].as_array().unwrap();
+    let after = |flag: &str| &args[args.iter().position(|a| a == flag).unwrap() + 1];
+    assert_eq!(after("--resume"), SESSION);
+    assert_eq!(after("--tools"), "");
+    assert!(!args.contains(&json!("--mcp-config")));
+
+    for notices in [
+        json!([]),
+        json!([{"type":"system","subtype":"status","session_id":SESSION,"status":"compacting"}]),
+        json!([{"type":"system","subtype":"compact_boundary","session_id":"other"}]),
+        json!([{"type":"system","subtype":"compact_boundary","session_id":SESSION,"parent_tool_use_id":"helper"}]),
+    ] {
+        script(notices, json!({"result":"Compacted"}));
+        let e = claude.compact(&session).await.unwrap_err();
+        assert_eq!(e.data.unwrap()["reason"], "protocol");
+    }
+    script(json!([boundary]), json!({"session_id":"other"}));
+    assert_eq!(claude.compact(&session).await.unwrap_err().data.unwrap()["reason"], "protocol");
+    for notices in [json!([boundary, status("failed")]), json!([status("failed"), boundary])] {
+        script(notices, json!({}));
+        assert_eq!(claude.compact(&session).await.unwrap_err().code, Code::Unavailable);
+    }
+    script(json!([boundary]), json!({"is_error":true,"api_error_status":401}));
+    assert_eq!(claude.compact(&session).await.unwrap_err().code, Code::AuthRequired);
+    script(json!([boundary]), json!({"subtype":"error_during_execution","api_error_status":429}));
+    assert_eq!(claude.compact(&session).await.unwrap_err().code, Code::RateLimited);
+}
+
+#[tokio::test]
+async fn compact_respects_program_limits_and_exclusive_session_access() {
+    let p = Place::new();
+    let session = format!("{SESSION}@chausar#1.2.3.4");
+    p.put("version", "2.1.120 (Claude Code)\n");
+    let old = p.claude("compact");
+    assert_eq!(old.compact("bad@chausar#1.2.3.4").await.unwrap(), None);
+    assert_eq!(old.compact(&session).await.unwrap_err().data.unwrap()["need"], "update");
+    assert!(!p.has("run0"));
+
+    let p = Place::new();
+    let claude = p.claude("compact");
+    p.put(
+        "compact",
+        &json!({"notices":[{"type":"system","subtype":"compact_boundary","session_id":SESSION}],"result":{}})
+            .to_string(),
+    );
+    let (first, second) = tokio::join!(biased; claude.compact(&session), claude.compact(&session));
+    assert_eq!(second.unwrap_err().code, Code::Conflict);
+    assert!(first.unwrap().is_some());
+    assert!(!p.has("run1"));
 }
 
 #[tokio::test]

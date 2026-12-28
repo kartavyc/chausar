@@ -27,7 +27,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
-use stream::{Story, Totals, wire_name};
+use stream::{Compaction, Story, Totals, wire_name};
 use tokio::sync::mpsc;
 use trouble::explain;
 
@@ -177,6 +177,20 @@ impl Claude {
         l.env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR" && k != "ANTHROPIC_CONFIG_DIR");
         l.env.extend(self.folders().map(|(k, v)| (k.to_string(), v)));
         Ok(l)
+    }
+    async fn checked_launch(&self) -> Result<Launch> {
+        let program = self.launch().await?;
+        // An older one would ignore the limits it is given here without a word.
+        if self.too_old(&program).await? {
+            return Err(fault::no_rules(ID, NAME));
+        }
+        Ok(program)
+    }
+    fn claim(&self, id: &str) -> Result<Busy> {
+        if !self.busy.lock().unwrap_or_else(|p| p.into_inner()).insert(id.into()) {
+            return Err(Error::conflict("Claude Code is already working in this conversation."));
+        }
+        Ok(Busy(self.busy.clone(), id.into()))
     }
     fn program(&self) -> Result<Launch> {
         if let Some(p) = &self.program {
@@ -383,11 +397,7 @@ impl Runtime for Claude {
         std::fs::create_dir_all(&req.cwd)?;
         req.cwd = req.cwd.canonicalize()?;
         crate::jail::extra_folders(&mut req, &events).await;
-        let program = self.launch().await?;
-        // An older one would ignore the limits it is given here without a word.
-        if self.too_old(&program).await? {
-            return Err(fault::no_rules(ID, NAME));
-        }
+        let program = self.checked_launch().await?;
         req.model = req.model.take().filter(|m| m != "default");
         // A conversation from the owner's own folder is not ours to go on with: a new one is told
         // our messages instead.
@@ -398,16 +408,7 @@ impl Runtime for Claude {
             );
         }
         let mut resume = req.session.clone();
-        let _busy = match &resume {
-            Some(s) => {
-                let id = split(s).0.to_string();
-                if !self.busy.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone()) {
-                    return Err(Error::conflict("Claude Code is already working in this conversation."));
-                }
-                Some(Busy(self.busy.clone(), id))
-            }
-            None => None,
-        };
+        let _busy = resume.as_deref().map(|s| self.claim(split(s).0)).transpose()?;
         let names: Vec<_> = match &req.mcp {
             Some(_) => req.tools.tools().await?,
             None => vec![],
@@ -498,12 +499,13 @@ impl Runtime for Claude {
     }
 
     async fn compact(&self, session: &str) -> Result<Option<String>> {
-        if !ours(session) {
+        let (id, _) = split(session);
+        if !ours(session) || !history::valid_id(id) {
             return Ok(None);
         }
+        let _busy = self.claim(id)?;
+        let program = self.checked_launch().await?;
         let (_keep, steer) = mpsc::channel(1);
-        let (id, _) = split(session);
-        let program = self.launch().await?;
         // The conversation belongs to the folder it was held in.
         let cwd =
             transcript(id, self.home()).await.and_then(|t| place(&t)).unwrap_or_else(std::env::temp_dir);
@@ -539,11 +541,24 @@ impl Runtime for Claude {
         let run = self.run(&launch, ask, &mut req, &events, &mut story, &mut late, &mut receipts, &attached);
         let end = tokio::time::timeout(Duration::from_secs(600), run).await;
         match end.map_err(|_| fault::down(ID, NAME).detail("compaction took over ten minutes"))?? {
-            End::Result(v) if v["is_error"] == false => {
-                let id = v["session_id"].as_str().unwrap_or(id);
-                Ok(Some(join(id, &story.totals)))
+            End::Result(v)
+                if v["is_error"] != false || v["subtype"] != "success" || story.error.is_some() =>
+            {
+                Err(explain(&story, v["result"].as_str().unwrap_or_default(), &v, None))
             }
-            End::Result(v) => Err(explain(&story, v["result"].as_str().unwrap_or_default(), &v, None)),
+            // A successful answer to a slash command need not have shortened anything.
+            End::Result(v)
+                if story.session.as_deref() != Some(id)
+                    || v["session_id"] != id
+                    || !v["parent_tool_use_id"].is_null() =>
+            {
+                Err(fault::protocol(ID, NAME, "unexpected session during compaction"))
+            }
+            End::Result(_) => match story.compaction {
+                Compaction::Completed => Ok(Some(join(id, &story.totals))),
+                Compaction::Failed => Err(fault::down(ID, NAME).detail("compaction failed")),
+                Compaction::Unconfirmed => Err(fault::protocol(ID, NAME, "no compaction confirmation")),
+            },
             End::Silent(w) => Err(explain(&story, &w, &Value::Null, None)),
         }
     }

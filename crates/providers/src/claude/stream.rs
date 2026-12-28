@@ -36,7 +36,16 @@ impl Totals {
 }
 
 #[derive(Default)]
+pub(super) enum Compaction {
+    #[default]
+    Unconfirmed,
+    Completed,
+    Failed,
+}
+
+#[derive(Default)]
 pub struct Story {
+    pub(super) compaction: Compaction,
     pub session: Option<String>,
     pub model: Option<String>,
     pub answer: String,
@@ -109,6 +118,25 @@ impl Story {
 
     fn system(&mut self, v: &Value) -> Vec<TurnEvent> {
         match v["subtype"].as_str().unwrap_or_default() {
+            "status" | "compact_boundary"
+                if v["parent_tool_use_id"].is_null()
+                    && self.session.as_deref().is_some_and(|id| v["session_id"] == id) =>
+            {
+                // A boundary and a status can both arrive. A failure wins over either.
+                if matches!(self.compaction, Compaction::Failed) {
+                    return vec![];
+                }
+                if v["subtype"] == "compact_boundary" {
+                    self.compaction = Compaction::Completed;
+                } else if v["compact_result"] == "failed" {
+                    self.compaction = Compaction::Failed;
+                } else if v["status"] == "compacting" {
+                    self.compaction = Compaction::Unconfirmed;
+                } else if v["compact_result"] == "success" {
+                    self.compaction = Compaction::Completed;
+                }
+                vec![]
+            }
             "task_started" | "task_progress" | "task_notification" => {
                 let task = v["task_id"].as_str();
                 let Some(call) = v["tool_use_id"]
