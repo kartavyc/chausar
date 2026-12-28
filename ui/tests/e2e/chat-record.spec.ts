@@ -93,6 +93,8 @@ async function fixture(app: Stage, title: string) {
   } finally {
     db.close();
   }
+  // Open at the newest message so the older, exported pages start off screen.
+  await app.call("conversations.read", { id: chat }, workspace);
   return { workspace, chat };
 }
 
