@@ -1,7 +1,17 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Connection } from "@/contracts";
 import { guides } from "@/features/market/app-catalog";
-import { directService, directServiceAccounts, serviceMcp } from "@/features/market/app-service-routes";
+import { publicAddress } from "@/features/connections/plugin-file";
+import { endpoints } from "@/features/market/app-service-endpoints";
+import { serviceNeeds, unsupportedReason } from "@/features/market/app-service-needs";
+import { privateHeaders } from "@/features/market/app-web-setup";
+import {
+  directService,
+  directServiceAccounts,
+  serviceMcp,
+  serviceMcpGuides,
+  serviceWeb,
+} from "@/features/market/app-service-routes";
 import {
   categories,
   categoryNames,
@@ -56,6 +66,8 @@ describe("included Marketplace services", () => {
       const service = serviceByName.get(name)!;
       expect(directService(service), name).toBeUndefined();
       expect(serviceMcp(service), name).toBeUndefined();
+      expect(serviceWeb(service)?.login, name).toBe(true);
+      expect(serviceWeb({ ...service, id: "service-gmail" })).toBeUndefined();
     }
   });
 
@@ -87,6 +99,89 @@ describe("included Marketplace services", () => {
       Svelte: ["Svelte Docs", "https://mcp.svelte.dev/mcp", undefined, false],
       Zapier: ["Zapier", "https://mcp.zapier.com/api/v1/connect", undefined, true],
     });
+  });
+
+  it("accounts for every listing once, including local programs and withdrawn web apps", () => {
+    const existing = guides();
+    const aliases = serviceMcpGuides(existing);
+    const named = [...existing, ...aliases].filter((g) => serviceByName.has(g.name));
+    expect(named).toHaveLength(250);
+    expect(new Set(named.map((g) => g.name)).size).toBe(named.length);
+    expect(new Set(named.map((g) => g.url)).size).toBe(named.length);
+    expect(named.filter((g) => g.login)).toHaveLength(230);
+    expect(named.filter((g) => !g.login && !g.web?.fields.length)).toHaveLength(13);
+    expect(named.filter((g) => !g.login && g.web?.fields.length)).toHaveLength(7);
+    const web = named.filter((g) => g.web);
+    expect(web).toHaveLength(228);
+    expect(endpoints).toHaveLength(web.length);
+    expect(web.filter((g) => g.login && g.web?.fields.length).map((g) => g.name)).toEqual([
+      "CoinMarketCap",
+      "Honcho",
+      "Postiz",
+    ]);
+    for (const guide of web) {
+      const service = serviceById.get(guide.id)!;
+      expect(service.name).toBe(guide.name);
+      expect(publicAddress(guide.url)?.href).toBe(guide.url);
+      expect(guide.web).toBe(serviceWeb(service));
+      expect(guide.web?.url).toBe(guide.url);
+      expect(guide.web?.login).toBe(guide.login);
+      expect(serviceMcp(service)).toBeUndefined();
+      expect(directService(service)).toBeUndefined();
+      expect(unsupportedReason(service.id)).toBeUndefined();
+    }
+    const unsupported = services.filter((s) => !directService(s) && !named.some((g) => g.name === s.name));
+    expect(unsupported.map((s) => s.name)).toEqual([
+      "Airtable",
+      "Apple apps",
+      "Brave Search",
+      "Excalidraw",
+      "Hevy",
+      "HeyReach",
+      "HubSpot",
+      "Obsidian",
+      "Paper",
+      "Resend",
+    ]);
+    expect(unsupported.every((s) => unsupportedReason(s.id))).toBe(true);
+    const byName = new Map(named.map((g) => [g.name, g]));
+    expect(searchServices("mcp.datadoghq.eu", "all", byName).map((s) => s.name)).toEqual(["Datadog EU"]);
+    expect(byName.get("Datadog EU")?.url).toBe("https://mcp.datadoghq.eu/v1/mcp");
+    expect(byName.get("Datadog")?.url).toBe("https://mcp.datadoghq.com/v1/mcp");
+    expect(byName.get("Netlify")?.url).toBe("https://netlify-mcp.netlify.app/mcp");
+    expect(byName.get("AWS Knowledge")?.url).toBe("https://knowledge-mcp.global.api.aws/");
+    expect(byName.get("Google Drive")?.url).toBe("https://drivemcp.googleapis.com/mcp/v1");
+  });
+
+  it("uses only the exact headers for the chosen service and rejects incomplete private fields", () => {
+    const plan = (name: string) => serviceWeb(serviceByName.get(name)!)!;
+    expect(privateHeaders(plan("HighLevel"), ["Bearer fixture", "west"])).toEqual({
+      headers: { Authorization: "Bearer fixture", locationId: "west" },
+    });
+    expect(privateHeaders(plan("HighLevel"), ["fixture"])).toEqual({ invalid: 1 });
+    for (const bad of ["", "Bearer ", "part one", "first\r\nInjected: value", "first\0"]) {
+      expect(privateHeaders(plan("Render"), [bad])).toEqual({ invalid: 0 });
+    }
+    expect(privateHeaders(plan("CoinMarketCap"), ["example"])).toEqual({
+      headers: { "X-CMC-MCP-API-KEY": "example" },
+    });
+    expect(privateHeaders(plan("Omnisend"), ["example"])).toEqual({ headers: { "X-Api-Key": "example" } });
+    expect(privateHeaders(plan("Postiz"), ["fixture"])).toEqual({
+      headers: { Authorization: "Bearer fixture" },
+    });
+    expect(privateHeaders(plan("Canva"), ["ignored"])).toEqual({ headers: {} });
+  });
+
+  it("keeps exact service requirements and limitations in both languages", () => {
+    const notes = () => services.map((s) => serviceNeeds(s.id) ?? unsupportedReason(s.id)).filter(Boolean);
+    const english = notes();
+    expect(serviceNeeds("service-google-drive")).toContain("OAuth");
+    expect(serviceNeeds("service-tessie")).toContain("vehicles");
+    expect(unsupportedReason("service-heyreach")).toContain("approval");
+    prefs.set({ ...prefs.get(), language: "hi" });
+    const hindi = notes();
+    expect(hindi.length).toBe(english.length);
+    expect(hindi.every((s, i) => s !== english[i] && !s?.includes("{plan}"))).toBe(true);
   });
 
   it("matches persisted bot regions in the current workspace by connector and never by title", () => {

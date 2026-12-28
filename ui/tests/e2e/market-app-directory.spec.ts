@@ -68,8 +68,9 @@ test("browse all services, filter the pinned categories and open a service with 
   const review = page.getByRole("dialog", { name: "Google Drive" });
   await expect(review).toContainText("Documents");
   await expect(review).toContainText("Outline a handover document");
-  await expect(review).toContainText("This directory has no built-in setup for this service.");
-  await expect(review.getByRole("button", { name: "Add to workspace" })).toHaveCount(0);
+  await expect(review).toContainText("https://drivemcp.googleapis.com/mcp/v1");
+  await expect(review).toContainText("your own OAuth app");
+  await expect(review.getByRole("button", { name: "Add to workspace" })).toBeEnabled();
   await expect(review.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(result).toBeFocused();
@@ -84,10 +85,12 @@ test("a discovery result uses the existing plugin file review and offers no infe
   const ws = await app.workspace("Local files studio");
   const { calls, outside } = await offline(page, app.url);
   await app.open(page, "/market", ws);
-  await page.getByRole("searchbox", { name: "Search the marketplace" }).fill("Netlify");
-  await page.getByRole("link", { name: /Netlify.*Service listing/ }).click();
-  const service = page.getByRole("dialog", { name: "Netlify" });
+  await page.getByRole("searchbox", { name: "Search the marketplace" }).fill("HeyReach");
+  await page.getByRole("link", { name: /HeyReach.*No built-in setup/ }).click();
+  const service = page.getByRole("dialog", { name: "HeyReach" });
   await expect(service).toBeVisible();
+  await expect(service).toContainText("requires prior app approval");
+  await expect(service.getByRole("button", { name: "Add to workspace" })).toHaveCount(0);
   await expect(service).not.toContainText(/https?:\/\//);
   await service.getByRole("button", { name: "Import plugin", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Import plugin" });
@@ -108,7 +111,7 @@ test("a discovery result uses the existing plugin file review and offers no infe
   await file.setInputFiles(manifest({ transport: "http", url: "https://tools.orchard.example/mcp" }));
   const review = page.getByRole("dialog", { name: "Review web tool" });
   await expect(review.getByText("https://tools.orchard.example/mcp", { exact: true })).toBeVisible();
-  await expect(review).not.toContainText(/Untrusted title|Untrusted instruction|Netlify/);
+  await expect(review).not.toContainText(/Untrusted title|Untrusted instruction|HeyReach/);
   await page.keyboard.press("Escape");
   await expect(service).toBeVisible();
   expect(calls).toEqual([]);
@@ -137,7 +140,7 @@ test("review a named account explicitly in Hindi without using a name match or a
     updated_at: 1,
   });
   const { calls, outside } = await offline(page, app.url, [
-    account("similar-000001", "Google Drive", "https://other.orchard.example/mcp"),
+    account("similar-000001", "Airtable", "https://other.orchard.example/mcp"),
     account("team-000002", "Archive · Team", "https://docs.orchard.example/mcp"),
     account("personal-000003", "Archive · Personal", "https://docs.orchard.example/mcp"),
     account("elsewhere-000004", "Another workspace", "https://docs.orchard.example/mcp", "elsewhere"),
@@ -152,9 +155,9 @@ test("review a named account explicitly in Hindi without using a name match or a
   );
   await page.setViewportSize({ width: 390, height: 820 });
   await app.open(page, "/market?view=apps", ws);
-  await page.getByRole("searchbox", { name: "ऐप, काम या वेबसाइट खोजें" }).fill("दस्तावेज़ google drive");
-  await page.getByRole("link", { name: /Google Drive/ }).click();
-  const service = page.getByRole("dialog", { name: "Google Drive" });
+  await page.getByRole("searchbox", { name: "ऐप, काम या वेबसाइट खोजें" }).fill("Airtable");
+  await page.getByRole("link", { name: /Airtable/ }).click();
+  const service = page.getByRole("dialog", { name: "Airtable" });
   await expect(service).toContainText("काम का सुझाव");
   await expect(service.getByRole("button", { name: "चुना हुआ खाता जाँचें" })).toHaveCount(0);
   await service.getByRole("combobox", { name: "सेव किया हुआ वेब खाता" }).click();
@@ -319,5 +322,126 @@ test("review a pinned public server, add without running tools and recover after
   await expect(review.getByRole("alert")).toContainText("The account changed");
   await expect(check).toHaveCount(0);
   expect(calls.slice(1)).toEqual([{ op: "mcp.test", input: { id: "mcp_fixture" } }]);
+  expect(outside).toEqual([]);
+});
+
+test("a web listing saves only its pinned address and separately reviews the sign-in site", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Design studio");
+  const url = "https://mcp.canva.com/mcp";
+  const accounts: McpServer[] = [];
+  const opened: string[] = [];
+  await page.exposeFunction("recordSite", (value: string) => opened.push(value));
+  await page.addInitScript(() => {
+    window.open = (value) => {
+      void (window as unknown as { recordSite: (v: string) => void }).recordSite(String(value));
+      return null;
+    };
+  });
+  const { calls, outside } = await offline(page, app.url, accounts, (op) => {
+    if (op === "mcp.add") {
+      const saved: McpServer = {
+        id: "mcp_design",
+        workspace_id: ws,
+        title: "Canva",
+        name: "canva",
+        transport: { kind: "http", url, headers: {} },
+        enabled: true,
+        state: "added",
+        signed_in: false,
+        own_client: false,
+        tools: [],
+        origin: "import:plugin",
+        created_at: 1,
+        updated_at: 1,
+      };
+      accounts.push(saved);
+      return { ok: saved };
+    }
+    if (op === "mcp.sign_in")
+      return { ok: { open_url: "https://login.design.example/authorize?state=private" } };
+  });
+  await app.open(page, "/market?view=apps&app=service-canva&install=1&url=https%3A%2F%2Fother.example", ws);
+  const review = page.getByRole("dialog", { name: "Canva" });
+  await expect(review).toContainText(url);
+  await expect(review).not.toContainText("other.example");
+  expect(calls).toEqual([]);
+  await review.getByRole("button", { name: "Add to workspace" }).click();
+  const login = review.getByRole("button", { name: "Sign in", exact: true });
+  await expect(login).toBeEnabled();
+  expect(calls).toEqual([
+    {
+      op: "mcp.add",
+      input: { name: "Canva", origin: "import:plugin", transport: { kind: "http", url, headers: {} } },
+    },
+  ]);
+  await login.click();
+  await expect(review.getByRole("button", { name: "Continue in browser" })).toBeVisible();
+  await expect(review).toContainText("https://login.design.example");
+  await expect(review).not.toContainText("state=private");
+  expect(calls.slice(1)).toEqual([{ op: "mcp.sign_in", input: { id: "mcp_design" } }]);
+  expect(opened).toEqual([]);
+  expect(outside).toEqual([]);
+});
+
+test("access key setup waits for every field and clears private inputs after failure", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Local key review");
+  const { calls, outside } = await offline(page, app.url);
+  await app.open(page, "/market?view=apps", ws);
+  const results = page.getByRole("region", { name: "Included services" });
+  await page.getByRole("radio", { name: "No built-in setup" }).click();
+  await expect(results.getByRole("heading")).toHaveText("Services 1–10 of 10");
+  await expect(results.getByRole("link", { name: /Airtable/ })).toBeVisible();
+  await page.getByRole("radio", { name: "Access key" }).click();
+  await expect(results.getByRole("heading")).toHaveText("Services 1–10 of 10");
+  await results.getByRole("link", { name: /HighLevel/ }).click();
+  const review = page.getByRole("dialog", { name: "HighLevel" });
+  await expect(review).toContainText("https://services.leadconnectorhq.com/mcp");
+  await expect(review).toContainText("same sub-account");
+  const token = review.getByLabel("Bearer token");
+  const location = review.getByLabel("locationId");
+  const save = review.getByRole("button", { name: "Add to workspace" });
+  await token.fill("Bearer synthetic-value");
+  await save.click();
+  await expect(location).toBeFocused();
+  expect(calls).toEqual([]);
+  await location.fill("local-west");
+  await save.click();
+  await expect(review.getByRole("alert")).toContainText("Could not confirm");
+  await expect(token).toHaveValue("");
+  await expect(location).toHaveValue("");
+  expect(calls).toEqual([
+    {
+      op: "mcp.add",
+      input: {
+        origin: "import:plugin",
+        name: "HighLevel",
+        transport: {
+          kind: "http",
+          url: "https://services.leadconnectorhq.com/mcp",
+          headers: { Authorization: "Bearer synthetic-value", locationId: "local-west" },
+        },
+      },
+    },
+  ]);
+  expect(outside).toEqual([]);
+});
+
+test("team policy blocks new catalog setup before asking for a key", async ({ app, page }) => {
+  const ws = await app.workspace("Restricted studio");
+  const { calls, outside } = await offline(page, app.url, [], (op) => {
+    if (op === "devices.team_integration_policy") return { ok: { allow_personal_integrations: false } };
+  });
+  await app.open(page, "/market?view=apps&app=service-render", ws);
+  const review = page.getByRole("dialog", { name: "Render" });
+  await expect(review).toContainText("Personal integrations are switched off");
+  await expect(review.getByLabel("Bearer token")).toHaveCount(0);
+  await expect(review.getByRole("button", { name: "Add to workspace" })).toHaveCount(0);
+  expect(calls).toEqual([]);
   expect(outside).toEqual([]);
 });

@@ -1,9 +1,17 @@
 import type { Connection } from "@/contracts";
 import { browserRoute } from "@/features/connections/browser-route";
 import { destinations } from "@/features/connections/catalog";
+import { publicAddress, type PluginPlan } from "@/features/connections/plugin-file";
 import { t } from "@/i18n";
 import type { AppGuide } from "./app-catalog";
-import { serviceById, taskSuggestion, type Service } from "./app-services-index";
+import { endpoints } from "./app-service-endpoints";
+import {
+  categoryNames,
+  serviceByName,
+  serviceById,
+  taskSuggestion,
+  type Service,
+} from "./app-services-index";
 
 export type DirectRoute = { connector: string; region?: "feishu" | "lark" };
 
@@ -49,7 +57,38 @@ export function serviceMcp(service: Service) {
   if (route && !route.via) return route;
 }
 
+// The offline pins describe web transports, never trusted browser destinations.
+// Sign-in goes through MCP discovery and the existing sign-in site review.
+const web = new Map<string, PluginPlan>();
+for (const [name, url, access, ...headers] of endpoints) {
+  const service = serviceByName.get(name);
+  const address = publicAddress(url);
+  if (!service || !address || address.href !== url) continue;
+  if ((access === "key" || access === "either") !== !!headers.length) continue;
+  web.set(service.id, {
+    url,
+    host: address.hostname,
+    login: access === "browser" || access === "either",
+    fields: headers.map((header) => ({ header, bearer: header === "Authorization" })),
+  });
+}
+
+export const serviceWeb = (service: Service) =>
+  serviceById.get(service.id) === service ? web.get(service.id) : undefined;
+
 export function serviceMcpGuide(service: Service, current: AppGuide[]): AppGuide | undefined {
+  const plan = serviceWeb(service);
+  if (plan) {
+    return {
+      id: service.id,
+      name: service.name,
+      url: plan.url,
+      login: plan.login,
+      task: t(categoryNames[service.category]),
+      example: taskSuggestion(service.category),
+      web: plan,
+    };
+  }
   const route = serviceMcp(service);
   if (!route) return;
   const related = current.find((g) => g.url === route.dest.url);
@@ -65,7 +104,7 @@ export function serviceMcpGuide(service: Service, current: AppGuide[]): AppGuide
 }
 
 export function serviceMcpGuides(current: AppGuide[]) {
-  return [...mcp.keys()].flatMap((id) => {
+  return [...mcp.keys(), ...web.keys()].flatMap((id) => {
     const service = serviceById.get(id);
     const guide = service && serviceMcpGuide(service, current);
     return guide ? [guide] : [];

@@ -14,7 +14,69 @@ export const appHi = {
   Other: "अन्य",
   "Included services": "सूची में शामिल सेवाएँ",
   "Services {first}–{last} of {total}": "{total} में से {first}–{last} सेवाएँ",
-  "Service listing": "सेवा की जानकारी",
+  "No built-in setup": "सेटअप उपलब्ध नहीं है",
+  "Sign in or use a key": "साइन इन करें या कुंजी इस्तेमाल करें",
+  "Check this address with the provider before sharing access. Availability and sign-in depend on the provider.":
+    "पहुँच देने से पहले सेवा देने वाले से इस पते की पुष्टि करें। उपलब्धता और साइन इन उसी पर निर्भर हैं।",
+  "Could not check this workspace’s integration policy.": "इस कार्यस्थल में सेवाएँ जोड़ने के नियम जाँचे नहीं जा सके।",
+  "Enter each private value without spaces or line breaks.": "हर गोपनीय जानकारी बिना स्पेस या नई पंक्ति के भरें।",
+  "This service needs an access key. Review the saved connection before checking tools.":
+    "इस सेवा के लिए पहुँच कुंजी चाहिए। टूल जाँचने से पहले सेव किया हुआ कनेक्शन देखें।",
+  "In Manage connection, choose Use an app I registered before signing in.":
+    "साइन इन से पहले कनेक्शन सँभालें में अपना पंजीकृत ऐप इस्तेमाल करने का विकल्प चुनें।",
+  "Requires {plan} or higher.": "{plan} या उससे ऊपर का प्लान चाहिए।",
+  "Requires {plan}.": "{plan} चाहिए।",
+  "Google’s preview requires your own OAuth app with access to this service. After adding, choose Manage connection and use an app you registered.":
+    "Google के पूर्वावलोकन के लिए इस सेवा की पहुँच वाला आपका अपना OAuth ऐप चाहिए। जोड़ने के बाद कनेक्शन सँभालें चुनें और अपना पंजीकृत ऐप इस्तेमाल करें।",
+  "You need an approved Meta app that accepts Chausar’s local sign-in callback. After adding, enter its details in Manage connection.":
+    "ऐसा स्वीकृत Meta ऐप चाहिए जो चौसर का स्थानीय साइन इन कॉलबैक स्वीकार करे। जोड़ने के बाद कनेक्शन सँभालें में उसका विवरण भरें।",
+  "An admin must enable MCP. This address is for accounts outside the EU.":
+    "व्यवस्थापक को MCP चालू करना होगा। यह पता यूरोपीय संघ के बाहर के खातों के लिए है।",
+  "Use this address only for an EU account.": "यह पता सिर्फ़ यूरोपीय संघ के खाते के लिए इस्तेमाल करें।",
+  "This address does not support EU or Federal accounts.":
+    "यह पता यूरोपीय संघ या फ़ेडरल खातों के साथ काम नहीं करता।",
+  "Ask an Adobe admin for read-only or full MCP access.":
+    "Adobe व्यवस्थापक से MCP में सिर्फ़ पढ़ने या पूरी पहुँच की अनुमति माँगें।",
+  "Ask an admin to enable MCP for your workspace.": "व्यवस्थापक से अपने कार्यस्थल के लिए MCP चालू करने को कहें।",
+  "Enable the remote MCP server for each service you want to use.":
+    "जो भी सेवा इस्तेमाल करनी है उसके लिए रिमोट MCP सर्वर चालू करें।",
+  "An admin may need to install the monday MCP app first.":
+    "व्यवस्थापक को पहले monday MCP ऐप इंस्टॉल करना पड़ सकता है।",
+  "You need the Cloud MCP User role.": "आपके पास Cloud MCP User की भूमिका होनी चाहिए।",
+  "Sign in as an owner, admin or manager.": "मालिक, व्यवस्थापक या प्रबंधक के तौर पर साइन इन करें।",
+  "Install LMCP first and review what Cloud Data Forwarding shares before switching it on.":
+    "पहले LMCP इंस्टॉल करें। Cloud Data Forwarding चालू करने से पहले जाँचें कि क्या साझा होगा।",
+  "You need an active paid plan for MCP access.": "MCP की पहुँच के लिए सशुल्क प्लान चालू होना चाहिए।",
+  "Requests use your account balance.": "अनुरोधों के पैसे आपके खाते से कटते हैं।",
+  "Trading requires a separate Agentic account. Review trading permissions before signing in.":
+    "ट्रेडिंग के लिए अलग Agentic खाता चाहिए। साइन इन से पहले ट्रेडिंग की अनुमतियाँ जाँचें।",
+  "Tools may place orders. Review trading permissions before signing in.":
+    "टूल ऑर्डर दे सकते हैं। साइन इन से पहले ट्रेडिंग की अनुमतियाँ जाँचें।",
+  "Public domain searches only. This does not connect a private account.":
+    "सिर्फ़ सार्वजनिक डोमेन खोज के लिए। इससे निजी खाता नहीं जुड़ता।",
+  "Use a private integration token and the location ID from the same sub-account.":
+    "एक ही उपखाते का निजी इंटीग्रेशन टोकन और स्थान आईडी इस्तेमाल करें।",
+  "Use an MCP token from a read or root client. Choose read for limited access.":
+    "read या root क्लाइंट का MCP टोकन इस्तेमाल करें। सीमित पहुँच के लिए read चुनें।",
+  "Use a personal API key from your project settings.": "प्रोजेक्ट की सेटिंग से निजी API कुंजी इस्तेमाल करें।",
+  "Use a secret project API key. A read-only key is enough to view data.":
+    "प्रोजेक्ट की गुप्त API कुंजी इस्तेमाल करें। डेटा देखने के लिए सिर्फ़ पढ़ने वाली कुंजी काफ़ी है।",
+  "A developer access token can give tools control of your vehicles.":
+    "डेवलपर का एक्सेस टोकन टूल को आपके वाहनों का नियंत्रण दे सकता है।",
+  "This integration needs an interactive drawing view that chat cannot display.":
+    "इसके लिए ऐसा चित्रपट चाहिए जिस पर आप काम कर सकें। चैट में यह सुविधा उपलब्ध नहीं है।",
+  "HeyReach requires prior app approval. Chausar has no confirmed sign-in route.":
+    "HeyReach के लिए ऐप की पहले से मंज़ूरी चाहिए। चौसर में साइन इन का कोई पक्का तरीका नहीं है।",
+  "This setup requires Paper Desktop and its local command. Open a file in Paper before using it.":
+    "इसके लिए Paper Desktop और उसकी स्थानीय कमांड चाहिए। इस्तेमाल से पहले Paper में फ़ाइल खोलें।",
+  "This setup requires a local program and permission to control apps on your Mac.":
+    "इसके लिए स्थानीय प्रोग्राम और आपके Mac के ऐप नियंत्रित करने की अनुमति चाहिए।",
+  "This setup requires a local program, the Obsidian Local REST API plugin and its key.":
+    "इसके लिए स्थानीय प्रोग्राम, Obsidian Local REST API प्लगइन और उसकी कुंजी चाहिए।",
+  "This setup requires a local program and a Hevy Pro API key.":
+    "इसके लिए स्थानीय प्रोग्राम और Hevy Pro API कुंजी चाहिए।",
+  "This setup requires a local program and a service key. Chausar does not install programs from this directory.":
+    "इसके लिए स्थानीय प्रोग्राम और सेवा की कुंजी चाहिए। चौसर इस सूची से प्रोग्राम इंस्टॉल नहीं करता।",
   "Task idea": "काम का सुझाव",
   "Map the steps in a recurring task and mark where someone should review the result.":
     "बार-बार किए जाने वाले काम के चरण लिखें और बताएँ कि नतीजे की जाँच कहाँ करनी चाहिए।",

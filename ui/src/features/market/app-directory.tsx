@@ -13,7 +13,7 @@ import { guides, matchesApp, publicGuides, searchAllowed, webAccounts, type AppG
 import { AppConnectorReview } from "./app-connector-review";
 import { AppReview, type ReviewTarget } from "./app-review";
 import { AppServiceReview } from "./app-service-review";
-import { directService, serviceMcp, serviceMcpGuides } from "./app-service-routes";
+import { directService, serviceMcp, serviceMcpGuides, serviceWeb } from "./app-service-routes";
 import {
   categories,
   categoryNames,
@@ -25,7 +25,7 @@ import {
   type Service,
 } from "./app-services-index";
 
-type Filter = "all" | "direct" | "check" | "login" | "added";
+type Filter = "all" | "direct" | "check" | "login" | "key" | "unsupported" | "added";
 
 export function AppDirectory() {
   const ws = useWorkspace();
@@ -46,7 +46,8 @@ function Directory() {
   const canSearch = useHas("mcp.directory");
   const local = guides();
   const aliases = serviceMcpGuides(local);
-  const byName = new Map([...local, ...aliases].map((g) => [g.name, g]));
+  const allGuides = [...local, ...aliases];
+  const byName = new Map(allGuides.map((g) => [g.name, g]));
   const listing = app ? serviceById.get(app) : undefined;
   const direct = listing && directService(listing);
   const preset = listing && serviceMcp(listing);
@@ -59,8 +60,8 @@ function Directory() {
       : preview
         ? { guide: preview, url: preview.url }
         : target;
-  const managing = !!(direct || preset) && !!panel && /^(connector|mcp):/.test(panel);
-  const hasPreset = !!preset;
+  const hasPreset = !!(preset || preview?.web);
+  const managing = !!(direct || hasPreset) && !!panel && /^(connector|mcp):/.test(panel);
   const wasManaging = useRef(managing);
   const { refetch } = saved;
   useEffect(() => {
@@ -88,9 +89,11 @@ function Directory() {
       ? []
       : searchServices(query, category, byName).filter((s) => {
           if (filter === "direct") return !!directService(s);
-          if (filter === "login") return !!(serviceMcp(s)?.authorize || byName.get(s.name)?.login);
-          if (filter === "check")
-            return serviceMcp(s)?.authorize === null || byName.get(s.name)?.login === false;
+          const guide = byName.get(s.name);
+          if (filter === "unsupported") return !directService(s) && !guide;
+          if (filter === "key") return !!guide?.web?.fields.length;
+          if (filter === "login") return !!guide?.login;
+          if (filter === "check") return guide?.login === false && !guide.web?.fields.length;
           return true;
         });
   const added =
@@ -101,7 +104,7 @@ function Directory() {
             .toLowerCase();
           return (
             query.split(/\s+/).every((word) => haystack.includes(word)) ||
-            local.some((g) => sameAddress(g.url, s.transport.url) && matchesApp(g, query))
+            allGuides.some((g) => sameAddress(g.url, s.transport.url) && matchesApp(g, query))
           );
         })
       : [];
@@ -158,6 +161,8 @@ function Directory() {
             { value: "direct", label: t("Direct setup") },
             { value: "check", label: t("Check first") },
             { value: "login", label: t("Browser sign-in") },
+            { value: "key", label: t("Access key") },
+            { value: "unsupported", label: t("No built-in setup") },
             { value: "added", label: t("Added") },
           ]}
         />
@@ -179,7 +184,7 @@ function Directory() {
           <div className="grid gap-x-6 md:grid-cols-2">
             {added.map((s) => {
               const url = s.transport.url;
-              const guide = local.find((g) => sameAddress(g.url, url));
+              const guide = allGuides.find((g) => sameAddress(g.url, url));
               return (
                 <button
                   key={s.id}
@@ -203,12 +208,17 @@ function Directory() {
             <ServiceResults key={JSON.stringify([query, category, filter])} listings={listings}>
               {(s) => {
                 const guide = byName.get(s.name);
-                return guide && !serviceMcp(s) ? (
+                return guide && !guide.web && !serviceMcp(s) ? (
                   <Link className={row} to={"/market?view=apps&app=" + guide.id}>
                     {guideDetails(guide)}
                   </Link>
                 ) : (
-                  <ServiceLink service={s} />
+                  <ServiceLink
+                    service={s}
+                    added={
+                      !!guide && accounts.some((account) => sameAddress(account.transport.url, guide.url))
+                    }
+                  />
                 );
               }}
             </ServiceResults>
@@ -231,12 +241,7 @@ function Directory() {
             </section>
           ))}
           {canSearch && filter === "all" && category === "all" && !!query && (
-            <PublicSearch
-              key={term.trim()}
-              term={term.trim()}
-              local={[...local, ...aliases]}
-              review={review}
-            />
+            <PublicSearch key={term.trim()} term={term.trim()} local={allGuides} review={review} />
           )}
         </>
       )}
@@ -249,17 +254,17 @@ function Directory() {
           close={close}
         />
       ) : selected ? (
-        rows || preset ? (
+        rows || hasPreset ? (
           <AppReview
             key={JSON.stringify([app, selected.url, selected.account])}
             target={selected}
             accounts={accounts}
-            refreshing={saved.isFetching || (!!preset && !saved.data)}
+            refreshing={saved.isFetching || (hasPreset && !saved.data)}
             unavailable={!!saved.error}
             refresh={refresh}
             close={close}
             open={!managing}
-            onManage={preset ? (id) => openPanel("mcp", id) : undefined}
+            onManage={hasPreset ? (id) => openPanel("mcp", id) : undefined}
           />
         ) : saved.error ? (
           <ErrorNote error={saved.error} onRetry={refresh} />
@@ -329,20 +334,24 @@ function ServiceResults({
   );
 }
 
-export function ServiceLink({ service }: { service: Service }) {
+function setupLabel(service: Service) {
+  if (directService(service)) return t("Direct setup");
+  if (serviceMcp(service)) return t("Review setup");
+  const plan = serviceWeb(service);
+  if (!plan) return t("No built-in setup");
+  if (plan.login && plan.fields.length) return t("Sign in or use a key");
+  if (plan.fields.length) return t("Access key");
+  return plan.login ? t("Browser sign-in") : t("Check first");
+}
+
+export function ServiceLink({ service, added }: { service: Service; added?: boolean }) {
   return (
     <Link className={row} to={serviceLink(service)}>
       <span className="min-w-0 flex-1">
         <bdi className="font-medium wrap-anywhere">{service.name}</bdi>
         <span className="block text-xs text-fg2">{t(categoryNames[service.category])}</span>
       </span>
-      <span className="text-xs text-fg2">
-        {directService(service)
-          ? t("Direct setup")
-          : serviceMcp(service)
-            ? t("Review setup")
-            : t("Service listing")}
-      </span>
+      <span className="text-xs text-fg2">{added ? t("Already added") : setupLabel(service)}</span>
       <ChevronRight aria-hidden className="shrink-0 text-mute" size={16} />
     </Link>
   );

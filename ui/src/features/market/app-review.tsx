@@ -10,6 +10,8 @@ import { Button, Dialog, Field, Select, Waiting } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import type { AppGuide, WebAccount } from "./app-catalog";
 import { AppChat } from "./app-chat";
+import { needsRegisteredApp, serviceNeeds } from "./app-service-needs";
+import { AppWebSetup } from "./app-web-setup";
 
 export type ReviewTarget = { url: string; guide?: AppGuide; account?: string; preset?: Destination };
 
@@ -34,10 +36,12 @@ export function AppReview({
 }) {
   const ws = useWorkspace();
   const { guide, url, preset } = target;
+  const pinned = !!(preset || guide?.web);
+  const needs = guide?.web && serviceNeeds(guide.id);
   const matches = accounts.filter((s) => sameAddress(s.transport.url, url));
   // Never follow a replacement by title or by address after the review opened.
   const [chosen, choose] = useState(
-    target.account ?? (!preset && matches.length === 1 ? matches[0]?.id : undefined),
+    target.account ?? (!pinned && matches.length === 1 ? matches[0]?.id : undefined),
   );
   const server = matches.find((s) => s.id === chosen);
   const add = useAction("mcp.add", { quiet: true });
@@ -65,6 +69,14 @@ export function AppReview({
             <p className="text-fg2">{guide.example}</p>
           </div>
         )}
+        {needs && <p>{needs}</p>}
+        {guide?.web && !server && (
+          <p className="text-sm text-fg2">
+            {t(
+              "Check this address with the provider before sharing access. Availability and sign-in depend on the provider.",
+            )}
+          </p>
+        )}
         {!guide && !target.account && (
           <p>{t("Public results are unreviewed. Confirm the service address before connecting.")}</p>
         )}
@@ -82,7 +94,7 @@ export function AppReview({
             )}
           </p>
         )}
-        {!unavailable && matches.length > 0 && (!chosen || matches.length > 1 || preset) && (
+        {!unavailable && matches.length > 0 && (!chosen || matches.length > 1 || pinned) && (
           <Field label={t("Account")}>
             <Select
               value={server?.id ?? null}
@@ -100,7 +112,7 @@ export function AppReview({
             <p role="alert">{t("Could not check your existing connections.")}</p>
             <Button onClick={refresh}>{t("Try again")}</Button>
           </div>
-        ) : preset && server && usesLegacySse(server.transport) ? (
+        ) : pinned && server && usesLegacySse(server.transport) ? (
           <div className="space-y-2">
             <p role="status">{t("This address is already saved with a different connection type.")}</p>
             <Button onClick={() => show(server.id)}>{t("Manage connection")}</Button>
@@ -113,12 +125,21 @@ export function AppReview({
             refresh={refresh}
             show={show}
           />
+        ) : !chosen && !matches.length && guide?.web && guide.web.url === url ? (
+          <AppWebSetup
+            name={guide.name}
+            plan={guide.web}
+            choose={choose}
+            refresh={refresh}
+            refreshing={refreshing}
+          />
         ) : refreshing || add.isPending ? (
           <Waiting />
         ) : chosen ? (
           <p role="alert">{t("The account changed. Review it in Connections.")}</p>
         ) : (
-          !matches.length && (
+          !matches.length &&
+          !guide?.web && (
             <>
               <p>
                 {guide?.login
@@ -167,11 +188,17 @@ function FollowThrough({
   const plan = { url, host: new URL(url).hostname, login: !!guide?.login, fields: [] };
   const login = usePluginSignIn(plan);
   const check = useAction("mcp.test", { quiet: true });
-  const hasKey = Object.keys(server.transport.headers ?? {}).length > 0;
+  const headers = Object.keys(server.transport.headers ?? {}).map((key) => key.toLowerCase());
+  const hasKey = headers.length > 0;
   const needsLogin = !hasKey && !server.signed_in && (!!guide?.login || !!server.account_of);
+  const missingKey =
+    guide?.web &&
+    !guide.login &&
+    guide.web.fields.some((field) => !headers.includes(field.header.toLowerCase()));
   const blocked = !server.enabled || !!server.asking || server.restricted;
   const ready = !blocked && !needsLogin && !check.isPending && !check.error && server.state === "ready";
-  const signInHere = Boolean(mayStart(server, plan, ws.id));
+  const needsClient = guide?.web && needsRegisteredApp(guide.id) && !server.own_client;
+  const signInHere = !needsClient && Boolean(mayStart(server, plan, ws.id));
   const manage = (
     <Button size="sm" onClick={() => show(server.id)}>
       {t("Manage connection")}
@@ -193,6 +220,12 @@ function FollowThrough({
             : server.asking
               ? t("The account changed. Review it in Connections.")
               : t("Switched off")}
+        </p>
+      ) : needsClient && needsLogin ? (
+        <p role="status">{t("In Manage connection, choose Use an app I registered before signing in.")}</p>
+      ) : missingKey ? (
+        <p role="status">
+          {t("This service needs an access key. Review the saved connection before checking tools.")}
         </p>
       ) : login.active && !server.signed_in ? (
         <PluginSignIn login={login} open={show} />

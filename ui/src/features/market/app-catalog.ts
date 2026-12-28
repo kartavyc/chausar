@@ -1,7 +1,7 @@
 import type { McpServer } from "@/contracts";
 import { browserRoute } from "@/features/connections/browser-route";
 import { destinations } from "@/features/connections/catalog";
-import { publicAddress } from "@/features/connections/plugin-file";
+import { publicAddress, type PluginPlan } from "@/features/connections/plugin-file";
 import { t } from "@/i18n";
 
 // Examples are ours, never supplied by a directory, an account title or tool metadata.
@@ -14,6 +14,7 @@ export type AppGuide = {
   task: string;
   example: string;
   keywords?: string;
+  web?: PluginPlan;
 };
 
 export function guides(): AppGuide[] {
@@ -112,7 +113,10 @@ export function guides(): AppGuide[] {
 }
 
 export function matchesApp(guide: AppGuide, query: string) {
-  const hay = [guide.name, guide.task, guide.example, guide.url, guide.keywords].join(" ").toLowerCase();
+  // Category-wide task ideas aren't evidence of a service capability.
+  const hay = [guide.name, guide.task, guide.web ? "" : guide.example, guide.url, guide.keywords]
+    .join(" ")
+    .toLowerCase();
   return query
     .trim()
     .toLowerCase()

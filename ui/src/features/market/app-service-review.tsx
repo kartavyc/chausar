@@ -5,6 +5,7 @@ import { ImportPlugin } from "@/features/connections/import-plugin";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Select, Waiting } from "@/kit";
 import type { WebAccount } from "./app-catalog";
+import { unsupportedReason } from "./app-service-needs";
 import { AppReview } from "./app-review";
 import { categoryNames, taskSuggestion, type Service } from "./app-services-index";
 
@@ -28,6 +29,7 @@ export function AppServiceReview({
   close: () => void;
 }) {
   const ws = useWorkspace();
+  const reason = unsupportedReason(service.id);
   const options = accounts.filter((s) => !s.restricted);
   const [choice, choose] = useState<AccountRef>();
   const [review, setReview] = useState<AccountRef>();
@@ -57,6 +59,7 @@ export function AppServiceReview({
           <p className="text-fg2">{taskSuggestion(service.category)}</p>
         </div>
         <div className="space-y-2">
+          {reason && <p>{reason}</p>}
           <p className="text-sm text-fg2">
             {t(
               "This directory has no built-in setup for this service. If the provider gave you a compatible plugin file, you can inspect it here.",
