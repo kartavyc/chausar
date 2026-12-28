@@ -15,6 +15,7 @@ pub mod drive;
 pub mod flow;
 pub mod goal;
 pub(crate) mod helpers;
+mod history;
 pub mod live;
 pub(crate) mod model_route;
 mod native;
@@ -37,6 +38,7 @@ pub mod waits;
 pub mod write;
 
 pub use flow::{NewRun, next, resume_agent, stop_agent, stop_conversation};
+pub use history::RunsList;
 
 use crate::hand::GoalBy;
 use crate::plan::PlanGate;
@@ -288,20 +290,6 @@ pub fn current(c: &Ctx) -> Result<Run> {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
-pub struct RunsList {
-    pub conversation_id: Option<String>,
-    pub agent_id: Option<String>,
-    pub task_id: Option<String>,
-    pub parent_run_id: Option<String>,
-    pub state: Option<RunState>,
-    /// Only runs still in progress or waiting.
-    pub open: bool,
-    /// Continue after this run in newest-first order, including timestamp ties.
-    pub before_id: Option<String>,
-    pub limit: Option<u32>,
-}
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct RunsStop {

@@ -7,8 +7,8 @@ export default defineFeature({
   title: "Activity",
   icon: History,
   path: "/activity",
-  keywords: ["history", "log", "audit", "receipts", "proof"],
-  needs: ["activity.list", "receipts.list"],
+  keywords: ["history", "log", "audit", "receipts", "proof", "runs", "failed", "waiting"],
+  needs: ["runs.list"],
   routes: { "/activity": () => import("./screen") },
   panels: { receipt: () => import("./receipt-panel") },
 });

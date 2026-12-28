@@ -1,32 +1,46 @@
 import { useMemo } from "react";
 import type { Event, Receipt } from "@/contracts";
-import { useOp } from "@/engine";
+import { useOp, useOperations, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Empty, List, Load, Page, Row, Section, Segmented, StateLabel, Time, dayLabel } from "@/kit";
+import { Empty, List, Load, Page, Row, Section, Segmented, StateLabel, Time, Waiting, dayLabel } from "@/kit";
 import { openPanel } from "@/shell/panel";
+import { useCan, useRole } from "@/shell/role";
 import { useQueryValue } from "@/shell/router";
+import { AgentRuns } from "./runs";
 import { by, sentence, worthShowing } from "./words";
 
 export default function ActivityScreen() {
   // The chosen view lives in the address, so back, reload and new windows keep it.
-  const [view, setView] = useQueryValue("view");
+  const [requested, setView] = useQueryValue("view");
+  const ws = useWorkspace().id;
+  const { data: operations } = useOperations();
+  const can = useCan();
+  const role = useRole();
+  const options = [
+    { value: "all", label: t("Everything"), op: "activity.list" },
+    { value: "runs", label: t("Agent runs"), op: "runs.list" },
+    { value: "outside", label: t("Sent or done outside"), op: "receipts.list" },
+  ].filter(({ op }) => operations?.has(op) && can(op));
+  const view = options.find(({ value }) => value === requested)?.value ?? options[0]?.value;
   return (
     <Page
       title={t("Activity")}
       tools={
-        <Segmented
-          label={t("Show")}
-          value={view === "outside" ? "outside" : "all"}
-          onChange={(v) => setView(v === "all" ? null : v)}
-          options={[
-            { value: "all", label: t("Everything") },
-            { value: "outside", label: t("Sent or done outside") },
-          ]}
-        />
+        view && options.length > 1 ? (
+          <Segmented
+            label={t("Show")}
+            value={view}
+            onChange={(v) => setView(v === "all" ? null : v)}
+            options={options}
+          />
+        ) : undefined
       }
     >
-      {view === "outside" ? <Outside /> : <Everything />}
+      {view === "runs" && <AgentRuns key={ws} />}
+      {view === "outside" && <Outside />}
+      {view === "all" && <Everything />}
+      {!view && (!role || !operations ? <Waiting /> : <Empty title={t("Activity is unavailable here")} />)}
     </Page>
   );
 }
