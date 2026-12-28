@@ -745,4 +745,5 @@ export const hi: Words = {
   "The review email is still being prepared.": "समीक्षा ईमेल अभी तैयार हो रहा है।",
   "A different email is already open for this review.": "इस समीक्षा के लिए एक अलग ईमेल पहले से खुला है।",
   "Prepare a candidate's review email": "उम्मीदवार के लिए समीक्षा ईमेल तैयार करें",
+  "Only the owner can {what}.": "यह सिर्फ़ मालिक कर सकते हैं: {what}",
 };
