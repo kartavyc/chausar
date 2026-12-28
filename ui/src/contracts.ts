@@ -19011,6 +19011,8 @@ export type TelegramGroup = {
   member_name: string;
   agent_id: string;
   state: TelegramGroupState;
+  /** Only this member's own recent messages to this bot in this group or topic. */
+  history: boolean;
 };
 
 export type TelegramGroupAction = "approve" | "decline" | "leave";
@@ -19019,6 +19021,12 @@ export type TelegramGroupDecision = {
   id: string;
   revision: string;
   action: TelegramGroupAction;
+};
+
+export type TelegramGroupHistory = {
+  id: string;
+  revision: string;
+  enabled: boolean;
 };
 
 export type TelegramGroupState = "pending" | "approved" | "declined" | "left";
@@ -23420,6 +23428,8 @@ export interface Ops {
   "inbox.teams_review": { input: TeamsReply; output: TeamsReview };
   /** Approve, decline or leave a Telegram group (write) */
   "inbox.telegram_group_decide": { input: TelegramGroupDecision; output: TelegramGroup };
+  /** Change Telegram group history (admin) */
+  "inbox.telegram_group_history": { input: TelegramGroupHistory; output: TelegramGroup };
   /** Review Telegram groups (read) */
   "inbox.telegram_groups": { input: Empty; output: TelegramGroup[] };
   /** Read an inbox conversation (read) */

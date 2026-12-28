@@ -2797,6 +2797,10 @@
       "crate": "connect"
     },
     {
+      "text": "Change Telegram group history",
+      "crate": "connect"
+    },
+    {
       "text": "Change a browser profile",
       "crate": "browser"
     },
