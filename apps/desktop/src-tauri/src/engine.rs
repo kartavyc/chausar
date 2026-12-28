@@ -34,6 +34,7 @@ pub struct Engine {
     /// Read once: the app on disk may be replaced by a later build while this one runs.
     version: OnceLock<String>,
     conn: Mutex<Option<Arc<Conn>>>,
+    pub(crate) saved_signins: crate::saved_signins::Sessions,
     /// Set when the person chose to stop the engine: the supervisor then leaves it stopped.
     pub stopping: std::sync::atomic::AtomicBool,
 }
@@ -80,6 +81,7 @@ impl Engine {
             ui: exe.parent().and_then(pages),
             version: OnceLock::new(),
             conn: Mutex::new(None),
+            saved_signins: Default::default(),
             stopping: Default::default(),
         }
     }
@@ -145,6 +147,11 @@ impl Engine {
         self.set_connection(None);
         let _ = self.cmd().args(["stop", "--wait", "30"]).output();
     }
+    pub fn disconnect(&self) {
+        self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.saved_signins.disconnect();
+        self.set_connection(None);
+    }
     /// The engine we know still answers on its own address, as the same build. One local request,
     /// where asking `chausar status` would start a process every round.
     fn answers(&self, c: &Conn) -> bool {
@@ -192,17 +199,21 @@ impl Engine {
         }
         let mut g = self.conn.lock().unwrap_or_else(|p| p.into_inner());
         if self.stopping.load(std::sync::atomic::Ordering::SeqCst) {
+            self.saved_signins.retire();
             *g = None;
             return Ok(None);
         }
         if g.as_deref() != current.as_ref() {
+            self.saved_signins.retire();
             *g = current.clone().map(Arc::new);
             return Ok(current);
         }
         Ok(None)
     }
     pub(crate) fn set_connection(&self, conn: Option<Conn>) {
-        *self.conn.lock().unwrap_or_else(|p| p.into_inner()) = conn.map(Arc::new);
+        let mut current = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+        self.saved_signins.retire();
+        *current = conn.map(Arc::new);
     }
 
     pub fn conn(&self) -> Option<Conn> {
@@ -217,7 +228,12 @@ impl Engine {
     // Only short local work belongs under this lock.
     pub(crate) fn while_connected<T>(&self, conn: &Arc<Conn>, work: impl FnOnce() -> T) -> Option<T> {
         let current = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-        current.as_ref().filter(|current| Arc::ptr_eq(current, conn)).map(|_| work())
+        current
+            .as_ref()
+            .filter(|current| {
+                Arc::ptr_eq(current, conn) && !self.stopping.load(std::sync::atomic::Ordering::SeqCst)
+            })
+            .map(|_| work())
     }
     pub fn call(&self, op: &str, input: Value) -> Option<Value> {
         self.call_in(op, input, None)

@@ -3,6 +3,42 @@
 
 use crate::{Code, Error, Result};
 use serde_json::Value;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const LEASE: Duration = Duration::from_secs(15);
+
+/// In-memory authority created by the authenticated desktop transport. An
+/// expired or closed session can never be renewed.
+#[derive(Clone)]
+pub struct Session(Arc<Mutex<Option<Instant>>>);
+
+impl Session {
+    pub fn new(now: Instant) -> Self {
+        Self(Arc::new(Mutex::new(Some(now + LEASE))))
+    }
+
+    pub fn renew(&self, now: Instant) -> bool {
+        let Ok(mut deadline) = self.0.lock() else { return false };
+        if !deadline.is_some_and(|until| now < until) {
+            return false;
+        }
+        *deadline = Some(now + LEASE);
+        true
+    }
+
+    pub fn live(&self) -> bool {
+        self.0.lock().is_ok_and(|deadline| deadline.is_some_and(|until| Instant::now() < until))
+    }
+
+    pub fn close(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    pub fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 pub(crate) const NAMES: [&str; 6] = [
     "browser.saved_signins_list",
@@ -139,6 +175,7 @@ mod tests {
     async fn saved_signins_have_no_policy_preview_or_replay() {
         let k = testkit::kernel(vec![Box::new(Fixture)]).await;
         let owner = testkit::owner(&k);
+        let session = Session::new(Instant::now());
         let role = Actor::Person { device_id: "test-person".into(), role: Role::Owner };
         let agent = testkit::agent(&k, "test-agent");
         let input = json!({"marker": MARKER});
@@ -165,13 +202,18 @@ mod tests {
             for ctx in
                 [owner.clone().with_paired(true), owner.clone().with_remote_origin(true), agent.clone()]
             {
-                refused(ctx.call_saved_signins(op, input.clone()).await.unwrap_err());
+                refused(ctx.call_saved_signins(&session, op, input.clone()).await.unwrap_err());
             }
-            assert_eq!(owner.call_saved_signins(op, input.clone()).await.unwrap(), json!({"ok":true}));
+            assert_eq!(
+                owner.call_saved_signins(&session, op, input.clone()).await.unwrap(),
+                json!({"ok":true})
+            );
         }
         assert!(k.tools(&agent).await.unwrap().iter().all(|t| !is_operation(&t.name)));
-        let err =
-            owner.call_saved_signins(NAMES[3], json!({"invalid":true,"marker":MARKER})).await.unwrap_err();
+        let err = owner
+            .call_saved_signins(&session, NAMES[3], json!({"invalid":true,"marker":MARKER}))
+            .await
+            .unwrap_err();
         assert_eq!(err.code, Code::InvalidInput);
         assert!(!serde_json::to_string(&err).unwrap().contains(MARKER));
         for table in ["approvals", "decisions"] {

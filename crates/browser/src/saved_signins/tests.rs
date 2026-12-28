@@ -53,6 +53,7 @@ impl Module for Level {
     fn register(&self, s: &mut Setup) {
         let level = self.0;
         s.autonomy(move |_, _, _| Ok(level));
+        s.provide(Arc::new(Session::new(Instant::now())));
     }
 }
 
@@ -108,11 +109,14 @@ fn target(profile: &str, entry: &Value) -> Value {
 }
 
 async fn invoke(c: &Ctx, op: &str, input: Value) -> Value {
-    c.call_saved_signins(op, input).await.unwrap()
+    c.call_saved_signins(&c.k.ext::<Session>().unwrap(), op, input).await.unwrap()
 }
 
 async fn refuted(c: &Ctx, op: &str, input: Value, code: Code) {
-    let err = c.call_saved_signins(op, input).await.expect_err("expected a refusal");
+    let err = c
+        .call_saved_signins(&c.k.ext::<Session>().unwrap(), op, input)
+        .await
+        .expect_err("expected a refusal");
     assert_eq!(err.code, code);
     let wire = serde_json::to_string(&err).unwrap();
     assert!([SITE, USERNAME, PASSWORD].iter().all(|value| !wire.contains(*value)));
@@ -227,10 +231,10 @@ async fn only_explicit_unlock_exposes_site_metadata_and_it_expires_and_restarts_
     let state = k.ext::<Unlocks>().unwrap();
     let scope = Scope { workspace: ws, profile: PROFILE.into() };
     let expired = Instant::now() - Duration::from_secs(1);
-    let deadline = state.0.lock().unwrap()[&scope];
+    let deadline = state.0.lock().unwrap()[&scope].until;
     invoke(&host, LIST, p.clone()).await;
-    assert_eq!(state.0.lock().unwrap()[&scope], deadline, "list polling extended the unlock");
-    state.0.lock().unwrap().insert(scope, expired);
+    assert_eq!(state.0.lock().unwrap()[&scope].until, deadline, "list polling extended the unlock");
+    state.0.lock().unwrap().get_mut(&scope).unwrap().until = expired;
     assert_eq!(invoke(&host, LIST, p.clone()).await, closed);
     refuted(&host, DELETE, target(PROFILE, &a), Code::NotAllowedNow).await;
     assert_eq!(k.db().last_seq().unwrap(), seq);
@@ -248,6 +252,35 @@ async fn only_explicit_unlock_exposes_site_metadata_and_it_expires_and_restarts_
     invoke(&host, LOCK, p.clone()).await;
     assert_eq!(invoke(&host, LIST, p).await, closed);
     assert_eq!(f.sealing.credential_opens.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test]
+async fn a_new_desktop_attachment_cannot_reuse_or_lock_another_attachments_unlock() {
+    let f = Fixture::new();
+    let k = f.open(Autonomy::Autonomous);
+    let host = testkit::owner(&k);
+    profile(&k, &testkit::first_workspace(&k), PROFILE, "named");
+    let p = json!({"profile":PROFILE});
+    let closed = json!({"locked":true,"entries":[]});
+    let first = k.ext::<Session>().unwrap();
+    invoke(&host, UNLOCK, p.clone()).await;
+    let added = invoke(&host, CREATE, entry(PROFILE, SITE)).await;
+
+    let next = Session::new(Instant::now());
+    assert_eq!(host.call_saved_signins(&next, LIST, p.clone()).await.unwrap(), closed);
+    assert_eq!(
+        host.call_saved_signins(&next, DELETE, target(PROFILE, &added)).await.unwrap_err().code,
+        Code::NotAllowedNow,
+    );
+    host.call_saved_signins(&next, LOCK, p.clone()).await.unwrap();
+    assert_eq!(invoke(&host, LIST, p.clone()).await["entries"], json!([added]));
+
+    first.close();
+    refuted(&host, LIST, p.clone(), Code::Denied).await;
+    assert_eq!(host.call_saved_signins(&next, LIST, p.clone()).await.unwrap(), closed);
+    host.call_saved_signins(&next, UNLOCK, p.clone()).await.unwrap();
+    refuted(&host, LOCK, p.clone(), Code::Denied).await;
+    assert_eq!(host.call_saved_signins(&next, LIST, p).await.unwrap()["entries"], json!([added]));
 }
 
 #[tokio::test]

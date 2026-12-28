@@ -250,12 +250,20 @@ fn quit(app: &AppHandle) {
         .kind(MessageDialogKind::Info)
         .buttons(MessageDialogButtons::YesNoCancelCustom("Keep work running".into(), "Stop everything".into(), "Cancel".into()))
         .show_with_result(move |r| match r {
-            MessageDialogResult::Custom(s) if s == "Keep work running" => app.exit(0),
-            MessageDialogResult::Yes => app.exit(0),
+            MessageDialogResult::Custom(s) if s == "Keep work running" => disconnect_then_exit(&app),
+            MessageDialogResult::Yes => disconnect_then_exit(&app),
             MessageDialogResult::Custom(s) if s == "Stop everything" => stop_then_exit(&app),
             MessageDialogResult::No => stop_then_exit(&app),
             _ => app.state::<QuitPrompt>().cancel(),
         });
+}
+fn disconnect_then_exit(app: &AppHandle) {
+    let e = app.state::<Arc<Engine>>().inner().clone();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        e.disconnect();
+        app.exit(0);
+    });
 }
 fn stop_then_exit(app: &AppHandle) {
     let e = app.state::<Arc<Engine>>().inner().clone();

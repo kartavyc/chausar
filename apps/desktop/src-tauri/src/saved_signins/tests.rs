@@ -102,11 +102,20 @@ fn the_request_targets_the_same_loopback_listener_and_uses_only_native_headers()
     assert!(agent.config().proxy().is_none());
     assert_eq!(agent.config().max_redirects(), 0);
     let direct = "0a".repeat(32);
-    let request = request(&agent, &endpoint, &conn.token, proof(direct.as_bytes()).unwrap());
+    let session = "0b".repeat(32);
+    let request = request(
+        &agent,
+        super::session::Method::Call,
+        &endpoint,
+        &conn.token,
+        proof(direct.as_bytes()).unwrap(),
+        Some(&session),
+    );
     let headers = request.headers_ref().unwrap();
-    assert_eq!(headers.len(), 3);
+    assert_eq!(headers.len(), 4);
     assert_eq!(headers["authorization"], "Bearer owner-fixture");
     assert_eq!(headers[PROOF].to_str().unwrap(), direct);
+    assert_eq!(headers[SESSION].to_str().unwrap(), session);
     assert_eq!(headers["content-type"], "application/json");
 
     conn.pid = 2;
@@ -125,6 +134,37 @@ fn the_request_targets_the_same_loopback_listener_and_uses_only_native_headers()
     listener.url.push_str("?relay=1");
     conn.url.clone_from(&listener.url);
     assert!(listener.endpoint(&conn).is_none());
+}
+
+#[test]
+fn an_identical_engine_reattachment_discards_the_old_saved_sign_in_response() {
+    let engine = Engine::new();
+    let details = Conn {
+        url: "http://127.0.0.1:4680".into(),
+        token: "owner-fixture".into(),
+        version: "fixture".into(),
+        pid: 123,
+    };
+    engine.set_connection(Some(details.clone()));
+    let first_conn = engine.connection().unwrap();
+    let first = engine.while_connected(&first_conn, || engine.saved_signins.current()).unwrap();
+    let completed = json!({ "ok": { "locked": false, "entries": ["synthetic-metadata"] } });
+    assert_eq!(first.response(Some(completed.clone())), completed);
+
+    engine.set_connection(None);
+    assert_eq!(first.response(Some(completed.clone())), unavailable());
+    engine.set_connection(Some(details));
+    let next_conn = engine.connection().unwrap();
+    assert_eq!(first_conn.as_ref(), next_conn.as_ref());
+    assert!(engine.while_connected(&first_conn, || ()).is_none());
+    let next = engine.saved_signins.current();
+    assert!(!Arc::ptr_eq(&first, &next));
+    assert_eq!(first.response(Some(completed)), unavailable());
+    assert!(
+        first
+            .post(Path::new("unused"), &first_conn, b"unused", || panic!("retired call dispatched"))
+            .is_none()
+    );
 }
 
 #[test]

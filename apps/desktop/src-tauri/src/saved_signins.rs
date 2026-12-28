@@ -1,8 +1,11 @@
 //! Private IPC for managing explicitly entered sign-ins on this desktop's engine.
 
+mod session;
+
 use crate::engine::{Conn, Engine};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+pub(crate) use session::Sessions;
 use std::fs::File;
 use std::io::Read;
 use std::net::SocketAddr;
@@ -18,6 +21,7 @@ pub(crate) const COMMAND: &str = "saved_signins";
 const MAX_REQUEST: usize = 32 * 1024;
 const MAX_REPLY: u64 = 256 * 1024;
 const PROOF: &str = "x-chausar-saved-signins";
+const SESSION: &str = "x-chausar-saved-signins-session";
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 enum Operation {
@@ -122,24 +126,56 @@ pub(crate) fn dispatch(Invoke { message, resolver, .. }: Invoke<Wry>) {
         resolver.resolve(denied());
         return;
     }
+    let Some(body) = call.encode() else {
+        resolver.resolve(invalid());
+        return;
+    };
     let engine = view.state::<Arc<Engine>>().inner().clone();
     let Some(conn) = engine.connection() else {
         resolver.resolve(unavailable());
         return;
     };
+    let Some(session) = engine.while_connected(&conn, || engine.saved_signins.current()) else {
+        resolver.resolve(unavailable());
+        return;
+    };
     let view = view.clone();
-    resolver.respond_async(async move {
-        let reply = tauri::async_runtime::spawn_blocking(move || {
-            let current = || allowed(&view, call.op) && engine.while_connected(&conn, || ()).is_some();
-            let Some(body) = call.encode() else { return invalid() };
-            if !current() {
-                return denied();
+    let op = call.op;
+    tauri::async_runtime::spawn(async move {
+        let result = tauri::async_runtime::spawn_blocking({
+            let (view, engine, conn, session) = (view.clone(), engine.clone(), conn.clone(), session.clone());
+            move || {
+                let current = || allowed(&view, op) && engine.while_connected(&conn, || ()).is_some();
+                session.post(&engine.home, &conn, &body, current)
             }
-            let reply = post(&engine.home, &conn, &body, &current);
-            if current() { reply.unwrap_or_else(unavailable) } else { denied() }
         })
-        .await;
-        Ok(reply.unwrap_or_else(|_| unavailable()))
+        .await
+        .ok()
+        .flatten();
+
+        // Focus and the current attachment must still admit the response when
+        // the IPC reply is actually dispatched, after the worker has finished.
+        let main_view = view.clone();
+        let main_resolver = resolver.clone();
+        if view
+            .run_on_main_thread(move || {
+                if !allowed(&main_view, op) {
+                    main_resolver.resolve(denied());
+                    return;
+                }
+                if engine
+                    .while_connected(&conn, || {
+                        main_resolver.clone().resolve(session.response(result));
+                    })
+                    .is_none()
+                {
+                    main_resolver.resolve(denied());
+                }
+            })
+            .is_err()
+        {
+            resolver.resolve(unavailable());
+        }
     });
 }
 
@@ -200,15 +236,21 @@ fn agent() -> ureq::Agent {
 
 fn request(
     agent: &ureq::Agent,
+    method: session::Method,
     endpoint: &str,
     owner: &str,
     direct: &str,
+    session: Option<&str>,
 ) -> ureq::RequestBuilder<ureq::typestate::WithBody> {
-    agent
-        .post(endpoint)
-        .header("authorization", format!("Bearer {owner}"))
-        .header(PROOF, direct)
-        .header("content-type", "application/json")
+    let request = match method {
+        session::Method::Attach => agent.put(endpoint),
+        session::Method::Detach => agent.delete(endpoint).force_send_body(),
+        session::Method::Call => agent.post(endpoint),
+    }
+    .header("authorization", format!("Bearer {owner}"))
+    .header(PROOF, direct)
+    .header("content-type", "application/json");
+    if let Some(session) = session { request.header(SESSION, session) } else { request }
 }
 
 fn reply(status: u16, body: Value) -> Option<Value> {
@@ -221,28 +263,6 @@ fn reply(status: u16, body: Value) -> Option<Value> {
         400..=599 if envelope.get("error").is_some_and(Value::is_object) => Some(body),
         _ => None,
     }
-}
-
-fn post(home: &Path, conn: &Conn, body: &[u8], admit: impl FnOnce() -> bool) -> Option<Value> {
-    let listener = Listener::read(home)?;
-    let endpoint = listener.endpoint(conn)?;
-    let token = read_small(home, "saved-signins.token", 64)?;
-    let direct = proof(&token)?;
-    let agent = agent();
-    let request = request(&agent, &endpoint, &conn.token, direct);
-    if Listener::read(home).as_ref() != Some(&listener) || !admit() {
-        return None;
-    }
-    let mut response = request.send(body).ok()?;
-    let status = response.status();
-    if status.is_redirection() {
-        return None;
-    }
-    let body = response.body_mut().with_config().limit(MAX_REPLY).read_json().ok()?;
-    if Listener::read(home).as_ref() != Some(&listener) {
-        return None;
-    }
-    reply(status.as_u16(), body)
 }
 
 #[cfg(test)]

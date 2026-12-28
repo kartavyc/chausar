@@ -762,7 +762,7 @@ impl Kernel {
             remote: false,
             model_request: None,
             desktop_question: None,
-            direct_saved_signins: false,
+            direct_saved_signins: None,
             actor,
             workspace: workspace.map(str::to_string),
             cancel: self.0.stop.child_token(),
@@ -827,7 +827,7 @@ pub struct Ctx {
     /// Set by the desktop dashboard operation after checking the installed grant.
     desktop_question: Option<String>,
     /// Only set in the context passed to a single saved sign-in handler.
-    direct_saved_signins: bool,
+    direct_saved_signins: Option<crate::saved_signins::Session>,
     workspace: Option<String>,
     pub cancel: CancellationToken,
     yes: Option<String>,
@@ -907,22 +907,32 @@ impl Ctx {
     }
 
     pub fn is_direct_saved_signins(&self) -> bool {
-        self.direct_saved_signins && self.is_host_owner()
+        self.saved_signins_session().is_some()
+    }
+
+    pub fn saved_signins_session(&self) -> Option<&crate::saved_signins::Session> {
+        self.direct_saved_signins.as_ref().filter(|session| self.is_host_owner() && session.live())
     }
 
     /// The dedicated authenticated desktop POST is the only transport allowed
     /// to call this. Normally a call can prepare facts, a preview or an approval.
     /// These six handlers instead receive their input directly, once.
-    pub async fn call_saved_signins(&self, name: &str, input: Value) -> Result<Value> {
+    pub async fn call_saved_signins(
+        &self,
+        session: &crate::saved_signins::Session,
+        name: &str,
+        input: Value,
+    ) -> Result<Value> {
         use crate::saved_signins::{NAMES, denied, private_error};
 
         if !self.is_host_owner()
-            || self.direct_saved_signins
+            || self.direct_saved_signins.is_some()
             || self.yes.is_some()
             || self.call.is_some()
             || self.model_request.is_some()
             || self.desktop_question.is_some()
             || !NAMES.contains(&name)
+            || !session.live()
         {
             return Err(denied());
         }
@@ -934,14 +944,26 @@ impl Ctx {
         }
         crate::shape::check(&op.spec.input_schema, &input).map_err(|e| private_error(e.code))?;
         let mut run = self.fresh();
-        run.direct_saved_signins = true;
+        run.direct_saved_signins = Some(session.clone());
         let work = (op.handler)(run, input);
-        tokio::select! {
+        let result = tokio::select! {
             biased;
             _ = self.cancel.cancelled() => Err(private_error(Code::Cancelled)),
             answer = tokio::time::timeout(Duration::from_secs(op.spec.timeout_secs), work) =>
-                answer.map_err(|_| private_error(Code::Timeout))?.map_err(|e| private_error(e.code)),
+                answer.map_err(|_| private_error(Code::Timeout)).and_then(|result| result.map_err(|e| private_error(e.code))),
+        };
+        if self.cancel.is_cancelled() {
+            session.close();
+            return Err(private_error(Code::Cancelled));
         }
+        if result.as_ref().is_err_and(|error| matches!(error.code, Code::Cancelled | Code::Timeout)) {
+            session.close();
+            return result;
+        }
+        if !session.live() {
+            return Err(denied());
+        }
+        result
     }
 
     /// How far this actor may go here without being asked.
