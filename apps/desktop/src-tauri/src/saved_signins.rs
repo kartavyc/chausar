@@ -1,5 +1,6 @@
-//! Private IPC for managing explicitly entered sign-ins on this desktop's engine.
+//! Private IPC for managing saved sign-ins on this desktop's engine.
 
+mod import;
 mod session;
 
 use crate::engine::{Conn, Engine};
@@ -38,6 +39,8 @@ enum Operation {
     Update,
     #[serde(rename = "browser.saved_signins_delete")]
     Delete,
+    #[serde(rename = "browser.saved_signins_import")]
+    Import,
     #[serde(rename = "browser.saved_signins_contacts_list")]
     ContactsList,
     #[serde(rename = "browser.saved_signins_contacts_unlock")]
@@ -61,7 +64,7 @@ impl Operation {
 
     fn fields(self) -> Option<&'static [&'static str]> {
         Some(match self {
-            Self::List | Self::Unlock | Self::Lock => &["profile"],
+            Self::List | Self::Unlock | Self::Lock | Self::Import => &["profile"],
             Self::Create => &["profile", "origin", "username", "password"],
             Self::Update => &["profile", "id", "revision", "origin", "username", "password"],
             Self::Delete | Self::ContactsDelete => &["profile", "id", "revision"],
@@ -114,7 +117,13 @@ impl Call {
                             .all(|(key, value)| allowed.contains(&key.as_str()) && value.is_string())
                 })
         };
-        valid.then_some(call)
+        let import_scope = !matches!(call.op, Operation::Import)
+            || (call.workspace.as_deref().is_some_and(|workspace| !workspace.trim().is_empty())
+                && input
+                    .get("profile")
+                    .and_then(Value::as_str)
+                    .is_some_and(|profile| !profile.trim().is_empty()));
+        (valid && import_scope).then_some(call)
     }
 
     fn encode(&self) -> Option<Vec<u8>> {
@@ -209,6 +218,9 @@ pub(crate) fn dispatch(Invoke { message, resolver, .. }: Invoke<Wry>) {
         let result = tauri::async_runtime::spawn_blocking({
             let (view, engine, conn, session) = (view.clone(), engine.clone(), conn.clone(), session.clone());
             move || {
+                if matches!(op, Operation::Import) {
+                    return Some(import::run(&call, &view, &engine, &conn, &session));
+                }
                 let current = || allowed(&view, op) && engine.while_connected(&conn, || ()).is_some();
                 session.post(&engine.home, &conn, &body, current)
             }

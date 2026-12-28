@@ -68,7 +68,7 @@ impl Session {
         }
     }
 
-    fn current(&self) -> bool {
+    pub(super) fn current(&self) -> bool {
         !self.retired.load(Ordering::Acquire)
             && self.confirmed_until.lock().is_ok_and(|until| until.is_none_or(|t| Instant::now() < t))
     }

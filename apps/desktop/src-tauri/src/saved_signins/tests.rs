@@ -84,9 +84,14 @@ fn only_a_trusted_main_window_can_lock_in_the_background() {
     for label in ["main", "main-2"] {
         let trusted = crate::permissions::main_local(label, label, &installed);
         assert!(trusted);
-        for op in
-            [Operation::List, Operation::Unlock, Operation::Create, Operation::Update, Operation::Delete]
-        {
+        for op in [
+            Operation::List,
+            Operation::Unlock,
+            Operation::Create,
+            Operation::Update,
+            Operation::Delete,
+            Operation::Import,
+        ] {
             assert!(op.allowed(trusted, || true));
             assert!(!op.allowed(trusted, || false));
         }
@@ -107,6 +112,7 @@ fn only_a_trusted_main_window_can_lock_in_the_background() {
         let trusted = crate::permissions::main_local(view, window, url);
         assert!(!Operation::List.allowed(trusted, || true));
         assert!(!Operation::Lock.allowed(trusted, || false));
+        assert!(!Operation::Import.allowed(trusted, || true));
     }
 }
 
