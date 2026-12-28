@@ -5,6 +5,7 @@ import { memoryBudgetHi } from "./memory-budget-hi";
 import { actionHi } from "./action-hi";
 import { profileHi } from "./profile-hi";
 import { computerHi } from "./computer-hi";
+import { linuxServerHi } from "./linux-server-hi";
 import { exchangeHi } from "./exchange-hi";
 import { briefPlanHi } from "./brief-plan-hi";
 import { workspaceRulesHi } from "./workspace-rules-hi";
@@ -18,6 +19,7 @@ export const hi = {
   ...actionHi,
   ...profileHi,
   ...computerHi,
+  ...linuxServerHi,
   Default: "मूल",
   "Reply colour": "जवाब का रंग",
   "Everyone in this workspace will see this tint on the agent’s replies. Its picture stays the same.":

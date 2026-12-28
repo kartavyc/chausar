@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import { Link2 } from "lucide-react";
 import { canConnect, usePrivateOnly } from "@/engine/network";
 import { PrivateNetwork } from "./private-network";
@@ -38,7 +38,15 @@ export function WelcomeInvites() {
   );
 }
 
-export function Join({ onClose, initial = "" }: { onClose: () => void; initial?: string }) {
+export function Join({
+  onClose,
+  initial = "",
+  returnTo,
+}: {
+  onClose: () => void;
+  initial?: string;
+  returnTo?: RefObject<HTMLElement | null>;
+}) {
   usePrivateOnly();
   const saved = useStore(servers);
   const [text, setText] = useState(initial);
@@ -103,6 +111,7 @@ export function Join({ onClose, initial = "" }: { onClose: () => void; initial?:
   return (
     <Dialog
       open
+      returnTo={returnTo}
       title={t("Join by invitation")}
       width="md"
       onOpenChange={(v) => {

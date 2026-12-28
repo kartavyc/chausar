@@ -301,10 +301,22 @@ test("reordering linked computers in Hindi updates the rail, chooser and keyboar
   await expect(all).toContainText(third.id);
 });
 
-test("a single computer has no desktop rail", async ({ app, page }) => {
+test("a single computer offers setup without a desktop rail", async ({ app, page }) => {
   await desktopComputers(page, app, await app.workspace("Design room"), []);
   await page.goto("http://tauri.localhost/agents");
   await expect(page.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Computers", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /All computers/ })).toHaveCount(0);
+  const add = page.getByRole("button", { name: "Add a computer" });
+  await add.press("Enter");
+  const setup = page.getByRole("button", { name: "Set up a Linux server" });
+  await setup.press("Enter");
+  const guide = page.getByRole("dialog", { name: "Set up a Linux server" });
+  await expect(guide.getByRole("heading", { name: "Before you start" })).toBeFocused();
+  await guide.getByRole("button", { name: "Join by invitation" }).press("Enter");
+  const join = page.getByRole("dialog", { name: "Join by invitation" });
+  await expect(join.getByRole("textbox", { name: "One-time invitation link" })).toBeFocused();
+  await expect(join.getByRole("button", { name: "Review invitation" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(add).toBeFocused();
 });

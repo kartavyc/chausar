@@ -16,10 +16,11 @@ import { type Server, servers } from "@/engine/servers";
 import { workspaceName } from "@/engine/workspace-name";
 import { t } from "@/i18n";
 import { usePlace } from "@/shell/router";
-import { Avatar, Button, Dialog, Spinner, Waiting, Keys, cx } from "@/kit";
+import { Avatar, Button, Spinner, Waiting, Keys, cx } from "@/kit";
+import { ComputerPicker } from "./computer-picker";
 import { agentName, cleanName } from "./names";
 import { identityColour } from "./use-agents";
-import { useComputerBindings, locationName, local } from "./computer-keys";
+import { useComputerBindings, locationName, local, type ComputerBinding } from "./computer-keys";
 import { openComputerChat, openComputerAgents } from "./open-computer";
 
 const Source = createContext<{ server: Server; workspace: string } | null>(null);
@@ -33,62 +34,41 @@ const chatOps = [
 const access = (me: Me, op: string) => me.role === "owner" || !me.may || me.may.includes(op);
 const valid = (w: Workspace, me: Me) =>
   w.state === "active" && (!me.workspaces || me.workspaces.includes(w.id));
-export function useComputers(chat = false) {
+export function useComputers({ chat = false, onlyWhenLinked = false } = {}) {
   const list = useComputerBindings();
   const { query, path } = usePlace();
-  return list.length > 1 ? <Computers key={path + "?" + query.get("computer")} chat={chat} /> : null;
+  return typeof window !== "undefined" && window.__CHAUSAR__ && (!onlyWhenLinked || list.length > 1) ? (
+    <Computers key={path + "?" + query.get("computer")} chat={chat} all={list} />
+  ) : null;
 }
-function Computers({ chat }: { chat: boolean }) {
+function Computers({ chat, all }: { chat: boolean; all: ComputerBinding[] }) {
   const here = useCurrentServer();
   const current = useWorkspace();
-  const all = useComputerBindings();
-  const [open, show] = useState(false);
   const [busy, pending] = useState(false);
-  if (!window.__CHAUSAR__ || all.length < 2) return null;
   const name = locationName(here);
-  const Icon = local(here) ? Laptop : ServerIcon;
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => show(true)}
-        aria-haspopup="dialog"
-        className="flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 py-1 text-sm text-fg2 hover:bg-hover hover:text-fg"
-        title={name}
-      >
-        <Icon aria-hidden size={15} className="shrink-0" />
-        <bdi className="truncate">{chat && !local(here) ? t("Chat on {host}", { host: name }) : name}</bdi>
-        <span aria-hidden>·</span>
-        <span className="shrink-0 font-medium text-accent-text">{t("All computers")}</span>
-      </button>
-      {open && (
-        <Dialog
-          open
-          onOpenChange={(value) => {
-            if (!busy) show(value);
-          }}
-          title={t("Agents on all computers")}
-          about={t(
-            "Expand a computer to see its agents. A new chat stays in the chosen workspace and starts with an empty draft.",
-          )}
-        >
-          <Source value={{ server: here, workspace: current.id }}>
-            <div className="divide-y divide-line">
-              {all.map(({ server: s, combo }) => (
-                <Host
-                  key={s.id}
-                  server={s}
-                  combo={combo}
-                  current={s.id === here.id ? current.id : undefined}
-                  busy={busy}
-                  pending={pending}
-                />
-              ))}
-            </div>
-          </Source>
-        </Dialog>
+    <ComputerPicker
+      busy={busy}
+      local={local(here)}
+      name={chat && !local(here) ? t("Chat on {host}", { host: name }) : name}
+    >
+      {all.length > 1 && (
+        <Source value={{ server: here, workspace: current.id }}>
+          <div className="divide-y divide-line">
+            {all.map(({ server: s, combo }) => (
+              <Host
+                key={s.id}
+                server={s}
+                combo={combo}
+                current={s.id === here.id ? current.id : undefined}
+                busy={busy}
+                pending={pending}
+              />
+            ))}
+          </div>
+        </Source>
       )}
-    </>
+    </ComputerPicker>
   );
 }
 

@@ -36,8 +36,8 @@ export default function ChatScreen(props: ScreenProps) {
 }
 function ChatRoute({ params }: ScreenProps) {
   const narrow = useNarrow();
-  const computers = useComputers(true);
   const valid = useCorrectComputer();
+  const computers = useComputers({ chat: true, onlyWhenLinked: !valid });
   if (!valid)
     return (
       <Page title={t("Chat")} tools={computers}>
@@ -77,7 +77,7 @@ function ChatRoute({ params }: ScreenProps) {
 }
 
 function Opened({ id }: { id: string }) {
-  const computers = useComputers(true);
+  const computers = useComputers({ chat: true });
   const narrow = useNarrow();
   const q = useOp(
     "conversations.get",

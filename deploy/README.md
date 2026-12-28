@@ -25,9 +25,15 @@ runs `sudo sh install.sh install`. The engine runs as the `chausar` user, keeps 
 `/opt/chausar/ui`, so a phone or browser paired with the server gets the app and not the small
 built-in page. The deploy checks that before it finishes.
 
-Then, in the desktop app, add the server with the code it printed (Settings, Servers). There you
-see whether it answers, its version, when it was last seen, what runs on it, and what to do when
-something is wrong; you can give a workspace's work to it and take it back. Or run
+To open the server in the desktop app, use **Add a computer** in Chat or Agents, or **All computers**
+if you have several saved logins. **Set up a Linux server** walks through deploy, tunnel and health
+checks, and hands off to **Join by invitation**. With the tunnel open, append the printed code to
+`http://127.0.0.1:4690/pair#code=`. Review the owner access before confirming. Use a distinct local
+tunnel port for each saved server. The picker shows the tunnel address. `--name` on `chausar pair`
+names the joining device, which an owner can rename in **Settings → Phones and computers** on the server.
+
+To give a workspace’s work to the server and take it back, add it under **Settings → Servers** with
+a fresh code. That page shows its status, version, last check and what runs on it. Or run
 `chausar call servers.add '{"name":"VPS","url":"http://127.0.0.1:4690","code":"XXXX-XXXX"}'`
 while the tunnel below is open.
 

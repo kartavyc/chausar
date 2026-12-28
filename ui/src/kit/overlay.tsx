@@ -95,6 +95,7 @@ type DialogProps = {
   actions?: ReactNode;
   width?: "sm" | "md" | "lg";
   onOpenAutoFocus?: ComponentProps<typeof D.Content>["onOpenAutoFocus"];
+  onCloseAutoFocus?: ComponentProps<typeof D.Content>["onCloseAutoFocus"];
   /** Where focus goes back to when it closes, for a dialog opened without a trigger of its own. */
   returnTo?: RefObject<HTMLElement | null>;
 };
@@ -154,6 +155,7 @@ export function Dialog({
   actions,
   width = "md",
   onOpenAutoFocus,
+  onCloseAutoFocus,
   returnTo,
 }: DialogProps) {
   // Whatever had focus outside when it first showed opened it, trigger or not.
@@ -165,6 +167,8 @@ export function Dialog({
         <D.Content
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={(e) => {
+            onCloseAutoFocus?.(e);
+            if (e.defaultPrevented) return;
             const back = returnTo?.current ?? opener.current;
             if (!back?.isConnected) return;
             e.preventDefault();
