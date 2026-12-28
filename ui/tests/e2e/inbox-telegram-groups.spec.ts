@@ -6,7 +6,7 @@ import { telegramStandIn } from "./telegram-stand-in";
 
 type Membership = Ops["inbox.telegram_groups"]["output"][number];
 const group = { chat: -501, group: true, title: "Paper workshop" };
-const groupMessages = "inbox.telegram_group_messages";
+
 const people = [
   { from: 7001, name: "Asha", desk: "Poster desk" },
   { from: 7002, name: "Ravi", desk: "Print desk" },
@@ -39,7 +39,7 @@ test("owner decisions control each paired Telegram member’s group access", asy
             wait_for_ai: true,
             plan_first: false,
             skills: ["@none"],
-            tools: [groupMessages],
+            tools: ["@none"],
           },
           ws,
         )) as Agent,
@@ -50,20 +50,32 @@ test("owner decisions control each paired Telegram member’s group access", asy
   const list = () => app.call("inbox.telegram_groups", {}, ws) as Promise<Membership[]>;
   const threads = () => app.call("inbox.threads", { channel: "telegram" }, ws) as Promise<ThreadRow[]>;
   const view = (id: string) => app.call("inbox.thread", { id }, ws) as Promise<ThreadView>;
-  async function checkRoute(agent: Agent, phase: string, messages: string[]) {
-    const prompt = `Check the Telegram group inbox for ${agent.name} ${phase}.`;
-    app.ai.turns.push({
-      when: prompt,
-      steps: [() => ({ tool: { name: groupMessages, input: {} } }), () => ({ text: "Group inbox checked." })],
-    });
-    const ask = (await app.call(
-      "agents.ask",
-      { agent_id: agent.id, prompt, tools: [groupMessages] },
-      ws,
-    )) as Ops["agents.ask"]["output"];
-    expect(await app.call("runs.calls", { id: ask.run_id }, ws)).toMatchObject([
-      { name: groupMessages, state: "done", output: messages.map((text) => ({ text, untrusted: true })) },
-    ]);
+  app.ai.asked = [];
+  const review = "Review this Telegram group message for the owner.";
+  app.ai.turns.push({ when: review, steps: [() => ({ text: "Group message reviewed." })] });
+  async function checkRoutes(expected: Agent[], phrases: string[]) {
+    // Check the real background reviews. No group-wide read tool should be available.
+    const reviews = async () => {
+      const runs = (await app.call("runs.list", {}, ws)) as Ops["runs.list"]["output"];
+      return runs.filter((r) => r.title === "Review a Telegram group message");
+    };
+    await expect
+      .poll(async () => (await reviews()).filter((r) => r.state === "done").length, { timeout: 15_000 })
+      .toBe(expected.length);
+    const rows = await reviews();
+    expect(rows.map((r) => r.agent_id).sort()).toEqual(expected.map((a) => a.id).sort());
+    for (const row of rows) {
+      expect(row.tools).toEqual([]);
+      expect(await app.call("runs.calls", { id: row.id }, ws)).toEqual([]);
+    }
+    const requests = app.ai.asked!.filter((r) => JSON.stringify(r.input).includes(review));
+    expect(requests).toHaveLength(phrases.length);
+    for (const request of requests) expect(request.tools ?? []).toHaveLength(0);
+    for (const text of new Set(phrases)) {
+      expect(requests.filter((r) => JSON.stringify(r.input).includes(text))).toHaveLength(
+        phrases.filter((p) => p === text).length,
+      );
+    }
   }
   const post = (person: { from: number; name: string }, text: string) =>
     bot.push({ ...group, ...person, text });
@@ -183,9 +195,7 @@ test("owner decisions control each paired Telegram member’s group access", asy
     post(people[0], approvedText);
     const inboxTexts = async () => (await view(room.id)).messages.map((message) => message.text);
     await expect.poll(inboxTexts, { timeout: 15_000 }).toContain(approvedText);
-    await checkRoute(poster!, "after approval", [approvedText]);
-    await checkRoute(print!, "after approval", [approvedText]);
-    await checkRoute(supply!, "after decline", []);
+    await checkRoutes([poster!, print!], [approvedText, approvedText]);
 
     await mine("Ravi").getByRole("button", { name: "इस सदस्य के लिए समूह छोड़ें" }).click();
     const leave = page.getByRole("dialog", { name: "इस सदस्य के लिए समूह छोड़ें" });
@@ -207,8 +217,8 @@ test("owner decisions control each paired Telegram member’s group access", asy
     const last = "@studio_bot Please check the workshop date.";
     post(people[0], last);
     await expect.poll(inboxTexts, { timeout: 15_000 }).toEqual(expect.arrayContaining([...blocked, last]));
-    await checkRoute(poster!, "after Ravi left", [last, approvedText]);
-    await checkRoute(print!, "after leaving", []);
+    await checkRoutes([poster!, print!, poster!], [approvedText, approvedText, last]);
+    for (const text of blocked) expect(JSON.stringify(app.ai.asked)).not.toContain(text);
     expect(await list()).toHaveLength(3);
     expect(bot.sent).toEqual([]);
   } finally {
