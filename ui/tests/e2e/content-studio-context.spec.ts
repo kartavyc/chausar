@@ -45,8 +45,8 @@ test("review the exact Studio request and offer the chosen photo separately to a
   // messages.list is newest first. The reply may have arrived before navigation finishes.
   const requests = messages.filter((m) => m.sender.kind === "owner" || m.sender.kind === "person");
   expect(requests).toHaveLength(1);
-  expect(requests[0].parts).toEqual([{ type: "text", text }]);
-  expect(JSON.stringify(requests[0].parts)).not.toContain(photo);
+  expect(requests[0]?.parts).toEqual([{ type: "text", text }]);
+  expect(JSON.stringify(requests[0]?.parts)).not.toContain(photo);
   expect(text).not.toContain("private-shoot");
   await page.goto(app.url + "/content");
   const plan = page.getByRole("button", { name: "Plan a campaign" });
