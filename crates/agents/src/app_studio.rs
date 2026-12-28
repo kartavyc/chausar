@@ -1,10 +1,15 @@
-//! App Studio owns the two files in a declarative project. Model requests only return data.
+//! App Studio owns the two managed files in a declarative project and keeps versions of every file
+//! beside them. Model requests only return data.
 mod blueprint;
 mod history;
+mod restore;
+mod tree;
+
+pub(crate) use restore::recover_all;
 
 use crate::conversation::{self, Conversation, ConversationKind, ConversationState};
 use chausar_files::{Store, blocking, model::File};
-use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, Role, Setup};
+use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Op, Result, Role, Setup};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -71,7 +76,29 @@ fn active(c: &Ctx) -> Result<()> {
     Ok(())
 }
 
-fn project_chat(db: &Connection, ws: &str, slug: &str, id: &str) -> Result<Conversation> {
+fn is_busy(err: &Error) -> bool {
+    err.data.as_ref().is_some_and(|data| data["reason"] == "busy")
+}
+
+fn person(c: &Ctx) -> Result<()> {
+    if !matches!(c.actor, Actor::Owner | Actor::Person { role: Role::Owner | Role::Member, .. }) {
+        return Err(Error::new(Code::Denied, "Your role does not allow changes to this app project."));
+    }
+    Ok(())
+}
+
+/// One change to a project at a time. It ends when the last holder is dropped.
+fn lease(k: &Kernel, ws: &str, slug: &str) -> Result<Arc<Lease>> {
+    let projects = k.ext::<Projects>().ok_or_else(|| Error::internal("missing App Studio state"))?;
+    let key = (ws.to_string(), slug.to_string());
+    if !projects.0.lock().unwrap_or_else(|err| err.into_inner()).insert(key.clone()) {
+        return Err(busy());
+    }
+    Ok(Arc::new(Lease { projects, key }))
+}
+
+/// The project's own chat, whether or not a reply is under way.
+fn bound_chat(db: &Connection, ws: &str, slug: &str, id: &str) -> Result<Conversation> {
     let chat = conversation::in_workspace(db, ws, id)?;
     if chat.kind != ConversationKind::Direct
         || chat.state == ConversationState::Archived
@@ -81,6 +108,11 @@ fn project_chat(db: &Connection, ws: &str, slug: &str, id: &str) -> Result<Conve
     {
         return Err(Error::not_found("app project", slug));
     }
+    Ok(chat)
+}
+
+fn project_chat(db: &Connection, ws: &str, slug: &str, id: &str) -> Result<Conversation> {
+    let chat = bound_chat(db, ws, slug, id)?;
     if conversation::context_busy(db, &chat)? {
         return Err(busy());
     }
@@ -122,19 +154,13 @@ async fn generate(c: &Ctx, project: &history::Project, request: &str) -> Result<
 }
 
 async fn edit(c: Ctx, input: Change) -> Result<File> {
-    if !matches!(c.actor, Actor::Owner | Actor::Person { role: Role::Owner | Role::Member, .. }) {
-        return Err(Error::new(Code::Denied, "Your role does not allow changes to this app project."));
-    }
+    person(&c)?;
     let ws = c.workspace()?.to_string();
     if !history::valid_slug(&input.slug) {
         return Err(Error::not_found("app project", &input.slug));
     }
-    let projects = c.k.ext::<Projects>().ok_or_else(|| Error::internal("missing App Studio state"))?;
-    let key = (ws, input.slug.clone());
-    if !projects.0.lock().unwrap_or_else(|err| err.into_inner()).insert(key.clone()) {
-        return Err(busy());
-    }
-    let lease = Arc::new(Lease { projects, key });
+    let lease = lease(&c.k, &ws, &input.slug)?;
+    restore::recover(&c.k, &ws, &input.slug).await?;
     let copy = c.clone();
     let app = input.app;
     let metadata = input.metadata;
@@ -197,4 +223,5 @@ pub(super) fn register(setup: &mut Setup) {
         ),
         edit,
     );
+    tree::register(setup);
 }

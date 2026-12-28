@@ -222,6 +222,7 @@ impl Module for Agents {
         for ws in all {
             settle_in(k, &ws)?;
         }
+        app_studio::recover_all(k).await;
         incoming_call::recover(k)?;
         queue::openai::recover(k)?;
         run::revocation::recover(k)?;

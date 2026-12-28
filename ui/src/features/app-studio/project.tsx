@@ -26,8 +26,9 @@ import {
   serializeBlueprint,
   serializeProjectMeta,
 } from "./model";
-import { appChangeError, changeApp } from "./operations";
+import { appChangeError, changeApp, projectCall } from "./operations";
 import { AppPreview } from "./preview";
+import { ProjectVersionsPanel } from "./project-versions";
 import { TestsPanel } from "./tests-panel";
 import { type HistoricalPreview, VersionsPanel } from "./versions";
 
@@ -208,6 +209,11 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
     }
   }
 
+  async function keepBeforeRequest() {
+    // The engine also saves around each request. A project that cannot be saved can still be talked about.
+    await projectCall(engine, ws, "app_studio.capture", { slug }).catch(() => undefined);
+  }
+
   if (projectQuery.isPending && !loaded) {
     return (
       <Page title={t("App Studio")} up={{ to: "/app-studio", label: t("App Studio") }}>
@@ -226,6 +232,8 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
           }}
           action={<Button onClick={() => go("/app-studio")}>{t("Back to App Studio")}</Button>}
         />
+        {/* A file that no longer opens is exactly when an earlier version is wanted. */}
+        <ProjectVersionsPanel slug={slug} quiet onRestored={reloadProject} />
       </Page>
     );
   }
@@ -373,6 +381,9 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
                   projectName={loaded.meta.name}
                   generating={generating}
                   hasUnsavedChanges={hasUnsavedChanges}
+                  onBeforeSend={
+                    mayWrite && loaded.meta.runtime === "declarative" ? keepBeforeRequest : undefined
+                  }
                   onGenerate={mayWrite && loaded.meta.runtime === "declarative" ? generateApp : undefined}
                 />
               ) : (
@@ -382,22 +393,32 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
               ))}
 
             {activeTab === "versions" && (
-              <VersionsPanel
-                app={loaded.appFile}
-                metadata={loaded.metaFile}
-                slug={slug}
-                canRestore={loaded.meta.runtime === "declarative"}
-                generating={generating}
-                hasUnsavedChanges={hasUnsavedChanges}
-                previewingVersion={historical?.version ?? null}
-                onPreviewVersion={(v) => {
-                  setHistorical(v);
-                  if (v && narrow) setTab("preview");
-                }}
-                onRestored={async () => {
-                  await reloadProject();
-                }}
-              />
+              <>
+                <VersionsPanel
+                  app={loaded.appFile}
+                  metadata={loaded.metaFile}
+                  slug={slug}
+                  canRestore={loaded.meta.runtime === "declarative"}
+                  generating={generating}
+                  hasUnsavedChanges={hasUnsavedChanges}
+                  previewingVersion={historical?.version ?? null}
+                  onPreviewVersion={(v) => {
+                    setHistorical(v);
+                    if (v && narrow) setTab("preview");
+                  }}
+                  onRestored={async () => {
+                    await reloadProject();
+                  }}
+                />
+                {loaded.meta.runtime === "declarative" && (
+                  <ProjectVersionsPanel
+                    slug={slug}
+                    generating={generating || saving}
+                    hasUnsavedChanges={hasUnsavedChanges}
+                    onRestored={reloadProject}
+                  />
+                )}
+              </>
             )}
 
             {activeTab === "tests" && (

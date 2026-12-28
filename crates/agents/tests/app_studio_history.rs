@@ -1,5 +1,5 @@
 use chausar_kernel::{Actor, Clock, Code, Ctx, Home, Kernel, Role, testkit};
-use chausar_providers::testkit::{Scripted, Step, answer, fail};
+use chausar_providers::testkit::{Scripted, Step, answer, call, fail};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
@@ -213,4 +213,276 @@ async fn rejects_busy_stale_cross_project_and_read_only_requests() {
     let mistied = request(&third, &meta, json!({"kind":"restore","version":1}));
     assert_eq!(c.call(CHANGE, mistied).await.unwrap_err().code, Code::NotFound);
     assert_eq!(checkpoints(&c).len(), 3);
+}
+
+const DIR: &str = "App Studio/field-notes";
+
+async fn versions(c: &Ctx) -> Value {
+    c.call("app_studio.versions", json!({"slug":"field-notes"})).await.unwrap()
+}
+
+/// Save the project as it is and give back the version's id.
+async fn capture(c: &Ctx) -> String {
+    c.call("app_studio.capture", json!({"slug":"field-notes"})).await.unwrap();
+    let list = versions(c).await;
+    assert_eq!(list["saved"], true);
+    list["items"][0]["id"].as_str().unwrap().into()
+}
+
+async fn restore(c: &Ctx, version: &str, current: &Value, undo: bool) -> chausar_kernel::Result<Value> {
+    c.call(
+        "app_studio.restore",
+        json!({"slug":"field-notes","version":version,"current":current,"undo":undo}),
+    )
+    .await
+}
+
+/// Every project file and its text, as the file store has it now.
+async fn project(c: &Ctx) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let mut folders = vec![DIR.to_string()];
+    while let Some(folder) = folders.pop() {
+        for e in c.call("files.list", json!({"path":folder})).await.unwrap().as_array().unwrap() {
+            let path = e["path"].as_str().unwrap().to_string();
+            if e["kind"] == "folder" {
+                folders.push(path);
+            } else {
+                let read = c.call("files.read", json!({"path":path})).await.unwrap();
+                out.push((path[DIR.len() + 1..].into(), read["text"].as_str().unwrap().into()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn disk(c: &Ctx, path: &str) -> std::path::PathBuf {
+    c.k.home().root().join("files").join(c.workspace().unwrap()).join(DIR).join(path)
+}
+
+fn labels(c: &Ctx) -> Vec<String> {
+    checkpoints(c).into_iter().map(|(_, label, _)| label).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_whole_project_goes_back_as_a_new_version_and_the_restore_can_be_undone() {
+    let home = testkit::temp_home();
+    let k = open(home.clone(), Scripted::new([])).await;
+    let c = testkit::owner(&k);
+    let (_, app, meta) = seed(&c).await;
+    write(&c, &format!("{DIR}/notes.md"), "Teak, 40 planks".into()).await;
+    write(&c, &format!("{DIR}/data/prices.csv"), "item,price\nteak,900".into()).await;
+    let first = capture(&c).await;
+    let was = project(&c).await;
+    let again = c.call("app_studio.capture", json!({"slug":"field-notes"})).await.unwrap();
+    assert_eq!(again["saved"], false, "the same files are one version");
+
+    c.call(CHANGE, request(&app, &meta, json!({"kind":"save","text":blueprint("Revised")}))).await.unwrap();
+    let notes = write(&c, &format!("{DIR}/notes.md"), "Overwritten".into()).await;
+    c.call("files.remove", json!({"path":format!("{DIR}/data/prices.csv")})).await.unwrap();
+    write(&c, &format!("{DIR}/drafts/new/idea.md"), "Added later".into()).await;
+    write(&c, "App Studio/field-notes-2/notes.md", "Another project".into()).await;
+    let changed = project(&c).await;
+    assert_eq!(versions(&c).await["saved"], false);
+
+    let seen = c.call("app_studio.compare", json!({"slug":"field-notes","version":first})).await.unwrap();
+    let kinds: Vec<_> = seen["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| (&x["path"].as_str().unwrap()[DIR.len() + 1..], x["change"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("app.json", "changed"),
+            ("data/prices.csv", "removed"),
+            ("drafts/new/idea.md", "added"),
+            ("notes.md", "changed")
+        ]
+    );
+    assert_eq!(seen["unchanged"], 1);
+    assert_eq!(seen["app"]["sha256"], app["sha256"]);
+    // What the review shows can be opened at that exact revision, a removed file included.
+    let old = &seen["changes"][1]["then"];
+    let text = c.call("files.read", json!({"id":old["id"],"version":old["version"]})).await.unwrap();
+    assert_eq!(text["text"], "item,price\nteak,900");
+    assert_eq!(project(&c).await, changed, "looking changes nothing");
+
+    let back = restore(&c, &first, &seen["current"], false).await.unwrap();
+    assert_eq!(project(&c).await, was);
+    assert!(!disk(&c, "drafts").exists());
+    let now = c.call("files.read", json!({"path":format!("{DIR}/notes.md")})).await.unwrap();
+    assert_eq!(now["file"]["id"], notes["id"]);
+    assert_eq!(now["file"]["version"], 3, "the old text is a new version");
+    let other = c.call("files.read", json!({"path":"App Studio/field-notes-2/notes.md"})).await.unwrap();
+    assert_eq!(other["text"], "Another project");
+
+    k.shutdown().await;
+    drop(c);
+    drop(k);
+    let k = open(home, Scripted::new([])).await;
+    let c = testkit::owner(&k);
+    let list = versions(&c).await;
+    assert_eq!(list["saved"], true);
+    assert_eq!(list["items"][0]["id"], back["version"]);
+    assert_eq!(list["items"][0]["label"], "Restored project version");
+    restore(&c, back["previous"].as_str().unwrap(), &list["current"], true).await.unwrap();
+    assert_eq!(project(&c).await, changed);
+    assert_eq!(labels(&c).last().unwrap(), "Undid project restore");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_restore_needs_the_reviewed_state_its_own_version_and_a_person() {
+    let k = open(testkit::temp_home(), Scripted::new([])).await;
+    let c = testkit::owner(&k);
+    let (chat, _, _) = seed(&c).await;
+    write(&c, &format!("{DIR}/notes.md"), "One".into()).await;
+    let first = capture(&c).await;
+    write(&c, &format!("{DIR}/notes.md"), "Two".into()).await;
+    let reviewed = versions(&c).await["current"].clone();
+
+    // An editor outside Chausar saves a file nobody has looked at yet.
+    std::fs::write(disk(&c, "todo.md"), "Call the mill").unwrap();
+    assert_eq!(restore(&c, &first, &reviewed, false).await.unwrap_err().code, Code::Conflict);
+    let kept = project(&c).await;
+    assert!(kept.contains(&("notes.md".into(), "Two".into())));
+    assert!(kept.contains(&("todo.md".into(), "Call the mill".into())));
+    let current = versions(&c).await["current"].clone();
+
+    let viewer = c.clone().with_actor(Actor::Person { device_id: "fictional".into(), role: Role::Viewer });
+    assert_eq!(restore(&viewer, &first, &current, false).await.unwrap_err().code, Code::Denied);
+    let agent = testkit::agent(&k, chat["agent_ids"][0].as_str().unwrap());
+    assert_eq!(restore(&agent, &first, &current, false).await.unwrap_err().code, Code::Denied);
+
+    // Neither a folder snapshot nor another project's version is one of this project's.
+    let general = c.call("files.snapshot", json!({"path":DIR})).await.unwrap();
+    let general = general["id"].as_str().unwrap();
+    assert_eq!(restore(&c, general, &current, false).await.unwrap_err().code, Code::NotFound);
+    c.write(|tx| {
+        tx.execute(
+            "INSERT INTO file_snapshots SELECT 'studio_snap_tree-other',workspace_id,label,'App Studio/other',entries,files,bytes,by,created_at
+             FROM file_snapshots WHERE id=?",
+            [&first],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let other = restore(&c, "studio_snap_tree-other", &current, false).await.unwrap_err();
+    assert_eq!(other.code, Code::NotFound);
+    for slug in ["../field-notes", "other"] {
+        assert!(c.call("app_studio.versions", json!({"slug":slug})).await.is_err(), "{slug}");
+    }
+    assert_eq!(project(&c).await, kept);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_request_is_saved_around_and_a_restore_waits_for_it() {
+    let brain = Scripted::new([
+        Step::AwaitSteer,
+        call("files.write", json!({"path":format!("{DIR}/notes.md"),"text":"Rewritten by the agent"})),
+        answer("Done."),
+    ]);
+    let k = open(testkit::temp_home(), brain.clone()).await;
+    let c = testkit::owner(&k);
+    let (chat, _, _) = seed(&c).await;
+    write(&c, &format!("{DIR}/notes.md"), "Mine".into()).await;
+    let mine = project(&c).await;
+
+    c.call("messages.send", json!({"conversation_id":chat["id"],"text":"Tidy my notes"})).await.unwrap();
+    testkit::eventually("the version before", || labels(&c) == ["Before project request"]).await;
+    testkit::eventually("the turn", || !brain.seen().is_empty()).await;
+    let before = checkpoints(&c)[0].0.clone();
+    let list = versions(&c).await;
+    assert_eq!(list["busy"], true);
+    let err = restore(&c, &before, &list["current"], false).await.unwrap_err();
+    assert_eq!(err.data.unwrap()["reason"], "busy");
+
+    let run_id = brain.last().unwrap().run_id;
+    c.call("runs.steer", json!({"id":run_id,"text":"Go on"})).await.unwrap();
+    testkit::eventually("the version after", || {
+        labels(&c) == ["Before project request", "After project request"]
+    })
+    .await;
+    assert_ne!(project(&c).await, mine, "{:?}", brain.last().unwrap().results);
+
+    let start = std::time::Instant::now();
+    let list = loop {
+        let list = versions(&c).await;
+        if list["busy"] == false {
+            break list;
+        }
+        assert!(start.elapsed() < Duration::from_secs(30), "the reply never ended");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    };
+    restore(&c, &before, &list["current"], false).await.unwrap();
+    assert_eq!(project(&c).await, mine);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_cut_short_goes_back_when_chausar_opens_again() {
+    let home = testkit::temp_home();
+    let k = open(home.clone(), Scripted::new([])).await;
+    let c = testkit::owner(&k);
+    seed(&c).await;
+    write(&c, &format!("{DIR}/a.md"), "First a".into()).await;
+    write(&c, &format!("{DIR}/b.md"), "First b".into()).await;
+    write(&c, &format!("{DIR}/c.md"), "First c".into()).await;
+    let first = capture(&c).await;
+    write(&c, &format!("{DIR}/a.md"), "Second a".into()).await;
+    write(&c, &format!("{DIR}/b.md"), "Second b".into()).await;
+    write(&c, &format!("{DIR}/c.md"), "Second c".into()).await;
+    capture(&c).await;
+
+    // As if the power went after the first file: the restore is on record, a.md is back, b.md is not,
+    // and someone has since saved c.md again.
+    c.write(|tx| {
+        tx.execute(
+            "INSERT INTO file_snapshots SELECT 'studio_snap_pending-cut',workspace_id,label,path,entries,files,bytes,by,?2
+             FROM file_snapshots WHERE id=?1",
+            (&first, tx.now),
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    write(&c, &format!("{DIR}/a.md"), "First a".into()).await;
+    write(&c, &format!("{DIR}/c.md"), "Newer c".into()).await;
+    k.shutdown().await;
+    drop(c);
+    drop(k);
+
+    let k = open(home, Scripted::new([])).await;
+    let c = testkit::owner(&k);
+    let now = project(&c).await;
+    for (path, text) in [("a.md", "Second a"), ("b.md", "Second b"), ("c.md", "Newer c")] {
+        assert!(now.contains(&(path.into(), text.into())), "{path}: {now:?}");
+    }
+    let list = versions(&c).await;
+    assert_eq!(list["busy"], false);
+    restore(&c, &first, &list["current"], false).await.unwrap();
+    assert!(project(&c).await.contains(&("c.md".into(), "First c".into())));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_that_cannot_finish_puts_every_file_back() {
+    let k = open(testkit::temp_home(), Scripted::new([])).await;
+    let c = testkit::owner(&k);
+    seed(&c).await;
+    write(&c, &format!("{DIR}/a.md"), "First a".into()).await;
+    write(&c, &format!("{DIR}/notes"), "A file called notes".into()).await;
+    let first = capture(&c).await;
+    write(&c, &format!("{DIR}/a.md"), "Second a".into()).await;
+    c.call("files.remove", json!({"path":format!("{DIR}/notes")})).await.unwrap();
+    write(&c, &format!("{DIR}/notes/today.md"), "Now a folder".into()).await;
+    // Chausar does not version this one, so it must not delete the folder that holds it.
+    std::fs::write(disk(&c, "notes/.DS_Store"), "view settings").unwrap();
+    let was = project(&c).await;
+
+    let current = versions(&c).await["current"].clone();
+    assert!(restore(&c, &first, &current, false).await.is_err());
+    assert_eq!(project(&c).await, was);
+    assert!(disk(&c, "notes/.DS_Store").exists());
+    assert_eq!(labels(&c).last().unwrap(), "Before project restore");
+    let list = versions(&c).await;
+    assert_eq!((&list["busy"], &list["saved"]), (&json!(false), &json!(false)));
 }

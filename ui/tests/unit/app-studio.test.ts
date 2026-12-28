@@ -15,7 +15,7 @@ import {
   scanBlueprintSafety,
   serializeBlueprint,
 } from "@/features/app-studio/model";
-import { changeApp } from "@/features/app-studio/operations";
+import { changeApp, projectCall } from "@/features/app-studio/operations";
 import { checkRuntimeSupport, runInteractionCheck } from "@/features/app-studio/runner";
 import { STARTERS, starterById } from "@/features/app-studio/starters";
 
@@ -48,6 +48,19 @@ describe("App Studio changes", () => {
       { ...target, change: { kind: "restore", version: 1, undo: true } },
       options,
     );
+  });
+});
+
+describe("App Studio project versions", () => {
+  it("restores only against the reviewed project state in its own workspace", async () => {
+    const engine = new Engine({ url: "ws://localhost", token: "fixture" });
+    const call = vi.spyOn(engine, "call").mockResolvedValue({ version: "after", previous: "before" });
+    const input = { slug: "field-notes", version: "older", current: "reviewed-state", undo: false };
+    await expect(projectCall(engine, "ws_fixture", "app_studio.restore", input)).resolves.toEqual({
+      version: "after",
+      previous: "before",
+    });
+    expect(call).toHaveBeenLastCalledWith("app_studio.restore", input, { workspace: "ws_fixture" });
   });
 });
 

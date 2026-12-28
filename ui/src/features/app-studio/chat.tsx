@@ -75,12 +75,15 @@ export function ProjectChatPanel({
   projectName,
   generating,
   hasUnsavedChanges,
+  onBeforeSend,
   onGenerate,
 }: {
   conversationId: string;
   projectName: string;
   generating: boolean;
   hasUnsavedChanges: boolean;
+  /** Keep the project files as they are before the agent can change them. */
+  onBeforeSend?: () => Promise<void>;
   onGenerate?: (request: string) => Promise<boolean>;
 }) {
   const maySend = useMay("messages.send");
@@ -100,6 +103,7 @@ export function ProjectChatPanel({
   const providers = useOp("providers.list", {}, { topics: ["providers"] });
 
   const [draft, setDraft] = useState("");
+  const [preparing, setPreparing] = useState(false);
   const send = useAction("messages.send", {
     onSuccess: () => {
       setDraft("");
@@ -138,10 +142,16 @@ export function ProjectChatPanel({
     );
   };
 
-  const handleSend = () => {
+  const handleSend = async () => {
     const text = draft.trim();
-    if (!text || send.isPending || generating) return;
-    send.mutate({ conversation_id: conversationId, text });
+    if (!text || preparing || send.isPending || generating) return;
+    setPreparing(true);
+    try {
+      await onBeforeSend?.();
+      await send.mutateAsync({ conversation_id: conversationId, text }).catch(() => undefined);
+    } finally {
+      setPreparing(false);
+    }
   };
 
   async function handleGenerate() {
@@ -235,7 +245,7 @@ export function ProjectChatPanel({
           className="flex flex-col gap-2 border-t border-line pt-3"
           onSubmit={(e) => {
             e.preventDefault();
-            handleSend();
+            void handleSend();
           }}
         >
           <Field label={t("Message for this project")}>
@@ -248,7 +258,7 @@ export function ProjectChatPanel({
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
                   e.preventDefault();
-                  handleSend();
+                  void handleSend();
                 }
               }}
             />
@@ -265,13 +275,13 @@ export function ProjectChatPanel({
                 icon={Sparkles}
                 busy={generating}
                 why={hasUnsavedChanges ? t("Save your edits before applying a change with AI.") : undefined}
-                disabled={!draft.trim() || !hasConnectedProvider || Boolean(activeRun) || send.isPending}
+                disabled={!draft.trim() || !hasConnectedProvider || Boolean(activeRun) || preparing}
                 onClick={() => void handleGenerate()}
               >
                 {t("Apply with AI")}
               </Button>
             )}
-            <Button type="submit" icon={Send} busy={send.isPending} disabled={!draft.trim() || generating}>
+            <Button type="submit" icon={Send} busy={preparing} disabled={!draft.trim() || generating}>
               {t("Send")}
             </Button>
           </div>

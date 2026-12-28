@@ -1,12 +1,12 @@
-//! The file store keeps both managed files' bytes. Checkpoints record which bytes belonged together.
-use super::{Conversation, Lease, Revision, active, generation_open, project_chat, stale};
+//! The file store keeps every project file's bytes. Checkpoints record which bytes belonged together.
+use super::{Conversation, Lease, Revision, active, generation_open, project_chat, stale, tree};
 use chausar_files::{
     Store,
     model::{File, SnapshotEntry},
     paths::{RelPath, Roots},
     store::hash_file,
 };
-use chausar_kernel::{Code, Ctx, Error, Result, new_id};
+use chausar_kernel::{Code, Ctx, Error, Result};
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::json;
@@ -46,6 +46,8 @@ pub(super) struct Project {
 impl Project {
     pub fn load(c: &Ctx, store: &Store, slug: String, app: &Revision, meta: &Revision) -> Result<Self> {
         let ws = c.workspace()?.to_string();
+        // The checkpoints of this change name every project file as it is on disk now.
+        store.reconcile(&ws, &RelPath::parse(&tree::folder(&slug))?)?;
         let app_file = store.find(&ws, None, Some(&format!("App Studio/{slug}/app.json")))?;
         let metadata = store.find(&ws, None, Some(&format!("App Studio/{slug}/project.json")))?;
         if app.id != app_file.id
@@ -56,20 +58,9 @@ impl Project {
             return Err(stale(app_file.version));
         }
         let text = read(store, &ws, &app_file, MAX_BLUEPRINT)?;
-        let meta_text = read(store, &ws, &metadata, MAX_METADATA)?;
-        let meta: Metadata = serde_json::from_str(&meta_text).map_err(|_| bad_project())?;
-        if meta.schema_version != 1 || meta.slug != slug || meta.runtime != "declarative" {
-            return Err(bad_project());
-        }
-        let project = Self {
-            roots: store.roots(&ws)?,
-            ws,
-            slug,
-            app: app_file,
-            metadata,
-            conversation: meta.conversation_id,
-            text,
-        };
+        let conversation = project_conversation(store, &ws, &slug, &metadata)?;
+        let project =
+            Self { roots: store.roots(&ws)?, ws, slug, app: app_file, metadata, conversation, text };
         c.read(|db| project.guard(c).check(db))?;
         Ok(project)
     }
@@ -179,24 +170,32 @@ impl Guard {
             sha256: next.map_or_else(|| f.sha256.clone(), |(sha, _)| sha.clone()),
             size: next.map_or(f.size, |(_, size)| *size),
         };
-        let files = [entry(metadata, None), entry(app, after)];
-        let bytes: u64 = files.iter().map(|file| file.size).sum();
-        db.execute(
-            "INSERT INTO file_snapshots(id,workspace_id,label,path,entries,files,bytes,by,created_at)
-             VALUES(?,?,?,?,?,2,?,?,?)",
-            params![
-                new_id("studio_snap"),
-                self.ws,
-                label,
-                format!("App Studio/{}", self.slug),
-                serde_json::to_string(&files)?,
-                i64::try_from(bytes).map_err(|_| bad_project())?,
-                self.context.actor.to_string(),
-                at
-            ],
-        )?;
+        let mut files = vec![entry(metadata, None), entry(app, after)];
+        let others: Vec<SnapshotEntry> = tree::live(db, &self.ws, &self.slug)?
+            .into_iter()
+            .map(|held| held.entry)
+            .filter(|e| self.files.iter().all(|f| f.id != e.file_id))
+            .collect();
+        // Too many files for a whole version: keep the two managed files, as earlier checkpoints did.
+        let kind = if others.len() + files.len() <= tree::MAX_FILES {
+            files.extend(others);
+            tree::SAVED
+        } else {
+            tree::MANAGED
+        };
+        tree::insert(db, kind, &self.ws, &self.slug, &files, label, &self.context.actor.to_string(), at)?;
         Ok(())
     }
+}
+
+/// The chat a declarative project is tied to, from its own project.json.
+pub(super) fn project_conversation(store: &Store, ws: &str, slug: &str, metadata: &File) -> Result<String> {
+    let text = read(store, ws, metadata, MAX_METADATA)?;
+    let meta: Metadata = serde_json::from_str(&text).map_err(|_| bad_project())?;
+    if meta.schema_version != 1 || meta.slug != slug || meta.runtime != "declarative" {
+        return Err(bad_project());
+    }
+    Ok(meta.conversation_id)
 }
 
 fn read(store: &Store, ws: &str, file: &File, limit: u64) -> Result<String> {
@@ -210,10 +209,10 @@ fn read(store: &Store, ws: &str, file: &File, limit: u64) -> Result<String> {
     String::from_utf8(text).map_err(|_| bad_project())
 }
 
-fn digest(bytes: &[u8]) -> String {
+pub(super) fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-fn bad_project() -> Error {
+pub(super) fn bad_project() -> Error {
     Error::new(Code::NotAllowedNow, "This app project does not have readable declarative project files.")
 }

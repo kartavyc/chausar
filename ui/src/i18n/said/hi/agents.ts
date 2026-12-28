@@ -29,6 +29,13 @@ export const hi: Words = {
   "Your role does not allow changes to this app project.":
     "आपकी भूमिका इस ऐप प्रोजेक्ट में बदलाव की अनुमति नहीं देती।",
   busy: "व्यस्त",
+  "Compare a project version": "प्रोजेक्ट के संस्करण की तुलना करें",
+  "Keep up to 500 files in the project folder.": "प्रोजेक्ट फ़ोल्डर में 500 तक फ़ाइलें रखें।",
+  "List project versions": "प्रोजेक्ट के संस्करणों की सूची देखें",
+  "Restore a project version": "प्रोजेक्ट का संस्करण वापस लाएँ",
+  "Save a project version": "प्रोजेक्ट का संस्करण सहेजें",
+  "This app project has too many files to keep as one version.":
+    "इस ऐप प्रोजेक्ट में एक संस्करण में रखने के लिए बहुत ज़्यादा फ़ाइलें हैं।",
   ...agentMessageQuotesHi,
   ...agentMessageSidesHi,
   "Supply {to} only. Remove {from}.": "सिर्फ़ {to} दें। {from} हटाएँ।",

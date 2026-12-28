@@ -201,6 +201,47 @@ test("versions preview separately, guard concurrent edits and busy turns, restor
   if (await stopBtn.isVisible()) await stopBtn.click();
 });
 
+test("reviews, restores and undoes a version of every project file", async ({ page, app }) => {
+  const ws = await app.workspace("Whole Project Studio");
+  await app.open(page, "/app-studio", ws);
+  await page.getByRole("button", { name: "New app project" }).first().click();
+  await page.getByLabel("Project name").fill("Aravalli Notes");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByRole("heading", { name: "Aravalli Notes", level: 1 })).toBeVisible();
+
+  const file = (name: string) => `App Studio/aravalli-notes/${name}`;
+  const text = async (name: string) =>
+    ((await app.call("files.read", { path: file(name) }, ws)) as { text: string }).text;
+  await app.call("files.write", { path: file("notes.md"), text: "First notes" }, ws);
+
+  await page.getByRole("radio", { name: "Versions" }).click();
+  await page.getByRole("button", { name: "Save project version" }).click();
+  await expect(page.getByText("Project now", { exact: true })).toBeVisible();
+
+  await app.call("files.write", { path: file("notes.md"), text: "Second notes" }, ws);
+  await app.call("files.write", { path: file("drafts/idea.md"), text: "Added later" }, ws);
+
+  const row = page.getByRole("listitem").filter({ hasText: "Saved project version" });
+  await row.getByRole("button", { name: "Review changes" }).click();
+  await expect(page.getByText("drafts/idea.md", { exact: true })).toBeVisible();
+  const notes = page.getByRole("listitem").filter({ hasText: "notes.md" });
+  await notes.getByRole("button", { name: "Show content" }).click();
+  await expect(page.getByText("First notes", { exact: true })).toBeVisible();
+  await expect(page.getByText("Second notes", { exact: true })).toBeVisible();
+  await checkA11y(page, "app-studio-project-version-review");
+
+  await page.getByRole("button", { name: "Restore project" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restore project" }).click();
+  await expect(page.getByText("The project as it was before the restore is still saved.")).toBeVisible();
+  expect(await text("notes.md")).toBe("First notes");
+  await expect(app.call("files.read", { path: file("drafts/idea.md") }, ws)).rejects.toThrow();
+
+  await page.getByRole("button", { name: "Undo project restore" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Undo project restore" }).click();
+  await expect.poll(() => text("notes.md")).toBe("Second notes");
+  expect(await text("drafts/idea.md")).toBe("Added later");
+});
+
 test("runs bounded local tests, reports unsupported Godot runtime, scans secrets and works in Hindi at narrow width", async ({
   page,
   app,

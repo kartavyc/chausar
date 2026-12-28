@@ -35,6 +35,61 @@ export function changeApp(
   );
 }
 
+export type ProjectVersion = {
+  id: string;
+  label: string;
+  files: number;
+  bytes: number;
+  by: string;
+  created_at: number;
+};
+export type ProjectVersions = {
+  current: string;
+  saved: boolean;
+  busy: boolean;
+  too_many: boolean;
+  items: ProjectVersion[];
+  older: boolean;
+};
+export type FileRevision = { id: string; version: number; sha256: string; size: number };
+export type FileChange = {
+  path: string;
+  change: "added" | "changed" | "removed";
+  then: FileRevision | null;
+  now: FileRevision | null;
+};
+export type ProjectCompared = {
+  current: string;
+  app: FileRevision | null;
+  changes: FileChange[];
+  unchanged: number;
+};
+
+type ProjectOps = {
+  "app_studio.versions": [{ slug: string; before: string | null }, ProjectVersions];
+  "app_studio.compare": [{ slug: string; version: string }, ProjectCompared];
+  "app_studio.capture": [{ slug: string }, { saved: boolean }];
+  "app_studio.restore": [
+    { slug: string; version: string; current: string; undo: boolean },
+    { version: string; previous: string },
+  ];
+};
+
+/** Versions of every file in one app project. */
+export function projectCall<N extends keyof ProjectOps>(
+  engine: Engine,
+  workspace: string,
+  op: N,
+  input: ProjectOps[N][0],
+): Promise<ProjectOps[N][1]> {
+  const call = engine.call.bind(engine) as unknown as (
+    op: N,
+    input: ProjectOps[N][0],
+    options: { workspace: string },
+  ) => Promise<ProjectOps[N][1]>;
+  return call(op, input, { workspace });
+}
+
 export function appChangeError(error: unknown) {
   const err = asError(error);
   return { message: t(err.message), recovery: err.recovery ? t(err.recovery) : err.recovery };
