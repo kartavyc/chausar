@@ -399,7 +399,6 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         .filter(|i| i.kind == kind::MESSAGE)
         .filter_map(|i| i.reference.as_deref())
         .filter_map(|id| message::get(c, id).ok())
-        .map(Message::for_model)
         .collect();
     let first_new = asked.iter().map(|m| m.seq).min().unwrap_or(last + 1);
     // A remembered session starts after what it saw. Otherwise the past is everything before the
@@ -590,6 +589,10 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
             }
             continue;
         };
+        if m.is_team_post() {
+            continue;
+        }
+        let m = m.clone().for_model(c)?;
         if let Some(q) = m.reply_to.as_deref().and_then(|r| message::get(c, r).ok()) {
             let quote = brief(&plain(&q.parts), 600);
             blocks.push(format!(
@@ -610,10 +613,10 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
                 }))
             }));
         }
-        if let Some(guidance) = teammate::reply_guidance(c, run, m)? {
+        if let Some(guidance) = teammate::reply_guidance(c, run, &m)? {
             blocks.push(format!("[From Chausar] {guidance}"));
         }
-        let body = for_model(c, m, teammate_thread, model_client);
+        let body = for_model(c, &m, teammate_thread, model_client);
         blocks.push(match (&m.sender, conv.kind) {
             (Sender::Owner, ConversationKind::Group) => format!("The owner: {body}"),
             _ => body,

@@ -372,22 +372,24 @@ fn tables_with_owner(c: &Connection) -> Result<Vec<String>> {
     Ok(q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Record ids in a piece of text: `prefix_` and 32 hex digits (`db::new_id`), anywhere in it.
+/// Record ids anywhere in text. Team posts also have stable 64-digit message IDs.
 pub fn ids_in(s: &str) -> Vec<&str> {
     let b = s.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
     while let Some(off) = s[i..].find('_') {
         let u = i + off;
-        let hex_end = u + 33;
-        let hex_ok = hex_end <= b.len()
-            && b[u + 1..hex_end].iter().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
-            && b.get(hex_end).is_none_or(|c| !c.is_ascii_alphanumeric());
         let mut start = u;
         while start > 0 && (b[start - 1].is_ascii_lowercase() || b[start - 1].is_ascii_digit()) {
             start -= 1;
         }
-        if hex_ok && start < u && b[start].is_ascii_lowercase() {
+        let hex_id = |end: usize| {
+            end <= b.len()
+                && b[u + 1..end].iter().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+                && b.get(end).is_none_or(|c| !c.is_ascii_alphanumeric())
+        };
+        let hex_end = if &b[start..u] == b"msg" && hex_id(u + 65) { u + 65 } else { u + 33 };
+        if start < u && b[start].is_ascii_lowercase() && hex_id(hex_end) {
             out.push(&s[start..hex_end]);
             i = hex_end;
         } else {

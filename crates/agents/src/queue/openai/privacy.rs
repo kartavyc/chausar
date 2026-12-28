@@ -1,5 +1,5 @@
 use super::origin;
-use crate::conversation;
+use crate::{conversation, message};
 use chausar_kernel::{Actor, Kernel, Result, Role};
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -105,6 +105,9 @@ pub(super) fn record_visible(k: &Kernel, db: &Connection, actor: &Actor, id: &st
     }
     if id.starts_with("cnv_") {
         return chat_visible(k, db, actor, id);
+    }
+    if id.starts_with("msg_") && !message::human_reader(actor) && message::is_team_post(db, id)? {
+        return Ok(false);
     }
     match conversation_id(db, id)? {
         Some(parent) if parent.starts_with("run_") => record_visible(k, db, actor, &parent),

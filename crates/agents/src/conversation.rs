@@ -149,7 +149,7 @@ pub struct Conversation {
     pub updated_at: Ms,
 }
 
-fn load(c: &Connection, r: &Row) -> Result<Conversation> {
+fn load(c: &Connection, r: &Row, human: bool) -> Result<Conversation> {
     let id: String = r.get("id")?;
     let channel_id: Option<String> = r.get("channel_id")?;
     if channel_id.is_some() && r.get::<_, Option<String>>("channel_state")?.is_none() {
@@ -188,14 +188,17 @@ fn load(c: &Connection, r: &Row) -> Result<Conversation> {
         active.push(ActiveRun { id: run, agent_id, state, turn, requested_by, waiting_for });
     }
     let (preview, preview_sender) = c
-        .prepare_cached(
-            "SELECT text,sender,agent_id,device_id FROM messages WHERE conversation_id=? AND text<>'' ORDER BY seq DESC LIMIT 1",
-        )?
-        .query_row([&id], |r| {
+        .prepare_cached(&format!(
+            "SELECT text,sender,agent_id,device_id FROM messages WHERE conversation_id=?1 AND text<>''
+             AND (?2 OR NOT {}) ORDER BY seq DESC LIMIT 1",
+            message::TEAM_POST
+        ))?
+        .query_row(params![id, human], |r| {
             let from = message::sender(&r.get::<_, String>(1)?, r.get(2)?, r.get(3)?);
             Ok((r.get::<_, String>(0)?, Some(from)))
         })
-        .optional()?.unwrap_or_default();
+        .optional()?
+        .unwrap_or_default();
     let (choice, ai_backups) = crate::chat_ai::decode(r.get("effective_ai")?)?;
     Ok(Conversation {
         channel_state: if channel_id.is_some() { Some(enum_col(r, "channel_state")?) } else { None },
@@ -271,11 +274,14 @@ pub fn get(c: &Connection, id: &str) -> Result<Conversation> {
     get_for(c, id, None)
 }
 pub(crate) fn get_for(c: &Connection, id: &str, device: Option<&ChatReader>) -> Result<Conversation> {
+    get_projected(c, id, device, true)
+}
+fn get_projected(c: &Connection, id: &str, device: Option<&ChatReader>, human: bool) -> Result<Conversation> {
     let mut q = c.prepare_cached(&format!("{SELECT}, NULL AS unread_from_agent {FROM} WHERE c.id=?3"))?;
     let (cursor, devices) = read_params(device)?;
     let mut rows = q.query(params![cursor, devices, id])?;
     match rows.next()? {
-        Some(r) => load(c, r),
+        Some(r) => load(c, r, human),
         None => Err(Error::not_found("conversation", id)),
     }
 }
@@ -471,7 +477,13 @@ pub fn create(tx: &Tx, ws: &str, i: ConversationCreate) -> Result<Conversation> 
     get(tx, &id)
 }
 
-fn branch(tx: &Tx, ws: &str, i: ConversationBranch, device: Option<&ChatReader>) -> Result<Conversation> {
+fn branch(
+    tx: &Tx,
+    ws: &str,
+    i: ConversationBranch,
+    device: Option<&ChatReader>,
+    human: bool,
+) -> Result<Conversation> {
     let old = in_workspace(tx, ws, &i.id)?;
     let upto = match &i.message_id {
         Some(m) => {
@@ -528,7 +540,7 @@ fn branch(tx: &Tx, ws: &str, i: ConversationBranch, device: Option<&ChatReader>)
         )?;
     }
     reads::save(tx, &id, device.map(|r| r.cursor.as_str()), last_seq(tx, &id)?, false)?;
-    get_for(tx, &id, device)
+    get_projected(tx, &id, device, human)
 }
 
 fn discard_history(tx: &Tx, v: &Conversation, reason: &str, channel_history: bool) -> Result<()> {
@@ -637,7 +649,7 @@ fn set(c: &Ctx, id: &str, e: ConversationEvent) -> Result<Conversation> {
             ConversationEvent::Resume => crate::run::next(tx, id)?,
             ConversationEvent::Pause => {}
         }
-        get_for(tx, id, reader(c, tx)?.as_ref())
+        get_projected(tx, id, reader(c, tx)?.as_ref(), message::human_reader(&c.actor))
     })
 }
 
@@ -714,7 +726,11 @@ pub(crate) fn register(s: &mut Setup) {
         let ws = c.workspace()?.to_string();
         let scope = c.k.agent_scope(&c.actor, Some(&ws))?;
         c.read(|db| {
-            let mut chat = in_workspace_for(db, &ws, &i.id, reader(&c, db)?.as_ref())?;
+            let mut chat =
+                get_projected(db, &i.id, reader(&c, db)?.as_ref(), message::human_reader(&c.actor))?;
+            if chat.workspace_id != ws {
+                return Err(Error::not_found("conversation", &i.id));
+            }
             if let Some(scope) = scope {
                 chat.agent_access = Some(match crate::access::conversation(db, &i.id)? {
                     Some(Tie::Agents(agents)) => scope.least(&agents),
@@ -789,7 +805,7 @@ pub(crate) fn register(s: &mut Setup) {
                     json!({})
                 };
                 tx.emit(NewEvent::new(&ws, "conversations", "updated", &i.id, data))?;
-                get_for(tx, &i.id, reader(&c, tx)?.as_ref())
+                get_projected(tx, &i.id, reader(&c, tx)?.as_ref(), message::human_reader(&c.actor))
             })
         },
     );
@@ -798,7 +814,7 @@ pub(crate) fn register(s: &mut Setup) {
             .describe("Copy a conversation up to a message and carry on separately from there."),
         |c: Ctx, i: ConversationBranch| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| branch(tx, &ws, i, reader(&c, tx)?.as_ref()))
+            c.write(|tx| branch(tx, &ws, i, reader(&c, tx)?.as_ref(), message::human_reader(&c.actor)))
         },
     );
     for (name, title, event) in [

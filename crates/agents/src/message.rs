@@ -1,7 +1,7 @@
 //! Messages and their parts: storage, edits, reactions, search and paging.
 
 use crate::types::*;
-use chausar_kernel::{Error, Ms, NewEvent, Result, Tx, enum_col, json_col, new_id};
+use chausar_kernel::{Actor, Error, Ms, NewEvent, Result, Tx, enum_col, json_col, new_id};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -58,22 +58,45 @@ pub struct Message {
 }
 
 impl Message {
-    pub(crate) fn for_model(mut self) -> Self {
+    pub(crate) fn is_team_post(&self) -> bool {
+        self.parts.iter().any(|p| matches!(p, Part::TeamPost { .. }))
+    }
+
+    pub(crate) fn for_model(mut self, db: &Connection) -> Result<Self> {
+        if let Some(id) = &self.reply_to
+            && !db
+                .prepare_cached(&format!("SELECT 1 FROM messages WHERE id=? AND NOT {TEAM_POST}"))?
+                .exists([id])?
+        {
+            self.reply_to = None;
+        }
         self.parts.retain(|p| {
             !matches!(
                 p,
                 Part::File { excluded_at: Some(_), .. }
+                    | Part::TeamPost { .. }
                     | Part::AutomatedUpdate { .. }
                     | Part::RoomDigest { .. }
             )
         });
-        for part in &mut self.parts {
-            if let Part::TeamPost { attachments, .. } = part {
-                attachments.clear();
-            }
-        }
-        self
+        Ok(self)
     }
+}
+
+pub(crate) fn human_reader(actor: &Actor) -> bool {
+    matches!(actor, Actor::Owner | Actor::Person { .. })
+}
+
+pub(crate) const TEAM_POST: &str = "EXISTS (
+    SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.body->>'$.type'='team_post')";
+
+pub(crate) fn is_team_post(c: &Connection, id: &str) -> Result<bool> {
+    Ok(c.prepare_cached(&format!(
+        "SELECT 1 FROM messages WHERE id=?1 AND {TEAM_POST}
+         UNION ALL SELECT 1 FROM events WHERE entity_id=?1 AND topic='messages'
+         AND kind='created' AND data->>'$.team_post'=1 LIMIT 1"
+    ))?
+    .exists([id])?)
 }
 
 /// The stored columns back into who said it. Anything unclear is never taken for the owner.
@@ -212,7 +235,7 @@ pub fn range(
         q.query(params![conversation, after.max(context_floor(c, conversation)?), upto, limit as i64])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
-        let mut m = load(c, r)?.for_model();
+        let mut m = load(c, r)?.for_model(c)?;
         // Label only the model's copy, inside the usual speaker boundary.
         // Reading the saved actor also covers reports written before an upgrade.
         if let Some(actor) = r.get::<_, Option<String>>("report_actor")?

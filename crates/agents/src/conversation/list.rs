@@ -1,7 +1,8 @@
 //! Conversation lists and the title search in an agent's history.
 
 use super::{Conversation, FROM, SELECT, load, read_params, reader};
-use chausar_kernel::{Actor, Ctx, Ms, Result};
+use crate::message::human_reader;
+use chausar_kernel::{Ctx, Ms, Result};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -113,7 +114,7 @@ pub(super) fn read(c: &Ctx, input: ConversationsList) -> Result<Vec<Conversation
         let current = reader(c, db)?;
         let (cursor, devices) = read_params(current.as_ref())?;
         // Only people have their own read position.
-        let human = matches!(c.actor, Actor::Owner | Actor::Person { .. });
+        let human = human_reader(&c.actor);
         let mut rows = q.query(params![
             cursor, devices, ws, input.include_archived, input.include_work, input.agent_id,
             human, input.channel_id, before.map(|v| &v.id),
@@ -128,7 +129,7 @@ pub(super) fn read(c: &Ctx, input: ConversationsList) -> Result<Vec<Conversation
             if !c.k.reader_can_see(db, &c.actor, &id)? {
                 continue;
             }
-            let chat = load(db, row)?;
+            let chat = load(db, row, human)?;
             if history.is_none() || c.list_item_visible(&chat)? {
                 out.push(chat);
                 if out.len() == limit as usize {

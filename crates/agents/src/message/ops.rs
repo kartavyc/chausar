@@ -1,13 +1,13 @@
 //! What can be asked of messages.
 
 use super::{
-    Message, MessageMachine, MessageState, append, forget_sessions, fts_query, get, in_workspace, index,
-    load, sender,
+    Message, MessageMachine, MessageState, TEAM_POST, append, forget_sessions, fts_query, get, human_reader,
+    in_workspace, index, load, sender,
 };
 use crate::conversation;
 use crate::types::*;
 use chausar_kernel::{ById, Ctx, DONE, Effect, Error, Ms, NewEvent, Op, Result, Setup};
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -79,11 +79,14 @@ fn only_owner(c: &Ctx, what: &str) -> Result<()> {
 }
 
 // Tool results are model input too. Keep the original parts on human screens.
-fn visible(c: &Ctx, m: Message) -> Message {
-    match c.actor {
-        chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. } => m,
-        _ => m.for_model(),
+fn visible(db: &Connection, human: bool, m: Message) -> Result<Message> {
+    if human {
+        return Ok(m);
     }
+    if m.is_team_post() {
+        return Err(Error::not_found("message", &m.id));
+    }
+    m.for_model(db)
 }
 
 pub(crate) fn register(s: &mut Setup) {
@@ -97,16 +100,20 @@ pub(crate) fn register(s: &mut Setup) {
         Op::read("messages.list", "Read a conversation").describe("Messages in a conversation, newest first. Page back with `before`."),
         |c: Ctx, i: MessagesList| async move {
             let ws = c.workspace()?.to_string();
+            let human = human_reader(&c.actor);
             c.read(|db| {
                 conversation::in_workspace(db, &ws, &i.conversation_id)?;
-                let seq = |id: &Option<String>| id.as_deref().map(|m| get(db, m).map(|m| m.seq)).transpose();
-                let mut q = db.prepare_cached(
-                    "SELECT * FROM messages WHERE conversation_id=?1 AND (?2 IS NULL OR seq<?2) AND (?3 IS NULL OR seq>?3) AND (?4=0 OR pinned=1) ORDER BY seq DESC LIMIT ?5",
-                )?;
-                let mut rows = q.query(params![i.conversation_id, seq(&i.before)?, seq(&i.after)?, i.pinned, i.limit.unwrap_or(60).clamp(1, 500)])?;
+                let seq = |id: &Option<String>| id.as_deref()
+                    .map(|id| visible(db, human, get(db, id)?).map(|m| m.seq))
+                    .transpose();
+                let mut q = db.prepare_cached(&format!(
+                    "SELECT * FROM messages WHERE conversation_id=?1 AND (?2 IS NULL OR seq<?2) AND (?3 IS NULL OR seq>?3)
+                     AND (?4=0 OR pinned=1) AND (?6 OR NOT {TEAM_POST}) ORDER BY seq DESC LIMIT ?5",
+                ))?;
+                let mut rows = q.query(params![i.conversation_id, seq(&i.before)?, seq(&i.after)?, i.pinned, i.limit.unwrap_or(60).clamp(1, 500), human])?;
                 let mut out: Vec<Message> = vec![];
                 while let Some(r) = rows.next()? {
-                    out.push(visible(&c, load(db, r)?));
+                    out.push(visible(db, human, load(db, r)?)?);
                 }
                 Ok(out)
             })
@@ -114,7 +121,7 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(Op::read("messages.get", "Read one message"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
-        c.read(|db| Ok(visible(&c, in_workspace(db, &ws, &i.id)?)))
+        c.read(|db| visible(db, human_reader(&c.actor), in_workspace(db, &ws, &i.id)?))
     });
     o.add(
         Op::write("messages.edit", "Edit a message")
@@ -130,7 +137,7 @@ pub(crate) fn register(s: &mut Setup) {
                 if m.sender != Sender::of(&c.actor) || m.sender == Sender::Chausar {
                     return Err(Error::invalid("You can edit your own messages. Reply to correct an agent."));
                 }
-                if m.parts.iter().any(|p| matches!(p, Part::TeamPost { .. })) {
+                if m.is_team_post() {
                     return Err(Error::invalid("To correct a team post, write a new one."));
                 }
                 let before = plain(
@@ -183,7 +190,7 @@ pub(crate) fn register(s: &mut Setup) {
                 if i.rerun {
                     crate::queue::answer_again(tx, &ws, &c.actor, &i.id)?;
                 }
-                Ok(visible(&c, get(tx, &i.id)?))
+                visible(tx, human_reader(&c.actor), get(tx, &i.id)?)
             })
         },
     );
@@ -210,7 +217,7 @@ pub(crate) fn register(s: &mut Setup) {
             let emoji = i.emoji.trim().to_string();
             super::check_emoji(&emoji)?;
             c.write(|tx| {
-                let m = in_workspace(tx, &ws, &i.id)?;
+                let m = visible(tx, human_reader(&c.actor), in_workspace(tx, &ws, &i.id)?)?;
                 if c.actor.agent_id().is_some()
                     && conversation::in_workspace(tx, &ws, &m.conversation_id)?.origin == "agents"
                 {
@@ -238,14 +245,14 @@ pub(crate) fn register(s: &mut Setup) {
                     &i.id,
                     json!({"conversation_id": m.conversation_id}),
                 ))?;
-                Ok(visible(&c, get(tx, &i.id)?))
+                visible(tx, human_reader(&c.actor), get(tx, &i.id)?)
             })
         },
     );
     o.add(Op::write("messages.pin", "Pin a message"), |c: Ctx, i: MessagePin| async move {
         let ws = c.workspace()?.to_string();
         c.write(|tx| {
-            let m = in_workspace(tx, &ws, &i.id)?;
+            let m = visible(tx, human_reader(&c.actor), in_workspace(tx, &ws, &i.id)?)?;
             tx.execute("UPDATE messages SET pinned=? WHERE id=?", params![i.pinned, i.id])?;
             tx.emit(NewEvent::new(
                 &ws,
@@ -254,7 +261,7 @@ pub(crate) fn register(s: &mut Setup) {
                 &i.id,
                 json!({"conversation_id": m.conversation_id}),
             ))?;
-            Ok(visible(&c, get(tx, &i.id)?))
+            visible(tx, human_reader(&c.actor), get(tx, &i.id)?)
         })
     });
     o.add(
@@ -300,15 +307,18 @@ pub(crate) fn register(s: &mut Setup) {
         |c: Ctx, i: MessagesSearch| async move {
             let ws = c.workspace()?.to_string();
             let Some(query) = fts_query(&i.query, true) else { return Ok(vec![]) };
-            let human = matches!(c.actor, chausar_kernel::Actor::Owner | chausar_kernel::Actor::Person { .. });
+            let human = human_reader(&c.actor);
             c.read(|db| {
-                let mut q = db.prepare_cached(
-                    "SELECT m.id, m.conversation_id, c.title, m.sender, m.agent_id, snippet(messages_fts,0,'[',']','…',16) AS s, m.created_at, m.device_id
-                     FROM messages_fts f JOIN messages m ON m.seq=f.rowid JOIN conversations c ON c.id=m.conversation_id
-                     WHERE messages_fts MATCH ?1 AND m.workspace_id=?2 AND (?3 IS NULL OR m.conversation_id=?3) AND (?4 IS NULL OR m.agent_id=?4)
-                     AND (?5 OR NOT EXISTS (SELECT 1 FROM message_parts p WHERE p.message_id=m.id AND p.idx=0 AND p.body->>'$.type'='automated_update'))
-                     ORDER BY bm25(messages_fts), m.seq DESC",
-                )?;
+                let mut q = db.prepare_cached(&format!(
+                    "SELECT messages.id, messages.conversation_id, c.title, messages.sender, messages.agent_id,
+                            snippet(messages_fts,0,'[',']','…',16), messages.created_at, messages.device_id
+                     FROM messages_fts f JOIN messages ON messages.seq=f.rowid JOIN conversations c ON c.id=messages.conversation_id
+                     WHERE messages_fts MATCH ?1 AND messages.workspace_id=?2
+                       AND (?3 IS NULL OR messages.conversation_id=?3) AND (?4 IS NULL OR messages.agent_id=?4)
+                       AND (?5 OR (NOT {TEAM_POST} AND NOT EXISTS (
+                           SELECT 1 FROM message_parts p WHERE p.message_id=messages.id AND p.idx=0 AND p.body->>'$.type'='automated_update')))
+                     ORDER BY bm25(messages_fts), messages.seq DESC",
+                ))?;
                 let rows = q.query_map(params![query, ws, i.conversation_id, i.agent_id, human], |r| {
                     Ok(MessageHit {
                         message_id: r.get(0)?,

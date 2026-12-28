@@ -255,8 +255,12 @@ async fn forget_shown(c: Ctx, v: serde_json::Value) -> chausar_kernel::Result<Ve
         }
         let still: i64 = match crate::message::fts_query(&m.text, true) {
             Some(q) => db.query_row(
-                "SELECT count(*) FROM (SELECT m.id FROM messages_fts f JOIN messages m ON m.seq=f.rowid WHERE messages_fts MATCH ? AND m.workspace_id=? LIMIT 20)",
-                params![q, ws],
+                &format!(
+                    "SELECT count(*) FROM (SELECT messages.id FROM messages_fts f JOIN messages ON messages.seq=f.rowid
+                     WHERE messages_fts MATCH ?1 AND messages.workspace_id=?2 AND (?3 OR NOT {}) LIMIT 20)",
+                    crate::message::TEAM_POST
+                ),
+                params![q, ws, crate::message::human_reader(&c.actor)],
                 |r| r.get(0),
             )?,
             None => 0,
