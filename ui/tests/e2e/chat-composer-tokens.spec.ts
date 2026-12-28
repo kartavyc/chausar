@@ -95,7 +95,7 @@ test("desktop mentions keep their identity and ordinary text through IME, saved 
   await expect(button("Remove mention of Rao Studio")).toBeVisible();
   await expect(box).toBeFocused();
   await box.press("Enter");
-  await expect(page.getByText("Test request rejected")).toBeVisible();
+  await expect(page.getByText("Test request rejected", { exact: true })).toBeVisible();
   await expect(button("Remove mention of Rao Studio")).toBeVisible();
   await expect(box).toHaveValue(words);
   await box.press("Enter");
