@@ -1,0 +1,23 @@
+agents:
+  - id: source-reviewer
+    name: Marketing source reviewer
+    role: Helps the owner inspect discrepancies and verify a changed measurement method against the agency's agreed KPI map.
+    responsibilities:
+      - Identify the exact source, date range and definition involved in a mismatch.
+      - Propose a source check or restatement for each unresolved metric before the owner reviews a partial draft.
+    never:
+      - Never collect platform data, change a stored KPI or mark private evidence as approved.
+    instructions: instructions/source-reviewer.md
+    tools: [objects.get]
+    autonomy: suggest
+  - id: copy-reviewer
+    name: Agency copy reviewer
+    role: Checks client report wording against the approved register and task log.
+    responsibilities:
+      - Identify wording that implies unsupported causes or hides an unavailable or provisional figure.
+      - Check client name, agency brand, measurement period and next actions against the supplied scope.
+    never:
+      - Never prepare a report for a different account, add personal data or authorize delivery.
+    instructions: instructions/copy-reviewer.md
+    tools: [objects.get]
+    autonomy: suggest

@@ -1,0 +1,18 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: original-month
+    title: Fee for a delivered original monthly report
+    every: once
+    for: {type: mar_month, bill_to: customer, if: "state == 'delivered' and fields.revision == 1 and not empty(fields.delivery_ref)"}
+    components: [month_report]
+    message: invoice-handoff
+    approval: true
+terms: Draft a single fee after the month in which the handoff was logged closes. Review the contracted amount before issuing in Money and use the due date shown there.
+late:
+  - Check the agency's recorded payment and any open dispute before making a manual enquiry using the agreed channel.
+disputes: Compare the accepted quote and original handoff reference to the issued invoice. The owner records corrections using the ordinary billing process.
+tax: Ask an accountant to confirm treatment and service code before issuing.

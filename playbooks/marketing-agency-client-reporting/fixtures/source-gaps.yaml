@@ -1,0 +1,66 @@
+note: Fictional agency, clients and aggregate exports. References are local test labels.
+records:
+  - ref: partial-agency
+    type: mar_engagement
+    state: scoped
+    fields:
+      client_name: "Paper Birch Plants"
+      email: "review@copperkite.example"
+      via: "inquiry"
+      agency_brand: "Copper Kite Studio"
+      channel_scope: "sessions,inquiries,spend"
+      authorisation: "Permit for Paper Birch Plants"
+      reviewer: "Agency account lead via private folder"
+      timezone: "Asia/Kolkata"
+      baseline_minutes: 84
+      risk: "none"
+  - ref: inflated
+    type: mar_engagement
+    state: inquiry
+    fields:
+      client_name: "Weft Yard"
+      email: "weft@weftyard.example"
+      via: "inquiry"
+      risk: "inflate"
+  - ref: unauthorized
+    type: mar_month
+    state: draft
+    fields:
+      label: "unauthorized report"
+      engagement: "inflated"
+      month: "2026-11"
+      revision: 1
+      deadline: "2026-12-04"
+      register: |-
+        {
+          "completed": "landing_review",
+          "next": "verify_tags",
+          "task_ref": "log-2026-11",
+          "rows": [
+            {"kpi": "sessions", "source": "ga4", "account": "ga4-private", "definition": "sessions-v1", "attribution": "event-date", "population": "sessions-all", "timezone": "Asia/Kolkata", "status": "missing", "value": null, "ref": "ga4-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "reason": "access_lost"},
+            {"kpi": "inquiries", "source": "crm", "account": "crm-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 20, "ref": "crm-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "crosscheck": {"kpi": "inquiries", "source": "call_tracking", "account": "call_tracking-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 16, "ref": "call_tracking-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "mode": "mirror", "tolerance": 1}},
+            {"kpi": "spend", "source": "meta_ads", "account": "meta_ads-private", "definition": "spend-v1", "attribution": "event-date", "population": "spend-all", "timezone": "Asia/Kolkata", "status": "provisional", "value": 99000, "ref": "meta_ads-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "currency": "INR"}
+          ]
+        }
+      review_ref: "Agency review unauthorized"
+  - ref: partial
+    type: mar_month
+    state: draft
+    fields:
+      label: "partial report"
+      engagement: "partial-agency"
+      month: "2026-11"
+      revision: 1
+      deadline: "2026-12-04"
+      register: |-
+        {
+          "completed": "landing_review",
+          "next": "verify_tags",
+          "task_ref": "log-2026-11",
+          "rows": [
+            {"kpi": "sessions", "source": "ga4", "account": "ga4-private", "definition": "sessions-v1", "attribution": "event-date", "population": "sessions-all", "timezone": "Asia/Kolkata", "status": "missing", "value": null, "ref": "ga4-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "reason": "access_lost"},
+            {"kpi": "inquiries", "source": "crm", "account": "crm-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 20, "ref": "crm-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "crosscheck": {"kpi": "inquiries", "source": "call_tracking", "account": "call_tracking-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 16, "ref": "call_tracking-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "mode": "mirror", "tolerance": 1}},
+            {"kpi": "spend", "source": "meta_ads", "account": "meta_ads-private", "definition": "spend-v1", "attribution": "event-date", "population": "spend-all", "timezone": "Asia/Kolkata", "status": "provisional", "value": 99000, "ref": "meta_ads-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "currency": "INR"}
+          ]
+        }
+      review_ref: "Agency review partial"

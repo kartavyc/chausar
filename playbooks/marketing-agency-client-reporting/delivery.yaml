@@ -1,0 +1,107 @@
+steps:
+  - id: sales-intake
+    title: Qualify a permissioned agency inquiry
+    owner: owner
+    consumes: []
+    produces: [mar_intro.client_name, mar_intro.email, mar_intro.via, mar_intro.permission_note, mar_engagement.risk]
+    workflow: queue-inquiries#inbox
+    how: Record an inquiry or referral with the dated request for one reply. Run the intake queue and confirm that evidence before preparing the reply.
+    if_fails: Leave contacts without permission untouched. Decline manipulated reporting or requests for customer-level exports.
+  - id: agree-scope
+    title: Record authority and scope for one client
+    owner: owner
+    consumes: [mar_engagement.client_name]
+    produces: [mar_engagement.channel_scope, mar_engagement.agency_brand, mar_engagement.authorisation, mar_engagement.reviewer, mar_engagement.timezone, mar_engagement.customer, mar_engagement.baseline_minutes]
+    checks: [authorized_scope]
+    approval: true
+    how: Confirm the paying agency and create one engagement per client. Record the agency-approved KPI IDs and reporting timezone, a dated permission reference, the agency reviewer and safe channel, and the agency's measured preparation time. Activate after the agency approves the agreement.
+    if_fails: Keep the record scoped until the agency supplies written authority and approves the KPI scope. Close it if authority is withdrawn.
+  - id: source-intake
+    title: Assemble a reproducible client-month register
+    owner: owner
+    consumes: [mar_engagement.channel_scope, mar_engagement.timezone]
+    produces: [mar_month.label, mar_month.engagement, mar_month.month, mar_month.revision, mar_month.deadline, mar_month.register]
+    how: For every agreed KPI enter one aggregate, a short account alias, definition, population and attribution versions, and the exact export coverage and evidence reference. Enter a missing reason for any unsupplied source. Verify the aggregate against the export and agree how the inquiry cross-check relates to the primary KPI.
+    if_fails: Correct the register against the source. Preserve the reason for absent data and check whether the agency accepts a partial report.
+  - id: review-report
+    title: Review and approve exact report wording
+    owner: owner
+    consumes: [mar_month.register, mar_engagement.authorisation]
+    produces: [mar_month.review_ref, mar_month.report_copy, mar_month.snapshot, mar_month.gaps, mar_month.paired]
+    workflow: prepare-month#approve
+    checks: [authorized_scope, client_boundary, agency_review]
+    approval: true
+    how: Run Prepare an agency report and inspect the evidence and the draft. Keep as draft until the agency reviewer confirms the exact wording and any coverage gaps. Enter the dated review reference and rerun to record the approval.
+    if_fails: Fix the actual evidence or client wording issue, then ask for a fresh review. If every KPI is withheld, agree a new collection date.
+  - id: handoff
+    title: Log a private agency handoff
+    owner: owner
+    consumes: [mar_month.report_copy, mar_month.snapshot]
+    produces: [mar_month.delivery_ref, mar_month.delivered_on, mar_month.review_minutes, mar_month.on_time, mar_month.saved_minutes, mar_month.questions]
+    workflow: record-handoff#confirm
+    checks: [approved_copy, agency_review]
+    approval: true
+    how: Run Record private agency handoff with the delivery details blank to verify the approved copy before release. Hand off the checked copy via the agreed private agency channel. Then enter the delivery date, dated handoff reference and actual agency time and run the workflow again to record it. Add the client question count after the agency records it.
+    if_fails: Hold the release when an input or prior revision changed. Cancel the stale approved copy and return to a fresh draft. If already handed off, agree which revision to replace and notify the agency through the same channel.
+  - id: billing-review
+    title: Review the draft for the original report
+    owner: owner
+    consumes: [mar_month.delivery_ref, mar_month.customer]
+    produces: []
+    workflow: draft-fee#bill
+    how: Draft the fee in Money after the month in which the handoff was logged has closed. Verify the amount and tax against the accepted agency quote before issuing.
+    if_fails: Confirm the business and billing customer details and rerun. A correction remains part of the original client-month fee.
+checks:
+  - id: authorized_scope
+    title: The client has an active and authorized agency scope
+    applies_to: mar_engagement
+    kind: rule
+    severity: block
+    rule: "state == 'active' and not empty(fields.authorisation) and not empty(fields.reviewer) and not empty(fields.customer) and not empty(fields.channel_scope) and coalesce(fields.risk, 'none') == 'none'"
+    fail: Confirm current permission, the reviewer, the paying agency and the source scope or stop this engagement.
+  - id: client_boundary
+    title: The rendered report names the claim boundary and omits private contact markers
+    applies_to: message
+    kind: rule
+    severity: block
+    rule: "contains(text, 'Each KPI uses its named source') and contains(text, 'do not attribute the change to a campaign') and not contains(text, '@') and not contains(lower(text), 'https://') and not contains(lower(text), 'http://')"
+    fail: Keep the source caveats and remove private contact or account links before review.
+  - id: approved_copy
+    title: The report has its private approval reference
+    applies_to: mar_month
+    kind: rule
+    severity: block
+    rule: "state == 'approved' and not empty(fields.snapshot) and not empty(fields.report_copy) and not empty(fields.review_ref)"
+    fail: Record the approved client copy and dated agency approval reference before checking handoff.
+  - id: agency_review
+    title: The figures and comments are suitable for the named agency and client
+    applies_to: mar_month
+    kind: judge
+    severity: warn
+    rubric:
+      - Trace each observed total to the private export, confirm approved KPI boundaries and ensure comparative claims use the correct delivered revision.
+      - Ensure the report names material gaps and states only supported actions and observations. Check the client identity and redact sensitive details.
+    fail: Ask the named agency reviewer to resolve the discrepancy or revise the wording against the original aggregate before handoff.
+evidence:
+  - id: source-register
+    what: Per-KPI source, account alias, definition, coverage dates, capture date and aggregate evidence reference, plus the private record of reconciliation.
+    proves: Which observations were included, how the primary and secondary sources relate and whether they support a comparison.
+    kind: record
+    required_for: [review-report, handoff]
+  - id: approved-copy
+    what: Dated agency approval reference, saved Markdown and delivery reference for that specific revision.
+    proves: Which report the agency approved and when the agency reviewer received it.
+    kind: record
+    required_for: [handoff, billing-review]
+exceptions:
+  - {id: missing-export, when: A platform export is missing or thresholded., handled_by: owner, action: Record the missing reason. Review named gaps with the agency before approving partial wording.}
+  - {id: metric-drift, when: A source account or definition changed since the prior month., handled_by: owner, action: Confirm the change and retain a new baseline. Commission a fresh prior export if the agency needs a like-for-like restatement.}
+  - {id: mismatched-sources, when: Two mirror totals differ beyond the agreed tolerance., handled_by: owner, action: Reconcile population and filters. Preserve the originals and withhold the disputed result pending resolution.}
+  - {id: correction, when: An agency identifies an error after delivery., handled_by: owner, action: Open the next revision and document the corrected evidence. Obtain fresh approval and tell the agency which revision it replaces.}
+  - {id: overdue-draft, when: The draft is still open after the agreed deadline., handled_by: owner, action: Ask the source owner what is outstanding and agree partial delivery or a new date., raise_after_hours: 24, detect: {type: mar_month, state: draft, if: "days_since(fields.deadline) > 0"}}
+  - {id: inflated-request, when: An agency asks for an unsupported increase or an unapproved client export., handled_by: owner, action: Stop work and close the engagement with the risk recorded.}
+first_delivery:
+  - Meet the account lead to select one client, confirm authority and agree KPI definitions, timezone, deadline and private handoff.
+  - Record each authorized export and check dates, unit, comparable population and cross-check tolerance against the originals.
+  - Preview the client copy, show it to the authorized reviewer and capture their agreement to the exact version and any gaps.
+  - Verify the approved record, privately hand off the reviewed copy, record the agency's time and confirm that billing is ready.

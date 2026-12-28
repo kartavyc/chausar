@@ -1,0 +1,6 @@
+routines:
+  - id: review-agency-inquiries
+    title: Review permissioned agency inquiries
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: queue-inquiries}
+    why: Review recorded opt-ins before preparing one first reply for each agency inquiry.

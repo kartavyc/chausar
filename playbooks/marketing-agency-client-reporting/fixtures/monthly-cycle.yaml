@@ -1,0 +1,87 @@
+note: Fictional agency, clients and aggregate exports. References are local test labels.
+records:
+  - ref: inq
+    type: mar_intro
+    state: new
+    fields:
+      client_name: "Gull Fern Agency"
+      email: "hello@gullfern.example"
+      via: "referral"
+      permission_note: "Agency requested one reply on 2026-12-15"
+  - ref: agency
+    type: mar_engagement
+    state: scoped
+    fields:
+      client_name: "Lantern Garden"
+      email: "review@copperkite.example"
+      via: "inquiry"
+      agency_brand: "Copper Kite Studio"
+      channel_scope: "sessions,inquiries,spend"
+      authorisation: "Permit for Lantern Garden"
+      reviewer: "Agency account lead via private folder"
+      timezone: "Asia/Kolkata"
+      baseline_minutes: 84
+      risk: "none"
+  - ref: oct
+    type: mar_month
+    state: draft
+    fields:
+      label: "oct report"
+      engagement: "agency"
+      month: "2026-10"
+      revision: 1
+      deadline: "2026-11-04"
+      register: |-
+        {
+          "completed": "landing_review",
+          "next": "verify_tags",
+          "task_ref": "log-2026-10",
+          "rows": [
+            {"kpi": "sessions", "source": "ga4", "account": "ga4-private", "definition": "sessions-v1", "attribution": "event-date", "population": "sessions-all", "timezone": "Asia/Kolkata", "status": "final", "value": 1200, "ref": "ga4-export-2026-10", "from": "2026-10-01", "to": "2026-10-31", "captured": "2026-11-02"},
+            {"kpi": "inquiries", "source": "crm", "account": "crm-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 0, "ref": "crm-export-2026-10", "from": "2026-10-01", "to": "2026-10-31", "captured": "2026-11-02", "crosscheck": {"kpi": "inquiries", "source": "call_tracking", "account": "call_tracking-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 0, "ref": "call_tracking-export-2026-10", "from": "2026-10-01", "to": "2026-10-31", "captured": "2026-11-02", "mode": "mirror", "tolerance": 1}},
+            {"kpi": "spend", "source": "meta_ads", "account": "meta_ads-private", "definition": "spend-v1", "attribution": "event-date", "population": "spend-all", "timezone": "Asia/Kolkata", "status": "final", "value": 245000, "ref": "meta_ads-export-2026-10", "from": "2026-10-01", "to": "2026-10-31", "captured": "2026-11-02", "currency": "INR"}
+          ]
+        }
+      review_ref: "Agency review oct"
+  - ref: nov
+    type: mar_month
+    state: draft
+    fields:
+      label: "nov report"
+      engagement: "agency"
+      month: "2026-11"
+      revision: 1
+      deadline: "2026-12-04"
+      register: |-
+        {
+          "completed": "landing_review",
+          "next": "verify_tags",
+          "task_ref": "log-2026-11",
+          "rows": [
+            {"kpi": "sessions", "source": "ga4", "account": "ga4-private", "definition": "sessions-v1", "attribution": "event-date", "population": "sessions-all", "timezone": "Asia/Kolkata", "status": "final", "value": 1440, "ref": "ga4-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02"},
+            {"kpi": "inquiries", "source": "crm", "account": "crm-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 15, "ref": "crm-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "crosscheck": {"kpi": "inquiries", "source": "call_tracking", "account": "call_tracking-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 14, "ref": "call_tracking-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "mode": "mirror", "tolerance": 1}},
+            {"kpi": "spend", "source": "meta_ads", "account": "meta_ads-private", "definition": "spend-v1", "attribution": "event-date", "population": "spend-all", "timezone": "Asia/Kolkata", "status": "final", "value": 225000, "ref": "meta_ads-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02", "currency": "INR"}
+          ]
+        }
+      review_ref: "Agency review nov"
+  - ref: dec
+    type: mar_month
+    state: draft
+    fields:
+      label: "dec report"
+      engagement: "agency"
+      month: "2026-12"
+      revision: 1
+      deadline: "2027-01-04"
+      register: |-
+        {
+          "completed": "landing_review",
+          "next": "verify_tags",
+          "task_ref": "log-2026-12",
+          "rows": [
+            {"kpi": "sessions", "source": "ga4", "account": "ga4-private", "definition": "sessions-v2", "attribution": "event-date", "population": "sessions-all", "timezone": "Asia/Kolkata", "status": "final", "value": 960, "ref": "ga4-export-2026-12", "from": "2026-12-01", "to": "2026-12-31", "captured": "2027-01-02"},
+            {"kpi": "inquiries", "source": "crm", "account": "crm-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 21, "ref": "crm-export-2026-12", "from": "2026-12-01", "to": "2026-12-31", "captured": "2027-01-02", "crosscheck": {"kpi": "inquiries", "source": "call_tracking", "account": "call_tracking-private", "definition": "inquiries-v1", "attribution": "event-date", "population": "inquiries-all", "timezone": "Asia/Kolkata", "status": "final", "value": 20, "ref": "call_tracking-export-2026-12", "from": "2026-12-01", "to": "2026-12-31", "captured": "2027-01-02", "mode": "mirror", "tolerance": 1}},
+            {"kpi": "spend", "source": "meta_ads", "account": "meta_ads-private", "definition": "spend-v1", "attribution": "event-date", "population": "spend-all", "timezone": "Asia/Kolkata", "status": "final", "value": 230000, "ref": "meta_ads-export-2026-12", "from": "2026-12-01", "to": "2026-12-31", "captured": "2027-01-02", "currency": "INR"}
+          ]
+        }
+      review_ref: "Agency review dec"

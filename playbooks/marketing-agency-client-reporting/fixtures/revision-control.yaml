@@ -1,0 +1,73 @@
+note: Fictional agency, clients and aggregate exports. References are local test labels.
+records:
+  - ref: repeat-agency
+    type: mar_engagement
+    state: scoped
+    fields:
+      client_name: "Moss and Twine"
+      email: "review@copperkite.example"
+      via: "inquiry"
+      agency_brand: "Copper Kite Studio"
+      channel_scope: "sessions"
+      authorisation: "Permit for Moss and Twine"
+      reviewer: "Agency account lead via private folder"
+      timezone: "Asia/Kolkata"
+      baseline_minutes: 84
+      risk: "none"
+  - ref: original
+    type: mar_month
+    state: draft
+    fields:
+      label: "original report"
+      engagement: "repeat-agency"
+      month: "2026-10"
+      revision: 1
+      deadline: "2026-11-04"
+      register: |-
+        {
+          "completed": "landing_review",
+          "next": "verify_tags",
+          "task_ref": "log-2026-10",
+          "rows": [
+            {"kpi": "sessions", "source": "ga4", "account": "ga4-private", "definition": "sessions-v1", "attribution": "event-date", "population": "sessions-all", "timezone": "Asia/Kolkata", "status": "final", "value": 710, "ref": "ga4-export-2026-10", "from": "2026-10-01", "to": "2026-10-31", "captured": "2026-11-02"}
+          ]
+        }
+      review_ref: "Agency review original"
+  - ref: duplicate
+    type: mar_month
+    state: draft
+    fields:
+      label: "duplicate report"
+      engagement: "repeat-agency"
+      month: "2026-10"
+      revision: 1
+      deadline: "2026-11-04"
+      register: |-
+        {
+          "completed": "landing_review",
+          "next": "verify_tags",
+          "task_ref": "log-2026-10",
+          "rows": [
+            {"kpi": "sessions", "source": "ga4", "account": "ga4-private", "definition": "sessions-v1", "attribution": "event-date", "population": "sessions-all", "timezone": "Asia/Kolkata", "status": "final", "value": 710, "ref": "ga4-export-2026-10", "from": "2026-10-01", "to": "2026-10-31", "captured": "2026-11-02"}
+          ]
+        }
+      review_ref: "Agency review duplicate"
+  - ref: following
+    type: mar_month
+    state: draft
+    fields:
+      label: "following report"
+      engagement: "repeat-agency"
+      month: "2026-11"
+      revision: 1
+      deadline: "2026-12-04"
+      register: |-
+        {
+          "completed": "landing_review",
+          "next": "verify_tags",
+          "task_ref": "log-2026-11",
+          "rows": [
+            {"kpi": "sessions", "source": "ga4", "account": "ga4-private", "definition": "sessions-v1", "attribution": "event-date", "population": "sessions-all", "timezone": "Asia/Kolkata", "status": "final", "value": 858, "ref": "ga4-export-2026-11", "from": "2026-11-01", "to": "2026-11-30", "captured": "2026-12-02"}
+          ]
+        }
+      review_ref: "Agency review following"

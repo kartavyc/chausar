@@ -1,0 +1,87 @@
+types:
+  - name: mar_intro
+    title: Reporting desk introduction
+    plural: Reporting desk introductions
+    icon: inbox
+    description: An inquiry or referral where an agency contact asked for one reply.
+    title_field: client_name
+    fields:
+      - {name: client_name, title: Agency name, kind: text, required: true}
+      - {name: email, title: Supplied reply address, kind: email, required: true, sensitive: true}
+      - {name: via, title: Origin of request, kind: select, options: [inquiry, referral], required: true}
+      - {name: permission_note, title: Dated permission for one reply, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: new, explain: The owner can verify the introduction and prepare a first reply.}
+        - {name: processed, explain: A first reply is queued or an existing inquiry was found., final: true}
+        - {name: declined, explain: Permission was withdrawn or the introduction was declined., final: true}
+      transitions:
+        - {from: new, event: process, to: processed, by: [system, owner]}
+        - {from: new, event: decline, to: declined, by: [owner]}
+  - name: mar_engagement
+    title: Agency reporting engagement
+    plural: Agency reporting engagements
+    icon: briefcase
+    description: The authorized contract and reviewer for a single end client. Create a separate engagement for each end client.
+    title_field: client_name
+    fields:
+      - {name: client_name, title: Name of agency at inquiry or end client once scoped, kind: text, required: true}
+      - {name: email, title: Agency reviewer email, kind: email, required: true, sensitive: true}
+      - {name: via, title: Origin of inquiry, kind: select, options: [inquiry, referral], required: true}
+      - {name: introduction, title: Original introduction, kind: relation, to: mar_intro}
+      - {name: agency_brand, title: Client-facing agency name, kind: text}
+      - {name: channel_scope, title: Agreed sources and KPI questions, kind: long_text}
+      - {name: authorisation, title: Dated client permission and private handling agreement, kind: text, sensitive: true}
+      - {name: reviewer, title: Named agency reviewer and handoff channel, kind: text, sensitive: true}
+      - {name: timezone, title: Agreed IANA reporting timezone, kind: text}
+      - {name: baseline_minutes, title: Previous agency minutes per report, kind: integer}
+      - {name: risk, title: Prohibited request, kind: select, options: [none, inflate, no_permission, personal_data]}
+      - {name: customer, title: Paying agency organisation, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: inquiry, explain: The agency asked about the service.}
+        - {name: scoped, explain: "The agency named one client, sources and reviewer."}
+        - {name: active, explain: Written access and the terms were confirmed by the owner.}
+        - {name: closed, explain: Stop preparation and handoff under this engagement., final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoped, guard: "not empty(fields.channel_scope) and not empty(fields.agency_brand) and not empty(fields.reviewer) and coalesce(fields.risk, 'none') == 'none'", by: [owner]}
+        - {from: scoped, event: activate, to: active, guard: "not empty(fields.authorisation) and not empty(fields.customer) and not empty(fields.timezone) and coalesce(fields.risk, 'none') == 'none'", by: [owner]}
+        - {from: inquiry, event: close, to: closed, by: [owner]}
+        - {from: scoped, event: close, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+  - name: mar_month
+    title: Client reporting month
+    plural: Client reporting months
+    icon: calendar
+    description: One client-month or separately reviewed correction, with private source evidence and a client-safe copy.
+    title_field: label
+    fields:
+      - {name: label, title: Client month and revision, kind: text, required: true}
+      - {name: engagement, title: Authorized engagement, kind: relation, to: mar_engagement, required: true}
+      - {name: month, title: Reporting month as YYYY-MM, kind: text, required: true}
+      - {name: revision, title: Revision number starting at one, kind: integer, required: true}
+      - {name: deadline, title: Agency-agreed handoff date, kind: date, required: true}
+      - {name: register, title: Aggregate source and action register JSON, kind: long_text, sensitive: true}
+      - {name: snapshot, title: Approved evidence and metrics, kind: json, sensitive: true}
+      - {name: review_ref, title: Agency approval reference for the reviewed wording, kind: text, sensitive: true}
+      - {name: report_copy, title: Approved client report Markdown, kind: long_text}
+      - {name: gaps, title: KPIs provisional or withheld, kind: integer}
+      - {name: paired, title: KPIs with eligible month-over-month differences, kind: integer}
+      - {name: customer, title: Paying agency from approved engagement, kind: relation, to: organisation}
+      - {name: delivery_ref, title: Dated handoff in the private agency channel, kind: text, sensitive: true}
+      - {name: delivered_on, title: Handoff date in the workspace timezone, kind: date}
+      - {name: on_time, title: Dated handoff met the deadline, kind: boolean}
+      - {name: review_minutes, title: Actual agency preparation and review minutes, kind: integer}
+      - {name: saved_minutes, title: Prior agency minutes less actual minutes, kind: integer}
+      - {name: questions, title: Client questions logged after handoff, kind: integer}
+    states:
+      states:
+        - {name: draft, explain: Source data can be corrected and the report is awaiting agency review.}
+        - {name: approved, explain: The owner recorded the agency's approval of the exact reviewed text.}
+        - {name: delivered, explain: The owner logged the agency handoff. Later corrections have their own revision., final: true}
+        - {name: cancelled, explain: This version was abandoned and cannot be released., final: true}
+      transitions:
+        - {from: draft, event: approve_report, to: approved, guard: "not empty(fields.report_copy) and not empty(fields.snapshot) and not empty(fields.customer) and not empty(fields.review_ref) and fields.report_copy == fields.snapshot.report and fields.register == fields.snapshot.register", by: [system]}
+        - {from: approved, event: deliver, to: delivered, guard: "not empty(fields.delivery_ref) and not empty(fields.delivered_on) and fields.report_copy == fields.snapshot.report and fields.register == fields.snapshot.register", by: [system]}
+        - {from: draft, event: cancel, to: cancelled, by: [owner]}
+        - {from: approved, event: cancel, to: cancelled, by: [owner]}

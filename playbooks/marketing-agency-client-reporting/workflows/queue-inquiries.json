@@ -1,0 +1,431 @@
+{
+  "id": "queue-inquiries",
+  "title": "Queue permissioned inquiries",
+  "summary": "Find recorded referrals and inquiries awaiting a response. After confirming permission, prepare a single agency-facing note for approval.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "inbox",
+        "kind": "tool",
+        "title": "Find up to ten new permissioned introductions",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mar_intro",
+            "limit": 10,
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "new"
+              }
+            ],
+            "sort": [
+              {
+                "field": "created_at",
+                "dir": "asc"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review each introduction",
+        "config": {
+          "items": "{{ nodes.inbox.output.rows }}"
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "permission",
+        "kind": "condition",
+        "title": "Does the record show consent?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.permission_note }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Review the introduction",
+        "config": {
+          "question": "Check the dated opt-in for {{ item.fields.client_name }} and verify the supplied agency contact before preparing one reply.",
+          "choices": [
+            {
+              "id": "prepare",
+              "label": "Prepare one reply"
+            },
+            {
+              "id": "pass",
+              "label": "Leave in queue"
+            }
+          ],
+          "details": "{{ item.fields.permission_note }}"
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "find",
+        "kind": "tool",
+        "title": "Check for an existing engagement with this recipient",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mar_engagement",
+            "limit": 1,
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.fields.email | lower }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "already",
+        "kind": "condition",
+        "title": "Has the recipient already been recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.find.output.total }}",
+              "op": "gt",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "retry_original",
+        "kind": "condition",
+        "title": "Does the original introduction still need its reply?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.find.output.rows.0.fields.introduction | default('none') }}",
+              "op": "eq",
+              "to": "{{ item.id }}"
+            },
+            {
+              "value": "{{ nodes.find.output.rows.0.state }}",
+              "op": "eq",
+              "to": "inquiry"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the new engagement",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "mar_engagement",
+            "fields": {
+              "client_name": "{{ item.fields.client_name }}",
+              "email": "{{ item.fields.email | lower }}",
+              "via": "{{ item.fields.via }}",
+              "introduction": "{{ item.id }}"
+            }
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "engagement",
+        "kind": "tool",
+        "title": "Read the engagement for this introduction",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mar_engagement",
+            "limit": 2,
+            "where": [
+              {
+                "field": "introduction",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "unique",
+        "kind": "condition",
+        "title": "Is there exactly one engagement for the introduction?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.engagement.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Write the first reply",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.engagement.output.rows.0.id }}",
+            "message": "first-reply"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "prepare",
+        "kind": "tool",
+        "title": "Queue the reply for owner approval",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "address": "{{ nodes.engagement.output.rows.0.fields.email }}",
+              "channel": "email"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "mar_engagement",
+              "id": "{{ nodes.engagement.output.rows.0.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.note.output.subject }}",
+                "text": "{{ nodes.note.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_note",
+                    "is": "{{ item.fields.permission_note }}",
+                    "words": "The introduction permission is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.engagement.output.rows.0.id }}",
+                    "field": "state",
+                    "is": "inquiry",
+                    "words": "The engagement is still at the initial inquiry."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "is": "{{ item.fields.email }}",
+                    "words": "The address in the original introduction is unchanged."
+                  },
+                  {
+                    "id": "{{ nodes.engagement.output.rows.0.id }}",
+                    "field": "email",
+                    "is": "{{ nodes.engagement.output.rows.0.fields.email }}",
+                    "words": "The agency contact address is unchanged."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "processed",
+        "kind": "tool",
+        "title": "Record the prepared introduction",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "process"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "leave",
+        "kind": "end",
+        "title": "Leave the lead alone until permission is confirmed",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish reviewing this batch",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 350
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "inbox"
+      },
+      {
+        "from": "inbox",
+        "to": "each"
+      },
+      {
+        "from": "each",
+        "to": "permission",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      },
+      {
+        "from": "permission",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "permission",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "find",
+        "port": "prepare"
+      },
+      {
+        "from": "review",
+        "to": "leave",
+        "port": "pass"
+      },
+      {
+        "from": "find",
+        "to": "already"
+      },
+      {
+        "from": "already",
+        "to": "retry_original",
+        "port": "yes"
+      },
+      {
+        "from": "already",
+        "to": "create",
+        "port": "no"
+      },
+      {
+        "from": "retry_original",
+        "to": "engagement",
+        "port": "yes"
+      },
+      {
+        "from": "retry_original",
+        "to": "processed",
+        "port": "no"
+      },
+      {
+        "from": "create",
+        "to": "engagement"
+      },
+      {
+        "from": "engagement",
+        "to": "unique"
+      },
+      {
+        "from": "unique",
+        "to": "note",
+        "port": "yes"
+      },
+      {
+        "from": "unique",
+        "to": "leave",
+        "port": "no"
+      },
+      {
+        "from": "note",
+        "to": "prepare"
+      },
+      {
+        "from": "prepare",
+        "to": "processed"
+      }
+    ]
+  }
+}

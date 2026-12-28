@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Reporting desk agency inquiry mailbox
+    why: Prepare one response when an agency requested a reply or agreed to an introduction.
+    tools: []
+    optional: true
+    manual: Keep the inquiry queue paused and reply through the desk's agreed private channel. Client reports go to the agency reviewer by the agreed manual route.

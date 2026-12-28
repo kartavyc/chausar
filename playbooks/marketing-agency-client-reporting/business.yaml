@@ -1,0 +1,67 @@
+customer:
+  who: Small digital marketing agencies producing branded monthly reports for a portfolio of SME clients.
+  size: A team of two to fifteen with three or more client reports due each month and one named reviewer.
+  where: Start with agencies serving Indian small businesses and agree one reporting timezone and currency for each client.
+  buyer: The agency founder or account lead authorized to approve the data and client-facing copy.
+  signals:
+    - The first week goes into rebuilding the same deck from several exports.
+    - A new account or a late report exposed the lack of a reusable method and evidence trail.
+  not_for:
+    - Agencies that cannot document client authorization, require customer-level data, or ask to change numbers to meet a target.
+problem:
+  statement: Platform dashboards often measure different events. A hurried deck can silently compare unlike periods, mix attribution definitions or turn a missing feed into a zero.
+  cost: Staff time is spent pulling exports, tying out disputed figures and answering client questions after handoff.
+  alternatives:
+    - Continue with a spreadsheet and the agency's own reviewer or use a reporting dashboard subscription and keep reconciliation and explanations in house.
+outcome:
+  statement: Each client-month has an agency-branded draft, a private evidence register and a record of approval and handoff. Measure punctuality, withheld comparisons and agency review time.
+  measured_by: [delivered, on_time_rate, gaps, comparable, review_minutes, minutes_saved, questions]
+offer:
+  name: Monthly reporting desk for agencies
+  summary: Process agency-supplied aggregate exports into a client-safe report. Preserve source scope and the reason for any missing figure or comparison.
+  deliverables:
+    - {what: An agency-branded monthly Markdown report with observed movement and agreed actions., by: [prepare-month, handoff]}
+    - {what: A private register of source ranges and methods with a dated record of review and delivery., by: [source-intake, prepare-month, handoff]}
+  includes:
+    - {what: A reviewed replacement for a correction to a previously delivered month., by: [prepare-month, handoff]}
+  excludes:
+    - Automated platform collection, customer-level exports, dashboard hosting, PDF design, campaign changes and direct communication with the agency's clients.
+  cycle: One calendar month per client using the agency's deadline. Agree any partial handoff with the agency first.
+  pilot: Run one existing client-month in parallel with the agency's current process and record the actual preparation and review time.
+pricing:
+  model: One fixed fee per delivered original client-month. A correction to that report carries no second fee.
+  components:
+    - {id: month_report, label: Monthly client reporting, kind: fixed, price: report_fee, when: After recorded handoff of the original client-month report.}
+  guidance:
+    - Quote against the agency's measured preparation cost and confirm how to handle missing or late data before starting.
+    - Confirm the agreed fee and applicable tax before issuing any bill. The sample fee is for the local check.
+economics:
+  assumptions:
+    - {id: normalize, label: Desk minutes to check and enter exports, value: 35, unit: minutes, source: estimate, note: Time intake on three account months and log the number of exports.}
+    - {id: review, label: Review and reconciliation minutes, value: 20, unit: minutes, source: estimate, note: Time evidence review and client wording separately during the pilot.}
+    - {id: rework, label: Correction reserve, value: 15, unit: minutes, source: estimate, note: Replace with the average time logged against actual corrections.}
+    - {id: hourly, label: Desk labour cost, value: 600, unit: rupees per hour, source: estimate, note: Replace with the owner's loaded hourly cost.}
+    - {id: tools, label: Tool cost per delivered month, value: 150, unit: rupees, source: estimate, note: Allocate verified tool receipts over report months that benefited.}
+  formulas:
+    - {id: minutes, label: Budgeted minutes per client-month, expr: a.normalize + a.review + a.rework, unit: minutes}
+    - {id: direct_cost, label: Direct cost per client-month, expr: f.minutes / 60 * a.hourly + a.tools, unit: rupees}
+    - {id: contribution, label: Contribution before tax, expr: params.report_fee - f.direct_cost, unit: rupees}
+  sensitivity:
+    - Track extra time by cause when a source is late, a KPI changes, or the agency needs a correction. Requote future scope using those observations.
+limits:
+  - id: documented-access
+    kind: privacy
+    rule: Take aggregate data from an authorized agency reviewer and keep account IDs and evidence references private.
+    handling: Require an active authorized engagement. Route the approved report to the named agency reviewer through the agency's agreed channel.
+    sources: [workload-case, privacy-research]
+    enforced_by: [authorized_scope, client_boundary, agency_review]
+  - id: comparable-scope
+    kind: ethics
+    rule: A comparison requires the same source account, method, timezone and unit over two complete months. Treat platform and CRM outcomes as separate measures.
+    handling: Show the affected KPI as a new baseline, provisional or unavailable. Where a declared mirror source fails to tie out, withhold the primary figure pending reconciliation.
+    sources: [agency-survey, dashboard-alternative]
+    enforced_by: [client_boundary, agency_review]
+check_before_relying:
+  - The supplied workload examples are vendor research and case studies. Test the actual time saving and fee with your first agencies.
+  - The research cites secondary privacy commentary. Confirm current duties, the agency's authority and retention terms before handling any client data.
+  - Confirm current platform export permissions and product prices with the agency. The December research found conflicting subscription prices and did not establish a done-for-you market fee.

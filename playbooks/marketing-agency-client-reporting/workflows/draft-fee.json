@@ -1,0 +1,141 @@
+{
+  "id": "draft-fee",
+  "title": "Draft the original month fee",
+  "summary": "Create or reopen the Money draft for a delivered original report. Review and issuing stay with the owner.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the reporting desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "month",
+        "kind": "tool",
+        "title": "Read the selected delivered month",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.month_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "chargeable",
+        "kind": "condition",
+        "title": "Is this a delivered original report?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.month.output.type }}",
+              "op": "eq",
+              "to": "mar_month"
+            },
+            {
+              "value": "{{ nodes.month.output.state }}",
+              "op": "eq",
+              "to": "delivered"
+            },
+            {
+              "value": "{{ nodes.month.output.archived }}",
+              "op": "is_false"
+            },
+            {
+              "value": "{{ nodes.month.output.fields.revision }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.month.output.fields.delivery_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "bill",
+        "kind": "tool",
+        "title": "Draft the fee for that delivered client-month",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.month.output.id }}",
+            "rule": "original-month"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Review the draft or any missing billing details in Money",
+        "config": {},
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "A draft or correction does not qualify for a fee",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "month"
+      },
+      {
+        "from": "month",
+        "to": "chargeable"
+      },
+      {
+        "from": "chargeable",
+        "to": "bill",
+        "port": "yes"
+      },
+      {
+        "from": "chargeable",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "bill",
+        "to": "done"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "month_id",
+        "label": "Client reporting month record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

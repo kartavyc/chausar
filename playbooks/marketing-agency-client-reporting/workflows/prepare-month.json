@@ -1,0 +1,716 @@
+{
+  "id": "prepare-month",
+  "title": "Prepare an agency report",
+  "summary": "Validate owner-supplied totals against an earlier delivered month, render client-safe copy, and save only the wording the agency reviewer approved.",
+  "main": true,
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the reporting desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "month",
+        "kind": "tool",
+        "title": "Read the selected client-month",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.month_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is this the expected report stage?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.month.output.type }}",
+              "op": "eq",
+              "to": "mar_month"
+            },
+            {
+              "value": "{{ nodes.month.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            },
+            {
+              "value": "{{ nodes.month.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "agency",
+        "kind": "tool",
+        "title": "Read that client’s agency engagement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.month.output.fields.engagement }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check the active authorized scope",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authorized_scope",
+            "record": "{{ nodes.agency.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "authorized",
+        "kind": "condition",
+        "title": "Can this engagement proceed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "already",
+        "kind": "end",
+        "title": "Leave this record at its current stage",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Keep the report private until the engagement is authorized",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "period",
+        "kind": "code",
+        "title": "Calculate complete calendar windows",
+        "config": {
+          "code": "const value = input.month;\nif (!/^20\\d\\d-(0[1-9]|1[0-2])$/u.test(value)) return {ok:false};\nconst [year,month] = value.split('-').map(Number);\nfunction date(m,d) { return new Date(Date.UTC(year,m,d)).toISOString().slice(0,10); }\nreturn {ok:true,start:value+'-01',end:date(month,0),priorMonth:date(month-2,1).slice(0,7)};",
+          "input": {
+            "month": "{{ nodes.month.output.fields.month }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "valid_period",
+        "kind": "condition",
+        "title": "Is the month YYYY-MM?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.period.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "history",
+        "kind": "tool",
+        "title": "Read client month and prior month revisions",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mar_month",
+            "limit": 201,
+            "where": [
+              {
+                "field": "engagement",
+                "op": "eq",
+                "value": "{{ nodes.month.output.fields.engagement }}"
+              },
+              {
+                "field": "month",
+                "op": "in",
+                "value": [
+                  "{{ nodes.month.output.fields.month }}",
+                  "{{ nodes.period.output.result.priorMonth }}"
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "score",
+        "kind": "code",
+        "title": "Reconcile evidence and eligible comparisons",
+        "config": {
+          "code": "const {month, engagement, history, now} = input;\nconst f = month.fields, e = engagement.fields;\nfunction stop(message) { return {ok: false, message}; }\nfunction plainName(s) {\n  return typeof s === 'string' && s.length <= 100 &&\n    /^[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} &.'()-]*$/u.test(s);\n}\nfunction token(s) { return typeof s === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/u.test(s); }\nfunction day(s) {\n  if (typeof s !== 'string' || !/^\\d{4}-\\d\\d-\\d\\d$/u.test(s)) return false;\n  const n = Date.parse(s);\n  return Number.isFinite(n) && new Date(n).toISOString().slice(0,10) === s;\n}\nfunction whole(n) { return Number.isSafeInteger(n) && n >= 0 && n <= 1000000000000; }\nconst {start, end, priorMonth} = input.period;\nconst today = String(now).slice(0,10);\nif (!plainName(e.client_name) || !plainName(e.agency_brand) ||\n    !/^(?:UTC|[A-Za-z_]+(?:\\/[A-Za-z_+-]+)+)$/u.test(e.timezone || '')) {\n  return stop('Confirm the client and agency display names and the reporting timezone.');\n}\nif (end >= today || !day(f.deadline) || f.deadline <= end ||\n    !Number.isSafeInteger(f.revision) || f.revision < 1 || f.revision > 100) {\n  return stop('Use a finished calendar month, a deadline after month-end and a revision from 1 to 100.');\n}\nif (history.total > history.rows.length) return stop('Review duplicate revisions before calculating this month.');\nconst rows = history.rows.filter(r => r.id !== month.id && r.state !== 'cancelled');\nconst siblings = rows.filter(r => r.fields.month === f.month);\nif (siblings.some(r => r.state !== 'delivered')) return stop('Resolve the other open record for this client-month before approval.');\nconst delivered = siblings.sort((a,b) => a.fields.revision - b.fields.revision);\nif (delivered.length !== f.revision - 1 || delivered.some((r,i) =>\n    r.fields.revision !== i + 1 || !r.fields.snapshot || !r.fields.delivery_ref)) {\n  return stop('Use revision one for a new month or the next unused revision after the last delivered copy.');\n}\nconst prior = rows.filter(r => r.state === 'delivered' && r.fields.month === priorMonth)\n  .sort((a,b) => b.fields.revision - a.fields.revision);\nif (prior.some((r,i) => i && r.fields.revision === prior[i - 1].fields.revision) ||\n    (prior.length && !prior[0].fields.snapshot)) {\n  return stop('Resolve the previous month’s delivered revision before comparing results.');\n}\nconst baseline = prior[0] || null;\nconst previous = baseline ? baseline.fields.snapshot.metrics : [];\nif (!Array.isArray(previous)) return stop('The delivered baseline does not have a valid KPI snapshot.');\nlet reg;\nif ((f.register || '').length > 24000) return stop('Keep the register to the approved aggregate rows and short evidence references.');\ntry { reg = JSON.parse(f.register || ''); } catch {\n  return stop('Add the aggregate register JSON before preparing a report.');\n}\nconst spec = {\n  sessions: {label: 'Website sessions', providers: ['ga4'], unit: 'count'},\n  inquiries: {label: 'Recorded inquiries', providers: ['crm', 'call_tracking'], unit: 'count'},\n  clicks: {label: 'Search clicks', providers: ['search_console'], unit: 'count'},\n  spend: {label: 'Paid media spend', providers: ['meta_ads','google_ads'], unit: 'currency'}\n};\nconst sources = {\n  ga4: 'GA4', crm: 'CRM', call_tracking: 'Call tracking', search_console: 'Search Console',\n  meta_ads: 'Meta Ads', google_ads: 'Google Ads'\n};\nconst missingReasons = {\n  access_lost: 'the export required agency access',\n  not_supplied: 'an export was unavailable',\n  thresholded: 'the source withheld the total'\n};\nconst work = {\n  tags_checked: 'The agency checked measurement tags.',\n  landing_review: 'The agency reviewed the campaign landing page.',\n  creative_refresh: 'The agency refreshed campaign creative.',\n  no_entry: 'No completed action was supplied for this report.'\n};\nconst plans = {\n  verify_tags: 'Check the agreed events against the agency’s measurement plan.',\n  review_landing: 'Review the main landing page with the agency account team.',\n  maintain: 'Maintain the current plan and review the next full month.'\n};\nif (!reg || !Array.isArray(reg.rows) || !reg.rows.length || reg.rows.length > 4 ||\n    !Object.hasOwn(work, reg.completed) || !Object.hasOwn(plans, reg.next) ||\n    !token(reg.task_ref) || (f.revision > 1 && !token(reg.correction_ref))) {\n  return stop('Supply one to four agreed KPI rows, an action from the task log and a correction reference for any replacement.');\n}\nfunction reading(row, id, providerList, unit) {\n  if (!row || !providerList.includes(row.source) || !token(row.account) ||\n      !token(row.definition) || !token(row.attribution) || !token(row.population) ||\n      row.timezone !== e.timezone ||\n      (unit === 'currency' ? !['INR','USD','GBP','EUR'].includes(row.currency) : row.currency != null)) {\n    throw new Error('Check the source, account alias, definition, attribution, population, timezone and unit for ' + id + '.');\n  }\n  const key = [row.source,row.account,row.definition,row.attribution,row.population,row.timezone,row.currency || 'count'].join('|');\n  const evidence = {source: row.source, account: row.account, definition: row.definition,\n    attribution: row.attribution, population: row.population, timezone: row.timezone,\n    currency: row.currency || null, key, status: row.status};\n  if (row.status === 'missing') {\n    if (!Object.hasOwn(missingReasons, row.reason) || row.value != null) {\n      throw new Error('A missing result needs a reason and no numeric value for ' + id + '.');\n    }\n    return {...evidence, value: null, reason: missingReasons[row.reason]};\n  }\n  if (!['final','provisional'].includes(row.status) || !whole(row.value) || !token(row.ref) ||\n      !day(row.from) || !day(row.to) || row.from > row.to || !day(row.captured) ||\n      row.captured < row.to || row.captured > today || (row.status === 'final' && row.captured <= end)) {\n    throw new Error('Check the export value, coverage dates, capture date and evidence reference for ' + id + '.');\n  }\n  const dates = {from: row.from, to: row.to, captured: row.captured, ref: row.ref};\n  if (row.from !== start || row.to !== end) {\n    return {...evidence, ...dates, raw: row.value, status: 'withheld', value: null,\n      reason: 'the export used a different date range'};\n  }\n  return {...evidence, ...dates, value: row.value};\n}\nfunction display(value, currency) {\n  function grouped(n) { return String(n).replace(/\\B(?=(\\d{3})+(?!\\d))/gu, ','); }\n  if (!currency) return grouped(value);\n  return currency + ' ' + grouped(Math.floor(value / 100)) + '.' + String(value % 100).padStart(2,'0');\n}\nfunction sign(value) { return value < 0 ? '−' : '+'; }\nconst agreed = e.channel_scope.split(',').map(k => k.trim());\nif (agreed.length !== reg.rows.length || new Set(agreed).size !== agreed.length ||\n    !reg.rows.every(r => r && agreed.includes(r.kpi))) {\n  return stop('Include exactly one row for each agreed KPI, even when its export is missing.');\n}\nconst ids = new Set(), metrics = [], lines = [], insights = [];\nlet gaps = 0, paired = 0, visible = 0, disputes = 0;\ntry {\n  for (const row of reg.rows) {\n    if (!row || !Object.hasOwn(spec, row.kpi) || ids.has(row.kpi)) {\n      return stop('Each supported KPI may appear only once in a report.');\n    }\n    ids.add(row.kpi);\n    const s = spec[row.kpi];\n    const primary = reading(row, row.kpi, s.providers, s.unit);\n    let {status, value, reason} = primary;\n    let secondary = null, reconciliation = null;\n    if (row.crosscheck != null) {\n      const c = row.crosscheck;\n      if (row.kpi !== 'inquiries' || !['mirror','separate'].includes(c.mode) ||\n          (c.mode === 'mirror' && (!whole(c.tolerance) || c.tolerance > 100))) {\n        return stop('Only inquiries support a cross-check. Choose separate or declare a mirror tolerance of 0 to 100 records.');\n      }\n      secondary = reading(c, 'inquiry cross-check', ['call_tracking','meta_ads','google_ads','crm'], 'count');\n      if (secondary.source === primary.source && secondary.account === primary.account) {\n        return stop('Use an independent export for the inquiry cross-check.');\n      }\n      if (c.mode === 'mirror') {\n        if (['definition','attribution','population','timezone'].some(k => primary[k] !== secondary[k])) {\n          return stop('A mirror must use the same definition, attribution, population and timezone. Correct the setup or classify the source as separate.');\n        }\n        const difference = value === null || secondary.value === null ? null : value - secondary.value;\n        reconciliation = {mode: c.mode, tolerance: c.tolerance, difference, outcome: 'matched'};\n        if (status !== 'final' || secondary.status !== 'final' || Math.abs(difference) > c.tolerance) {\n          reconciliation.outcome = difference !== null && Math.abs(difference) > c.tolerance ? 'disputed' : 'incomplete';\n          status = 'withheld';\n          value = null;\n          reason = reconciliation.outcome === 'disputed' ? 'the two sources disagree on the agreed inquiry total' :\n            'the agreed source cross-check could not be completed';\n          if (reconciliation.outcome === 'disputed') disputes++;\n        }\n      } else {\n        reconciliation = {mode: 'separate', outcome: 'different_measure'};\n        insights.push('- ' + sources[secondary.source] + ' is used for a separate inquiry measure and has not been added to the ' + sources[primary.source] + ' count.' +\n          (secondary.status === 'final' ? '' : ' Its export was incomplete or unavailable for this period.'));\n      }\n    }\n    const key = primary.key + (reconciliation?.mode === 'mirror' ? '|mirror|' + secondary.key + '|' + reconciliation.tolerance : '');\n    const old = previous.find(m => m.kpi === row.kpi);\n    let comparison = {status: 'baseline'};\n    let trend = 'Starts a baseline for this measure.';\n    if (status !== 'final') {\n      comparison = {status: 'withheld'};\n      trend = 'Comparison withheld.';\n      gaps++;\n    } else if (old && old.key !== key) {\n      comparison = {status: 'changed'};\n      trend = 'New baseline because the measurement method changed.';\n    } else if (old && old.status === 'final') {\n      const delta = value - old.value;\n      const percent = old.value === 0 ? null : delta / old.value * 100;\n      comparison = {status: 'paired', previous: old.value, delta, percent};\n      trend = 'Previous month ' + display(old.value, primary.currency) + '. ' +\n        (delta === 0 ? 'Unchanged' : 'Change ' + sign(delta) + display(Math.abs(delta), primary.currency)) + '. ' +\n        (percent === null ? 'A zero baseline has no percentage change.' : (percent === 0 ? '' : sign(percent)) + Math.abs(percent).toFixed(1) + '% versus the previous month.');\n      paired++;\n    } else if (baseline) {\n      trend = 'Starts a baseline because the previous month has no verified comparable value.';\n    }\n    const current = value === null ? 'Unavailable (' + reason + ')' :\n      display(value, primary.currency) + (status === 'provisional' ? ' (provisional)' : '');\n    const describedSource = sources[primary.source] + (reconciliation?.mode === 'mirror' ? (status === 'withheld' ? ', cross-check with ' : ' checked against ') + sources[secondary.source] : '');\n    lines.push('- **' + s.label + '** (' + describedSource + ') · ' + current + '. ' + trend);\n    if (value !== null) visible++;\n    metrics.push({kpi: row.kpi, key, value, status, comparison, primary, secondary, reconciliation});\n  }\n} catch (err) { return stop(err.message); }\nif (!visible) return stop('Every agreed KPI is withheld. Resolve at least one source before preparing a report.');\ninsights.unshift('- ' + (paired ? paired + ' of ' + metrics.length + ' headline figures have a like-for-like comparison.' :\n  'This report establishes a starting point or records coverage gaps. A comparable change is unavailable.'));\nif (gaps) insights.push('- ' + gaps + ' headline figures are provisional or unavailable. Use those lines to track follow-up before drawing conclusions.');\nconst followup = disputes ? 'Reconcile the disputed inquiry totals with the agency before using a replacement.' :\n  gaps ? 'Confirm the outstanding source coverage before using the affected figures for decisions.' :\n  'Keep the same source definitions for the next full reporting period.';\nconst historyKey = JSON.stringify(history.rows.map(r => [r.id,r.version]).sort());\nreturn {ok: true, gaps, paired, disputes, historyKey,\n  snapshot: {metrics, prior: baseline ? {id: baseline.id, revision: baseline.fields.revision, month: priorMonth} : null,\n    priorMonth, priorMetrics: baseline ? JSON.stringify(previous) : null, replaces: delivered.length ? delivered[delivered.length - 1].id : null,\n    register: f.register, engagementVersion: engagement.version, reviewRef: f.review_ref || null,\n    month: f.month, revision: f.revision, deadline: f.deadline, engagementId: engagement.id,\n    taskRef: reg.task_ref, correctionRef: reg.correction_ref || null},\n  draft: {client:e.client_name, agency:e.agency_brand, month:f.month, revision:f.revision,\n    replacement: delivered.length ? ' · Replaces revision ' + (f.revision - 1) + ' for this month.' : '',\n    timezone:e.timezone, start, end, results:lines.join('\\n'), insights:insights.join('\\n'),\n    completed:work[reg.completed], next:plans[reg.next], followup}};",
+          "input": {
+            "month": "{{ nodes.month.output }}",
+            "engagement": "{{ nodes.agency.output }}",
+            "history": "{{ nodes.history.output }}",
+            "period": "{{ nodes.period.output.result }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Does any usable evidence remain?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.score.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "Review these evidence gaps",
+        "config": {
+          "question": "{{ nodes.score.output.result.message }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the register"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "fix_period",
+        "kind": "human",
+        "title": "Use a complete calendar month",
+        "config": {
+          "question": "Enter the reporting month as YYYY-MM on the report record.",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the month record"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Render the agency-branded client report",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "message": "client-report",
+            "record": "{{ nodes.month.output.id }}",
+            "since_last_report": true,
+            "with": {
+              "draft": "{{ nodes.score.output.result.draft }}"
+            }
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 350
+        }
+      },
+      {
+        "id": "wording",
+        "kind": "tool",
+        "title": "Check the client copy boundary",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "client_boundary",
+            "record": "{{ nodes.month.output.id }}",
+            "text": "{{ nodes.report.output.body }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 350
+        }
+      },
+      {
+        "id": "safe",
+        "kind": "condition",
+        "title": "Is the rendered wording eligible for review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.wording.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 350
+        }
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "title": "Review the exact client wording",
+        "config": {
+          "question": "Compare the source evidence and agreed KPI map with this copy. Confirm that the agency approved this exact version and that its dated review reference is on the record. For any provisional or unavailable figure, choose partial approval only when the agency agreed to the named gaps.",
+          "choices": [
+            {
+              "id": "approve",
+              "label": "Approve complete report"
+            },
+            {
+              "id": "partial",
+              "label": "Approve with named gaps"
+            },
+            {
+              "id": "hold",
+              "label": "Keep as draft"
+            }
+          ],
+          "details": "{{ nodes.report.output.body }}"
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "correct_choice",
+        "kind": "condition",
+        "title": "Did the choice and recorded review match the report?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.month.output.fields.review_ref | default('') }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ (nodes.approve.output.choice == 'approve' and nodes.score.output.result.gaps == 0) or (nodes.approve.output.choice == 'partial' and nodes.score.output.result.gaps > 0) }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 525
+        }
+      },
+      {
+        "id": "fresh_agency",
+        "kind": "tool",
+        "title": "Check the engagement has not changed",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.agency.output.id }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 525
+        }
+      },
+      {
+        "id": "fresh_history",
+        "kind": "tool",
+        "title": "Read client month and prior month revisions",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mar_month",
+            "limit": 201,
+            "where": [
+              {
+                "field": "engagement",
+                "op": "eq",
+                "value": "{{ nodes.month.output.fields.engagement }}"
+              },
+              {
+                "field": "month",
+                "op": "in",
+                "value": [
+                  "{{ nodes.month.output.fields.month }}",
+                  "{{ nodes.period.output.result.priorMonth }}"
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 525
+        }
+      },
+      {
+        "id": "same",
+        "kind": "code",
+        "title": "Recheck the inputs consulted before review",
+        "config": {
+          "code": "return input.original === input.fresh.version &&\n  !input.fresh.archived && input.history.total === input.history.rows.length &&\n  JSON.stringify(input.history.rows.map(r => [r.id,r.version]).sort()) === input.key;",
+          "input": {
+            "original": "{{ nodes.agency.output.version }}",
+            "fresh": "{{ nodes.fresh_agency.output }}",
+            "history": "{{ nodes.fresh_history.output }}",
+            "key": "{{ nodes.score.output.result.historyKey }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 525
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Does this decision still apply?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 525
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the approved copy at the reviewed record version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.month.output.id }}",
+            "version": "{{ nodes.month.output.version }}",
+            "fields": {
+              "report_copy": "{{ nodes.report.output.body }}",
+              "snapshot": "{{ nodes.approved_snapshot.output.result }}",
+              "gaps": "{{ nodes.score.output.result.gaps }}",
+              "paired": "{{ nodes.score.output.result.paired }}",
+              "customer": "{{ nodes.agency.output.fields.customer }}"
+            }
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 700
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "approved_snapshot",
+        "kind": "code",
+        "title": "Bind the exact copy to its evidence",
+        "config": {
+          "code": "return {...input.snapshot, report:input.report.trim()};",
+          "input": {
+            "snapshot": "{{ nodes.score.output.result.snapshot }}",
+            "report": "{{ nodes.report.output.body }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 700
+        }
+      },
+      {
+        "id": "record_approval",
+        "kind": "tool",
+        "title": "Record the review decision",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.month.output.id }}",
+            "event": "approve_report"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 700
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Approved copy is ready for private agency handoff",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 700
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Keep the report as a draft and review the reference, gaps and wording",
+        "config": {},
+        "position": {
+          "x": 1120,
+          "y": 700
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Review again because the report inputs changed",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 700
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "month"
+      },
+      {
+        "from": "month",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "agency",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "already",
+        "port": "no"
+      },
+      {
+        "from": "agency",
+        "to": "scope"
+      },
+      {
+        "from": "scope",
+        "to": "authorized"
+      },
+      {
+        "from": "save",
+        "to": "stale",
+        "port": "error"
+      },
+      {
+        "from": "authorized",
+        "to": "period",
+        "port": "yes"
+      },
+      {
+        "from": "authorized",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "period",
+        "to": "valid_period"
+      },
+      {
+        "from": "valid_period",
+        "to": "history",
+        "port": "yes"
+      },
+      {
+        "from": "valid_period",
+        "to": "fix_period",
+        "port": "no"
+      },
+      {
+        "from": "history",
+        "to": "score"
+      },
+      {
+        "from": "score",
+        "to": "ready"
+      },
+      {
+        "from": "ready",
+        "to": "report",
+        "port": "yes"
+      },
+      {
+        "from": "ready",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "fix_period",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "report",
+        "to": "wording"
+      },
+      {
+        "from": "wording",
+        "to": "safe"
+      },
+      {
+        "from": "safe",
+        "to": "approve",
+        "port": "yes"
+      },
+      {
+        "from": "safe",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "approve",
+        "to": "correct_choice",
+        "port": "approve"
+      },
+      {
+        "from": "approve",
+        "to": "correct_choice",
+        "port": "partial"
+      },
+      {
+        "from": "approve",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "correct_choice",
+        "to": "fresh_agency",
+        "port": "yes"
+      },
+      {
+        "from": "correct_choice",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "fresh_agency",
+        "to": "fresh_history"
+      },
+      {
+        "from": "fresh_history",
+        "to": "same"
+      },
+      {
+        "from": "same",
+        "to": "unchanged"
+      },
+      {
+        "from": "unchanged",
+        "to": "approved_snapshot",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "approved_snapshot",
+        "to": "save"
+      },
+      {
+        "from": "save",
+        "to": "record_approval"
+      },
+      {
+        "from": "record_approval",
+        "to": "done"
+      },
+      {
+        "from": "record_approval",
+        "to": "stale",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "month_id",
+        "label": "Client reporting month record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

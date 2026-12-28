@@ -1,0 +1,37 @@
+metrics:
+  - {id: delivered, title: Original reports handed off, definition: Original client-month reports with a recorded handoff., query: {type: mar_month, where: [{field: state, op: eq, value: delivered}, {field: revision, op: eq, value: 1}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: on_time, title: Original handoffs on time, definition: Original reports handed off on or before the recorded deadline., query: {type: mar_month, where: [{field: state, op: eq, value: delivered}, {field: revision, op: eq, value: 1}, {field: on_time, op: eq, value: true}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: on_time_rate, title: Original handoffs on time, definition: Share of handed-off originals delivered on or before the deadline., expr: "m.on_time / max(m.delivered, 1) * 100", unit: percent, good: up}
+  - {id: gaps, title: Original reports with coverage gaps, definition: Approved and delivered originals with at least one unavailable or provisional KPI., query: {type: mar_month, where: [{field: state, op: in, value: [approved, delivered]}, {field: revision, op: eq, value: 1}, {field: gaps, op: gt, value: 0}], measures: [{fn: count, as: count}]}, unit: count, good: down}
+  - {id: comparable, title: Original reports with a comparison, definition: Approved and delivered originals with at least one eligible month-over-month metric., query: {type: mar_month, where: [{field: state, op: in, value: [approved, delivered]}, {field: revision, op: eq, value: 1}, {field: paired, op: gt, value: 0}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+  - {id: review_minutes, title: Average agency minutes per original report, definition: Average of actual preparation and review minutes entered at handoff., query: {type: mar_month, where: [{field: state, op: eq, value: delivered}, {field: revision, op: eq, value: 1}], measures: [{fn: avg, field: review_minutes, as: average}]}, unit: minutes, good: down}
+  - {id: minutes_saved, title: Average agency minutes saved, definition: Average difference versus the agency's recorded benchmark among delivered originals with known prior time., query: {type: mar_month, where: [{field: state, op: eq, value: delivered}, {field: revision, op: eq, value: 1}, {field: saved_minutes, op: not_empty}], measures: [{fn: avg, field: saved_minutes, as: average}]}, unit: minutes, good: up}
+  - {id: questions, title: Average client questions per original report, definition: Average question count across original reports for which the agency supplied a count including an observed zero., query: {type: mar_month, where: [{field: state, op: eq, value: delivered}, {field: revision, op: eq, value: 1}, {field: questions, op: not_empty}], measures: [{fn: avg, field: questions, as: average}]}, unit: count, good: down}
+dashboards:
+  - id: reports
+    title: Agency reporting desk
+    pages:
+      - id: operations
+        title: Monthly report handoffs
+        widgets:
+          - {id: delivered, kind: stat, title: Original reports handed off, metric: delivered, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: on_time, kind: stat, title: On-time handoffs, metric: on_time, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: gaps, kind: stat, title: Reports with coverage gaps, metric: gaps, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: comparable, kind: stat, title: Reports with comparison, metric: comparable, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - {id: saved, kind: stat, title: Average agency minutes saved, metric: minutes_saved, layout: {x: 0, y: 2, w: 6, h: 2}}
+          - {id: questions, kind: stat, title: Average client questions, metric: questions, layout: {x: 6, y: 2, w: 6, h: 2}}
+improvement:
+  - id: discrepancies
+    cadence: monthly
+    reads: [gaps, comparable, on_time_rate, questions]
+    question: Which source delays and comparison caveats account for the agency's repeat questions or held reports?
+    who: owner
+    may_change:
+      - Revise private intake instructions and agree a named owner for each late export.
+  - id: timing
+    cadence: quarterly
+    reads: [delivered, review_minutes, minutes_saved]
+    question: What preparation effort and review time did the agency measure against its former process?
+    who: owner
+    may_change:
+      - Refine future quotes and review capacity from actual reported minutes.

@@ -1,0 +1,51 @@
+format: 1
+id: marketing-agency-client-reporting
+version: 0.1.0
+title: Marketing agency client reporting
+summary: Compare eligible month-end metrics from agency-supplied aggregate exports, resolve conflicting source totals and prepare a white-label report for agency approval.
+category: marketing
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: bar-chart
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards]}
+parameters:
+  - {id: desk_name, kind: text, question: What name signs engagement notes to agencies?, sample: Paper Finch Reporting, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which mailbox replies to agency inquiries?, sample: con_desk, shareable: false}
+  - {id: report_fee, kind: money, question: What fixed fee do you quote for one original client-month?, sample: "3200"}
+  - {id: due_days, kind: integer, question: How many days does the agency have to pay?, default: 14}
+  - {id: tax_treatment, kind: select, question: Which tax treatment has your accountant confirmed?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What rate applies when GST is added?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: What is the accountant-confirmed HSN or SAC code?, required: false, sample: "998399"}
+  - {id: reverse_charge, kind: boolean, question: Has the accountant confirmed reverse charge?, default: false}
+permissions:
+  - {id: review-inquiry-replies, title: Review every permissioned first reply, why: The desk may draft one reply for an agency that asked to hear from it., rule: ask, tools: [outreach.start]}
+  - {id: review-invoice-issue, title: Review the service invoice before issuing, why: The owner checks the actual agreed fee and tax against the draft., rule: ask, tools: [money.invoice_issue]}
+sources:
+  - id: agency-survey
+    title: Marketing agency client reporting benchmarks
+    publisher: AgencyAnalytics
+    url: https://agencyanalytics.com/blog/marketing-agency-benchmarks-client-reporting-trends
+    review_by: "2027-10-31"
+    supports: The supplied December 2026 note cites a vendor survey of 121 agencies with varying preparation times. It does not establish time saved by this service.
+  - id: workload-case
+    title: Marketing agency reporting
+    publisher: Whatagraph
+    url: https://whatagraph.com/blog/articles/marketing-agency-reporting
+    review_by: "2027-10-31"
+    supports: The supplied note cites a vendor case of high preparation time across a portfolio. Treat it as an example of repeated work.
+  - id: dashboard-alternative
+    title: AgencyAnalytics alternatives review
+    publisher: DashThis
+    url: https://dashthis.com/alternatives/agency-analytics/
+    review_by: "2027-10-31"
+    supports: The supplied note cites this competitor-authored listing as a dashboard subscription alternative and records a USD 12 to 20 price range per client-month. Verify current plan and inclusions before quoting.
+  - id: privacy-research
+    title: Analysis of India's DPDP Act and Rules
+    publisher: Taxmann
+    url: https://www.taxmann.com/post/blog/analysis-indias-dpdp-act-and-rules/
+    review_by: "2027-10-31"
+    supports: Secondary commentary identified in the supplied note. Obtain current advice before relying on dates or duties.
+changes:
+  - "0.1.0: aggregate intake, month comparisons, discrepancy review, white-label Markdown and handoff-gated drafts."

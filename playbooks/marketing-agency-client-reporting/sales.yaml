@@ -1,0 +1,54 @@
+channels:
+  - id: inquiry
+    title: Agency reporting inquiry
+    why: Teams rebuilding month-end decks sometimes request a sample when a reporting deadline slips.
+    steps:
+      - Offer a fictional sample at a local agency event or through existing inbound channels.
+      - Record the dated inquiry and the address supplied for the reply.
+    limits:
+      - Prepare one first reply for a contact who asked. Honour withdrawal and keep client records out of the sample.
+    messages: [first-reply, scope-quote]
+  - id: referral
+    title: Referrals from independent media buyers or website studios
+    why: These partners often see an account team spend time explaining mismatched lead and campaign counts.
+    steps:
+      - Ask the partner to obtain permission before passing the agency's contact.
+      - Add the introduction with provenance and confirm the request before enqueuing the reply.
+    limits:
+      - Use the supplied address for the agreed introduction. Never scrape an agency directory or community member list.
+    messages: [first-reply]
+research:
+  - {id: check-portfolio, step: Confirm which end client and report workflow the agency wants to pilot., source: Agency inquiry and agreed pilot notes., fills: [mar_engagement.client_name], rule: Use one authorized client per reporting engagement.}
+  - {id: check-channels, step: Ask which exports and KPI definitions the account lead needs each month., source: Current agency reporting checklist., fills: [mar_engagement.channel_scope], rule: Require a defined source for each in-scope KPI.}
+  - {id: find-decision-maker, step: Confirm who at the agency approves wording and how they receive it., source: Agency's designated reviewer and private channel., fills: [mar_engagement.reviewer], rule: Route delivery through the agency.}
+qualification:
+  type: mar_engagement
+  rules:
+    - {id: audience, when: "not empty(fields.agency_brand)", points: 2, reason: The agency has chosen the display name for its report.}
+    - {id: source, when: "not empty(fields.channel_scope)", points: 2, reason: The agency can name the expected data and KPIs.}
+    - {id: decision, when: "not empty(fields.reviewer)", points: 2, reason: A named account reviewer can sign off the report.}
+  disqualify:
+    - {id: unsupported, when: "in(fields.risk, ['inflate', 'no_permission', 'personal_data'])", reason: "Decline inflated figures, unauthorized data and customer-level records."}
+  tiers:
+    - {id: fit, min: 6, action: Confirm data permission and quote one agency-reviewed pilot month.}
+    - {id: intake, min: 0, action: "Ask for the missing scope, reviewer or brand before quoting."}
+process:
+  - {id: inquiry, state: mar_engagement.inquiry, goal: Acknowledge a permissioned first inquiry., actions: [Verify the consent to one reply and confirm there is one client to pilot.], owner: owner, messages: [first-reply], exit: Scope the named end client or close the request.}
+  - {id: scope, state: mar_engagement.scoped, goal: Agree the delivery and financial terms., actions: [Confirm permitted aggregate exports and a named reviewer before activating.], owner: owner, messages: [scope-quote], exit: Record the accepted quote and private processing scope before proceeding.}
+  - {id: active, state: mar_engagement.active, goal: Collect current month evidence and record the launch deadline., actions: [Give the reviewer the export checklist and agree how a partial report is approved.], owner: owner, messages: [source-request, client-report], exit: Continue while authorized or close if the engagement ends.}
+onboarding:
+  type: mar_engagement
+  message: source-request
+  form:
+    - {field: agency_brand, label: Which agency name goes on the client report?, sample: Copper Kite Studio, missing: Provide the approved agency display name.}
+    - {field: channel_scope, label: Which supported KPI IDs belong in the report?, sample: "sessions,inquiries,spend", missing: Confirm the metrics in the agreed plan.}
+    - {field: timezone, label: What timezone do the exports use?, sample: Asia/Kolkata, missing: Confirm the shared reporting timezone.}
+    - {field: reviewer, label: Who signs off and how do they receive the copy?, sample: Account lead through private client folder, missing: Name a responsible agency reviewer and handoff route., sensitive: true}
+    - {field: authorisation, label: Where is written client authority recorded?, sample: "Fictional scope approval 2026-11-02", missing: Reference the dated client permission., sensitive: true}
+  required:
+    - {id: dates, what: Full-month export coverage and agency-agreed deadline., why: Short date ranges and late exports can misstate changes., how: Record the timezone and the actual start and end date on each KPI row., until: Hold any ambiguous metric.}
+    - {id: decision, what: The agency's preferred explanation and client contact arrangement., why: The agency handles all client questions., how: Confirm the authorized reviewer and approved private delivery channel., until: Do not hand off a report.}
+retention:
+  - {id: next-month, type: mar_month, when: "state == 'delivered' and fields.revision == 1", every: once, action: Ask at the next agency check-in which source gaps and questions should be addressed in next month's review.}
+upsell:
+  - {id: quarterly-review, type: mar_month, when: "state == 'delivered' and fields.paired > 0", every: once, action: Scope a quarterly review if the agency can support a stable time series across all included months.}

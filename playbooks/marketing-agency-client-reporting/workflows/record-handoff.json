@@ -1,0 +1,615 @@
+{
+  "id": "record-handoff",
+  "title": "Record private agency handoff",
+  "summary": "Check that the approved revision is still current and log the agency handoff. The workflow sends nothing.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the reporting desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "month",
+        "kind": "tool",
+        "title": "Read the selected client-month",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.month_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "eligible",
+        "kind": "condition",
+        "title": "Is this the expected report stage?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.month.output.type }}",
+              "op": "eq",
+              "to": "mar_month"
+            },
+            {
+              "value": "{{ nodes.month.output.state }}",
+              "op": "eq",
+              "to": "approved"
+            },
+            {
+              "value": "{{ nodes.month.output.archived }}",
+              "op": "is_false"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "agency",
+        "kind": "tool",
+        "title": "Read that client’s agency engagement",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.month.output.fields.engagement }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check the active authorized scope",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "authorized_scope",
+            "record": "{{ nodes.agency.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "authorized",
+        "kind": "condition",
+        "title": "Can this engagement proceed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "approved_copy",
+        "kind": "tool",
+        "title": "Check that the exact client copy has an approval reference",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "check": "approved_copy",
+            "record": "{{ nodes.month.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "complete",
+        "kind": "condition",
+        "title": "Does the report have a recorded approval?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.approved_copy.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "history",
+        "kind": "tool",
+        "title": "Read client month and prior month revisions",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mar_month",
+            "limit": 201,
+            "where": [
+              {
+                "field": "engagement",
+                "op": "eq",
+                "value": "{{ nodes.month.output.fields.engagement }}"
+              },
+              {
+                "field": "month",
+                "op": "in",
+                "value": [
+                  "{{ nodes.month.output.fields.month }}",
+                  "{{ nodes.month.output.fields.snapshot.priorMonth }}"
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "verify",
+        "kind": "code",
+        "title": "Verify the approved version and calculate delivery measures",
+        "config": {
+          "code": "const {fresh, agency, history, now} = input;\nconst f = fresh.fields, s = f.snapshot;\nif (fresh.state !== 'approved' || fresh.archived ||\n    !s || s.register !== f.register || s.report !== f.report_copy ||\n    s.engagementId !== agency.id || s.month !== f.month || s.revision !== f.revision || s.deadline !== f.deadline ||\n    s.reviewRef !== f.review_ref || s.engagementVersion !== agency.version ||\n    agency.state !== 'active' || agency.archived || f.customer !== agency.fields.customer ||\n    history.total !== history.rows.length) return {ok:false};\nconst rows = history.rows.filter(r => r.id !== fresh.id && r.state !== 'cancelled');\nconst same = rows.filter(r => r.fields.month === f.month);\nconst prior = rows.filter(r => r.state === 'delivered' && r.fields.month === s.priorMonth)\n  .sort((a,b) => b.fields.revision - a.fields.revision);\nconst replacement = same.slice().sort((a,b) => b.fields.revision - a.fields.revision)[0];\nif (same.length !== f.revision - 1 || same.some(r => r.state !== 'delivered') ||\n    (replacement?.id || null) !== s.replaces || (prior[0]?.id || null) !== (s.prior?.id || null) ||\n    (prior.length && JSON.stringify(prior[0].fields.snapshot?.metrics) !== s.priorMetrics)) return {ok:false};\nconst key = JSON.stringify(history.rows.map(r => [r.id,r.version]).sort());\nif (!f.delivery_ref && !f.delivered_on && f.review_minutes == null) return {ok:true,preflight:true};\nconst dt = Date.parse(f.delivered_on || '');\nif (!f.delivery_ref || !Number.isFinite(dt) || f.delivered_on <= f.month + '-31' ||\n    f.delivered_on > String(now).slice(0,10) || !Number.isSafeInteger(f.review_minutes) ||\n    f.review_minutes < 0 || f.review_minutes > 10080) return {ok:false};\nconst baseline = agency.fields.baseline_minutes;\nreturn {ok:true,preflight:false,key,onTime:f.delivered_on <= f.deadline,\n  saved:Number.isSafeInteger(baseline) && baseline >= 0 ? baseline - f.review_minutes : null};",
+          "input": {
+            "fresh": "{{ nodes.month.output }}",
+            "agency": "{{ nodes.agency.output }}",
+            "history": "{{ nodes.history.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "verified",
+        "kind": "condition",
+        "title": "Is the approval still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.verify.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "preview_mode",
+        "kind": "condition",
+        "title": "Is this a check before release?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.verify.output.result.preflight }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "ready_for_handoff",
+        "kind": "human",
+        "title": "Review the approved copy before handoff",
+        "config": {
+          "question": "Confirm the agency, client and revision against the approval reference. Use the agreed private channel for this copy. After handoff, record the delivery date, private reference and actual agency minutes, then run this workflow again.",
+          "details": "{{ nodes.month.output.fields.report_copy }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the approved month"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Confirm the agency handoff",
+        "config": {
+          "question": "Confirm that this exact approved copy reached the named agency reviewer through the agreed private channel and that the date and reference are recorded.",
+          "choices": [
+            {
+              "id": "record",
+              "label": "Record the documented handoff"
+            },
+            {
+              "id": "hold",
+              "label": "Leave approved"
+            }
+          ],
+          "details": "{{ nodes.month.output.fields.report_copy }}"
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "fresh",
+        "kind": "tool",
+        "title": "Recheck the approved record after confirmation",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.month.output.id }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "fresh_agency",
+        "kind": "tool",
+        "title": "Recheck the agency scope after confirmation",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.agency.output.id }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 350
+        }
+      },
+      {
+        "id": "fresh_history",
+        "kind": "tool",
+        "title": "Recheck the report history after confirmation",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mar_month",
+            "limit": 201,
+            "where": [
+              {
+                "field": "engagement",
+                "op": "eq",
+                "value": "{{ nodes.month.output.fields.engagement }}"
+              },
+              {
+                "field": "month",
+                "op": "in",
+                "value": [
+                  "{{ nodes.month.output.fields.month }}",
+                  "{{ nodes.month.output.fields.snapshot.priorMonth }}"
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 350
+        }
+      },
+      {
+        "id": "still_current",
+        "kind": "code",
+        "title": "Check that nothing changed during confirmation",
+        "config": {
+          "code": "return input.before === input.after.version && input.engagement === input.freshEngagement.version &&\n  input.history.total === input.history.rows.length &&\n  JSON.stringify(input.history.rows.map(r => [r.id,r.version]).sort()) === input.key;",
+          "input": {
+            "before": "{{ nodes.month.output.version }}",
+            "after": "{{ nodes.fresh.output }}",
+            "engagement": "{{ nodes.agency.output.version }}",
+            "freshEngagement": "{{ nodes.fresh_agency.output }}",
+            "history": "{{ nodes.fresh_history.output }}",
+            "key": "{{ nodes.verify.output.result.key }}"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 350
+        }
+      },
+      {
+        "id": "stable",
+        "kind": "condition",
+        "title": "Are the reviewed inputs still current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.still_current.output.result }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "measures",
+        "kind": "tool",
+        "title": "Record deadline and time measures",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.fresh.output.id }}",
+            "version": "{{ nodes.fresh.output.version }}",
+            "fields": {
+              "on_time": "{{ nodes.verify.output.result.onTime }}",
+              "saved_minutes": "{{ nodes.verify.output.result.saved }}"
+            }
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 525
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "record",
+        "kind": "tool",
+        "title": "Mark the private handoff recorded",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.fresh.output.id }}",
+            "event": "deliver"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 525
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Handoff logged for this exact report revision",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 525
+        }
+      },
+      {
+        "id": "already",
+        "kind": "end",
+        "title": "Leave this record at its current stage",
+        "config": {},
+        "position": {
+          "x": 1120,
+          "y": 525
+        }
+      },
+      {
+        "id": "blocked",
+        "kind": "end",
+        "title": "Keep the report private until the engagement is authorized",
+        "config": {},
+        "position": {
+          "x": 1400,
+          "y": 525
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Leave the approved copy private",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 700
+        }
+      },
+      {
+        "id": "recheck",
+        "kind": "end",
+        "title": "Resolve changed inputs, scope, baseline or incomplete delivery details",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 700
+        }
+      },
+      {
+        "id": "previewed",
+        "kind": "end",
+        "title": "Approved copy checked for private handoff",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 700
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "month"
+      },
+      {
+        "from": "month",
+        "to": "eligible"
+      },
+      {
+        "from": "eligible",
+        "to": "agency",
+        "port": "yes"
+      },
+      {
+        "from": "eligible",
+        "to": "already",
+        "port": "no"
+      },
+      {
+        "from": "agency",
+        "to": "scope"
+      },
+      {
+        "from": "scope",
+        "to": "authorized"
+      },
+      {
+        "from": "authorized",
+        "to": "approved_copy",
+        "port": "yes"
+      },
+      {
+        "from": "authorized",
+        "to": "blocked",
+        "port": "no"
+      },
+      {
+        "from": "approved_copy",
+        "to": "complete"
+      },
+      {
+        "from": "complete",
+        "to": "history",
+        "port": "yes"
+      },
+      {
+        "from": "complete",
+        "to": "recheck",
+        "port": "no"
+      },
+      {
+        "from": "history",
+        "to": "verify"
+      },
+      {
+        "from": "verify",
+        "to": "verified"
+      },
+      {
+        "from": "verified",
+        "to": "preview_mode",
+        "port": "yes"
+      },
+      {
+        "from": "verified",
+        "to": "recheck",
+        "port": "no"
+      },
+      {
+        "from": "preview_mode",
+        "to": "ready_for_handoff",
+        "port": "yes"
+      },
+      {
+        "from": "preview_mode",
+        "to": "confirm",
+        "port": "no"
+      },
+      {
+        "from": "ready_for_handoff",
+        "to": "previewed",
+        "port": "noted"
+      },
+      {
+        "from": "confirm",
+        "to": "fresh",
+        "port": "record"
+      },
+      {
+        "from": "confirm",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "fresh",
+        "to": "fresh_agency"
+      },
+      {
+        "from": "fresh_agency",
+        "to": "fresh_history"
+      },
+      {
+        "from": "fresh_history",
+        "to": "still_current"
+      },
+      {
+        "from": "still_current",
+        "to": "stable"
+      },
+      {
+        "from": "stable",
+        "to": "measures",
+        "port": "yes"
+      },
+      {
+        "from": "stable",
+        "to": "recheck",
+        "port": "no"
+      },
+      {
+        "from": "measures",
+        "to": "record"
+      },
+      {
+        "from": "measures",
+        "to": "recheck",
+        "port": "error"
+      },
+      {
+        "from": "record",
+        "to": "done"
+      },
+      {
+        "from": "record",
+        "to": "recheck",
+        "port": "error"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "month_id",
+        "label": "Client reporting month record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}
