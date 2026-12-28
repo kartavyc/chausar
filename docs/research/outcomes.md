@@ -355,7 +355,14 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Chat → Provider helpers | Inspect reported helper progress, reopen the conversation and distinguish private inputs from ordinary step labels. | chat-provider-help | 1 | |
 | Customers → Convert a lead | Review a qualified lead, recover from a concurrent change and reopen the linked customer after restart in English and Hindi. | lead-conversion | 2 | |
 | Dashboards → Update an existing link | Review all pages, publish the chosen revision at the same URL and check its existing protection. | dashboard-share-update | 1 | |
-| Connections → Answer a tool | Choose reviewed form values once and keep them out of chat. Check titled choices and empty selections in Hindi. | mcp-forms | 2 | |
+| Connections → Answer a tool | Choose reviewed form values once and keep them out of chat. Check titled choices and empty selections in Hindi. | mcp-forms | 3 | |
+| Dashboard → Edit a chart | Create a chart, reload and edit the original card. Keep a Hindi draft when another editor saves. | dashboard-chart-editor | 2 | |
+| Chat → Work with results | Search, select and quote rows without sending a message or executing instructions embedded in the results. | chat-tool-table | 1 | |
+| Computer → Hand back control | Require a current review before handing control back. Both languages use a simulated desktop. | computer-hand-back-reaction | 2 | |
+| Market → Open a public preview | Check the guest summary and the app handoff, then revoke the link and retry both paths. | market-public-preview | 2 | |
+| Workspaces → Add on a paired computer | Create a workspace on a known host while keeping the current one open. Refuse a member in Hindi. | workspace-elsewhere | 2 | |
+| Permissions → Shared spending | Check precise currency amounts in two workspaces. Refuse stale changes and keep limits away from paired devices. | spending-limit | 2 | |
+| Permissions → Concurrent spending reviews | Settle a pending receipt between reviews. Remove a paired owner and archive an open workspace. | spending-limit-change | 2 | |
 
 ## Repeat locally
 

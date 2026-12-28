@@ -3035,10 +3035,11 @@
  {
   "id": "OB-remote-018",
   "area": "remote",
-  "capability": "Local-network discovery",
-  "behaviour": "Phone finds a desktop host on the LAN via Bonjour and per-Expo-Go names.",
+  "capability": "Create a server on a known computer",
+  "behaviour": "An owner can select an available computer already known to the app and create another server there.",
   "evidence": [
-   "apps/mobile/src/app/(app)/add-server/local.tsx"
+   "apps/mobile/src/app/(app)/add-server/local.tsx",
+   "apps/mobile/src/features/servers/screens/create-local-server-screen.tsx"
   ],
   "platform": "mobile",
   "externally_dependent": false,

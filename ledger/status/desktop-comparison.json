@@ -252,8 +252,8 @@
       {
         "id": "OB-messaging-007",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-tool-choice.spec.ts",
-        "note": "The queue explains changes in recipients, skill access and requested accounts. You can change the tool on a held message without sending it. Warnings after a provider restart remain unverified."
+        "file": "crates/agents/tests/provider_handoff.rs",
+        "note": "The desktop explains blocked sign-in, provider recovery and capacity. Local tests exercised steering, permission loss and provider changes. Actual provider restarts remain unverified."
       },
       {
         "id": "OB-messaging-008",
@@ -672,8 +672,8 @@
       {
         "id": "OB-providers-020",
         "status": "partial",
-        "file": "ui/src/features/chat/voice-mode.tsx",
-        "note": "Voice mode sends the transcript to chat. It does not also attach the recording to hearing-capable models."
+        "file": "crates/agents/src/queue/voice/tests.rs",
+        "note": "The user can explicitly share a recording with a capable model alongside the transcript. Tests check the exact message and destination, refusal after a capability change and invalid audio. No live provider received a recording."
       },
       {
         "id": "OB-providers-021",
@@ -954,14 +954,14 @@
       {
         "id": "OB-marketplace-005",
         "status": "partial",
-        "file": "ui/tests/e2e/market-sharing.spec.ts",
-        "note": "Owners can share a release across workspaces. App guides have in-app preview links. Public preview pages and a public installation flow are still missing."
+        "file": "ui/tests/e2e/market-public-preview.spec.ts",
+        "note": "A guest sees a limited package summary for up to one hour. The local review link identifies the exact package without installing it. Withdrawal or revocation stops access. Public hosting and installed-app routing remain unverified."
       },
       {
         "id": "OB-marketplace-006",
         "status": "partial",
         "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Review individual skills and revisions including text, nested templates, validated PNGs and still WebP images. Tests check resource bytes and isolation between entries. Executable scripts and other binary formats remain open."
+        "note": "Import a skill from a pack, inspect text, images and inert script source, and review corrections before enabling. A bad folder does not prevent reviewing other entries. Running imported scripts remains outside this workflow."
       },
       {
         "id": "OB-marketplace-007",
@@ -1050,8 +1050,8 @@
       {
         "id": "OB-communications-009",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-mail-organization.spec.ts",
-        "note": "A local IMAP server exercised marking, moving and reviewed deletion of an empty folder. Tests cover cancellation, account changes and an unknown deletion result. Sending and revoking a grant use local SMTP. Live delivery remains unverified."
+        "file": "crates/connect/tests/member_mail_confirmation.rs",
+        "note": "A paired member with an exact mailbox and sender grant can confirm one reviewed email. A local test covers revocation before dispatch and after queueing. Live mail services remain unverified."
       },
       {
         "id": "OB-communications-010",
@@ -1241,9 +1241,9 @@
       },
       {
         "id": "OB-remote-018",
-        "status": "unverified",
-        "file": "ui/tests/e2e/invitation.spec.ts",
-        "note": "Chausar uses explicit invites. The cited OpenBot mobile screen lets an owner add another server on a known host. Automatic network discovery could not be confirmed for this comparison."
+        "status": "tested",
+        "file": "ui/tests/e2e/workspace-elsewhere.spec.ts",
+        "note": "The desktop owner can add a workspace on an already known computer and reopen it after restart. A member was refused in Hindi. This covers the cited workflow on local engines. Native mobile interaction remains untested."
       },
       {
         "id": "OB-workflows-001",
@@ -1344,8 +1344,8 @@
       {
         "id": "OB-dashboards-004",
         "status": "partial",
-        "file": "ui/tests/e2e/dashboard-client-charts.spec.ts",
-        "note": "All twelve text chart formats have examples in offline and passcode-protected reports with exact tables. Unsupported shapes, incomplete data and dense flows keep tables. Arbitrary chart creation in the dashboard editor and native mobile clients remain open."
+        "file": "ui/tests/e2e/dashboard-chart-editor.spec.ts",
+        "note": "All twelve formats have offline and protected report fixtures. Desktop checks cover creating, reopening and editing the original chart and preserving a Hindi draft across a conflicting save. Mobile rendering remains unverified."
       },
       {
         "id": "OB-dashboards-005",
@@ -2264,9 +2264,9 @@
         "id": "RZ-018",
         "area": "Computer",
         "name": "Share a browser identity between machines",
-        "status": "missing",
-        "file": "crates/browser/tests/profiles.rs",
-        "note": "Chausar retains a profile on its host. Recovery of a signed-in browser across machine replacement is missing. The pinned reference shows logical-machine continuity, without establishing continuous sync between independent machines.",
+        "status": "partial",
+        "file": "ui/tests/unit/browser-supervised.test.tsx",
+        "note": "The host owner can reopen an assigned origin from restored workspace metadata, subject to a fresh assignment check. Another host still requires local sign-in. No authenticated profile was transferred.",
         "upstream": [
           "packages/adapters/src/computers/computer-base-snapshot.ts"
         ]
@@ -2299,7 +2299,7 @@
         "name": "Prompt before sharing more information",
         "status": "partial",
         "file": "ui/tests/e2e/mcp-forms.spec.ts",
-        "note": "During authorized lookups the owner can review titles, defaults and bounded multiple choices in English and Hindi. Replies use the selected wire values once. URL redirects and questions during writes remain unavailable.",
+        "note": "The owner can review the original action before answering a form in an active MCP write, including on a server without lookup tools. Tests check cancellation, stale grants and exact responses. Redirects and additional rounds requiring another tool call are unsupported.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-elicitation.ts"
         ]
@@ -2310,7 +2310,7 @@
         "name": "Interactive applications supplied by a tool",
         "status": "partial",
         "file": "ui/tests/e2e/chat-tool-table.spec.ts",
-        "note": "Tool results support searching and choosing rows to quote in a draft. Reviewed controls and safe data tables do not run arbitrary third-party application code.",
+        "note": "Search and select rows in a returned table and quote them in a draft. The test verifies that embedded instructions do not trigger actions. Arbitrary embedded third-party applications are unsupported.",
         "upstream": [
           "packages/adapters/src/mcp/mcp-app.ts"
         ]
@@ -3397,8 +3397,8 @@
         "area": "Approvals",
         "name": "Apply a spending ceiling across bots and spaces",
         "status": "partial",
-        "file": "crates/kernel/src/policy.rs",
-        "note": "Standing rules support per-action, rolling daily and 30-day amounts. A single account balance against calendar resets covering both browser checkout and wallets is missing.",
+        "file": "ui/tests/e2e/spending-limit-change.spec.ts",
+        "note": "One account limit reserves browser and paid connector actions across workspaces. Local tests cover calendar periods, settlement, recovery, conflicting edits and paired-device refusal. Standalone wallets and real settlement remain unverified.",
         "upstream": [
           "apps/api/src/routes/spending-limit.ts",
           "packages/db/src/billing/spending.ts",
@@ -3411,7 +3411,7 @@
         "name": "Recheck a checkout total before committing a purchase",
         "status": "partial",
         "file": "crates/browser/tests/price_changes.rs",
-        "note": "The local shop fixture ties a decision to basket contents and prices. Currency handling and reservation of the charge against a shared wallet limit remain unverified.",
+        "note": "Eight local shop tests covered basket changes, amount and currency swaps, ambiguous totals, renewed approval and the shared limit. No real merchant or wallet was used.",
         "upstream": [
           "packages/adapters/src/payments/purchase-gate.ts",
           "docs/approvals.md"
@@ -3601,7 +3601,7 @@
         "name": "Grant named reviewers access from a particular revision onward",
         "status": "partial",
         "file": "ui/tests/e2e/dashboard-page-reviewers.spec.ts",
-        "note": "A paired reviewer can start at a specific revision. Tests cover revocation, earlier snapshots, live pages and locking the whole board until republished. Verified-email grants remain open.",
+        "note": "Reviewers with paired devices can open a named revision. Local checks cover earlier revisions, revocation, locking and republishing. Binding an outside reviewer to a verified email address remains open.",
         "upstream": [
           "apps/api/src/content/page-collaboration.ts",
           "apps/web/src/components/pages/PagePeople.tsx"
@@ -3696,8 +3696,8 @@
         "area": "Agent work",
         "name": "Delegate management of other bots",
         "status": "partial",
-        "file": "crates/agents/tests/what_it_may_do.rs",
-        "note": "An agent’s proposed changes to another agent expose new powers and instructions for review. A fleet switch with separate eligibility for user, webhook and helper runs differs from local authority checks.",
+        "file": "crates/agents/tests/agent_management.rs",
+        "note": "Agent management defaults to owner chats and can be disabled or extended to owner check-ins. Existing tool limits and approvals still apply. A closed conversation cannot propose another edit. Webhook and helper permissions differ.",
         "upstream": [
           "packages/adapters/src/bots/child-bot-settings.ts",
           "packages/adapters/src/bots/child-bots.ts",
@@ -3792,8 +3792,8 @@
         "area": "Conversation",
         "name": "React to a question or a takeover request",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-browser.spec.ts",
-        "note": "English and Hindi tests cover confirming or cancelling reactions to ordinary questions and browser handoffs. A reaction alone cannot return control. Other computer handoffs remain unverified.",
+        "file": "ui/tests/e2e/computer-hand-back-reaction.spec.ts",
+        "note": "English and Hindi tests cover reactions to questions and browser handoffs. The computer handoff needs a separate current confirmation. A simulated desktop checked this path. Physical control remains unverified.",
         "upstream": [
           "apps/api/src/threads/thread-reactions.ts"
         ]
@@ -3922,8 +3922,8 @@
         "area": "Messaging",
         "name": "Connect a personal Linq number to a chosen bot",
         "status": "partial",
-        "file": "crates/connect/src/adapters/whatsapp.rs",
-        "note": "The local WhatsApp Business connector handles webhooks, service windows and templates. A personal Linq number flow for iMessage, RCS or SMS is missing.",
+        "file": "crates/connect/tests/linq.rs",
+        "note": "A loopback Linq provider exercised signed direct text delivery to a selected agent and reviewed replies. Setup requires the provider endpoint. Live authentication and delivery remain unverified.",
         "upstream": [
           "apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx",
           "packages/adapters/src/messaging/personal-linq-installations.ts",
@@ -4018,8 +4018,8 @@
         "area": "Voice",
         "name": "Delegate an utterance to background work during a live call",
         "status": "partial",
-        "file": "ui/tests/e2e/voice-live.spec.ts",
-        "note": "Streaming, final transcript delivery and interruption have a local fixture. Repeated model requests delegating the same utterance to a bot at most once are unverified.",
+        "file": "crates/agents/tests/spoken_delegate.rs",
+        "note": "One spoken request can create one background task across steering, approvals and recovery. Seven engine checks and a simulated live call passed separately. The combined path with real audio remains unverified.",
         "upstream": [
           "packages/adapters/src/calls/live-voice-delegations.ts"
         ]
@@ -4186,9 +4186,9 @@
         "id": "RZ-182",
         "area": "Administration",
         "name": "Issue and revoke a named API key restricted to bots",
-        "status": "partial",
-        "file": "crates/server/src/devices.rs",
-        "note": "Pairing can grant and revoke role-scoped device access. A bot-only API credential with per-key rate limits and a separate account key cap is missing.",
+        "status": "tested",
+        "file": "crates/engine/tests/openai_compat/key_limits.rs",
+        "note": "A named bot key can be issued and revoked. Local tests cover role revocation, isolation, the shared 50-key ceiling and the 60-request minute per key. A desktop test also checks that the secret is shown once.",
         "upstream": [
           "apps/api/src/bot-access/api-key-routes.ts",
           "docs/bot-api.md"
