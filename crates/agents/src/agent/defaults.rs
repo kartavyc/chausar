@@ -130,6 +130,7 @@ fn apply(c: &Ctx, i: ApplyAgentDefaults) -> Result<u32> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    super::commit_attribution::register(s);
     s.ops.add(
         Op::read("agents.defaults", "See defaults for new agents").ui_only(),
         |c: Ctx, _: Empty| async move {

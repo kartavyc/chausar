@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 
+pub(crate) mod commit_attribution;
 mod defaults;
 pub(crate) mod dirs;
 pub(crate) mod first_task;

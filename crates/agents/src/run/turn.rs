@@ -99,6 +99,7 @@ struct Opened {
     search: Option<provider::MemoryProviderSetting>,
     prompt_guard: Option<PromptGuard>,
     voice: Option<chausar_providers::VoiceAttachment>,
+    handoff_files: Vec<AttachmentRevision>,
 }
 
 /// An MCP request may already hold the host when its lease is dropped. Stop admitting calls
@@ -280,7 +281,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             Ok(opened)
         })?
     };
-    let Some(Opened { run, agent: a, session: s, mut told, search, mut prompt_guard, voice }) = opened else {
+    let Some(Opened { run, agent: a, session: s, mut told, search, mut prompt_guard, voice, handoff_files }) =
+        opened
+    else {
         return Ok(());
     };
     live::signal(k, &run, None);
@@ -295,6 +298,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     }
     let mut teammate_receipt = false;
     if !scoped {
+        input.extend(crate::task::handoff_files::deliver(&ctx, &run, handoff_files, &mut prompt_guard).await);
         input.extend(context::attachments(&ctx, &told.files).await);
         let shared = crate::own::teammate::deliver(&ctx, &run, &told.teammate_files).await;
         teammate_receipt = run.parent_run_id.is_none()
@@ -314,7 +318,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         for device in crate::access::of_run(c, &run.id)? {
             grants.extend(k.scope_in(c, &device, &run.workspace_id)?);
         }
-        context::system_with_grants(c, &run, &a, &grants)
+        context::system_with_grants(c, &run, &a, &grants, told.commit_credit)
     })?;
 
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
@@ -755,6 +759,15 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     )?;
     let mut run = get(tx, &run.id)?;
     run.autonomy = agent::autonomy(tx, &run.agent_id, &run.id)?;
+    // A resumed provider can retain its old developer instructions. Compare the actual
+    // instruction at turn open, including changes to the tools available for this task.
+    let commit_credit = agent::commit_attribution::applies(tx, &run, &a)?;
+    let s = if s.id.is_some() && now.commit_credit != commit_credit {
+        session::after_rule_change(tx, &run, &r.provider_id)?;
+        Session { compact_next: s.compact_next, ..Session::default() }
+    } else {
+        s
+    };
     let acp = r.runtime.unattributed_tool_steps();
     if acp || r.runtime.tracks_native_prompt_dispatch() {
         native::opened(tx, &run, &r.provider_id, acp)?;
@@ -769,8 +782,9 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     }
     let mut prompt_guard = waits::private_results(ctx, tx, &run, &mut inputs)?;
     let voice = crate::queue::voice::take(ctx, tx, &run, r, &inputs, &mut prompt_guard)?;
+    let handoff_files = crate::task::handoff_files::take(tx, &run, &mut inputs)?;
     let room_facts = if member_route.is_none() { facts.as_slice() } else { &[] };
-    let mut told = context::assemble_turn(tx, &run, &a, &s, &inputs, room_facts)?;
+    let mut told = context::assemble_turn(tx, &run, &a, &s, &inputs, room_facts, commit_credit)?;
     if member_route.is_some() {
         told.transient_memory = true;
         if !facts.is_empty() {
@@ -790,7 +804,7 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         tx.execute("UPDATE run_inputs SET turn=? WHERE id=?", params![run.turn, i.id])?;
     }
     crate::memory::used(tx, &run, &told.memories)?;
-    Ok(Some(Opened { run, agent: a, session: s, told, search, prompt_guard, voice }))
+    Ok(Some(Opened { run, agent: a, session: s, told, search, prompt_guard, voice, handoff_files }))
 }
 fn deliver(tx: &Tx, run: &Run, ids: &[i64]) -> Result<()> {
     for id in ids {
@@ -897,14 +911,15 @@ impl Turn<'_> {
             && super::holds(tx, &self.run.id, self.run.turn)?
         {
             tx.execute(
-                "UPDATE agent_sessions SET usage=json_set(usage,'$.shared_memory_only',json(?1))
+                "UPDATE agent_sessions SET usage=json_set(usage,'$.shared_memory_only',json(?1),'$.commit_credit',json(?6))
                  WHERE conversation_id=?2 AND agent_id=?3 AND provider_id=?4 AND session=?5",
                 params![
                     json!(told.shared_memory_only).to_string(),
                     chat,
                     self.run.agent_id,
                     self.r.provider_id,
-                    id
+                    id,
+                    json!(told.commit_credit).to_string()
                 ],
             )?;
         }

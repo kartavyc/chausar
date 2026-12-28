@@ -21,6 +21,15 @@ export const hi = {
   ...defaultBrowserHi,
   ...copyHi,
   ...briefPlanHi,
+  "Credit Chausar in Git commits": "Git कमिट में चौसर को श्रेय दें",
+  "Ask agents to add Chausar as a co-author when they make a commit. The author stays the same.":
+    "एजेंट से कहें कि कमिट करते समय चौसर को सह-लेखक के रूप में जोड़ें। मूल लेखक का नाम वही रहेगा।",
+  "Applies across this server unless you choose differently in an agent’s preferences.":
+    "यह सेटिंग पूरे सर्वर पर लागू होगी। आप किसी एजेंट की पसंद में इसे अलग से बदल सकते हैं।",
+  "Credit for this agent": "इस एजेंट के कमिट में श्रेय",
+  "Default credit on this server": "इस सर्वर पर श्रेय की डिफ़ॉल्ट सेटिंग",
+  "Server default · On": "सर्वर की डिफ़ॉल्ट सेटिंग · चालू",
+  "Server default · Off": "सर्वर की डिफ़ॉल्ट सेटिंग · बंद",
   ...memoryBudgetHi,
   ...memoryProviderHi,
   ...actionHi,

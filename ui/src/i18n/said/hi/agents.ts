@@ -617,6 +617,11 @@ export const hi: Words = {
   "Change or remove that choice under Agents first.": "पहले एजेंट वाले पेज पर वह चुनाव बदलें या हटाएँ।",
   "Choose an AI account and one of its models.": "कोई AI खाता और उसका एक मॉडल चुनें।",
   "The AI for every agent changed in another window.": "हर एजेंट का AI किसी दूसरी विंडो में बदल गया।",
+  "See Git commit credit": "Git कमिट में श्रेय की सेटिंग देखें",
+  "Change Git commit credit": "Git कमिट में श्रेय की सेटिंग बदलें",
+  "Git commit credit changed. Reload it before saving.":
+    "Git कमिट में श्रेय की सेटिंग बदल गई है। सहेजने से पहले इसे फिर से लोड करें।",
+  "Choose on or off for this server.": "इस सर्वर के लिए चालू या बंद चुनें।",
   "See defaults for new agents": "नए एजेंट की शुरुआती सेटिंग देखें",
   "Set defaults for new agents": "नए एजेंट की शुरुआती सेटिंग तय करें",
   "The settings or the selected agents changed. Reopen agent defaults and check again.":

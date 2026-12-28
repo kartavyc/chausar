@@ -4,6 +4,7 @@ import { settingPath } from "@/features/settings/targets";
 import { t } from "@/i18n";
 import { ErrorNote, Section, Waiting } from "@/kit";
 import { Link } from "@/shell/router";
+import { CommitAttribution } from "./commit-attribution";
 import { DefaultBrowser } from "./default-browser";
 import { EmailAccess } from "./email-access";
 import { AgentNotifications } from "./notification-level";
@@ -20,6 +21,7 @@ export function AgentPreferences({
     <>
       {showNotifications && <AgentNotifications agent={agent} />}
       <DefaultBrowser agent={agent} />
+      <CommitAttribution agent={agent} />
       <ReplyVoices archived={agent.state === "archived"} id={agent.id} />
       <ScriptAccess agent={agent} />
       <EmailAccess agent={agent} />
