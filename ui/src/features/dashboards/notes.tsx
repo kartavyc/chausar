@@ -2,11 +2,13 @@ import { useOwner } from "@/shell/role";
 import { cardPage, hasReports } from "./report-data";
 /** Around a dashboard: earlier versions, comments, and the numbers being watched. */
 import { useState } from "react";
-import type { Dashboard } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import type { Comment, Dashboard } from "@/contracts";
+import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, Field, List, Load, Row, Textarea, Time, confirm } from "@/kit";
+import { Button, Dialog, ErrorNote, Field, List, Load, Row, Select, Textarea, Time, confirm } from "@/kit";
+import { DraftRevision } from "./draft-revision";
 import { ReviewBoard, useReview } from "./review";
+import { draftable } from "./revision";
 import { useMay } from "@/shell/role";
 
 /** Who did it, in words. */
@@ -82,18 +84,74 @@ export function Versions({ d, close }: { d: Dashboard; close: () => void }) {
   );
 }
 
+/** Who wrote a comment, for the person reading. The engine lets others resolve only their own. */
+function author(c: Comment, owner?: boolean): string {
+  if (owner) return who(c.actor);
+  if (c.may_resolve) return t("You");
+  return c.actor === "owner" ? t("The owner") : who(c.actor);
+}
+
 export function Comments({ d, close, widget }: { d: Dashboard; close: () => void; widget?: string }) {
-  const list = useOp("dashboards.comments", { id: d.id }, { topics: ["dashboards"] });
+  const list = useOp(
+    "dashboards.comments",
+    { id: d.id },
+    { topics: ["dashboards", "dashboard_comments", "dashboard_revisions"] },
+  );
   const may = useMay("dashboards.comment");
+  const owner = useOwner();
   const [text, setText] = useState("");
+  // What is being commented on: the version on screen when the first word was written.
+  const [kept, look] = useState(d);
+  const read = text ? kept : d;
+  const [about, choose] = useState(widget ?? "");
+  const [resolved, showResolved] = useState(false);
+  const [from, draftFrom] = useState<Comment>();
+  const [draft, openDraft] = useState<Comment>();
   const add = useAction("dashboards.comment", { quiet: true, onSuccess: () => setText("") });
+  const mayResolve = useMay("dashboards.comment_resolve");
+  const resolve = useAction("dashboards.comment_resolve");
+  const cards = read.pages.flatMap((p) => (p.widgets ?? []).map((w) => ({ page: p, w })));
   const titleOf = (id?: string | null) =>
     d.pages.flatMap((p) => p.widgets ?? []).find((w) => w?.id === id)?.title ?? null;
   const [reviewing, review] = useState(false);
-  const canReview = useReview() && d.pages.some(cardPage);
+  const suggest = useReview();
+  const canReview = suggest && d.pages.some(cardPage);
+  const canDraft = useHas("dashboards.revision_draft") && suggest && owner === true;
+  const back = () => {
+    draftFrom(undefined);
+    openDraft(undefined);
+    void list.refetch();
+  };
+  if (from && canDraft) return <ReviewBoard d={d} from={from} close={back} saved={back} />;
+  if (draft?.draft && owner)
+    return <DraftRevision d={d} revision={draft.draft} comment={draft.text} close={back} done={back} />;
   if (reviewing && canReview)
     return <ReviewBoard d={d} widget={widget} close={() => review(false)} saved={close} />;
-  const shown = (list.data ?? []).filter((c) => !widget || c.widget_id === widget);
+  const all = (list.data ?? []).filter((c) => !widget || c.widget_id === widget);
+  const closed = all.filter((c) => c.state === "resolved");
+  const shown = resolved ? all : all.filter((c) => c.state !== "resolved");
+  const stale = read.version !== d.version;
+  const gone = !!about && !cards.some(({ w }) => w.id === about);
+
+  async function settle(c: Comment) {
+    const resolving = c.state !== "resolved";
+    if (
+      resolving &&
+      c.draft &&
+      !(await confirm({
+        title: t("Resolve and discard the draft?"),
+        about: t("The draft made from this comment has not been published."),
+        action: t("Resolve"),
+      }))
+    )
+      return;
+    resolve.mutate(
+      { id: d.id, comment: c.id, resolved: resolving, stamp: c.stamp, draft: c.draft ?? null },
+      // Someone else may have been first. Show how it stands either way.
+      { onSettled: () => void list.refetch() },
+    );
+  }
+
   return (
     <Dialog
       open
@@ -107,40 +165,130 @@ export function Comments({ d, close, widget }: { d: Dashboard; close: () => void
       }
     >
       <div className="flex flex-col gap-4">
-        {shown.length === 0 ? (
-          <p className="text-mute">{t("No comments yet")}</p>
-        ) : (
-          <List>
-            {shown.map((c) => (
-              <Row
-                key={c.id}
-                title={<span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.text}</span>}
-                sub={
-                  <>
-                    {who(c.actor)}
-                    {!widget && titleOf(c.widget_id) ? ` · ${t(titleOf(c.widget_id) ?? "")}` : ""} ·{" "}
-                    <Time at={c.at} />
-                  </>
-                }
-              />
-            ))}
-          </List>
+        <Load query={list}>
+          {() =>
+            shown.length === 0 ? (
+              <p className="text-mute">{closed.length ? t("No open comments") : t("No comments yet")}</p>
+            ) : (
+              <List>
+                {shown.map((c) => {
+                  const section = c.section ?? titleOf(c.widget_id);
+                  const open = c.state !== "resolved";
+                  const busy = resolve.isPending && resolve.variables?.comment === c.id;
+                  return (
+                    <Row
+                      key={c.id}
+                      title={<span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{c.text}</span>}
+                      sub={
+                        <span className="whitespace-normal [overflow-wrap:anywhere]">
+                          {author(c, owner)} · {section ? t(section) : t("Whole dashboard")}
+                          {c.version != null && ` · ${t("Version {n}", { n: c.version })}`} ·{" "}
+                          <Time at={c.at} />
+                          {!open && ` · ${t("Resolved")}`}
+                          {c.published_version != null &&
+                            ` · ${t("Published as version {n}", { n: c.published_version })}`}
+                          {open && c.version != null && !c.current && ` · ${t("Changed since this comment")}`}
+                        </span>
+                      }
+                    >
+                      <div className="flex flex-wrap gap-2 pb-2">
+                        {owner && c.draft && (
+                          <Button size="sm" onClick={() => openDraft(c)}>
+                            {t("Review draft")}
+                          </Button>
+                        )}
+                        {canDraft && !c.draft && draftable(d, c) && (
+                          <Button size="sm" onClick={() => draftFrom(c)}>
+                            {t("Draft a revision")}
+                          </Button>
+                        )}
+                        {mayResolve && c.may_resolve && (
+                          <Button size="sm" kind="ghost" busy={busy} onClick={() => void settle(c)}>
+                            {open ? t("Resolve") : t("Reopen")}
+                          </Button>
+                        )}
+                      </div>
+                    </Row>
+                  );
+                })}
+              </List>
+            )
+          }
+        </Load>
+        {closed.length > 0 && (
+          <Button
+            size="sm"
+            kind="ghost"
+            className="self-start"
+            aria-expanded={resolved}
+            onClick={() => showResolved(!resolved)}
+          >
+            {resolved ? t("Hide resolved comments") : t("Show resolved comments ({n})", { n: closed.length })}
+          </Button>
         )}
         {may && (
           <>
+            {!widget && (
+              <Field label={t("Comment on")}>
+                <Select
+                  value={about}
+                  onChange={choose}
+                  options={[
+                    { value: "", label: t("Whole dashboard") },
+                    ...cards.map(({ page, w }) => ({
+                      value: w.id ?? "",
+                      label: `${t(page.title)} · ${t(w.title)}`,
+                    })),
+                  ]}
+                />
+              </Field>
+            )}
             <Field label={t("Add a comment")}>
-              <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} />
+              <Textarea
+                value={text}
+                onChange={(e) => {
+                  if (!text) look(d);
+                  setText(e.target.value);
+                }}
+                rows={2}
+              />
             </Field>
+            {stale ? (
+              <div role="status" className="flex flex-col items-start gap-2 rounded-lg bg-wash p-3">
+                <p>
+                  {t(
+                    "The dashboard changed while this was open. Your comment is still here. Check the new version, then comment on it.",
+                  )}
+                </p>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    look(d);
+                    add.reset();
+                    if (!widget && !d.pages.some((p) => p.widgets?.some((w) => w.id === about))) choose("");
+                  }}
+                >
+                  {t("Comment on version {n}", { n: d.version })}
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-mute">
+                {t("Your comment will name version {n}.", { n: read.version })}
+              </p>
+            )}
             {add.error && <ErrorNote error={add.error} />}
             <Button
               kind="primary"
               className="self-start"
               busy={add.isPending}
               why={
-                (!may && t("Only people who can comment can do this")) ||
+                (stale && t("The dashboard changed. Check the new version first.")) ||
+                (gone && t("This card is no longer on the dashboard.")) ||
                 (!text.trim() && t("Write something first"))
               }
-              onClick={() => add.mutate({ id: d.id, text: text.trim(), widget: widget ?? null })}
+              onClick={() =>
+                add.mutate({ id: d.id, text: text.trim(), widget: about || null, version: read.version })
+              }
             >
               {t("Comment")}
             </Button>

@@ -263,6 +263,7 @@ pub const FATES: &[(&str, Fate)] = &[
         "dashboard_reader_state",
         Stays { why: "Private notes and checkmarks belong to readers of this engine.", shown: false },
     ),
+    ("dashboard_revisions", Data),
     ("dashboard_shares", Power("token_hash: a dashboard served to anyone with its link", Off)),
     ("dashboard_snapshots", Data),
     ("dashboard_versions", Data),

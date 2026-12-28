@@ -29,7 +29,17 @@ const page: Page = {
     },
   ],
 };
-const chosen: Comment = { id: "unique", text: "Discuss on Friday", widget_id: "real", actor: "Jane", at: 13 };
+const chosen: Comment = {
+  id: "unique",
+  text: "Discuss on Friday",
+  widget_id: "real",
+  actor: "Jane",
+  at: 13,
+  state: "open",
+  stamp: 0,
+  current: true,
+  may_resolve: true,
+};
 const ids = new Set(["real", "memo", "pin"]);
 const scope = selection(page, ids, [chosen], false, "  Update  ");
 const title = { card: 1, field: "title", value: "Weekly leads" };
@@ -56,6 +66,9 @@ describe("Dashboard suggestions", () => {
     expect(stillCurrent(d, d, [chosen], [])).toBe(false);
     expect(stillCurrent(d, d, [chosen], [{ ...chosen, text: "changed" }])).toBe(false);
     expect(stillCurrent(d, d, [chosen], [{ ...chosen, widget_id: "memo" }])).toBe(false);
+    expect(stillCurrent(d, d, [chosen], [{ ...chosen, state: "resolved" }])).toBe(false);
+    expect(stillCurrent(d, d, [chosen], [{ ...chosen, stamp: 2 }])).toBe(false);
+    expect(stillCurrent(d, d, [chosen], [{ ...chosen, current: false }])).toBe(false);
     expect(stillCurrent(d, { ...d, published: true }, [chosen], [chosen])).toBe(false);
     expect(stillCurrent(d, { ...d, version: 5 }, [chosen], [chosen])).toBe(false);
     expect(stillCurrent(d, { ...d, pages: [] }, [chosen], [chosen])).toBe(false);

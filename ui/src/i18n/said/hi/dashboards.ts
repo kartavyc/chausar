@@ -3,6 +3,30 @@ import type { Words } from "../../said-match";
 /** What the dashboards crate says to the owner, in Hindi. */
 export const hi: Words = {
   Dashboard: "डैशबोर्ड",
+  "A draft can change a card's title, size, place, chart type or note text, and add notes. Nothing else.":
+    "मसौदा सिर्फ़ कार्ड का शीर्षक, आकार, जगह, चार्ट का प्रकार या नोट का पाठ बदल सकता है और नोट जोड़ सकता है। और कुछ नहीं।",
+  "Discard a draft revision": "बदलाव का मसौदा हटाएँ",
+  "Draft a new revision from the comment.": "टिप्पणी से बदलाव का नया मसौदा बनाएँ।",
+  "Draft a revision from a comment": "टिप्पणी से बदलाव का मसौदा बनाएँ",
+  "Go back to an earlier version to undo it.": "इसे वापस लेने के लिए किसी पुराने संस्करण पर लौटें।",
+  "Look at a draft revision": "बदलाव का मसौदा देखें",
+  "Look at the discussion again, then choose.": "चर्चा फिर से देखें, उसके बाद चुनें।",
+  "Make other changes on the dashboard itself.": "बाकी बदलाव सीधे डैशबोर्ड पर करें।",
+  "Only the owner or the person who wrote this comment can resolve it or open it again.":
+    "सिर्फ़ मालिक या टिप्पणी लिखने वाला ही इसे हल कर सकता है या फिर से खोल सकता है।",
+  "Open it again to draft a revision from it.": "इससे बदलाव का मसौदा बनाने के लिए इसे फिर खोलें।",
+  "Publish a draft revision to the dashboard": "बदलाव का मसौदा डैशबोर्ड पर प्रकाशित करें",
+  "Resolve or reopen a comment": "टिप्पणी हल करें या फिर खोलें",
+  "That dashboard comment no longer exists.": "डैशबोर्ड की वह टिप्पणी अब नहीं है।",
+  "That dashboard draft no longer exists.": "डैशबोर्ड का वह मसौदा अब नहीं है।",
+  "This comment changed since you opened it.": "आपके खोलने के बाद यह टिप्पणी बदल गई।",
+  "This comment is resolved.": "यह टिप्पणी हल हो चुकी है।",
+  "This draft changes nothing yet.": "इस मसौदे में अभी कोई बदलाव नहीं है।",
+  "This draft is already part of the dashboard.": "यह मसौदा पहले ही डैशबोर्ड में शामिल हो चुका है।",
+  "This draft was already put aside.": "यह मसौदा पहले ही हटाया जा चुका है।",
+  "What this comment speaks of has changed since it was written.":
+    "टिप्पणी लिखने के बाद उससे जुड़ा हिस्सा बदल गया है।",
+  "Write a new comment on the dashboard as it is now.": "डैशबोर्ड के मौजूदा रूप पर नई टिप्पणी लिखें।",
   "Keep private notes to 4,000 characters.": "निजी नोट 4,000 अक्षरों तक रखें।",
   "Read your private shared page notes": "साझा पेज पर अपने निजी नोट पढ़ें",
   "Save your private shared page notes": "साझा पेज पर अपने निजी नोट सहेजें",

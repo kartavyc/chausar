@@ -22,7 +22,15 @@ export function useReview() {
   return useHas("agents.ask") && can("agents.ask") && can("dashboards.save") && can("dashboards.comments");
 }
 
-type Props = { d: Dashboard; initial?: string; widget?: string; close: () => void; saved: () => void };
+type Props = {
+  d: Dashboard;
+  initial?: string;
+  widget?: string;
+  /** Answer this open comment with a draft. The dashboard itself is not saved. */
+  from?: Comment;
+  close: () => void;
+  saved: () => void;
+};
 type Step = "choose" | "check" | "compare";
 
 function toggled<T>(old: Set<T>, id: T, on: boolean) {
@@ -32,10 +40,12 @@ function toggled<T>(old: Set<T>, id: T, on: boolean) {
   return next;
 }
 
-export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
+export function ReviewBoard({ d, initial, widget: about, from: comment, close, saved }: Props) {
   // Keep a snapshot of everything the person approved sharing. A changing
   // query must never put different content behind the same checkboxes.
   const [base] = useState(d);
+  const [from] = useState(comment);
+  const widget = from?.widget_id ?? about;
   const [index, show] = useState(() => {
     const requested = base.pages.findIndex(
       (p) => cardPage(p) && (widget ? p.widgets?.some((w) => w.id === widget) : p.id === initial),
@@ -44,7 +54,7 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
   });
   const page = base.pages[index];
   const [ids, select] = useState(new Set<string>(widget ? [widget] : []));
-  const [chosen, include] = useState<Comment[]>([]);
+  const [chosen, include] = useState<Comment[]>(from ? [from] : []);
   const [notes, share] = useState(false);
   const [request, write] = useState("");
   const [step, go] = useState<Step>("choose");
@@ -58,11 +68,14 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
   const call = useCall();
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
-  const all = useOp("dashboards.comments", { id: base.id }, { topics: ["dashboards"] });
+  const all = useOp("dashboards.comments", { id: base.id }, { topics: ["dashboards", "dashboard_comments"] });
   if (!page) return null;
   const cards = page.widgets ?? [];
-  const shown = (all.data ?? []).filter((c) =>
-    widget ? c.widget_id === widget : !c.widget_id || cards.some((w) => w.id === c.widget_id),
+  const shown = (all.data ?? []).filter(
+    (c) =>
+      !from &&
+      c.state === "open" &&
+      (widget ? c.widget_id === widget : !c.widget_id || cards.some((w) => w.id === c.widget_id)),
   );
   const scope = selection(page, ids, chosen, notes, request);
   const input = JSON.stringify(scope.context);
@@ -104,17 +117,19 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
     try {
       if (!(await current())) return;
       if (save) {
-        await call(
-          "dashboards.save",
-          {
-            id: base.id,
-            version: base.version,
-            title: base.title,
-            pages: base.pages.map((p, i) => (i === index ? updated : p)),
-            note: t("Applied reviewed edits"),
-          },
-          signal,
-        );
+        const change = {
+          id: base.id,
+          version: base.version,
+          pages: base.pages.map((p, i) => (i === index ? updated : p)),
+        };
+        if (from)
+          await call("dashboards.revision_draft", { ...change, comment: from.id, stamp: from.stamp }, signal);
+        else
+          await call(
+            "dashboards.save",
+            { ...change, title: base.title, note: t("Applied reviewed edits") },
+            signal,
+          );
         if (!signal.aborted) saved();
         return;
       }
@@ -160,7 +175,13 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
         if (!o && !(busy && step === "compare")) close();
       }}
       title={
-        step === "choose" ? t("Suggest edits") : step === "check" ? t("Review request") : t("Compare changes")
+        step === "choose"
+          ? from
+            ? t("Draft a revision")
+            : t("Suggest edits")
+          : step === "check"
+            ? t("Review request")
+            : t("Compare changes")
       }
       about={t("Page {page} · Version {n}", { page: t(page.title), n: base.version })}
       actions={
@@ -184,7 +205,11 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
               onClick={() => void run()}
               disabled={stale || !canAsk || (step === "compare" && !changes.length)}
             >
-              {step === "check" ? t("Ask AI") : t("Apply selected ({n})", { n: changes.length })}
+              {step === "check"
+                ? t("Ask AI")
+                : from
+                  ? t("Save draft ({n})", { n: changes.length })
+                  : t("Apply selected ({n})", { n: changes.length })}
             </Button>
           )}
         </>
@@ -201,6 +226,12 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
         {all.error && <ErrorNote error={all.error} />}
         {step === "choose" && (
           <>
+            {from && (
+              <div className="space-y-1 rounded-lg bg-wash p-3">
+                <p className="text-xs text-mute">{t("Comment to answer")}</p>
+                <p className="whitespace-pre-wrap">{from.text}</p>
+              </div>
+            )}
             {!widget && base.pages.length > 1 && (
               <Field label={t("Page")}>
                 <Select
@@ -213,7 +244,7 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
                   onChange={(value) => {
                     show(Number(value));
                     select(new Set());
-                    include([]);
+                    include(from ? [from] : []);
                     share(false);
                   }}
                 />
@@ -286,7 +317,11 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
         {step === "compare" && (
           <>
             <p>
-              {t("Only checked changes will be saved. Check the wording and any numbers before applying.")}
+              {from
+                ? t(
+                    "Only checked changes go into the draft. The dashboard stays as it is until you publish the draft.",
+                  )
+                : t("Only checked changes will be saved. Check the wording and any numbers before applying.")}
             </p>
             {edits.map((e) => (
               <Change
@@ -305,7 +340,7 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
                 })}
               </p>
             )}
-            {base.published && (
+            {base.published && !from && (
               <p className="text-sm text-fg2">
                 {t("This dashboard is published. Its viewers may see saved changes.")}
               </p>
@@ -316,6 +351,31 @@ export function ReviewBoard({ d, initial, widget, close, saved }: Props) {
         {problem && <p role="status">{problem}</p>}
       </div>
     </Dialog>
+  );
+}
+
+export const fieldNames = () => ({
+  title: t("Title"),
+  width: t("Width in columns"),
+  height: t("Height in rows"),
+  place: t("Column and row"),
+  note: t("Note text"),
+  chart: t("Chart type"),
+  add_note: t("Add a note"),
+});
+
+export function Compared({ before, after, label }: { before: string; after: string; label: string }) {
+  return (
+    <div className="grid grid-cols-2 narrow:grid-cols-1 gap-2">
+      <div className="rounded-md bg-wash p-2">
+        <p className="text-xs text-mute">{t("Current")}</p>
+        <p className="whitespace-pre-wrap">{before || "—"}</p>
+      </div>
+      <div className="rounded-md bg-wash p-2">
+        <p className="text-xs text-mute">{label}</p>
+        <p className="whitespace-pre-wrap font-medium">{after || "—"}</p>
+      </div>
+    </div>
   );
 }
 
@@ -378,34 +438,17 @@ function Change({
   disabled: boolean;
   onChange: (on: boolean) => void;
 }) {
-  const names = {
-    title: t("Title"),
-    width: t("Width in columns"),
-    height: t("Height in rows"),
-    note: t("Note text"),
-    chart: t("Chart type"),
-    add_note: t("Add a note"),
-  };
   const item = scope.context.cards[edit.card - 1];
   const duplicate = item && scope.context.cards.some((c) => c !== item && c.title === item.title);
   const label =
-    names[edit.field] +
+    fieldNames()[edit.field] +
     " · " +
     (duplicate ? t("Card {n}", { n: edit.card }) + " · " : "") +
     (item?.title ?? t("Next steps"));
   return (
     <div className="space-y-2 rounded-lg border border-line p-3">
       <Checkbox label={label} disabled={disabled} checked={checked} onChange={onChange} />
-      <div className="grid grid-cols-2 narrow:grid-cols-1 gap-2">
-        <div className="rounded-md bg-wash p-2">
-          <p className="text-xs text-mute">{t("Current")}</p>
-          <p className="whitespace-pre-wrap">{before(scope, edit) || "—"}</p>
-        </div>
-        <div className="rounded-md bg-wash p-2">
-          <p className="text-xs text-mute">{t("Suggested")}</p>
-          <p className="whitespace-pre-wrap font-medium">{edit.value}</p>
-        </div>
-      </div>
+      <Compared before={before(scope, edit)} after={edit.value} label={t("Suggested")} />
     </div>
   );
 }

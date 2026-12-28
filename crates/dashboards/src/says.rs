@@ -67,6 +67,14 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         "dashboards.alerts" => format!("See the numbers watched on {title}"),
         "dashboards.comment" => format!("Comment on {title}"),
         "dashboards.comments" => format!("Read comments on {title}"),
+        "dashboards.comment_resolve" if v.get("resolved").and_then(Value::as_bool) == Some(false) => {
+            format!("Open a comment on {title} again")
+        }
+        "dashboards.comment_resolve" => format!("Resolve a comment on {title}"),
+        "dashboards.revision_draft" => format!("Draft a revision of {title}"),
+        "dashboards.revision" => format!("Look at a draft revision of {title}"),
+        "dashboards.revision_publish" => format!("Publish a draft revision to {title}"),
+        "dashboards.revision_discard" => format!("Discard a draft revision of {title}"),
         "dashboards.templates" => "List ready-made dashboards".into(),
         "dashboards.from_template" => format!("Start a {} dashboard", text("template").replace('_', " ")),
         "dashboards.export" => format!("Download {title} as a page"),

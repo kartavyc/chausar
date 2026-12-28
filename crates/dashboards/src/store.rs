@@ -1,4 +1,4 @@
-//! Saved dashboards, their versions, snapshots, comments and alerts.
+//! Saved dashboards, their versions, snapshots and alerts.
 
 use crate::doc::Doc;
 use chausar_kernel::{Code, Error, Ms, NewEvent, Result, Tx, new_id};
@@ -265,50 +265,6 @@ pub fn snapshots(c: &Connection, ws: &str, id: &str, limit: usize) -> Result<Vec
             data: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or(Value::Null),
             at: r.get(4)?,
         })
-    })?
-    .collect::<rusqlite::Result<_>>()?)
-}
-
-// ---------- comments ----------
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct Comment {
-    pub id: String,
-    pub widget_id: Option<String>,
-    pub text: String,
-    pub actor: String,
-    pub at: Ms,
-}
-pub fn comment(tx: &Tx, ws: &str, id: &str, widget: Option<&str>, text: &str) -> Result<Comment> {
-    get(tx, tx.now, ws, id)?;
-    let text = text.trim();
-    if text.is_empty() || text.len() > 4000 {
-        return Err(Error::invalid("Write a comment of up to 4,000 characters."));
-    }
-    let c = Comment {
-        id: new_id("cmt"),
-        widget_id: widget.map(str::to_string),
-        text: text.into(),
-        actor: tx.actor().to_string(),
-        at: tx.now,
-    };
-    tx.execute(
-        "INSERT INTO dashboard_comments(id, dashboard_id, workspace_id, widget_id, text, actor, at) VALUES(?,?,?,?,?,?,?)",
-        params![c.id, id, ws, c.widget_id, c.text, c.actor, c.at],
-    )?;
-    tx.emit(NewEvent::new(
-        ws,
-        "dashboards",
-        "commented",
-        id,
-        json!({"comment": c.id, "widget": c.widget_id}),
-    ))?;
-    Ok(c)
-}
-pub fn comments(c: &Connection, ws: &str, id: &str) -> Result<Vec<Comment>> {
-    let mut q = c.prepare("SELECT id, widget_id, text, actor, at FROM dashboard_comments WHERE workspace_id=? AND dashboard_id=? ORDER BY at")?;
-    Ok(q.query_map(params![ws, id], |r| {
-        Ok(Comment { id: r.get(0)?, widget_id: r.get(1)?, text: r.get(2)?, actor: r.get(3)?, at: r.get(4)? })
     })?
     .collect::<rusqlite::Result<_>>()?)
 }

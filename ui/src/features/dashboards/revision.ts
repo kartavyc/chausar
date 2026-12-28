@@ -1,5 +1,6 @@
 import type { Comment, Dashboard, Page, Widget } from "@/contracts";
 import { pack } from "./layout";
+import { cardPage } from "./report-data";
 
 // A reply names numbered cards in the reviewed selection. Never accept a
 // query, a stored identifier, a tool name or a whole document from the AI.
@@ -182,6 +183,23 @@ export function stillCurrent(base: Dashboard, latest: Dashboard, selected: Comme
   )
     return false;
   return selected.every((c) =>
-    all.some((m) => m.id === c.id && m.widget_id === c.widget_id && m.text === c.text),
+    all.some(
+      (m) =>
+        m.id === c.id &&
+        m.widget_id === c.widget_id &&
+        m.text === c.text &&
+        m.state === c.state &&
+        m.stamp === c.stamp &&
+        m.current === c.current,
+    ),
+  );
+}
+
+/** Whether this board still has the card a comment speaks of, on a page whose cards can be edited. */
+export function draftable(d: Dashboard, c: Comment) {
+  return (
+    c.state === "open" &&
+    c.current &&
+    d.pages.some((p) => cardPage(p) && (!c.widget_id || p.widgets?.some((w) => w.id === c.widget_id)))
   );
 }

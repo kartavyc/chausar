@@ -5,6 +5,7 @@
 
 mod chat;
 mod desktop_page;
+mod discussion;
 pub mod doc;
 pub mod draft;
 mod history;
@@ -14,6 +15,7 @@ mod records;
 pub mod render;
 mod report_html;
 mod reports;
+mod revision;
 pub mod says;
 mod sharing;
 pub use sharing::LinkProtection;
@@ -37,6 +39,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "dashboards", version: 1, sql: include_str!("schema.sql") },
     Migration { module: "dashboards", version: 2, sql: include_str!("sharing.sql") },
     Migration { module: "dashboards", version: 3, sql: include_str!("reader_state.sql") },
+    Migration { module: "dashboards", version: 4, sql: include_str!("discussion.sql") },
 ];
 const SNAPSHOT_JOB: &str = "dashboards.snapshot";
 
@@ -83,13 +86,6 @@ pub struct Schedule {
     /// `daily`, `weekly`, or leave out to stop.
     #[serde(default)]
     pub every: Option<String>,
-}
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct CommentIn {
-    pub id: String,
-    #[serde(default)]
-    pub widget: Option<String>,
-    pub text: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AlertIn {
@@ -345,6 +341,7 @@ impl Module for Dashboards {
         scrub_table_with(tx, "dashboard_versions", "rowid", &["doc", "note"], None, &who)?;
         scrub_table_with(tx, "dashboard_snapshots", "id", &["data"], ws, &who)?;
         scrub_table_with(tx, "dashboard_comments", "id", &["text"], ws, &who)?;
+        scrub_table_with(tx, "dashboard_revisions", "id", &["doc"], ws, &who)?;
         scrub_table_with(tx, "dashboard_alerts", "id", &["title", "measure"], ws, &who)?;
         scrub_table_with(tx, "dashboard_shares", "token_hash", &["html"], ws, &who)?;
         reader_state::forget(tx, f, &who)?;
@@ -366,12 +363,16 @@ impl Module for Dashboards {
             reader_state::erase_account,
         )));
         s.job(SNAPSHOT_JOB, SnapshotJob);
+        s.machine::<discussion::CommentMachine>();
+        s.machine::<revision::RevisionMachine>();
         desktop_page::register(s);
         let o = &mut s.ops;
         measures::register(o);
         chat::register(o);
         reports::register(o);
         reader_state::register(o);
+        discussion::register(o);
+        revision::register(o);
         o.add(
             Op::read("dashboards.list", "Dashboards").facts_in(says::of("dashboards.list")),
             |c: Ctx, _: chausar_kernel::Empty| async move {
@@ -544,22 +545,6 @@ impl Module for Dashboards {
             |c: Ctx, i: Id| async move {
                 let ws = c.workspace()?.to_string();
                 c.read(|db| store::alerts(db, &ws, &i.id))
-            },
-        );
-        o.add(
-            Op::write("dashboards.comment", "Comment on a dashboard")
-                .facts_in(says::of("dashboards.comment")),
-            |c: Ctx, i: CommentIn| async move {
-                let ws = c.workspace()?.to_string();
-                c.write(|tx| store::comment(tx, &ws, &i.id, i.widget.as_deref(), &i.text))
-            },
-        );
-        o.add(
-            Op::read("dashboards.comments", "Comments on a dashboard")
-                .facts_in(says::of("dashboards.comments")),
-            |c: Ctx, i: Id| async move {
-                let ws = c.workspace()?.to_string();
-                c.read(|db| store::comments(db, &ws, &i.id))
             },
         );
         o.add(
