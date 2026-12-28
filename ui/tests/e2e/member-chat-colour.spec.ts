@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import type { Conversation, Pairing } from "../../src/contracts";
 import { contrast } from "../../src/kit/palette";
-import { type Stage, expect, test } from "./fixtures";
+import { type Stage, expect, KEYS, test } from "./fixtures";
 import { caller } from "./seed";
 
 const settings = "/settings/workspace?show=chat-colour";
@@ -105,6 +105,7 @@ for (const words of languages) {
     page,
     browser,
   }) => {
+    await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
     const ws = await app.workspace("River workshop");
     const lead = (await app.call("agents.lead", {}, ws)) as { id: string };
     const helper = (await app.call("agents.create", { name: "Workshop helper" }, ws)) as { id: string };
