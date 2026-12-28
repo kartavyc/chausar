@@ -14,8 +14,7 @@ export const hi: Words = {
     "यह अनुरोध काम के फ़ोल्डर से बाहर पहुँच सकता था, इसलिए इसकी अनुमति नहीं मिली।",
   "This request was not allowed because this agent may not use the web.":
     "इस एजेंट को वेब इस्तेमाल करने की अनुमति नहीं है, इसलिए अनुरोध की अनुमति नहीं मिली।",
-  "The current permissions do not allow this tool request.":
-    "मौजूदा अनुमतियाँ इस टूल अनुरोध की इजाज़त नहीं देतीं।",
+  "The current permissions do not allow this tool request.": "मौजूदा अनुमतियाँ इस टूल अनुरोध की इजाज़त नहीं देतीं।",
   "The owner declined the tool request.": "मालिक ने टूल का अनुरोध अस्वीकार किया।",
   "Nobody answered the tool request in time.": "टूल के अनुरोध का समय पर कोई जवाब नहीं आया।",
   "Change a provider's prompt cache settings": "AI सेवा की प्रॉम्प्ट कैश सेटिंग बदलें",
