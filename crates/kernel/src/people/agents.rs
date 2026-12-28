@@ -122,6 +122,7 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("conversations.archive", Agents(Manage)),
         ("conversations.restore", Agents(Manage)),
         ("messages.list", Agents(View)),
+        ("messages.record_revision", Agents(Chat)),
         ("messages.get", Agents(View)),
         ("messages.products", Agents(View)),
         ("messages.product_photo", Agents(View)),

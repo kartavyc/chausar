@@ -92,6 +92,7 @@ fn visible(db: &Connection, human: bool, m: Message) -> Result<Message> {
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    super::record::register(s);
     super::image::register(s);
     s.machine::<MessageMachine>();
     super::side_result::register(s);

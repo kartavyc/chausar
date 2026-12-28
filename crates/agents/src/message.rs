@@ -11,6 +11,7 @@ mod forward;
 pub(crate) mod image;
 mod ops;
 pub(crate) mod quotes;
+mod record;
 pub(crate) mod side_result;
 mod team_post;
 pub(crate) use ops::register;
