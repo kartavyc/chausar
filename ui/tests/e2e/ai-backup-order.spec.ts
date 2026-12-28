@@ -1,6 +1,8 @@
 import { createServer } from "node:http";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Input, OpName, Output, RunState } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { KEYS, expect, test } from "./fixtures";
 import { closeLocal, listenLocal } from "./loopback";
 
 const model = "studio/shared-model";
@@ -103,6 +105,9 @@ test("the saved backup order routes identical models to the chosen accounts", as
       new RegExp(`${first.name} · ${model}`),
     ]);
     await expect(move).toBeDisabled();
+    await expect(
+      editor.getByRole("checkbox", { name: "Prefer shared backups with more quota left" }),
+    ).toHaveCount(0);
     await editor.getByRole("button", { name: "Cancel" }).click();
     expect((await call("providers.choices", {})).fallback).toEqual([
       { provider_id: second.id, model, effort: null },
@@ -176,4 +181,130 @@ test("the saved backup order routes identical models to the chosen accounts", as
   } finally {
     await server.close();
   }
+});
+
+type BackupChoices = Output<"providers.choices"> & {
+  quota_order?: boolean | null;
+  quota_revision?: string | null;
+};
+
+test("owner opts into quota-ordered shared backups, keeps it across reload and restart, and turns it off by editing the list", async ({
+  page,
+  fresh,
+}) => {
+  test.setTimeout(60_000);
+  const ws = await fresh.workspace("Quota backup order");
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good }, ws);
+  fresh.ai.asked = [];
+  const quotaModel = "claude-sonnet-5";
+  const accounts = [
+    { id: "provider_quota_north", name: "Anthropic · North" },
+    { id: "provider_quota_south", name: "Anthropic · South" },
+  ] as const;
+
+  await fresh.kill();
+  const db = new DatabaseSync(join(fresh.home, "chausar.sqlite"));
+  try {
+    const now = Date.now();
+    // Seed native API records that need sign-in so the real engine exposes both accounts
+    // for shared-backup ordering without contacting any external service or real account.
+    db.exec("BEGIN IMMEDIATE");
+    const addAccount = db.prepare(
+      `INSERT INTO providers(id, name, kind, state, setup, connected_at, created_at, updated_at)
+       VALUES (?, ?, 'api', 'needs_sign_in', ?, ?, ?, ?)`,
+    );
+    const addChoice = db.prepare(
+      "INSERT INTO provider_choices(position, provider_id, model) VALUES (?, ?, ?)",
+    );
+    const allow = db.prepare(
+      "INSERT INTO provider_allowed(provider_id, workspace_id, allowed_at) VALUES (?, ?, ?)",
+    );
+    accounts.forEach((account, index) => {
+      const setup = { service: "anthropic", scoped: true, custom: true, client_id: account.id };
+      addAccount.run(account.id, account.name, JSON.stringify(setup), now, now, now);
+      addChoice.run(index + 1, account.id, quotaModel);
+      allow.run(account.id, ws, now);
+    });
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+  await fresh.restart();
+
+  const choices = () => fresh.call("providers.choices", {}, ws) as Promise<BackupChoices>;
+  const initial = await choices();
+  expect(initial.quota_order).toBe(false);
+  expect(initial.quota_revision).toBeTruthy();
+  expect(initial.fallback).toEqual([
+    { provider_id: accounts[0].id, model: quotaModel, effort: null },
+    { provider_id: accounts[1].id, model: quotaModel, effort: null },
+  ]);
+
+  await fresh.open(page, "/settings/ai?show=default-ai", ws);
+  const edit = page.getByRole("button", { name: "Edit backups" });
+  const editor = page.getByRole("dialog", { name: "Backup accounts" });
+  const save = editor.getByRole("button", { name: "Save backups" });
+  const quotaToggle = editor.getByRole("checkbox", {
+    name: "Prefer shared backups with more quota left",
+  });
+  const quotaNote = page.getByText("Shared backups with more quota left may go first.", {
+    exact: true,
+  });
+
+  await expect(edit).toBeVisible();
+  await expect(quotaNote).toHaveCount(0);
+  await edit.click();
+  await expect(quotaToggle).not.toBeChecked();
+  await expect(save).toBeDisabled();
+  await quotaToggle.click();
+  await expect(quotaToggle).toBeChecked();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(quotaNote).toBeVisible();
+
+  const optedIn = await choices();
+  expect(optedIn.quota_order).toBe(true);
+  expect(optedIn.quota_revision).toBeTruthy();
+  expect(optedIn.quota_revision).not.toBe(initial.quota_revision);
+  expect(optedIn.fallback).toEqual(initial.fallback);
+
+  await page.reload();
+  await expect(quotaNote).toBeVisible();
+  await fresh.kill();
+  await fresh.restart();
+  await page.reload();
+  await expect(quotaNote).toBeVisible();
+  expect((await choices()).quota_order).toBe(true);
+
+  await edit.click();
+  await expect(quotaToggle).toBeChecked();
+  await expect(save).toBeDisabled();
+  await editor.getByRole("button", { name: `Move ${accounts[1].name} · ${quotaModel} up` }).click();
+  await expect(quotaToggle).toHaveCount(0);
+  await expect(editor.getByRole("status")).toContainText("Saving a changed list turns off quota ordering.");
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(quotaNote).toHaveCount(0);
+
+  const reordered = await choices();
+  expect(reordered.quota_order).toBe(false);
+  expect(reordered.fallback).toEqual([
+    { provider_id: accounts[1].id, model: quotaModel, effort: null },
+    { provider_id: accounts[0].id, model: quotaModel, effort: null },
+  ]);
+
+  await page.reload();
+  await expect(edit).toBeVisible();
+  await expect(quotaNote).toHaveCount(0);
+  await edit.click();
+  await expect(editor.getByRole("listitem")).toHaveText([
+    new RegExp(`${accounts[1].name} · ${quotaModel}`),
+    new RegExp(`${accounts[0].name} · ${quotaModel}`),
+  ]);
+  await expect(quotaToggle).not.toBeChecked();
+  await expect(save).toBeDisabled();
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  expect(fresh.ai.asked).toHaveLength(0);
 });
