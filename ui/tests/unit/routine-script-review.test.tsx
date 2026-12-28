@@ -1,0 +1,313 @@
+import { act, type ReactNode, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, expect, it, vi } from "vitest";
+import type { RoutineLog, RoutineRow, RoutineScriptReview } from "@/contracts";
+import { EditRoutine } from "@/features/routines/edit";
+import RoutinePanel from "@/features/routines/routine-panel";
+import { CheckScriptReview } from "@/features/routines/script-review";
+import { TipProvider } from "@/kit";
+import { prefs } from "@/kit/prefs";
+import { Document, dispatch } from "./fake-dom";
+
+const engine = vi.hoisted(() => ({
+  owner: true,
+  supported: true,
+  workspace: "ws_garden",
+  act: vi.fn(),
+  query: vi.fn(),
+  read: vi.fn(),
+}));
+vi.mock("@tanstack/react-query", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-query")>()),
+  useQuery: engine.query,
+}));
+vi.mock("@/engine", async (original) => ({
+  ...(await original<typeof import("@/engine")>()),
+  useEngine: () => null,
+  useHas: (op: string) => op === "files.list",
+  useHasAll: () => engine.supported,
+  useOperations: () => ({}),
+  useWorkspace: () => ({ id: engine.workspace, timezone: "UTC" }),
+  useOp: engine.read,
+  useAction: (op: string) => {
+    const [error, setError] = useState<unknown>();
+    return {
+      async mutateAsync(input: unknown) {
+        setError(undefined);
+        try {
+          return await engine.act(op, input);
+        } catch (failure) {
+          setError(failure);
+          throw failure;
+        }
+      },
+      error,
+      reset: () => setError(undefined),
+    };
+  },
+}));
+vi.mock("@/shell/role", () => ({ useOwner: () => engine.owner, useMay: () => false }));
+vi.mock("@/shell/panel", () => ({
+  Panel: ({ children }: { children: ReactNode }) => children,
+  closePanel: () => {},
+}));
+vi.mock("@/features/workflows/names", () => ({ useNames: () => ({ team: [], workflows: [] }) }));
+vi.mock("@/features/workflows/schedule", async (original) => ({
+  ...(await original<typeof import("@/features/workflows/schedule")>()),
+  ScheduleEditor: () => null,
+}));
+vi.mock("@/features/routines/check-dates", () => ({ CheckDates: () => null }));
+vi.mock("@/kit", async (original) => ({
+  ...(await original<typeof import("@/kit")>()),
+  Dialog: ({ children, actions }: { children: ReactNode; actions: ReactNode }) => (
+    <div>
+      {children}
+      {actions}
+    </div>
+  ),
+  Switch: ({ onChange }: { onChange: (value: boolean) => void }) => (
+    <button onClick={() => onChange(true)}>Look first</button>
+  ),
+  Select: ({
+    options,
+    onChange,
+  }: {
+    options: { value: string; label: string }[];
+    onChange: (value: string) => void;
+  }) =>
+    options.map((option) => (
+      <button key={option.value} onClick={() => onChange(option.value)}>
+        {option.label}
+      </button>
+    )),
+}));
+
+const paused: RoutineRow = {
+  id: "rtn_garden",
+  workspace_id: "ws_garden",
+  title: "Count seedlings",
+  state: "paused",
+  failures: 0,
+  schedule: { every: "1h" },
+  when: "Every hour",
+  do: { prompt: "Count seedlings" },
+  hash: "routine-content",
+  revision: "revision-a",
+  created_at: 1,
+  updated_at: 2,
+  waits: [],
+  reads: ["Count seedlings every hour."],
+  check: { script: { path: "Scripts/check.js" }, only_if: "changed" },
+};
+const source = "  // <script>outside text</script>\nreturn { wake: false };\n";
+const first: RoutineScriptReview = {
+  path: "Scripts/check.js",
+  revision: paused.revision,
+  text: source,
+  sha256: "file-a",
+  state: "unreviewed",
+  reads: [],
+};
+
+const initialPrefs = prefs.get();
+afterEach(() => {
+  prefs.set(initialPrefs);
+  Object.assign(engine, { owner: true, supported: true, workspace: "ws_garden" });
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function mount() {
+  const page = new Document();
+  const view = Object.assign(new EventTarget(), {
+    document: page,
+    HTMLIFrameElement: class {},
+    setTimeout,
+    clearTimeout,
+  });
+  page.defaultView = view;
+  vi.stubGlobal("window", view);
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("getComputedStyle", () => ({ lineHeight: "16px" }));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = page.createElement("div");
+  page.body.appendChild(host);
+  const root = createRoot(host as unknown as HTMLElement);
+  const button = (label: string) =>
+    host.find((node) => node.tagName === "BUTTON" && node.textContent === label)[0];
+  return {
+    host,
+    button,
+    render: (child: ReactNode) => act(async () => root.render(<TipProvider>{child}</TipProvider>)),
+    click: async (label: string) => {
+      const target = button(label);
+      expect(target, label).toBeDefined();
+      await act(async () => void dispatch(host, target!, "click", { button: 0 }));
+    },
+    close: () => act(() => root.unmount()),
+  };
+}
+
+it("chooses a workspace JavaScript file and saves the new routine paused", async () => {
+  engine.read.mockImplementation((op, input) => ({
+    data:
+      op === "files.list"
+        ? input.path
+          ? [
+              { kind: "file", name: "check.js", path: "Scripts/check.js" },
+              { kind: "file", name: "readme.md", path: "Scripts/readme.md" },
+            ]
+          : [{ kind: "folder", name: "Scripts", path: "Scripts" }]
+        : [],
+  }));
+  const screen = await mount();
+  await screen.render(
+    <EditRoutine
+      followUp={{ prompt: "Count seedlings", conversation_id: "chat-garden" }}
+      start={paused.schedule}
+      onSaved={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  await screen.click("Look first");
+  await screen.click("Check script");
+  await screen.click("Browse workspace");
+  await screen.click("Scripts/");
+  expect(screen.button("readme.md")).toBeUndefined();
+  await screen.click("check.js");
+  expect(screen.button("It is different from last time")).toBeUndefined();
+  await screen.click("Save paused");
+  expect(engine.act).toHaveBeenCalledExactlyOnceWith(
+    "routines.save",
+    expect.objectContaining({ paused: true, check: paused.check }),
+  );
+  await screen.close();
+});
+
+it("shows the exact source before approving its revision and hash, then switches on separately", async () => {
+  let current = first;
+  const refetch = vi.fn(async () => ({ data: current }));
+  engine.query.mockImplementation(() => ({ data: current, refetch }));
+  engine.act.mockImplementation(async (name) => {
+    if (name === "routines.script_approve") current = { ...first, state: "approved" };
+  });
+  const screen = await mount();
+  const review = <CheckScriptReview r={paused} refresh={async () => {}} />;
+  await screen.render(review);
+  expect(screen.button("Approve this script")).toBeUndefined();
+  expect(screen.button("Resume")).toBeUndefined();
+  await screen.click("Read check script");
+  expect(refetch).toHaveBeenCalledOnce();
+  expect(screen.host.find((node) => node.tagName === "CODE")[0]?.textContent).toBe(source);
+  expect(screen.host.find((node) => node.tagName === "SCRIPT")).toEqual([]);
+  expect(screen.host.textContent).toContain("The script receives the scheduled time and time zone.");
+  expect(engine.act).not.toHaveBeenCalled();
+  await screen.click("Approve this script");
+  expect(engine.act).toHaveBeenCalledExactlyOnceWith("routines.script_approve", {
+    id: paused.id,
+    expected: first.revision,
+    sha256: first.sha256,
+  });
+  await screen.render(<CheckScriptReview r={paused} refresh={async () => {}} />);
+  await screen.click("Resume");
+  expect(screen.host.textContent).toContain(paused.reads[0]);
+  await screen.click("Switch it on");
+  expect(engine.act).toHaveBeenLastCalledWith("routines.resume", {
+    id: paused.id,
+    expected: paused.revision,
+    hash: paused.hash,
+    read: true,
+  });
+  await screen.click("Withdraw script approval");
+  expect(engine.act).toHaveBeenLastCalledWith("routines.script_withdraw", {
+    id: paused.id,
+    expected: paused.revision,
+  });
+  await screen.close();
+});
+
+it("requires a new read after a file change and hides review after access is lost", async () => {
+  let current = first;
+  let error: { message: string } | undefined;
+  engine.query.mockImplementation(() => ({ data: current, error, refetch: async () => ({ data: current }) }));
+  const screen = await mount();
+  const draw = () => screen.render(<CheckScriptReview r={paused} refresh={async () => {}} />);
+  await draw();
+  await screen.click("Read check script");
+  current = { ...first, text: "return { wake: true };", sha256: "file-b", state: "changed" };
+  await draw();
+  expect(screen.host.textContent).toContain("The routine or file changed. Review the latest version.");
+  expect(screen.button("Approve this script")).toBeUndefined();
+  expect(screen.button("Resume")).toBeUndefined();
+  await screen.click("Review again");
+  expect(screen.host.find((node) => node.tagName === "CODE")[0]?.textContent).toBe(current.text);
+  error = { message: "Access revoked" };
+  await draw();
+  expect(screen.host.textContent).toContain("Access revoked");
+  expect(screen.button("Approve this script")).toBeUndefined();
+  expect(screen.host.find((node) => node.tagName === "CODE")).toEqual([]);
+  engine.query.mockClear();
+  engine.owner = false;
+  await draw();
+  expect(screen.host.textContent).toBe("");
+  expect(engine.query).not.toHaveBeenCalled();
+  expect(engine.act).not.toHaveBeenCalled();
+  await screen.close();
+});
+
+it("never approves newer file contents after the engine rejects the version on screen", async () => {
+  let current = first;
+  engine.query.mockImplementation(() => ({ data: current, refetch: async () => ({ data: current }) }));
+  engine.act.mockImplementation(async () => {
+    current = { ...first, sha256: "file-new", text: "return { wake: true };" };
+    throw { message: "The file changed during review.", recovery: "Read it again." };
+  });
+  const screen = await mount();
+  await screen.render(<CheckScriptReview r={paused} refresh={async () => {}} />);
+  await screen.click("Read check script");
+  await screen.click("Approve this script");
+  expect(screen.host.textContent).toContain("The file changed during review.");
+  expect(screen.host.textContent).toContain("Read it again.");
+  expect(screen.button("Approve this script")).toBeUndefined();
+  expect(screen.button("Resume")).toBeUndefined();
+  expect(engine.act).toHaveBeenCalledExactlyOnceWith("routines.script_approve", {
+    id: paused.id,
+    expected: first.revision,
+    sha256: first.sha256,
+  });
+  await screen.click("Read check script");
+  expect(screen.host.find((node) => node.tagName === "CODE")[0]?.textContent).toBe(current.text);
+  await screen.close();
+});
+
+it("shows a skipped check and an earlier error in routine history", () => {
+  engine.owner = false;
+  const quiet: RoutineLog = {
+    id: 2,
+    routine_id: paused.id,
+    at: 2,
+    due_at: 2,
+    outcome: "quiet",
+    source: "schedule",
+  };
+  const failed: RoutineLog = {
+    ...quiet,
+    id: 1,
+    outcome: "failed",
+    note: "The script could not be read.",
+    recovery: "Choose another file.",
+  };
+  engine.read.mockImplementation((op) => ({
+    data:
+      op === "routines.get" ? { ...paused, last: quiet } : op === "routines.history" ? [quiet, failed] : [],
+  }));
+  const render = () => renderToStaticMarkup(<RoutinePanel id={paused.id} />);
+  const html = render();
+  expect(html).toContain("Last time, the check did not start the routine.");
+  expect(html).toContain("Skipped by the check");
+  expect(html).toContain(failed.note);
+  expect(html).toContain(failed.recovery);
+  prefs.set({ ...initialPrefs, language: "hi" });
+  expect(render()).toContain("जाँच के बाद छोड़ा गया");
+});

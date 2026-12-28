@@ -23,6 +23,7 @@ import { Button, Dialog, ErrorNote, Input, Load, Segmented, Select, StateLabel, 
 import { Link } from "@/shell/router";
 import { useOwner } from "@/shell/role";
 import { EditRoutine } from "./edit";
+import { CheckScriptReview } from "./script-review";
 import { TOPICS, states, whenOf } from "./words";
 
 type Filters = { search: string; state: string };
@@ -200,6 +201,16 @@ function Group({ label, search, state, hideEmpty }: Filters & { label: string; h
         <Review
           r={review}
           label={label}
+          refresh={async () => {
+            const fresh = await list.refetch();
+            if (!fresh.error)
+              open((view) => {
+                if (view?.id !== review.id) return view;
+                return fresh.data?.find(
+                  (r) => r.id === review.id && r.workspace_id === ws.id && r.state !== "removed",
+                );
+              });
+          }}
           close={() => {
             open(undefined);
             void list.refetch();
@@ -210,7 +221,17 @@ function Group({ label, search, state, hideEmpty }: Filters & { label: string; h
   );
 }
 
-function Review({ r, label, close }: { r: RoutineRow; label: string; close: () => void }) {
+function Review({
+  r,
+  label,
+  close,
+  refresh,
+}: {
+  r: RoutineRow;
+  label: string;
+  close: () => void;
+  refresh: () => Promise<unknown>;
+}) {
   const ws = useWorkspace();
   const names = useNames();
   const [mode, setMode] = useState<"review" | "remove" | "edit">("review");
@@ -228,13 +249,19 @@ function Review({ r, label, close }: { r: RoutineRow; label: string; close: () =
   const error = pause.error ?? resume.error ?? remove.error;
   const seen = { id: r.id, expected: r.revision };
   const zone = r.schedule.timezone ?? ws.timezone;
+  const script = r.check?.script;
   if (mode === "edit")
     return (
       <EditRoutine
         routine={r}
         workspaceLabel={label}
         onClose={() => setMode("review")}
-        onSaved={options.onSuccess}
+        onSaved={async (_, saved) => {
+          if (saved.check?.script) {
+            await refresh();
+            setMode("review");
+          } else options.onSuccess();
+        }}
       />
     );
   return (
@@ -261,7 +288,7 @@ function Review({ r, label, close }: { r: RoutineRow; label: string; close: () =
             <Button icon={Pencil} disabled={busy} onClick={() => setMode("edit")}>
               {t("Change")}
             </Button>
-            {r.state === "paused" ? (
+            {r.state === "paused" && !script && (
               <Button
                 kind="primary"
                 icon={Play}
@@ -270,12 +297,11 @@ function Review({ r, label, close }: { r: RoutineRow; label: string; close: () =
               >
                 {t("Resume")}
               </Button>
-            ) : (
-              r.state !== "finished" && (
-                <Button kind="primary" icon={Pause} busy={pause.isPending} onClick={() => pause.mutate(seen)}>
-                  {t("Pause")}
-                </Button>
-              )
+            )}
+            {(r.state === "active" || r.state === "failing") && (
+              <Button kind="primary" icon={Pause} busy={pause.isPending} onClick={() => pause.mutate(seen)}>
+                {t("Pause")}
+              </Button>
             )}
           </>
         )
@@ -298,6 +324,7 @@ function Review({ r, label, close }: { r: RoutineRow; label: string; close: () =
         <Reads
           lines={r.reads.map((line) => (line.startsWith("It checks MCP connection ") ? said(line) : line))}
         />
+        {script && mode === "review" && <CheckScriptReview r={r} refresh={refresh} />}
         <p className="text-fg2">{handsLine(r.hands, names)}</p>
         {mode === "remove" ? (
           <p>{t("It does not run again. What it did stays in the history.")}</p>

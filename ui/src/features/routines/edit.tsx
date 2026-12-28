@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import type {
   CatchUp,
   OnlyIf,
+  Routine,
   RoutineAction,
   RoutineCheck,
   RoutinePreview,
@@ -21,6 +22,8 @@ import { CheckDates, pointer } from "./check-dates";
 import { CheckInPicker, supports, useCheckInAi } from "./check-in-ai";
 
 import { emptyWatch, eventWatch, McpEventPicker, useEventDiscovery } from "./mcp-event";
+import { isCheckFile, ScriptPicker } from "./script-picker";
+import { useCanReviewScript } from "./script-review";
 
 type What = "ask" | "workflow" | "op";
 const whatOf = (a?: RoutineAction): What =>
@@ -48,7 +51,7 @@ export function EditRoutine({
   };
   followUp?: { prompt: string; conversation_id: string; agent_id?: string };
   onClose: () => void;
-  onSaved: (id: string) => void;
+  onSaved: (id: string, saved: Routine) => void;
 }) {
   // Keep the revision that supplied the form, even when another editor saves mid-edit.
   const [r] = useState(routine);
@@ -73,13 +76,16 @@ export function EditRoutine({
   const [act, setAct] = useState<RoutineAction>(r?.do ?? followUp ?? assignment?.task ?? { prompt: "" });
   const [check, setCheck] = useState<RoutineCheck | null>(r?.check ?? null);
   const event = eventWatch(check);
+  const script = check?.script;
+  const pauseForScript = !!script && (check !== r?.check || r?.state === "finished");
   const [quiet, setQuiet] = useState(r?.quiet ?? !!assignment);
   const [late, setLate] = useState<CatchUp>(
     r ? (r.catch_up === "skip" ? "skip" : "once") : assignment ? "skip" : "once",
   );
-  const save = useAction("routines.save", { quiet: true, onSuccess: (x) => onSaved(x.id) });
+  const save = useAction("routines.save", { quiet: true, onSuccess: (x) => onSaved(x.id, x) });
   const what = whatOf(act);
   const owner = useOwner();
+  const canUseScript = useCanReviewScript(owner);
   const canChoose = useCheckInAi();
   const recurring = "prompt" in act && !act.conversation_id && !schedule.at;
   const choice = "prompt" in act ? act.choice : undefined;
@@ -89,7 +95,15 @@ export function EditRoutine({
     { enabled: !!owner && canChoose && (recurring || !!choice), topics: ["providers"] },
   );
   const providers = accounts.data ?? [];
-  const missing =
+  const missingScript =
+    r?.check?.script && !owner
+      ? t("Only the owner can change a routine with a check script.")
+      : script && !canUseScript
+        ? t("Check script review is unavailable.")
+        : script && !isCheckFile(script.path)
+          ? t("Choose a JavaScript file from this workspace.")
+          : undefined;
+  const missingRoutine =
     event && !event.name
       ? t("Choose an event and fill in its arguments.")
       : event && schedule.at
@@ -104,9 +118,10 @@ export function EditRoutine({
                 ? t("Say what to do.")
                 : "workflow_id" in act && !act.workflow_id
                   ? t("Choose a workflow.")
-                  : check && !event && !check.op && !typeOf(check)
+                  : check && !event && !script && !check.op && !typeOf(check)
                     ? t("Choose what to look at first.")
                     : undefined;
+  const missing = missingScript ?? missingRoutine;
   const named =
     title.trim() ||
     ("prompt" in act
@@ -130,12 +145,12 @@ export function EditRoutine({
       await save.mutateAsync({
         id: r?.id,
         expected: r?.revision,
-        paused: !!event || r?.state === "paused",
+        paused: !!event || pauseForScript || r?.state === "paused",
         title: named,
         schedule,
         ends_at,
         do: act,
-        check,
+        check: script && check !== r?.check ? { ...check, script: { path: script.path.trim() } } : check,
         quiet,
         catch_up: late,
         only_if_new: assignment ? true : undefined,
@@ -159,7 +174,11 @@ export function EditRoutine({
             {t("Cancel")}
           </Button>
           <Button kind="primary" busy={busy} why={missing} onClick={go}>
-            {followUp ? t("Schedule") : event ? t("Save paused") : t("Save")}
+            {pauseForScript || (script && r?.state === "paused") || event
+              ? t("Save paused")
+              : followUp
+                ? t("Schedule")
+                : t("Save")}
           </Button>
         </>
       }
@@ -287,7 +306,15 @@ export function EditRoutine({
         {r?.state === "finished" && r.ends_at != null && (
           <p className="text-sm text-fg2">{t("To restart, choose a later deadline or remove it.")}</p>
         )}
-        <Look schedule={preview} check={check} onChange={setCheck} names={names} />
+        {(!r?.check?.script || owner) && (
+          <Look
+            schedule={preview}
+            check={check}
+            onChange={setCheck}
+            names={names}
+            canUseScript={canUseScript}
+          />
+        )}
         {"prompt" in act && (
           <Switch
             checked={quiet}
@@ -323,19 +350,22 @@ function Look({
   check,
   onChange,
   names,
+  canUseScript,
 }: {
   schedule: RoutinePreview;
   check: RoutineCheck | null;
   onChange: (c: RoutineCheck | null) => void;
   names: ReturnType<typeof useNames>;
+  canUseScript: boolean;
 }) {
   const types = useOp("objects.types", {});
   const op = check?.op ?? "";
   const tool = useOp("workflows.tool", { name: op }, { enabled: Boolean(op) });
   const event = eventWatch(check);
+  const script = check?.script;
   const canDiscover = useEventDiscovery();
   const owner = useOwner();
-  const other = !!check && !event && !check.query;
+  const other = !!check && !event && !script && !check.query;
   return (
     <div className="flex flex-col gap-3">
       <Switch
@@ -343,33 +373,41 @@ function Look({
         onChange={(on) => onChange(on ? { query: { type: "" }, only_if: "changed" } : null)}
         label={t("Look first, and only go on if there is something")}
         hint={
-          event
-            ? t("The routine checks for events at the scheduled times.")
-            : t("Looking is free. No AI is used unless it finds something.")
+          script
+            ? t("The script decides whether the routine starts at each scheduled time.")
+            : event
+              ? t("The routine checks for events at the scheduled times.")
+              : t("Looking is free. No AI is used unless it finds something.")
         }
       />
       {check && (
         <div className="flex flex-col gap-3 border-l border-line pl-4">
           <Field label={t("Look at")}>
             <Select
-              value={event ? "mcp_event" : other ? "other" : (typeOf(check) ?? "")}
+              value={script ? ":script" : event ? "mcp_event" : other ? "other" : (typeOf(check) ?? "")}
               placeholder={t("Choose")}
               onChange={(v) =>
                 onChange(
                   v === "mcp_event"
                     ? { mcp_event: emptyWatch(), only_if: "changed" }
-                    : v === "other"
-                      ? { op: "", input: {}, only_if: check.only_if }
-                      : { query: { type: v }, only_if: check.only_if },
+                    : v === ":script"
+                      ? { script: { path: "" }, only_if: "changed" }
+                      : v === "other"
+                        ? { op: "", input: {}, only_if: check.only_if }
+                        : { query: { type: v }, only_if: check.only_if },
                 )
               }
               options={[
                 ...(types.data ?? []).map((x) => ({ value: x.name, label: x.plural || x.title })),
                 { value: "other", label: t("Something else") },
                 ...((canDiscover && owner) || event ? [{ value: "mcp_event", label: t("MCP events") }] : []),
+                ...(canUseScript || script ? [{ value: ":script", label: t("Check script") }] : []),
               ]}
             />
           </Field>
+          {script && (
+            <ScriptPicker path={script.path} onChange={(path) => onChange({ ...check, script: { path } })} />
+          )}
           {event && (
             <McpEventPicker
               watch={event}
@@ -410,7 +448,7 @@ function Look({
                 )}
             </>
           )}
-          {!event && (
+          {!event && !script && (
             <>
               <CheckDates
                 check={check}

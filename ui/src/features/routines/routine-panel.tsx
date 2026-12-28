@@ -31,6 +31,7 @@ import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
 import { eventWatch } from "./mcp-event";
 import { handoffLine, occurrence, routineOrigin } from "./origin";
+import { CheckScriptReview } from "./script-review";
 import { TOPICS, doing, outcomes, states, waits, whenOf } from "./words";
 
 /** One routine: what it does and when, whether it works, and every time it was its turn. */
@@ -82,7 +83,7 @@ export default function RoutinePanel({ id }: PanelProps) {
           routine={q.data}
           onClose={() => setEdit(false)}
           onSaved={async () => {
-            // Resume must review the just-saved event, even if the change notification is delayed.
+            // Review the just-saved routine even if the change notification is delayed.
             await q.refetch();
             setEdit(false);
           }}
@@ -119,6 +120,7 @@ function Detail({
 }) {
   const names = useNames();
   const event = eventWatch(r.check);
+  const script = r.check?.script;
   const request = useRef<{ id: string; revision: string; key: string } | null>(null);
   const run = useAction("routines.run_now", {
     onSuccess: () => {
@@ -190,6 +192,9 @@ function Detail({
       )}
       {r.last?.outcome === "failed" && (
         <div className="rounded-md border border-line p-3">
+          {script && !r.last.run_id && (
+            <p className="mb-1 font-medium">{t("The check failed before the routine started.")}</p>
+          )}
           <p className="wrap-anywhere">{said(r.last.note) ?? t("It did not work last time.")}</p>
           {r.last.recovery && <Recovery text={r.last.recovery} className="mt-1 text-fg2" />}
           {r.last.run_id ? (
@@ -200,9 +205,12 @@ function Detail({
               {t("Review the failed run")}
             </Link>
           ) : (
-            <p className="mt-1 text-fg2">{t("Check the first step before starting a new run.")}</p>
+            !script && <p className="mt-1 text-fg2">{t("Check the first step before starting a new run.")}</p>
           )}
         </div>
+      )}
+      {r.last?.outcome === "quiet" && (
+        <p className="text-sm text-fg2">{t("Last time, the check did not start the routine.")}</p>
       )}
       {r.state !== "removed" && (
         <div className="flex flex-wrap gap-2">
@@ -270,7 +278,7 @@ function Detail({
               {t("Finish early")}
             </Button>
           )}
-          {r.state === "paused" ? (
+          {r.state === "paused" && !script && (
             <Button
               busy={resume.isPending}
               onClick={() =>
@@ -281,16 +289,15 @@ function Detail({
             >
               {t("Resume")}
             </Button>
-          ) : (
-            r.state !== "finished" && (
-              <Button
-                icon={Pause}
-                busy={pause.isPending}
-                onClick={() => pause.mutate({ id: r.id, expected: r.revision })}
-              >
-                {t("Pause")}
-              </Button>
-            )
+          )}
+          {(r.state === "active" || r.state === "failing") && (
+            <Button
+              icon={Pause}
+              busy={pause.isPending}
+              onClick={() => pause.mutate({ id: r.id, expected: r.revision })}
+            >
+              {t("Pause")}
+            </Button>
           )}
           <Button icon={Pencil} onClick={onEdit}>
             {t("Change")}
@@ -302,7 +309,10 @@ function Detail({
           [t("When"), whenOf(r)],
           [t("Deadline"), r.ends_at != null && full(r.ends_at)],
           [t("Next"), r.next_at && full(r.next_at)],
-          [t("Looks first"), r.check && t("Yes, and only goes on if there is something")],
+          [
+            t("Looks first"),
+            script ? t("Check script") : r.check && t("Yes, and only goes on if there is something"),
+          ],
           [
             t("Reports in"),
             "prompt" in r.do && r.do.conversation_id && (
@@ -313,6 +323,7 @@ function Detail({
           ],
         ]}
       />
+      {script && <CheckScriptReview r={r} refresh={refresh} />}
       {reading && (
         <ReadFirst
           title={t('Switch "{title}" on?', { title: reading.title })}
@@ -366,7 +377,13 @@ function Detail({
                       {x.recovery && <Recovery text={x.recovery} />}
                     </span>
                   }
-                  meta={<Status tone={outcomes[x.outcome][0]}>{t(outcomes[x.outcome][1])}</Status>}
+                  meta={
+                    x.outcome === "quiet" ? (
+                      <Status tone="quiet">{t("Skipped by the check")}</Status>
+                    ) : (
+                      <Status tone={outcomes[x.outcome][0]}>{t(outcomes[x.outcome][1])}</Status>
+                    )
+                  }
                   actions={
                     canOpen &&
                     x.thread_id && (
