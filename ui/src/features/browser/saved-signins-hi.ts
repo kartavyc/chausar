@@ -15,6 +15,20 @@ export const savedSigninsHi = {
     "इस ब्राउज़र प्रोफ़ाइल में सहेजे गए साइन-इन की सीमा पूरी हो गई है।",
   "Saved sign-ins are unavailable on this desktop. Try opening them again.":
     "इस डेस्कटॉप पर सहेजे गए साइन-इन उपलब्ध नहीं हैं। उन्हें फिर खोलकर देखें।",
+  "The saved sign-in connection ended. Unlock the list to continue.":
+    "सहेजे गए साइन-इन का कनेक्शन बंद हो गया है। आगे बढ़ने के लिए सूची अनलॉक करें।",
+  "This browser profile was reset. Unlock the list to check what is saved now.":
+    "यह ब्राउज़र प्रोफ़ाइल रीसेट हो गई है। अब क्या सहेजा गया है, यह देखने के लिए सूची अनलॉक करें।",
+  "The last change may have gone through. Unlock and check the list before trying again.":
+    "पिछला बदलाव शायद हो चुका है। दोबारा कोशिश करने से पहले सूची अनलॉक करके देखें।",
+  "Check the list for your last change before trying again.":
+    "दोबारा कोशिश करने से पहले सूची में अपना पिछला बदलाव देखें।",
+  "The entry changed since your interrupted replacement. Another edit could have changed it. If you are unsure what is saved, replace it with the details you want.":
+    "साइन-इन बदलने की आपकी कोशिश रुकने के बाद प्रविष्टि बदल गई है। किसी और बदलाव से भी ऐसा हो सकता है। अगर पता नहीं है कि कौन-सी जानकारी सहेजी गई है, तो अपनी पसंद की जानकारी भरकर इसे बदलें।",
+  "The entry is still the same revision as before your interrupted replacement. You can replace it again with the details you want.":
+    "प्रविष्टि अभी भी वैसी ही है जैसी साइन-इन बदलने की आपकी कोशिश रुकने से पहले थी। अपनी पसंद की जानकारी भरकर आप इसे फिर बदल सकते हैं।",
+  "The entry from your interrupted replacement is no longer in the list. Check the site address before adding a sign-in.":
+    "जिस साइन-इन को बदलने की कोशिश रुक गई थी, वह अब सूची में नहीं है। साइन-इन जोड़ने से पहले साइट का पता जाँचें।",
   "Updated {date}": "{date} को बदला गया",
   Replace: "बदलें",
   "Replace sign-in for {site}": "{site} का साइन-इन बदलें",

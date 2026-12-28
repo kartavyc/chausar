@@ -2,7 +2,7 @@ import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Me } from "@/contracts";
+import type { Event as EngineEvent, Me } from "@/contracts";
 import { SavedSignins, SigninForm } from "@/features/browser/saved-signins";
 import {
   localSigninOwner,
@@ -15,12 +15,21 @@ import { dispatch, Document, type Element } from "./fake-dom";
 
 const context = vi.hoisted(() => {
   const status = { state: "online" };
+  const events = new Set<(event: EngineEvent) => void>();
   return {
     server: { id: "local", name: "Example computer", url: "http://127.0.0.1:4680", token: "synthetic-local" },
     workspace: { id: "workspace", state: "active" },
     me: { host_owner: true, role: "owner", device_id: null } as Me,
     status,
-    engine: { getStatus: () => status },
+    events,
+    engine: {
+      getStatus: () => status,
+      onEvent: (handler: (event: EngineEvent) => void) => {
+        events.add(handler);
+        return () => void events.delete(handler);
+      },
+      onReset: () => () => {},
+    },
   };
 });
 
@@ -72,6 +81,7 @@ it("only renders the entry point in an active managed profile on the authenticat
     __CHAUSAR__: host,
     __TAURI__: {
       core: { invoke },
+      event: { listen: vi.fn() },
       webview: { getCurrentWebview: () => ({ label: "main" }) },
       window: { getCurrentWindow: () => ({ label: "main" }) },
     },
@@ -351,8 +361,9 @@ it("cannot restore mutation metadata after a disconnect or context change", asyn
   expect(native.mock.calls.filter(([, args]) => args.op === method("unlock"))).toHaveLength(1);
 });
 
-function mountSignins(native: InvokeSignins) {
-  const dom = Object.assign(new Document(), { hasFocus: () => true });
+function mountSignins(native: InvokeSignins, registered = Promise.resolve()) {
+  const dom = Object.assign(new Document(), { hasFocus: (): boolean => true });
+  const retirements = new Set<() => void>();
   const shell = Object.assign(new EventTarget(), {
     HTMLIFrameElement: class {},
     location: page,
@@ -361,6 +372,15 @@ function mountSignins(native: InvokeSignins) {
     __CHAUSAR__: host,
     __TAURI__: {
       core: { invoke: native },
+      event: {
+        async listen(name: string, receive: () => void, { target }: { target: string }) {
+          expect(name).toBe("saved-signins-retired");
+          expect(target).toBe("main");
+          await registered;
+          retirements.add(receive);
+          return () => void retirements.delete(receive);
+        },
+      },
       webview: { getCurrentWebview: () => ({ label: "main" }) },
       window: { getCurrentWindow: () => ({ label: "main" }) },
     },
@@ -389,7 +409,29 @@ function mountSignins(native: InvokeSignins) {
   function inputs() {
     return dom.body.find((node) => node.tagName === "INPUT") as (Element & { value: string })[];
   }
-  return { dom, shell, root, show, click, inputs };
+  function retire() {
+    return act(async () => {
+      for (const receive of retirements) receive();
+    });
+  }
+  function event(fields: Partial<EngineEvent>) {
+    return act(async () => {
+      for (const receive of context.events) {
+        receive({
+          topic: "browser_profiles",
+          kind: "emptied",
+          workspace_id: context.workspace.id,
+          entity_id: "profile-ui-reset",
+          seq: 1,
+          at: 0,
+          actor: "owner",
+          data: {},
+          ...fields,
+        });
+      }
+    });
+  }
+  return { dom, shell, root, show, click, inputs, retire, event };
 }
 
 it("clears live inputs before an Enter submission and when another profile replaces the editor", async () => {
@@ -508,6 +550,180 @@ it("refreshes on focus and periodically, clearing only an editor whose target ch
     expect(native.mock.calls.map(([, args]) => args.op)).toEqual(
       ["unlock", "list", "list", "list", "list"].map(method),
     );
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("keeps unlock disabled until the native retirement listener is registered", async () => {
+  const ready = Promise.withResolvers<void>();
+  const native = vi.fn<InvokeSignins>().mockResolvedValueOnce(done).mockResolvedValueOnce(listed());
+  const { dom, root, show, click } = mountSignins(native, ready.promise);
+  try {
+    await show("profile-listener");
+    await click("Saved sign-ins");
+    const [unlock] = dom.body.find(
+      (node) => node.textContent === "Unlock saved sign-ins" && node.tagName === "BUTTON",
+    );
+    expect(unlock?.getAttribute("disabled")).not.toBeNull();
+    expect(native).not.toHaveBeenCalled();
+    await act(async () => ready.resolve());
+    await click("Unlock saved sign-ins");
+    expect(dom.body.textContent).toContain("No saved sign-ins in this profile.");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it.each(["native", "emptied", "forgotten", "account"])(
+  "clears the list and typed replacement on a %s notification while unfocused and ignores the old list reply",
+  async (signal) => {
+    const late = Promise.withResolvers<unknown>();
+    const native = vi
+      .fn<InvokeSignins>()
+      .mockResolvedValueOnce(done)
+      .mockResolvedValueOnce(listed(sample))
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValue(done);
+    const { dom, shell, root, show, click, inputs, retire, event } = mountSignins(native);
+    try {
+      await show("profile-ui-reset");
+      await click("Saved sign-ins");
+      await click("Unlock saved sign-ins");
+      await click("Replace");
+      const [origin, username, password] = inputs();
+      username!.value = credentials.username;
+      password!.value = credentials.password;
+      password!.focus();
+      await act(async () => void shell.dispatchEvent(new Event("focus")));
+      dom.hasFocus = () => false;
+
+      await event({ workspace_id: "another-workspace" });
+      await event({ entity_id: "another-profile" });
+      await event({ kind: "updated" });
+      expect(password!.value).toBe(credentials.password);
+
+      if (signal === "native") await retire();
+      else if (signal === "account")
+        await event({ topic: "account", kind: "updated", workspace_id: null, entity_id: "account" });
+      else await event({ kind: signal });
+
+      expect(dom.body.textContent).not.toContain(sample.origin);
+      expect(inputs()).toHaveLength(0);
+      expect([origin!.value, username!.value, password!.value]).toEqual(["", "", ""]);
+      expect(dom.activeElement.textContent).toBe("Unlock saved sign-ins");
+      expect(context.engine.getStatus().state).toBe("online");
+      await act(async () => late.resolve(listed(sample)));
+      expect(dom.body.textContent).not.toContain(sample.origin);
+      expect(native.mock.calls.map(([, args]) => args.op)).toEqual(
+        (signal === "native" ? ["unlock", "list", "list"] : ["unlock", "list", "list", "lock"]).map(method),
+      );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
+
+it.each(["native", "emptied", "account"])(
+  "ignores an unlock list already in flight at %s",
+  async (signal) => {
+    const late = Promise.withResolvers<unknown>();
+    const native = vi
+      .fn<InvokeSignins>()
+      .mockResolvedValueOnce(done)
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValue(done);
+    const { dom, root, show, click, retire, event } = mountSignins(native);
+    try {
+      await show("profile-ui-reset");
+      await click("Saved sign-ins");
+      await click("Unlock saved sign-ins");
+      expect(native.mock.calls.map(([, args]) => args.op)).toEqual(["unlock", "list"].map(method));
+      if (signal === "native") await retire();
+      else if (signal === "account") await event({ topic: "account", kind: "updated", workspace_id: null });
+      else await event({});
+      await act(async () => late.resolve(listed(sample)));
+      expect(dom.body.textContent).toContain("Unlock saved sign-ins");
+      expect(dom.body.textContent).not.toContain(sample.origin);
+      expect(native.mock.calls.map(([, args]) => args.op)).toEqual(["unlock", "list", "lock"].map(method));
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
+
+it.each([
+  ["changed", [{ ...sample, revision: "second" }], "native"],
+  ["unchanged", [sample], "lost reply"],
+  ["missing", [], "lost reply"],
+  [undefined, [], "profile reset"],
+  [undefined, [], "account change"],
+] as const)(
+  "reconciles an interrupted replacement as %s without keeping the origin or credentials",
+  async (expected, entries, signal) => {
+    const { native, session } = setup();
+    const late = Promise.withResolvers<unknown>();
+    native
+      .mockResolvedValueOnce(done)
+      .mockResolvedValueOnce(listed(sample))
+      .mockReturnValueOnce(late.promise)
+      .mockImplementation(async (_, args) => (args.op === method("list") ? listed(...entries) : done));
+    try {
+      await session.unlock();
+      const saving = session.change({ kind: "save", target: sample, credentials });
+      if (signal === "native") session.retired();
+      if (signal === "profile reset") session.profileReset();
+      if (signal === "account change") session.identityChanged();
+      if (signal === "lost reply") late.reject(new Error("Synthetic response lost"));
+      else late.resolve({ ok: { ...sample, revision: "late" } });
+      await saving;
+      const locked = session.getState();
+      expect(locked.phase).toBe("locked");
+      expect(locked.entries).toEqual([]);
+      expect(locked.recovery).toBe(expected ? "unlock" : undefined);
+      expect(JSON.stringify(locked)).not.toMatch(/example\.test|synthetic|first|late|second/);
+      await session.unlock();
+      expect(session.getState().entries).toEqual(entries);
+      expect(session.getState().recovery).toBe(expected);
+      expect(native.mock.calls.filter(([, args]) => args.op === method("update"))).toHaveLength(1);
+    } finally {
+      session.lock();
+    }
+  },
+);
+
+it("explains a same-time replacement after reopening and keeps the internal references off screen", async () => {
+  const updated = { ...sample, revision: "synthetic-replacement-revision" };
+  const native = vi
+    .fn<InvokeSignins>()
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed(sample))
+    .mockRejectedValueOnce(new Error("Synthetic response lost"))
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(done)
+    .mockResolvedValueOnce(listed(updated))
+    .mockResolvedValue(done);
+  const { dom, root, show, click, inputs } = mountSignins(native);
+  try {
+    await show("profile-replacement");
+    await click("Saved sign-ins");
+    await click("Unlock saved sign-ins");
+    await click("Replace");
+    const [, username, password] = inputs();
+    username!.value = credentials.username;
+    password!.value = credentials.password;
+    const [form] = dom.body.find((node) => node.tagName === "FORM");
+    await act(async () => void dispatch(dom.body, form!, "submit"));
+    expect(dom.body.textContent).toContain("Unlock and check the list before trying again.");
+    expect(dom.body.textContent).not.toContain(sample.origin);
+    expect([username!.value, password!.value]).toEqual(["", ""]);
+    await click("Unlock saved sign-ins");
+    expect(dom.body.textContent).toContain(sample.origin);
+    expect(dom.body.textContent).toContain("Another edit could have changed it.");
+    expect(dom.body.textContent).toContain("replace it with the details you want.");
+    expect(dom.body.textContent).not.toContain(updated.revision);
+    expect(dom.body.textContent).not.toContain(credentials.username);
+    expect(dom.body.textContent).not.toContain(credentials.password);
   } finally {
     await act(async () => root.unmount());
   }

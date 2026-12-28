@@ -23,8 +23,14 @@ import {
 } from "./saved-signins-session";
 
 type Session = ReturnType<typeof savedSigninsSession>;
+type Listen = (
+  event: "saved-signins-retired",
+  callback: () => void,
+  options: { target: string },
+) => Promise<() => void>;
 type Native = {
   core?: { invoke?: InvokeSignins };
+  event?: { listen?: Listen };
   webview?: { getCurrentWebview(): { label: string } };
   window?: { getCurrentWindow(): { label: string } };
 };
@@ -37,6 +43,7 @@ export function SavedSignins({ profile }: { profile: Pick<Profile, "id" | "kind"
   const desktop = typeof window === "undefined" ? undefined : window;
   const native = desktop?.__TAURI__ as Native | undefined;
   const invoke = native?.core?.invoke;
+  const listen = native?.event?.listen;
   const label = native?.webview?.getCurrentWebview().label;
   const eligible =
     desktop &&
@@ -48,11 +55,13 @@ export function SavedSignins({ profile }: { profile: Pick<Profile, "id" | "kind"
     workspace.state === "active" &&
     !me.error &&
     localSigninOwner(desktop.location, desktop.__CHAUSAR__, server, me.data, profile.kind);
-  if (!eligible || !invoke) return null;
+  if (!eligible || !invoke || !listen) return null;
   return (
     <SigninDisclosure
       key={JSON.stringify([server.id, workspace.id, profile.id])}
       invoke={invoke}
+      listen={listen}
+      label={label}
       workspace={workspace.id}
       profile={profile.id}
     />
@@ -61,10 +70,14 @@ export function SavedSignins({ profile }: { profile: Pick<Profile, "id" | "kind"
 
 function SigninDisclosure({
   invoke,
+  listen,
+  label,
   workspace,
   profile,
 }: {
   invoke: InvokeSignins;
+  listen: Listen;
+  label: string;
   workspace: string;
   profile: string;
 }) {
@@ -77,7 +90,16 @@ function SigninDisclosure({
           {t("Saved sign-ins")}
         </Button>
       </div>
-      {open && <SigninManager id={id} invoke={invoke} workspace={workspace} profile={profile} />}
+      {open && (
+        <SigninManager
+          id={id}
+          invoke={invoke}
+          listen={listen}
+          label={label}
+          workspace={workspace}
+          profile={profile}
+        />
+      )}
     </section>
   );
 }
@@ -85,11 +107,15 @@ function SigninDisclosure({
 function SigninManager({
   id,
   invoke,
+  listen,
+  label,
   workspace,
   profile,
 }: {
   id: string;
   invoke: InvokeSignins;
+  listen: Listen;
+  label: string;
   workspace: string;
   profile: string;
 }) {
@@ -111,22 +137,56 @@ function SigninManager({
     [invoke, workspace, profile, engine, status, server],
   );
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
+  const [listener, setListener] = useState<{ session: Session; ready: boolean }>();
+  const listening = listener?.session === session ? listener.ready : undefined;
   const lock = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
+    let active = true;
+    let off: (() => void) | undefined;
+    void listen(
+      "saved-signins-retired",
+      () => {
+        if (active) session.retired();
+      },
+      { target: label },
+    ).then(
+      (unlisten) => {
+        if (!active) return unlisten();
+        off = unlisten;
+        setListener({ session, ready: true });
+      },
+      () => {
+        if (active) setListener({ session, ready: false });
+      },
+    );
+    const offEvent = engine.onEvent((event) => {
+      if (event.topic === "account" && event.kind === "updated") session.identityChanged();
+      if (
+        event.topic === "browser_profiles" &&
+        (event.kind === "emptied" || event.kind === "forgotten") &&
+        event.workspace_id === workspace &&
+        event.entity_id === profile
+      )
+        session.profileReset();
+    });
+    const offReset = engine.onReset(session.identityChanged);
     const check = () => void session.check(!document.hidden && document.hasFocus());
-    const pagehide = () => session.lock();
     const timer = window.setInterval(check, 15_000);
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
-    window.addEventListener("pagehide", pagehide);
+    window.addEventListener("pagehide", session.dispose);
     return () => {
+      active = false;
+      off?.();
+      offEvent();
+      offReset();
       window.clearInterval(timer);
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
-      window.removeEventListener("pagehide", pagehide);
-      session.lock();
+      window.removeEventListener("pagehide", session.dispose);
+      session.dispose();
     };
-  }, [session]);
+  }, [engine, label, listen, profile, session, workspace]);
 
   const message = {
     expired: t("Saved sign-ins locked. Unlock them to continue."),
@@ -136,6 +196,21 @@ function SigninManager({
     invalid: t("Enter an exact HTTPS origin and a username and password within the allowed lengths."),
     limit: t("This browser profile has too many saved sign-ins."),
     unavailable: t("Saved sign-ins are unavailable on this desktop. Try opening them again."),
+    retired: t("The saved sign-in connection ended. Unlock the list to continue."),
+    profileReset: t("This browser profile was reset. Unlock the list to check what is saved now."),
+  };
+  const recovery = {
+    unlock: t("The last change may have gone through. Unlock and check the list before trying again."),
+    check: t("Check the list for your last change before trying again."),
+    changed: t(
+      "The entry changed since your interrupted replacement. Another edit could have changed it. If you are unsure what is saved, replace it with the details you want.",
+    ),
+    unchanged: t(
+      "The entry is still the same revision as before your interrupted replacement. You can replace it again with the details you want.",
+    ),
+    missing: t(
+      "The entry from your interrupted replacement is no longer in the list. Check the site address before adding a sign-in.",
+    ),
   };
   return (
     <div id={id} className="grid gap-3">
@@ -153,14 +228,20 @@ function SigninManager({
         <Button
           ref={lock}
           busy={state.phase === "opening"}
+          disabled={state.phase !== "unlocked" && listening !== true}
           onClick={state.phase === "unlocked" ? session.lock : () => void session.unlock()}
         >
           {state.phase === "unlocked" ? t("Lock saved sign-ins") : t("Unlock saved sign-ins")}
         </Button>
       </div>
-      {state.problem && (
+      {(state.problem || listening === false) && (
         <p role="alert" className="text-sm text-fail">
-          {message[state.problem]}
+          {message[state.problem ?? "unavailable"]}
+        </p>
+      )}
+      {state.recovery && (
+        <p role="status" className="text-sm text-fg2">
+          {recovery[state.recovery]}
         </p>
       )}
       {state.phase === "unlocked" && (

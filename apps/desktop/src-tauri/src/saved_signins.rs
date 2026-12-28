@@ -13,11 +13,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{
-    Manager, Webview, Wry,
+    AppHandle, Emitter, Manager, Webview, Wry,
     ipc::{Invoke, InvokeBody},
 };
 
 pub(crate) const COMMAND: &str = "saved_signins";
+const RETIRED: &str = "saved-signins-retired";
 const MAX_REQUEST: usize = 32 * 1024;
 const MAX_REPLY: u64 = 256 * 1024;
 const PROOF: &str = "x-chausar-saved-signins";
@@ -108,6 +109,22 @@ fn allowed(view: &Webview, op: Operation) -> bool {
     })
 }
 
+fn notify_retirement(app: AppHandle) {
+    let dispatch = app.clone();
+    // The keeper or supervisor can retire under a lock. Check windows and
+    // dispatch the empty event on the main thread, regardless of focus.
+    let _ = app.run_on_main_thread(move || {
+        for window in dispatch.webview_windows().into_values() {
+            if window
+                .url()
+                .is_ok_and(|url| crate::permissions::main_local(window.label(), window.label(), &url))
+            {
+                let _ = dispatch.emit_to(window.label(), RETIRED, ());
+            }
+        }
+    });
+}
+
 pub(crate) fn dispatch(Invoke { message, resolver, .. }: Invoke<Wry>) {
     let view = message.webview_ref();
     if !trusted(view) {
@@ -135,7 +152,10 @@ pub(crate) fn dispatch(Invoke { message, resolver, .. }: Invoke<Wry>) {
         resolver.resolve(unavailable());
         return;
     };
-    let Some(session) = engine.while_connected(&conn, || engine.saved_signins.current()) else {
+    let app = view.app_handle().clone();
+    let Some(session) =
+        engine.while_connected(&conn, || engine.saved_signins.current(move || notify_retirement(app)))
+    else {
         resolver.resolve(unavailable());
         return;
     };

@@ -14,12 +14,12 @@ const LIVE_FOR: Duration = Duration::from_secs(12);
 pub(crate) struct Sessions(Mutex<Option<Arc<Session>>>);
 
 impl Sessions {
-    pub(super) fn current(&self) -> Arc<Session> {
+    pub(super) fn current(&self, on_retire: impl FnOnce() + Send + 'static) -> Arc<Session> {
         let mut active = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(expired) = active.take_if(|session| !session.current()) {
             expired.retire();
         }
-        active.get_or_insert_with(Default::default).clone()
+        active.get_or_insert_with(|| Arc::new(Session::new(on_retire))).clone()
     }
 
     pub(crate) fn retire(&self) {
@@ -49,15 +49,25 @@ impl Drop for Sessions {
     }
 }
 
-#[derive(Default)]
 pub(super) struct Session {
     binding: Mutex<Option<Arc<Binding>>>,
     retired: AtomicBool,
     confirmed_until: Mutex<Option<Instant>>,
     keeper: Mutex<Option<thread::JoinHandle<()>>>,
+    on_retire: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Session {
+    fn new(on_retire: impl FnOnce() + Send + 'static) -> Self {
+        Self {
+            binding: Mutex::new(None),
+            retired: AtomicBool::new(false),
+            confirmed_until: Mutex::new(None),
+            keeper: Mutex::new(None),
+            on_retire: Mutex::new(Some(Box::new(on_retire))),
+        }
+    }
+
     fn current(&self) -> bool {
         !self.retired.load(Ordering::Acquire)
             && self.confirmed_until.lock().is_ok_and(|until| until.is_none_or(|t| Instant::now() < t))
@@ -72,6 +82,10 @@ impl Session {
         self.retired.store(true, Ordering::Release);
         if let Some(keeper) = self.keeper.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             keeper.thread().unpark();
+        }
+        let notify = self.on_retire.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(notify) = notify {
+            notify();
         }
     }
 
@@ -233,12 +247,25 @@ mod tests {
     #[test]
     fn an_expired_lease_drops_a_result_and_rotates_the_native_session() {
         let sessions = Sessions::default();
-        let first = sessions.current();
+        let first = sessions.current(|| {});
         first.confirm(Instant::now() - LIVE_FOR);
         assert_eq!(first.response(Some(json!({"ok": "synthetic"}))), unavailable());
-        let next = sessions.current();
+        let next = sessions.current(|| {});
         assert!(!Arc::ptr_eq(&first, &next));
         assert!(first.retired.load(Ordering::Acquire));
         assert!(next.current());
+    }
+
+    #[test]
+    fn retirement_notifies_once_and_discards_in_flight_metadata() {
+        let sessions = Sessions::default();
+        let (notice, notices) = std::sync::mpsc::channel();
+        let session = sessions.current(move || notice.send(()).unwrap());
+        // The keeper and connection supervisor can both retire the attachment.
+        session.retire();
+        sessions.retire();
+        assert_eq!(notices.try_recv(), Ok(()));
+        assert!(notices.try_recv().is_err());
+        assert_eq!(session.response(Some(json!({"ok": "synthetic"}))), unavailable());
     }
 }

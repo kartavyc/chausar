@@ -12,12 +12,15 @@ export function hasSigninRevision(entries: readonly SigninEntry[], target: Signi
 }
 
 type Credentials = { origin: string; username: string; password: string };
-type Problem = "expired" | "conflict" | "invalid" | "limit" | "unavailable";
+type Problem = "expired" | "conflict" | "invalid" | "limit" | "unavailable" | "retired" | "profileReset";
+type Recovery = "unlock" | "check" | "changed" | "unchanged" | "missing";
+type Interrupted = { kind: "change" } | { kind: "replacement"; id: string; revision: string };
 type State = {
   phase: "locked" | "opening" | "unlocked";
   entries: readonly SigninEntry[];
   pending?: boolean;
   problem?: Problem;
+  recovery?: Recovery;
 };
 
 export function localSigninOwner(
@@ -118,6 +121,8 @@ export function savedSigninsSession(
   let wallDeadline = 0;
   let monotonicDeadline = 0;
   let checking: number | undefined;
+  let pending: Interrupted | undefined;
+  let interrupted: Interrupted | undefined;
 
   function publish(next: State) {
     state = next;
@@ -156,17 +161,30 @@ export function savedSigninsSession(
     return result;
   }
 
-  function reset(reason?: Problem) {
+  function reset(reason?: Problem, remote = true) {
     const current = ++generation;
     clearTimeout(timer);
     wallDeadline = monotonicDeadline = 0;
-    const lock = needsLock;
+    const lock = needsLock && remote;
     needsLock = false;
-    publish({ phase: "locked", entries: [], problem: reason });
+    interrupted = pending ?? interrupted;
+    pending = undefined;
+    const locked: State = {
+      phase: "locked",
+      entries: [],
+      problem: reason,
+      ...(interrupted && { recovery: "unlock" }),
+    };
+    publish(locked);
     if (!lock) return;
     void control("lock").catch(() => {
-      if (!reason && valid(current)) publish({ phase: "locked", entries: [], problem: "unavailable" });
+      if (!reason && valid(current)) publish({ ...locked, problem: "unavailable" });
     });
+  }
+
+  function forget(reason?: Problem) {
+    pending = interrupted = undefined;
+    reset(reason);
   }
 
   function expired() {
@@ -208,11 +226,13 @@ export function savedSigninsSession(
       const remaining = state.entries.filter((entry) => entry.id !== id);
       if (op === "delete" && record(result).ok !== true) throw "unavailable";
       const entries = op === "delete" ? remaining : [entry(result), ...remaining];
+      pending = undefined;
       setDeadline(wall, monotonic);
       publish({ phase: "unlocked", entries });
     } catch (reason) {
       if (!valid(current)) return;
       if (reason === "conflict") {
+        pending = undefined;
         try {
           const entries = await list();
           if (valid(current)) publish({ phase: "unlocked", entries, problem: "conflict" });
@@ -220,11 +240,23 @@ export function savedSigninsSession(
           if (valid(current)) reset(readError === "expired" ? readError : "unavailable");
         }
       } else if (reason === "invalid" || reason === "limit") {
+        pending = undefined;
         publish({ phase: "unlocked", entries: state.entries, problem: reason });
       } else {
+        if (reason === "expired") pending = undefined;
         reset(reason === "expired" ? reason : "unavailable");
       }
     }
+  }
+
+  function reopened(entries: readonly SigninEntry[]): State {
+    const previous = interrupted;
+    interrupted = undefined;
+    if (!previous) return { phase: "unlocked", entries };
+    if (previous.kind === "change") return { phase: "unlocked", entries, recovery: "check" };
+    const found = entries.find((entry) => entry.id === previous.id);
+    const recovery = !found ? "missing" : found.revision === previous.revision ? "unchanged" : "changed";
+    return { phase: "unlocked", entries, recovery };
   }
 
   return {
@@ -236,6 +268,16 @@ export function savedSigninsSession(
       };
     },
     lock: () => reset(),
+    dispose: () => forget(),
+    retired() {
+      // An unlock still opening may have reached a replacement attachment
+      // before the native notice was delivered.
+      if (state.phase !== "locked") reset("retired", state.phase === "opening");
+    },
+    profileReset() {
+      if (state.phase !== "locked" || interrupted || state.recovery) forget("profileReset");
+    },
+    identityChanged: () => forget("expired"),
     async unlock() {
       if (state.phase !== "locked" || !connected()) return;
       const current = ++generation;
@@ -246,7 +288,7 @@ export function savedSigninsSession(
         await control("unlock", current);
         if (!valid(current)) return;
         const entries = await list();
-        if (valid(current)) publish({ phase: "unlocked", entries });
+        if (valid(current)) publish(reopened(entries));
       } catch (reason) {
         if (valid(current)) reset(reason === "expired" ? reason : "unavailable");
       }
@@ -290,8 +332,12 @@ export function savedSigninsSession(
       const reference: Record<string, string> = target ? { id: target.id, revision: target.revision } : {};
       const wall = Date.now();
       const monotonic = performance.now();
-      publish({ ...state, pending: true, problem: undefined });
       const op = change.kind === "delete" ? "delete" : target ? "update" : "create";
+      pending =
+        op === "update" && target
+          ? { kind: "replacement", id: target.id, revision: target.revision }
+          : { kind: "change" };
+      publish({ phase: "unlocked", entries: state.entries, pending: true });
       const input = change.kind === "delete" ? reference : { ...reference, ...change.credentials };
       return applyChange(current, op, target?.id, wall, monotonic, call(op, input));
     },

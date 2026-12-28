@@ -147,7 +147,7 @@ fn an_identical_engine_reattachment_discards_the_old_saved_sign_in_response() {
     };
     engine.set_connection(Some(details.clone()));
     let first_conn = engine.connection().unwrap();
-    let first = engine.while_connected(&first_conn, || engine.saved_signins.current()).unwrap();
+    let first = engine.while_connected(&first_conn, || engine.saved_signins.current(|| {})).unwrap();
     let completed = json!({ "ok": { "locked": false, "entries": ["synthetic-metadata"] } });
     assert_eq!(first.response(Some(completed.clone())), completed);
 
@@ -157,7 +157,7 @@ fn an_identical_engine_reattachment_discards_the_old_saved_sign_in_response() {
     let next_conn = engine.connection().unwrap();
     assert_eq!(first_conn.as_ref(), next_conn.as_ref());
     assert!(engine.while_connected(&first_conn, || ()).is_none());
-    let next = engine.saved_signins.current();
+    let next = engine.saved_signins.current(|| {});
     assert!(!Arc::ptr_eq(&first, &next));
     assert_eq!(first.response(Some(completed)), unavailable());
     assert!(
