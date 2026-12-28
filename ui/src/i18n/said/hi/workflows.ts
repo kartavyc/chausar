@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The selected workflow version has changed. Review it again.":
+    "वर्कफ़्लो का चुना हुआ संस्करण बदल गया है। इसे फिर से जाँचें।",
   "Move reviewed schedules to another time zone": "समीक्षा किए गए कामों का समय क्षेत्र बदलें",
   "The schedules changed while you were reviewing them.": "आपकी समीक्षा के दौरान तय समय बदल गए।",
   "Review the latest times before moving the schedules.": "समय क्षेत्र बदलने से पहले नए समय की समीक्षा करें।",

@@ -119,6 +119,12 @@ pub struct WorkflowChecked {
 pub struct WorkflowAt {
     pub id: String,
     pub version: u32,
+    /// Revision of the current draft after saving any pending edits.
+    #[serde(default)]
+    pub revision: Option<u32>,
+    /// Content hash of the historical version shown in the restore review.
+    #[serde(default)]
+    pub hash: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct WorkflowPublish {
@@ -608,7 +614,9 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: WorkflowAt| async move {
             let ws = c.workspace()?.to_string();
             let by = hands::caller(&c, Part::Wrote).await;
-            c.write(|tx| library::restore(tx, &ws, &i.id, i.version, by))
+            c.write(|tx| {
+                library::restore_reviewed(tx, &ws, &i.id, i.version, i.revision, i.hash.as_deref(), by)
+            })
         },
     );
     o.add(Op::read("workflows.diff", "Compare two versions").describe("What changed, in plain words, between two versions or between a saved version and changes not saved yet."), |c: Ctx, i: WorkflowDiffQuery| async move { compare(&c, i) });

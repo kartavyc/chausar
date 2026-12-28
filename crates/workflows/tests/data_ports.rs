@@ -165,6 +165,29 @@ fn nested() -> Value {
 }
 
 #[tokio::test]
+async fn restore_checks_both_the_reviewed_content_and_the_draft_it_will_replace() {
+    let b = Bench::new().await;
+    let old = b.op("workflows.save", json!({"definition": definition()})).await;
+    let id = &old["id"];
+    let edit = b.op("workflows.save", json!({"id":id, "definition":nested(),"note":"New draft"})).await;
+    let edited = b.op("workflows.get", json!({"id":id})).await;
+    let versions = b.op("workflows.versions", json!({"id":id})).await;
+
+    let request = json!({"id":id,"version":old["version"],"hash":old["hash"],"revision":edit["revision"]});
+    for (field, stale) in [("revision", &old["revision"]), ("hash", &edit["hash"])] {
+        let mut input = request.clone();
+        input[field] = stale.clone();
+        assert_eq!(b.owner().call("workflows.restore", input).await.unwrap_err().code, Code::Conflict);
+        assert_eq!(b.op("workflows.get", json!({"id":id})).await, edited);
+        assert_eq!(b.op("workflows.versions", json!({"id":id})).await, versions);
+    }
+    let restored = b.op("workflows.restore", request.clone()).await;
+    assert_eq!(restored["version"], edit["version"].as_u64().unwrap() + 1);
+    assert_eq!(b.op("workflows.get", json!({"id":id})).await["hash"], old["hash"]);
+    assert_eq!(b.owner().call("workflows.restore", request).await.unwrap_err().code, Code::Conflict);
+}
+
+#[tokio::test]
 async fn restored_data_paths_run_on_the_negative_branch_and_keep_nested_repeat_scopes() {
     let b = Bench::new().await;
     let original = nested();

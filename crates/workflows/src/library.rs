@@ -273,7 +273,26 @@ fn add_version(
 }
 /// Put an old version back as a new one, so nothing in between is lost.
 pub fn restore(tx: &Tx, ws: &str, id: &str, version: u32, by: Hands) -> Result<Workflow> {
+    restore_reviewed(tx, ws, id, version, None, None, by)
+}
+
+/// Check both sides of a restore in the same write transaction as the draft save.
+pub(crate) fn restore_reviewed(
+    tx: &Tx,
+    ws: &str,
+    id: &str,
+    version: u32,
+    revision: Option<u32>,
+    hash: Option<&str>,
+    by: Hands,
+) -> Result<Workflow> {
     let w = get(tx, ws, id)?;
+    if let Some(expected) = hash
+        && hash_of(tx, id, version)? != expected
+    {
+        return Err(Error::conflict("The selected workflow version has changed. Review it again.")
+            .data(serde_json::json!({"revision": w.revision})));
+    }
     let def = definition(tx, id, version)?;
     let from = hands_of(tx, id, version)?;
     save(
@@ -282,6 +301,7 @@ pub fn restore(tx: &Tx, ws: &str, id: &str, version: u32, by: Hands) -> Result<W
         WorkflowSave {
             id: Some(w.id),
             definition: Some(def),
+            revision,
             note: Some(format!("Back to version {version}")),
             ..Default::default()
         },
