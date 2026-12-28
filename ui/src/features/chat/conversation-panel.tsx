@@ -1,11 +1,14 @@
 import { useOp } from "@/engine";
+import { agentName } from "@/features/agents/names";
+import { useAgents } from "@/features/agents/use-agents";
 import { t } from "@/i18n";
-import { ErrorNote, Waiting } from "@/kit";
+import { Empty, ErrorNote, Waiting } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel } from "@/shell/panel";
-import { useMay } from "@/shell/role";
+import { useConversationAccess, useMay, useRole } from "@/shell/role";
 import { usePlace } from "@/shell/router";
 import { ConversationView } from "./conversation";
+import { isMemberChat } from "./member-memory";
 import { ConversationMenu } from "./menu";
 import { AgentModel } from "./agent-model";
 import { ProviderHelpThread } from "./provider-help";
@@ -19,7 +22,15 @@ export default function ConversationPanel({ id }: PanelProps) {
     { id },
     { topics: ["messages", "runs", "agents", "devices", "workspaces"] },
   );
-  const c = q.error ? undefined : q.data;
+  const role = useRole();
+  const access = useConversationAccess(q.data);
+  const { byId } = useAgents();
+  const hidden = isMemberChat(q.data) && (role !== "member" || !access("chat"));
+  const c = q.error || hidden ? undefined : q.data;
+  const title =
+    c && isMemberChat(c)
+      ? t("Private chat with {name}", { name: agentName(byId.get(c.agent_ids[0] ?? "")) })
+      : c?.title || (c?.kind === "side" ? t("On the side") : t("Conversation"));
   const room = usePanelChat();
   const canRead = useMay("conversations.get");
   const checkRoom = !!room && room !== id && canRead;
@@ -35,9 +46,9 @@ export default function ConversationPanel({ id }: PanelProps) {
   return (
     <Panel
       flush
-      tabTitle={!q.error && c ? c.title || t("Conversation") : null}
-      title={c?.title || (c?.kind === "side" ? t("On the side") : t("Conversation"))}
-      openAs={`/chat/${id}`}
+      tabTitle={c ? title : null}
+      title={title}
+      openAs={hidden ? undefined : `/chat/${id}`}
       actions={
         c && (
           <>
@@ -53,6 +64,8 @@ export default function ConversationPanel({ id }: PanelProps) {
         </ProviderHelpThread>
       ) : q.error ? (
         <ErrorNote className="m-5" error={q.error} onRetry={() => void q.refetch()} />
+      ) : hidden && role ? (
+        <Empty title={t("This chat is unavailable here. Check the active workspace.")} />
       ) : (
         <Waiting className="px-5" />
       )}

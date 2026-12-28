@@ -14,6 +14,7 @@ import {
   PanelsTopLeft,
   GitBranch,
   ListPlus,
+  LockKeyhole,
   MessageSquareDashed,
   MessageSquarePlus,
   MoreHorizontal,
@@ -46,6 +47,7 @@ import { useNarrow } from "@/shell/layout";
 import { openPanel } from "@/shell/panel";
 import { useWho } from "@/features/agents/use-agents";
 import { useChatDownload } from "./record-download";
+import { PrivateRoomChat, canOpenPrivateFromRoom } from "./private-room-chat";
 import { NewSideChat } from "./side-chats";
 import { useSideQuestion } from "./side-question";
 import { go, usePath } from "@/shell/router";
@@ -77,6 +79,7 @@ export function ConversationMenu({
   const [reviewFor, setReviewFor] = useState<string>();
   const review = useMayReview(c);
   const member = useRole() === "member";
+  const [privateFor, choosePrivate] = useState<string>();
   const openPrivate = useAction("conversations.open_member_chat");
   const privateSupported = useHasAll(["conversations.open_member_chat", ...memberMemoryOps]);
   const memoryService = useHas("memory.service_review");
@@ -95,7 +98,7 @@ export function ConversationMenu({
   const { byId, self } = useWho();
   const openAgent = useAgentWindow();
   const agent = c.agent_ids.length === 1 && c.agent_ids[0] ? byId.get(c.agent_ids[0]) : undefined;
-  const ws = useWorkspace().id;
+  const { id: ws, state: workspaceState } = useWorkspace();
   const current = usePath("/chat/:id")?.id;
   const hasTerminal = useAgentTerminal();
   const owner = useOwner();
@@ -136,6 +139,26 @@ export function ConversationMenu({
   const mayDownload = edits && can("messages.list") && can("conversations.get");
   const download = useChatDownload(c, mayDownload);
   const copyLink = useConversationLink(c);
+  const mayOpenPrivate =
+    privateSupported &&
+    member &&
+    !asleep &&
+    chats &&
+    c.workspace_id === ws &&
+    workspaceState === "active" &&
+    c.state === "open" &&
+    !c.parent_id &&
+    !c.origin?.startsWith("model-client:") &&
+    can("conversations.open_member_chat") &&
+    can("conversations.get") &&
+    can("messages.list") &&
+    can("messages.send") &&
+    memberMemoryOps.every(can);
+  const roomScope =
+    mayOpenPrivate && current === id && canOpenPrivateFromRoom(c) && available.length > 0
+      ? JSON.stringify([ws, self, id, available.map((a) => a.id)])
+      : undefined;
+  if (privateFor && privateFor !== roomScope) choosePrivate(undefined);
   const mayStartSide =
     !asleep &&
     chats &&
@@ -211,27 +234,23 @@ export function ConversationMenu({
       onSelect: download.busy ? download.cancel : () => void download.start(),
     },
     "separator",
-    privateSupported &&
-      member &&
-      !asleep &&
-      chats &&
-      c.state === "open" &&
+    mayOpenPrivate &&
       c.kind === "direct" &&
-      !c.parent_id &&
       !c.channel_id &&
-      !c.origin?.startsWith("model-client:") &&
       !!agent &&
-      agent.state === "active" &&
-      !agent.hidden &&
-      can("conversations.open_member_chat") &&
-      can("messages.send") &&
-      memberMemoryOps.every(can) && {
+      available.includes(agent) && {
         label: t("Open private chat"),
         hint: t("Keep your own memories with this agent"),
         icon: Database,
         disabled: openPrivate.isPending,
         onSelect: () => openPrivate.mutate({ id: agent.id }, { onSuccess: (chat) => go(`/chat/${chat.id}`) }),
       },
+    roomScope !== undefined && {
+      label: t("Open private chat"),
+      hint: t("Choose an agent"),
+      icon: LockKeyhole,
+      onSelect: () => choosePrivate(roomScope),
+    },
     mayStart &&
       !isMemberChat(c) && {
         label: t("New task"),
@@ -429,6 +448,9 @@ export function ConversationMenu({
           }
           items={items}
         />
+      )}
+      {roomScope && privateFor === roomScope && (
+        <PrivateRoomChat chat={c} agents={available} close={() => choosePrivate(undefined)} />
       )}
       {mayStartSide && sideFor === id && (
         <NewSideChat key={id} chat={c} agents={available} close={() => startSide(undefined)} />

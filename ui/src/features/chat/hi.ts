@@ -37,6 +37,9 @@ import { teammateHi } from "./teammate-hi";
 export const hi = {
   "Private chat": "निजी चैट",
   "Open private chat": "निजी चैट खोलें",
+  "Private chat with {name}": "{name} के साथ निजी चैट",
+  "Choose an agent to open or resume your private chat. Messages stay separate from the team chat.":
+    "निजी चैट शुरू करने या पिछली चैट जारी रखने के लिए एक एजेंट चुनें। संदेश टीम की बातचीत से अलग रहते हैं।",
   "Keep your own memories with this agent": "इस एजेंट के साथ अपनी निजी यादें रखें",
   "Private chat memories": "निजी चैट की यादें",
   "This private chat accepts text only. Add memories below for this agent to use in your replies.":

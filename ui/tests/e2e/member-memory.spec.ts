@@ -149,3 +149,130 @@ test("Hindi private memory controls save and forget a member's note", async ({ f
   await expect(section.getByText("अभी कोई निजी याद नहीं है।")).toBeVisible();
   expect((await memories()).entries).toEqual([]);
 });
+
+test("two readers reopen separate chats with the same agent from a team chat", async ({
+  fresh,
+  page,
+  browser,
+}) => {
+  test.setTimeout(60_000);
+  const { ws, agent, first, second } = await setup(fresh);
+  const lead = (await fresh.call("agents.create", { name: "Paper planner" }, ws)) as Agent;
+  const room = (await fresh.call(
+    "conversations.create",
+    {
+      kind: "group",
+      title: "Shared colour workshop",
+      agent_ids: [lead.id, agent.id],
+    },
+    ws,
+  )) as Conversation;
+  const grant = async (member: typeof first, access: "view" | "chat") => {
+    const me = (await member.call("people.me", {}, ws)) as Me;
+    await fresh.call("devices.set_agents", {
+      id: me.device_id,
+      workspace_id: ws,
+      agents: { [lead.id]: "chat", [agent.id]: access },
+    });
+  };
+  await grant(first, "chat");
+  await grant(second, "chat");
+  const shared = "The shared order is lavender.";
+  const draft = "Room draft about lilac";
+  const mine = "Check my saffron sample.";
+  const theirs = "Check my teal sample.";
+  fresh.ai.turns = [
+    { when: mine, steps: [() => ({ text: "Saffron confirmed." })] },
+    { when: theirs, steps: [() => ({ text: "Teal confirmed." })] },
+  ];
+  const sent = (await fresh.call(
+    "messages.send",
+    {
+      conversation_id: room.id,
+      to: [agent.id],
+      text: shared,
+    },
+    ws,
+  )) as { run_id: string };
+  await expect
+    .poll(async () => ((await fresh.call("runs.get", { id: sent.run_id }, ws)) as { state: string }).state)
+    .toBe("done");
+  fresh.ai.asked = [];
+
+  const open = async (p: Page, hindi = false) => {
+    await privateChat(p, hindi);
+    const picker = p.getByRole("dialog", { name: hindi ? "निजी चैट खोलें" : "Open private chat" });
+    await expect(picker.getByRole("button", { name: lead.name })).toBeVisible();
+    await picker.getByRole("button", { name: agent.name }).click();
+    const panel = hindi
+      ? p.getByRole("dialog", { name: "विवरण" })
+      : p.getByRole("complementary", { name: "Details" });
+    await expect(
+      panel.getByRole("heading", {
+        name: hindi ? "Paper guide के साथ निजी चैट" : "Private chat with Paper guide",
+      }),
+    ).toBeVisible();
+    await expect(panel.locator("textarea[data-message]")).toHaveValue("");
+    await expect(panel.getByText(shared)).toHaveCount(0);
+    return panel;
+  };
+  const chat = (reader: typeof first) =>
+    reader.call("conversations.open_member_chat", { id: agent.id }, ws) as Promise<{ id: string }>;
+  await page.setViewportSize({ width: 1320, height: 880 });
+  await openDesktop(page, fresh, first.token, ws, room.id);
+  const box = page.locator("[data-chat-main] textarea[data-message]");
+  await box.fill(draft);
+  const panel = await open(page);
+  const a = await chat(first);
+  expect(new URL(page.url()).searchParams.get("panel")).toBe("conversation:" + a.id);
+  await panel.locator("textarea[data-message]").fill(mine);
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(panel.getByText("Saffron confirmed.", { exact: true })).toBeVisible();
+  expect(JSON.stringify(fresh.ai.asked)).toContain(mine);
+  expect(JSON.stringify(fresh.ai.asked)).not.toMatch(/lavender|lilac|Shared colour workshop/i);
+  await panel.getByRole("button", { name: "Close panel" }).click();
+  await expect(page).toHaveURL("http://tauri.localhost/chat/" + room.id);
+  await expect(box).toHaveValue(draft);
+  await page.reload();
+  const reopened = await open(page);
+  await expect(reopened.getByText("Saffron confirmed.", { exact: true })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("panel")).toBe("conversation:" + a.id);
+
+  const other = await browser.newContext({ viewport: { width: 390, height: 740 } });
+  try {
+    const p = await other.newPage();
+    await openDesktop(p, fresh, second.token, ws, room.id, true);
+    const secondPanel = await open(p, true);
+    const b = await chat(second);
+    expect(b.id).not.toBe(a.id);
+    expect(new URL(p.url()).searchParams.get("panel")).toBe("conversation:" + b.id);
+    await expect(secondPanel.getByText(mine)).toHaveCount(0);
+    fresh.ai.asked = [];
+    await secondPanel.locator("textarea[data-message]").fill(theirs);
+    await secondPanel.getByRole("button", { name: "भेजें", exact: true }).click();
+    await expect(secondPanel.getByText("Teal confirmed.", { exact: true })).toBeVisible();
+    expect(JSON.stringify(fresh.ai.asked)).toContain(theirs);
+    expect(JSON.stringify(fresh.ai.asked)).not.toMatch(/lavender|saffron|lilac/i);
+    await secondPanel.getByRole("button", { name: "पैनल बंद करें" }).click();
+    await expect(p).toHaveURL("http://tauri.localhost/chat/" + room.id);
+    for (const [reader, target] of [
+      [second, a],
+      [first, b],
+      [fresh, a],
+    ] as const) {
+      await expect(reader.call("messages.list", { conversation_id: target.id }, ws)).rejects.toThrow();
+    }
+    const history = JSON.stringify(await second.call("messages.list", { conversation_id: room.id }, ws));
+    expect(history).toContain(shared);
+    expect(history).not.toMatch(/saffron|teal/i);
+    await grant(first, "view");
+    await expect(reopened.getByText("Saffron confirmed.", { exact: true })).toHaveCount(0);
+    await expect(chat(first)).rejects.toThrow();
+    await grant(first, "chat");
+    expect(await chat(first)).not.toEqual(a);
+    await expect(first.call("conversations.get", a, ws)).rejects.toThrow();
+    expect(await chat(second)).toEqual(b);
+  } finally {
+    await other.close();
+  }
+});
