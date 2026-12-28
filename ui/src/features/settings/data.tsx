@@ -7,6 +7,7 @@ import type { EngineError } from "@/engine";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Code, ErrorNote, Facts, Load, Progress, Section, bytes, date, toast } from "@/kit";
+import { WorkspacePause } from "./workspace-pause";
 import { Arrival, PutBack } from "./arrival";
 import { Backups } from "./backups";
 import { InstanceTransfer } from "./instance-transfer";
@@ -29,6 +30,7 @@ export function Data() {
       {(asleep.data?.hold?.why === "arrived" || asleep.data?.hold?.why === "put_back") && (
         <Arrival workspaceId={ws.id} name={ws.name} putBack={asleep.data.hold.why === "put_back"} />
       )}
+      <WorkspacePause />
       {listed ? (
         <SettingTarget name="backups" className="mb-10 last:mb-0">
           <Backups />

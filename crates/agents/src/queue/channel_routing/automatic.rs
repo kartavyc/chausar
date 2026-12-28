@@ -368,6 +368,22 @@ fn notice(tx: &Tx, ws: &str, r: &Request, parts: Vec<Part>) -> Result<()> {
     Ok(())
 }
 
+/// Settle pending assignments here. The usual job subscriber cannot run during a pause.
+pub(crate) fn pause(tx: &Tx, ws: &str) -> Result<()> {
+    let mut q = tx.prepare(
+        "SELECT id FROM jobs WHERE workspace_id=? AND kind=? AND state IN ('queued','running','waiting')",
+    )?;
+    let ids = q.query_map([ws, JOB], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        let request: Request = serde_json::from_value(job::get(tx, &id)?.payload)?;
+        tx.cancel_job(&id, "Workspace paused")?;
+        if pending(tx, &request.message)? {
+            notice(tx, ws, &request, vec![Part::note("This work was stopped.")])?;
+        }
+    }
+    Ok(())
+}
+
 fn failure(c: &Ctx, ws: &str, r: &Request, words: &str) -> Result<()> {
     c.write(|tx| {
         if pending(tx, &r.message)? {

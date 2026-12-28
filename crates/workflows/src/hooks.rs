@@ -113,6 +113,7 @@ enum Refusal {
     Nobody,
     Wrong,
     Old,
+    Paused,
     SavedSignin,
 }
 fn same(a: &[u8], b: &[u8]) -> bool {
@@ -275,6 +276,9 @@ async fn receive(
         Ok(Ok(Err(Refusal::Old))) => {
             say(StatusCode::UNAUTHORIZED, json!({"ok": false, "error": "The signed time is too old."}))
         }
+        Ok(Ok(Err(Refusal::Paused))) => {
+            say(StatusCode::CONFLICT, json!({"ok": false, "paused": true, "accepted": false}))
+        }
         Ok(Ok(Err(Refusal::SavedSignin))) => say(
             StatusCode::BAD_REQUEST,
             json!({"ok": false, "error": chausar_kernel::saved_signins::denied().message}),
@@ -334,6 +338,7 @@ fn event_input(body: Value, headers: Map<String, Value>, query: Value, now: Ms, 
 
 /// Local delivery has its own replay namespace, so an agent cannot reserve an outside sender's ID.
 pub(crate) fn local(tx: &Tx, t: &Trigger, key: &str, body: Value, starters: Hands) -> Result<Delivery> {
+    chausar_kernel::hold::require_running(tx, &t.workspace_id)?;
     let TriggerConfig::Webhook { only, .. } = &t.config else {
         return Err(Error::internal("local delivery needs a webhook trigger"));
     };
@@ -375,9 +380,7 @@ fn accept(
     let Ok(input) = event_input(read_body(headers, body), shown(headers), json!(query), now, tz) else {
         return Ok(Err(Refusal::SavedSignin));
     };
-    if !matches(only, &input["body"]) {
-        return Ok(Ok(Delivery::Filtered));
-    }
+    let accepted = matches(only, &input["body"]);
     let name = delivery(&t.config, headers, &input);
     k.db().write_as("system:workflows", |tx| {
         // Parsing large bodies happens outside the writer. A pause, republish or key
@@ -390,6 +393,12 @@ fn accept(
         };
         if !same(active.expose().as_bytes(), secret.expose().as_bytes()) {
             return Ok(Err(Refusal::Wrong));
+        }
+        if chausar_kernel::hold::paused(tx, &current.workspace_id)? {
+            return Ok(Err(Refusal::Paused));
+        }
+        if !accepted {
+            return Ok(Ok(Delivery::Filtered));
         }
         if let Some(s) = &signature {
             // The delivery name is not signed, so the signature itself also counts only once.

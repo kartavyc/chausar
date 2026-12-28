@@ -2,6 +2,14 @@ import type { Words } from "../../said-match";
 
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check the workspace pause": "कार्यक्षेत्र के विराम की स्थिति देखें",
+  "Pause or resume this workspace": "इस कार्यक्षेत्र को विराम दें या फिर शुरू करें",
+  "The workspace changed. Check its status again.": "कार्यक्षेत्र बदल गया है। उसकी स्थिति फिर से देखें।",
+  "A move or restore needs a separate review in Settings, Data.":
+    "स्थानांतरण या बहाली के लिए सेटिंग में डेटा के तहत अलग से समीक्षा करनी होगी।",
+  "This workspace is paused. No new work was accepted.":
+    "यह कार्यक्षेत्र रुका हुआ है। कोई नया काम स्वीकार नहीं किया गया।",
+  "The owner can resume it in Settings, Data.": "मालिक सेटिंग में डेटा के तहत इसे फिर शुरू कर सकते हैं।",
   "See approval defaults": "मंज़ूरी की डिफ़ॉल्ट सेटिंग देखें",
   "Change approval defaults": "मंज़ूरी की डिफ़ॉल्ट सेटिंग बदलें",
   "Approval defaults changed. Reload them before saving.":

@@ -424,6 +424,14 @@ pub trait Module: Send + Sync {
     fn withheld(&self, _c: &Connection, _ws: &str, _m: &Releasing) -> Result<Option<Withheld>> {
         Ok(None)
     }
+    /// Stop this workspace's open runs in the transaction that closes admission.
+    fn pause_workspace(&self, _tx: &crate::Tx, _ws: &str) -> Result<u32> {
+        Ok(0)
+    }
+    /// Skip occurrences that fell due while the owner had work paused.
+    fn resume_workspace(&self, _tx: &crate::Tx, _ws: &str) -> Result<()> {
+        Ok(())
+    }
     /// What would start in workspace `ws` if it woke now: agents that may act without asking, live
     /// workflows and routines with their next time, sequences under way, shares, connections that
     /// need signing in again. Say each in the owner's words; `Waking::otherwise` is what `wake`
@@ -1264,11 +1272,11 @@ impl Ctx {
         if let Some(id) = self.approval() {
             approval::check_revoked(db, id)?;
         }
-        if !matches!(self.actor, Actor::Owner | Actor::Person { .. })
-            && let Some(ws) = self.workspace.as_deref()
-            && crate::hold::is_held(db, ws)?
-        {
-            return Err(crate::hold::asleep(ws));
+        if let Some(ws) = self.workspace.as_deref() {
+            crate::hold::require_running(db, ws)?;
+            if !matches!(self.actor, Actor::Owner | Actor::Person { .. }) && crate::hold::is_held(db, ws)? {
+                return Err(crate::hold::asleep(ws));
+            }
         }
         Ok(())
     }
@@ -1429,7 +1437,10 @@ impl Ctx {
             return Ok(());
         }
         match self.workspace.as_deref() {
-            Some(ws) if self.read(|c| crate::hold::is_held(c, ws))? => Err(crate::hold::asleep(ws)),
+            Some(ws) if self.read(|c| crate::hold::is_held(c, ws))? => {
+                self.read(|db| crate::hold::require_running(db, ws))?;
+                Err(crate::hold::asleep(ws))
+            }
             _ => Ok(()),
         }
     }
@@ -1807,12 +1818,22 @@ impl Ctx {
         // Asked again at the last moment, for every way here: an approved call comes straight to
         // this, and looking things up for an ordinary one can take a while.
         self.may_change(spec, &source, &input).await?;
+        // People can still review the workspace, manage access and resume it.
+        // Refuse work before a handler can prepare inputs, then check again on write.
+        let mut caller = self.clone();
+        if let Some(ws) = self.workspace.as_ref()
+            && crate::hold::guarded(spec)
+        {
+            self.read(|db| crate::hold::require_running(db, ws))?;
+            let ws = ws.clone();
+            caller = caller.with_write_check(move |db| crate::hold::require_running(db, &ws));
+        }
         let work = async {
             if approved_call {
                 approval::begin_dispatch(self, spec)?;
             }
             match source {
-                Some(s) => s.call(self, &spec.name, input).await,
+                Some(s) => s.call(&caller, &spec.name, input).await,
                 None => {
                     let h = self
                         .k
@@ -1820,7 +1841,7 @@ impl Ctx {
                         .get(&spec.name)
                         .map(|o| o.handler.clone())
                         .ok_or_else(|| Error::not_found("operation", &spec.name))?;
-                    h(self.clone(), input).await
+                    h(caller, input).await
                 }
             }
         };
@@ -1887,9 +1908,35 @@ async fn pump(k: Kernel, name: String, topics: Vec<String>, s: Arc<dyn Subscribe
         match k.db().events_after(cursor, 200) {
             Ok(batch) if !batch.is_empty() => {
                 for e in batch {
-                    let held =
-                        e.workspace_id.as_deref().is_some_and(|ws| k.is_held(ws)) && e.topic != "holds";
-                    if held && (topics.is_empty() || topics.contains(&e.topic)) {
+                    if k.stopping().is_cancelled() {
+                        return;
+                    }
+                    if !topics.is_empty() && !topics.contains(&e.topic) {
+                        cursor = e.seq;
+                        continue;
+                    }
+                    let held = if let Some(ws) = e.workspace_id.as_deref().filter(|_| e.topic != "holds") {
+                        use crate::hold::Delivery;
+                        match k.db().read(|db| crate::hold::delivery(db, ws, e.seq)) {
+                            Ok(Delivery::Now) => false,
+                            Ok(Delivery::OnWake) => true,
+                            Ok(Delivery::Discard) => {
+                                cursor = e.seq;
+                                continue;
+                            }
+                            Err(err) => {
+                                tracing::error!(subscriber = %name, error = ?err, "could not check workspace hold");
+                                if k.stopping().is_cancelled() {
+                                    return;
+                                }
+                                tokio::time::sleep(Duration::from_millis(200)).await;
+                                break;
+                            }
+                        }
+                    } else {
+                        false
+                    };
+                    if held {
                         // Kept until the workspace wakes (`hold`).
                         if let Err(err) = k.db().write(|tx| {
                             Ok(tx.execute(
@@ -1899,7 +1946,7 @@ async fn pump(k: Kernel, name: String, topics: Vec<String>, s: Arc<dyn Subscribe
                         }) {
                             tracing::error!(subscriber = %name, error = ?err, "could not keep an event for later");
                         }
-                    } else if topics.is_empty() || topics.contains(&e.topic) {
+                    } else {
                         let mut tries = 0;
                         while let Err(err) = s.on_event(&k, &e).await {
                             tries += 1;

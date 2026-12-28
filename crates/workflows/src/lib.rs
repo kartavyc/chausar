@@ -53,6 +53,13 @@ impl Module for Workflows {
     fn migrations(&self) -> Vec<Migration> {
         MIGRATIONS.to_vec()
     }
+    fn pause_workspace(&self, tx: &chausar_kernel::Tx, ws: &str) -> Result<u32> {
+        waking::pause(tx, ws)
+    }
+    fn resume_workspace(&self, tx: &chausar_kernel::Tx, ws: &str) -> Result<()> {
+        routines::skip_missed(tx, ws)?;
+        trigger::skip_missed(tx, ws)
+    }
     fn waking(
         &self,
         c: &chausar_kernel::rusqlite::Connection,

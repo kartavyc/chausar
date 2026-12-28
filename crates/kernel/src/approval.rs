@@ -366,6 +366,9 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
     };
     ctx.k.db().write_as(&ctx.actor.to_string(), |tx| {
         let mut req = get(tx, &a.id)?;
+        if a.approve {
+            crate::hold::require_running(tx, &req.workspace_id)?;
+        }
         // The clock decides, not the job that usually does this: that job can be late.
         if req.state == ApprovalState::Pending && req.expires_at <= tx.now {
             tx.advance::<ApprovalMachine>(&a.id, ApprovalEvent::Expire, None)?;

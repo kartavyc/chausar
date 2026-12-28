@@ -17,6 +17,7 @@ import { Usage } from "./usage";
 import { Data } from "./data";
 import { Devices } from "./devices";
 import { Servers } from "./servers";
+import { ServerProvisioning, useServerProvisioningAccess } from "./server-provisioning";
 import { Shortcuts } from "./shortcuts";
 import { Privacy } from "./privacy";
 import { ThisDevice } from "./this-device";
@@ -187,6 +188,13 @@ const parts: Part[] = [
     Body: Servers,
   },
   {
+    id: "provisioning",
+    title: "New workspace defaults and limits",
+    words:
+      "server currency time zone language verified email accounts capacity default मुद्रा समय भाषा सत्यापित ईमेल खाता सीमा",
+    Body: ServerProvisioning,
+  },
+  {
     id: "shortcuts",
     title: "Shortcuts",
     words: "keyboard hotkeys keybindings keys कीबोर्ड शॉर्टकट",
@@ -212,6 +220,7 @@ function CurrentSettings({ params }: ScreenProps) {
   const { data: ops } = useOperations();
   const owner = useOwner();
   const mayExportAudit = useMay("audit.team_export");
+  const mayProvision = useServerProvisioningAccess();
   const keepSetup = useHostDraft() && params.section === "devices";
   const server = useCurrentServer();
   const host = window.__CHAUSAR__;
@@ -234,6 +243,7 @@ function CurrentSettings({ params }: ScreenProps) {
             (!p.needs || ops?.has(p.needs)) &&
             (!p.owner || owner || (keepSetup && p.id === "devices")) &&
             (p.id !== "team-audit" || (mayExportAudit && ops?.has("audit.team_scope"))) &&
+            (p.id !== "provisioning" || mayProvision) &&
             (!p.desktopHost || desktopHost),
         )
         .map((p) => {
@@ -243,7 +253,7 @@ function CurrentSettings({ params }: ScreenProps) {
             : " organization sso संगठन";
           return { ...p, words: (p.words ?? "") + extra };
         }),
-    [ops, owner, keepSetup, desktopHost, desktopApp, accountPasskeys, mayExportAudit],
+    [ops, owner, keepSetup, desktopHost, desktopApp, accountPasskeys, mayExportAudit, mayProvision],
   );
   const { ready, rows, places } = useSettingsAccess();
   const requested = usePlace().query.getAll("show");

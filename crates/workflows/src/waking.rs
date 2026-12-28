@@ -16,6 +16,19 @@ fn how(on: &str) -> &'static str {
     }
 }
 
+pub(super) fn pause(tx: &Tx, ws: &str) -> Result<u32> {
+    let mut q = tx.prepare(
+        "SELECT id FROM workflow_runs WHERE workspace_id=? AND state IN ('queued','running','waiting')
+         ORDER BY depth",
+    )?;
+    let ids = q.query_map([ws], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in &ids {
+        // The ordinary cancellation path also stops child steps and withdraws pending approvals.
+        crate::engine::flow::Flow::open(tx, id)?.cancel("Workspace paused")?;
+    }
+    Ok(ids.len() as u32)
+}
+
 pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
     let mut out = vec![];
     let mut q = c.prepare(

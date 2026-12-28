@@ -463,7 +463,7 @@ fn put_back(
             let r = in_savepoint(tx, || uses::carry(tx, used));
             settle("policy_uses", used.len(), r, &mut carried, &mut not_put_back);
         }
-        let mut q = tx.prepare("SELECT id FROM workspaces WHERE id NOT IN (SELECT workspace_id FROM holds)")?;
+        let mut q = tx.prepare("SELECT id FROM workspaces WHERE id NOT IN (SELECT workspace_id FROM holds WHERE why<>'operator')")?;
         let all: Vec<String> = q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         drop(q);
         for ws in all {

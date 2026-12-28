@@ -157,6 +157,22 @@ pub(crate) fn move_clock(tx: &Tx, ws: &str, id: &str, zone: &str, next: Ms) -> R
     line_up(tx, ws, id, Some(next))
 }
 
+/// Leave old tick jobs harmless. Each checks the saved next_at before firing.
+pub(crate) fn skip_missed(tx: &Tx, ws: &str) -> Result<()> {
+    let tz = base::workspace(tx, ws)?.timezone;
+    let mut q = tx.prepare(
+        "SELECT * FROM workflow_triggers WHERE workspace_id=? AND enabled=1 AND on_kind='schedule'
+         AND next_at<=?",
+    )?;
+    let due = q.query_map(params![ws, tx.now], load)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for t in due {
+        if let TriggerConfig::Schedule { schedule, .. } = &t.config {
+            line_up(tx, ws, &t.id, schedule.next(&tz, t.anchor, tx.now)?)?;
+        }
+    }
+    Ok(())
+}
+
 /// The workspace moved to another time zone, so "9 in the morning" is another moment now.
 pub fn retime(tx: &Tx, ws: &str) -> Result<()> {
     let tz = base::workspace(tx, ws)?.timezone;

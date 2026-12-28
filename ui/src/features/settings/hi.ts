@@ -1,3 +1,4 @@
+import { workspacePauseHi } from "./workspace-pause-hi";
 import { teamAuditHi } from "./team-audit-hi";
 import { deviceCustomRolesHi } from "./device-custom-roles-hi";
 import { learningHi } from "./learning-hi";
@@ -6,7 +7,10 @@ import { paletteHi } from "./palette-hi";
 import { clientKeysHi } from "./client-keys-hi";
 import { legacyErasureHi } from "./legacy-erasure-hi";
 import { instanceTransferHi } from "./instance-transfer-hi";
+import { serverProvisioningHi } from "./server-provisioning-hi";
 export const hi = {
+  ...serverProvisioningHi,
+  ...workspacePauseHi,
   ...teamAuditHi,
   ...instanceTransferHi,
   "Workspace name": "कार्यक्षेत्र का नाम",

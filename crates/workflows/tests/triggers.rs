@@ -385,3 +385,29 @@ async fn a_team_post_does_not_start_a_workflow_even_on_the_whole_messages_topic(
     testkit::eventually("the ordinary message", || runs(&b).iter().any(|s| s.contains("msg_ask"))).await;
     assert_eq!(runs(&b).len(), 1);
 }
+
+#[tokio::test]
+async fn a_workspace_pause_refuses_authenticated_webhooks_without_reserving_the_delivery() {
+    let b = Bench::new().await;
+    let def = json!({"nodes":[node("in","trigger",json!({"on":"webhook"})),node("end","end",json!({}))],"edges":lines("in>end")});
+    let workflow = b.op("workflows.save", json!({"title":"Orders","definition":def})).await;
+    let hook = b.op("workflows.hook_secret", json!({"workflow_id":workflow["id"],"node_id":"in"})).await;
+    b.op("workflows.publish", json!({"id":workflow["id"]})).await;
+    let path = hook["path"].as_str().unwrap();
+    let app = chausar_workflows::Hooks.routes(&b.k);
+    let headers = [
+        ("authorization", format!("Bearer {}", hook["secret"].as_str().unwrap())),
+        ("idempotency-key", "order-9".into()),
+    ];
+    let review = b.op("workspaces.pause_status", json!({})).await;
+    let paused = b.op("workspaces.set_paused", json!({"revision":review["revision"],"paused":true})).await;
+    assert_eq!(post(&app, path, &[], "{}").await.0, 401);
+    assert_eq!(
+        post(&app, path, &headers, "{}").await,
+        (409, json!({"ok":false,"accepted":false,"paused":true}))
+    );
+    b.op("workspaces.set_paused", json!({"revision":paused["revision"],"paused":false})).await;
+    assert!(runs(&b).is_empty());
+    assert_eq!(post(&app, path, &headers, "{}").await.0, 202);
+    assert_eq!(runs(&b).len(), 1);
+}

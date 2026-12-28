@@ -706,6 +706,7 @@ async fn send_inner(
     let mut m = prepare(c, i).await?;
     let live = c.k.ext::<Live>().ok_or_else(|| Error::internal("agents module is not registered"))?;
     let (mut sent, steer) = c.write(|tx| {
+        chausar_kernel::hold::require_running(tx, &ws)?;
         let conv = conversation::in_workspace(tx, &ws, &m.conversation_id)?;
         if openai::private_chat(tx, &conv.id)? {
             return Err(Error::conflict("Wait for the current reply or resume the chat."));

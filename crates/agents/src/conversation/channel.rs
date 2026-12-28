@@ -110,6 +110,7 @@ pub(super) fn restore(tx: &Tx, channel: &Conversation) -> Result<()> {
 
 /// Check all ways into a team chat, including agents.ask and retrying a failed run.
 pub(crate) fn check_destination(db: &Connection, ws: &str, chat: &str, agent: &str) -> Result<()> {
+    chausar_kernel::hold::require_running(db, ws)?;
     if db
         .prepare_cached(
             "SELECT 1 FROM conversations c WHERE c.id=?1 AND c.workspace_id=?2 AND c.kind='group'

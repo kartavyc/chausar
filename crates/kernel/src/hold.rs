@@ -1,6 +1,7 @@
-//! A workspace held asleep: brought in from a file or another engine, or about to leave this one.
+//! A workspace held asleep for transfer, restore or an operator pause.
+//! Operator pauses stop open runs and discard automatic delivery of events from the pause.
 //!
-//! While a workspace is held, nothing acts in it by itself, and this is enforced here, at the
+//! During transfer and restore, nothing acts in it by itself, and this is enforced here, at the
 //! points everything passes, not by asking each module:
 //!
 //! - its jobs are not leased (`job::Runner::claim`), except `kernel.forget_again`;
@@ -13,6 +14,10 @@
 //! owner's act on the arrival page: every module names what would start (`Module::waking`), the
 //! owner sees it, and `Kernel::wake` switches on exactly what was shown, with each module's
 //! default (`Module::wake`) for whatever the owner did not keep as it was.
+
+mod operator;
+pub(crate) use operator::{Delivery, delivery, guarded, register};
+pub use operator::{paused, require_running};
 
 use crate::db::Tx;
 use crate::{Code, Error, Kernel, Ms, Result};
@@ -37,6 +42,8 @@ pub enum Why {
     /// The data was put back from an older copy (`mark`); waiting for the owner to look and switch
     /// it on. What left after the copy was made is unknown.
     PutBack,
+    /// The owner stopped work here. Only a matching operator resume may release it.
+    Operator,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Hold {
@@ -46,6 +53,9 @@ pub struct Hold {
 }
 
 pub fn put(tx: &Tx, ws: &str, why: Why) -> Result<()> {
+    if (why == Why::Operator && is_held(tx, ws)?) || (why != Why::PutBack && paused(tx, ws)?) {
+        return Err(operator::protected());
+    }
     tx.execute(
         "INSERT INTO holds(workspace_id,why,since) VALUES(?,?,?) ON CONFLICT(workspace_id) DO UPDATE SET why=excluded.why",
         params![ws, crate::db::enum_str(&why)?, tx.now],
@@ -55,6 +65,11 @@ pub fn put(tx: &Tx, ws: &str, why: Why) -> Result<()> {
 }
 /// Let it work again. Events kept while it slept go to their subscribers next.
 pub fn lift(tx: &Tx, ws: &str) -> Result<()> {
+    require_running(tx, ws)?;
+    release(tx, ws)
+}
+
+fn release(tx: &Tx, ws: &str) -> Result<()> {
     if tx.execute("DELETE FROM holds WHERE workspace_id=?", [ws])? > 0 {
         tx.emit(crate::NewEvent::new(ws, "holds", "lifted", ws, serde_json::json!({})))?;
     }
@@ -209,6 +224,7 @@ impl Kernel {
     /// is `conflict` with the new list in `data`.
     pub fn wake(&self, actor: &str, ws: &str, seen: &str, keep: &Keep) -> Result<WakeList> {
         self.db().write_as(actor, |tx| {
+            require_running(tx, ws)?;
             let now = self.waking(tx, ws)?;
             if now.hold.is_none() {
                 return Err(Error::conflict("This workspace is already awake."));
@@ -224,7 +240,7 @@ impl Kernel {
             for m in self.modules() {
                 m.wake(tx, ws, keep).map_err(|e| e.detail(format!("waking {}", m.name())))?;
             }
-            lift(tx, ws)?;
+            release(tx, ws)?;
             Ok(now)
         })
     }

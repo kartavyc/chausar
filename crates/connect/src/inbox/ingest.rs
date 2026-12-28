@@ -63,6 +63,7 @@ struct Source {
 }
 
 fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, from: Source) -> Result<Filed> {
+    chausar_kernel::hold::require_running(tx, &c.workspace_id)?;
     let Source { polled, verified } = from;
     // Only a receive webhook authenticated for this line can end the hold.
     if c.connector == crate::adapters::sendblue::ID && (!verified || polled) {

@@ -153,6 +153,9 @@ impl Module for Agents {
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {
         forget::forget(tx, f).map(Some)
     }
+    fn pause_workspace(&self, tx: &Tx, ws: &str) -> Result<u32> {
+        waking::pause(tx, ws)
+    }
     fn waking(
         &self,
         c: &rusqlite::Connection,

@@ -216,6 +216,7 @@ fn shortcuts(i: &WorkflowStart) -> bool {
 /// direct chat's exact account selection. Check before asking for approval
 /// and again in the transaction that actually starts or retries the work.
 pub(crate) fn may_start(ctx: &Ctx, db: &Connection) -> Result<()> {
+    chausar_kernel::hold::require_running(db, ctx.workspace()?)?;
     if matches!(ctx.actor, Actor::Agent { .. })
         && let Some(scope) = ctx.k.ext::<chausar_kernel::tool_choice::RunTool>()
         && !matches!((scope.0)(db, ctx.workspace()?, &ctx.actor), Ok(None))

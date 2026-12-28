@@ -17,6 +17,25 @@ fn item(
     Waking { id, kind, title, detail: detail.into(), next_at, otherwise }
 }
 
+pub(super) fn pause(tx: &Tx, ws: &str) -> Result<u32> {
+    use crate::run::{self, OPEN};
+
+    crate::queue::channel_routing::automatic::pause(tx, ws)?;
+    // Ending one run can give another conversation the floor. Freeze even
+    // queues without an active run before ending any parent or child.
+    let mut q = tx.prepare(
+        "SELECT DISTINCT conversation_id FROM queued_messages
+         WHERE workspace_id=? AND state IN ('waiting','held')",
+    )?;
+    let chats = q.query_map([ws], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for chat in chats {
+        crate::queue::after_stop(tx, ws, &chat)?;
+    }
+    let runs = run::many(tx, &format!("workspace_id=? AND state IN {OPEN}"), [ws])?;
+    let stopped = run::flow::stop_all(tx, runs, "Workspace paused", true)?;
+    Ok(stopped.len() as u32)
+}
+
 pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
     let mut out = vec![];
     let mut q = c.prepare(

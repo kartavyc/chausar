@@ -655,6 +655,32 @@ fn next_time(r: &Routine, tz: &str, failures: u32, now: Ms) -> Result<Option<Ms>
         other => Ok(other),
     }
 }
+/// The owner's pause overrides catch-up even for a single overdue occurrence.
+pub(crate) fn skip_missed(tx: &Tx, ws: &str) -> Result<()> {
+    let tz = base::workspace(tx, ws)?.timezone;
+    for r in list(tx, ws, false)? {
+        let Some(at) = r.next_at.filter(|at| *at <= tx.now) else { continue };
+        if !matches!(r.state, RoutineState::Active | RoutineState::Failing) || deadline::expire(tx, &r)? {
+            continue;
+        }
+        let (times, n) = r.body.schedule.between(&tz, r.anchor, at - 1, tx.now, 1)?;
+        Provenance::scheduled(&r, &tz, CatchUp::Skip, n)?.log(
+            tx,
+            &r,
+            times.last().copied().unwrap_or(at),
+            LogOutcome::Missed,
+            None,
+            None,
+        )?;
+        let next = next_time(&r, &tz, r.failures, tx.now)?;
+        line_up(tx, &r.id, next)?;
+        if next.is_none() {
+            tx.advance::<RoutineMachine>(&r.id, RoutineEvent::Finish, None)?;
+        }
+    }
+    Ok(())
+}
+
 /// The workspace's clock changed.
 pub fn retime(tx: &Tx, ws: &str) -> Result<()> {
     let tz = base::workspace(tx, ws)?.timezone;
