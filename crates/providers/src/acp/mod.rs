@@ -15,6 +15,7 @@
 
 pub mod catalog;
 mod cell;
+mod grok;
 mod health;
 mod opencode;
 mod options;

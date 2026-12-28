@@ -1,7 +1,7 @@
 //! What an ACP program reports during a turn, turned into `TurnEvent`s. Pure, so it can be tested
 //! with recorded messages. Anything unknown is skipped.
 
-use super::private_tools;
+use super::{grok, private_tools};
 use crate::helper::{Observations, Source, Status};
 use crate::mcp;
 use crate::runtime::*;
@@ -12,6 +12,8 @@ use std::path::{Component, Path, PathBuf};
 
 const OUTPUT_LIMIT: usize = 16_000;
 
+#[cfg(test)]
+mod grok_tests;
 #[cfg(test)]
 mod private_tests;
 
@@ -48,6 +50,7 @@ pub struct Story {
     /// Where the program may change things.
     pub roots: Vec<PathBuf>,
     pub network: bool,
+    pub(super) grok: bool,
     /// It may not use tools of its own.
     pub held: bool,
     /// Chausar's confinement holds it in this run.
@@ -69,6 +72,8 @@ pub struct Story {
     private_calls: HashMap<String, bool>,
     helpers: Observations,
     held_actions: HashSet<(String, String)>,
+    grok_tools: HashMap<String, grok::Tool>,
+    grok_searches: HashSet<&'static str>,
 }
 fn s(v: &Value) -> String {
     v.as_str().unwrap_or_default().into()
@@ -262,6 +267,7 @@ impl Story {
         }
         self.private_calls.insert(id.into(), false);
         self.tools.remove(id);
+        self.grok_tools.remove(id);
         if saved_signin {
             return Some(TurnEvent::UnidentifiedTool { call: id.into(), acted: false });
         }
@@ -297,6 +303,7 @@ impl Story {
             return;
         }
         let buffered = self.tools.remove(id);
+        self.grok_tools.remove(id);
         self.pending_tools.retain(|(call, _)| call != id);
         let forbidden = self.held
             && (self.unapproved_kind(request) || buffered.as_ref().is_some_and(|u| self.unapproved_kind(u)));
@@ -333,6 +340,17 @@ impl Story {
         None
     }
 
+    fn grok_tool(&self, id: &str, call: &Value) -> Option<grok::Tool> {
+        if self.grok
+            && call["parentToolCallId"].is_null()
+            && !self.is_wrapper(call)
+            && self.own(call).is_none()
+        {
+            return grok::Tool::of(call, self.grok_tools.get(id).copied());
+        }
+        None
+    }
+
     fn tool(&mut self, u: &Value) -> Vec<TurnEvent> {
         let Some(call) = u["toolCallId"].as_str().filter(|id| !id.is_empty()) else { return vec![] };
         if self.denied_calls.contains_key(call) {
@@ -362,6 +380,13 @@ impl Story {
         if self.is_private_tool(&all) {
             return self.private_update(&all);
         }
+        let grok = self.grok_tool(call, &all);
+        if let Some(tool) = grok {
+            // Status updates can replace a recognizable title or omit the Grok metadata.
+            self.grok_tools.insert(call.into(), tool);
+        } else if self.grok {
+            self.grok_tools.remove(call);
+        }
         let own = self.own(&all).is_some();
         let helper = !wrapper && !own && (self.helpers.has(call) || self.is_helper(&all));
         let read = matches!(all["kind"].as_str(), Some("read" | "search" | "fetch"));
@@ -389,6 +414,15 @@ impl Story {
             }
             if helper {
                 self.observe_helper(call, &all);
+            }
+            if self.network
+                && !self.held
+                && all["status"] == "in_progress"
+                && let Some(text) = grok.and_then(grok::Tool::progress)
+                && self.grok_searches.insert(text)
+            {
+                // Report activity immediately while the details still await permission and identity checks.
+                out.push(TurnEvent::Notice { text: text.into() });
             }
             if self.held && all["status"] == "completed" && self.unapproved_kind(&all) {
                 // Keep the activity for recovery, and discard the forbidden call's buffered payload.
@@ -449,7 +483,9 @@ impl Story {
             }
             let identified = match self.wrappers.get(&call) {
                 Some(invalidated) => !invalidated && private_tools::target(&all).is_some(),
-                None => reason == HoldTool::Permission || has_label(&all),
+                None => {
+                    reason == HoldTool::Permission || has_label(&all) || self.grok_tool(&call, &all).is_some()
+                }
             };
             if identified {
                 out.extend(self.report_tool(&call, &all, false));
@@ -459,14 +495,24 @@ impl Story {
     }
 
     fn report_tool(&mut self, call: &str, all: &Value, known: bool) -> Vec<TurnEvent> {
+        let grok = self.grok_tool(call, all);
+        if grok.is_some_and(|tool| self.held || tool.progress().is_some() && !self.network) {
+            return vec![];
+        }
         let mut out = vec![];
         if !known {
-            let (name, title) = self.name(all);
+            let (name, title) = grok.map_or_else(
+                || self.name(all),
+                |tool| {
+                    let (name, title) = tool.label();
+                    (name.into(), title.into())
+                },
+            );
             out.push(TurnEvent::ToolStarted {
                 call: call.into(),
                 name,
                 title,
-                input: all["rawInput"].clone(),
+                input: grok.map_or_else(|| all["rawInput"].clone(), |tool| tool.input(all)),
             });
         }
         let ok = match all["status"].as_str() {
@@ -475,8 +521,15 @@ impl Story {
             _ => return out,
         };
         self.tools.remove(call);
+        self.grok_tools.remove(call);
         if ok && self.held && self.unapproved_kind(all) {
             self.broke_out = Some(s(&all["title"]));
+        }
+        if let Some(output) =
+            grok.and_then(|tool| tool.media_output(all, self.roots.first().map(PathBuf::as_path), ok))
+        {
+            out.push(TurnEvent::ToolEnded { call: call.into(), ok, output });
+            return out;
         }
         let parts = || all["content"].as_array().into_iter().flatten();
         if ok {

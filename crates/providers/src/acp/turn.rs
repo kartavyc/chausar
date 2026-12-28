@@ -436,6 +436,7 @@ impl Acp {
             let _ = events.send(TurnEvent::Notice { text }).await;
         }
         story.roots.push(req.cwd.clone());
+        story.grok = self.about.id == super::grok::ID;
         story.roots.extend(req.extra_dirs.iter().cloned());
         if req.mcp.is_some() {
             let tools = req.tools.tools().await?;

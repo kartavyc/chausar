@@ -35,6 +35,15 @@ import { messageQuotesHi } from "./message-quotes-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "Search the web": "वेब पर खोजें",
+  "Search X": "X पर खोजें",
+  "Generate an image": "तस्वीर बनाएँ",
+  "Edit an image": "तस्वीर बदलें",
+  "Generate a video": "वीडियो बनाएँ",
+  "Grok is searching the web.": "Grok वेब पर खोज रहा है।",
+  "Grok is searching X.": "Grok X पर खोज रहा है।",
+  "File reported by Grok": "Grok की बताई फ़ाइल",
+  "Grok did not report a file that can be shown here.": "Grok ने ऐसी फ़ाइल नहीं बताई जिसे यहाँ दिखा सकें।",
   ...messageSideHi,
   "Open in default browser": "डिफ़ॉल्ट ब्राउज़र में खोलें",
   "Open in Chausar private tab": "Chausar के निजी टैब में खोलें",

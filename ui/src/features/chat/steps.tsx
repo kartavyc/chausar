@@ -25,6 +25,7 @@ import { commandStep, helperStep, privateStep, recentTools, toolName } from "./t
 import { readOutput } from "./outside";
 import { activityWindow, settledRunDuration } from "./tool-progress";
 import { AgentMail } from "./agent-mail";
+import { grokToolLabel, isGrokMedia } from "./grok-tool";
 
 export type Step = ToolPart | Extract<Part, { type: "thinking" }>;
 const toneOf: Record<ToolPart["state"], Tone> = {
@@ -53,7 +54,7 @@ export function told(s: Pick<ToolPart, "title" | "summary"> & { name?: string })
       });
     return t("Use a tool");
   }
-  return said(s.title);
+  return grokToolLabel(s.name) ?? said(s.title);
 }
 /** Inside a sentence. A summary may begin with a name, so only operation titles lose their capital. */
 const within = (s: ToolPart) => (s.summary?.trim() ? told(s) : lower(told(s)));
@@ -257,7 +258,8 @@ function StepList({
 function ToolStep({ step: s, named }: { step: ToolPart; named: boolean }) {
   const [open, setOpen] = useState(false);
   const exact = toolName(s.name);
-  const has = exact && !privateStep(exact) && (s.input !== undefined || s.output !== undefined);
+  const has =
+    exact && !privateStep(exact) && !isGrokMedia(exact) && (s.input !== undefined || s.output !== undefined);
   return (
     <li className="py-0.5">
       <button

@@ -52,6 +52,7 @@ import { LocalFileRequest } from "./local-file-request";
 import { renderChatWebLink } from "./web-link";
 import { RoomDigest } from "./room-digest";
 import { FirstTaskQuestion } from "./first-task-question";
+import { grokProgress, GrokMediaResult, isGrokMedia } from "./grok-tool";
 
 type Block =
   { kind: "steps"; steps: Step[] } | { kind: "files"; files: FilePart[] } | { kind: "one"; part: Part };
@@ -181,7 +182,11 @@ export function Parts({
           b.steps.map(
             (step) =>
               step.type === "tool" &&
-              step.name.startsWith("mcp.") && <ToolTable key={step.call} step={step} />,
+              (isGrokMedia(step.name) ? (
+                <GrokMediaResult key={step.call} step={step} />
+              ) : (
+                step.name.startsWith("mcp.") && <ToolTable key={step.call} step={step} />
+              )),
           )}
       </Fragment>
     ) : b.kind === "files" ? (
@@ -285,7 +290,11 @@ function One({
     case "question":
       return <Question key={p.id} part={p} />;
     case "note":
-      return <p className="my-2 border-l-2 border-line-strong pl-3 text-fg2">{said(p.text)}</p>;
+      return (
+        <p className="my-2 border-l-2 border-line-strong pl-3 text-fg2">
+          {grokProgress(p.text) ?? said(p.text)}
+        </p>
+      );
     case "paid_media":
       return <PaidOrder media={p.media} />;
     case "error":

@@ -49,7 +49,7 @@ const KNOWN: &[Row] = &[
         install: "", help: "https://cursor.com/docs/cli/acp", sign_in: "cursor-agent",
         hosts: &["*.cursor.sh", "cursor.com", "*.cursor.com"],
         elsewhere: false },
-    Row { id: "grok", name: "Grok", binaries: &["grok"], args: &["--no-auto-update", "agent", "stdio"],
+    Row { id: super::grok::ID, name: "Grok", binaries: &["grok"], args: &["--no-auto-update", "agent", "stdio"],
         install: "npm install -g @xai-official/grok", help: "https://docs.grok.com/build/overview",
         sign_in: "grok login", hosts: &["cli-chat-proxy.grok.com", "auth.x.ai", "api.x.ai"],
         elsewhere: false },
