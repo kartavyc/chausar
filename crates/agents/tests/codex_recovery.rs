@@ -374,6 +374,21 @@ async fn no_history_read_or_fallback_without_unambiguous_current_ownership() {
         fs::write(folder(&home, OTHER).join("mode"), mode).unwrap();
         let c = open(home).await;
         check(&c, &run, OTHER, false).await;
+        // A later cleanup job must not make this pass by running after the log check.
+        let bindings: (i64, i64, i64) = c
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT (SELECT count(*) FROM agent_sessions WHERE provider_id=?),
+                        (SELECT count(*) FROM agent_session_history WHERE provider_id=?),
+                        (SELECT count(*) FROM agent_sessions WHERE provider_id=?)",
+                    [OTHER, OTHER, MAIN],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )?)
+            })
+            .unwrap();
+        assert_eq!(bindings.0, 0, "{mode}: an unverified thread could resume");
+        assert!(bindings.1 > 0, "{mode}: lost the index for explicit erasure");
+        assert_eq!(bindings.2, i64::from(mode == "ambiguous"), "{mode}: unrelated account changed");
         for id in [MAIN, OTHER] {
             let log = fs::read_to_string(folder(c.k.home(), id).join("calls")).unwrap();
             assert!(!log.contains("thread/"), "{mode}: {log}");

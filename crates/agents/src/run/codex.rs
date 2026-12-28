@@ -206,7 +206,7 @@ fn settle(k: &Kernel, run: &Run, found: Option<(String, Receipt, Reply)>) -> Res
         {
             return finish(tx, &current, &provider, &reply).map(Some);
         }
-        if let Some(failed) = super::native::fail_if_dispatched(tx, &current, None)? {
+        if let Some(failed) = super::native::fail_unverified(tx, &current)? {
             return Ok(Some(failed));
         }
         write::close_broken(tx, &run.id, write::CRASHED)?;

@@ -102,6 +102,27 @@ pub(super) fn discard_session(tx: &Tx, run: &Run) -> Result<()> {
 
 /// Keep the original inputs marked as delivered. Only a reviewed continuation may proceed.
 pub(super) fn fail_if_dispatched(tx: &Tx, run: &Run, taken: Option<&str>) -> Result<Option<Run>> {
+    fail_dispatched(tx, run, taken, SessionEnd::Release)
+}
+
+enum SessionEnd {
+    Release,
+    Detached,
+}
+
+/// A failed recovery does not prove authority to delete any provider history.
+/// Remove only the active binding. Keep the history index for explicit erasure.
+pub(super) fn fail_unverified(tx: &Tx, run: &Run) -> Result<Option<Run>> {
+    tx.execute(
+        "DELETE FROM agent_sessions WHERE conversation_id=? AND agent_id=? AND provider_id=(
+           SELECT codex_provider FROM runs WHERE id=? AND turn=?
+         )",
+        params![run.conversation_id, run.agent_id, run.id, run.turn],
+    )?;
+    fail_dispatched(tx, run, None, SessionEnd::Detached)
+}
+
+fn fail_dispatched(tx: &Tx, run: &Run, taken: Option<&str>, session: SessionEnd) -> Result<Option<Run>> {
     if !run.turn_open {
         return Ok(None);
     }
@@ -115,7 +136,9 @@ pub(super) fn fail_if_dispatched(tx: &Tx, run: &Run, taken: Option<&str>) -> Res
     let error = Error::new(Code::Uncertain, message).recovery(
         "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
     );
-    if let Some(provider) = opened_provider(tx, run)? {
+    if matches!(session, SessionEnd::Release)
+        && let Some(provider) = opened_provider(tx, run)?
+    {
         crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), Some(&provider))?;
     }
     write::close_broken(tx, &run.id, write::CRASHED)?;
