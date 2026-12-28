@@ -2,6 +2,10 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "owner-only files are unavailable": "सिर्फ़ मालिक के लिए फ़ाइलें बनाना उपलब्ध नहीं है",
+  "saved sign-in files require mode 0600": "सहेजे गए साइन-इन की फ़ाइलों के लिए 0600 अनुमतियाँ ज़रूरी हैं",
+  "saved sign-in files require persistent ACLs":
+    "सहेजे गए साइन-इन की फ़ाइलों के लिए स्थायी ऐक्सेस नियंत्रण सूचियाँ ज़रूरी हैं",
   "Decline a shared workspace naming offer": "साझा कार्यक्षेत्र का नाम बदलने का प्रस्ताव ठुकराएँ",
   "Check the saved sign-in request and try again.": "सहेजे गए साइन-इन का अनुरोध जाँचकर फिर कोशिश करें।",
   "Chausar could not complete the saved sign-in request.": "Chausar सहेजे गए साइन-इन का अनुरोध पूरा नहीं कर सका।",

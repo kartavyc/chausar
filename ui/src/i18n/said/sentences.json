@@ -24781,6 +24781,10 @@
       "crate": "careers"
     },
     {
+      "text": "owner-only files are unavailable",
+      "crate": "server"
+    },
+    {
       "text": "pressing a key",
       "crate": "browser"
     },
@@ -24791,6 +24795,14 @@
     {
       "text": "restored version {v}",
       "crate": "files"
+    },
+    {
+      "text": "saved sign-in files require mode 0600",
+      "crate": "server"
+    },
+    {
+      "text": "saved sign-in files require persistent ACLs",
+      "crate": "server"
     },
     {
       "text": "screen picture",
