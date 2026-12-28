@@ -804,11 +804,33 @@ export type AppStatus = {
   blocked?: string | null;
 };
 
+export type AppStudioCaptureIn = {
+  slug: string;
+};
+
+export type AppStudioCaptured = {
+  /** False when the newest version already held the project as it is. */
+  saved: boolean;
+};
+
 export type AppStudioChangeIn = {
   slug: string;
   app: AppStudioRevision;
   metadata: AppStudioRevision;
   change: AppStudioEdit;
+};
+
+export type AppStudioCompareIn = {
+  slug: string;
+  version: string;
+};
+
+export type AppStudioCompared = {
+  current: string;
+  /** The app blueprint in the saved version. */
+  app?: AppStudioFileRevision | null;
+  changes: AppStudioFileChange[];
+  unchanged: number;
 };
 
 export type AppStudioEdit = {
@@ -824,9 +846,65 @@ export type AppStudioEdit = {
   undo?: boolean | null;
 };
 
+export type AppStudioFileChange = {
+  path: string;
+  /** What happened to the file since the version was saved. */
+  change: SnapshotChangeKind;
+  then?: AppStudioFileRevision | null;
+  now?: AppStudioFileRevision | null;
+};
+
+export type AppStudioFileRevision = {
+  id: string;
+  version: number;
+  sha256: string;
+  size: number;
+};
+
+export type AppStudioProjectVersion = {
+  id: string;
+  label: string;
+  files: number;
+  bytes: number;
+  by: string;
+  created_at: number;
+};
+
+export type AppStudioProjectVersions = {
+  /** Stands for every project file as it is now. */
+  current: string;
+  /** The newest version holds the project as it is now. */
+  saved: boolean;
+  busy: boolean;
+  /** More files than a version of the whole project keeps. */
+  too_many: boolean;
+  items: AppStudioProjectVersion[];
+  older: boolean;
+};
+
+export type AppStudioRestoreIn = {
+  slug: string;
+  version: string;
+  /** The state of the project that was reviewed. Any later file change refuses the restore. */
+  current: string;
+  undo?: boolean | null;
+};
+
+export type AppStudioRestored = {
+  version: string;
+  /** The project as it was just before, to undo this. */
+  previous: string;
+};
+
 export type AppStudioRevision = {
   id: string;
   version: number;
+};
+
+export type AppStudioVersionsIn = {
+  slug: string;
+  /** Show the versions saved before this one. */
+  before?: string | null;
 };
 
 export type Application = {
@@ -20695,8 +20773,16 @@ export interface Ops {
   "agents.update": { input: AgentUpdate; output: Agent };
   /** Read workspace instructions (read) */
   "agents.workspace_rules": { input: ReadRules; output: RulesFile };
+  /** Save a project version (write) */
+  "app_studio.capture": { input: AppStudioCaptureIn; output: AppStudioCaptured };
   /** Change an app project (write) */
   "app_studio.change": { input: AppStudioChangeIn; output: File };
+  /** Compare a project version (read) */
+  "app_studio.compare": { input: AppStudioCompareIn; output: AppStudioCompared };
+  /** Restore a project version (write) */
+  "app_studio.restore": { input: AppStudioRestoreIn; output: AppStudioRestored };
+  /** List project versions (read) */
+  "app_studio.versions": { input: AppStudioVersionsIn; output: AppStudioProjectVersions };
   /** Answer a request (admin) */
   "approvals.answer": { input: Answer; output: Approval };
   /** Look at one request (read) */

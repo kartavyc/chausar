@@ -5013,6 +5013,10 @@
       "crate": "files"
     },
     {
+      "text": "Compare a project version",
+      "crate": "agents"
+    },
+    {
       "text": "Compare a snapshot with now",
       "crate": "files"
     },
@@ -8597,6 +8601,10 @@
       "crate": "connect"
     },
     {
+      "text": "Keep up to 500 files in the project folder.",
+      "crate": "agents"
+    },
+    {
       "text": "Keep what the move shows now",
       "crate": "careers"
     },
@@ -9043,6 +9051,10 @@
     {
       "text": "List private follow-ups starting at",
       "crate": "business"
+    },
+    {
+      "text": "List project versions",
+      "crate": "agents"
     },
     {
       "text": "List recent direct WhatsApp chats",
@@ -13837,6 +13849,10 @@
       "crate": "files"
     },
     {
+      "text": "Restore a project version",
+      "crate": "agents"
+    },
+    {
       "text": "Restore a task to the Work board",
       "crate": "agents"
     },
@@ -14495,6 +14511,10 @@
     {
       "text": "Save a dashboard",
       "crate": "dashboards"
+    },
+    {
+      "text": "Save a project version",
+      "crate": "agents"
     },
     {
       "text": "Save a report page",
@@ -21590,6 +21610,10 @@
     },
     {
       "text": "This app project does not have readable declarative project files.",
+      "crate": "agents"
+    },
+    {
+      "text": "This app project has too many files to keep as one version.",
       "crate": "agents"
     },
     {
