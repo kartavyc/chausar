@@ -1,5 +1,5 @@
 import type { Agent, AgentGuidance } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 test("workspace guidance reaches the lead and an existing agent, with a reversible style override", async ({
   app,
@@ -108,4 +108,53 @@ test("a stale workspace edit keeps its draft and cannot replace newer text", asy
   expect(await app.call("agents.guidance", {}, ws)).toMatchObject({
     shared: { ...latest, instructions: "समय के साथ दिन भी लिखें।" },
   });
+});
+
+test("server instructions apply across workspaces, reject a stale draft and can be withdrawn", async ({
+  fresh,
+  page,
+}) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+  const ws = await fresh.workspace("Tulip Centre");
+  const other = await fresh.workspace("Marigold Station");
+  const serverText = "Always give dates in the Willow format.";
+  const ask = async (workspace: string) => {
+    const lead = (await fresh.call("agents.lead", {}, workspace)) as Agent;
+    fresh.ai.asked = [];
+    await fresh.call("agents.ask", { agent_id: lead.id, prompt: "What day is it?" }, workspace);
+    expect(fresh.ai.asked.length).toBeGreaterThan(0);
+    return JSON.stringify(fresh.ai.asked);
+  };
+  await fresh.open(page, "/settings/servers", ws);
+  const edit = page.getByRole("button", { name: "Edit server instructions and style" });
+  const editor = page.getByRole("dialog", { name: "Server instructions and style" });
+  const field = editor.getByRole("textbox", { name: "Server instructions", exact: true });
+  const save = editor.getByRole("button", { name: "Save for every agent" });
+  await edit.click();
+  await field.fill(serverText);
+  await save.click();
+  await expect(editor).toHaveCount(0);
+  expect(await ask(ws)).toContain(serverText);
+  expect(await ask(other)).toContain(serverText);
+
+  await page.reload();
+  await edit.click();
+  await expect(field).toHaveValue(serverText);
+  await field.fill("My unsaved replacement");
+  const before = (await fresh.call("agents.server_guidance", {}, ws)) as { revision: string };
+  await fresh.call(
+    "agents.set_server_guidance",
+    {
+      revision: before.revision,
+      shared: { personality: "", instructions: "" },
+    },
+    other,
+  );
+  await save.click();
+  await expect(editor.getByText(/Shared instructions or style changed/)).toBeVisible();
+  await expect(field).toHaveValue("My unsaved replacement");
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await edit.click();
+  await expect(field).toHaveValue("");
+  expect(await ask(other)).not.toContain(serverText);
 });
