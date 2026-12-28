@@ -1,10 +1,11 @@
 //! What the owner says yes to is exactly the plan they read, and one plan only.
 mod common;
-use chausar_kernel::{Actor, Code, Role};
+use chausar_kernel::{Actor, Clock, Code, Role, testkit};
 use chausar_providers::runtime::{Capabilities, Runtime};
 use chausar_providers::testkit::{Scripted, Seen, Step, answer, call};
 use common::*;
 use serde_json::{Value, json};
+use std::sync::Arc;
 use std::time::Duration;
 
 const YES: &str = "Yes, start";
@@ -23,7 +24,13 @@ async fn desk<const N: usize>(turns: [Vec<Step>; N]) -> (Desk, String, String) {
     let mut turns = turns.into_iter();
     let brain = Scripted::new(turns.next().expect("a turn"));
     brain.can(Capabilities { executes: true, ..brain.capabilities() });
-    let d = Desk::new(brain).await;
+    let (home, clock, world) =
+        (testkit::temp_home(), Clock::manual(testkit::START), Arc::new(World::default()));
+    let mut all = modules(&brain, &world);
+    all.push(Box::new(chausar_server::ServerModule::default()));
+    let k = testkit::open(home.clone(), clock.clone(), all);
+    k.start().await.unwrap();
+    let d = Desk { k, home, clock, brain, world };
     for t in turns {
         d.brain.then(t);
     }
@@ -278,6 +285,17 @@ async fn a_yes_ends_when_somebody_else_joins() {
     d.turns(3).await;
     assert_eq!(d.until(&run, "waiting").await["plan_gate"], "approved");
     let ws = d.owner().workspace().expect("one").to_string();
+    // An unregistered contributor would stop this run before the new plan is reviewed.
+    d.k.db()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO devices(id,name,role,token_hash,created_at,workspaces)
+             VALUES('dev_1','Mina','member','synthetic',0,?)",
+                [json!([ws]).to_string()],
+            )?;
+            Ok(())
+        })
+        .unwrap();
     let member = d.k.ctx(Actor::Person { device_id: "dev_1".into(), role: Role::Member }, Some(&ws));
     member.call("runs.resume", json!({ "id": run, "note": "Also call my cousin" })).await.expect("may");
     d.turns(4).await;
