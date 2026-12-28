@@ -12,6 +12,44 @@ export const hi = {
   "Use account default": "खाते की डिफ़ॉल्ट सेटिंग इस्तेमाल करें",
   "Ask before sending or publishing": "भेजने या प्रकाशित करने से पहले पूछें",
   "Ask before changes too": "बदलाव करने से पहले भी पूछें",
+  "Spending limit": "खर्च की सीमा",
+  "This account limit covers browser checkout payments and paid connector actions across all workspaces.":
+    "खाते की यह सीमा सभी कार्यक्षेत्रों में ब्राउज़र से चेकआउट के भुगतान और कनेक्टर के शुल्क वाले कामों पर लागू होती है।",
+  "Model charges, account billing and incoming customer payments are outside this limit.":
+    "मॉडल का शुल्क, खाते की बिलिंग और ग्राहकों से मिलने वाले भुगतान इस सीमा के दायरे से बाहर हैं।",
+  "Could not verify the spending limit for this workspace.":
+    "इस कार्यक्षेत्र के लिए खर्च की सीमा की पुष्टि नहीं हो सकी।",
+  "No spending limit set": "खर्च की कोई सीमा तय नहीं है",
+  "Set spending limit": "खर्च की सीमा तय करें",
+  "Edit spending limit": "खर्च की सीमा बदलें",
+  "Clear spending limit": "खर्च की सीमा हटाएँ",
+  "Clear spending limit?": "खर्च की सीमा हटाएँ?",
+  "This removes the spending ceiling across all workspaces on this account.":
+    "इससे इस खाते के सभी कार्यक्षेत्रों में खर्च की सीमा हट जाएगी।",
+  "Save spending limit": "खर्च की सीमा सहेजें",
+  "Spending limit saved": "खर्च की सीमा सहेजी गई",
+  "Spending limit cleared": "खर्च की सीमा हटा दी गई",
+  "When it resets": "सीमा कब नए सिरे से शुरू होती है",
+  "Every week": "हर हफ़्ते",
+  "Never resets": "कभी रीसेट नहीं होती",
+  "{period} · {zone}": "{period} · {zone}",
+  Pending: "लंबित",
+  "Pending amounts are set aside and reduce what is available.":
+    "लंबित रकम अलग रखी जाती है और उपलब्ध रकम से घट जाती है।",
+  "A checkout counts as spent when the browser presses the payment button, even if the shop later declines it.":
+    "ब्राउज़र में भुगतान का बटन दबते ही रकम खर्च में जुड़ जाती है, भले ही दुकान बाद में भुगतान ठुकरा दे।",
+  "Enter a whole number.": "पूरी संख्या दर्ज करें।",
+  "Use a decimal point and up to {n} decimal places.": "दशमलव बिंदु के बाद ज़्यादा से ज़्यादा {n} अंक लिखें।",
+  "Enter a positive whole number.": "शून्य से बड़ी पूरी संख्या दर्ज करें।",
+  "Enter a positive amount with up to {n} decimal places.":
+    "शून्य से ज़्यादा रकम दर्ज करें और दशमलव के बाद ज़्यादा से ज़्यादा {n} अंक लिखें।",
+  "The limit keeps this time zone. Enter a name such as Asia/Kolkata. Weeks start on Monday.":
+    "इस सीमा के लिए यही समय क्षेत्र इस्तेमाल होगा। Asia/Kolkata जैसा नाम दर्ज करें। हफ़्ता सोमवार से शुरू होता है।",
+  "Enter a time zone such as Asia/Kolkata or UTC.": "Asia/Kolkata या UTC जैसा समय क्षेत्र दर्ज करें।",
+  "A limit that never resets counts spending from when it is enabled.":
+    "अगर सीमा कभी रीसेट नहीं होती, तो उसके चालू होने के बाद का खर्च गिना जाता है।",
+  "The spending limit changed. Close this review and check the current limit before trying again.":
+    "खर्च की सीमा बदल गई है। दोबारा कोशिश करने से पहले यह विंडो बंद करें और मौजूदा सीमा देखें।",
   Unavailable: "उपलब्ध नहीं",
   "Invalid decision": "अमान्य फ़ैसला",
   "{reviewer} · {decision}": "{reviewer} · {decision}",

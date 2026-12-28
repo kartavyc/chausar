@@ -24,6 +24,7 @@ import { useAgents } from "@/features/agents/use-agents";
 import { useOwner } from "@/shell/role";
 import { ApprovalDefaultsSection } from "./approval-defaults";
 import { Grant, useWide } from "./grant";
+import { SpendingLimitSection } from "./spending-limit";
 import { actorName, limitsOf, scopeOf } from "./words";
 
 const rules: StateWords = {
@@ -54,6 +55,7 @@ export default function Permissions() {
   return (
     <Page title={t("Permissions")}>
       <ApprovalDefaultsSection />
+      <SpendingLimitSection />
       <Load
         query={policies}
         empty={
