@@ -72,7 +72,6 @@ for (const layout of [
     unread: "unread messages",
     workspace: "Workspace",
     more: "More in Run",
-    moreMenu: "Run",
     billingSetup: "Billing provider address",
   },
   {
@@ -85,7 +84,6 @@ for (const layout of [
     unread: "बिना पढ़े संदेश",
     workspace: "कार्यक्षेत्र",
     more: "और",
-    moreMenu: "और",
     billingSetup: "बिलिंग प्रदाता का पता",
   },
 ] as const) {
@@ -132,7 +130,7 @@ for (const layout of [
     const workspaceButton = (name: string) =>
       nav.getByRole("button", { name: `${workspace}: ${name}`, exact: true });
     const overflow = nav.getByRole("button", { name: layout.more, exact: true });
-    const more = page.getByRole("menu", { name: layout.moreMenu, exact: true });
+    const more = page.getByRole("menu", { name: layout.more, exact: true });
     const workspaceChoice = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
     await workspaceButton(otherName).press("Enter");
     await workspaceChoice(localName).press("Enter");
