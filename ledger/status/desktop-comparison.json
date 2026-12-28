@@ -439,7 +439,7 @@
         "id": "OB-workspace-006",
         "status": "partial",
         "file": "ui/tests/e2e/agent-window.spec.ts",
-        "note": "Keep a direct chat open beside the main app. Switch people in one floating window. An unsent draft has one writer at a time. Independent windows for every agent at once are absent."
+        "note": "Ten desktop checks cover the compact chat, separate agent windows, single-writer drafts and scope changes with a simulated native bridge. The installed app’s window lifecycle remains unverified."
       },
       {
         "id": "OB-workspace-007",
@@ -455,9 +455,9 @@
       },
       {
         "id": "OB-workspace-009",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-team.spec.ts",
-        "note": "Team chat tests cover delegation, reassignment and stopping one agent. Task-level archive and restore are missing."
+        "status": "tested",
+        "file": "ui/tests/e2e/task-archive.spec.ts",
+        "note": "Seven local engine tests and English and Hindi desktop checks covered archive, restore, work already under way, stale views, restart, dependencies and reminders. Team tests cover stopping, resuming, delegation, reassignment and access to results."
       },
       {
         "id": "OB-workspace-010",
@@ -1045,7 +1045,7 @@
         "id": "OB-communications-008",
         "status": "partial",
         "file": "ui/tests/e2e/inbox-mail-organization.spec.ts",
-        "note": "An owner can review the original account and message, change server read status independently of the Inbox badge and move mail to a chosen folder. Local IMAP checks cover two accounts, missing acknowledgments, stale reviews and a paired viewer. Live mailbox coverage and all server dialects are unverified."
+        "note": "Six local mail-folder tests and five desktop cases cover the exact mailbox, an empty folder, changed review, cancel, deletion and lost replies. An uncertain deletion cannot be repeated after reopening. Live mailbox access and all server dialects remain open."
       },
       {
         "id": "OB-communications-009",
@@ -1717,7 +1717,7 @@
         "id": "OB-settings-011",
         "status": "partial",
         "file": "ui/tests/e2e/server-experiments.spec.ts",
-        "note": "Server owners have an experimental settings page and can opt into idle conversation summaries after reviewing possible costs. Combined privacy, restart and access checks are pending."
+        "note": "Eleven engine checks and four desktop checks cover opt-in, owner-only visibility, a member across restarts, consent withdrawal and Hindi. The CRM and App Studio rollout choices differ."
       },
       {
         "id": "OB-settings-012",
@@ -3529,9 +3529,9 @@
         "id": "RZ-127",
         "area": "Apps",
         "name": "Change a list record by moving a card on a board",
-        "status": "partial",
-        "file": "ui/src/features/dashboards/record-action.tsx",
-        "note": "A configured dashboard cell can change a visible boolean or choice after review. Moving a card between columns and undoing a deletion in the page are missing from that editor.",
+        "status": "tested",
+        "file": "ui/tests/e2e/dashboard-board.spec.ts",
+        "note": "The keyboard board moves a record across choices after review. Cancel leaves the record untouched. Reviewed undo and a subsequent move survive reload, hidden fields stay private, and the Hindi board fits a narrow screen. This checks moves and undo of a move.",
         "upstream": [
           "apps/web/src/components/views/board-view.tsx",
           "apps/api/src/content/page-collections.ts"
