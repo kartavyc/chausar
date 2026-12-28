@@ -12,7 +12,7 @@ export function claimPlanNotice(storage: Pick<Storage, "getItem" | "setItem">, i
   const day = Math.floor(now / 86_400_000);
   const saved = storage.getItem(key);
   if (saved === "seen") return false;
-  const [previous, days] = (saved ?? "-1,0").split(",").map(Number);
+  const [previous = NaN, days = NaN] = (saved ?? "-1,0").split(",").map(Number);
   if (
     !Number.isSafeInteger(previous) ||
     previous >= day ||
