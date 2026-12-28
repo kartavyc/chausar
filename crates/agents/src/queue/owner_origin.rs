@@ -159,11 +159,16 @@ pub(crate) fn inputs_are_current(tx: &Tx, run: &crate::run::Run) -> Result<bool>
     // hold an answer, an edited request, or a result shaped by a person. Its reference
     // and wording say nothing about who supplied it. Apply this to past and pending inputs.
     // Old answers may have gone straight to a waiting tool without a news row.
+    // A limited member also receives the engine's fixed tool restriction at
+    // run creation. Only its exact, unreferenced text in a private member
+    // chat is exempt. Never treat arbitrary news as an engine instruction.
     let mut q = tx.prepare_cached(
         "SELECT role,device_id FROM channel_instruction_origins WHERE run_id=?1
          UNION ALL
          SELECT 'unknown',NULL FROM run_inputs i WHERE i.run_id=?1
            AND NOT (i.kind=?2 AND i.ref IS NOT NULL OR i.kind IN (?3,?4,?5))
+           AND NOT (i.kind='tool_blocked' AND i.ref IS NULL AND i.text=?7
+                    AND EXISTS (SELECT 1 FROM conversations WHERE id=?8 AND origin GLOB ?9))
            AND NOT EXISTS (SELECT 1 FROM channel_instruction_origins o WHERE o.input_id=i.id AND o.run_id=i.run_id)
          UNION ALL
          SELECT 'unknown',NULL FROM approvals a WHERE a.workspace_id=?6
@@ -177,7 +182,17 @@ pub(crate) fn inputs_are_current(tx: &Tx, run: &crate::run::Run) -> Result<bool>
            AND NOT EXISTS (SELECT 1 FROM channel_instruction_origins o WHERE o.run_id=r.id AND o.input_id IS NULL)",
     )?;
     let origins = q.query_map(
-        params![run.id, kind::MESSAGE, kind::STATUS, kind::RESUME, kind::CHECK, run.workspace_id],
+        params![
+            run.id,
+            kind::MESSAGE,
+            kind::STATUS,
+            kind::RESUME,
+            kind::CHECK,
+            run.workspace_id,
+            super::request::BLOCK_NOTICE,
+            run.conversation_id,
+            format!("{}*", super::openai::member::PREFIX)
+        ],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
     )?;
     for origin in origins {

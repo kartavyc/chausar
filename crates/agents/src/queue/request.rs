@@ -176,9 +176,13 @@ pub(crate) fn blocked(db: &Connection, run_id: &str) -> Result<bool> {
         |r| r.get(0),
     )?)
 }
+pub(super) const BLOCK_NOTICE: &str = "The owner chose a connected tool for the original agent only. Do not substitute a different tool or account. Return your findings to that agent.";
+
 pub(crate) fn block(tx: &Tx, run_id: &str) -> Result<()> {
-    tx.execute("INSERT INTO run_inputs(run_id,kind,ref,text,at) VALUES(?,'tool_blocked',NULL,?,?)",
-      params![run_id,"The owner chose a connected tool for the original agent only. Do not substitute a different tool or account. Return your findings to that agent.",tx.now])?;
+    tx.execute(
+        "INSERT INTO run_inputs(run_id,kind,ref,text,at) VALUES(?,'tool_blocked',NULL,?,?)",
+        params![run_id, BLOCK_NOTICE, tx.now],
+    )?;
     Ok(())
 }
 

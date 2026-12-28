@@ -64,6 +64,7 @@ test("a paired member keeps private memories across reopening and other readers 
   await section.getByRole("button", { name: "Add memory" }).click();
   await section.getByRole("textbox", { name: "Memory text" }).fill(note);
   await section.getByRole("button", { name: "Save memory" }).click();
+  await expect(section.getByRole("textbox", { name: "Memory text" })).toHaveCount(0);
   await expect(section.getByText(note, { exact: true })).toBeVisible();
   const memories = () => first.call(read, chat, ws) as Promise<Ops[typeof read]["output"]>;
   const saved = await memories();
