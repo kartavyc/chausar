@@ -124,6 +124,7 @@ export function useSuggest(
     typed,
     start,
     () => area.current?.focus(),
+    actions.connectRecipient,
   );
   const search = unfinishedSearch(text);
   const skillMode = mark === "@" && typed.startsWith("skill:");

@@ -686,6 +686,18 @@ export const hi = {
     "ये काम अलग चलते हैं। बातचीत रोकने या संग्रह में रखने पर भी ये चलते रहेंगे।",
   "Message {name} or @mention another agent": "{name} को संदेश भेजें या @ से किसी और एजेंट को बुलाएँ",
   "Connect an app": "ऐप जोड़ें",
+  "Review connected tools": "जुड़े हुए टूल की समीक्षा करें",
+  "Choose which tools {agent} can use without asking. Other permissions still apply.":
+    "चुनें कि {agent} कौन से टूल बिना पूछे इस्तेमाल कर सकता है। बाकी अनुमतियाँ भी लागू रहेंगी।",
+  "Review access for {name}": "{name} की अनुमति की समीक्षा करें",
+  "Describing what this tool does applies to the whole workspace.":
+    "इस टूल का काम तय करने पर वह पूरे कार्यक्षेत्र में लागू होता है।",
+  "Allow for this agent only": "सिर्फ़ इस एजेंट को अनुमति दें",
+  "The chat, tool or access rule changed. Close this review and check again.":
+    "चैट, टूल या अनुमति का नियम बदल गया है। यह समीक्षा बंद करके फिर से देखें।",
+  "This agent already has this allowance.": "इस एजेंट के पास यह अनुमति पहले से है।",
+  "This agent already has a review rule for this tool.": "इस टूल के लिए इस एजेंट का समीक्षा नियम पहले से है।",
+  "Saved for {agent}": "{agent} के लिए अनुमति सहेजी गई",
   "No matching apps here": "यहाँ कोई मेल खाता ऐप नहीं है",
   Chat: "चैट",
   "Search chats": "चैट खोजें",

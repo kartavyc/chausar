@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useAction, useOp } from "@/engine";
-import type { McpServer, McpTool, Policy, Rule } from "@/contracts";
+import type { McpServer, McpTool, Rule } from "@/contracts";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Load, Select } from "@/kit";
+import { accessTitle, sameToolRule, toolAllowance } from "./tool-allowance";
 
 type Props = { server: McpServer; tool: McpTool };
 type Choice = Rule | "default";
@@ -37,55 +38,30 @@ function EditAccess({ server, tool, onClose }: Props & { onClose: () => void }) 
   const remove = useAction("permissions.remove", { onSuccess: onClose });
   const who = agents.data?.find((a) => a.id === agent);
   const target = who?.name ?? t("All agents and workflows");
-  const prefix = "MCP · " + tool.tool + " · ";
-  const exact = (p: Policy) => {
-    const s = p.scope;
-    return (
-      p.title.startsWith(prefix) &&
-      p.origin === "owner" &&
-      p.enabled &&
-      s.tools?.length === 1 &&
-      s.tools[0] === tool.tool &&
-      (s.agent_ids ?? []).join() === (agent === "*" ? "" : agent) &&
-      !s.workflow_ids?.length &&
-      !s.recipients?.length &&
-      !s.connectors?.length &&
-      !Object.values(p.limits).some((v) => v != null) &&
-      (p.rule === "allow"
-        ? !!tool.access_id &&
-          s.object_ids?.length === 1 &&
-          s.object_ids[0] === tool.access_id &&
-          s.effects?.length === 1 &&
-          s.effects[0] === tool.effect
-        : !s.effects?.length && !s.object_ids?.length)
-    );
-  };
-  const matching = rules.data?.filter(exact) ?? [];
+  const matching = rules.data?.filter((p) => sameToolRule(p, tool, agent === "*" ? undefined : agent)) ?? [];
   const current = matching[0];
   const active = choice ?? current?.rule ?? "default";
   const busy = save.isPending || remove.isPending;
   const options: Choice[] = ["default", "ask", "deny"];
   // A classification comes from the owner. Server hints alone never enable a grant.
-  const canAllow = tool.classified && tool.access_id && !["spend", "admin", "delete"].includes(tool.effect);
-  if (canAllow) options.push("allow");
+  const allowance = toolAllowance(tool);
+  if (allowance) options.push("allow");
   function apply() {
     if (busy || !choice || (agent !== "*" && !who) || matching.length > 1) return;
     if (choice === "default") {
       if (current) remove.mutate({ id: current.id });
       return;
     }
-    if (choice === "allow" && (!canAllow || !tool.access_id)) return;
+    if (choice === "allow" && !allowance) return;
     save.mutate({
       id: current?.id,
       policy: {
-        title: prefix + target,
+        title: accessTitle(tool) + target,
         rule: choice,
         scope: {
           tools: [tool.tool],
           agent_ids: who ? [who.id] : [],
-          ...(choice === "allow" && tool.access_id
-            ? { object_ids: [tool.access_id], effects: [tool.effect] }
-            : {}),
+          ...(choice === "allow" ? allowance : {}),
         },
       },
     });

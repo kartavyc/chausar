@@ -167,7 +167,15 @@ function summary(s: McpServer): string {
 }
 
 /** Add by address or as a program on this computer, saying plainly what a program can do. */
-export function Add({ initial, onClose }: { initial: Destination; onClose: () => void }) {
+export function Add({
+  initial,
+  onClose,
+  onAdded,
+}: {
+  initial: Destination;
+  onClose: () => void;
+  onAdded?: (server: McpServer) => void;
+}) {
   const [kind, setKind] = useState<"http" | "stdio">("http");
   const [httpMode, setHttpMode] = useState<"streamable" | "legacy">("streamable");
   const [name, setName] = useState(initial.name);
@@ -178,13 +186,15 @@ export function Add({ initial, onClose }: { initial: Destination; onClose: () =>
   const check = useAction("mcp.test");
   const [command, setCommand] = useState("");
   const [args, setArgs] = useState("");
-  const save = useAction("mcp.add", {
-    onSuccess: (s) => {
+  const save = useAction("mcp.add");
+  const added = (s: McpServer) => {
+    if (s.enabled && s.transport.kind === "http" && !s.asking) check.mutate({ id: s.id });
+    if (onAdded) onAdded(s);
+    else {
       onClose();
       openPanel("mcp", s.id);
-      if (s.enabled && s.transport.kind === "http" && !s.asking) check.mutate({ id: s.id });
-    },
-  });
+    }
+  };
   const argv = argumentsForProgram(args);
   const names = pairs.map((p) => (kind === "http" ? p.key.trim().toLowerCase() : p.key.trim()));
   const valid = pairs.every(
@@ -216,26 +226,29 @@ export function Add({ initial, onClose }: { initial: Destination; onClose: () =>
         onSubmit={(e) => {
           e.preventDefault();
           if (!ready || save.isPending) return;
-          save.mutate({
-            name: name.trim(),
-            transport:
-              kind === "http"
-                ? {
-                    kind: "http",
-                    url: url.trim(),
-                    ...(httpMode === "legacy" ? { legacy_sse: true } : {}),
-                    headers: token
-                      ? { ...fields, Authorization: "Bearer " + token.trim().replace(/^Bearer +/i, "") }
-                      : fields,
-                  }
-                : {
-                    kind: "stdio",
-                    command: command.trim(),
-                    args: argv ?? [],
-                    cwd: cwd.trim() || null,
-                    env: fields,
-                  },
-          });
+          save.mutate(
+            {
+              name: name.trim(),
+              transport:
+                kind === "http"
+                  ? {
+                      kind: "http",
+                      url: url.trim(),
+                      ...(httpMode === "legacy" ? { legacy_sse: true } : {}),
+                      headers: token
+                        ? { ...fields, Authorization: "Bearer " + token.trim().replace(/^Bearer +/i, "") }
+                        : fields,
+                    }
+                  : {
+                      kind: "stdio",
+                      command: command.trim(),
+                      args: argv ?? [],
+                      cwd: cwd.trim() || null,
+                      env: fields,
+                    },
+            },
+            { onSuccess: added },
+          );
         }}
       >
         <div className="flex gap-2" role="group" aria-label={t("Where it runs")}>

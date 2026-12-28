@@ -8,6 +8,7 @@ import { Button, Dialog, IconButton, SearchField, useStore } from "@/kit";
 import { agentName, cleanText } from "@/features/agents/names";
 import { kinds } from "@/features/permissions/lines";
 import { ConnectionPicker } from "./connect";
+import type { ConnectionRecipient } from "./connection-review";
 import { availableTools, matchingTools, sameTool, type ToolOption } from "./tool-choice";
 import type { DraftStore } from "./drafts";
 import type { Shortcut } from "./suggest-actions";
@@ -25,6 +26,7 @@ export function useToolChoice(
   typed: string,
   start: number,
   focus: () => void,
+  recipient?: ConnectionRecipient,
 ) {
   const workspace = useWorkspace().id;
   const owner = useOwner();
@@ -119,7 +121,7 @@ export function useToolChoice(
       picker &&
       target &&
       (picker.setup ? (
-        <ConnectionPicker initial="" onClose={close} />
+        <ConnectionPicker initial="" recipient={recipient} onClose={close} />
       ) : (
         <ToolPicker
           agent={target}

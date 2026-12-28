@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Effect, McpAsking, McpServer, McpTool } from "@/contracts";
 import { useAction, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
@@ -42,36 +42,54 @@ const label = (effect: Effect) =>
 /** One tool server: whether it is on, signed in, and what each of its tools may do. */
 export default function ServerPanel({ id }: PanelProps) {
   const [serverId, intent] = id.split(":");
-  const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
   return (
     <Panel title={t("Tool server")}>
-      <Load query={list}>
-        {(v) => {
-          const s: (McpServer & { restricted?: boolean }) | undefined = v.find((x) => x.id === serverId);
-          if (s?.restricted) {
-            return (
-              <div className="space-y-2">
-                <p className="font-medium">{s.title}</p>
-                <p>{t("Personal integrations are switched off for this team.")}</p>
-                <p className="text-fg2">{t("The owner can allow personal integrations in Settings.")}</p>
-              </div>
-            );
-          }
-          return s ? (
-            <Detail
-              key={JSON.stringify([s.workspace_id, s.id, s.name, s.enabled, s.signed_in])}
-              s={s}
-              addAccount={intent === "account"}
-              reconnect={intent === "reconnect"}
-              servers={v}
-              refresh={() => list.refetch()}
-            />
-          ) : (
-            <p>{t("This tool server no longer exists.")}</p>
-          );
-        }}
-      </Load>
+      <ServerDetails id={serverId!} intent={intent} />
     </Panel>
+  );
+}
+
+type ReviewAccess = (server: McpServer, tool: McpTool) => ReactNode;
+
+export function ServerDetails({
+  id,
+  intent,
+  reviewAccess,
+}: {
+  id: string;
+  intent?: string;
+  reviewAccess?: ReviewAccess;
+}) {
+  const list = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
+  return (
+    <Load query={list}>
+      {(v) => {
+        const s = v.find((x) => x.id === id);
+        if (s?.restricted) {
+          return (
+            <div className="space-y-2">
+              <p className="font-medium">{s.title}</p>
+              <p>{t("Personal integrations are switched off for this team.")}</p>
+              <p className="text-fg2">{t("The owner can allow personal integrations in Settings.")}</p>
+            </div>
+          );
+        }
+        return s ? (
+          <Detail
+            key={JSON.stringify([s.workspace_id, s.id, s.name, s.enabled, s.signed_in])}
+            s={s}
+            addAccount={intent === "account"}
+            reconnect={intent === "reconnect"}
+            servers={v}
+            refresh={() => list.refetch()}
+            reviewAccess={reviewAccess}
+            onRemoved={reviewAccess ? () => void list.refetch() : closePanel}
+          />
+        ) : (
+          <p>{t("This tool server no longer exists.")}</p>
+        );
+      }}
+    </Load>
   );
 }
 
@@ -81,12 +99,16 @@ function Detail({
   reconnect,
   servers,
   refresh,
+  reviewAccess,
+  onRemoved,
 }: {
   s: McpServer;
   addAccount: boolean;
   reconnect: boolean;
   servers: McpServer[];
   refresh: () => Promise<unknown>;
+  reviewAccess?: ReviewAccess;
+  onRemoved: () => void;
 }) {
   const owner = useOwner() === true;
   const mayAnswer = useHas("mcp.hand_over");
@@ -104,7 +126,7 @@ function Detail({
   const handover = useAction("mcp.hand_over", { quiet: true, onSuccess: refresh });
   const sw = useAction("mcp.set_enabled");
   const out = useAction("mcp.sign_out");
-  const remove = useAction("mcp.remove", { onSuccess: closePanel });
+  const remove = useAction("mcp.remove", { onSuccess: onRemoved });
   const signIn = useAction("mcp.sign_in", { quiet: true });
   const beginSignIn = () => {
     setSignin(null);
@@ -260,7 +282,9 @@ function Detail({
           />
           {failure && <ErrorNote error={failure} className="wrap-anywhere" />}
           <div className="flex flex-wrap gap-1.5">
-            <OfferServer server={s} disabled={pending || waiting || !!s.asking || !allowed} />
+            {!reviewAccess && (
+              <OfferServer server={s} disabled={pending || waiting || !!s.asking || !allowed} />
+            )}
             <Button
               size="sm"
               disabled={!available || waiting || !!needsLogin}
@@ -351,7 +375,7 @@ function Detail({
           </Button>
         </div>
       )}
-      {http && (
+      {http && !reviewAccess && (
         <ServerAccounts
           initial={addAccount}
           reconnect={reconnect}
@@ -361,9 +385,14 @@ function Detail({
           disabled={pending || waiting || !!s.asking || !allowed}
         />
       )}
-      {!s.offered && !needsLogin && active && !s.asking && s.state === "ready" && !waiting && !pending && (
-        <ServerLibrary id={s.id} />
-      )}
+      {!reviewAccess &&
+        !s.offered &&
+        !needsLogin &&
+        active &&
+        !s.asking &&
+        s.state === "ready" &&
+        !waiting &&
+        !pending && <ServerLibrary id={s.id} />}
       {owner && !needsLogin && allowed && (
         <ToolSelection s={s} disabled={pending || waiting || !!s.asking || !allowed} refresh={refresh} />
       )}
@@ -382,7 +411,14 @@ function Detail({
         ) : (
           <List>
             {s.tools.map((x) => (
-              <Tool key={x.tool} s={s} x={x} owner={owner} disabled={!available || waiting || !!needsLogin} />
+              <Tool
+                key={x.tool}
+                s={s}
+                x={x}
+                owner={owner}
+                disabled={!available || waiting || !!needsLogin}
+                reviewAccess={reviewAccess}
+              />
             ))}
           </List>
         )}
@@ -391,7 +427,19 @@ function Detail({
   );
 }
 
-function Tool({ s, x, owner, disabled }: { s: McpServer; x: McpTool; owner: boolean; disabled: boolean }) {
+function Tool({
+  s,
+  x,
+  owner,
+  disabled,
+  reviewAccess,
+}: {
+  s: McpServer;
+  x: McpTool;
+  owner: boolean;
+  disabled: boolean;
+  reviewAccess?: ReviewAccess;
+}) {
   const set = useAction("mcp.classify");
   return (
     <Row
@@ -402,7 +450,11 @@ function Tool({ s, x, owner, disabled }: { s: McpServer; x: McpTool; owner: bool
           {x.description}
           {owner && !disabled && (
             <span className="block">
-              <ToolAccess key={x.access_id ?? x.tool} server={s} tool={x} />
+              {reviewAccess ? (
+                reviewAccess(s, x)
+              ) : (
+                <ToolAccess key={x.access_id ?? x.tool} server={s} tool={x} />
+              )}
             </span>
           )}
           {(!owner || !x.classified) && (

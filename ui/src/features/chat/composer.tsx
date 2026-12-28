@@ -45,6 +45,7 @@ import { AskScreen } from "./ask-screen";
 import { ElementPicker, ElementPreview, quoteElement } from "./element-picker";
 import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
+import { chatMatchesRecipient } from "./connection-review";
 import { sideNotice, useSideQuestion } from "./side-question";
 import { MemberMemory } from "./channel-memory";
 import { isMemberChat } from "./member-memory";
@@ -323,6 +324,13 @@ export function Composer({
     : mentioned.length
       ? mentioned
       : team.filter((a) => mentions(text, a.name)).map((a) => a.id);
+  const connectRecipient =
+    target?.state === "active" &&
+    !target.hidden &&
+    to.every((id) => id === target.id) &&
+    (!conversation || chatMatchesRecipient(conversation, target))
+      ? { agent: target, chat: conversation }
+      : undefined;
   const editQuote = (value: CheckedQuote, previous?: CheckedQuote, reselected = false) => {
     if (privateSide || !conversationId || !quoteSupported || !mayRead || sending || recovering || side)
       return false;
@@ -387,6 +395,7 @@ export function Composer({
         !scratch &&
         (!!conversationId || areaKey === "home" || areaKey === "new" || areaKey.startsWith("dock-")),
       chat: conversationId,
+      connectRecipient,
     },
   );
 
@@ -1091,7 +1100,11 @@ export function Composer({
                   attach={(lines) => setPickedElement({ key: draftKey, lines })}
                 />
               )}
-              <ChatConnections key={"connect" + draftKey} text={text} />
+              <ChatConnections
+                key={"connect" + draftKey + ":" + (connectRecipient?.agent.id ?? "")}
+                text={text}
+                recipient={connectRecipient}
+              />
               <VoiceButtons v={voice} />
               <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">{under}</div>
               {!scratch && (conversationId || areaKey === "home" || areaKey === "new") && (

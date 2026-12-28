@@ -1,6 +1,6 @@
 import { Plug } from "lucide-react";
 import { useState } from "react";
-import { useHas, useOp } from "@/engine";
+import { useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, IconButton, Load, Row, List, SearchField, StateLabel } from "@/kit";
 import { openPanel } from "@/shell/panel";
@@ -8,9 +8,18 @@ import { useOwner } from "@/shell/role";
 import { Directory, type Destination } from "@/features/connections/directory";
 import { directServer, matchingServers } from "@/features/connections/catalog";
 import { Add } from "@/features/connections/servers";
+import { ChatConnectionReview, type ConnectionRecipient } from "./connection-review";
 
 /** A suggestion never sends the draft to a server. Only pass a short app name into the picker. */
-export function ChatConnections({ text, sent = false }: { text: string; sent?: boolean }) {
+export function ChatConnections({
+  text,
+  sent = false,
+  recipient,
+}: {
+  text: string;
+  sent?: boolean;
+  recipient?: ConnectionRecipient;
+}) {
   const owner = useOwner();
   const available = useHas("connectors.list");
   const [initial, setInitial] = useState<string | null>(null);
@@ -38,31 +47,68 @@ export function ChatConnections({ text, sent = false }: { text: string; sent?: b
           <IconButton icon={Plug} label={t("Connect an app")} onClick={() => setInitial(request)} />
         </span>
       )}
-      {initial !== null && <ConnectionPicker initial={initial} onClose={() => setInitial(null)} />}
+      {initial !== null && (
+        <ConnectionPicker initial={initial} recipient={recipient} onClose={() => setInitial(null)} />
+      )}
     </>
   );
 }
 
-export function ConnectionPicker({
-  initial,
-  onClose,
-  returnTo,
-}: {
+type PickerProps = {
   initial: string;
   onClose: () => void;
+  recipient?: ConnectionRecipient;
   returnTo?: React.RefObject<HTMLElement | null>;
-}) {
+};
+
+export function ConnectionPicker(props: PickerProps) {
+  const workspace = useWorkspace();
+  const engine = useCurrentServer();
+  const owner = useOwner();
+  const agent = props.recipient?.agent.id;
+  const chat = props.recipient?.chat?.id;
+  const [origin] = useState(() => ({ engine, workspace: workspace.id, agent, chat }));
+  if (
+    !owner ||
+    origin.engine !== engine ||
+    origin.workspace !== workspace.id ||
+    origin.agent !== agent ||
+    origin.chat !== chat
+  )
+    return null;
+  return <Picker {...props} />;
+}
+
+function Picker({ initial, onClose, recipient, returnTo }: PickerProps) {
   const [query, setQuery] = useState(initial);
   const [browse, setBrowse] = useState(false);
   const [adding, setAdding] = useState<Destination | null>(null);
+  const [review, setReview] = useState<string>();
   const list = useOp("connectors.list", {});
   const has = useHas("mcp.list");
   const servers = useOp("mcp.list", {}, { topics: ["mcp_servers"], enabled: has });
+  const workspace = useWorkspace().id;
   const q = query.toLowerCase().trim();
   const matches = (name: string) => name.toLowerCase().includes(q);
   const direct = directServer(initial);
-  if (direct && has) return <Add initial={direct} onClose={onClose} />;
-  if (adding) return <Add initial={adding} onClose={onClose} />;
+  if (review && recipient)
+    return <ChatConnectionReview id={review} recipient={recipient} onClose={onClose} />;
+  const destination = adding ?? (has ? direct : null);
+  if (destination)
+    return (
+      <Add
+        initial={destination}
+        onClose={onClose}
+        onAdded={
+          recipient
+            ? (server) => {
+                if (server.workspace_id === workspace) setReview(server.id);
+                else onClose();
+              }
+            : undefined
+        }
+      />
+    );
   if (browse)
     return (
       <Directory

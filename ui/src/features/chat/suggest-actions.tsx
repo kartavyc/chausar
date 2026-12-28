@@ -5,6 +5,7 @@ import { t } from "@/i18n";
 import { bytes, useStore } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
 import { ConnectionPicker } from "./connect";
+import type { ConnectionRecipient } from "./connection-review";
 import type { DraftStore } from "./drafts";
 import { FileGlyph } from "./parts";
 import { WorkspacePicker, useWorkspaceFiles } from "./workspace-context";
@@ -29,6 +30,7 @@ export type ComposerActions = {
   tabs: boolean;
   references: boolean;
   chat?: string;
+  connectRecipient?: ConnectionRecipient;
 };
 
 /** Only a deliberate file prefix searches names. Ordinary text, emails and
@@ -41,7 +43,7 @@ export function useComposerActions(
   start: number,
   returnTo: React.RefObject<HTMLElement | null>,
 ) {
-  const [open, setOpen] = useState<{ draft: DraftStore; page: "files" | "apps" }>();
+  const [open, setOpen] = useState<{ draft: DraftStore; page: "files" | "apps"; agent?: string }>();
   const files = useStore(draft, (d) => d.files);
   const workspace = useWorkspace();
   const canBrowse = useWorkspaceFiles() && !actions.disabled;
@@ -70,8 +72,8 @@ export function useComposerActions(
   const dialog =
     open?.draft !== draft ? null : open.page === "files" && canBrowse ? (
       <WorkspacePicker returnTo={returnTo} close={close} quote={actions.quote} attach={actions.attach} />
-    ) : open.page === "apps" && apps ? (
-      <ConnectionPicker initial="" returnTo={returnTo} onClose={close} />
+    ) : open.page === "apps" && apps && open.agent === actions.connectRecipient?.agent.id ? (
+      <ConnectionPicker initial="" recipient={actions.connectRecipient} returnTo={returnTo} onClose={close} />
     ) : null;
   const browse: Shortcut = {
     key: "browse-files",
@@ -82,7 +84,7 @@ export function useComposerActions(
     dialog: true,
     pick: () => setOpen({ draft, page: "files" }),
   };
-  const connect = () => setOpen({ draft, page: "apps" });
+  const connect = () => setOpen({ draft, page: "apps", agent: actions.connectRecipient?.agent.id });
   const items: Shortcut[] = [];
   if (fileMode) {
     if (ready && !waiting && !hits.error) {

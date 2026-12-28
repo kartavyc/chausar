@@ -1,6 +1,7 @@
 import { test, expect } from "./fixtures";
 import { fileURLToPath } from "node:url";
-import type { Policy, McpServer } from "../../src/contracts";
+import type { Agent, Conversation, Policy, McpServer } from "../../src/contracts";
+import { namedAccounts } from "./named-accounts";
 
 test("an owner can allow one reviewed tool, block it, then return it to normal", async ({
   app,
@@ -81,3 +82,106 @@ test("catalogs and public documentation are searchable in chat", async ({ app, p
     await expect(page.getByText(name, { exact: true })).toBeVisible();
   }
 });
+
+for (const hindi of [false, true]) {
+  test(`review a chat connection for one agent ${hindi ? "in Hindi" : "in English"}`, async ({
+    app,
+    page,
+  }) => {
+    const ws = await app.workspace("Review desk");
+    const other = await app.workspace("Another desk");
+    const agent = (await app.call("agents.create", { name: "Sample analyst" }, ws)) as Agent;
+    const peer = (await app.call("agents.create", { name: "Sample researcher" }, ws)) as Agent;
+    const chat = (await app.call("conversations.create", { agent_ids: [agent.id] }, ws)) as Conversation;
+    if (hindi)
+      await page.addInitScript(() =>
+        localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })),
+      );
+    const standIn = await namedAccounts();
+    try {
+      await app.open(page, "/chat/" + chat.id, ws);
+      const box = page
+        .getByRole("textbox", { name: hindi ? "Sample analyst को संदेश लिखें" : "Message Sample analyst" })
+        .first();
+      const draft = "Connect T3 Code " + standIn.url;
+      await box.fill(draft);
+      await page.getByRole("button", { name: hindi ? "ऐप जोड़ें" : "Connect an app", exact: true }).click();
+      const add = page.getByRole("dialog", { name: hindi ? "टूल सर्वर जोड़ें" : "Add a tool server" });
+      await add.locator("input[type=password]").fill("local-first");
+      await add.getByRole("button", { name: hindi ? "जोड़ें" : "Add", exact: true }).click();
+      const setup = page.getByRole("dialog", {
+        name: hindi ? "जुड़े हुए टूल की समीक्षा करें" : "Review connected tools",
+      });
+      await expect(setup).toContainText(agent.name);
+      const [server] = (await app.call("mcp.list", {}, ws)) as McpServer[];
+      const classify = setup.getByRole("combobox", {
+        name: hindi ? "lookup क्या कर सकता है" : "What lookup may do",
+      });
+      await expect(classify).toBeVisible();
+      const permissions = async () => (await app.call("permissions.list", {}, ws)) as Policy[];
+      const openReview = setup.getByRole("button", {
+        name: hindi ? "lookup की अनुमति की समीक्षा करें" : "Review access for lookup",
+      });
+      await expect(openReview).toHaveCount(0);
+      expect(await permissions()).toEqual([]);
+      // Classifying a tool is its own decision. It does not save a standing allowance.
+      await app.call("mcp.classify", { id: server!.id, tool: "lookup", effect: "fetch" }, ws);
+      const dialog = page.getByRole("dialog", { name: hindi ? "टूल की अनुमति" : "Tool access" });
+      const allow = dialog.getByRole("button", {
+        name: hindi ? "सिर्फ़ इस एजेंट को अनुमति दें" : "Allow for this agent only",
+      });
+      await openReview.click();
+      await expect(dialog).toContainText(agent.name);
+      await expect(dialog).toContainText(server!.title);
+      await expect(dialog).not.toContainText(peer.name);
+      await expect(dialog).not.toContainText("local-first");
+      await dialog.getByRole("button", { name: hindi ? "अभी नहीं" : "Not now", exact: true }).click();
+      expect(await permissions()).toEqual([]);
+
+      if (!hindi) {
+        await openReview.click();
+        await app.call("mcp.classify", { id: server!.id, tool: "lookup", effect: "send" }, ws);
+        await expect(dialog.getByRole("alert")).toHaveText(
+          "The chat, tool or access rule changed. Close this review and check again.",
+        );
+        await expect(allow).toBeDisabled();
+        expect(await permissions()).toEqual([]);
+        await dialog.getByRole("button", { name: "Not now", exact: true }).click();
+        await app.call("mcp.classify", { id: server!.id, tool: "lookup", effect: "fetch" }, ws);
+        await expect(classify).toHaveText("Gets information from another service");
+      }
+
+      await openReview.click();
+      await allow.click();
+      await expect(dialog).toHaveCount(0);
+      const [ready] = (await app.call("mcp.list", {}, ws)) as McpServer[];
+      const [lookup] = ready!.tools;
+      expect(lookup?.access_id).toBeTruthy();
+      expect(await permissions()).toMatchObject([
+        {
+          workspace_id: ws,
+          rule: "allow",
+          scope: {
+            agent_ids: [agent.id],
+            tools: [lookup!.tool],
+            effects: ["fetch"],
+            object_ids: [lookup!.access_id],
+          },
+        },
+      ]);
+      expect(await app.call("permissions.list", {}, other)).toEqual([]);
+
+      // The same choice cannot append an overlapping allowance.
+      await openReview.click();
+      await expect(allow).toBeDisabled();
+      expect(await permissions()).toHaveLength(1);
+      expect(standIn.calls).toEqual([]);
+      await dialog.getByRole("button", { name: hindi ? "अभी नहीं" : "Not now", exact: true }).click();
+      await setup.getByRole("button", { name: hindi ? "हो गया" : "Done", exact: true }).click();
+      await expect(box).toHaveValue(draft);
+      expect(app.ai.seen).toEqual([]);
+    } finally {
+      standIn.server.close();
+    }
+  });
+}
