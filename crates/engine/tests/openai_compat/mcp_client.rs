@@ -1,5 +1,7 @@
 #[path = "http_tasks.rs"]
 mod http_tasks;
+#[path = "mcp_task_messages.rs"]
+mod mcp_task_messages;
 
 use super::*;
 use reqwest::RequestBuilder;
@@ -85,6 +87,8 @@ async fn only_the_enabled_loopback_endpoint_accepts_mcp_client_keys() {
         ("forwarded", "for=127.0.0.1"),
         ("x-forwarded-for", "127.0.0.1"),
         ("x-chausar-relay", "local"),
+        ("x-chausar-workspace", "ws_other"),
+        ("authorization", "Bearer unrelated"),
         ("host", "example.test:4680"),
     ] {
         let r = request(&desk, &key).header(header, value).json(&ping).send().await.unwrap();
@@ -124,7 +128,16 @@ async fn only_the_enabled_loopback_endpoint_accepts_mcp_client_keys() {
     let tools = good(list.send().await.unwrap()).await;
     let names: Vec<_> =
         tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["list_agents", "submit_task", "get_task"]);
+    assert_eq!(names, ["list_agents", "submit_task", "get_task", "send_task_message"]);
+    for tool in &tools["result"]["tools"].as_array().unwrap()[1..] {
+        let wait = &tool["inputSchema"]["properties"]["wait_seconds"];
+        assert_eq!(wait["default"], 0);
+        assert_eq!(wait["maximum"], 600);
+    }
+    assert_eq!(
+        tools["result"]["tools"][3]["inputSchema"]["required"],
+        json!(["run_id", "message", "revision"])
+    );
     let get = desk.http.get(format!("{}/mcp/client", desk.url)).bearer_auth(&key);
     assert_eq!(get.send().await.unwrap().status(), StatusCode::METHOD_NOT_ALLOWED);
     let oversized = request(&desk, &key).json(&rpc("ping", json!({"padding":"x".repeat(1024 * 1024)})));
@@ -191,10 +204,14 @@ async fn mcp_clients_submit_text_only_and_can_follow_only_their_own_runs() {
         let run = submit(&desk, &a, agent, &format!("Synthetic task {i}")).await;
         testkit::eventually("MCP task completed", || run_state(&desk, &run).is_some_and(|s| s == "done"))
             .await;
+        let task = follow(&desk, &a, &run).await;
+        let task = &task["structuredContent"];
+        assert!(task["revision"].is_string());
         assert_eq!(
-            follow(&desk, &a, &run).await["structuredContent"],
-            json!({
+            task,
+            &json!({
                 "run_id":run,"state":"done","result":"Synthetic final answer",
+                "status":"completed","revision":task["revision"],"question":null,
             })
         );
         assert_eq!(follow(&desk, &b, &run).await, follow(&desk, &b, "run_missing").await);
@@ -531,7 +548,11 @@ async fn standard_mcp_client_discovers_starts_and_follows_until_its_key_is_revok
     let agent = bot(&owner, "Fictional protocol agent").await;
     let (_, device) = desk.pair(&ws, "member").await;
     let (key, key_id) = issue(&desk, &device, &ws, &[&agent]).await;
-    let server = owner
+    // Give the external client its own home. The serving engine's owner
+    // cannot read a member's private run, even through a tool result.
+    let peer = testkit::kernel(vec![Box::new(chausar_connect::Connect::with(vec![]))]).await;
+    let client = testkit::owner(&peer);
+    let server = client
         .call(
             "mcp.add",
             json!({
@@ -543,49 +564,54 @@ async fn standard_mcp_client_discovers_starts_and_follows_until_its_key_is_revok
         .await
         .unwrap();
     let id = &server["id"];
-    let connected = owner.call("mcp.test", json!({"id":id})).await.unwrap();
+    let connected = client.call("mcp.test", json!({"id":id})).await.unwrap();
     assert_eq!(connected["state"], "ready");
     let names: Vec<_> =
         connected["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["list_agents", "submit_task", "get_task"]);
-    for (tool, effect) in [("list_agents", "read"), ("submit_task", "act"), ("get_task", "read")] {
-        owner.call("mcp.classify", json!({"id":id,"tool":tool,"effect":effect})).await.unwrap();
+    assert_eq!(names, ["list_agents", "submit_task", "get_task", "send_task_message"]);
+    for (tool, effect) in
+        [("list_agents", "read"), ("submit_task", "act"), ("get_task", "read"), ("send_task_message", "act")]
+    {
+        client.call("mcp.classify", json!({"id":id,"tool":tool,"effect":effect})).await.unwrap();
     }
-    let listed = owner.call("mcp.task_peer.list_agents", json!({})).await.unwrap();
+    let listed = client.call("mcp.task_peer.list_agents", json!({})).await.unwrap();
     assert_eq!(listed["structured"]["agents"][0]["id"], agent);
-    let started = owner
+    let started = client
         .call(
             "mcp.task_peer.submit_task",
             json!({
-                "agent_id":agent,"message":"Complete the fictional task"
+                "agent_id":agent,"message":"Complete the fictional task","wait_seconds":8
             }),
         )
         .await
         .unwrap();
     let run = started["structured"]["run_id"].as_str().unwrap().to_owned();
-    testkit::eventually("protocol client task completes", || {
-        run_state(&desk, &run).as_deref() == Some("done")
-    })
-    .await;
-    let followed = owner.call("mcp.task_peer.get_task", json!({"run_id":run})).await.unwrap();
+    assert_eq!(started["structured"]["status"], "completed");
+    assert_eq!(
+        owner.call("runs.get", json!({"id":run})).await.unwrap_err().code,
+        chausar_kernel::Code::NotFound
+    );
+    let followed = client.call("mcp.task_peer.get_task", json!({"run_id":run})).await.unwrap();
     assert_eq!(followed["structured"]["state"], "done");
     assert_eq!(followed["structured"]["result"], "Fictional task complete");
 
-    let pending = owner
+    let pending = client
         .call(
-            "mcp.task_peer.submit_task",
+            "mcp.task_peer.send_task_message",
             json!({
-                "agent_id":agent,"message":"Hold the fictional task"
+                "run_id":run,"revision":followed["structured"]["revision"],
+                "message":"Hold the fictional task","wait_seconds":0
             }),
         )
         .await
         .unwrap();
     let pending_run = pending["structured"]["run_id"].as_str().unwrap().to_owned();
+    assert_ne!(pending_run, run);
     testkit::eventually("protocol client task is working", || {
         brain.seen().iter().any(|turn| turn.run_id == pending_run)
     })
     .await;
-    let working = owner.call("mcp.task_peer.get_task", json!({"run_id":pending_run})).await.unwrap();
+    let working = client.call("mcp.task_peer.get_task", json!({"run_id":pending_run})).await.unwrap();
     assert_eq!(working["structured"]["state"], "working");
     assert!(working["structured"]["result"].is_null());
     good(desk.op(&desk.owner, "devices.mcp_key_revoke", json!({"id":key_id})).await).await;
@@ -594,6 +620,7 @@ async fn standard_mcp_client_discovers_starts_and_follows_until_its_key_is_revok
         request(&desk, &key).json(&rpc("ping", json!({}))).send().await.unwrap().status(),
         StatusCode::UNAUTHORIZED
     );
-    assert!(owner.call("mcp.task_peer.get_task", json!({"run_id":pending_run})).await.is_err());
+    assert!(client.call("mcp.task_peer.get_task", json!({"run_id":pending_run})).await.is_err());
+    peer.shutdown().await;
     desk.k.shutdown().await;
 }

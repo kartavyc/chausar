@@ -3,6 +3,7 @@ pub(super) mod http;
 
 use super::{MCP_REQUEST_PREFIX, McpTaskWork};
 use crate::devices::{
+    Sessions,
     connections::{self, ConnectionGuard},
     model_keys::{Audience, Credential},
 };
@@ -11,6 +12,8 @@ use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, Role, new_id};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
+use tokio::{sync::broadcast, time::Instant};
 
 pub(super) struct Client {
     k: Kernel,
@@ -74,12 +77,18 @@ fn task_agent(k: &Kernel, db: &Connection, key: &Credential, id: &str) -> Result
 
 impl Client {
     pub(super) fn open(k: Kernel, headers: &HeaderMap) -> Result<Self> {
+        if headers.get_all(header::AUTHORIZATION).iter().count() != 1 {
+            return Err(auth());
+        }
         let token = headers
             .get(header::AUTHORIZATION)
             .and_then(|h| h.to_str().ok())
             .and_then(|h| h.strip_prefix("Bearer "))
             .ok_or_else(auth)?;
         let key = Credential::admit(&k, token, Audience::Mcp)?.ok_or_else(auth)?;
+        if headers.get_all("x-chausar-workspace").iter().any(|ws| ws != key.workspace_id.as_str()) {
+            return Err(unavailable());
+        }
         Self::connect(k, key)
     }
 
@@ -137,9 +146,13 @@ impl Client {
         })
     }
 
-    pub(super) async fn submit(&self, agent: String, message: String) -> Result<Value> {
-        let sent = self.start(agent, message, None, false).await?;
-        Ok(json!({"run_id":sent.run_id}))
+    pub(super) async fn submit(
+        &self,
+        agent: String,
+        message: String,
+        allow_questions: bool,
+    ) -> Result<String> {
+        Ok(self.start(agent, message, None, allow_questions).await?.run_id)
     }
 
     async fn start(
@@ -150,7 +163,7 @@ impl Client {
         allow_questions: bool,
     ) -> Result<Submitted> {
         self.k.db().read(|db| check_agent(&self.k, db, &self.key, &agent))?;
-        // Only the HTTP create handler can opt this one request into ordinary questions.
+        // Only a new submission can opt this one request into ordinary questions.
         let request_id = new_id(if allow_questions { "interactive" } else { "req" });
         let mut request = format!("{MCP_REQUEST_PREFIX}{}:{request_id}", self.key.id);
         if let Some(id) = &grant {
@@ -182,11 +195,62 @@ impl Client {
         Ok(run)
     }
 
-    pub(super) async fn get(&self, run_id: String) -> Result<Value> {
-        let mut run = self.run(&run_id).await?;
-        if run.state != "done" {
-            run.result = None;
+    pub(super) fn can_follow(&self) -> bool {
+        // This request already holds a connection guard for the issuing key.
+        self.k.ext::<Sessions>().is_some_and(|s| s.count(&self.key.id) <= 20)
+    }
+
+    // Both transports subscribe before the first read. Events only wake an
+    // authorized reread, including after lag or a quiet interval.
+    async fn next_snapshot(
+        &self,
+        changes: &mut broadcast::Receiver<Arc<chausar_kernel::Event>>,
+        run: &Run,
+        deadline: Option<Instant>,
+    ) -> Result<http::Snapshot> {
+        let stopping = self.k.stopping();
+        let refresh = Instant::now() + Duration::from_secs(3);
+        let wake = deadline.map_or(refresh, |end| end.min(refresh));
+        loop {
+            tokio::select! {
+                biased;
+                _ = self.member.cancelled() => return Err(auth()),
+                _ = self.grant.cancelled() => return Err(auth()),
+                _ = stopping.cancelled() => return Err(unavailable()),
+                _ = tokio::time::sleep_until(wake) => {},
+                event = changes.recv() => match event {
+                    Ok(e) if e.entity_id != run.id
+                        && e.data["conversation_id"] != run.conversation_id
+                        && e.entity_id != self.key.device_id => continue,
+                    Err(broadcast::error::RecvError::Closed) => return Err(unavailable()),
+                    _ => {}
+                }
+            }
+            return self.snapshot(&run.id).await;
         }
-        Ok(json!({"run_id":run.id, "state":run.state, "result":run.result}))
+    }
+
+    pub(super) async fn get(&self, run_id: &str, wait_seconds: u64) -> Result<Value> {
+        let deadline = Instant::now() + Duration::from_secs(wait_seconds);
+        let mut changes = self.k.db().watch();
+        let mut task = self.snapshot(run_id).await?;
+        while task.view["status"] == "working" && Instant::now() < deadline {
+            task = self.next_snapshot(&mut changes, &task.run, Some(deadline)).await?;
+        }
+
+        // Preserve the MCP final-text contract. Never expose a partial reply,
+        // internal question ID, callback details or provider error.
+        let run = task.run;
+        let mut result = json!({
+            "run_id":run.id, "state":run.state,
+            "result":if run.state == "done" { run.result } else { None },
+            "status":task.view["status"], "revision":task.view["revision"],
+        });
+        for field in ["question", "options", "multiple"] {
+            if let Some(value) = task.view.get(field) {
+                result[field] = value.clone();
+            }
+        }
+        Ok(result)
     }
 }

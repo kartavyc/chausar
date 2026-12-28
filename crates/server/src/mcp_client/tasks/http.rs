@@ -3,11 +3,7 @@
 use super::{
     Client, Credential, MCP_REQUEST_PREFIX, Run, Submitted, auth, callback, task_agent, unavailable,
 };
-use crate::{
-    MODEL_CHAT_PREFIX,
-    devices::{Sessions, hash},
-    guard::DirectHost,
-};
+use crate::{MODEL_CHAT_PREFIX, devices::hash, guard::DirectHost};
 use axum::extract::{FromRequestParts, Path, rejection::JsonRejection};
 use axum::http::{StatusCode, header, request::Parts};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -19,7 +15,7 @@ use chausar_kernel::{Code, Error, Kernel, Result};
 use futures::stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{convert::Infallible, time::Duration};
+use std::convert::Infallible;
 
 pub(in crate::mcp_client) fn routes() -> Router<Kernel> {
     Router::new()
@@ -56,17 +52,10 @@ impl FromRequestParts<Kernel> for Client {
         if headers.contains_key(header::ORIGIN) {
             return Err(StatusCode::FORBIDDEN.into_response());
         }
-        if parts.extensions.get::<DirectHost>().is_none()
-            || headers.contains_key("x-chausar-relay")
-            || headers.get_all(header::AUTHORIZATION).iter().count() != 1
-        {
+        if parts.extensions.get::<DirectHost>().is_none() || headers.contains_key("x-chausar-relay") {
             return Err(failure(auth()));
         }
-        let client = Self::open(k.clone(), headers).map_err(failure)?;
-        if headers.get_all("x-chausar-workspace").iter().any(|ws| ws != client.key.workspace_id.as_str()) {
-            return Err(failure(unavailable()));
-        }
-        Ok(client)
+        Self::open(k.clone(), headers).map_err(failure)
     }
 }
 
@@ -232,34 +221,15 @@ async fn events(client: Client, Path(id): Path<String>) -> Response {
         Ok(task) => task,
         Err(e) => return failure(e),
     };
-    if first.view["status"] == "working"
-        && client.k.ext::<Sessions>().is_some_and(|s| s.count(&client.key.id) > 20)
-    {
+    if first.view["status"] == "working" && !client.can_follow() {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     let stream = stream::unfold(Some((client, first, changes, false)), |state| async move {
         let (client, mut task, mut changes, sent) = state?;
-        let stopping = client.k.stopping();
         let next = async {
             if sent {
-                let mut refresh = tokio::time::Instant::now() + Duration::from_secs(3);
                 loop {
-                    tokio::select! {
-                        biased;
-                        _ = client.member.cancelled() => return Err(auth()),
-                        _ = client.grant.cancelled() => return Err(auth()),
-                        _ = stopping.cancelled() => return Err(unavailable()),
-                        _ = tokio::time::sleep_until(refresh) => {},
-                        event = changes.recv() => match event {
-                            Ok(e) if e.entity_id != task.run.id
-                                && e.data["conversation_id"] != task.run.conversation_id
-                                && e.entity_id != client.key.device_id => continue,
-                            Err(tokio::sync::broadcast::error::RecvError::Closed) => return Err(unavailable()),
-                            _ => {}
-                        }
-                    }
-                    refresh = tokio::time::Instant::now() + Duration::from_secs(3);
-                    let changed = client.snapshot(&task.run.id).await?;
+                    let changed = client.next_snapshot(&mut changes, &task.run, None).await?;
                     if changed.view != task.view {
                         task = changed;
                         break;
@@ -321,9 +291,14 @@ impl Snapshot {
 }
 
 impl Client {
-    async fn reply(&self, id: &str, reply: Reply) -> Result<String> {
+    pub(in crate::mcp_client) async fn reply(
+        &self,
+        id: &str,
+        input: String,
+        revision: String,
+    ) -> Result<String> {
         let reviewed = self.snapshot(id).await?;
-        if reviewed.view["revision"] != reply.revision {
+        if reviewed.view["revision"] != revision {
             return Err(stale());
         }
         let (k, key) = (self.k.clone(), self.key.clone());
@@ -331,7 +306,7 @@ impl Client {
         let ctx = self.ctx();
         if let Some(question) = question {
             let ctx = ctx.with_write_check(move |db| reviewed.verify(&k, db, &key));
-            self.call::<Value>(&ctx, "messages.answer", json!({"id":question,"answer":reply.input})).await?;
+            self.call::<Value>(&ctx, "messages.answer", json!({"id":question,"answer":input})).await?;
             return Ok(id.to_owned());
         }
         if !matches!(reviewed.run.state.as_str(), "done" | "stopped" | "failed") {
@@ -340,9 +315,9 @@ impl Client {
 
         // MCP transcripts are single-run. Carry only the reviewed reply into a fresh,
         // text-only turn. The model-client transport marks the entire input as outside text.
-        let text = json!({"previous_output":reviewed.view["output"],"follow_up":reply.input}).to_string();
+        let text = json!({"previous_output":reviewed.view["output"],"follow_up":input}).to_string();
         let agent = reviewed.run.agent_id.clone();
-        let prefix = format!("{MCP_REQUEST_PREFIX}{}:follow:{}:", key.id, reply.revision);
+        let prefix = format!("{MCP_REQUEST_PREFIX}{}:follow:{}:", key.id, revision);
         let mut request = format!("{prefix}{}", hash(&text));
         // Retain the original authorization identity even if the owner withdrew it.
         // The retry key stays stable and a new enrollment cannot inherit old work.
@@ -390,7 +365,7 @@ async fn message(
         Err(e) => return e.status().into_response(),
     };
     let result = async {
-        let target = client.reply(&id, reply).await?;
+        let target = client.reply(&id, reply.input, reply.revision).await?;
         client.snapshot(&target).await
     }
     .await;
