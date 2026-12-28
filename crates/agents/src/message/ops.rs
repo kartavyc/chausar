@@ -195,6 +195,7 @@ pub(crate) fn register(s: &mut Setup) {
                         params![tx.now, m.updated_at, i.id],
                     )?;
                     forget_sessions(tx, &m.conversation_id, m.seq)?;
+                    conversation::message_sides::invalidate_source(tx, &ws, &m.conversation_id, m.seq)?;
                     tx.emit(NewEvent::new(
                         &ws,
                         "messages",
@@ -285,6 +286,7 @@ pub(crate) fn register(s: &mut Setup) {
                         "The marker keeps earlier messages outside the active chat.",
                     ));
                 }
+                let agents = crate::access::deletion_agents(tx, &m.conversation_id)?;
                 let roots = crate::queue::channel_routing::active_roots(tx, &m)?;
                 for root in &roots {
                     crate::run::flow::stop(tx, &root.id, "This work was stopped.", false)?;
@@ -303,7 +305,7 @@ pub(crate) fn register(s: &mut Setup) {
                     "messages",
                     "deleted",
                     &i.id,
-                    json!({"conversation_id": m.conversation_id}),
+                    json!({"conversation_id": m.conversation_id, "deleted_agent_ids": agents}),
                 ))?;
                 super::quotes::stop_readers(tx, quoted)?;
                 Ok(DONE)

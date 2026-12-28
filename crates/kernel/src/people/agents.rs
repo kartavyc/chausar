@@ -323,13 +323,19 @@ impl Kernel {
     }
     /// Someone's news, once their workspace is known to be right.
     pub(super) fn event_for_scope(&self, scope: &AgentScope, e: &Event) -> bool {
+        let deleted = scoped_deletion(scope, e);
+        let mut seen = Seen::new();
+        if deleted {
+            // The deletion records the agent audience before the entity row goes away.
+            seen.insert(e.entity_id.clone(), false);
+        }
         let whole = serde_json::to_value(e).unwrap_or(Value::Null);
-        if self.hidden_in(scope, &whole, &mut Seen::new()) {
+        if self.hidden_in(scope, &whole, &mut seen) {
             return false;
         }
         if AGENT_TOPICS.contains(&e.topic.as_str()) {
-            // A deletion cannot say whose it was any more.
-            return matches!(self.tie(&e.entity_id), Tie::Agents(a) if scope.least(&a) >= AgentLevel::View);
+            return deleted
+                || matches!(self.tie(&e.entity_id), Tie::Agents(a) if scope.least(&a) >= AgentLevel::View);
         }
         RECORD_TOPICS.contains(&e.topic.as_str())
     }
@@ -338,6 +344,30 @@ impl Kernel {
         let theirs = matches!(self.tie(&s.channel), Tie::Agents(a) if scope.least(&a) >= AgentLevel::View);
         theirs && !self.hidden_in(scope, &s.data, &mut Seen::new())
     }
+}
+
+fn scoped_deletion(scope: &AgentScope, e: &Event) -> bool {
+    if e.kind != "deleted" {
+        return false;
+    }
+    // Private side deletions still go through the reader and workspace checks in may_hear.
+    let supported = match e.topic.as_str() {
+        "conversations" => {
+            e.entity_id.starts_with("cnv_")
+                && e.data["model_client"] == true
+                && e.data["side_reader"].is_string()
+        }
+        "messages" => {
+            e.entity_id.starts_with("msg_")
+                && e.data["conversation_id"].as_str().is_some_and(|id| id.starts_with("cnv_"))
+        }
+        _ => false,
+    };
+    supported
+        && e.data["deleted_agent_ids"].as_array().is_some_and(|ids| {
+            !ids.is_empty()
+                && ids.iter().all(|id| id.as_str().is_some_and(|id| scope.level(id) >= AgentLevel::View))
+        })
 }
 
 fn level_of(scope: &AgentScope, tie: Tie) -> AgentLevel {

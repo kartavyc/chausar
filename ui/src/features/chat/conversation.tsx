@@ -294,9 +294,11 @@ export function ConversationView({
             placeholder={
               only
                 ? t("Message {name}", { name: agentName(only) })
-                : here[0]
-                  ? t("Message {name} or @mention another agent", { name: agentName(here[0]) })
-                  : t("Message everyone here")
+                : privateSide
+                  ? t("Message")
+                  : here[0]
+                    ? t("Message {name} or @mention another agent", { name: agentName(here[0]) })
+                    : t("Message everyone here")
             }
             team={here}
             working={working}
@@ -462,7 +464,9 @@ function Standing({ conversation: c }: { conversation: Conversation }) {
           ? t("Open the main chat again first.")
           : away
             ? t("This conversation is archived.")
-            : t("Paused. What you write waits in line.")}
+            : isMessageSide(c)
+              ? t("This chat is paused. Resume it before sending.")
+              : t("Paused. What you write waits in line.")}
         {away && queue.data?.some((m) => m.state === "waiting") && (
           <> {t("Opening it again will release queued messages.")}</>
         )}

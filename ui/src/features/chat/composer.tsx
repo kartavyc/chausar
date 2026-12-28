@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -26,6 +27,7 @@ import {
 import { t } from "@/i18n";
 import { usePeople } from "@/features/agents/use-agents";
 import { Button, IconButton, Keys, Menu, Spinner, Tip, prefs, toastError, useStore } from "@/kit";
+import { comboOf } from "@/kit/keys";
 import { useNarrow } from "@/shell/layout";
 import { reviewTabMention, type TabRef } from "./tab-reference";
 import { useSuggest } from "./suggest";
@@ -144,6 +146,7 @@ export function Composer({
   const draftKey = useDraftKey(draftArea);
   const areaKey = draftArea.startsWith("new:") ? "new" : draftArea;
   const privateSide = isMessageSide(conversation);
+  const sideStatusId = useId();
   // A shortcut opens its own question. Never merge it with an existing draft,
   // or copy the question to shared storage before the owner decides to send.
   const [scratch] = useState(() =>
@@ -265,6 +268,15 @@ export function Composer({
           ? recipients
           : undefined;
   const target = targets?.length === 1 ? targets[0] : undefined;
+  const privateSideBusy = privateSide && !!conversation?.active.length;
+  const privateSideUnavailable = privateSide && (target?.hidden || target?.state !== "active");
+  const sideStatus = privateSideBusy
+    ? t("Wait for the current reply before sending. You can keep writing here.")
+    : privateSideUnavailable
+      ? target?.state === "paused" && !target.hidden
+        ? t("This agent is paused.")
+        : t("This agent is unavailable.")
+      : undefined;
   const to = privateSide
     ? []
     : mentioned.length
@@ -361,9 +373,9 @@ export function Composer({
     area.current?.focus();
   }
   const { mine } = usePeople();
-  const otherRequest = conversation?.active.some(
-    (r) => r.state === "working" && r.requested_by && !mine(r.requested_by),
-  );
+  const otherRequest =
+    !privateSide &&
+    conversation?.active.some((r) => r.state === "working" && r.requested_by && !mine(r.requested_by));
   const tab = suggest.tabs.chosen;
   const request = requestedSelections(target?.id, to, suggest.pin, suggest.tool);
   const quoteTooLong = quoting && !quoteTextFits(text, quotes);
@@ -374,6 +386,7 @@ export function Composer({
     (quoting && (!quoteSupported || !mayRead || quoteTooLong || quoteConflict));
   const blocked = selectionBlocked || !request;
   const canSteer =
+    !privateSide &&
     !tab &&
     !element &&
     working &&
@@ -408,7 +421,11 @@ export function Composer({
       !!tab ||
       quoting ||
       !!element);
-  const waiting = !side && checkingRecipient;
+  const waiting =
+    (!side && checkingRecipient) ||
+    privateSideBusy ||
+    privateSideUnavailable ||
+    (privateSide && conversation?.state !== "open");
   const hasSideWork = useHas("messages.start_side_work");
   const returnParent = conversation?.parent_id;
   const returnAgent = conversation?.agent_ids[0];
@@ -544,6 +561,11 @@ export function Composer({
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (suggest.composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    if (privateSide && comboOf(e.nativeEvent) === "mod+.") {
+      e.preventDefault();
+      if (!stopping) onStop?.();
+      return;
+    }
     if (!side && suggest.onKeyDown(e)) return;
     const held = e.metaKey || e.ctrlKey;
     if (e.key.toLowerCase() === "s" && held && !e.shiftKey && !e.altKey && save) {
@@ -553,7 +575,7 @@ export function Composer({
     }
     if (e.key === "Enter" && !e.shiftKey && (enterSends || held)) {
       e.preventDefault();
-      void send(enterSends && held);
+      void send(!privateSide && enterSends && held);
     } else if (e.key === "Escape" && replying) {
       e.stopPropagation();
       clearReply();
@@ -680,6 +702,7 @@ export function Composer({
         {recent}
         {messages &&
           conversation &&
+          !privateSide &&
           owner &&
           !text &&
           !mentioned.length &&
@@ -787,6 +810,7 @@ export function Composer({
           value={text}
           placeholder={placeholder}
           aria-label={placeholder}
+          aria-describedby={sideStatus ? sideStatusId : undefined}
           onChange={(e) => {
             suggest.onSelect(e);
             setText(e.currentTarget.value);
@@ -835,6 +859,15 @@ export function Composer({
             )}
           </p>
         )}
+        {privateSide && (
+          <p
+            id={sideStatusId}
+            role="status"
+            className={sideStatus ? "px-3 py-1 text-sm text-fg2" : "sr-only"}
+          >
+            {sideStatus}
+          </p>
+        )}
         {failed && (
           <p role="alert" className="px-3 text-sm text-fail">
             {files.some((f) => f.failed && f.transfer)
@@ -864,21 +897,23 @@ export function Composer({
               e.target.value = "";
             }}
           />
-          <Tip
-            text={
-              tray.automatic
-                ? t("Attachments are saved in workspace Files immediately.")
-                : t("Files stay here until you send or save them.")
-            }
-          >
-            <IconButton
-              disabled={side || !allowed}
-              icon={Paperclip}
-              label={t("Attach files")}
-              plainTip
-              onClick={() => pick.current?.click()}
-            />
-          </Tip>
+          {!privateSide && (
+            <Tip
+              text={
+                tray.automatic
+                  ? t("Attachments are saved in workspace Files immediately.")
+                  : t("Files stay here until you send or save them.")
+              }
+            >
+              <IconButton
+                disabled={side || !allowed}
+                icon={Paperclip}
+                label={t("Attach files")}
+                plainTip
+                onClick={() => pick.current?.click()}
+              />
+            </Tip>
+          )}
           {!side && !privateSide && (
             <>
               <ComposerTools
@@ -1007,10 +1042,11 @@ export function Composer({
                 onClick={() => void send(false, undefined, false, true)}
               />
             )}
-          {(!onStop || !empty) && (
+          {(privateSide || !onStop || !empty) && (
             <button
               type="button"
               aria-label={t("Send")}
+              aria-describedby={sideStatus ? sideStatusId : undefined}
               aria-disabled={
                 waiting ||
                 empty ||

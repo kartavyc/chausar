@@ -4,6 +4,9 @@ export const messageSideHi = {
     "यह अलग चैट सिर्फ़ आपको दिखती है। इसका AI इस संदेश का टेक्स्ट इस्तेमाल कर सकता है। मुख्य चैट साफ़ करने या यह संदेश मिटाने पर अलग चैट भी मिट जाएगी।",
   "Open {name} · Private side chat": "{name} खोलें · निजी अलग चैट",
   "Private side chat · Text messages only": "निजी अलग चैट · सिर्फ़ टेक्स्ट संदेश",
+  "Wait for the current reply before sending. You can keep writing here.":
+    "भेजने से पहले मौजूदा जवाब का इंतज़ार करें। आप यहाँ लिखना जारी रख सकते हैं।",
+  "This chat is paused. Resume it before sending.": "यह चैट रुकी हुई है। भेजने से पहले इसे फिर शुरू करें।",
   "Go to the original message": "मूल संदेश पर जाएँ",
   "The message and any private side chats started from it will be deleted.":
     "यह संदेश और इससे शुरू हुई सभी निजी अलग चैट मिट जाएँगी।",

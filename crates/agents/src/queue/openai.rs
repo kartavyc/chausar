@@ -62,7 +62,8 @@ pub(crate) fn accepts_run(
              GROUP BY c.id HAVING count(*)=1 AND max(a.agent_id)=?4",
             )?
             .exists(params![chat, ws, message_sides::binding(ws, &reader), agent])?
-            && message_sides::anchor(tx, ws, chat)?.is_some());
+            && message_sides::anchor(tx, ws, chat)?.is_some()
+            && crate::access::private_side_has_agent(tx, ws, chat, agent)?);
     }
     // The same reader and bot own either kind of private transcript. MCP runs
     // additionally require the issuing key on creation and while working.
@@ -186,11 +187,16 @@ pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result
         }
         let reader = privacy::reader_key(&c.k, tx, &c.actor, ws)?.ok_or_else(nothing_here)?;
         let origin = origin(ws, &reader, agent);
+        let side = selected.as_ref().filter(|chat| chat.origin.starts_with(message_sides::PREFIX));
         let (origin, existing): (_, Option<String>) = if mcp {
             (format!("{origin}{}", mcp::ORIGIN_SUFFIX), None)
-        } else if let Some(side) = selected.as_ref().filter(|chat| chat.origin.starts_with(message_sides::PREFIX)) {
-            if !accepts_run(tx, ws, &side.id, agent, RunKind::Chat, &c.actor)? {
+        } else if let Some(side) = side {
+            let [assigned] = side.agent_ids.as_slice() else { return Err(nothing_here()) };
+            if !accepts_run(tx, ws, &side.id, assigned, RunKind::Chat, &c.actor)? {
                 return Err(nothing_here());
+            }
+            if assigned != agent {
+                return Err(Error::conflict("The agent for this message changed. Check the chat again."));
             }
             (origin, Some(side.id.clone()))
         } else {
@@ -207,8 +213,9 @@ pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result
         };
         let chat = match existing {
             Some(id) => {
-                if !crate::access::chat_readers(tx, ws, &id)?
-                    .is_some_and(|agents| agents.len() == 1 && agents.contains(agent))
+                if side.is_none()
+                    && !crate::access::chat_readers(tx, ws, &id)?
+                        .is_some_and(|agents| agents.len() == 1 && agents.contains(agent))
                 {
                     return Err(chausar_kernel::people::nothing_here());
                 }

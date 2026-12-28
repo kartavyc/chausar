@@ -157,6 +157,19 @@ pub(crate) fn source_context(db: &Connection, ws: &str, id: &str) -> Result<Opti
     }))
 }
 
+pub(crate) fn source_edited_since(db: &Connection, id: &str, mark: i64) -> Result<bool> {
+    Ok(db
+        .prepare_cached(
+            "SELECT 1 FROM conversations s
+             JOIN messages m ON m.workspace_id=s.workspace_id AND m.conversation_id=s.parent_id
+                 AND m.seq=s.branched_at
+             JOIN events e ON e.entity_id=m.id AND e.workspace_id=s.workspace_id
+             WHERE s.id=?1 AND s.kind='side' AND s.origin GLOB ?2 AND e.seq>?3
+             AND e.topic='messages' AND e.kind='updated' AND e.data->>'$.text_edited'=1",
+        )?
+        .exists(params![id, format!("{PREFIX}*"), mark])?)
+}
+
 /// Bind removals to the private chats present during review without showing
 /// their names or any other information about their readers or contents.
 pub(crate) fn removal_revision(db: &Connection, parent: &str) -> Result<Option<String>> {
@@ -183,15 +196,27 @@ pub(crate) fn removal_revision(db: &Connection, parent: &str) -> Result<Option<S
     Ok(Some(hex::encode(Sha256::digest(serde_json::to_vec(&revisions)?))))
 }
 
-pub(crate) fn remove_for(tx: &Tx, ws: &str, parent: &str, seq: Option<i64>) -> Result<()> {
-    let ids = tx
+fn linked_sides(tx: &Tx, ws: &str, parent: &str, seq: Option<i64>) -> Result<Vec<String>> {
+    Ok(tx
         .prepare_cached(
             "SELECT id FROM conversations WHERE workspace_id=?1 AND parent_id=?2 AND kind='side'
            AND origin GLOB ?3 AND (?4 IS NULL OR branched_at=?4) ORDER BY id",
         )?
         .query_map(params![ws, parent, format!("{PREFIX}*"), seq], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for id in ids {
+        .collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub(crate) fn invalidate_source(tx: &Tx, ws: &str, parent: &str, seq: i64) -> Result<()> {
+    for id in linked_sides(tx, ws, parent, Some(seq))? {
+        // Release the old history while the provider turns that used it are still recorded as open.
+        message::forget_sessions(tx, &id, 0)?;
+        crate::run::flow::stop_for_side_source_edit(tx, &id)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn remove_for(tx: &Tx, ws: &str, parent: &str, seq: Option<i64>) -> Result<()> {
+    for id in linked_sides(tx, ws, parent, seq)? {
         remove(tx, &id)?;
     }
     Ok(())

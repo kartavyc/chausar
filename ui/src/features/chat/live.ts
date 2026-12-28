@@ -41,6 +41,8 @@ const isWriting = (p: Part | undefined): p is Extract<Part, { type: "text" | "th
 export class Transcript {
   private byId = new Map<string, Message>();
   private live = new Map<string, Overlay>();
+  private erased = new Set<string>();
+  private discarded = false;
   private watchers = new Set<() => void>();
   private writers = new Map<string, Set<() => void>>();
   private waiting = false;
@@ -103,7 +105,9 @@ export class Transcript {
     return !signal?.aborted && this.has(target.id);
   }
   put(messages: Message[]) {
+    if (this.discarded) return;
     for (const m of messages) {
+      if (this.erased.has(m.id)) continue;
       const old = this.byId.get(m.id);
       if (old && old.updated_at > m.updated_at) continue;
       this.byId.set(m.id, m);
@@ -119,6 +123,21 @@ export class Transcript {
   remove(id: string) {
     if (this.byId.delete(id)) this.changed();
   }
+  erase(id: string) {
+    this.erased.add(id);
+    this.live.delete(id);
+    this.cache.delete(id);
+    this.remove(id);
+  }
+  discard() {
+    this.discarded = true;
+    this.complete = true;
+    this.byId.clear();
+    this.live.clear();
+    this.cache.clear();
+    this.erased.clear();
+    this.changed();
+  }
 
   // --- what is being written ---
 
@@ -130,6 +149,7 @@ export class Transcript {
   }
   /** More text for a part that was announced before it. */
   delta(d: DeltaSignal) {
+    if (this.discarded || this.erased.has(d.message_id)) return;
     const o = this.overlay(d.message_id);
     if (!this.add(o, d)) {
       o.early.push(d);
@@ -181,6 +201,7 @@ export class Transcript {
     this.mending.delete(id);
   }
   part({ message_id, index, part }: PartSignal) {
+    if (this.discarded || this.erased.has(message_id)) return;
     this.overlay(message_id).parts.set(index, part);
     this.touch(message_id);
   }
@@ -278,6 +299,15 @@ export function useTranscript(conversation: string) {
   });
   // Older messages are not in the live page, so follow changes to them one by one.
   useEvents((e) => {
+    if (e.kind === "deleted" && e.topic === "conversations" && e.entity_id === conversation) {
+      store.discard();
+      return;
+    }
+    if (e.kind === "deleted" && e.topic === "messages") {
+      const chat = (e.data as { conversation_id?: string } | null)?.conversation_id;
+      if (chat === conversation || store.has(e.entity_id)) store.erase(e.entity_id);
+      return;
+    }
     if (e.topic !== "messages" || !e.entity_id || !store.has(e.entity_id)) return;
     const id = e.entity_id;
     if (latest.data?.some((m) => m.id === id)) return;

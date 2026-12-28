@@ -440,6 +440,26 @@ pub fn stop_conversation(tx: &Tx, conversation: &str, reason: &str) -> Result<()
     let runs = many(tx, &format!("conversation_id=?1 AND state IN {OPEN}"), [conversation])?;
     stop_all(tx, runs, reason, false).map(drop)
 }
+
+/// Fence work that saw a changed anchor. Editing a source can invalidate a
+/// reader's private side turn without granting the editor access to that turn.
+pub(crate) fn stop_for_side_source_edit(tx: &Tx, conversation: &str) -> Result<()> {
+    let runs = many(
+        tx,
+        "conversation_id=?1 AND (turn_open=1 OR EXISTS (
+             SELECT 1 FROM messages WHERE run_id=runs.id AND state='writing'))",
+        [conversation],
+    )?;
+    let why = "This work was stopped.";
+    for run in &runs {
+        super::write::close_broken(tx, &run.id, why)?;
+        if run.turn_open {
+            halt_one(tx, run, why, false, false)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn stop_agent(tx: &Tx, agent: &str, reason: &str) -> Result<()> {
     let runs = many(tx, &format!("agent_id=?1 AND state IN {OPEN}"), [agent])?;
     stop_all(tx, runs, reason, false).map(drop)

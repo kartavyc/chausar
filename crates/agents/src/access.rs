@@ -217,23 +217,35 @@ impl Subscriber for DeviceChanged {
     }
 }
 
-pub(crate) fn conversation(c: &Connection, id: &str) -> Result<Option<Tie>> {
-    // Who has a seat, in a discussion through its channel; who ever wrote here, also after leaving;
-    // and the same for the chat it was taken from or sits beside.
+fn conversation_agents(c: &Connection, id: &str, ancestors: bool) -> Result<BTreeSet<String>> {
     let mut q = c.prepare_cached(
         "WITH RECURSIVE line(id) AS (
            SELECT id FROM conversations WHERE id=?1
            UNION SELECT p.value FROM line JOIN conversations c ON c.id=line.id,
-             json_each(json_array(c.parent_id, c.channel_id)) p WHERE p.value IS NOT NULL)
+             json_each(json_array(c.parent_id, c.channel_id)) p WHERE ?2 AND p.value IS NOT NULL)
          SELECT a.agent_id FROM line JOIN conversation_agents a ON a.conversation_id=line.id
          UNION SELECT p.value FROM line JOIN conversations c ON c.id=line.id, json_each(c.agent_access_history) p
          UNION SELECT m.agent_id FROM line JOIN messages m ON m.conversation_id=line.id WHERE m.agent_id IS NOT NULL
          UNION SELECT r.agent_id FROM line JOIN runs r ON r.conversation_id=line.id",
     )?;
-    let agents = q.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<BTreeSet<String>>>()?;
+    Ok(q.query_map(params![id, ancestors], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn conversation(c: &Connection, id: &str) -> Result<Option<Tie>> {
+    // Who has a seat, in a discussion through its channel; who ever wrote here, also after leaving;
+    // and the same for the chat it was taken from or sits beside.
+    let agents = conversation_agents(c, id, true)?;
     let there = c.prepare_cached("SELECT 1 FROM conversations WHERE id=?")?.exists([id])?;
     // A chat with nobody in it cannot say whose it was.
     Ok(Some(if there && !agents.is_empty() { Tie::Agents(agents) } else { Tie::Gone }))
+}
+
+/// Preserve the audience for a deletion event before its transcript and seats are removed.
+pub(crate) fn deletion_agents(c: &Connection, chat: &str) -> Result<BTreeSet<String>> {
+    Ok(match conversation(c, chat)? {
+        Some(Tie::Agents(agents)) => agents,
+        _ => BTreeSet::new(),
+    })
 }
 
 /// Both records must require the same agent grants, including their past participants.
@@ -254,6 +266,13 @@ pub(crate) fn chat_readers(c: &Connection, ws: &str, id: &str) -> Result<Option<
         }
     }
     Ok(Some(agents))
+}
+
+pub(crate) fn private_side_has_agent(c: &Connection, ws: &str, id: &str, agent: &str) -> Result<bool> {
+    // Only the branch's own participants determine who may reply. Its parent
+    // still contributes to chat_readers and to the caller's chat grant.
+    let own = conversation_agents(c, id, false)?;
+    Ok(own.len() == 1 && own.contains(agent) && chat_readers(c, ws, id)?.is_some())
 }
 fn both(a: Option<Tie>, b: Option<Tie>) -> Option<Tie> {
     match (a, b) {

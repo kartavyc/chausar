@@ -35,6 +35,24 @@ describe("Transcript", () => {
     t.newest([msg(6), msg(5), msg(3)], 3);
     expect(t.list.map((m) => m.seq)).toEqual([1, 2, 3, 5, 6]);
   });
+  it("keeps deleted messages out of late transcript pages", () => {
+    const t = new Transcript();
+    t.newest([msg(4), msg(3)], 2);
+    t.older([msg(2)], 2);
+    t.erase("m2");
+    t.older([msg(2), msg(1)], 2);
+    expect(t.list.map((m) => m.seq)).toEqual([1, 3, 4]);
+  });
+  it("keeps a deleted conversation empty after late reads and signals", () => {
+    const t = new Transcript();
+    t.put([msg(1, [{ type: "text", text: "Private fixture" }])]);
+    t.discard();
+    t.newest([msg(1)]);
+    t.part({ message_id: "m1", index: 0, part: { type: "text", text: "Late fixture" } });
+    expect(t.list).toEqual([]);
+    expect(t.partsOf("m1")).toEqual([]);
+    expect(t.complete).toBe(true);
+  });
   it("starts again from the newest page after a long sleep", () => {
     const t = new Transcript();
     t.newest([msg(3), msg(2), msg(1)], 3);

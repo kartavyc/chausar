@@ -383,6 +383,7 @@ fn seat(tx: &Tx, id: &str, agents: &[String]) -> Result<()> {
 /// response must not restore that session or a summary for the new audience.
 pub(crate) fn history_changed_since(db: &Connection, chat: &str, mark: i64) -> Result<bool> {
     Ok(message::image::excluded_since(db, chat, mark)?
+        || message_sides::source_edited_since(db, chat, mark)?
         || db
             .prepare_cached(
                 "SELECT 1 FROM events WHERE seq>? AND topic='messages' AND data->>'$.conversation_id'=?
@@ -579,15 +580,16 @@ pub fn remove(tx: &Tx, id: &str) -> Result<()> {
             remove(tx, &child)?;
         }
     }
-    discard_history(tx, &v, "The conversation was deleted.", false)?;
-    tx.execute("DELETE FROM conversations WHERE id=?", [id])?;
     let data = if v.origin.starts_with(message_sides::PREFIX) {
-        json!({"model_client":true, "side_reader":v.origin})
+        let agents = crate::access::deletion_agents(tx, id)?;
+        json!({"model_client":true, "side_reader":v.origin, "deleted_agent_ids":agents})
     } else if private {
         json!({"model_client":true})
     } else {
         json!({})
     };
+    discard_history(tx, &v, "The conversation was deleted.", false)?;
+    tx.execute("DELETE FROM conversations WHERE id=?", [id])?;
     tx.emit(NewEvent::new(&v.workspace_id, "conversations", "deleted", id, data))?;
     Ok(())
 }

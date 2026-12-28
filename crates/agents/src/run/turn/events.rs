@@ -5,11 +5,10 @@ use crate::agent;
 use crate::context::{Assembled, Session};
 use crate::conversation::folder_access;
 use crate::redact;
-use crate::run::flow;
-use crate::run::live;
+use crate::run::{flow, holds, live};
 use crate::toolbox;
 use crate::types::*;
-use chausar_kernel::Result;
+use chausar_kernel::{Code, Error, Result};
 use chausar_providers::runtime::TurnEvent;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -162,7 +161,12 @@ impl Turn<'_> {
                 }
             }
             TurnEvent::Plan { steps } => {
-                self.k.db().write(|tx| flow::set_json(tx, &self.run.id, "plan", &steps))?;
+                self.k.db().write(|tx| {
+                    if !holds(tx, &self.run.id, self.run.turn)? {
+                        return Err(Error::new(Code::Cancelled, "This work was stopped."));
+                    }
+                    flow::set_json(tx, &self.run.id, "plan", &steps)
+                })?;
                 self.writer.item("plan", Part::Plan { steps })?;
             }
             TurnEvent::Changed { paths } => {
@@ -199,7 +203,13 @@ impl Turn<'_> {
     fn write_tool_step(&self, step: ToolStep) -> Result<()> {
         match step {
             ToolStep::Started { call, name, title, input } => {
-                live::signal(self.k, &self.run, Some(title.clone()));
+                self.k.db().write(|tx| {
+                    if !holds(tx, &self.run.id, self.run.turn)? {
+                        return Err(Error::new(Code::Cancelled, "This work was stopped."));
+                    }
+                    live::signal(self.k, &self.run, Some(title.clone()));
+                    Ok(())
+                })?;
                 if !UNSEEN.contains(&name.as_str()) {
                     let key = toolbox::call_key(&name, &input);
                     let part = Part::Tool {
