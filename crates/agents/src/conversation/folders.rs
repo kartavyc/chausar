@@ -313,7 +313,7 @@ fn save(c: &Ctx, reviews: &Reviews, i: SetChannelFolders) -> Result<ChannelFolde
         if !i.paths.is_empty() || i.review.is_some() {
             let token = i.review.as_deref().ok_or_else(changed)?;
             picked = proposal(tx, &i.paths, &saved, &availability, &links).map_err(|_| changed())?;
-            if !picked.iter().zip(&i.paths).all(|(root, path)| root.path.to_str() == Some(path)) {
+            if !picked.iter().zip(&i.paths).all(|(root, path)| root.path.to_str() == Some(path.as_str())) {
                 return Err(changed());
             }
             let fingerprint = fingerprint(ws, &i.id, &i.revision, &picked)?;

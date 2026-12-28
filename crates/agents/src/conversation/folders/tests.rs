@@ -217,6 +217,7 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
     assert_eq!(call(&owner, GET, read.clone()).await, before);
 
     // A Link created separately, even for another workspace, blocks both ancestors and descendants.
+    let before_link = reviewed_edit(&owner, &id, &before["revision"], json!([path])).await;
     k.db()
         .write(|tx| {
             tx.execute(
@@ -228,6 +229,7 @@ async fn invalid_roots_cannot_be_saved_and_replaced_roots_require_fresh_consent(
         .unwrap();
     let blocked = edit(&id, &before["revision"], json!([path]));
     assert_eq!(owner.call(REVIEW, blocked).await.unwrap_err().code, Code::InvalidInput);
+    assert_eq!(owner.call(SET, before_link).await.unwrap_err().code, Code::Conflict);
     k.db()
         .write(|tx| {
             tx.execute("DELETE FROM file_links WHERE name='fixture'", [])?;
@@ -320,8 +322,10 @@ async fn swapping_any_proposed_directory_requires_another_review() {
 async fn review_is_bound_to_the_chat_revision_and_ordered_canonical_list() {
     let k = testkit::kernel(modules()).await;
     let owner = testkit::owner(&k);
-    let (id, _, _) = team(&owner).await;
-    let (other, _, _) = team(&owner).await;
+    let (id, a, b) = team(&owner).await;
+    let other = call(&owner, "conversations.create", json!({"agent_ids":[a,b],"title":"Second workshop"}))
+        .await["id"]
+        .clone();
     let projects = Projects::new();
     let first = projects.dir("first");
     let second = projects.dir("second");
@@ -349,6 +353,7 @@ async fn review_is_bound_to_the_chat_revision_and_ordered_canonical_list() {
         json!({"id":id,"revision":revision,"paths":[first,second],"review":empty["review"]}),
         json!({"id":id,"revision":revision,"paths":[second,first],"review":token}),
         json!({"id":id,"revision":revision,"paths":[first],"review":token}),
+        json!({"id":id,"revision":revision,"paths":[],"review":token}),
         json!({"id":id,"revision":revision,"paths":[alias,second],"review":token}),
         json!({"id":other,"revision":other_before["revision"],"paths":[first,second],"review":token}),
     ] {
@@ -359,6 +364,10 @@ async fn review_is_bound_to_the_chat_revision_and_ordered_canonical_list() {
     assert_eq!(saved["folders"], review["folders"]);
     input["revision"] = saved["revision"].clone();
     assert_eq!(owner.call(SET, input).await.unwrap_err().code, Code::Conflict);
+    let revoke = reviewed_edit(&owner, &id, &saved["revision"], json!([])).await;
+    let cleared = call(&owner, SET, revoke).await;
+    assert_eq!(cleared["folders"], json!([]));
+    assert_ne!(cleared["revision"], saved["revision"]);
     assert_eq!(call(&owner, GET, json!({"id":other})).await, other_before);
     k.shutdown().await;
 }
