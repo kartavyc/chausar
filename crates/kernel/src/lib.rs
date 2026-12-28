@@ -24,6 +24,7 @@ pub mod op;
 pub mod paid_media;
 pub mod people;
 pub mod policy;
+pub mod provisioning;
 pub mod quotation;
 pub mod review;
 pub mod saved_signins;

@@ -14,6 +14,13 @@ export const hi: Words = {
   "Change the server’s agent limit": "सर्वर की एजेंट सीमा बदलें",
   "Enter a whole number from 1 to 500.": "1 से 500 तक की पूर्ण संख्या लिखें।",
   "The agent limit changed. Reload it before saving.": "एजेंट सीमा बदल गई है। सहेजने से पहले उसे फिर से लोड करें।",
+  "Manage provisioning settings on the host computer.":
+    "नए खाते और कार्यक्षेत्र बनाने की सेटिंग सर्वर वाले कंप्यूटर पर बदलें।",
+  "Enter valid provisioning settings.": "नए खाते और कार्यक्षेत्र बनाने के लिए मान्य सेटिंग दर्ज करें।",
+  "Use zero or more accounts and at least one workspace, or leave the limits unset.":
+    "खातों की सीमा शून्य या उससे अधिक और कार्यक्षेत्रों की सीमा कम से कम एक रखें, या सीमाएँ खाली छोड़ दें।",
+  "This server has reached its workspace limit.": "इस सर्वर पर कार्यक्षेत्रों की सीमा पूरी हो गई है।",
+  "Ask the server owner to raise the workspace limit.": "सर्वर के मालिक से कार्यक्षेत्रों की सीमा बढ़ाने को कहें।",
   "Remove this email permission before replacing it.": "नई अनुमति देने से पहले यह ईमेल अनुमति हटाएँ।",
   "Choose one agent and a valid scope for this email rule.": "इस ईमेल नियम के लिए एक एजेंट और मान्य दायरा चुनें।",
   "This agent’s email permission changed. Review the email before sending.":

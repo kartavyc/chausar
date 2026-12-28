@@ -12,6 +12,7 @@ use crate::machine::MachineInfo;
 use crate::op::{ById, DONE, Done, Effect, Empty, Facts, Op, ToolSpec};
 use crate::people::actions;
 use crate::policy::{self, PolicyInput};
+use crate::provisioning;
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -147,7 +148,7 @@ pub struct WorkspaceUpdate {
     #[serde(default)]
     pub settings: Option<serde_json::Map<String, Value>>,
 }
-fn check_place(currency: &str, timezone: &str, language: &str) -> Result<()> {
+pub(crate) fn check_place(currency: &str, timezone: &str, language: &str) -> Result<()> {
     crate::money::Money::zero(currency)?;
     if timezone.parse::<chrono_tz::Tz>().is_err() {
         return Err(Error::invalid(format!("\"{timezone}\" is not a time zone we know."))
@@ -195,10 +196,13 @@ pub fn create_workspace(tx: &crate::db::Tx, w: WorkspaceCreate) -> Result<Worksp
     if name.is_empty() {
         return Err(Error::invalid("Give the workspace a name."));
     }
+    let config = provisioning::read(tx)?;
+    config.admit_workspace(tx)?;
+    let defaults = config.workspace_defaults;
     let (currency, tz, lang) = (
-        w.currency.unwrap_or_else(|| "INR".into()).to_uppercase(),
-        w.timezone.unwrap_or_else(|| "Asia/Kolkata".into()),
-        w.language.unwrap_or_else(|| "en".into()),
+        w.currency.unwrap_or(defaults.currency).to_uppercase(),
+        w.timezone.unwrap_or(defaults.timezone),
+        w.language.unwrap_or(defaults.language),
     );
     check_place(&currency, &tz, &lang)?;
     let id = new_id("ws");
@@ -947,6 +951,9 @@ pub(crate) fn register(s: &mut Setup) {
     );
 
     o.add(Op::read("settings.get", "Read a setting").ui_only(), |c: Ctx, i: SettingKey| async move {
+        if i.key == provisioning::KEY {
+            provisioning::require_operator(&c)?;
+        }
         if i.key == crate::agent_limit::KEY
             || i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY
@@ -968,6 +975,10 @@ pub(crate) fn register(s: &mut Setup) {
         c.read(|db| Ok(setting(db, &i.key)?.unwrap_or(Value::Null)))
     });
     o.add(Op::write("settings.set", "Change a setting").ui_only(), |c: Ctx, i: Setting| async move {
+        if i.key == provisioning::KEY {
+            provisioning::require_operator(&c)?;
+            provisioning::parse(i.value.clone())?;
+        }
         if i.key == crate::agent_limit::KEY
             || i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY

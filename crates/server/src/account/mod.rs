@@ -238,10 +238,21 @@ pub(super) fn disconnect(tx: &Tx, device: &str) -> Result<()> {
 }
 
 fn install_session(tx: &Tx, device: &str, email: &str, lifetime: i64, generation: &str) -> Result<()> {
-    tx.execute(
-        "INSERT INTO email_accounts(id,email,created_at) VALUES(?,?,?) ON CONFLICT(email) DO NOTHING",
-        params![new_id("acct"), email, tx.now],
-    )?;
+    let exists: bool =
+        tx.query_row("SELECT EXISTS(SELECT 1 FROM email_accounts WHERE email=?)", [email], |r| r.get(0))?;
+    if !exists {
+        if let Some(limit) = chausar_kernel::provisioning::email_account_limit(tx)? {
+            let count: i64 = tx.query_row("SELECT count(*) FROM email_accounts", [], |row| row.get(0))?;
+            if count >= limit {
+                return Err(Error::new(Code::Denied, "This server has reached its email account limit.")
+                    .recovery("Ask the server owner to raise the email account limit."));
+            }
+        }
+        tx.execute(
+            "INSERT INTO email_accounts(id,email,created_at) VALUES(?,?,?)",
+            params![new_id("acct"), email, tx.now],
+        )?;
+    }
     tx.execute(
         "INSERT OR REPLACE INTO account_sessions(device,account_id,started_at,expires_at,generation)
          SELECT ?,id,?,?,? FROM email_accounts WHERE email=?",

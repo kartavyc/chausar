@@ -352,6 +352,17 @@ pub(super) fn matches(
 }
 
 #[cfg(test)]
+pub(super) fn open_login_fixture(c: &Ctx, email: &str, proof: &str) -> Result<(String, Secret)> {
+    let email = address(email)?;
+    let code = code()?;
+    c.write(|tx| {
+        let (challenge, _, _) = reserve(c, tx, Purpose::Login(&email), &Secret::new(proof), &code)?;
+        tx.advance::<EmailCode>(&challenge.request_id, CodeEvent::Sent, None)?;
+        Ok((challenge.request_id, code))
+    })
+}
+
+#[cfg(test)]
 pub(super) fn open_deletion_fixture(c: &Ctx, review: &str, code: &Secret) -> Result<String> {
     c.write(|tx| {
         let id = "synthetic_deletion_request";

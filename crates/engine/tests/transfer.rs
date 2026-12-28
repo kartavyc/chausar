@@ -47,6 +47,31 @@ async fn bring(k: &Kernel, file: &Path) -> chausar_kernel::Result<Value> {
     let id = transfer::receive_file(k, file).unwrap();
     testkit::owner(k).call("transfer.import", json!({ "file_id": id })).await
 }
+
+#[tokio::test]
+async fn a_workspace_import_requires_a_free_local_slot() {
+    let source = engine().await;
+    let target = engine().await;
+    let space = testkit::first_workspace(&source);
+    let file = exported(&source, &space).await;
+    let c = testkit::owner(&target);
+    let setting = |limit| json!({"key":"server.provisioning", "value":{"max_workspaces":limit}});
+    c.call("settings.set", setting(1)).await.unwrap();
+    let before = c.call("workspaces.list", json!({})).await.unwrap();
+    let refused = bring(&target, &file).await.unwrap_err();
+    assert_eq!(refused.code, Code::Conflict);
+    assert_eq!(refused.message, "This server has reached its workspace limit.");
+    assert_eq!(c.call("workspaces.list", json!({})).await.unwrap(), before);
+
+    c.call("settings.set", setting(2)).await.unwrap();
+    assert_eq!(bring(&target, &file).await.unwrap()["workspace_id"], space);
+    let duplicate = bring(&target, &file).await.unwrap_err();
+    assert_eq!(duplicate.code, Code::Conflict);
+    assert!(duplicate.message.contains("already here"));
+    source.shutdown().await;
+    target.shutdown().await;
+}
+
 fn count(k: &Kernel, sql: &str) -> i64 {
     k.db().read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?)).unwrap()
 }

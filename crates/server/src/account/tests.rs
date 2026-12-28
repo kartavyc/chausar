@@ -13,6 +13,7 @@ mod browser_passkey;
 mod browser_signins;
 mod deletion;
 mod handoff;
+mod provisioning;
 
 const EMAIL: &str = "reader+one@example.test";
 const REQUEST: &str = "account.request_code";

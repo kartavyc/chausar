@@ -322,6 +322,12 @@ async fn team_creation_is_atomic_and_recovery_requires_exact_workspace_ids_and_c
     let mut changed = attempt.clone();
     changed["second"]["name"] = json!("Old name");
     assert!(c.call("devices.team_create", changed).await.is_err());
+    c.call("settings.set", json!({"key":"server.provisioning","value":{"max_workspaces":2}})).await.unwrap();
+    let refused = c.call("devices.team_create", attempt.clone()).await.unwrap_err();
+    assert_eq!(refused.code, chausar_kernel::Code::Conflict);
+    assert_eq!(c.call("workspaces.list", json!({})).await.unwrap(), before);
+    assert_eq!(c.call("devices.teams", json!({})).await.unwrap(), json!([]));
+    c.call("settings.set", json!({"key":"server.provisioning","value":{"max_workspaces":3}})).await.unwrap();
     let team = c.call("devices.team_create", attempt.clone()).await.unwrap();
     assert_eq!(team["second_id"], before[0]["id"]);
     assert!(c.call("devices.team_create", attempt).await.is_err());

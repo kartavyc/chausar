@@ -305,6 +305,9 @@ pub fn bring_in(
     let old = hold::get(tx, ws)?;
     let exists: bool =
         tx.query_row("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?)", [ws], |r| r.get(0))?;
+    if !exists {
+        chausar_kernel::provisioning::admit_workspace(tx)?;
+    }
     tx.execute_batch("PRAGMA defer_foreign_keys=ON;")?;
     if exists {
         // A move may replace the copy that moved away from here, or the asleep copy an earlier
