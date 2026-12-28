@@ -216,17 +216,24 @@ export const hi = {
   "Close preview": "झलक बंद करें",
   Restore: "वापस लाएँ",
 
-  "Workspace default": "कार्यक्षेत्र का तय मॉडल",
   You: "आप",
   Agent: "एजेंट",
   Chausar: "चौसर",
   Participant: "प्रतिभागी",
   "Stopped the reply": "उत्तर रोक दिया गया",
-  "Updated project model": "प्रोजेक्ट मॉडल बदल गया",
   "Project conversation": "प्रोजेक्ट बातचीत",
+  "This project's chat is not available": "इस प्रोजेक्ट की चैट उपलब्ध नहीं है",
+  "Start a new project chat": "प्रोजेक्ट की नई चैट शुरू करें",
+  "It may be archived, removed or belong to something else. Restore it in Chat or start a new one.":
+    "हो सकता है कि यह संग्रहित हो, हटा दी गई हो या किसी और काम की हो। इसे चैट में वापस लाएँ या नई चैट शुरू करें।",
+  "Ask the workspace owner to open this project and check its chat.":
+    "कार्यक्षेत्र के मालिक से यह प्रोजेक्ट खोलकर इसकी चैट जाँचने को कहें।",
+  "This folder holds a copy of another app project.": "इस फ़ोल्डर में किसी दूसरे ऐप प्रोजेक्ट की प्रति है।",
+  "Choose another name.": "कोई दूसरा नाम चुनें।",
+  "This folder already holds a different app file.": "इस फ़ोल्डर में पहले से एक अलग ऐप फ़ाइल है।",
+  "Choose another name, or check the folder in Files.": "कोई दूसरा नाम चुनें, या फ़ाइलें में यह फ़ोल्डर देखें।",
   "Messages here stay with {name} and separate from other app projects.":
     "यहाँ के संदेश {name} के साथ और बाकी ऐप प्रोजेक्ट से अलग रहते हैं।",
-  "Project model": "प्रोजेक्ट मॉडल",
   "Reply in progress": "उत्तर तैयार हो रहा है",
   Stop: "रोकें",
   "No AI provider is connected yet. You can still build, edit, preview and test this app locally.":

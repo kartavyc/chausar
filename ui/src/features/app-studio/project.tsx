@@ -10,10 +10,10 @@ import { useEngine, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Empty, ErrorNote, Input, Page, Segmented, Tag, Waiting, cx, toast, toastError } from "@/kit";
 import { useNarrow } from "@/shell/layout";
-import { useMay } from "@/shell/role";
+import { useMay, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import type { ScreenProps } from "@/shell/feature";
-import { ProjectChatPanel } from "./chat";
+import { ProjectChat } from "./chat";
 import { BlueprintEditor } from "./editor";
 import {
   type AppBlueprint,
@@ -28,6 +28,7 @@ import {
 } from "./model";
 import { appChangeError, changeApp, projectCall } from "./operations";
 import { AppPreview } from "./preview";
+import { createProjectChat } from "./projects";
 import { ProjectVersionsPanel } from "./project-versions";
 import { SharePanel } from "./share-panel";
 import { TestsPanel } from "./tests-panel";
@@ -64,11 +65,13 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
   const narrow = useNarrow();
   const mayWrite = useMay("files.write");
   const mayCreateChat = useMay("conversations.create");
+  const owner = useOwner();
 
   const [draftOverride, setDraftOverride] = useState<{ baseVersion: number; blueprint: AppBlueprint } | null>(
     null,
   );
   const [saveNote, setSaveNote] = useState("");
+  const [linking, setLinking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [conflict, setConflict] = useState<{ latestVersion: number } | null>(null);
@@ -80,36 +83,16 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
 
   const projectQuery = useQuery<LoadedProject, Error>({
     queryKey: ["app-studio", "project", ws, slug],
+    // Files may have changed while the project was closed.
+    refetchOnMount: "always",
     queryFn: async () => {
       const metaRead = await engine.call("files.read", { path: projectMetaPath(slug) }, { workspace: ws });
       const parsedMeta = parseProjectMeta(metaRead.text ?? "");
       if (!parsedMeta.ok) throw new Error(parsedMeta.error);
-      let meta = parsedMeta.meta;
-      let metaFile = metaRead.file;
-
-      // If an imported project on disk lacks a conversation yet, bind one cleanly when allowed.
-      if (!meta.conversationId && mayCreateChat && mayWrite) {
-        const conv = await engine.call(
-          "conversations.create",
-          {
-            title: `App Studio: ${meta.name}`,
-            kind: "direct",
-            about: { type: "app_studio", id: slug },
-          },
-          { workspace: ws },
-        );
-        meta = { ...meta, conversationId: conv.id, updatedAt: Date.now() };
-        metaFile = await engine.call(
-          "files.write",
-          {
-            path: projectMetaPath(slug),
-            text: serializeProjectMeta(meta),
-            expect_version: metaFile.version,
-            note: "Linked project conversation",
-          },
-          { workspace: ws },
-        );
-      }
+      const meta = parsedMeta.meta;
+      const metaFile = metaRead.file;
+      // Checked before anything is written: a copied folder still names the project it came from.
+      if (meta.slug !== slug) throw new Error(t("This folder holds a copy of another app project."));
 
       const appRead = await engine.call("files.read", { path: appBlueprintPath(slug) }, { workspace: ws });
       const parsedApp = parseAppBlueprint(appRead.text ?? "");
@@ -208,6 +191,30 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
     } finally {
       setGenerating(false);
     }
+  }
+
+  /** Point the project at a new chat of its own. The old id is never opened or changed. */
+  async function startNewChat() {
+    if (!loaded || linking) return;
+    setLinking(true);
+    try {
+      const conv = await createProjectChat(engine, ws, slug, loaded.meta.name);
+      await engine.call(
+        "files.write",
+        {
+          path: projectMetaPath(slug),
+          text: serializeProjectMeta({ ...loaded.meta, conversationId: conv.id, updatedAt: Date.now() }),
+          expect_id: loaded.metaFile.id,
+          expect_version: loaded.metaFile.version,
+          note: "Linked project conversation",
+        },
+        { workspace: ws },
+      );
+    } catch (e) {
+      toastError(appChangeError(e));
+    }
+    await projectQuery.refetch();
+    setLinking(false);
   }
 
   async function keepBeforeRequest() {
@@ -377,9 +384,11 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
 
             {activeTab === "chat" &&
               (loaded.meta.conversationId ? (
-                <ProjectChatPanel
+                <ProjectChat
                   key={loaded.meta.conversationId}
                   conversationId={loaded.meta.conversationId}
+                  slug={slug}
+                  onStartNew={owner && mayWrite && mayCreateChat ? startNewChat : undefined}
                   projectName={loaded.meta.name}
                   generating={generating}
                   hasUnsavedChanges={hasUnsavedChanges}
@@ -389,7 +398,18 @@ function ProjectWorkspace({ ws, slug }: { ws: string; slug: string }) {
                   onGenerate={mayWrite && loaded.meta.runtime === "declarative" ? generateApp : undefined}
                 />
               ) : (
-                <Empty title={t("No conversation linked to this project")}>
+                <Empty
+                  title={t("No conversation linked to this project")}
+                  action={
+                    owner &&
+                    mayWrite &&
+                    mayCreateChat && (
+                      <Button busy={linking} onClick={() => void startNewChat()}>
+                        {t("Start a new project chat")}
+                      </Button>
+                    )
+                  }
+                >
                   {t("Projects created in App Studio keep their own dedicated conversation.")}
                 </Empty>
               ))}

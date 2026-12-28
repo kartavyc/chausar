@@ -4,7 +4,7 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 async function go(page: Page, path: string) {
   await page.evaluate((to) => {
@@ -340,4 +340,65 @@ test("runs bounded local tests, reports unsupported Godot runtime, scans secrets
   await expect(page.getByRole("radio", { name: "झलक" })).toBeVisible();
   await page.getByRole("radio", { name: "झलक" }).click();
   await expect(page.getByText("केवल स्थानीय झलक")).toBeVisible();
+});
+
+test("a project keeps its AI after reload and refuses a conversation copied from another project", async ({
+  fresh,
+  page,
+}) => {
+  fresh.ai.models = ["small-test-1", "gpt-5-fixture"];
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+  const ws = await fresh.workspace("Lake Designs");
+  const chat = page.getByRole("radio", { name: "Chat", exact: true });
+  const choose = page.getByRole("button", { name: /AI for this chat$/ });
+  const create = async (name: string) => {
+    await fresh.open(page, "/app-studio", ws);
+    await page.getByRole("button", { name: "New app project" }).first().click();
+    await page.getByLabel("Project name").fill(name);
+    await page.getByRole("button", { name: "Create project" }).click();
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+    await chat.click();
+    await expect(choose).toBeVisible();
+  };
+  await create("Morning Lake");
+  await choose.click();
+  const dialog = page.getByRole("dialog", { name: "AI for this chat" });
+  await dialog.getByRole("combobox", { name: "AI", exact: true }).click();
+  await page.getByRole("option", { name: "OpenAI", exact: true }).click();
+  await dialog.getByRole("combobox", { name: "Model", exact: true }).click();
+  await page.getByRole("option", { name: "gpt-5-fixture" }).click();
+  await dialog.getByRole("button", { name: "Use for this chat" }).click();
+  await expect(choose).toHaveAccessibleName(/gpt-5-fixture/);
+  await page.reload();
+  await chat.click();
+  await expect(choose).toHaveAccessibleName(/gpt-5-fixture/);
+  await create("Evening Lake");
+  await expect(choose).not.toHaveAccessibleName(/gpt-5-fixture/);
+  const read = async (slug: string) => {
+    const path = "App Studio/" + slug + "/project.json";
+    const { text } = (await fresh.call("files.read", { path }, ws)) as { text: string };
+    return JSON.parse(text) as { conversationId: string };
+  };
+  const morning = await read("morning-lake");
+  const evening = await read("evening-lake");
+  expect(evening.conversationId).not.toBe(morning.conversationId);
+  await fresh.call(
+    "files.write",
+    {
+      path: "App Studio/evening-lake/project.json",
+      text: JSON.stringify({ ...evening, conversationId: morning.conversationId }),
+    },
+    ws,
+  );
+  await page.reload();
+  await chat.click();
+  await expect(page.getByText("This project's chat is not available")).toBeVisible();
+  await expect(choose).toHaveCount(0);
+  await expect(page.getByLabel("Message for this project")).toHaveCount(0);
+  await page.getByRole("button", { name: "Start a new project chat" }).click();
+  await expect(choose).toBeVisible();
+  const replacement = await read("evening-lake");
+  expect([morning.conversationId, evening.conversationId]).not.toContain(replacement.conversationId);
+  expect(await read("morning-lake")).toEqual(morning);
+  expect(fresh.ai.asked).toEqual([]);
 });

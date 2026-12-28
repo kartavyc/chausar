@@ -4,7 +4,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { AppWindow, Plus } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useEngine, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
@@ -27,16 +27,13 @@ import { useMay } from "@/shell/role";
 import { go } from "@/shell/router";
 import {
   APP_STUDIO_ROOT,
-  PROJECT_SCHEMA_VERSION,
   type ProjectMeta,
-  appBlueprintPath,
   isValidSlug,
   parseProjectMeta,
   projectMetaPath,
   sanitizeSlug,
-  serializeBlueprint,
-  serializeProjectMeta,
 } from "./model";
+import { type HeldChat, createProject } from "./projects";
 import { STARTERS, starterById } from "./starters";
 
 export default function AppStudioScreen() {
@@ -55,6 +52,7 @@ export default function AppStudioScreen() {
   const metaQuery = useQuery({
     queryKey: ["app-studio", "projects", ws, foldersKey],
     enabled: entries.data !== undefined,
+    refetchOnMount: "always",
     queryFn: async () => {
       const loaded: ProjectMeta[] = [];
       for (const folder of folders) {
@@ -65,7 +63,8 @@ export default function AppStudioScreen() {
             { workspace: ws },
           );
           const parsed = parseProjectMeta(read.text ?? "");
-          if (parsed.ok) loaded.push(parsed.meta);
+          // A copied folder still names the project it came from. Listing it would open that one.
+          if (parsed.ok && parsed.meta.slug === folder.name) loaded.push(parsed.meta);
         } catch {
           // Ignore folders that are not App Studio projects.
         }
@@ -151,6 +150,7 @@ function CreateProjectDialog({
   const [description, setDescription] = useState("");
   const [starterId, setStarterId] = useState(STARTERS[0]!.id);
   const [busy, setBusy] = useState(false);
+  const held: HeldChat = useRef(null);
 
   const slug = sanitizeSlug(name);
   const slugTaken = Boolean(slug && existingSlugs.has(slug));
@@ -166,48 +166,11 @@ function CreateProjectDialog({
     if (reason || busy) return;
     setBusy(true);
     try {
-      const starter = starterById(starterId);
-      const blueprint = starter.create(name.trim());
-      const now = Date.now();
-      const conv = await engine.call(
-        "conversations.create",
-        {
-          title: `App Studio: ${name.trim()}`,
-          kind: "direct",
-          about: { type: "app_studio", id: slug },
-        },
-        { workspace: ws },
-      );
-      const meta: ProjectMeta = {
-        schemaVersion: PROJECT_SCHEMA_VERSION,
-        slug,
-        name: name.trim(),
-        description: description.trim() || starter.summary,
-        starterId: starter.id,
-        runtime: "declarative",
-        conversationId: conv.id,
-        createdAt: now,
-        updatedAt: now,
-      };
-      await engine.call(
-        "files.write",
-        {
-          path: appBlueprintPath(slug),
-          text: serializeBlueprint(blueprint),
-          expect_version: 0,
-          note: `Starter: ${starter.name}`,
-        },
-        { workspace: ws },
-      );
-      await engine.call(
-        "files.write",
-        {
-          path: projectMetaPath(slug),
-          text: serializeProjectMeta(meta),
-          expect_version: 0,
-          note: "Created app project",
-        },
-        { workspace: ws },
+      const meta = await createProject(
+        engine,
+        ws,
+        { slug, name: name.trim(), description: description.trim(), starter: starterById(starterId) },
+        held,
       );
       toast(t("Created {name}", { name: meta.name }));
       onCreated(slug);
