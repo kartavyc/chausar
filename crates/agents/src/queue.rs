@@ -684,13 +684,19 @@ pub(crate) async fn send_checked(
             [&conv.id],
             |r| r.get(0),
         )?;
+        let admit = |sent: MessageSent, push: Option<route::Push>| -> Result<_> {
+            if m.follow_up.is_some() && let Some(routing) = &routing {
+                routing.remember_follow_up(tx, &conv.id, &sent)?;
+            }
+            Ok((sent, push))
+        };
         let queue = |reason: &str| -> Result<(MessageSent, Option<route::Push>)> {
             // A queued mention, reply or implicit lead must not be silently
             // redirected if somebody changes the team during a pause.
             let recipients = if conv.kind == ConversationKind::Group { &who } else { &m.to };
             enqueue(tx, &ws, &m, recipients, reason)?;
             flow::next(tx, &conv.id)?;
-            Ok((MessageSent { message_id: m.id.clone(), run_id: None, delivery: Delivery::Queued, reason: Some(reason.into()) }, None))
+            admit(MessageSent { message_id: m.id.clone(), run_id: None, delivery: Delivery::Queued, reason: Some(reason.into()) }, None)
         };
         if conv.state == ConversationState::Paused {
             return queue("This conversation is paused.");
@@ -715,7 +721,7 @@ pub(crate) async fn send_checked(
                 message::side_result::remember(tx, run, parent)?;
             }
             flow::next(tx, &conv.id)?;
-            return Ok((MessageSent { message_id: m.id.clone(), run_id, delivery: Delivery::Started, reason: None }, None));
+            return admit(MessageSent { message_id: m.id.clone(), run_id, delivery: Delivery::Started, reason: None }, None);
         }
         if mode == SendMode::Queue {
             // The composer also selects Queue to protect another person's work.
@@ -759,7 +765,7 @@ pub(crate) async fn send_checked(
             return queue(why);
         }
         let (sent, push) = route::prepare(tx, &m, &r, &c.actor)?;
-        Ok((sent, Some(push)))
+        admit(sent, Some(push))
     })?;
     if let Some(push) = steer {
         push.offer(&live, &mut sent);

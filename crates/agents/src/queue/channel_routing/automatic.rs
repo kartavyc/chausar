@@ -85,18 +85,49 @@ impl Admission {
     pub(crate) fn duplicate(&self, c: &Ctx, tx: &Tx, room: &str) -> Result<Option<MessageSent>> {
         let Some(key) = &self.request_key else { return Ok(None) };
         let ws = c.workspace()?;
-        let old: Option<(String, String)> = tx.query_row(
-            "SELECT id, fingerprint FROM channel_route_requests WHERE workspace_id=? AND conversation_id=? AND request_key=?",
-            [ws, room, key],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        ).optional()?;
-        let Some((id, fingerprint)) = old else { return Ok(None) };
+        let old = tx
+            .query_row(
+                "SELECT id, fingerprint, NULL, 1 FROM channel_route_requests
+               WHERE workspace_id=?1 AND conversation_id=?2 AND request_key=?3
+             UNION ALL
+             SELECT f.message_id, f.fingerprint, f.response,
+                    EXISTS(SELECT 1 FROM messages WHERE conversation_id=?2 AND id=f.message_id)
+                 OR EXISTS(SELECT 1 FROM queued_messages WHERE conversation_id=?2 AND id=f.message_id)
+               FROM channel_continuations f JOIN conversations c ON c.id=f.conversation_id
+               WHERE c.workspace_id=?1 AND c.id=?2 AND f.request_key=?3",
+                [ws, room, key],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                        r.get::<_, bool>(3)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((id, fingerprint, response, present)) = old else { return Ok(None) };
         conversation::channel::writer(tx, c, ws)?;
         crate::access::check_chat(tx, ws, &Hand::of(tx, &c.actor)?.people(), room)?;
-        if self.fingerprint != fingerprint {
+        if !present || self.fingerprint != fingerprint {
             return Err(changed());
         }
-        Ok(Some(accepted(id)))
+        Ok(Some(match response {
+            Some(saved) => serde_json::from_str(&saved)?,
+            None => accepted(id),
+        }))
+    }
+
+    /// Keep the admission outcome, never the prompt. A queued follow-up may
+    /// move to the transcript or be cancelled before its writer reconnects.
+    pub(crate) fn remember_follow_up(&self, tx: &Tx, room: &str, sent: &MessageSent) -> Result<()> {
+        let Some(key) = &self.request_key else { return Ok(()) };
+        tx.execute(
+            "INSERT INTO channel_continuations(conversation_id, request_key, fingerprint, message_id, response)
+             VALUES(?,?,?,?,?)",
+            params![room, key, self.fingerprint, sent.message_id, serde_json::to_string(sent)?],
+        )?;
+        Ok(())
     }
 
     pub(crate) fn enqueue(

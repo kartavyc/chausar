@@ -56,6 +56,9 @@ async fn a_confirmed_specialist_keeps_the_same_task_for_a_quoted_assignment_and_
     assert_eq!(card["agent_id"], agents[1]);
     assert_eq!(card["run_id"], root);
     assert!(card["parent_id"].is_null());
+    let initial = transcript(&d, &chat).await;
+    let notice = initial.iter().find(|m| m["sender"]["kind"] == "chausar").unwrap();
+    assert!(notice["parts"].as_array().unwrap().iter().any(|p| p["kind"] == "task" && p["id"] == task));
 
     let quoted = json!({"conversation_id":chat,"text":"Check the west site.","reply_to":original});
     let unpaired = d.owner().with_actor(Actor::Person { device_id: "unpaired".into(), role: Role::Member });
@@ -79,14 +82,22 @@ async fn a_confirmed_specialist_keeps_the_same_task_for_a_quoted_assignment_and_
 
     let mut settings = d.ok("conversations.channel", json!({"id":chat})).await;
     settings["automatic_routing"] = json!(true);
+    settings["handoff_limit"] = json!(2);
     d.ok("conversations.set_channel", settings).await;
     let words = "Go on with the revised plan";
     assert_eq!(d.ok(REVIEW, draft(&chat, &agents, words)).await["kind"], "addressed");
-    let continued = d
-        .ok(SEND, json!({"conversation_id":chat,"text":words,"request_id":uuid::Uuid::new_v4().to_string()}))
-        .await;
+    let request = json!({"conversation_id":chat,"text":words,"request_id":uuid::Uuid::new_v4().to_string()});
+    let continued = d.ok(SEND, request.clone()).await;
     assert_eq!(continued["run_id"], root);
     d.until(&root, "done").await;
+    // The open task that made the original send deterministic no longer exists.
+    // A lost-response retry must not turn the same words into a new selection.
+    let before = transcript(&d, &chat).await;
+    assert_eq!(d.ok(SEND, request.clone()).await, continued);
+    assert_eq!(transcript(&d, &chat).await, before);
+    let mut edited = request;
+    edited["text"] = json!("Give this to someone else.");
+    assert_eq!(d.call(SEND, edited).await.unwrap_err().code, Code::Conflict);
     let card = d.ok("tasks.get", json!({"id":task})).await;
     assert_eq!(card["state"], "done");
     assert_eq!(card["result"], "Plan ready.");

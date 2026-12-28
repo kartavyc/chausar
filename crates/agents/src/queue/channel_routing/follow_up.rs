@@ -51,17 +51,23 @@ fn referenced(db: &Connection, chat: &Conversation, id: &str) -> Result<Option<R
             }
             _ => return Ok(None),
         };
-        if automatic::pending(db, request)? {
-            return Err(choose_recipient());
-        }
-        run::many(
+        let runs = run::many(
             db,
             "workspace_id=?1 AND conversation_id=?2 AND channel_request_id=?3 AND kind='chat'
              AND parent_run_id IS NULL AND automatic_handoff=0 AND EXISTS (
                 SELECT 1 FROM run_inputs i WHERE i.run_id=runs.id AND i.kind=?4 AND i.ref=?3
              ) LIMIT 2",
             params![chat.workspace_id, chat.id, request, kind::MESSAGE],
-        )?
+        )?;
+        if runs.is_empty() && db.prepare_cached(
+            "SELECT 1 FROM channel_route_requests WHERE id=?1 AND workspace_id=?2 AND conversation_id=?3
+             UNION ALL SELECT 1 FROM messages m JOIN message_parts p ON p.message_id=m.id
+             WHERE m.reply_to=?1 AND m.workspace_id=?2 AND m.conversation_id=?3 AND p.idx=0 AND p.item=?4
+             LIMIT 1",
+        )?.exists(params![request, chat.workspace_id, chat.id, MARK])? {
+            return Err(choose_recipient());
+        }
+        runs
     };
     if runs.len() > 1 {
         return Err(choose_recipient());
