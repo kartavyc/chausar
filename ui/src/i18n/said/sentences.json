@@ -1305,6 +1305,10 @@
       "crate": "content"
     },
     {
+      "text": "After the first check, only new or updated items that meet these conditions count. {settings}",
+      "crate": "workflows"
+    },
+    {
       "text": "After the owner said yes, what it is about changed, so nothing was done.",
       "crate": "kernel"
     },
@@ -3749,6 +3753,10 @@
       "crate": "careers"
     },
     {
+      "text": "Check the item field names.",
+      "crate": "workflows"
+    },
+    {
       "text": "Check the key limit in OpenRouter or choose a lower-cost model.",
       "crate": "providers"
     },
@@ -4338,6 +4346,10 @@
     },
     {
       "text": "Choose a named source for this private note.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose a new task that can start right away.",
       "crate": "agents"
     },
     {
@@ -10549,6 +10561,10 @@
       "crate": "market"
     },
     {
+      "text": "Narrow the result to 2000 items or fewer.",
+      "crate": "workflows"
+    },
+    {
       "text": "Natural voiceover in many languages and voices.",
       "crate": "content"
     },
@@ -11327,6 +11343,10 @@
     {
       "text": "Only an agent can request this folder review.",
       "crate": "connect"
+    },
+    {
+      "text": "Only an agent in an active main chat can delegate a background task.",
+      "crate": "agents"
     },
     {
       "text": "Only an agent or a workflow can run a set of browser steps.",
@@ -19817,6 +19837,10 @@
       "crate": "agents"
     },
     {
+      "text": "The check found too many items.",
+      "crate": "workflows"
+    },
+    {
       "text": "The check has nothing to compare.",
       "crate": "workflows"
     },
@@ -21630,6 +21654,10 @@
     },
     {
       "text": "The team or its folders changed. Review them and try again.",
+      "crate": "agents"
+    },
+    {
+      "text": "The teammate can keep working after this reply. Follow the result in the chat’s background tasks.",
       "crate": "agents"
     },
     {
@@ -24297,6 +24325,14 @@
       "crate": "agents"
     },
     {
+      "text": "Track items in a repeating check for changes to records or a read result.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Tracked items",
+      "crate": "workflows"
+    },
+    {
       "text": "Transcribe on this computer without saving audio",
       "crate": "content"
     },
@@ -24947,6 +24983,10 @@
     {
       "text": "Use names like Enter, Tab, Escape, ArrowDown, or a single character.",
       "crate": "browser"
+    },
+    {
+      "text": "Use one ID and up to 4 different fields. Each name can have up to 100 characters.",
+      "crate": "workflows"
     },
     {
       "text": "Use one of: title, state, created_at, updated_at, {value}.",

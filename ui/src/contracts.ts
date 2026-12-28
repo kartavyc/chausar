@@ -4165,7 +4165,7 @@ export type CustomerEdit = {
   id: string;
   /** The version returned by objects.get or objects.query. */
   version: number;
-  /** Customer or lead fields to change. Tags replace the previous list. */
+  /** Fields to change. For a lead, set source to a choice from objects.type_get or null to clear it. For a customer, tags replace the previous list; [] clears it. */
   fields?: Record<string, unknown>;
   /** A lifecycle event listed by objects.type_get. */
   event?: string | null;
@@ -5529,8 +5529,10 @@ export type Facts = {
 export type Fallback = {
   /** Tried in this order. Empty switches it off. */
   providers: Pick[];
-  /** Exact saved order seen by the editor, including model and thinking level. */
+  /** Exact saved order, including model and thinking level. Required to add recipients after initial setup, even if the list has since been cleared. */
   previous?: Choice[] | null;
+  /** With previous, the backup_revision for each new or changed pick, in order. */
+  reviewed?: string[] | null;
 };
 
 /** One answer the owner approved. */
@@ -13627,6 +13629,8 @@ export type Provider = {
   /** Who is signed in. Hidden from agents. */
   account?: string | null;
   base_url?: string | null;
+  /** Owner-only review of this account for automatic backups in the current workspace. */
+  backup_revision?: string | null;
   models: ModelInfo[];
   /** Exact models that can make a single decision under a known price bound. */
   approval_review_models?: string[];
@@ -15408,7 +15412,9 @@ export type RoutineCheck = {
   /** The part of the result to look at, such as `rows`. All of it unless set. */
   look_at?: string | null;
   only_if?: OnlyIf;
-  /** For `matches`: comparisons on the result. All must hold. */
+  /** For recurring reads, the item ID path followed by up to four fields to compare. Dotted paths are relative to each object. The first check and removals stay quiet. */
+  track?: string[];
+  /** All must hold on a new or updated tracked item, or on the whole result for untracked `matches`. */
   where?: FieldMatch[];
 };
 
@@ -18416,6 +18422,8 @@ export type TaskDelegate = {
   due_at?: number | null;
   depends_on?: string[];
   budget?: Budget | null;
+  /** In a main chat, let a new task start now and keep running after your reply. No id or dependencies. The result stays in the chat's background tasks. */
+  background?: boolean;
 };
 
 export type TaskEvent = "hold" | "release" | "start" | "stick" | "finish" | "fail" | "cancel" | "reopen";
