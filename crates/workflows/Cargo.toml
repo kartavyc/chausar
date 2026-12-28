@@ -22,7 +22,7 @@ croner = "5"
 futures.workspace = true
 hex.workspace = true
 hmac = "0.13"
-minijinja = { version = "3.1", default-features = false, features = ["builtins", "serde", "fuel", "json", "preserve_order", "debug", "adjacent_loop_items", "std_collections"] }
+minijinja = { version = "3.1", default-features = false, features = ["builtins", "serde", "fuel", "json", "preserve_order", "debug", "adjacent_loop_items", "std_collections", "unstable_machinery"] }
 reqwest.workspace = true
 rquickjs = "0.15"
 schemars.workspace = true

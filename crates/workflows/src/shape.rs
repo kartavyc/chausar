@@ -137,20 +137,59 @@ impl Shape {
                     || (v.get("properties").is_none() && v.get("type").is_none_or(|t| t == "object"))
             })
     }
-    fn child(&self, at: Value) -> Shape {
+    pub(crate) fn schema(&self) -> &Value {
+        &self.at
+    }
+    pub(crate) fn reference(&self) -> Option<Self> {
+        let pointer = self.at.get("$ref")?.as_str()?.strip_prefix('#')?;
+        Some(self.child(self.root.pointer(pointer)?.clone()))
+    }
+    pub(crate) fn child(&self, at: Value) -> Shape {
         Shape { root: self.root.clone(), at, exact: self.exact }
     }
     pub fn look(&self, path: &[&str]) -> Look {
+        self.look_at(path, 0)
+    }
+    fn look_at(&self, path: &[&str], depth: usize) -> Look {
         let Some((first, rest)) = path.split_first() else { return Look::Known(self.clone()) };
+        if depth > 24 {
+            return Look::Unknown;
+        }
+        if let Some(reference) = self.reference() {
+            return reference.look_at(path, depth + 1);
+        }
+        for key in ["anyOf", "oneOf"] {
+            let Some(branches) = self.at.get(key).and_then(Value::as_array) else { continue };
+            let mut known = Vec::new();
+            let mut missing = Look::Unknown;
+            for branch in branches {
+                match self.child(branch.clone()).look_at(path, depth + 1) {
+                    Look::Known(s) if !known.contains(&s.at) => known.push(s.at),
+                    Look::Known(_) => {}
+                    Look::Unknown => return Look::Unknown,
+                    absent @ Look::Missing(..) => missing = absent,
+                }
+            }
+            return match known.len() {
+                0 => missing,
+                1 => Look::Known(self.child(known.remove(0))),
+                _ => Look::Known(self.child(json!({"anyOf": known}))),
+            };
+        }
         if let Some((_, s)) = self.properties().into_iter().find(|(k, _)| k == first) {
-            return s.look(rest);
+            return s.look_at(rest, depth + 1);
         }
         let Some(types) = self.types() else { return Look::Unknown };
         if types.contains("object") && self.open() {
+            if self.at.get("patternProperties").is_none()
+                && let Some(other) = self.at.get("additionalProperties").filter(|v| v.is_object())
+            {
+                return self.child(other.clone()).look_at(rest, depth + 1);
+            }
             return Look::Unknown;
         }
         if types.contains("array") && first.chars().all(|c| c.is_ascii_digit()) {
-            return self.items().map_or(Look::Unknown, |s| s.look(rest));
+            return self.items().map_or(Look::Unknown, |s| s.look_at(rest, depth + 1));
         }
         Look::Missing((*first).into(), self.properties().into_iter().map(|(k, _)| k).collect())
     }
@@ -577,12 +616,27 @@ fn at_path(plan: &Plan, i: usize, path: &str, cat: &Catalog, depth: usize) -> Lo
             }
         }
         ["index"] => Look::Known(Shape::new(json!({"type": "integer"}), true)),
+        ["now" | "today"]
+        | ["workflow", "title"]
+        | ["run", "id"]
+        | ["workspace", "id" | "name" | "currency" | "timezone" | "language"] => {
+            Look::Known(Shape::new(text(), true))
+        }
+        ["workflow", "id"] => Look::Known(Shape::new(json!({"type": ["string", "null"]}), true)),
+        ["run", "dry"] => Look::Known(Shape::new(json!({"type": "boolean"}), true)),
         ["item", rest @ ..] => {
             let Some(each) = plan.scope(i) else { return Look::Unknown };
             let list = plan.node(each).config::<EachConfig>().ok().and_then(|c| c.items);
             let p = list.as_ref().and_then(Value::as_str).and_then(crate::expr::plain_path);
             match p.map(|p| at_path(plan, each, &p, cat, depth + 1)) {
-                Some(Look::Known(s)) => s.items().map_or(Look::Unknown, |s| s.look(rest)),
+                Some(Look::Known(s)) => {
+                    let path: Vec<_> = std::iter::once("0").chain(rest.iter().copied()).collect();
+                    match s.look(&path) {
+                        // An unknown list may still be iterable at run time.
+                        Look::Missing(name, _) if name == "0" => Look::Unknown,
+                        other => other,
+                    }
+                }
                 _ => Look::Unknown,
             }
         }

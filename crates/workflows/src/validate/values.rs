@@ -1,6 +1,6 @@
 //! Whether the values a step uses are there when it runs.
 
-use super::{Check, ProblemCode, Severity};
+use super::{Check, ProblemCode, Severity, input_expr};
 use crate::compare;
 use crate::def::*;
 use crate::expr;
@@ -14,9 +14,13 @@ use std::collections::HashSet;
 pub fn texts(n: &Node) -> Vec<(String, String)> {
     fn walk(at: &str, v: &Value, out: &mut Vec<(String, String)>) {
         match v {
-            Value::String(s) if at.ends_with("expression") => out.push((at.into(), format!("{{{{ {s} }}}}"))),
+            Value::String(s) if at == "until.expression" => out.push((at.into(), format!("{{{{ {s} }}}}"))),
             Value::String(s) => out.push((at.into(), s.clone())),
-            Value::Array(a) => a.iter().for_each(|x| walk(at, x, out)),
+            Value::Array(a) => {
+                for (index, x) in a.iter().enumerate() {
+                    walk(&format!("{at}.{index}"), x, out);
+                }
+            }
             Value::Object(o) => {
                 for (k, x) in o {
                     walk(&if at.is_empty() { k.clone() } else { format!("{at}.{k}") }, x, out);
@@ -31,7 +35,11 @@ pub fn texts(n: &Node) -> Vec<(String, String)> {
         if n.kind == Kind::Code && k == "code" || n.kind == Kind::Trigger {
             continue;
         }
-        walk(k, v, &mut out);
+        if let Some(s) = v.as_str().filter(|_| k == "expression" && n.kind == Kind::Condition) {
+            out.push((k.clone(), format!("{{{{ {s} }}}}")));
+        } else {
+            walk(k, v, &mut out);
+        }
     }
     out
 }
@@ -59,7 +67,7 @@ pub(super) fn references(
                 continue;
             }
         };
-        let spare = text.contains("default(") || text.contains("is defined");
+        let spare = input_expr::has_fallback(&text) || text.contains("is defined");
         for p in found {
             let parts: Vec<&str> = p.split('.').collect();
             match parts.as_slice() {
