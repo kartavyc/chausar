@@ -1,12 +1,10 @@
 //! One piece of thinking by a model outside any conversation: reviewing, summarising, learning.
 //! It sees only what it is given and has no tools unless some are passed.
 
-use crate::plan::free::{Free, KILLED};
 use crate::types::Provenance;
-use chausar_kernel::{Autonomy, Code, Ctx, Error, Result, ToolSpec};
-use chausar_providers::runtime::{Input, ToolHost, TurnEvent, TurnRequest};
+use chausar_kernel::{Code, Ctx, Error, Result, ToolSpec};
+use chausar_providers::runtime::{Input, PromptGuard, ToolHost, TurnEvent, TurnRequest};
 use chausar_providers::{Choice, ProviderHub, Resolved, RunUsage};
-use rusqlite::OptionalExtension;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,9 +13,6 @@ use tokio::sync::mpsc;
 mod scratch;
 #[cfg(unix)]
 pub(crate) use scratch::register as register_scratch;
-
-/// What a program gets to end in good order after it was told to stop.
-const GRACE: Duration = Duration::from_secs(30);
 
 pub struct NoTools;
 #[async_trait::async_trait]
@@ -56,88 +51,75 @@ enum Mode {
     Background,
 }
 
-pub async fn think(c: &Ctx, t: Think) -> Result<Thought> {
-    run(c, t, true, 2, None, Mode::Ordinary).await
+/// A goal review can be replayed, so it only gets the supplied read-only tool host.
+pub(crate) async fn review_goal(c: &Ctx, t: Think, worker_turn: u32) -> Result<Thought> {
+    let (k, id, cancel) = (c.k.clone(), t.run_id.clone(), c.cancel.clone());
+    let guard: PromptGuard = Arc::new(move || {
+        let current = k.db().read(|db| crate::run::get(db, &id))?;
+        if cancel.is_cancelled()
+            || current.state != crate::run::RunState::Checking
+            || current.turn != worker_turn
+        {
+            return Err(Error::new(Code::Cancelled, "This work was stopped."));
+        }
+        Ok(())
+    });
+    run(c, t, Some(guard), 2, None, Mode::Ordinary).await
 }
 /// A single sample cannot inherit local programs or tools from the source run.
 pub(crate) async fn text_only(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
     t.schema = None;
-    run(c, t, false, 2, None, Mode::Ordinary).await
+    run(c, t, None, 2, None, Mode::Ordinary).await
 }
 /// A text turn on the already selected client, including session-based programs.
 pub(crate) async fn text_on(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
     t.tools = None;
     t.schema = None;
-    run(c, t, false, 1, Some(client), Mode::Ordinary).await
+    run(c, t, None, 1, Some(client), Mode::Ordinary).await
 }
 /// One harness turn for a structured answer, without inherited terminal or tools.
 pub(crate) async fn review(c: &Ctx, mut t: Think) -> Result<Thought> {
     t.tools = None;
-    run(c, t, false, 1, None, Mode::Ordinary).await
+    run(c, t, None, 1, None, Mode::Ordinary).await
 }
 /// One explicit request on the account checked at dispatch. A completed
 /// response that fails its schema returns no data and cannot be acted on.
 pub(crate) async fn review_on(c: &Ctx, mut t: Think, client: Resolved) -> Result<Thought> {
     t.tools = None;
-    run(c, t, false, 1, Some(client), Mode::OneRequest).await
+    run(c, t, None, 1, Some(client), Mode::OneRequest).await
 }
 
 /// Use exactly the client checked for this background request. Resolving a
 /// default again after the check could send history to a different account.
 pub(crate) async fn background(c: &Ctx, mut t: Think, client: Resolved) -> Result<(Thought, Option<u64>)> {
     t.tools = None;
-    let answer = run(c, t, false, 1, Some(client), Mode::Background).await?;
+    let answer = run(c, t, None, 1, Some(client), Mode::Background).await?;
     let cost = answer.cost_micros;
     Ok((answer, cost))
 }
 async fn run(
     c: &Ctx,
     t: Think,
-    inherit: bool,
+    prompt_guard: Option<PromptGuard>,
     attempts: u32,
     mut client: Option<Resolved>,
     mode: Mode,
 ) -> Result<Thought> {
     let hub =
         c.k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
-    // Thinking about work that may not use the runtime's own tools may not either.
-    let may = inherit
-        && c.read(|db| {
-            let free = db.query_row("SELECT tools IS NULL FROM runs WHERE id=?", [&t.run_id], |r| r.get(0));
-            Ok(free.optional()?.unwrap_or(true))
-        })?;
     let mut prompt = t.prompt.clone();
     let mut last = String::new();
     let mut attempt = 0;
     let bounded = matches!(mode, Mode::Background);
     while attempt < attempts {
+        if let Some(check) = &prompt_guard {
+            check()?;
+        }
         let r = match client.take() {
             Some(r) => r,
             None => hub.resolve(&c.k, c.workspace()?, &t.choice)?,
         };
-        // Work that may not change anything now is thought about without them too (`plan`).
-        let agent = t.agent_id.as_deref().unwrap_or_default();
-        let mut free = if may && r.runtime.capabilities().executes {
-            Free::take(&c.k, agent, &t.run_id).await?
-        } else {
-            None
-        };
-        if may {
-            let (allowed, working) = c.read(|db| {
-                let run = crate::run::get(db, &t.run_id)?;
-                Ok((
-                    crate::agent::autonomy(db, agent, &run.id)? > Autonomy::Suggest,
-                    run.state == crate::run::RunState::Checking,
-                ))
-            })?;
-            if !working {
-                return Err(Error::new(Code::Cancelled, "This work was stopped."));
-            }
-            if !allowed {
-                free = None;
-            }
-        }
         let cancel = c.cancel.child_token();
         // An empty folder: whatever this runtime can do by itself, there is nothing here to touch.
         let scratch = scratch::Scratch::new(c)?;
@@ -174,55 +156,25 @@ async fn run(
             history: vec![],
             session: None,
             reopen: None,
-            prompt_guard: None,
+            prompt_guard: prompt_guard.clone(),
             cwd: scratch.path().to_owned(),
             extra_dirs: vec![],
             mcp: lease.as_ref().map(|l| l.address.clone()),
             tools,
             output_schema: t.schema.clone().filter(|_| native),
             network: false,
-            own_tools: free.is_some(),
-            cancel: cancel.clone(),
+            own_tools: false,
+            cancel,
             steer,
         };
-        let (mut again, mut killed) = (false, false);
-        let out = {
-            let work = tokio::time::timeout(Duration::from_secs(600), async {
-                match mode {
-                    Mode::Ordinary => r.runtime.turn(req, events).await,
-                    Mode::OneRequest => r.runtime.turn_once(req, events).await,
-                    Mode::Background => r.runtime.review_turn(req, events).await,
-                }
-            });
-            tokio::pin!(work);
-            let shut = async {
-                match free.as_mut() {
-                    Some(f) => f.over().await,
-                    None => std::future::pending().await,
-                }
-            };
-            tokio::select! {
-                out = &mut work => {
-                    killed = out.is_err();
-                    out
-                }
-                _ = shut => {
-                    again = true;
-                    cancel.cancel();
-                    match tokio::time::timeout(GRACE, &mut work).await {
-                        Ok(out) => out,
-                        Err(_) => {
-                            killed = true;
-                            Ok(Err(Error::new(Code::Cancelled, "This was stopped.")))
-                        }
-                    }
-                }
+        let out = tokio::time::timeout(Duration::from_secs(600), async {
+            match mode {
+                Mode::Ordinary => r.runtime.turn(req, events).await,
+                Mode::OneRequest => r.runtime.turn_once(req, events).await,
+                Mode::Background => r.runtime.review_turn(req, events).await,
             }
-        };
-        if free.is_some() && killed {
-            tokio::time::sleep(KILLED).await; // it would not end by itself
-        }
-        drop(free); // the program is gone
+        })
+        .await;
         drain.abort();
         drop(lease);
         drop(scratch);
@@ -231,13 +183,6 @@ async fn run(
         if let Some(s) = out.as_ref().ok().and_then(|e| e.session.clone()).or(opened) {
             let ws = c.workspace()?;
             c.k.db().write(|tx| crate::session::leave(tx, ws, &r.provider_id, &s, None))?;
-        }
-        if again
-            && out.is_err()
-            && !c.cancel.is_cancelled()
-            && c.read(|db| Ok(crate::run::get(db, &t.run_id)?.state == crate::run::RunState::Checking))?
-        {
-            continue; // the plan comes first now, so it thinks again without tools of its own
         }
         hub.report_turn(&c.k, &r, out.as_ref().err())?;
         let e = out?;

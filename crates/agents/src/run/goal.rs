@@ -265,7 +265,7 @@ async fn by_reviewer(
             "properties": { "number": { "type": "integer" }, "met": { "type": "boolean" }, "evidence": { "type": "string" } }
         } } }
     });
-    let t = brain::think(
+    let t = brain::review_goal(
         c,
         Think {
             run_id: run.id.clone(),
@@ -277,6 +277,7 @@ async fn by_reviewer(
             schema: Some(schema),
             tools: Some(Arc::new(Toolbox::new(c.clone(), a, run, None)?)),
         },
+        run.turn,
     )
     .await?;
     let data = t.data.unwrap_or_default();
