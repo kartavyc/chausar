@@ -2745,6 +2745,10 @@
       "crate": "agents"
     },
     {
+      "text": "Change Git commit credit",
+      "crate": "agents"
+    },
+    {
       "text": "Change Slack channel settings",
       "crate": "connect"
     },
@@ -4787,6 +4791,10 @@
     {
       "text": "Choose no updates, one or three a day.",
       "crate": "business"
+    },
+    {
+      "text": "Choose on or off for this server.",
+      "crate": "agents"
     },
     {
       "text": "Choose one AI for every agent",
@@ -7435,6 +7443,10 @@
     {
       "text": "Gets it",
       "crate": "connect"
+    },
+    {
+      "text": "Git commit credit changed. Reload it before saving.",
+      "crate": "agents"
     },
     {
       "text": "Git is not installed on this computer.",
@@ -11127,6 +11139,10 @@
     {
       "text": "Only a live workflow can run for real.",
       "crate": "workflows"
+    },
+    {
+      "text": "Only a main team chat can have a purpose or picture.",
+      "crate": "agents"
     },
     {
       "text": "Only a member or viewer can sign out here.",
@@ -15751,6 +15767,10 @@
     {
       "text": "Secrets it gets",
       "crate": "connect"
+    },
+    {
+      "text": "See Git commit credit",
+      "crate": "agents"
     },
     {
       "text": "See a campaign's calendar",
@@ -24563,6 +24583,10 @@
     {
       "text": "Use a public address. The owner can allow a host on their own network in settings.",
       "crate": "net"
+    },
+    {
+      "text": "Use a purpose of up to 280 characters on one line.",
+      "crate": "agents"
     },
     {
       "text": "Use a recent email sign-in or another passkey for this change.",

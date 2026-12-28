@@ -3205,6 +3205,15 @@ export type CommentResolve = {
 
 export type CommentState = "open" | "resolved";
 
+export type CommitAttribution = {
+  /** Null explicitly targets the server. An incomplete agent edit must never change the default. */
+  agent_id?: string | null;
+  default_on: boolean;
+  choice: CommitCredit;
+};
+
+export type CommitCredit = "default" | "on" | "off";
+
 export type Compact = {
   id: string;
   /** Run a standalone command as soon as the current reply finishes. */
@@ -3916,6 +3925,10 @@ export type ConversationCreate = {
   /** For a side conversation: the one it sits beside. It starts knowing what was said there. */
   parent_id?: string | null;
   origin?: string | null;
+  /** The owner's optional purpose for a new main team chat. */
+  purpose?: string | null;
+  /** The owner's optional 96 × 96 RGBA picture in lowercase hexadecimal. */
+  picture?: string | null;
 };
 
 export type ConversationHistoryCursor = {
@@ -6307,6 +6320,10 @@ export type Get = {
 };
 
 export type GetAgentGuidance = {
+  agent_id?: string | null;
+};
+
+export type GetCommitAttribution = {
   agent_id?: string | null;
 };
 
@@ -16453,6 +16470,11 @@ export type SetClientRequestLimit = {
   expected_per_hour: number;
 };
 
+export type SetCommitAttribution = {
+  previous: CommitAttribution;
+  choice: CommitCredit;
+};
+
 export type SetContextPolicy = {
   previous: Timing;
   timing: Timing;
@@ -21369,6 +21391,8 @@ export interface Ops {
   "agents.background_review_notice": { input: ClaimNotice; output: boolean };
   /** See background review settings (read) */
   "agents.background_reviews": { input: ReadReviews; output: ReviewStatus };
+  /** See Git commit credit (read) */
+  "agents.commit_attribution": { input: GetCommitAttribution; output: CommitAttribution };
   /** Add an agent (admin) */
   "agents.create": { input: AgentCreate; output: Agent };
   /** See defaults for new agents (read) */
@@ -21421,6 +21445,8 @@ export interface Ops {
   "agents.server_limit": { input: Empty; output: ServerAgentLimit };
   /** Change background review settings (admin) */
   "agents.set_background_reviews": { input: SetReviews; output: ReviewStatus };
+  /** Change Git commit credit (admin) */
+  "agents.set_commit_attribution": { input: SetCommitAttribution; output: CommitAttribution };
   /** Set defaults for new agents (admin) */
   "agents.set_defaults": { input: SetAgentDefaults; output: NewAgentDefaults };
   /** Change shared agent instructions and style (admin) */
