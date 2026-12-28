@@ -13741,6 +13741,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review allowed email for a chat run",
+      "crate": "connect"
+    },
+    {
       "text": "Review an IMAP folder change",
       "crate": "connect"
     },
@@ -14321,6 +14325,10 @@
       "crate": "agents"
     },
     {
+      "text": "Save your chat colour",
+      "crate": "server"
+    },
+    {
       "text": "Save your private shared page notes",
       "crate": "dashboards"
     },
@@ -14863,6 +14871,10 @@
     {
       "text": "See background review settings",
       "crate": "agents"
+    },
+    {
+      "text": "See chat colours in this workspace",
+      "crate": "server"
     },
     {
       "text": "See defaults for new agents",
@@ -21839,6 +21851,10 @@
     {
       "text": "This merge was made before Chausar kept what a merge moved, so it cannot be undone.",
       "crate": "business"
+    },
+    {
+      "text": "This message already has a delivery schedule.",
+      "crate": "connect"
     },
     {
       "text": "This message changed or is on hold. Check the queue again.",

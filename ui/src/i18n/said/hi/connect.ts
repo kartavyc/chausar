@@ -970,6 +970,8 @@ export const hi: Words = {
     "इस व्यक्ति ने भुलाए जाने को नहीं कहा, या वह पहले ही हट चुका है।",
   "This server does not ask for a sign-in.": "यह सर्वर साइन इन नहीं माँगता।",
   "This service has no device sign-in.": "इस सेवा में डिवाइस से साइन इन नहीं है।",
+  "Review allowed email for a chat run": "इस चैट में भेजने की अनुमति वाले ईमेल की समीक्षा करें",
+  "This message already has a delivery schedule.": "यह संदेश भेजने का समय पहले ही तय है।",
   "Throw away a draft": "मसौदा फेंक दें",
   "Try again in a minute.": "एक मिनट बाद फिर कोशिश करें।",
   "Try again in a moment.": "थोड़ी देर में फिर कोशिश करें।",

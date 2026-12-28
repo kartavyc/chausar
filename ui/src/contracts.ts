@@ -468,6 +468,18 @@ export type AgentGuidance = {
 /** How far a person may go with one agent. Each level includes the ones before it. */
 export type AgentLevel = "none" | "view" | "chat" | "manage";
 
+/** Delivery details for a request that was allowed by an agent email rule. Never return the delivery job, its authority, or the full message metadata. */
+export type AgentMailCard = {
+  id: string;
+  thread_id: string;
+  recipient: string;
+  subject?: string | null;
+  text: string;
+  state: OutboxState;
+  scheduled_for?: number | null;
+  error?: string | null;
+};
+
 export type AgentMessage = {
   /** Teammate's name or id. */
   to: string;
@@ -2419,6 +2431,24 @@ export type ChatAudience = {
   review?: TeamAccess | null;
 };
 
+export type ChatColourChange = {
+  /** A #rrggbb colour, or an empty string for the default. */
+  colour: string;
+  revision: string;
+};
+
+export type ChatColourPreference = {
+  colour?: string | null;
+  revision: string;
+};
+
+export type ChatColours = {
+  owner?: string | null;
+  /** Colours by the same device IDs already used for chat attribution. */
+  members: Record<string, string>;
+  own?: ChatColourPreference | null;
+};
+
 export type ChatData = {
   spec: unknown;
   conversation_id: string;
@@ -4264,11 +4294,13 @@ export type DirectPeer = {
   latest: number;
   online: boolean;
   typing: boolean;
+  chat_colour?: string | null;
 };
 
 export type DirectPeople = {
   me: string;
   peers: DirectPeer[];
+  chat_colour?: string | null;
 };
 
 export type DirectPost = {
@@ -21676,6 +21708,8 @@ export interface Ops {
   "follow_ups.decide": { input: PersonalFollowUpChange; output: PersonalFollowUpDecision };
   /** Read your follow-up decisions (read) */
   "follow_ups.state": { input: PersonalFollowUpQuery; output: PersonalFollowUpState };
+  /** Review allowed email for a chat run (read) */
+  "inbox.agent_mail": { input: ById; output: AgentMailCard[] };
   /** Assign a conversation (write) */
   "inbox.assign": { input: Assign; output: Thread };
   /** Check the original Gmail Sent folder (fetch) */
@@ -22272,10 +22306,14 @@ export interface Ops {
   "outreach.verify_direct_answer": { input: DirectAnswer; output: DirectAnswerCheck };
   /** Check who can read workspace chats (read) */
   "people.audiences": { input: AudienceCheck; output: ChatAudience[] };
+  /** See chat colours in this workspace (read) */
+  "people.chat_colours": { input: Empty; output: ChatColours };
   /** List people in this workspace (read) */
   "people.list": { input: Empty; output: WorkspacePerson[] };
   /** What this device may do (read) */
   "people.me": { input: Empty; output: Me };
+  /** Save your chat colour (write) */
+  "people.set_chat_colour": { input: ChatColourChange; output: ChatColourPreference };
   /** Open my team and personal chats (read) */
   "people.team_rooms": { input: Empty; output: MemberRooms | null };
   /** Recent permission decisions (read) */
