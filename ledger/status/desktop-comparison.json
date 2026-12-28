@@ -445,13 +445,13 @@
         "id": "OB-workspace-007",
         "status": "partial",
         "file": "ui/tests/e2e/chat-team-post.spec.ts",
-        "note": "A group has separate drafts for asking agents and talking to teammates. A team post starts no AI work. A changed audience is shown before posting. Channel pictures, folders and alert controls remain incomplete."
+        "note": "Channels store a purpose, picture, lead and team. Posting to people starts no AI work. One folder shortcut and one reply switch fall short of several scoped folders and per-reader alert choices."
       },
       {
         "id": "OB-workspace-008",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-automatic-routing.spec.ts",
-        "note": "The owner can opt into a metered lead decision for otherwise unaddressed requests. Explicit mentions and human-only posts bypass it. Integrated specialist assignment and retry verification are pending."
+        "file": "crates/agents/tests/automatic_channel_routing.rs",
+        "note": "Direct mentions, manual reviews, opt-in specialist selection and one charge across a restart passed locally. A completed malformed selection now receives a definitive receipt without dispatch. Uncertain drafts after member changes and follow-ups on existing tasks remain under review."
       },
       {
         "id": "OB-workspace-009",
@@ -683,9 +683,9 @@
       },
       {
         "id": "OB-providers-022",
-        "status": "partial",
+        "status": "tested",
         "file": "crates/agents/tests/new_program.rs",
-        "note": "Explicit agent recheck finds a newly installed or updated local fixture without launching it. Automatic rediscovery from a model request or model listing remains open."
+        "note": "Local checks found a newly installed or updated program during model requests and model listing without launching it. Explicit rechecks, permission limits, concurrent discovery and stale scans were exercised."
       },
       {
         "id": "OB-providers-023",
@@ -1164,8 +1164,8 @@
       {
         "id": "OB-remote-005",
         "status": "partial",
-        "file": "crates/cli/src/deploy.rs",
-        "note": "The command installs a Linux service, checks health and issues a pairing code. Host setup and management still require the command line."
+        "file": "ui/tests/e2e/agent-computers.spec.ts",
+        "note": "The desktop presents the Linux service, pairing and recovery steps in English and Hindi. Keyboard entry from the computer picker passed locally. A live systemd installation, tunnel and remote host remain unverified."
       },
       {
         "id": "OB-remote-006",
@@ -1289,9 +1289,9 @@
       },
       {
         "id": "OB-workflows-008",
-        "status": "partial",
-        "file": "crates/engine/tests/imap_folders.rs",
-        "note": "Outlook and IMAP have selected-folder polling. Local Outlook checks cover account identity and first arrival. The mail output paths and IMAP run need joint verification."
+        "status": "tested",
+        "file": "crates/engine/tests/workflow_mail_output.rs",
+        "note": "Local mailbox tests exercised sender, folder, subject and attachment filters, automatic-reply suppression, mailbox identity, first arrival, templated replies, saving drafts and approved new messages. Live mail delivery was excluded."
       },
       {
         "id": "OB-workflows-009",
@@ -1656,8 +1656,8 @@
       {
         "id": "OB-settings-001",
         "status": "partial",
-        "file": "ui/tests/e2e/display-privacy.spec.ts",
-        "note": "Set the send shortcut and choose whether to show chat excerpts and attached photos across this app or browser profile. Titles remain visible. Chat ordering, link destination options and analytics differ."
+        "file": "ui/tests/e2e/chat-order.spec.ts",
+        "note": "The owner can set the send shortcut, chat order, excerpt privacy and local visit counts. A second window, discussions, keyboard order and older unread chats passed locally. Full action density and link destination coverage remain open."
       },
       {
         "id": "OB-settings-002",
@@ -1728,8 +1728,8 @@
       {
         "id": "OB-settings-013",
         "status": "partial",
-        "file": "ui/src/features/agents/agent.tsx",
-        "note": "Agent profiles support models, access and lifecycle actions. Advanced browser, script, email and voice controls are not all available there."
+        "file": "ui/tests/unit/agent-preferences.test.tsx",
+        "note": "Profiles show browser choice, local voice, script-key access and email approval rules. The desktop checks include changed profile grants and member restrictions. Full notification levels and agent-specific permission coverage need review."
       },
       {
         "id": "OB-settings-014",
@@ -4125,8 +4125,8 @@
         "area": "Administration",
         "name": "Enroll and sign in with an account passkey",
         "status": "partial",
-        "file": "crates/server/src/account/passkey/tests.rs",
-        "note": "Six local server checks cover enrollment, sign-in, revocation and refusal of invalid requests. Three CLI regressions cover restarts, interrupted restores and older backups. Connection switches, browser return and physical authenticator behavior still need verification.",
+        "file": "crates/server/src/account/tests/browser_passkey.rs",
+        "note": "Chromium used a virtual authenticator against the loopback page to enroll, reject an invalid signature, cancel and sign in. Server and backup tests cover revocation, interruption and older backups. Physical devices and native window handoff remain unverified.",
         "upstream": [
           "apps/web/src/components/account/PasskeySettings.tsx",
           "apps/web/src/components/account/PasskeySignIn.tsx",
@@ -4161,9 +4161,9 @@
         "id": "RZ-180",
         "area": "Administration",
         "name": "Assign an organization’s saved website login to selected bots",
-        "status": "missing",
-        "file": "crates/kernel/src/vault.rs",
-        "note": "The vault stores secrets for adapters. No organization login list with captured sessions and explicit bot grants by site was found.",
+        "status": "partial",
+        "file": "ui/tests/e2e/browser-supervised.spec.ts",
+        "note": "A host owner can assign a specific HTTPS origin in a supervised profile to an agent and revoke it. The assignments persist across reloads. Paired users, including paired owners, were denied. Only a reviewed passage can go to a designated run. This does not grant unattended access to a saved login.",
         "upstream": [
           "apps/api/src/routes/organization-vault.ts",
           "apps/web/src/pages/settings/OrganizationVaultSettings.tsx"
