@@ -37,6 +37,7 @@ pub mod own;
 mod permit;
 pub mod plan;
 pub mod queue;
+mod recap;
 pub mod redact;
 pub mod run;
 pub mod session;
@@ -195,6 +196,7 @@ impl Module for Agents {
         app_studio::register(s);
         side_work::register(s);
         next_message::register(s);
+        recap::register(s);
         year::register(s);
         heard::register(s);
         incoming_call::register(s);
