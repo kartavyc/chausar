@@ -2,13 +2,15 @@ use super::operations::{agent, assigned, check_agent, check_workspace};
 use super::provider::{FILE_LIMIT, component};
 use super::{Backend, Location, Record, Request, Response, Scope, State, same_backend, unavailable};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use chausar_kernel::{Actor, Code, Ctx, Dispatch, Effect, Error, Facts, Op, Result, Setup};
+use chausar_kernel::{Actor, Code, Ctx, Dispatch, Effect, Error, Facts, Op, Result, Setup, shown::Shown};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
+
+const WRITE: &str = "computer.machine_write_file";
 
 #[derive(Clone, Copy, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -98,7 +100,10 @@ fn used(c: &Ctx, input: &FileInput, record: &Record) -> Result<()> {
     let id = agent(c, input.agent_id.as_deref())?;
     c.write(|tx| {
         let current = access(tx, c, id)?;
-        if current.id != record.id || current.generation != record.generation {
+        if current.id != record.id
+            || current.generation != record.generation
+            || current.backend_id != record.backend_id
+        {
             return Err(Error::new(Code::Conflict, "The assigned remote computer changed."));
         }
         tx.execute("UPDATE computer_machines SET last_used_at=? WHERE id=?", params![tx.now, record.id])?;
@@ -150,52 +155,59 @@ fn write_digest(location: &Location, text: &str) -> Result<String> {
     ])?)))
 }
 
-async fn write(c: Ctx, input: WriteInput) -> Result<bool> {
+fn write_target(c: &Ctx, input: &WriteInput) -> Result<(Record, Location)> {
     if !component(&input.key) || input.text.len() > FILE_LIMIT {
         return Err(Error::invalid("Use a request key and no more than 128 KB of text."));
     }
-    let driver = prepare(&c, &input.file)?;
+    resolve(c, &input.file, false)
+}
+
+fn machine_revision(record: &Record) -> String {
+    let identity = json!([record.id, record.generation, record.backend_id]);
+    hex::encode(Sha256::digest(identity.to_string()))
+}
+
+async fn write(c: Ctx, input: WriteInput) -> Result<bool> {
+    let (record, location) = write_target(&c, &input)?;
+    let driver = same_backend(&c.k, &record)?;
     let _guard = driver.gate.lock().await;
-    let (record, location) = resolve(&c, &input.file, false)?;
     let digest = write_digest(&location, &input.text)?;
+    if let Some(agreed) = c.agreed()? {
+        let revision = machine_revision(&record);
+        if agreed.object_id.as_ref() != Some(&record.id)
+            || agreed.content.as_ref() != Some(&digest)
+            || agreed.shown.first().and_then(|line| line.digest.as_ref()) != Some(&revision)
+        {
+            return Err(Error::conflict("The assigned remote computer changed."));
+        }
+    }
     let key = format!("computer-file:{}:{}:{digest}", record.id, input.key);
     let request = json!({"id":record.id,"content":digest,"bytes":input.text.len()});
     let sent_key = key.clone();
-    c.external(
-        "computer.machine_write_file",
-        &key,
-        "Write a file on the assigned remote computer",
-        request,
-        || async {
-            if let Err(error) = used(&c, &input.file, &record) {
-                return Dispatch::Rejected(error);
-            }
-            let request = Request::WriteFile {
-                target: record.target(),
-                generation: record.generation,
-                location,
-                base64: STANDARD.encode(input.text),
-                key: sent_key,
-            };
-            match driver.call(request).await {
-                Ok(Response::Written) => Dispatch::Confirmed(json!({"written":true})),
-                Ok(Response::NotFound) => {
-                    Dispatch::Rejected(Error::not_found("remote folder", &input.file.path))
-                }
-                _ => Dispatch::Unknown(unavailable().message),
-            }
-        },
-    )
+    c.external(WRITE, &key, "Write a file on the assigned remote computer", request, || async {
+        if let Err(error) = used(&c, &input.file, &record) {
+            return Dispatch::Rejected(error);
+        }
+        let request = Request::WriteFile {
+            target: record.target(),
+            generation: record.generation,
+            location,
+            base64: STANDARD.encode(input.text),
+            key: sent_key,
+        };
+        match driver.call(request).await {
+            Ok(Response::Written) => Dispatch::Confirmed(json!({"written":true})),
+            Ok(Response::NotFound) => Dispatch::Rejected(Error::not_found("remote folder", &input.file.path)),
+            _ => Dispatch::Unknown(unavailable().message),
+        }
+    })
     .await?;
     Ok(true)
 }
 
 fn write_facts(c: &Ctx, value: serde_json::Value) -> Result<Facts> {
     let input: WriteInput = chausar_kernel::op::parse(value)?;
-    if !component(&input.key) || input.text.len() > FILE_LIMIT {
-        return Err(Error::invalid("Use a request key and no more than 128 KB of text."));
-    }
-    let (record, location) = resolve(c, &input.file, false)?;
+    let (record, location) = write_target(c, &input)?;
     same_backend(&c.k, &record)?;
     Ok(Facts {
         connector: Some("remote_computer".into()),
@@ -204,6 +216,24 @@ fn write_facts(c: &Ctx, value: serde_json::Value) -> Result<Facts> {
         content: Some(write_digest(&location, &input.text)?),
         ..Facts::default()
     })
+}
+
+async fn write_review(c: Ctx, value: serde_json::Value) -> Result<Vec<Shown>> {
+    let input: WriteInput = chausar_kernel::op::parse(value)?;
+    let (record, location) = write_target(&c, &input)?;
+    same_backend(&c.k, &record)?;
+    let label = match record.scope {
+        Scope::Private => Shown::new("Private remote computer", &record.id),
+        Scope::Shared => Shown::new("Shared remote computer", &record.id),
+    };
+    let note = "Note";
+    Ok(vec![
+        Shown { digest: Some(machine_revision(&record)), ..label },
+        Shown::new("Remote file path", format!("{}/{}", location.directory, location.path)),
+        Shown::new("Size in bytes", input.text.len().to_string()),
+        Shown::new("UTF-8 text to write", input.text),
+        Shown::new(note, "Create this file or replace its contents if it already exists."),
+    ])
 }
 
 pub(super) fn register(s: &mut Setup) {
@@ -222,10 +252,11 @@ pub(super) fn register(s: &mut Setup) {
         read,
     );
     s.ops.add(
-        Op::new(Effect::Send, "computer.machine_write_file", "Write a file to the assigned computer")
+        Op::new(Effect::Send, WRITE, "Write a file to the assigned computer")
             .describe("Write UTF-8 text to your folder or the shared folder. Use a stable key when retrying.")
             .ready(|c, value| async move { write_facts(&c, value).map(|_| ()) })
-            .facts_in(|c, value| async move { write_facts(&c, value).unwrap_or_default() }),
+            .facts_in(|c, value| async move { write_facts(&c, value).unwrap_or_default() })
+            .shows_or(write_review),
         write,
     );
 }

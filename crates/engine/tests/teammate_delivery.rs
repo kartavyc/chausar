@@ -131,12 +131,75 @@ fn counts(p: &Pair) -> (i64, i64) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn approval_covers_the_waiting_reply_reaction_and_exact_attachment_revisions() {
+    let p = desk(true, false, false).await;
+    ok(&p.owner, "permissions.save", json!({"policy":{
+        "title":"Review Ira’s messages", "rule":"ask", "scope":{"tools":[SEND],"agent_ids":[p.helper["id"]]}
+    }})).await;
+    let mut input = reply(&p);
+    input["text"] = json!("  The schedule is ready.  ");
+    input["reaction"] = json!("👍");
+    let ask = p.child.call(SEND, input.clone()).await.unwrap_err();
+    assert_eq!(ask.code, Code::ApprovalRequired);
+    let ask = ask.data.unwrap();
+    let approval_id = &ask["approval_id"];
+    let approval = ok(&p.owner, "approvals.get", json!({"id":approval_id})).await;
+    let facts = &approval["facts"];
+    let lines = facts["shown"].as_array().unwrap();
+    let line = |label: &str| lines.iter().find(|line| line["label"] == label).unwrap();
+    let sender = p.request["sender"]["agent_id"].as_str().unwrap();
+    assert_eq!(facts["recipient"], sender);
+    assert_eq!(line("Teammate recipient")["text"], format!("Chausar ({sender})").as_str());
+    assert_eq!(line("Teammate message")["text"], "The schedule is ready.");
+    assert_eq!(line("Reaction")["text"], "👍");
+    assert_eq!(line("Reply to teammate message")["text"], p.request["id"]);
+    assert_eq!(line("Note")["text"], "Send the reply and let the teammate continue their waiting work.");
+    assert!(line("File")["text"].as_str().unwrap().contains("schedule.txt"));
+    assert_eq!(line("File")["digest"], p.docs["sha256"]);
+    assert_eq!(line("Inline image attachment")["digest"], p.image["sha256"]);
+    assert!(!approval.to_string().contains("Nine sharp."));
+    assert_eq!(counts(&p), (2, 0));
+
+    let updated = ok(&p.owner, "files.write", json!({"path":"schedule.txt","text":"Ten sharp."})).await;
+    let err = p
+        .owner
+        .call("approvals.answer", json!({"id":approval_id,"seen":facts["bound"],"approve":true}))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, Code::Conflict);
+    assert_eq!(counts(&p), (2, 0));
+    let request = ok(&p.owner, "messages.get", json!({"id":p.request["id"]})).await;
+    assert!(request["reactions"].as_array().is_none_or(Vec::is_empty));
+
+    input["files"] = json!([revision(&updated)]);
+    let fresh = p.child.call(SEND, input).await.unwrap_err();
+    assert_eq!(fresh.code, Code::ApprovalRequired);
+    let fresh = fresh.data.unwrap();
+    let new_id = &fresh["approval_id"];
+    let current = ok(&p.owner, "approvals.get", json!({"id":new_id})).await;
+    assert_ne!(current["facts"]["bound"], facts["bound"]);
+    ok(&p.owner, "approvals.answer", json!({"id":new_id,"seen":current["facts"]["bound"],"approve":true}))
+        .await;
+    eventually("requester gets only the reviewed reply", || resumed(&p).is_some()).await;
+    let turn = resumed(&p).unwrap();
+    assert!(turn.text().contains("The schedule is ready."));
+    assert!(has_media(&turn.input));
+    let request = ok(&p.owner, "messages.get", json!({"id":p.request["id"]})).await;
+    assert_eq!(request["reactions"], json!([{"emoji":"👍","by":[p.helper["id"]]}]));
+    p.owner.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn exact_file_and_image_replies_have_a_receipt_and_complete_the_wait_once() {
     let p = desk(true, false, true).await;
     let child = p.brain.seen().into_iter().find(|s| s.run_id != p.parent).unwrap();
     assert!(child.text().contains(id(&p.request)));
     assert!(has_media(&child.input));
     let reaction = json!({"to":"Chausar","reply_to":p.request["id"],"reaction":"👍","wait":true});
+    let (_, review) = p.child.facts(SEND, &reaction).await.unwrap();
+    assert!(review.unread.is_none());
+    assert!(review.shown.iter().any(|line| line.text == "Add a reaction without starting new work."));
+    assert!(review.shown.iter().all(|line| line.label != "Teammate message"));
     for _ in 0..2 {
         ok(&p.child, SEND, reaction.clone()).await;
     }

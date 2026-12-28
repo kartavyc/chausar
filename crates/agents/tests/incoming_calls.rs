@@ -161,12 +161,32 @@ async fn a_one_time_approval_can_ring_but_a_new_deny_can_stop_it() {
     let d = Desk::new(Scripted::new([Step::Hang])).await;
     opt_in(&d).await;
     let actor = active_agent(&d).await;
-    let ask = actor.call(REQUEST, json!({"reason":REASON})).await.unwrap_err();
+    let ask = actor.call(REQUEST, json!({"reason":format!("  {REASON}  ")})).await.unwrap_err();
     assert_eq!(ask.code, Code::ApprovalRequired);
     assert!(d.ok(LIST, json!({})).await.is_null());
     let approval_id = text(ask.data.as_ref().unwrap(), "approval_id");
-    d.ok("approvals.answer", json!({"id":approval_id,"seen":testkit::seen(&approval_id),"approve":true}))
-        .await;
+    let pending = d.ok("approvals.get", json!({"id":approval_id})).await;
+    let facts = &pending["facts"];
+    let lines = facts["shown"].as_array().unwrap();
+    let line = |label: &str| &lines.iter().find(|line| line["label"] == label).unwrap()["text"];
+    assert_eq!(line("Call reason"), REASON);
+    assert_eq!(
+        line("Note"),
+        "Ring the owner in Chausar for up to 45 seconds. The voice chat starts only if the owner answers."
+    );
+    assert_eq!(facts["recipient"], "chausar:owner");
+    let seen = &facts["bound"];
+    assert!(seen.is_string());
+    let input = json!({"reason":"Review the sample colours instead"});
+    let edit = d.ok("approvals.preview", json!({"id":approval_id,"input":input})).await;
+    assert_ne!(&edit["bound"], seen);
+    let stale = d
+        .call("approvals.answer", json!({"id":approval_id,"seen":seen,"approve":true,"input":input}))
+        .await
+        .unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    assert!(d.ok(LIST, json!({})).await.is_null());
+    d.ok("approvals.answer", json!({"id":approval_id,"seen":seen,"approve":true})).await;
     let approved = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let approval = d.ok("approvals.get", json!({"id":approval_id})).await;
@@ -181,6 +201,10 @@ async fn a_one_time_approval_can_ring_but_a_new_deny_can_stop_it() {
     assert_eq!(approved["state"], "done", "{approved}");
     let offer = d.ok(LIST, json!({})).await;
     assert_eq!(offer["reason"], REASON);
+    assert_eq!(offer["conversation_id"], facts["object_id"]);
+    assert!(
+        line("Conversation").as_str().unwrap().ends_with(&format!("({})", text(&offer, "conversation_id")))
+    );
     permission(&d, "deny", None, None).await;
     assert!(d.ok(ANSWER, json!({"id":id(&offer)})).await.is_null());
     assert_eq!(state(&d, &offer), "cancelled");

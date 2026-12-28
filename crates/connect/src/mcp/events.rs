@@ -1,5 +1,7 @@
 //! Discover pollable event types on an owner-configured MCP HTTP connection.
 
+#[cfg(test)]
+mod review_tests;
 mod wire;
 
 use super::{McpServer, Transport, get, list, routing};
@@ -7,6 +9,7 @@ use chausar_kernel::mcp_events::{
     self, Batch, Event, EventAccess, EventDestination, McpEventWatch, POLL, PollAt, Progress, ResolveWatch,
 };
 use chausar_kernel::rusqlite::Connection;
+use chausar_kernel::shown::Shown;
 use chausar_kernel::{Actor, ById, Code, Ctx, DAY, Effect, Empty, Error, Facts, Op, Result, Setup, Tx};
 use reqwest::header::HeaderMap;
 use schemars::JsonSchema;
@@ -15,6 +18,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 const MAX_EVENTS: usize = 10;
+const LOOKBACK_DAYS: i64 = 2;
 const MAX_EVENT_BYTES: usize = 12 * 1024;
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -87,6 +91,7 @@ fn address(s: &McpServer) -> Result<&str> {
         && s.offered.is_none()
         && (s.account_of.is_none() || s.signed_in || s.account_key())
     {
+        super::check_transport(&s.transport)?;
         return Ok(url);
     }
     // Offers grant specific tools and do not grant access to events.
@@ -195,13 +200,37 @@ fn watched(ctx: &Ctx, db: &Connection, at: &PollAt) -> Result<McpEventWatch> {
     (resolve.0)(ctx, db, at)
 }
 
-async fn poll(ctx: Ctx, at: PollAt) -> Result<Value> {
+fn selection(ctx: &Ctx, at: &PollAt) -> Result<(McpEventWatch, McpServer)> {
     let ws = ctx.workspace()?;
-    let (watch, server) = ctx.read(|db| {
-        let watch = watched(&ctx, db, &at)?;
+    ctx.read(|db| {
+        let watch = watched(ctx, db, at)?;
         let server = current(db, ws, &watch.server_id, &watch.connection)?;
         Ok((watch, server))
-    })?;
+    })
+}
+
+async fn poll_review(ctx: Ctx, input: Value) -> Result<Vec<Shown>> {
+    let at: PollAt = chausar_kernel::op::parse(input)?;
+    let (watch, server) = selection(&ctx, &at)?;
+    let note = "Note";
+    // Display the configured selector. The cursor, saved headers and results are never read here.
+    let arguments = wire::redact(Value::Object(watch.arguments), &[]);
+    Ok(vec![
+        Shown::new("MCP connection", format!("{} ({})", server.title, address(&server)?)),
+        Shown::new("MCP event", &watch.name),
+        Shown::new("Scheduled routine", &at.id),
+        Shown::new("MCP event arguments", serde_json::to_string_pretty(&arguments)?),
+        Shown::new(
+            note,
+            format!(
+                "Read up to {MAX_EVENTS} events from the last {LOOKBACK_DAYS} days for this scheduled check."
+            ),
+        ),
+    ])
+}
+
+async fn poll(ctx: Ctx, at: PollAt) -> Result<Value> {
+    let (watch, server) = selection(&ctx, &at)?;
     let key = mcp_events::watch_key(&watch)?;
     let state = ctx
         .k
@@ -239,7 +268,7 @@ async fn poll(ctx: Ctx, at: PollAt) -> Result<Value> {
             "events/poll",
             json!({
                 "name": watch.name, "arguments": watch.arguments, "cursor": state.cursor,
-                "maxEvents": MAX_EVENTS, "maxAgeMs": 2 * DAY,
+                "maxEvents": MAX_EVENTS, "maxAgeMs": LOOKBACK_DAYS * DAY,
             }),
             headers,
             before,
@@ -330,19 +359,17 @@ pub(super) fn register(s: &mut Setup) {
         },
     );
     s.ops.add(
-        Op::new(Effect::Fetch, POLL, "Read events for a due routine").timeout(20).facts_in(
-            |ctx, v| async move {
+        Op::new(Effect::Fetch, POLL, "Read events for a due routine")
+            .timeout(20)
+            .facts_in(|ctx, v| async move {
                 let facts = || {
-                    ctx.read(|db| {
-                        let at: PollAt = serde_json::from_value(v)?;
-                        let watch = watched(&ctx, db, &at)?;
-                        let s = current(db, ctx.workspace()?, &watch.server_id, &watch.connection)?;
-                        Ok(scope(&s, &watch))
-                    })
+                    let at: PollAt = chausar_kernel::op::parse(v)?;
+                    let (watch, server) = selection(&ctx, &at)?;
+                    Ok(scope(&server, &watch))
                 };
                 facts().unwrap_or_else(|e| Facts { unread: Some(e), ..Default::default() })
-            },
-        ),
+            })
+            .shows_or(poll_review),
         poll,
     );
 }

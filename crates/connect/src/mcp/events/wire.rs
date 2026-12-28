@@ -93,32 +93,7 @@ impl<'a> Wire<'a> {
     }
 
     pub fn clean(&self, value: Value) -> Value {
-        match value {
-            Value::String(mut text) => {
-                for secret in &self.hidden {
-                    text = text.replace(secret, "[redacted]");
-                }
-                Value::String(text)
-            }
-            Value::Array(items) => Value::Array(items.into_iter().map(|item| self.clean(item)).collect()),
-            Value::Object(fields) => Value::Object(
-                fields
-                    .into_iter()
-                    .filter_map(|(key, value)| {
-                        if self.hidden.iter().any(|secret| key.contains(secret)) {
-                            return None;
-                        }
-                        let value = if chausar_kernel::shown::secret_field(&key) {
-                            json!("[redacted]")
-                        } else {
-                            self.clean(value)
-                        };
-                        Some((key, value))
-                    })
-                    .collect(),
-            ),
-            other => other,
-        }
+        redact(value, &self.hidden)
     }
 
     pub async fn send(
@@ -184,6 +159,35 @@ impl<'a> Wire<'a> {
             return Err(invalid_reply());
         }
         reply.get("result").cloned().ok_or_else(invalid_reply)
+    }
+}
+
+pub(super) fn redact(value: Value, hidden: &[String]) -> Value {
+    match value {
+        Value::String(mut text) => {
+            for secret in hidden {
+                text = text.replace(secret, "[redacted]");
+            }
+            Value::String(text)
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(|item| redact(item, hidden)).collect()),
+        Value::Object(fields) => Value::Object(
+            fields
+                .into_iter()
+                .filter_map(|(key, value)| {
+                    if hidden.iter().any(|secret| key.contains(secret)) {
+                        return None;
+                    }
+                    let value = if chausar_kernel::shown::secret_field(&key) {
+                        json!("[redacted]")
+                    } else {
+                        redact(value, hidden)
+                    };
+                    Some((key, value))
+                })
+                .collect(),
+        ),
+        other => other,
     }
 }
 

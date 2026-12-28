@@ -84,37 +84,46 @@ pub(super) async fn prepare(
     if files.is_empty() && images.is_empty() {
         return Ok(Vec::new());
     }
-    if files.len() + images.len() > MAX_FILES {
-        return Err(Error::invalid("Attach up to 20 files at a time."));
-    }
-    let mut seen = HashSet::new();
     let changes = c.k.db().write(|tx| {
         // Check the current source and target before touching the filesystem.
         let run = super::caller(c, tx)?;
         let to = agent::in_workspace(tx, &run.workspace_id, &to.id)?;
         let existing = super::ancestor(tx, &run, &to.id)?;
         check_parties(c, tx, &run, &to, existing.as_ref().map(|p| &p.run))?;
-        files
-            .iter()
-            .map(|r| (r, false))
-            .chain(images.iter().map(|r| (r, true)))
-            .map(|(r, image)| {
-                if !seen.insert(&r.id) {
-                    return Err(Error::invalid("Attach each file only once."));
-                }
-                let f = current(tx, &run.workspace_id, r)?;
-                if image && !f.mime.starts_with("image/") {
-                    return Err(Error::invalid("Choose an image file."));
-                }
-                Ok(f)
-            })
-            .collect::<Result<Vec<_>>>()
+        revisions(tx, &run.workspace_id, files, images)
     })?;
     let (store, ws) = (Store::new(c.k.clone()), run.workspace_id.clone());
     chausar_files::blocking(move || {
         changes.iter().map(|f| locate(&store, &ws, f).map(|(file, _)| file)).collect()
     })
     .await
+}
+
+pub(super) fn revisions(
+    db: &Connection,
+    ws: &str,
+    files: &[AttachmentRevision],
+    images: &[AttachmentRevision],
+) -> Result<Vec<File>> {
+    if files.len() + images.len() > MAX_FILES {
+        return Err(Error::invalid("Attach up to 20 files at a time."));
+    }
+    let mut seen = HashSet::new();
+    files
+        .iter()
+        .map(|r| (r, false))
+        .chain(images.iter().map(|r| (r, true)))
+        .map(|(r, image)| {
+            if !seen.insert(&r.id) {
+                return Err(Error::invalid("Attach each file only once."));
+            }
+            let f = current(db, ws, r)?;
+            if image && !f.mime.starts_with("image/") {
+                return Err(Error::invalid("Choose an image file."));
+            }
+            Ok(f)
+        })
+        .collect()
 }
 
 pub(super) fn parts(tx: &Tx, ws: &str, files: &[File]) -> Result<Vec<Part>> {

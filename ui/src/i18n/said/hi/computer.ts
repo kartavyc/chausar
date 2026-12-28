@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the computer crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Private remote computer": "निजी रिमोट कंप्यूटर",
+  "Shared remote computer": "साझा रिमोट कंप्यूटर",
+  "Remote file path": "रिमोट फ़ाइल का पथ",
+  "Size in bytes": "बाइट में आकार",
+  "UTF-8 text to write": "लिखने के लिए UTF-8 टेक्स्ट",
+  "Create this file or replace its contents if it already exists.":
+    "यह फ़ाइल बनाएँ। अगर फ़ाइल पहले से मौजूद है, तो उसकी सामग्री बदलें।",
   "Request a window control handoff": "विंडो का नियंत्रण माँगें",
   "Review one window for control": "नियंत्रण देने के लिए एक विंडो की जाँच करें",
   "Allow attended window control": "निगरानी में विंडो के नियंत्रण की अनुमति दें",

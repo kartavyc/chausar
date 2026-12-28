@@ -2,6 +2,44 @@ import type { Words } from "../../said-match";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Call reason": "कॉल का कारण",
+  "Ring the owner in Chausar for up to {number} seconds. The voice chat starts only if the owner answers.":
+    "Chausar में मालिक को {number} सेकंड तक कॉल करें। बोलकर बातचीत तभी शुरू होगी जब मालिक कॉल उठाएँगे।",
+  "Teammate recipient": "संदेश पाने वाला साथी",
+  "Teammate message": "साथी के लिए संदेश",
+  "Reply to teammate message": "इस साथी संदेश का जवाब",
+  Reaction: "प्रतिक्रिया",
+  "Inline image attachment": "संदेश में संलग्न तस्वीर",
+  "Add a reaction without starting new work.": "नया काम शुरू किए बिना प्रतिक्रिया दें।",
+  "Send the reply and let the teammate continue their waiting work.":
+    "जवाब भेजें ताकि साथी अपना रुका हुआ काम जारी रख सके।",
+  "Record the reply in the teammate conversation without starting new work.":
+    "नया काम शुरू किए बिना साथी की बातचीत में जवाब दर्ज करें।",
+  "Send the message to the teammate’s existing work.": "साथी के मौजूदा काम में संदेश भेजें।",
+  "Start work for the teammate and wait for a reply.": "साथी के लिए काम शुरू करें और जवाब का इंतज़ार करें।",
+  "Start work for the teammate without waiting for a reply.": "जवाब का इंतज़ार किए बिना साथी के लिए काम शुरू करें।",
+  "Teammate delivery changed. Review the message again.":
+    "साथी को संदेश पहुँचाने का तरीका बदल गया है। संदेश दोबारा जाँचें।",
+  "Review what deleting an agent does": "देखें कि एजेंट हटाने पर क्या होगा",
+  "The agent removal review changed.": "एजेंट हटाने की समीक्षा में बदलाव हुआ है।",
+  "Review the agent again before deleting it.": "हटाने से पहले एजेंट की फिर से समीक्षा करें।",
+  "An agent’s temporary folder could not be cleaned up.": "एजेंट का अस्थायी फ़ोल्डर साफ़ नहीं हो सका।",
+  "Try the cleanup again from Home.": "होम से सफ़ाई की फिर से कोशिश करें।",
+  "The agent’s profile and settings, including its instructions.": "एजेंट की प्रोफ़ाइल, सेटिंग और निर्देश।",
+  "Its folder of files, linked folders, shared memories, tasks, receipts and activity records.":
+    "इसका फ़ाइल फ़ोल्डर, जुड़े फ़ोल्डर, साझा यादें, काम, रसीदें और गतिविधि रिकॉर्ड।",
+  "Chausar retries cleanup of its own empty temporary folders. Folders with files are kept.":
+    "Chausar अपने खाली अस्थायी फ़ोल्डर हटाने की फिर से कोशिश करता है। जिन फ़ोल्डरों में फ़ाइलें हैं, वे बने रहते हैं।",
+  "Chausar checks this list again before deleting the agent.":
+    "एजेंट हटाने से पहले Chausar इस सूची को फिर जाँचता है।",
+  "Chat kept": "चैट बनी रहेगी",
+  "Temporary folders": "अस्थायी फ़ोल्डर",
+  Removed: "हटाया जाएगा",
+  Review: "समीक्षा",
+  "Work stopped": "यह काम रुक जाएगा",
+  "Task left unassigned": "यह काम किसी को सौंपा नहीं रहेगा",
+  "Chausar may ask providers to delete copies of removed chats and sessions it stops. Shared copies stay. Some providers archive or keep copies.":
+    "Chausar हटाई गई चैट और रोके गए सत्रों की कॉपियाँ मिटाने के लिए प्रदाताओं से कह सकता है। साझा कॉपियाँ बनी रहती हैं। कुछ प्रदाता कॉपियाँ संग्रह में रखते हैं या सहेजते हैं।",
   "An approved tool may have run.": "हो सकता है कि मंज़ूर किया गया टूल चल चुका हो।",
   "This turn stopped because the agent’s autonomy was lowered.":
     "एजेंट को अपने आप काम करने की कम छूट दी गई, इसलिए यह बारी रुक गई।",
@@ -837,8 +875,6 @@ export const hi: Words = {
   "Changed to keep it safe": "सुरक्षित रखने के लिए बदला गया",
   "Skill, waiting for you to accept it": "कौशल, आपकी स्वीकृति का इंतज़ार कर रहा है",
   Conversation: "बातचीत",
-  "Its folder of files, and conversations it shares with people or other agents.":
-    "इसका फ़ाइलों का फ़ोल्डर, और वे बातचीतें जो यह लोगों या दूसरे एजेंटों के साथ साझा करता है।",
   "Last used": "आख़िरी बार इस्तेमाल",
   "Last worked": "आख़िरी बार काम किया",
   Stays: "बना रहता है",
@@ -846,8 +882,6 @@ export const hi: Words = {
   'The routine "{r}" asks it to work and will fail from now on':
     'रूटीन "{r}" इससे काम करवाता है और अब से विफल होगा',
   "{runs} pieces of work going on in it": "इसमें चल रहे {runs} काम",
-  "{runs} pieces of work it is doing now": "इसके अभी चल रहे {runs} काम",
-  "{tasks} tasks given to it are left without anyone": "इसे दिए गए {tasks} काम बिना किसी के रह जाते हैं",
   "That skill is not this playbook's, so it was not changed.":
     "वह स्किल इस प्लेबुक की नहीं है, इसलिए उसे बदला नहीं गया।",
   '"{title}", work by {agent} in "{place}"': '"{title}", {agent} का काम, "{place}" में',

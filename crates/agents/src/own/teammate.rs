@@ -1,5 +1,6 @@
 //! Teammate messages and replies use the same work thread and waiting run as text messages.
 
+mod review;
 mod transfer;
 
 use crate::access;
@@ -187,7 +188,7 @@ fn react(tx: &Tx, m: &Message, who: &str, emoji: &str) -> Result<()> {
     Ok(())
 }
 
-async fn pass_on(c: Ctx, i: AgentMessage) -> Result<TeammateReceipt> {
+fn words(i: &AgentMessage) -> Result<(&str, Option<&str>, bool)> {
     let text = i.text.trim();
     let reaction = i.reaction.as_deref().map(str::trim);
     let attached = !i.files.is_empty() || !i.images.is_empty();
@@ -200,6 +201,65 @@ async fn pass_on(c: Ctx, i: AgentMessage) -> Result<TeammateReceipt> {
             return Err(Error::invalid("Choose the teammate message to react to."));
         }
     }
+    Ok((text, reaction, attached))
+}
+
+fn check_recipient(tx: &Tx, run: &Run, target: &Agent) -> Result<Agent> {
+    let ws = &run.workspace_id;
+    let me = agent::in_workspace(tx, ws, &run.agent_id)?;
+    if target.id == me.id {
+        return Err(Error::invalid("That is you."));
+    }
+    if !active(target) || !active(&me) {
+        return Err(Error::new(Code::NotAllowedNow, format!("{} is not taking messages now.", target.name)));
+    }
+    let people = access::of_run(tx, &run.id)?;
+    access::check(tx, ws, &people, &target.id)?;
+    access::check_chat(tx, ws, &people, &run.conversation_id)?;
+    if !access::run_is_allowed(tx, run)? {
+        return Err(work_ended());
+    }
+    Ok(me)
+}
+
+struct Delivery {
+    parent: Option<Ancestor>,
+    request: Option<Message>,
+    record_reply: bool,
+}
+
+fn delivery(tx: &Tx, run: &Run, target: &Agent, i: &AgentMessage) -> Result<Delivery> {
+    let (text, reaction, attached) = words(i)?;
+    let parent = ancestor(tx, run, &target.id)?;
+    let request = request(tx, run, target)?;
+    if let Some(id) = &i.reply_to
+        && request.as_ref().is_none_or(|m| &m.id != id)
+    {
+        return Err(Error::not_found("message", id));
+    }
+    let record_reply =
+        i.reply_to.is_some() || attached || parent.as_ref().is_some_and(|p| p.reference.is_none());
+    if let Some(m) = &request
+        && record_reply
+        && !pair(tx, &run.workspace_id, &m.conversation_id, &run.agent_id, &target.id)?
+    {
+        return Err(chausar_kernel::people::nothing_here());
+    }
+    if !(reaction.is_some() && text.is_empty() && !attached)
+        && let Some(p) = &parent
+    {
+        if p.reference.is_some() && p.wait.is_none() {
+            return Err(Error::conflict("That message is no longer waiting."));
+        }
+        if attached && (request.is_none() || p.reference.is_none()) {
+            return Err(unavailable());
+        }
+    }
+    Ok(Delivery { parent, request, record_reply })
+}
+
+async fn pass_on(c: Ctx, i: AgentMessage) -> Result<TeammateReceipt> {
+    let (text, reaction, attached) = words(&i)?;
     let (run, to) = c.read(|db| {
         let run = caller(&c, db)?;
         let to = agent::find(db, &run.workspace_id, &i.to)?;
@@ -218,37 +278,12 @@ async fn pass_on(c: Ctx, i: AgentMessage) -> Result<TeammateReceipt> {
         {
             return Err(Error::not_found("agent", &i.to));
         }
-        let me = agent::in_workspace(tx, ws, &run.agent_id)?;
-        if target.id == me.id {
-            return Err(Error::invalid("That is you."));
+        let me = check_recipient(tx, &run, &target)?;
+        let delivery = delivery(tx, &run, &target, &i)?;
+        if let Some(agreed) = &agreed {
+            review::hold(agreed, &target, &i, &delivery, &files)?;
         }
-        if !active(&target) || !active(&me) {
-            return Err(Error::new(
-                Code::NotAllowedNow,
-                format!("{} is not taking messages now.", target.name),
-            ));
-        }
-        let people = access::of_run(tx, &run.id)?;
-        access::check(tx, ws, &people, &target.id)?;
-        access::check_chat(tx, ws, &people, &run.conversation_id)?;
-        if !access::run_is_allowed(tx, &run)? {
-            return Err(work_ended());
-        }
-        let parent = ancestor(tx, &run, &target.id)?;
-        let request = request(tx, &run, &target)?;
-        if let Some(id) = &i.reply_to
-            && request.as_ref().is_none_or(|m| &m.id != id)
-        {
-            return Err(Error::not_found("message", id));
-        }
-        let record_reply =
-            i.reply_to.is_some() || attached || parent.as_ref().is_some_and(|p| p.reference.is_none());
-        if let Some(m) = &request
-            && record_reply
-            && !pair(tx, ws, &m.conversation_id, &me.id, &target.id)?
-        {
-            return Err(chausar_kernel::people::nothing_here());
-        }
+        let Delivery { parent, request, record_reply } = delivery;
         if let (Some(m), Some(emoji)) = (&request, reaction) {
             react(tx, m, &me.id, emoji)?;
             if text.is_empty() && !attached {
@@ -269,12 +304,6 @@ async fn pass_on(c: Ctx, i: AgentMessage) -> Result<TeammateReceipt> {
             parts.extend(transfer::parts(tx, ws, &files)?);
         }
         if let Some(parent) = parent {
-            if parent.reference.is_some() && parent.wait.is_none() {
-                return Err(Error::conflict("That message is no longer waiting."));
-            }
-            if attached && (request.is_none() || parent.reference.is_none()) {
-                return Err(unavailable());
-            }
             let message_id = if let Some(m) = &request
                 && record_reply
             {
@@ -387,7 +416,8 @@ pub(super) fn register(o: &mut Registry) {
     o.add(
         Op::write(TOOL, "Message a teammate")
             .describe("Tell or ask a teammate something. Set wait when you need a result. Reply once using reply_to from the request; do not send an acknowledgement. To react without waking the teammate, give reply_to and reaction. To share files or inline images, choose exact workspace file ids, versions and sha256 hashes. For a tracked task use tasks.delegate.")
-            .facts_in(facts),
+            .facts_in(facts)
+            .shows_or(review::show),
         pass_on,
     );
 }

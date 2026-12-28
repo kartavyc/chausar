@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "MCP connection": "MCP कनेक्शन",
+  "MCP event": "MCP घटना",
+  "MCP event arguments": "MCP घटना के लिए भेजी जाने वाली जानकारी",
+  "Scheduled routine": "तय समय का रूटीन",
+  "Read up to {max_events} events from the last {lookback_days} days for this scheduled check.":
+    "तय समय की इस जाँच के लिए पिछले {lookback_days} दिनों की अधिकतम {max_events} घटनाएँ पढ़ें।",
   "Only the owner on this computer can review caller replies.":
     "सिर्फ़ इस कंप्यूटर पर मौजूद मालिक कॉलर के जवाब की समीक्षा कर सकते हैं।",
   "Caller replies are available for approved outgoing calls.":

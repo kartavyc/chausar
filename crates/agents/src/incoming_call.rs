@@ -4,6 +4,7 @@ use crate::{access, agent, conversation, only, plan, queue, redact, run, side_wo
 use chausar_kernel::{
     Actor, ById, Code, Ctx, Dispatch, Effect, Empty, Error, Event, Facts, JobCtx, JobHandler, Kernel, MINUTE,
     Ms, NewEvent, NewJob, Op, Outcome, Result, Setup, Subscriber, Tx, base, enum_col, hold, new_id, policy,
+    shown::Shown,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -182,6 +183,21 @@ fn facts(r: &run::Run, reason: &str) -> Facts {
     }
 }
 
+async fn call_review(c: Ctx, input: serde_json::Value) -> Result<Vec<Shown>> {
+    let input: CallRequest = chausar_kernel::op::parse(input)?;
+    let reason = reason(&input)?;
+    c.read(|db| {
+        let r = caller(&c, db)?;
+        let chat = conversation::in_workspace(db, &r.workspace_id, &r.conversation_id)?;
+        let note = "Note";
+        Ok(vec![
+            Shown::new("Conversation", format!("{} ({})", chat.title, chat.id)),
+            Shown::new("Call reason", reason),
+            Shown::new(note, format!("Ring the owner in Chausar for up to {} seconds. The voice chat starts only if the owner answers.", RING / 1_000)),
+        ])
+    })
+}
+
 fn allowed(db: &Connection, now: Ms, r: &run::Run, reason: &str, approved: bool) -> Result<bool> {
     let ws = &r.workspace_id;
     let q = policy::Question {
@@ -249,8 +265,11 @@ fn check_cooldown(db: &Connection, now: Ms) -> Result<()> {
     Ok(())
 }
 
-fn begin(c: &Ctx, tx: &Tx, reason: &str) -> Result<CallTicket> {
+fn begin(c: &Ctx, tx: &Tx, conversation: &str, reason: &str) -> Result<CallTicket> {
     let r = caller(c, tx)?;
+    if r.conversation_id != conversation {
+        return Err(changed());
+    }
     let approved = c.approval().is_some();
     if !allowed(tx, tx.now, &r, reason, approved)? {
         return Err(Error::new(Code::Denied, "This agent no longer has permission to ask for a call."));
@@ -275,6 +294,10 @@ fn begin(c: &Ctx, tx: &Tx, reason: &str) -> Result<CallTicket> {
 async fn request(c: Ctx, input: CallRequest) -> Result<CallTicket> {
     let reason = reason(&input)?;
     let r = c.read(|db| caller(&c, db))?;
+    let agreed = c.agreed()?;
+    if agreed.as_ref().is_some_and(|f| f.object_id.as_ref() != Some(&r.conversation_id)) {
+        return Err(changed());
+    }
     let receipt = c
         .external(
             REQUEST,
@@ -282,7 +305,7 @@ async fn request(c: Ctx, input: CallRequest) -> Result<CallTicket> {
             SUMMARY,
             json!({ "conversation_id": r.conversation_id }),
             || async {
-                match c.write(|tx| begin(&c, tx, reason)) {
+                match c.write(|tx| begin(&c, tx, &r.conversation_id, reason)) {
                     Ok(ticket) => Dispatch::Confirmed(json!(ticket)),
                     Err(e) => Dispatch::Rejected(e),
                 }
@@ -416,7 +439,8 @@ pub(crate) fn register(s: &mut Setup) {
                 Ok(facts(&r, reason(&input)?))
             };
             inspect().unwrap_or_else(|e| Facts { unread: Some(e), ..Default::default() })
-        }), request);
+        })
+        .shows_or(call_review), request);
     s.ops.add(
         Op::write(CANCEL, "Cancel an in-app call request").owner_only(),
         |c: Ctx, input: ById| async move { cancel(&c, &input.id) },

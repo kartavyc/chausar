@@ -322,6 +322,71 @@ fn lifecycle_machine_is_sound() {
 }
 
 #[tokio::test]
+async fn file_write_review_binds_the_exact_text_path_and_computer_generation() {
+    let remote = Arc::new(Remote::default());
+    let k = fixture(Some(remote), Autonomy::Suggest).await;
+    let owner = testkit::owner(&k);
+    let agent = testkit::agent(&k, A);
+    let machine = assign(&k, A, "shared").await;
+    ready(&k, &machine, A).await;
+    let file = path(A, "shared", "notice.txt");
+    let previous = "Previous private words";
+    owner.call(WRITE, json!({"file":file,"text":previous,"key":"previous"})).await.unwrap();
+    let text = "First line\nनमस्ते\n";
+    let input = json!({"file":file,"text":text,"key":"reviewed"});
+    let err = agent.call(WRITE, input).await.unwrap_err();
+    assert_eq!(err.code, Code::ApprovalRequired);
+    let request = err.data.unwrap();
+    let id = &request["approval_id"];
+    let pending = owner.call("approvals.get", json!({"id":id})).await.unwrap();
+    let facts = &pending["facts"];
+    let lines = facts["shown"].as_array().unwrap();
+    let line = |label: &str| &lines.iter().find(|line| line["label"] == label).unwrap()["text"];
+    assert_eq!(line("Shared remote computer"), machine.as_str());
+    assert_eq!(line("Remote file path"), "shared/notice.txt");
+    assert_eq!(line("Size in bytes"), text.len().to_string().as_str());
+    assert_eq!(line("UTF-8 text to write"), text);
+    assert_eq!(line("Note"), "Create this file or replace its contents if it already exists.");
+    assert!(!pending.to_string().contains(previous));
+    let seen = &facts["bound"];
+    assert!(seen.is_string());
+    for edited in [
+        json!({"file":file,"text":"Changed text","key":"reviewed"}),
+        json!({"file":path(A,"own","notice.txt"),"text":text,"key":"reviewed"}),
+    ] {
+        let preview = owner.call("approvals.preview", json!({"id":id,"input":edited})).await.unwrap();
+        assert_ne!(&preview["bound"], seen);
+    }
+
+    owner.call(STOP, json!({"id":machine})).await.unwrap();
+    wait_for(&k, &machine, State::Stopped).await;
+    ready(&k, &machine, A).await;
+    let stale =
+        owner.call("approvals.answer", json!({"id":id,"seen":seen,"approve":true})).await.unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    assert_eq!(owner.call(READ, file.clone()).await.unwrap()["text"], previous);
+    let current = owner.call("approvals.get", json!({"id":id})).await.unwrap();
+    assert_ne!(&current["facts"]["bound"], seen);
+    owner
+        .call("approvals.answer", json!({"id":id,"seen":current["facts"]["bound"],"approve":true}))
+        .await
+        .unwrap();
+    testkit::eventually("remote write approval finished", || {
+        owner
+            .read(|db| {
+                Ok(db.query_row("SELECT state FROM approvals WHERE id=?", [id.as_str().unwrap()], |r| {
+                    r.get::<_, String>(0)
+                })?)
+            })
+            .unwrap()
+            == "done"
+    })
+    .await;
+    assert_eq!(owner.call(READ, file).await.unwrap()["text"], text);
+    k.shutdown().await;
+}
+
+#[tokio::test]
 async fn private_disk_survives_stop_and_reassignment_without_crossing_to_shared() {
     let remote = Arc::new(Remote::default());
     let k = fixture(Some(remote.clone()), Autonomy::Autonomous).await;
