@@ -448,7 +448,7 @@ it("explains the boundary on a teammate’s read-only Powers view", async () => 
   ownersDevice.mockReturnValue(false);
   prefs.set({ ...initialPrefs, language: "hi" });
   await render(<Powers a={agent} />);
-  expect(host.textContent).toContain("नीचे दी गई अनुमतियाँ Chausar के औज़ारों पर लागू होती हैं।");
+  expect(host.textContent).toContain("अपने औज़ारों से फ़ाइलें पढ़ या बदल सकते हैं और कमांड चला सकते हैं।");
   expect(host.find((el) => el.tagName === "BUTTON")).toHaveLength(0);
   expect(confirm).not.toHaveBeenCalled();
   expect(call).not.toHaveBeenCalled();
