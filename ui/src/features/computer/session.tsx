@@ -42,7 +42,6 @@ export function ComputerSession({ separate = false }: { separate?: boolean }) {
   const stop = useAction("computer.stop");
   const all = useAction("computer.stop_all");
   const end = useAction("computer.view_end");
-  const [, choose] = useChosenWorkspace();
   const view = sessions.data?.view;
   const handoff = sessions.data?.handoff?.request;
   const active = sessions.data?.active[0];
@@ -79,10 +78,7 @@ export function ComputerSession({ separate = false }: { separate?: boolean }) {
         kind="ghost"
         aria-label={label}
         className="min-w-0 shrink! bg-accent-soft text-accent-text"
-        onClick={() => {
-          if (current && elsewhere) choose(current.workspace_id);
-          go("/settings/computer");
-        }}
+        onClick={() => go("/settings/computer")}
       >
         <Monitor size={15} aria-hidden />
         <span className="max-w-56 truncate">{label}</span>

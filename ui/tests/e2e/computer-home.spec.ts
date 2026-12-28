@@ -211,6 +211,8 @@ test("the host can see another workspace's handover and stop all from Home witho
   await expect(elsewhere).toBeVisible();
   await expect(page.locator("body")).not.toContainText("Only visible in Designs");
   await elsewhere.click();
+  await expect(page.getByRole("button", { name: "Workspace: Field notes" })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Only visible in Designs");
   await expect(page.getByRole("button", { name: "Manage in Designs" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop now" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("other.png") });
