@@ -1,5 +1,7 @@
 //! An agent's report belongs to the current turn of the routine that asked it.
 
+pub(super) mod handoff;
+
 use super::{Run, RunKind, current, holds};
 use chausar_kernel::op::Registry;
 use chausar_kernel::{Code, Ctx, Error, Op, Result};
@@ -63,6 +65,7 @@ pub(crate) fn clean_input(input: &mut Value) {
 }
 
 pub(crate) fn register(ops: &mut Registry) {
+    handoff::register(ops);
     ops.add(
         Op::read(TOOL, "Report a routine outcome")
             .describe("Use in this routine's own turn. If there is no update, call with {} and finish without a reply. If the work could not be done, pass a short reason without private details and finish your turn. A report keeps the routine scheduled.")

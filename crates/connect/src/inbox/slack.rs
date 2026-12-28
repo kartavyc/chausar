@@ -421,3 +421,32 @@ impl JobHandler for RouteJob {
         Ok(Outcome::Done(json!({"run_id":run,"draft_id":draft["id"]})))
     }
 }
+
+/// The grant and channel revision in the winning job are the ones that
+/// authorized this delivery. A later assignment cannot revive the old link.
+pub(super) fn workflow_message(
+    db: &Db,
+    ws: &str,
+    run: &str,
+    event: &Event,
+    exact_sender: bool,
+) -> Result<Option<Message>> {
+    let payload: Option<String> = db
+        .query_row(
+            "SELECT j.payload FROM jobs j JOIN job_steps s ON s.job_id=j.id AND s.name='route'
+         WHERE j.workspace_id=? AND j.kind=? AND j.payload->>'$.seq'=? AND s.output->>'$.workflow'=?",
+            params![ws, ROUTE, event.seq, run],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(payload) = payload else { return Ok(None) };
+    let route: Route = serde_json::from_str(&payload)?;
+    let Some((thread, message, _)) = route.delivery(db, ws, event)? else { return Ok(None) };
+    if route.fallback_only
+        || (!exact_sender
+            && (route.sender.is_none() || linked(db, &thread, &message.author)? != route.sender))
+    {
+        return Ok(None);
+    }
+    Ok(Some(message))
+}

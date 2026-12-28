@@ -1,6 +1,7 @@
 //! `agents.ask`: one piece of thinking for another part of Chausar. It is an ordinary run, so it
 //! survives a restart, has a budget, shows up in the history and goes through the same policy.
 
+pub(crate) mod files;
 pub(crate) mod incoming;
 
 use crate::agent;

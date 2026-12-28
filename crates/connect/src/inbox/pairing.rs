@@ -239,6 +239,13 @@ pub(super) fn take_out(it: &Inbound) -> (Cow<'_, Inbound>, Found) {
             clean.to_mut().attachments[n].name = v;
         }
     }
+    if let Some(previews) = it.meta["slack_file_previews"].as_array() {
+        for (n, preview) in previews.iter().enumerate() {
+            if let Some(v) = preview.as_str().and_then(&mut hidden) {
+                clean.to_mut().meta["slack_file_previews"][n] = Value::String(v);
+            }
+        }
+    }
     found.alone = found.hashes.len() == 1 && code::alone(&it.text, &code::find(&it.text, known));
     (clean, found)
 }

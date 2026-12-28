@@ -72,6 +72,7 @@ impl Module for Workflows {
         waking::wake(tx, ws, keep)
     }
     fn register(&self, s: &mut Setup) {
+        s.provide(std::sync::Arc::new(chausar_kernel::inbox_files::WorkflowFiles(engine::incoming::files)));
         s.provide(std::sync::Arc::new(chausar_kernel::kernel::WorkflowSender(engine::incoming::author)));
         s.provide(std::sync::Arc::new(chausar_kernel::kernel::WorkflowForm(engine::perform::form)));
         ops::register(s);

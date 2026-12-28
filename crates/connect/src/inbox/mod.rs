@@ -34,6 +34,7 @@ mod timer;
 mod voice_note;
 pub mod watch;
 mod whatsapp;
+mod workflow_files;
 pub use guard::{EmailSend, SendGuard};
 pub(crate) use pairing::telegram::revocations as telegram_revocations;
 
@@ -343,6 +344,7 @@ pub fn register(s: &mut Setup) {
     bot_mail::register(s);
     pairing::register(s);
     slack::register(s);
+    s.provide(std::sync::Arc::new(chausar_kernel::inbox_files::InboxFiles(workflow_files::read)));
     whatsapp::register(s);
     teams::register(s);
     lark::register(s);

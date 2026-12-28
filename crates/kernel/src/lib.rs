@@ -14,6 +14,7 @@ pub mod event;
 pub mod external;
 pub mod forget;
 pub mod hold;
+pub mod inbox_files;
 pub mod job;
 pub mod kernel;
 pub mod machine;

@@ -1,6 +1,7 @@
 //! One turn: give the agent what is new, let it work, save what it does, and decide what follows.
 
 use super::live::{self, Live};
+use super::routine_report::handoff;
 use super::waits::{self, kind};
 use super::write::Writer;
 use super::{Run, RunEvent, RunKind, RunMachine, RunState, drive, flow, get, native};
@@ -181,7 +182,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             return Ok(());
         }
     }
-    let answer_only = task_review || model_chat || run.desktop_question.is_some() || excerpt.is_some();
+    let handoff_id = handoff::binding(&ctx, &run)?;
+    let isolated = task_review || handoff_id.is_some();
+    let answer_only = isolated || model_chat || run.desktop_question.is_some() || excerpt.is_some();
     let news = k.db().watch(); // from before the account is looked up
     let resolved = super::check_in::resolve(k, &hub, &run, &a)
         .and_then(|check| check.map_or_else(|| super::removed::account(k, &hub, &run), Ok));
@@ -228,7 +231,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         })?;
     }
     let mut s = k.db().read(|c| context::session(c, &run.conversation_id, &a.id, &r.provider_id))?;
-    if excerpt.is_some() || task_review {
+    if excerpt.is_some() || isolated {
         s = Session::default();
     }
     if s.id.is_some()
@@ -292,7 +295,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             if let Some(Opened { run, session, .. }) = &opened {
                 let people = crate::access::of_run(tx, &run.id)?;
                 scoped = crate::access::limited(tx, &run.workspace_id, &people)?;
-                if excerpt.is_none() && !task_review {
+                if excerpt.is_none() && !isolated {
                     attempt = super::reopen::open(k, tx, run, &r, session)?;
                     codex = super::codex::open(k, tx, run, &r.provider_id)?;
                 }
@@ -315,8 +318,15 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         input.insert(0, notes);
         told.transient_memory = true;
     }
+    if !answer_only
+        && !scoped
+        && let Some(files) = crate::ask::files::deliver(&ctx, &run, &mut prompt_guard)
+    {
+        input.push(files);
+        told.transient_memory = true;
+    }
     let mut teammate_receipt = false;
-    if !scoped && !task_review {
+    if !scoped && !isolated {
         input.extend(crate::task::handoff_files::deliver(&ctx, &run, handoff_files, &mut prompt_guard).await);
         input.extend(context::attachments(&ctx, &told.files).await);
         let shared = crate::own::teammate::deliver(&ctx, &run, &told.teammate_files).await;
@@ -367,6 +377,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         })?
     };
 
+    if let Some(id) = &handoff_id {
+        let (reviewed, guard) = handoff::prompt(&ctx, &run, &r, id.clone())?;
+        input = reviewed;
+        prompt_guard = Some(guard);
+    }
     let provenance = Provenance { provider: Some(r.provider_id.clone()), model: r.model.clone() };
     let writer = Arc::new(Writer::new(k, live.clone(), &run, provenance));
     let tools: Arc<dyn ToolHost> = if model_chat && mcp::asks_only(&run) {
@@ -402,7 +417,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if teammate_receipt {
         writer.add(None, Part::note(TEAMMATE_FILES_RECEIPT))?;
     }
-    live.open(&run, turn_cancel.clone(), r.runtime.capabilities().steer.then_some(steer), writer.clone());
+    let steerable = handoff_id.is_none() && r.runtime.capabilities().steer;
+    live.open(&run, turn_cancel.clone(), steerable.then_some(steer), writer.clone());
     let (reopen, binding) = attempt.unzip();
     let mut req = TurnRequest {
         reopen,
@@ -412,7 +428,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         system,
         input,
         prompt_guard,
-        history: if excerpt.is_some() || task_review { vec![] } else { told.history.clone() },
+        history: if excerpt.is_some() || isolated { vec![] } else { told.history.clone() },
         session: s.id.clone(),
         cwd,
         extra_dirs: if answer_only { vec![] } else { agent::dirs::for_turn(&a.profile.extra_dirs) },

@@ -720,11 +720,22 @@ fn content_matches(m: &Value, contains: &Option<String>, has_files: Option<bool>
 
 fn message_input(e: &Event, full: &Value) -> Value {
     let id = &e.data["message_id"];
+    let mut attachments = full.get("attachments").cloned().unwrap_or(json!([]));
+    if matches!(e.data["channel"].as_str(), Some("telegram" | "slack" | "discord"))
+        && let Some(files) = attachments.as_array_mut().filter(|a| !a.is_empty())
+    {
+        // A provider handle is neither a workspace file ID nor permission to fetch one.
+        let revision = chausar_kernel::inbox_files::revision(e, full);
+        for file in files {
+            *file = json!({"name":file["name"],"mime":file["mime"],"size":file["size"],
+                "inbox_revision":revision});
+        }
+    }
     json!({
         "thread_id": e.entity_id, "message_id": id, "channel": e.data["channel"], "from": e.data["from"],
         "connection_id":e.data["connection_id"],"subject": e.data["subject"], "text":full["text"], "person_id": e.data["person_id"],
         "folder_ids": e.data["folder_ids"].as_array().cloned().unwrap_or_default(),
-        "attachments": full.get("attachments").cloned().unwrap_or(json!([])), "event": e.data,
+        "attachments": attachments, "event": e.data,
     })
 }
 

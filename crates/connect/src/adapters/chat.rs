@@ -1,6 +1,8 @@
 //! Slack (Web API to send, Socket Mode to receive, so no public address is needed) and Discord
 //! (REST: send, and read the channels the owner picks).
 
+mod files;
+
 use super::*;
 use futures::{SinkExt, StreamExt};
 
@@ -183,7 +185,10 @@ impl Connector for Slack {
             let ts = ev["ts"].as_str().unwrap_or_default();
             let thread_ts = ev["thread_ts"].as_str();
             let text = ev["text"].as_str().unwrap_or_default().to_string();
+            let (attachments, meta) = files::files(&ev["files"], true);
             items.push(Inbound {
+                attachments,
+                meta,
                 external_id: format!("{channel}:{ts}"),
                 thread: match thread_ts {
                     Some(t) => format!("{channel}:{t}"),
@@ -314,6 +319,7 @@ impl Connector for Discord {
                     continue;
                 }
                 items.push(Inbound {
+                    attachments: files::files(&m["attachments"], false).0,
                     external_id: m["id"].as_str().unwrap_or_default().into(),
                     thread: ch.clone(),
                     from: author["id"].as_str().unwrap_or_default().into(),

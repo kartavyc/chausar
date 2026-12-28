@@ -11,18 +11,18 @@ use chausar_workflows::Workflows;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-struct Local(Slack, Vec<Inbound>);
+struct Local(Manifest, Vec<Inbound>);
 
 #[async_trait::async_trait]
 impl Connector for Local {
     fn manifest(&self) -> &Manifest {
-        self.0.manifest()
+        &self.0
     }
     async fn identify(&self, _: &Conn) -> Result<Identity> {
         unreachable!()
     }
     async fn call(&self, _: &Conn, _: &str, _: Value) -> Result<Value> {
-        panic!("a review must never post to Slack")
+        panic!("a review must never post to a channel")
     }
     async fn poll(&self, _: &Conn, cursor: Option<Value>) -> Result<Option<Batch>> {
         Ok(cursor.is_none().then(|| Batch {
@@ -47,13 +47,17 @@ fn entry(id: &str, text: &str) -> Inbound {
 }
 
 fn open(home: Home, items: Vec<Inbound>) -> Kernel {
+    with_model(home, items, Scripted::replying(|_| vec![answer("Please confirm the size.")]))
+}
+
+fn with_model(home: Home, items: Vec<Inbound>, model: Arc<Scripted>) -> Kernel {
     testkit::open(
         home,
         Clock::manual(testkit::START),
         vec![
-            Box::new(module(Scripted::replying(|_| vec![answer("Please confirm the size.")]))),
+            Box::new(module(model)),
             Box::new(Agents),
-            Box::new(Connect::with(vec![Arc::new(Local(Slack::new(), items))])),
+            Box::new(Connect::with(vec![Arc::new(Local(Slack::new().manifest().clone(), items))])),
             Box::new(Workflows),
         ],
     )
@@ -72,7 +76,10 @@ fn sql(c: &Ctx, statement: &str) {
 }
 
 async fn setup(items: Vec<Inbound>) -> (Ctx, Value) {
-    let k = open(testkit::temp_home(), items);
+    prepare(open(testkit::temp_home(), items)).await
+}
+
+async fn prepare(k: Kernel) -> (Ctx, Value) {
     let c = testkit::owner(&k);
     let agent = call(&c, "agents.create", json!({"name":"Asha"})).await;
     c.write(|tx|{
@@ -368,3 +375,6 @@ async fn direct_permission_allows_one_broad_start_only_for_that_slack_sender() {
 
 #[path = "slack_routing/channel.rs"]
 mod channel;
+
+#[path = "slack_routing/files.rs"]
+mod files;

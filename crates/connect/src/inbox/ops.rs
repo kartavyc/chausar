@@ -413,6 +413,12 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         let mut msgs = q.query_map(params![id, ws], load_message)?.collect::<rusqlite::Result<Vec<_>>>()?;
         for m in &mut msgs {
             super::imported::show_review(c, &ws, m)?;
+            // A workflow attachment is resolved for one verified message only.
+            if !ctx.is_host_owner()
+                && let Some(meta) = m.meta.as_object_mut()
+            {
+                meta.remove("slack_file_previews");
+            }
         }
         if t.channel == crate::adapters::whatsapp_device::ID && !t.group_chat {
             crate::adapters::whatsapp_device::replies::link(&mut msgs);

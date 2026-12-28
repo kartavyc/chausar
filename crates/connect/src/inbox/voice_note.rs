@@ -44,7 +44,7 @@ fn setting_key(ws: &str, connection_id: &str) -> String {
 }
 
 /// The yes is for one bot: the same connection signed in as another needs it again.
-fn allowed(db: &Db, c: &Connection) -> Result<bool> {
+pub(super) fn allowed(db: &Db, c: &Connection) -> Result<bool> {
     if c.connector != "telegram" || !connection::works(c) || c.orphaned {
         return Ok(false);
     }

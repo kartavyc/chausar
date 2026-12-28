@@ -922,6 +922,17 @@ export const hi: Words = {
   "Remove one of the links.": "जोड़ों में से कोई एक हटा दें।",
   "Reorder queued messages": "कतार के संदेशों का क्रम बदलें",
   "Report a routine outcome": "नियमित काम का नतीजा बताएँ",
+  "Pass a routine answer to a teammate": "नियमित काम का जवाब किसी साथी को भेजें",
+  "Routine run": "नियमित काम का यह दौर",
+  "Reported by": "रिपोर्ट देने वाला एजेंट",
+  "Review with": "जाँच करने वाला साथी",
+  "Routine answer": "नियमित काम का जवाब",
+  "The teammate will suggest a next step without tools. Their reply returns to this chat.":
+    "साथी बिना टूल इस्तेमाल किए अगला कदम सुझाएगा। उसका जवाब इसी चैट में आएगा।",
+  "Check the finished routine and choose an active teammate again.":
+    "पूरा हुआ नियमित काम जाँचें और फिर से कोई सक्रिय साथी चुनें।",
+  "A review was already requested for this answer and teammate.":
+    "इस साथी से इस जवाब की जाँच करने को पहले ही कहा जा चुका है।",
   "Save a skill": "स्किल सहेजें",
   "Save it as a file, and remember where it is.": "इसे फ़ाइल के रूप में सहेजें, और याद रखें कि वह कहाँ है।",
   "Say for how long: minutes or until.": "बताएँ कि कितनी देर के लिए: मिनट, या कब तक।",
