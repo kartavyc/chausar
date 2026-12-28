@@ -1,15 +1,23 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Connection } from "@/contracts";
-import { guides } from "@/features/market/app-catalog";
+import { guides, localAccounts } from "@/features/market/app-catalog";
 import { publicAddress } from "@/features/connections/plugin-file";
 import { endpoints } from "@/features/market/app-service-endpoints";
 import { serviceNeeds, unsupportedReason } from "@/features/market/app-service-needs";
+import {
+  buildLocalTransport,
+  formatProgramArgs,
+  isUnpinnedRunner,
+  localPrograms,
+} from "@/features/market/app-service-programs";
 import { privateHeaders } from "@/features/market/app-web-setup";
 import {
   directService,
   directServiceAccounts,
+  matchesProgram,
   serviceMcp,
   serviceMcpGuides,
+  serviceProgram,
   serviceWeb,
 } from "@/features/market/app-service-routes";
 import {
@@ -130,19 +138,35 @@ describe("included Marketplace services", () => {
       expect(directService(service)).toBeUndefined();
       expect(unsupportedReason(service.id)).toBeUndefined();
     }
-    const unsupported = services.filter((s) => !directService(s) && !named.some((g) => g.name === s.name));
-    expect(unsupported.map((s) => s.name)).toEqual([
+    const programs = services.filter((s) => serviceProgram(s));
+    expect(programs.map((s) => s.name)).toEqual([
       "Airtable",
       "Apple apps",
       "Brave Search",
-      "Excalidraw",
       "Hevy",
-      "HeyReach",
       "HubSpot",
       "Obsidian",
       "Paper",
       "Resend",
     ]);
+    expect(localPrograms).toHaveLength(programs.length);
+    for (const service of programs) {
+      const plan = serviceProgram(service)!;
+      expect(plan.id).toBe(service.id);
+      expect(plan.name).toBe(service.name);
+      expect(serviceProgram({ ...service, id: "service-gmail" })).toBeUndefined();
+      expect(directService(service)).toBeUndefined();
+      expect(serviceMcp(service)).toBeUndefined();
+      expect(serviceWeb(service)).toBeUndefined();
+      expect(unsupportedReason(service.id)).toBeUndefined();
+      expect(serviceNeeds(service.id)).toBeTruthy();
+      const fixedKeys = new Set(Object.keys(plan.env));
+      expect(plan.fields.every((field) => !fixedKeys.has(field.env))).toBe(true);
+    }
+    const unsupported = services.filter(
+      (s) => !directService(s) && !serviceProgram(s) && !named.some((g) => g.name === s.name),
+    );
+    expect(unsupported.map((s) => s.name)).toEqual(["Excalidraw", "HeyReach"]);
     expect(unsupported.every((s) => unsupportedReason(s.id))).toBe(true);
     const byName = new Map(named.map((g) => [g.name, g]));
     expect(searchServices("mcp.datadoghq.eu", "all", byName).map((s) => s.name)).toEqual(["Datadog EU"]);
@@ -170,6 +194,156 @@ describe("included Marketplace services", () => {
       headers: { Authorization: "Bearer fixture" },
     });
     expect(privateHeaders(plan("Canva"), ["ignored"])).toEqual({ headers: {} });
+  });
+
+  it("maps all 8 local programs to exact manifest requirements and enforces local transport safeguards", () => {
+    const plan = (name: string) => serviceProgram(serviceByName.get(name)!)!;
+    expect(plan("Airtable")).toMatchObject({
+      command: "npx",
+      args: ["-y", "airtable-mcp-server"],
+      env: {},
+      fields: [{ env: "AIRTABLE_API_KEY", label: "api_key" }],
+      macOnly: false,
+      needsFullPath: false,
+    });
+    expect(plan("Apple apps")).toMatchObject({
+      command: "npx",
+      args: ["-y", "mcp-icloud@2.2.1"],
+      env: {},
+      fields: [],
+      macOnly: true,
+    });
+    expect(plan("Brave Search")).toMatchObject({
+      command: "npx",
+      args: ["-y", "@brave/brave-search-mcp-server"],
+      env: {},
+      fields: [{ env: "BRAVE_API_KEY", label: "api_key" }],
+    });
+    expect(plan("Hevy")).toMatchObject({
+      command: "npx",
+      args: ["-y", "hevy-mcp@6.2.6"],
+      env: { HEVY_MCP_TELEMETRY: "0" },
+      fields: [{ env: "HEVY_API_KEY", label: "api_key" }],
+    });
+    expect(plan("HubSpot")).toMatchObject({
+      command: "npx",
+      args: ["-y", "@hubspot/mcp-server@0.4.0"],
+      env: {},
+      fields: [{ env: "PRIVATE_APP_ACCESS_TOKEN", label: "service_key" }],
+    });
+    expect(plan("Obsidian")).toMatchObject({
+      command: "npx",
+      args: ["-y", "obsidian-mcp-server@3.7.2"],
+      env: { OBSIDIAN_BASE_URL: "https://127.0.0.1:27124" },
+      fields: [{ env: "OBSIDIAN_API_KEY", label: "api_key" }],
+    });
+    expect(plan("Paper")).toMatchObject({
+      command: "~/.paper/bin/paper",
+      args: ["mcp"],
+      env: {},
+      fields: [],
+      needsFullPath: true,
+    });
+    expect(plan("Resend")).toMatchObject({
+      command: "npx",
+      args: ["-y", "resend-mcp"],
+      env: {},
+      fields: [{ env: "RESEND_API_KEY", label: "api_key" }],
+    });
+
+    expect(
+      services
+        .filter((s) => {
+          const p = serviceProgram(s);
+          return p && isUnpinnedRunner(p.command, p.args);
+        })
+        .map((s) => s.name),
+    ).toEqual(["Airtable", "Brave Search", "Resend"]);
+    expect(isUnpinnedRunner("npx", ["-y", "airtable-mcp-server@1.2.3"])).toBe(false);
+    expect(isUnpinnedRunner("npx", ["-y", "@brave/brave-search-mcp-server@2.0.1"])).toBe(false);
+
+    const obsidian = plan("Obsidian");
+    expect(
+      buildLocalTransport(
+        obsidian,
+        { command: obsidian.command, args: formatProgramArgs(obsidian.args), cwd: "" },
+        ["synthetic-key"],
+      ),
+    ).toEqual({
+      transport: {
+        kind: "stdio",
+        command: "npx",
+        args: ["-y", "obsidian-mcp-server@3.7.2"],
+        cwd: null,
+        env: {
+          OBSIDIAN_BASE_URL: "https://127.0.0.1:27124",
+          OBSIDIAN_API_KEY: "synthetic-key",
+        },
+      },
+    });
+    for (const bad of ["", "part one", "first\nsecond", "first\0"]) {
+      expect(
+        buildLocalTransport(
+          obsidian,
+          { command: obsidian.command, args: formatProgramArgs(obsidian.args), cwd: "" },
+          [bad],
+        ),
+      ).toEqual({ problem: "env", invalid: 0 });
+    }
+    const paper = plan("Paper");
+    expect(buildLocalTransport(paper, { command: "~/.paper/bin/paper", args: "mcp", cwd: "" }, [])).toEqual({
+      problem: "tilde",
+    });
+    expect(
+      buildLocalTransport(paper, { command: "/Users/sample/.paper/bin/paper", args: "mcp", cwd: "" }, []),
+    ).toEqual({
+      transport: {
+        kind: "stdio",
+        command: "/Users/sample/.paper/bin/paper",
+        args: ["mcp"],
+        cwd: null,
+        env: {},
+      },
+    });
+    expect(buildLocalTransport(paper, { command: " ", args: "mcp", cwd: "" }, [])).toEqual({
+      problem: "command",
+    });
+    expect(
+      buildLocalTransport(paper, { command: "/usr/local/bin/paper", args: "[invalid", cwd: "" }, []),
+    ).toEqual({ problem: "args" });
+    expect(
+      buildLocalTransport(paper, { command: "/usr/local/bin/paper", args: "mcp", cwd: "~/vault" }, []),
+    ).toEqual({ problem: "cwd" });
+
+    const stdio = (id: string, title: string, command: string, args: string[], workspace_id = "here") =>
+      ({
+        id,
+        title,
+        workspace_id,
+        state: "added",
+        transport: { kind: "stdio", command, args },
+      }) as Parameters<typeof localAccounts>[0][number];
+    const rows = [
+      stdio("ok-airtable", "Renamed base tool", "/opt/homebrew/bin/npx", ["-y", "airtable-mcp-server@1.2.3"]),
+      stdio("spoof-title", "Airtable", "python3", ["other.py"]),
+      stdio("ok-paper", "Design CLI", "/Users/sample/.paper/bin/paper", ["mcp"]),
+      stdio("wrong-paper", "Paper", "/Users/sample/.paper/bin/paper", ["serve"]),
+      stdio("elsewhere", "Airtable", "npx", ["-y", "airtable-mcp-server"], "other"),
+      { ...stdio("removed", "Airtable", "npx", ["-y", "airtable-mcp-server"]), state: "removed" as const },
+      {
+        id: "http",
+        title: "Web",
+        workspace_id: "here",
+        state: "added" as const,
+        transport: { kind: "http" as const, url: "https://example.org/mcp" },
+      },
+    ] as Parameters<typeof localAccounts>[0];
+    const local = localAccounts(rows, "here");
+    expect(local.map((s) => s.id)).toEqual(["ok-airtable", "spoof-title", "ok-paper", "wrong-paper"]);
+    expect(local.filter((s) => matchesProgram(plan("Airtable"), s)).map((s) => s.id)).toEqual([
+      "ok-airtable",
+    ]);
+    expect(local.filter((s) => matchesProgram(paper, s)).map((s) => s.id)).toEqual(["ok-paper"]);
   });
 
   it("keeps exact service requirements and limitations in both languages", () => {

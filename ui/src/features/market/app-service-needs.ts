@@ -74,6 +74,30 @@ export function serviceNeeds(id: string) {
       return t("Use a secret project API key. A read-only key is enough to view data.");
     case "service-tessie":
       return t("A developer access token can give tools control of your vehicles.");
+    case "service-airtable":
+      return t("Needs Node.js (npx) and an Airtable API key.");
+    case "service-apple-apps":
+      return t(
+        "Works on Mac only. Uses the community mcp-icloud server and needs macOS Automation permission for Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari. Review writes before approving.",
+      );
+    case "service-brave-search":
+      return t("Needs Node.js (npx) and a Brave Search API key.");
+    case "service-hevy":
+      return t("Uses the community hevy-mcp server and requires a Hevy Pro API key.");
+    case "service-hubspot":
+      return t(
+        "Use a HubSpot service key or private app access token with only the CRM scopes you want agents to use.",
+      );
+    case "service-obsidian":
+      return t("Keep Obsidian open with the Local REST API plugin enabled and enter its API key.");
+    case "service-paper":
+      return t(
+        "Install Paper Desktop and open a file before checking tools. Replace ~ with the full path to .paper/bin/paper on this computer.",
+      );
+    case "service-resend":
+      return t(
+        "Needs Node.js (npx) and a Resend API key. Tools can send email, so review each write before approving.",
+      );
   }
 }
 
@@ -92,22 +116,5 @@ export function unsupportedReason(id: string) {
       return t("This integration needs an interactive drawing view that chat cannot display.");
     case "service-heyreach":
       return t("HeyReach requires prior app approval. Chausar has no confirmed sign-in route.");
-    case "service-paper":
-      return t(
-        "This setup requires Paper Desktop and its local command. Open a file in Paper before using it.",
-      );
-    case "service-apple-apps":
-      return t("This setup requires a local program and permission to control apps on your Mac.");
-    case "service-obsidian":
-      return t("This setup requires a local program, the Obsidian Local REST API plugin and its key.");
-    case "service-hevy":
-      return t("This setup requires a local program and a Hevy Pro API key.");
-    case "service-airtable":
-    case "service-brave-search":
-    case "service-hubspot":
-    case "service-resend":
-      return t(
-        "This setup requires a local program and a service key. Chausar does not install programs from this directory.",
-      );
   }
 }

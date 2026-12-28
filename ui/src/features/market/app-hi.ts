@@ -67,16 +67,38 @@ export const appHi = {
     "इसके लिए ऐसा चित्रपट चाहिए जिस पर आप काम कर सकें। चैट में यह सुविधा उपलब्ध नहीं है।",
   "HeyReach requires prior app approval. Chausar has no confirmed sign-in route.":
     "HeyReach के लिए ऐप की पहले से मंज़ूरी चाहिए। चौसर में साइन इन का कोई पक्का तरीका नहीं है।",
-  "This setup requires Paper Desktop and its local command. Open a file in Paper before using it.":
-    "इसके लिए Paper Desktop और उसकी स्थानीय कमांड चाहिए। इस्तेमाल से पहले Paper में फ़ाइल खोलें।",
-  "This setup requires a local program and permission to control apps on your Mac.":
-    "इसके लिए स्थानीय प्रोग्राम और आपके Mac के ऐप नियंत्रित करने की अनुमति चाहिए।",
-  "This setup requires a local program, the Obsidian Local REST API plugin and its key.":
-    "इसके लिए स्थानीय प्रोग्राम, Obsidian Local REST API प्लगइन और उसकी कुंजी चाहिए।",
-  "This setup requires a local program and a Hevy Pro API key.":
-    "इसके लिए स्थानीय प्रोग्राम और Hevy Pro API कुंजी चाहिए।",
-  "This setup requires a local program and a service key. Chausar does not install programs from this directory.":
-    "इसके लिए स्थानीय प्रोग्राम और सेवा की कुंजी चाहिए। चौसर इस सूची से प्रोग्राम इंस्टॉल नहीं करता।",
+  "Needs Node.js (npx) and an Airtable API key.": "इसके लिए Node.js (npx) और Airtable API कुंजी चाहिए।",
+  "Works on Mac only. Uses the community mcp-icloud server and needs macOS Automation permission for Mail, Calendar, Contacts, Reminders, Notes, Messages and Safari. Review writes before approving.":
+    "यह सिर्फ़ Mac पर काम करता है। यह सामुदायिक mcp-icloud सर्वर इस्तेमाल करता है और इसके लिए Mail, Calendar, Contacts, Reminders, Notes, Messages और Safari की macOS Automation अनुमति चाहिए। मंज़ूरी देने से पहले हर बदलाव जाँचें।",
+  "Needs Node.js (npx) and a Brave Search API key.": "इसके लिए Node.js (npx) और Brave Search API कुंजी चाहिए।",
+  "Uses the community hevy-mcp server and requires a Hevy Pro API key.":
+    "यह सामुदायिक hevy-mcp सर्वर इस्तेमाल करता है और इसके लिए Hevy Pro API कुंजी चाहिए।",
+  "Use a HubSpot service key or private app access token with only the CRM scopes you want agents to use.":
+    "सिर्फ़ उन्हीं CRM अधिकारों वाली HubSpot सेवा कुंजी या निजी ऐप एक्सेस टोकन इस्तेमाल करें जिन्हें आप एजेंट को देना चाहते हैं।",
+  "Keep Obsidian open with the Local REST API plugin enabled and enter its API key.":
+    "Obsidian को Local REST API प्लगइन चालू करके खुला रखें और उसकी API कुंजी भरें।",
+  "Install Paper Desktop and open a file before checking tools. Replace ~ with the full path to .paper/bin/paper on this computer.":
+    "टूल जाँचने से पहले Paper Desktop इंस्टॉल करें और उसमें एक फ़ाइल खोलें। ~ की जगह इस कंप्यूटर पर .paper/bin/paper का पूरा पता लिखें।",
+  "Needs Node.js (npx) and a Resend API key. Tools can send email, so review each write before approving.":
+    "इसके लिए Node.js (npx) और Resend API कुंजी चाहिए। टूल ईमेल भेज सकते हैं, इसलिए मंज़ूरी देने से पहले हर बदलाव जाँचें।",
+  "Local program": "स्थानीय प्रोग्राम",
+  "Saved program": "सेव किया हुआ प्रोग्राम",
+  "Choose a saved program": "सेव किया हुआ प्रोग्राम चुनें",
+  "Adding saves the program settings to this workspace without downloading or running it.":
+    "जोड़ने से प्रोग्राम की सेटिंग इस कार्यस्थल में सेव होती हैं। अभी कुछ डाउनलोड या चालू नहीं होता।",
+  "This command fetches the latest package version when it starts. Pin a version in Arguments to stop automatic updates.":
+    "यह कमांड शुरू होने पर पैकेज का नया संस्करण डाउनलोड करती है। अपने आप अपडेट रोकने के लिए आर्ग्युमेंट में पक्का संस्करण लिखें।",
+  "Enter the full path on this computer instead of ~.": "~ की जगह इस कंप्यूटर का पूरा पता लिखें।",
+  "Enter the program command.": "प्रोग्राम की कमांड लिखें।",
+  "Enter a full working folder path or leave it blank.": "काम के फ़ोल्डर का पूरा पता लिखें या इसे खाली छोड़ें।",
+  "Fixed environment values": "तय एनवायरनमेंट मान",
+  "API key ({env})": "API कुंजी ({env})",
+  "Service key ({env})": "सेवा कुंजी ({env})",
+  "Checking starts this local program to ask for its tool list. It does not run tools.":
+    "जाँच करने पर यह स्थानीय प्रोग्राम टूल की सूची पूछने के लिए शुरू होता है। इससे कोई टूल नहीं चलता।",
+  "Could not check tools. Review the program settings before trying again.":
+    "टूल जाँचे नहीं जा सके। फिर कोशिश करने से पहले प्रोग्राम की सेटिंग जाँचें।",
+  "No apps added yet.": "अभी कोई ऐप नहीं जोड़ा गया है।",
   "Task idea": "काम का सुझाव",
   "Map the steps in a recurring task and mark where someone should review the result.":
     "बार-बार किए जाने वाले काम के चरण लिखें और बताएँ कि नतीजे की जाँच कहाँ करनी चाहिए।",

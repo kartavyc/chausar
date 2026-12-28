@@ -1,6 +1,6 @@
 import { Check, MessageSquarePlus } from "lucide-react";
 import { useState } from "react";
-import type { Agent, RequestedTool } from "@/contracts";
+import type { Agent, McpServer, RequestedTool } from "@/contracts";
 import { useHasAll, useOp, useWorkspace } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { works } from "@/features/ai/ask";
@@ -20,9 +20,8 @@ import { t } from "@/i18n";
 import { Button, ErrorNote, Field, SearchField, Select, Waiting } from "@/kit";
 import { useAsleep } from "@/shell/asleep";
 import { go } from "@/shell/router";
-import type { WebAccount } from "./app-catalog";
 
-type Props = { server: WebAccount; example?: string };
+type Props = { server: McpServer; example?: string };
 
 export function AppChat(props: Props) {
   const supported = useHasAll([

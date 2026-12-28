@@ -125,6 +125,15 @@ export function matchesApp(guide: AppGuide, query: string) {
 }
 
 export type WebAccount = McpServer & { transport: Extract<McpServer["transport"], { kind: "http" }> };
+export type LocalAccount = McpServer & { transport: Extract<McpServer["transport"], { kind: "stdio" }> };
+
+export function localAccounts(servers: McpServer[], workspace: string) {
+  return servers.filter(
+    (s): s is LocalAccount =>
+      s.workspace_id === workspace && s.state !== "removed" && s.transport.kind === "stdio",
+  );
+}
+
 export function webAccounts(servers: McpServer[], workspace: string) {
   return servers.filter((s): s is WebAccount => {
     if (s.workspace_id !== workspace || s.state === "removed" || s.transport.kind !== "http") return false;

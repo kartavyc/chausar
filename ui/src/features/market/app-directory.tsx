@@ -9,11 +9,27 @@ import { t, tn } from "@/i18n";
 import { Button, ErrorNote, SearchField, Segmented, Select, Waiting } from "@/kit";
 import { closePanel, openPanel } from "@/shell/panel";
 import { Link, useQueryValue } from "@/shell/router";
-import { guides, matchesApp, publicGuides, searchAllowed, webAccounts, type AppGuide } from "./app-catalog";
+import {
+  guides,
+  localAccounts,
+  matchesApp,
+  publicGuides,
+  searchAllowed,
+  webAccounts,
+  type AppGuide,
+} from "./app-catalog";
 import { AppConnectorReview } from "./app-connector-review";
+import { AppProgramReview } from "./app-program-review";
 import { AppReview, type ReviewTarget } from "./app-review";
 import { AppServiceReview } from "./app-service-review";
-import { directService, serviceMcp, serviceMcpGuides, serviceWeb } from "./app-service-routes";
+import {
+  directService,
+  matchesProgram,
+  serviceMcp,
+  serviceMcpGuides,
+  serviceProgram,
+  serviceWeb,
+} from "./app-service-routes";
 import {
   categories,
   categoryNames,
@@ -25,7 +41,7 @@ import {
   type Service,
 } from "./app-services-index";
 
-type Filter = "all" | "direct" | "check" | "login" | "key" | "unsupported" | "added";
+type Filter = "all" | "direct" | "local" | "check" | "login" | "key" | "unsupported" | "added";
 
 export function AppDirectory() {
   const ws = useWorkspace();
@@ -50,6 +66,7 @@ function Directory() {
   const byName = new Map(allGuides.map((g) => [g.name, g]));
   const listing = app ? serviceById.get(app) : undefined;
   const direct = listing && directService(listing);
+  const program = listing && serviceProgram(listing);
   const preset = listing && serviceMcp(listing);
   const preview = listing ? byName.get(listing.name) : local.find((g) => g.id === app);
   // Bookmarks can only open something included in the UI. Account and server
@@ -60,7 +77,7 @@ function Directory() {
       : preview
         ? { guide: preview, url: preview.url }
         : target;
-  const hasPreset = !!(preset || preview?.web);
+  const hasPreset = !!(preset || preview?.web || program);
   const managing = !!(direct || hasPreset) && !!panel && /^(connector|mcp):/.test(panel);
   const wasManaging = useRef(managing);
   const { refetch } = saved;
@@ -75,6 +92,7 @@ function Directory() {
   const refresh = () => void refetch();
   const rows = saved.error ? undefined : saved.data;
   const accounts = useMemo(() => webAccounts(rows ?? [], ws), [rows, ws]);
+  const locals = useMemo(() => localAccounts(rows ?? [], ws), [rows, ws]);
   const matches = local.filter((g) => {
     if (aliases.some((alias) => alias.url === g.url)) return false;
     const service = serviceByName.get(g.name);
@@ -89,8 +107,9 @@ function Directory() {
       ? []
       : searchServices(query, category, byName).filter((s) => {
           if (filter === "direct") return !!directService(s);
+          if (filter === "local") return !!serviceProgram(s);
           const guide = byName.get(s.name);
-          if (filter === "unsupported") return !directService(s) && !guide;
+          if (filter === "unsupported") return !directService(s) && !serviceProgram(s) && !guide;
           if (filter === "key") return !!guide?.web?.fields.length;
           if (filter === "login") return !!guide?.login;
           if (filter === "check") return guide?.login === false && !guide.web?.fields.length;
@@ -106,6 +125,20 @@ function Directory() {
             query.split(/\s+/).every((word) => haystack.includes(word)) ||
             allGuides.some((g) => sameAddress(g.url, s.transport.url) && matchesApp(g, query))
           );
+        })
+      : [];
+  const addedLocals =
+    filter === "added"
+      ? locals.filter((s) => {
+          const haystack = [
+            s.title,
+            s.transport.command,
+            ...(s.transport.args ?? []),
+            ...s.tools.map((tool) => tool.name),
+          ]
+            .join(" ")
+            .toLowerCase();
+          return query.split(/\s+/).every((word) => haystack.includes(word));
         })
       : [];
   const guideDetails = (g: AppGuide) => (
@@ -159,6 +192,7 @@ function Directory() {
           options={[
             { value: "all", label: t("All") },
             { value: "direct", label: t("Direct setup") },
+            { value: "local", label: t("Local program") },
             { value: "check", label: t("Check first") },
             { value: "login", label: t("Browser sign-in") },
             { value: "key", label: t("Access key") },
@@ -180,7 +214,7 @@ function Directory() {
           <ErrorNote error={saved.error} onRetry={refresh} />
         ) : !rows ? (
           <Waiting />
-        ) : added.length ? (
+        ) : added.length || addedLocals.length ? (
           <div className="grid gap-x-6 md:grid-cols-2">
             {added.map((s) => {
               const url = s.transport.url;
@@ -196,10 +230,21 @@ function Directory() {
                 </button>
               );
             })}
+            {addedLocals.map((s) => (
+              <button key={s.id} type="button" className={row} onClick={() => openPanel("mcp", s.id)}>
+                <Details
+                  name={cleanText(s.title)}
+                  url={[s.transport.command, ...(s.transport.args ?? [])].join(" ")}
+                  note={accountState(s)}
+                />
+              </button>
+            ))}
           </div>
         ) : (
           <p role="status">
-            {accounts.length ? t("No matches. Try another name or filter.") : t("No web apps added yet.")}
+            {accounts.length || locals.length
+              ? t("No matches. Try another name or filter.")
+              : t("No apps added yet.")}
           </p>
         )
       ) : (
@@ -208,6 +253,7 @@ function Directory() {
             <ServiceResults key={JSON.stringify([query, category, filter])} listings={listings}>
               {(s) => {
                 const guide = byName.get(s.name);
+                const localProgram = serviceProgram(s);
                 return guide && !guide.web && !serviceMcp(s) ? (
                   <Link className={row} to={"/market?view=apps&app=" + guide.id}>
                     {guideDetails(guide)}
@@ -216,7 +262,9 @@ function Directory() {
                   <ServiceLink
                     service={s}
                     added={
-                      !!guide && accounts.some((account) => sameAddress(account.transport.url, guide.url))
+                      (!!guide &&
+                        accounts.some((account) => sameAddress(account.transport.url, guide.url))) ||
+                      (!!localProgram && locals.some((account) => matchesProgram(localProgram, account)))
                     }
                   />
                 );
@@ -252,6 +300,19 @@ function Directory() {
           route={direct}
           open={!managing}
           close={close}
+        />
+      ) : listing && program ? (
+        <AppProgramReview
+          key={listing.id}
+          service={listing}
+          program={program}
+          accounts={locals}
+          refreshing={saved.isFetching || !saved.data}
+          unavailable={!!saved.error}
+          refresh={refresh}
+          close={close}
+          open={!managing}
+          onManage={(id) => openPanel("mcp", id)}
         />
       ) : selected ? (
         rows || hasPreset ? (
@@ -336,6 +397,7 @@ function ServiceResults({
 
 function setupLabel(service: Service) {
   if (directService(service)) return t("Direct setup");
+  if (serviceProgram(service)) return t("Local program");
   if (serviceMcp(service)) return t("Review setup");
   const plan = serviceWeb(service);
   if (!plan) return t("No built-in setup");

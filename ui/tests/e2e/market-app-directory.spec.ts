@@ -140,7 +140,7 @@ test("review a named account explicitly in Hindi without using a name match or a
     updated_at: 1,
   });
   const { calls, outside } = await offline(page, app.url, [
-    account("similar-000001", "Airtable", "https://other.orchard.example/mcp"),
+    account("similar-000001", "Excalidraw", "https://other.orchard.example/mcp"),
     account("team-000002", "Archive · Team", "https://docs.orchard.example/mcp"),
     account("personal-000003", "Archive · Personal", "https://docs.orchard.example/mcp"),
     account("elsewhere-000004", "Another workspace", "https://docs.orchard.example/mcp", "elsewhere"),
@@ -155,9 +155,9 @@ test("review a named account explicitly in Hindi without using a name match or a
   );
   await page.setViewportSize({ width: 390, height: 820 });
   await app.open(page, "/market?view=apps", ws);
-  await page.getByRole("searchbox", { name: "ऐप, काम या वेबसाइट खोजें" }).fill("Airtable");
-  await page.getByRole("link", { name: /Airtable/ }).click();
-  const service = page.getByRole("dialog", { name: "Airtable" });
+  await page.getByRole("searchbox", { name: "ऐप, काम या वेबसाइट खोजें" }).fill("Excalidraw");
+  await page.getByRole("link", { name: /Excalidraw/ }).click();
+  const service = page.getByRole("dialog", { name: "Excalidraw" });
   await expect(service).toContainText("काम का सुझाव");
   await expect(service.getByRole("button", { name: "चुना हुआ खाता जाँचें" })).toHaveCount(0);
   await service.getByRole("combobox", { name: "सेव किया हुआ वेब खाता" }).click();
@@ -395,8 +395,9 @@ test("access key setup waits for every field and clears private inputs after fai
   await app.open(page, "/market?view=apps", ws);
   const results = page.getByRole("region", { name: "Included services" });
   await page.getByRole("radio", { name: "No built-in setup" }).click();
-  await expect(results.getByRole("heading")).toHaveText("Services 1–10 of 10");
-  await expect(results.getByRole("link", { name: /Airtable/ })).toBeVisible();
+  await expect(results.getByRole("heading")).toHaveText("Services 1–2 of 2");
+  await expect(results.getByRole("link", { name: /Excalidraw/ })).toBeVisible();
+  await expect(results.getByRole("link", { name: /HeyReach/ })).toBeVisible();
   await page.getByRole("radio", { name: "Access key" }).click();
   await expect(results.getByRole("heading")).toHaveText("Services 1–10 of 10");
   await results.getByRole("link", { name: /HighLevel/ }).click();
@@ -443,5 +444,91 @@ test("team policy blocks new catalog setup before asking for a key", async ({ ap
   await expect(review.getByLabel("Bearer token")).toHaveCount(0);
   await expect(review.getByRole("button", { name: "Add to workspace" })).toHaveCount(0);
   expect(calls).toEqual([]);
+  expect(outside).toEqual([]);
+});
+
+test("local program review validates paths and saves manifest settings without running the program", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Local tools studio");
+  const accounts: McpServer[] = [];
+  const { calls, outside } = await offline(page, app.url, accounts, (op, input) => {
+    if (op === "mcp.add") {
+      const add = input as {
+        name: string;
+        transport: {
+          kind: "stdio";
+          command: string;
+          args: string[];
+          cwd: string | null;
+          env: Record<string, string>;
+        };
+      };
+      const saved: McpServer = {
+        id: "mcp_obsidian",
+        workspace_id: ws,
+        title: add.name,
+        name: "obsidian",
+        transport: {
+          kind: "stdio",
+          command: add.transport.command,
+          args: add.transport.args,
+          cwd: add.transport.cwd,
+          env: Object.fromEntries(Object.keys(add.transport.env).map((key) => [key, ""])),
+        },
+        state: "added",
+        enabled: true,
+        signed_in: false,
+        own_client: false,
+        origin: "owner",
+        tools: [],
+        created_at: 1,
+        updated_at: 1,
+      };
+      accounts.push(saved);
+      return { ok: saved };
+    }
+  });
+  await app.open(page, "/market?view=apps", ws);
+  const results = page.getByRole("region", { name: "Included services" });
+  await page.getByRole("radio", { name: "Local program" }).click();
+  await expect(results.getByRole("heading")).toHaveText("Services 1–8 of 8");
+  await results.getByRole("link", { name: /Paper/ }).click();
+  const paper = page.getByRole("dialog", { name: "Paper" });
+  await expect(paper).toContainText("~/.paper/bin/paper mcp");
+  await paper.getByRole("button", { name: "Add program" }).click();
+  await expect(paper).toContainText("full path on this computer instead of ~");
+  expect(calls).toEqual([]);
+  await page.keyboard.press("Escape");
+
+  await results.getByRole("link", { name: /Obsidian/ }).click();
+  const obsidian = page.getByRole("dialog", { name: "Obsidian" });
+  await expect(obsidian).toContainText("npx -y obsidian-mcp-server@3.7.2");
+  await expect(obsidian).toContainText("OBSIDIAN_BASE_URL=https://127.0.0.1:27124");
+  await expect(obsidian).toContainText("without downloading or running it");
+  const key = obsidian.getByLabel("API key (OBSIDIAN_API_KEY)");
+  await key.fill("synthetic-local-key");
+  await obsidian.getByRole("button", { name: "Add program" }).click();
+  await expect(obsidian.getByRole("button", { name: "Check tools", exact: true })).toBeEnabled();
+  await expect(obsidian.getByRole("button", { name: "Manage connection" })).toBeVisible();
+  expect(calls).toEqual([
+    {
+      op: "mcp.add",
+      input: {
+        name: "Obsidian",
+        transport: {
+          kind: "stdio",
+          command: "npx",
+          args: ["-y", "obsidian-mcp-server@3.7.2"],
+          cwd: null,
+          env: {
+            OBSIDIAN_BASE_URL: "https://127.0.0.1:27124",
+            OBSIDIAN_API_KEY: "synthetic-local-key",
+          },
+        },
+      },
+    },
+  ]);
   expect(outside).toEqual([]);
 });

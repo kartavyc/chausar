@@ -3,8 +3,15 @@ import { browserRoute } from "@/features/connections/browser-route";
 import { destinations } from "@/features/connections/catalog";
 import { publicAddress, type PluginPlan } from "@/features/connections/plugin-file";
 import { t } from "@/i18n";
-import type { AppGuide } from "./app-catalog";
+import type { AppGuide, LocalAccount } from "./app-catalog";
 import { endpoints } from "./app-service-endpoints";
+import {
+  localPrograms,
+  matchesProgramTransport,
+  packageBase,
+  runnerPackage,
+  type LocalProgramPlan,
+} from "./app-service-programs";
 import {
   categoryNames,
   serviceByName,
@@ -12,6 +19,8 @@ import {
   taskSuggestion,
   type Service,
 } from "./app-services-index";
+
+export type { LocalProgramPlan } from "./app-service-programs";
 
 export type DirectRoute = { connector: string; region?: "feishu" | "lark" };
 
@@ -109,4 +118,31 @@ export function serviceMcpGuides(current: AppGuide[]) {
     const guide = service && serviceMcpGuide(service, current);
     return guide ? [guide] : [];
   });
+}
+
+const programs = new Map<string, LocalProgramPlan>();
+for (const [name, command, args, env, fields, flags] of localPrograms) {
+  const service = serviceByName.get(name);
+  if (!service) continue;
+  const runner = runnerPackage(command, args);
+  const pathSuffix = command.startsWith("~/") ? command.slice(1) : undefined;
+  programs.set(service.id, {
+    id: service.id,
+    name: service.name,
+    command,
+    args,
+    env,
+    fields,
+    packageName: runner?.tool === "npx" ? packageBase(runner.pkg) : undefined,
+    pathSuffix,
+    macOnly: !!flags?.macOnly,
+    needsFullPath: !!flags?.needsFullPath,
+  });
+}
+
+export const serviceProgram = (service: Service) =>
+  serviceById.get(service.id) === service ? programs.get(service.id) : undefined;
+
+export function matchesProgram(program: LocalProgramPlan, account: LocalAccount) {
+  return matchesProgramTransport(program, account.transport);
 }
