@@ -1,3 +1,5 @@
+import { AudioLines } from "lucide-react";
+import { useNarrow } from "@/shell/layout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type EngineError,
@@ -9,7 +11,7 @@ import {
   useWorkspace,
 } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Checkbox, Dialog, ErrorNote, Load } from "@/kit";
+import { Button, Checkbox, Dialog, ErrorNote, IconButton, Load } from "@/kit";
 import { useOwner } from "@/shell/role";
 
 const ops = {
@@ -31,6 +33,7 @@ type Stage =
   | { state: "complete"; transcript: Exchange[] };
 
 export function PhoneMediaEntry() {
+  const narrow = useNarrow();
   const [open, setOpen] = useState(false);
   const { id } = useWorkspace();
   const owner = useOwner();
@@ -38,7 +41,11 @@ export function PhoneMediaEntry() {
   if (!owner || !Object.values(ops).every((op) => data?.has(op))) return null;
   return (
     <>
-      <Button onClick={() => setOpen(true)}>{t("Two-way call test")}</Button>
+      {narrow ? (
+        <IconButton icon={AudioLines} label={t("Two-way call test")} onClick={() => setOpen(true)} />
+      ) : (
+        <Button onClick={() => setOpen(true)}>{t("Two-way call test")}</Button>
+      )}
       {open && <PhoneMediaDialog key={id} close={() => setOpen(false)} />}
     </>
   );

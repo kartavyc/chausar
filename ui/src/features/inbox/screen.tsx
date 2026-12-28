@@ -1,3 +1,5 @@
+import { Settings } from "lucide-react";
+import { useNarrow } from "@/shell/layout";
 import { useEffect, useState, useDeferredValue } from "react";
 import type { Connection, InboxMessage, ThreadRow, ThreadView } from "@/contracts";
 import { useAction, useOp, useWorkspace } from "@/engine";
@@ -7,6 +9,7 @@ import { canOpen, openPanel } from "@/shell/panel";
 import { useMay, useOwner } from "@/shell/role";
 import {
   Avatar,
+  IconButton,
   Button,
   cx,
   Empty,
@@ -69,6 +72,7 @@ type Drafts = Record<string, Draft>;
 const SIZE = 40;
 
 export default function InboxScreen() {
+  const narrow = useNarrow();
   const [state, setState] = useQueryValue("state");
   const [open, setOpen] = useQueryValue("t");
   const [settings, setSettings] = useState(false);
@@ -137,7 +141,11 @@ export default function InboxScreen() {
         <>
           <PhoneEntry />
           <PhoneMediaEntry />
-          <Button onClick={() => setSettings(true)}>{t("Inbox settings")}</Button>
+          {narrow ? (
+            <IconButton icon={Settings} label={t("Inbox settings")} onClick={() => setSettings(true)} />
+          ) : (
+            <Button onClick={() => setSettings(true)}>{t("Inbox settings")}</Button>
+          )}
         </>
       }
     >
