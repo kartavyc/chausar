@@ -21,8 +21,7 @@ pub struct Windows;
 pub(crate) fn admin_guide() -> Guide {
     Guide {
         permission: "none".into(),
-        steps: "Windows does not ask for these permissions. Apps run as administrator cannot be controlled."
-            .into(),
+        steps: "Windows blocks control of apps opened with administrator access. If the app can run with your usual access, ask the person at that computer to open it that way.".into(),
         settings_url: None,
     }
 }

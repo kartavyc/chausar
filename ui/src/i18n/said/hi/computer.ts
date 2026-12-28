@@ -104,10 +104,10 @@ export const hi: Words = {
     "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ स्क्रीन की तस्वीर लेना उपलब्ध नहीं है।",
   "The Windows display on the computer running Chausar is locked. Ask the person at that computer to unlock it.":
     "जिस कंप्यूटर पर Chausar चल रहा है, उसका Windows डिस्प्ले लॉक है। वहाँ मौजूद व्यक्ति से उसे अनलॉक करने को कहें।",
-  "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.":
-    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ X11 डिस्प्ले नहीं है। ऐप नियंत्रित करने के लिए Chausar को ऐसे कंप्यूटर पर चलाएँ जिसके डेस्कटॉप में यह सुविधा उपलब्ध है।",
-  "The machine running Chausar uses Wayland. Run Chausar in an X11 desktop session for supported Linux controls.":
-    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ Wayland इस्तेमाल हो रहा है। Linux पर उपलब्ध नियंत्रण इस्तेमाल करने के लिए Chausar को X11 डेस्कटॉप सत्र में चलाएँ।",
+  "The computer running Chausar has no X11 display. If it is a server without a desktop, connect to Chausar on a computer that has the app you need. If it has a desktop, choose an X11 session when signing in there.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ X11 डिस्प्ले नहीं है। अगर वह ऐसा सर्वर है जिस पर डेस्कटॉप नहीं है, तो उस कंप्यूटर पर चल रहे Chausar से जुड़ें जिस पर ज़रूरी ऐप है। अगर उस पर डेस्कटॉप है, तो वहाँ साइन इन करते समय X11 सत्र चुनें।",
+  "The computer running Chausar uses Wayland. On that computer’s sign-in screen, choose an X11 or Xorg session and reopen Chausar.":
+    "जिस कंप्यूटर पर Chausar चल रहा है, वहाँ Wayland इस्तेमाल हो रहा है। उस कंप्यूटर की साइन इन स्क्रीन पर X11 या Xorg सत्र चुनें और Chausar दोबारा खोलें।",
   "The owner has control on the computer running Chausar. Wait until they hand it back.":
     "जिस कंप्यूटर पर Chausar चल रहा है, उसका नियंत्रण मालिक के पास है। उनके वापस सौंपने तक इंतज़ार करें।",
   "Window sharing is unavailable in this workspace.": "इस वर्कस्पेस में विंडो साझा करना उपलब्ध नहीं है।",
@@ -184,8 +184,8 @@ export const hi: Words = {
   "Hand the computer to the owner": "कंप्यूटर मालिक को सौंपें",
   "Install {cmd} with your system's package manager.": "{cmd} को अपने सिस्टम के पैकेज मैनेजर से इंस्टॉल करें।",
   "Look at part of the screen": "स्क्रीन का एक हिस्सा देखें",
-  "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.":
-    "जिस Mac पर Chausar चल रहा है, उसकी System Settings में Privacy & Security खोलें और Accessibility में Chausar को चालू करें। अगर वह पहले से चालू है, तो उसे बंद करके फिर चालू करें: Chausar के नए संस्करणों को यह फिर चाहिए।",
+  "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. On macOS 27, look for System & App Protection Override. If Chausar is already on, turn it off and on again after an update.":
+    "जिस Mac पर Chausar चल रहा है, उसकी System Settings में Privacy & Security खोलें और Accessibility में Chausar की अनुमति चालू करें। macOS 27 पर System & App Protection Override खोजें। अगर Chausar की अनुमति पहले से चालू है, तो अपडेट के बाद उसे बंद करके दोबारा चालू करें।",
   "On the Mac running Chausar, open System Settings, then Privacy & Security, then Screen & System Audio Recording, and turn on Chausar. Then quit and open Chausar again.":
     "जिस Mac पर Chausar चल रहा है, उसकी System Settings में Privacy & Security खोलें और Screen & System Audio Recording में Chausar को चालू करें। फिर Chausar को बंद करके फिर खोलें।",
   "Open an app": "ऐप खोलें",
@@ -230,8 +230,8 @@ export const hi: Words = {
     "कंट्रोल का ref इस्तेमाल करें, या ऐप की विंडो के अंदर कोई बिंदु।",
   "Use an app on this computer ({v})": "इस कंप्यूटर का कोई ऐप इस्तेमाल करें ({v})",
   "What was done on this computer": "इस कंप्यूटर पर क्या किया गया",
-  "Windows does not ask for these permissions. Apps run as administrator cannot be controlled.":
-    "Windows ये अनुमतियाँ नहीं माँगता। एडमिनिस्ट्रेटर के रूप में चल रहे ऐप को नियंत्रित नहीं किया जा सकता।",
+  "Windows blocks control of apps opened with administrator access. If the app can run with your usual access, ask the person at that computer to open it that way.":
+    "Windows एडमिनिस्ट्रेटर की अनुमति से खोले गए ऐप का नियंत्रण रोकता है। अगर ऐप सामान्य अनुमति से चल सकता है, तो उस कंप्यूटर पर मौजूद व्यक्ति से उसे उसी तरह खोलने को कहें।",
   "Windows on screen": "स्क्रीन पर विंडो",
   "screen picture": "स्क्रीन की तस्वीर",
   "{what} is not ready on Linux yet.": "{what} Linux पर अभी तैयार नहीं है।",

@@ -732,7 +732,7 @@ pub fn register(s: &mut Setup) {
     let o = &mut s.ops;
     o.add(
         Op::read("computer.status", "Computer control status")
-            .describe("Check this before a task that needs a desktop app. Read permissions.control, permissions.screen and permissions.guidance for the computer running Chausar. For a server connection, check the server's own desktop. Use window_problem for window pictures. When the needed capability is unavailable, explain the specific reason and recovery to the user. Ask the owner at that computer to make any required changes before retrying."),
+            .describe("Check why desktop apps can or cannot be used. The tools use the desktop of the computer running Chausar, even if the user chats from another device. A server without a desktop cannot use these tools. Read permissions.control, permissions.screen and permissions.guidance, or the reason if this call is refused. Use window_problem for window pictures. Explain the relevant cause in the user's language and tell the owner where to fix it on the computer running Chausar, such as Settings, then Computer control."),
         |c: Ctx, _: Empty| async move {
             let ws = c.workspace()?.to_string();
             let n = native(&c)?;
@@ -750,6 +750,16 @@ pub fn register(s: &mut Setup) {
                 }];
             } else {
                 crate::capability::guidance(&mut permissions, c.is_host_owner());
+                if matches!(c.actor, Actor::Agent { .. })
+                    && permissions.control
+                    && !c.read(|db| crate::capability::has_allowed_apps(db, &ws))?
+                {
+                    permissions.guidance.push(crate::platform::Guide {
+                        permission: "app_access".into(),
+                        steps: crate::capability::no_allowed_apps().message,
+                        settings_url: None,
+                    });
+                }
             }
             let (state, agent_id, app, reason, revision, began_at, last_active_at) = state(&c, &ws)?;
             let private = private || !c.is_host_owner();

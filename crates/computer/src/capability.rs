@@ -10,7 +10,7 @@ pub(crate) fn host_recovery(error: Error) -> Error {
 
 pub(crate) fn no_x11() -> Error {
     host_recovery(Error::unavailable(
-        "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.",
+        "The computer running Chausar has no X11 display. If it is a server without a desktop, connect to Chausar on a computer that has the app you need. If it has a desktop, choose an X11 session when signing in there.",
     ))
 }
 
@@ -29,7 +29,7 @@ pub(crate) fn control(p: &Permissions) -> Result<()> {
         )
         .recovery("On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar."),
         "linux" if wayland(p) => Error::unavailable(
-            "The machine running Chausar uses Wayland. Run Chausar in an X11 desktop session for supported Linux controls.",
+            "The computer running Chausar uses Wayland. On that computer’s sign-in screen, choose an X11 or Xorg session and reopen Chausar.",
         ),
         "linux" => no_x11(),
         _ => Error::unavailable("Computer control is unavailable on the machine running Chausar.")
@@ -89,6 +89,17 @@ pub(crate) fn guidance(p: &mut Permissions, host: bool) {
     p.guidance = guides;
 }
 
+pub(crate) fn has_allowed_apps(db: &rusqlite::Connection, ws: &str) -> Result<bool> {
+    Ok(db.prepare_cached("SELECT 1 FROM computer_apps WHERE workspace_id=? AND allowed=1")?.exists([ws])?)
+}
+
+pub(crate) fn no_allowed_apps() -> Error {
+    Error::new(
+        Code::NotAllowedNow,
+        "No apps are allowed on this host. Check Computer control in Settings on the computer running Chausar.",
+    )
+}
+
 pub(crate) fn sharing(c: &Ctx, db: &rusqlite::Connection, ws: &str) -> Result<()> {
     if sessions::shared(c, db, ws)? {
         return Err(Error::new(
@@ -120,12 +131,9 @@ pub(crate) fn issue(c: &Ctx, permissions: &Permissions, session: &Result<()>) ->
     let ws = c.workspace()?;
     match c.read(|db| {
         sharing(c, db, ws)?;
-        if !db.prepare_cached("SELECT 1 FROM computer_apps WHERE workspace_id=? AND allowed=1")?.exists([ws])? {
-        return Err(Error::new(
-            Code::NotAllowedNow,
-            "No apps are allowed on this host. Check Computer control in Settings on the computer running Chausar.",
-        ));
-    }
+        if !has_allowed_apps(db, ws)? {
+            return Err(no_allowed_apps());
+        }
         Ok(())
     }) {
         Ok(()) => Ok(None),

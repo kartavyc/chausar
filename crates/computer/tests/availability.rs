@@ -58,6 +58,8 @@ async fn local_permissions_are_specific_and_screen_recording_is_optional_for_con
     let guides = &status["permissions"]["guidance"];
     assert_eq!(guides[0]["permission"], "accessibility");
     assert_eq!(guides[1]["permission"], "screen_recording");
+    assert!(guides[0]["steps"].as_str().unwrap().contains("System & App Protection Override"));
+    assert!(guides[1]["steps"].as_str().unwrap().contains("Then quit and open Chausar again."));
     for (index, target) in [(0, "Privacy_Accessibility"), (1, "Privacy_ScreenCapture")] {
         assert_eq!(local["permissions"]["guidance"][index]["steps"], guides[index]["steps"]);
         assert!(local["permissions"]["guidance"][index]["settings_url"].as_str().unwrap().ends_with(target));
@@ -141,9 +143,13 @@ async fn a_server_reports_its_own_display_problem_and_keeps_controls_on_the_host
         assert_eq!(error.code, Code::Unavailable);
         assert!(error.message.contains(reason));
         if kind == "session" {
+            assert!(error.message.contains("server without a desktop"));
+            assert!(error.message.contains("connect to Chausar on a computer that has the app you need"));
             assert!(
                 error.recovery.as_deref().unwrap().contains("A server connection uses the server’s desktop")
             );
+        } else {
+            assert!(error.message.contains("sign-in screen, choose an X11 or Xorg session"));
         }
         let guide = &status["permissions"]["guidance"][0];
         assert_eq!(guide["permission"], kind);
@@ -167,6 +173,32 @@ async fn a_server_reports_its_own_display_problem_and_keeps_controls_on_the_host
         assert!(error.recovery.as_deref().unwrap().contains("A server connection uses the server’s desktop"));
         private(&json!(error));
     }
+    assert!(app.did().is_empty());
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn status_explains_app_access_even_when_screen_recording_is_off() {
+    let app = mail();
+    app.0.lock().unwrap().permissions = Some(permissions("macos", true, false, "screen_recording"));
+    app.0.lock().unwrap().during_windows = Some(Box::new(|| panic!("status read windows")));
+    let (k, owner, agent) = enabled(&app).await;
+    owner
+        .call(
+            "computer.allow_app",
+            json!({"app": "dev.example.fixture", "name": "Fixture Mail", "allowed": false}),
+        )
+        .await
+        .unwrap();
+    let status = agent.call("computer.status", json!({})).await.unwrap();
+    assert_eq!(status["permissions"]["control"], true);
+    assert_eq!(status["permissions"]["screen"], false);
+    assert_eq!(status["permissions"]["guidance"][0]["permission"], "screen_recording");
+    let app_access = &status["permissions"]["guidance"][1];
+    assert_eq!(app_access["permission"], "app_access");
+    assert!(app_access["steps"].as_str().unwrap().contains("Computer control in Settings"));
+    assert!(app_access["settings_url"].is_null());
+    private(&status);
     assert!(app.did().is_empty());
     k.shutdown().await;
 }

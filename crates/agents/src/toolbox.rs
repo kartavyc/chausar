@@ -50,6 +50,7 @@ const SHOWN: usize = 16_000;
 const LISTED: usize = 48;
 /// Longest result kept, in bytes.
 const KEPT: usize = 2_000_000;
+const COMPUTER_STATUS: &str = "computer.status";
 
 /// Always offered, whatever an agent's own list says: how it plans, reports, asks and remembers.
 const CORE: &[&str] = &[
@@ -117,6 +118,7 @@ const HANDY: &[&str] = &[
     crate::own::question::ANSWER,
     FOLLOW_UPS,
     CHANGE_FOLLOW_UP,
+    COMPUTER_STATUS,
     "files.list",
     "files.read",
     "files.write",
@@ -274,7 +276,20 @@ impl Toolbox {
     }
     fn check_tool(&self, name: &str) -> Result<()> {
         if self.available_here(name) {
-            self.ctx.read(|db| self.scope.check(db, name))
+            self.ctx.read(|db| {
+                let result = self.scope.check(db, name);
+                if name == COMPUTER_STATUS
+                    && result.as_ref().is_err_and(|e| e.code == Code::Denied)
+                    && self.scope.allows_run(db, name)?
+                {
+                    return Err(Error::new(
+                        Code::Denied,
+                        "This agent’s tools do not allow it to check computer control.",
+                    )
+                    .recovery("Open the agent’s page, choose What it may do, and check Tools."));
+                }
+                result
+            })
         } else {
             Err(Error::new(Code::Denied, "This piece of work may not use that tool.")
                 .recovery("Finish with what you have been given, and say what is missing."))
@@ -302,7 +317,8 @@ impl Toolbox {
         self.ctx.read(|db| {
             let saved = self.scope.current(db)?;
             all.retain(|t| {
-                self.scope.allows_profile(&saved, &t.name)
+                // Offer a way to explain a disabled check without running the host probe.
+                (t.name == COMPUTER_STATUS || self.scope.allows_profile(&saved, &t.name))
                     && self.scope.allows_run(db, &t.name).unwrap_or(false)
             });
             Ok(())

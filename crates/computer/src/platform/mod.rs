@@ -36,7 +36,7 @@ pub struct Guide {
 pub(crate) fn ax_guide() -> Guide {
     Guide {
         permission: "accessibility".into(),
-        steps: "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.".into(),
+        steps: "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. On macOS 27, look for System & App Protection Override. If Chausar is already on, turn it off and on again after an update.".into(),
         settings_url: Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility".into()),
     }
 }
