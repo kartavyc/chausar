@@ -20,6 +20,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "providers", version: 2, sql: include_str!("answers.sql") },
     Migration { module: "providers", version: 3, sql: include_str!("allowed.sql") },
     Migration { module: "providers", version: 4, sql: include_str!("prompt_cache.sql") },
+    Migration { module: "providers", version: 5, sql: include_str!("workflow_usage.sql") },
 ];
 
 machine! {

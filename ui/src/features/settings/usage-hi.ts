@@ -16,6 +16,7 @@ export const usageHi = {
   "In progress": "जारी है",
   "Remove filter for {name}": "{name} का फ़िल्टर हटाएँ",
   "Choose up to 90 days ending today or earlier.": "आज तक के अधिकतम 90 दिन चुनें।",
+  "Workflow model steps": "वर्कफ़्लो के मॉडल चरण",
   "Former or unnamed agent": "पुराना या बिना नाम का एजेंट",
   "By workspace": "वर्कस्पेस के अनुसार",
   "Filter by {name}": "{name} के अनुसार छाँटें",

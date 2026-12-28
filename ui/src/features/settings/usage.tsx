@@ -186,7 +186,10 @@ function Totals({
   const name = (r: UsageRow) => {
     if (split === "day") return dayLabel(Date.parse(r.key + "T00:00Z"));
     if (split === "model") return r.key || t("Not known");
-    if (split === "agent") return byId.get(r.key)?.name ?? t("Former or unnamed agent");
+    if (split === "agent") {
+      if (r.key === "@workflow-model") return t("Workflow model steps");
+      return byId.get(r.key)?.name ?? t("Former or unnamed agent");
+    }
     return r.label || t("Not known");
   };
   const breakdown = (rows: UsageRow[]) => {

@@ -566,7 +566,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if !lost_codex && removed.is_none() {
         hub.report_turn(k, &t.r, result.as_ref().err())?;
     }
-    hub.record(
+    // Workflows ask with an empty tool list for Model and ["*"] for Agent.
+    let workflow_model = matches!(t.run.actor, Actor::Workflow { step: Some(_), .. })
+        && t.run.kind == super::RunKind::Ask
+        && t.run.tools.as_deref() == Some(&[]);
+    hub.record_turn(
         k,
         RunUsage {
             workspace_id: t.run.workspace_id.clone(),
@@ -577,6 +581,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             model: result.as_ref().ok().and_then(|e| e.model.clone()).or(t.r.model.clone()),
             usage: t.usage.clone(),
         },
+        workflow_model,
     )?;
     if super::desktop_question::recheck(k, &t.run)? || !t.holds()? {
         let (session, why) = match &result {

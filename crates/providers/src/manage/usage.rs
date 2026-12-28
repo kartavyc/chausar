@@ -58,12 +58,16 @@ pub struct UsageRow {
 
 /// Safe to repeat: the same run and turn replaces what was there.
 pub fn record(tx: &Tx, u: &RunUsage) -> Result<()> {
+    record_turn(tx, u, false)
+}
+
+pub(crate) fn record_turn(tx: &Tx, u: &RunUsage, workflow_model: bool) -> Result<()> {
     let n = |x: u64| i64::try_from(x).unwrap_or(i64::MAX);
     let counted = u.usage.input_tokens > 0 || u.usage.output_tokens > 0;
     let tokens = |x: u64| counted.then(|| n(x));
     tx.execute(
-        "INSERT INTO usage_records(run_id,turn,workspace_id,agent_id,provider_id,model,tokens_in,tokens_cached,tokens_out,cost_micros,at)
-         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+        "INSERT INTO usage_records(run_id,turn,workspace_id,agent_id,provider_id,model,tokens_in,tokens_cached,tokens_out,cost_micros,at,usage_group)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
          ON CONFLICT(run_id,turn) DO UPDATE SET provider_id=?5, model=?6, tokens_in=?7, tokens_cached=?8, tokens_out=?9, cost_micros=?10",
         params![
             u.run_id,
@@ -76,7 +80,8 @@ pub fn record(tx: &Tx, u: &RunUsage) -> Result<()> {
             tokens(u.usage.cached_tokens),
             tokens(u.usage.output_tokens),
             u.usage.cost_micros.map(n),
-            tx.now
+            tx.now,
+            workflow_model.then_some("@workflow-model")
         ],
     )?;
     tx.emit(NewEvent {
@@ -96,12 +101,12 @@ const PIECE: i64 = 15 * 60 * 1000;
 // workspace boundary is enforced by usage.summary before these are applied.
 const FILTER: &str = "at>=?1 AND at<?2 AND (?3 IS NULL OR workspace_id=?3)
     AND (?4 IS NULL OR provider_id=?4)
-    AND (?5 IS NULL OR COALESCE(agent_id,'')=?5)
+    AND (?5 IS NULL OR COALESCE(usage_group,agent_id,'')=?5)
     AND (?6 IS NULL OR COALESCE(model,'')=?6)";
 
 pub fn summary(c: &rusqlite::Connection, s: &Span) -> Result<Vec<UsageRow>> {
     let (key, label) = match s.by {
-        By::Agent => ("COALESCE(u.agent_id,'')", "NULL"),
+        By::Agent => ("COALESCE(u.usage_group,u.agent_id,'')", "NULL"),
         By::Provider => ("u.provider_id", "(SELECT name FROM providers p WHERE p.id=u.provider_id)"),
         By::Model => ("COALESCE(u.model,'')", "NULL"),
         By::Workspace => ("u.workspace_id", "(SELECT name FROM workspaces w WHERE w.id=u.workspace_id)"),

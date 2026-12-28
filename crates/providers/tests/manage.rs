@@ -747,3 +747,42 @@ async fn those_chausar_can_hold_come_first() {
     assert_eq!(order(all), ["b", "c", "a"], "both ready: as they were added");
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn workflow_model_usage_keeps_the_account_binding_and_filters_every_breakdown() {
+    let a = Account::new(Scripted::echo(), found(Found::Proven));
+    let k = with(&[&a]).await;
+    let ws = first_workspace(&k);
+    let usage = |id: &str, cost| RunUsage {
+        workspace_id: ws.clone(),
+        run_id: id.into(),
+        turn: 1,
+        agent_id: Some("ana".into()),
+        provider_id: "a".into(),
+        model: Some("big".into()),
+        usage: Usage { input_tokens: 17, output_tokens: 4, cost_micros: Some(cost), ..Usage::default() },
+    };
+    let h = hub(&k);
+    h.record(&k, usage("chat", 70)).unwrap();
+    h.record_turn(&k, usage("step", 2), true).unwrap();
+    h.record_turn(&k, usage("step", 5), true).unwrap();
+    assert!(k.db().read(|db| h.unasked(db, "step", "ana", "b")).unwrap());
+    for (agent, cost) in [("@workflow-model", 5), ("ana", 70)] {
+        for by in ["day", "agent", "workspace", "provider", "model"] {
+            let result = owner(&k)
+                .call(
+                    "usage.summary",
+                    json!({"workspace_id":ws,"from":START-HOUR,"to":START+HOUR,"by":by,"agent_id":agent}),
+                )
+                .await
+                .unwrap();
+            assert_eq!(result.as_array().unwrap().len(), 1);
+            assert_eq!(result[0]["cost_micros"], cost);
+            assert_eq!(result[0]["turns"], 1);
+            assert_eq!(result[0]["tokens_in"], 17);
+            if by == "agent" {
+                assert_eq!(result[0]["key"], agent);
+            }
+        }
+    }
+}

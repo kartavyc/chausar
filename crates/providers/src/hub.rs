@@ -535,10 +535,14 @@ impl ProviderHub {
         })
     }
     pub fn record(&self, k: &Kernel, u: RunUsage) -> Result<()> {
+        self.record_turn(k, u, false)
+    }
+    /// A workflow model step is reported separately, but still belongs to its original agent.
+    pub fn record_turn(&self, k: &Kernel, u: RunUsage, workflow_model: bool) -> Result<()> {
         if !self.managed {
             return Ok(());
         }
-        k.db().write(|tx| usage::record(tx, &u))
+        k.db().write(|tx| usage::record_turn(tx, &u, workflow_model))
     }
     /// Errors where trying someone else makes sense. A bad request or a refusal does not qualify.
     pub fn worth_falling_back(e: &Error) -> bool {
