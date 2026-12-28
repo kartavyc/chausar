@@ -625,7 +625,7 @@ pub(crate) fn register(s: &mut Setup) {
         let p = i.policy.ok_or_else(|| Error::invalid("Describe the permission."))?;
         if i.agent_email {
             if !policy::agent_email::owner(&c.actor) {
-                return Err(Error::new(Code::Denied, "Only the owner can save this email permission."));
+                return Err(Error::new(crate::Code::Denied, "Only the owner can save this email permission."));
             }
             if i.id.is_some() || i.origin.is_some() {
                 return Err(Error::invalid("Create a new rule for this email permission."));
