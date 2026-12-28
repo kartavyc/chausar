@@ -345,7 +345,7 @@ async fn local_routine_scripts_share_the_configured_agent_limit() {
             save(
                 "Synthetic inventory",
                 json!({
-                    "agent_id":"fictIONAL script editor", "prompt":"Count the fictional boxes."
+                    "agent_id":target, "prompt":"Count the fictional boxes."
                 }),
             ),
         )
