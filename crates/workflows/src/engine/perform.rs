@@ -259,11 +259,7 @@ fn settle(tx: &Tx, t: &Turn, r: Report) -> Result<()> {
             && let run = store::run(tx, &s.run_id)?
             && run.state == crate::machines::RunState::Cancelled
         {
-            tx.enqueue(chausar_kernel::NewJob::new(
-                &run.workspace_id,
-                "workflows.stop_agent",
-                json!({"id":id}),
-            ))?;
+            super::agent_approval::stop_agent(tx, &run.workspace_id, id)?;
         }
         return Ok(()); // stopped meanwhile
     }
@@ -591,10 +587,27 @@ async fn think(k: &Kernel, w: &Work, input: &Value) -> Report {
     }
     let id = match w.resume("agent_run").and_then(Value::as_str) {
         Some(id) => id.to_string(),
-        None => match ask(k, w, &cfg, input).await {
-            Ok(id) => id,
-            Err(e) => return trouble(k.now(), w, true, e).into(),
-        },
+        None => {
+            let request = ask_input(&w.run, &w.step, &w.node, &cfg, input);
+            if !w.fresh {
+                match k.db().read(|db| super::agent_approval::find(db, &w.run, &w.step, &request)) {
+                    Ok(Some(a)) => {
+                        return Verdict::Wait(Wait::new(
+                            WaitKind::Approval,
+                            format!("approval:{}", a.id),
+                            a.summary,
+                        ))
+                        .into();
+                    }
+                    Ok(None) => {}
+                    Err(e) => return Verdict::Fail(e).into(),
+                }
+            }
+            match ask(k, w, request).await {
+                Ok(id) => id,
+                Err(e) => return trouble(k.now(), w, true, e).into(),
+            }
+        }
     };
     let prior = agent_review::accounted(w.step.resume.as_ref());
     let house = k.ctx(Actor::system("workflows"), Some(&w.run.workspace_id));
@@ -647,7 +660,7 @@ fn waiting(id: &str, prior: Option<i64>) -> Verdict {
             .data(prior.map_or_else(|| json!({"agent_run": id}), |cost| agent_review::link(id, cost))),
     )
 }
-async fn ask(k: &Kernel, w: &Work, cfg: &AgentConfig, input: &Value) -> Result<String> {
+pub(super) fn ask_input(run: &Run, step: &Step, node: &Node, cfg: &AgentConfig, input: &Value) -> Value {
     let mut i = Map::new();
     i.insert("prompt".into(), json!(input["prompt"].as_str().unwrap_or_default()));
     for key in ["context", "agent_id", "conversation_id", "budget_micros"] {
@@ -656,22 +669,33 @@ async fn ask(k: &Kernel, w: &Work, cfg: &AgentConfig, input: &Value) -> Result<S
         }
     }
     // So that what is asked about a person goes when they are forgotten. A conversation of its own.
-    if let Some(a) = about(&w.run).filter(|_| input["conversation_id"].is_null()) {
+    if let Some(a) = about(run).filter(|_| input["conversation_id"].is_null()) {
         i.insert("about".into(), a);
     }
     if !cfg.answer.is_empty() {
         i.insert("output_schema".into(), shape::fields_schema(&cfg.answer));
     }
     // A model only thinks. An agent has its own tools, which must be said: left out means none.
-    let tools = if w.node.kind == Kind::Model { json!([]) } else { json!(["*"]) };
+    let tools = if node.kind == Kind::Model { json!([]) } else { json!(["*"]) };
     i.insert("tools".into(), tools);
-    i.insert("title".into(), json!(format!("{}: {}", w.run.title, w.node.label())));
+    i.insert("title".into(), json!(format!("{}: {}", run.title, node.label())));
     i.insert("background".into(), json!(true));
     // The turn makes a second go after a failure a new piece of work; a crash keeps it the same.
     // Keep the original first-attempt key for steps already in progress.
-    i.insert("key".into(), json!(format!("wf:{}:{}:{}:0", w.run.id, w.step.tag(), w.step.turn)));
-    let ctx = k.ctx(w.actor(), Some(&w.run.workspace_id));
-    let out = ctx.call("agents.ask", Value::Object(i)).await?;
+    i.insert("key".into(), json!(format!("wf:{}:{}:{}:0", run.id, step.tag(), step.turn)));
+    Value::Object(i)
+}
+async fn ask(k: &Kernel, w: &Work, request: Value) -> Result<String> {
+    let id = w.step.id.clone();
+    let turn = w.step.turn;
+    let ctx = k.ctx(w.actor(), Some(&w.run.workspace_id)).with_write_check(move |db| {
+        let step = store::step(db, &id)?;
+        if step.turn != turn || step.state != StepState::Running {
+            return Err(Error::new(Code::Cancelled, "Stopped."));
+        }
+        Ok(())
+    });
+    let out = ctx.call("agents.ask", request).await?;
     out["run_id"].as_str().map(str::to_string).ok_or_else(|| Error::internal("agents.ask gave no run"))
 }
 /// The one record a run is about, when a record or a message from a person started it.

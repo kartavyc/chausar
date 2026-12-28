@@ -55,22 +55,36 @@ impl Flow<'_, '_> {
             // Already finished jobs refuse; that is fine.
             let _ = self.tx.cancel_job(j, "the step is no longer needed");
         }
+        if self.run.state == RunState::Cancelled && matches!(s.kind, Kind::Agent | Kind::Model) {
+            if let Some(id) = s.resume.as_ref().and_then(|v| v["agent_run"].as_str()) {
+                agent_approval::stop_agent(self.tx, &self.run.workspace_id, id)?;
+            } else if s.state == StepState::Running
+                && let Some(input) = &s.input
+            {
+                let node = self.plan.node(self.node(&s.node_id)?);
+                if let Ok(cfg) = node.config::<AgentConfig>() {
+                    let request = perform::ask_input(&self.run, &s, node, &cfg, input);
+                    if let Some(a) = agent_approval::find(self.tx, &self.run, &s, &request)? {
+                        agent_approval::stop(self.tx, &a)?;
+                    }
+                }
+            }
+        }
         if let Some(w) = &s.wait {
             let id = w.key.split_once(':').map_or("", |k| k.1);
             match w.kind {
-                WaitKind::Approval if approval::get(self.tx, id)?.state == ApprovalState::Pending => {
-                    self.tx.advance::<ApprovalMachine>(
-                        id,
-                        ApprovalEvent::Withdraw,
-                        Some("the run stopped"),
-                    )?;
+                WaitKind::Approval => {
+                    let a = approval::get(self.tx, id)?;
+                    if a.state == ApprovalState::Pending
+                        || self.run.state == RunState::Cancelled
+                            && a.tool == "agents.ask"
+                            && matches!(s.kind, Kind::Agent | Kind::Model)
+                    {
+                        agent_approval::stop(self.tx, &a)?;
+                    }
                 }
                 WaitKind::Agent => {
-                    self.tx.enqueue(NewJob::new(
-                        &self.run.workspace_id,
-                        "workflows.stop_agent",
-                        json!({"id": id}),
-                    ))?;
+                    agent_approval::stop_agent(self.tx, &self.run.workspace_id, id)?;
                 }
                 WaitKind::Workflow => {
                     Flow::open(self.tx, id)?.cancel("The workflow that started it stopped.")?
@@ -106,7 +120,14 @@ impl Flow<'_, '_> {
                 || s.wait
                     .as_ref()
                     .is_some_and(|w| matches!(w.kind, WaitKind::Loop | WaitKind::Agent | WaitKind::Workflow));
-            if !under_way {
+            let approved_agent = if matches!(s.kind, Kind::Agent | Kind::Model)
+                && let Some(id) = s.wait.as_ref().and_then(|w| w.key.strip_prefix("approval:"))
+            {
+                matches!(approval::get(self.tx, id)?.state, ApprovalState::Approved | ApprovalState::Done)
+            } else {
+                false
+            };
+            if !under_way && !approved_agent {
                 self.drop_step(s, StepEvent::Stop)?;
             }
         }

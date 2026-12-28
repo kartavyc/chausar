@@ -247,7 +247,12 @@ impl Subscriber for Listener {
         match (e.topic.as_str(), e.kind.as_str()) {
             ("jobs", _) => return Ok(()),
             ("workflow_steps", _) => return live(k, e),
-            ("approvals", "state") => heard(k, &format!("approval:{}", e.entity_id))?,
+            ("approvals", "state") => {
+                heard(k, &format!("approval:{}", e.entity_id))?;
+                if to == "done" {
+                    gone(k.db().write_as(ME, |tx| super::agent_approval::stop_late_agent(tx, &e.entity_id)))?;
+                }
+            }
             ("receipts", "state") => heard(k, &format!("receipt:{}", e.entity_id))?,
             ("runs", "state") if !matches!(to, "queued" | "working" | "waiting" | "checking") => {
                 heard(k, &format!("agent_run:{}", e.entity_id))?;

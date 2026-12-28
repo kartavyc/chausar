@@ -7,6 +7,7 @@
 //! - `perform`: steps that reach beyond the database.
 //! - `jobs`: what wakes a run up.
 
+mod agent_approval;
 pub(crate) mod agent_review;
 pub mod data;
 pub mod flow;

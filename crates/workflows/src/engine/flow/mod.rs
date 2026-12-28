@@ -3,12 +3,12 @@
 //! already lined up, never something in between.
 
 use super::store::{self, NewStep, Progress, Run, RunError, Step, Wait, WaitKind};
-use super::{agent_review, data};
+use super::{agent_approval, agent_review, data, perform};
 use crate::compare;
 use crate::def::*;
 use crate::graph::{Next, Plan, Seen};
 use crate::machines::{RunEvent, RunMachine, RunState, StepEvent, StepMachine, StepState};
-use chausar_kernel::approval::{self, ApprovalEvent, ApprovalMachine, ApprovalState};
+use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::event::NewEvent;
 use chausar_kernel::external::{self, ReceiptState};
 use chausar_kernel::rusqlite::{OptionalExtension, params};
