@@ -64,8 +64,26 @@ impl PowerCut {
 }
 const DATABASE: &str = "chausar.sqlite";
 fn copy_beside(from: &std::path::Path, to: &std::path::Path) {
-    std::fs::create_dir_all(to).expect("a folder");
-    for e in std::fs::read_dir(from).expect("a folder").flatten() {
+    // Create each copy privately, then restore its mode. A restart cannot make a
+    // private agent directory readable by other users (or repair an unsafe one).
+    #[cfg(unix)]
+    use std::os::unix::fs::DirBuilderExt;
+    let entries = match std::fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => panic!("cannot snapshot folder: {e}"),
+    };
+    #[cfg(unix)]
+    let permissions = match std::fs::metadata(from) {
+        Ok(meta) => meta.permissions(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => panic!("cannot read folder permissions: {e}"),
+    };
+    #[cfg(unix)]
+    std::fs::DirBuilder::new().mode(0o700).create(to).expect("a folder");
+    #[cfg(not(unix))]
+    std::fs::create_dir(to).expect("a folder");
+    for e in entries.flatten() {
         let (path, name) = (e.path(), e.file_name());
         if path.is_dir() {
             copy_beside(&path, &to.join(name));
@@ -74,6 +92,8 @@ fn copy_beside(from: &std::path::Path, to: &std::path::Path) {
             let _ = std::fs::copy(&path, to.join(name));
         }
     }
+    #[cfg(unix)]
+    std::fs::set_permissions(to, permissions).expect("the original folder permissions");
 }
 /// Open, without starting, a kernel in `home`. Call twice with the same home to test restarts.
 pub fn open(home: Home, clock: Clock, modules: Vec<Box<dyn Module>>) -> Kernel {
