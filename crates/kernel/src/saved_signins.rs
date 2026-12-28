@@ -189,7 +189,7 @@ mod tests {
         for (name, input) in [
             ("tools.call", json!({"name":target,"input":args}).to_string().into()),
             ("servers.call", json!({"op":"tools.call","input":{"name":target,"input":args}})),
-            ("routines.save", json!({"action":{"op":target,"input":args}})),
+            ("routines.save", json!({"do":{"op":target,"input":args}})),
             ("workflows.save", json!({"definition":{"nodes":[{"config":{"tool":target,"input":args}}]}})),
             ("objects.type_save", json!({"actions":[{"op":target,"input":args}]})),
             ("insights.raise", json!({"suggestion":{"op":target,"input":args}})),

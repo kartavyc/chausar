@@ -89,7 +89,8 @@ async fn deleting_on_a_paired_owner_ends_all_and_only_this_identity_and_its_pend
 
 #[tokio::test]
 async fn deleting_a_paired_only_email_account_preserves_host_browser_signins() {
-    let (host, inbox) = start().await;
+    let recipient = Arc::new(Mutex::new(ALIAS));
+    let (host, inbox) = start_with_recipient(Autonomy::Suggest, None, recipient.clone()).await;
     let phone = phone(&host.k);
     let saved = Secret::new(Uuid::new_v4().to_string());
     host.write(|tx| host.k.vault().put(tx, BROWSER_SIGNIN, &saved)).unwrap();
@@ -99,6 +100,7 @@ async fn deleting_a_paired_only_email_account_preserves_host_browser_signins() {
     let review = phone.call(REVIEW, json!({})).await.unwrap();
     phone.call(DELETE, deletion(&phone, &inbox, &review).await).await.unwrap();
     assert!(host.k.vault().get(BROWSER_SIGNIN).unwrap().is_some());
+    *recipient.lock().unwrap() = EMAIL;
     let review = host.call(REVIEW, json!({})).await.unwrap();
     host.call(DELETE, deletion(&host, &inbox, &review).await).await.unwrap();
     assert!(host.k.vault().get(BROWSER_SIGNIN).unwrap().is_none());

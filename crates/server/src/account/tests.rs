@@ -52,10 +52,14 @@ struct PauseDelivery {
 }
 
 async fn unconfigured() -> (Ctx, Inbox, Value) {
-    unconfigured_at(Autonomy::Suggest, None).await
+    unconfigured_at(Autonomy::Suggest, None, Arc::new(Mutex::new(EMAIL))).await
 }
 
-async fn unconfigured_at(level: Autonomy, pause: Option<Arc<PauseDelivery>>) -> (Ctx, Inbox, Value) {
+async fn unconfigured_at(
+    level: Autonomy,
+    pause: Option<Arc<PauseDelivery>>,
+    deletion_to: Arc<Mutex<&'static str>>,
+) -> (Ctx, Inbox, Value) {
     let inbox = Inbox::default();
     let received = inbox.clone();
     let config = config();
@@ -84,7 +88,7 @@ async fn unconfigured_at(level: Autonomy, pause: Option<Arc<PauseDelivery>>) -> 
                 assert!(code.len() == 8 && code.bytes().all(|b| b.is_ascii_digit()));
                 let deletion = body["subject"].as_str().unwrap().contains("deletion");
                 if deletion {
-                    assert_eq!(body["to"], json!([EMAIL]));
+                    assert_eq!(body["to"], json!([*deletion_to.lock().unwrap()]));
                     assert!(text.contains("permanently delete") && text.contains("मिटाने"));
                 }
                 received.lock().unwrap().push(Secret::new(code));
@@ -120,7 +124,15 @@ async fn revision(c: &Ctx) -> Value {
 }
 
 async fn start_at(level: Autonomy, pause: Option<Arc<PauseDelivery>>) -> (Ctx, Inbox) {
-    let (c, inbox, mut config) = unconfigured_at(level, pause).await;
+    start_with_recipient(level, pause, Arc::new(Mutex::new(EMAIL))).await
+}
+
+async fn start_with_recipient(
+    level: Autonomy,
+    pause: Option<Arc<PauseDelivery>>,
+    deletion_to: Arc<Mutex<&'static str>>,
+) -> (Ctx, Inbox) {
+    let (c, inbox, mut config) = unconfigured_at(level, pause, deletion_to).await;
     config["expected_revision"] = revision(&c).await;
     c.call(SETUP, config).await.unwrap();
     (c, inbox)
