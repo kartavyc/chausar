@@ -1329,7 +1329,7 @@ fn hub(ctx: &Ctx) -> Result<Arc<Hub>> {
 }
 
 pub fn register(s: &mut Setup) {
-    s.provide(Arc::new(chausar_kernel::tool_choice::ToolChoices(choice::choices)));
+    s.provide(Arc::new(chausar_kernel::tool_choice::ToolChoices(choice::choices, choice::check_grant)));
     decisions::register(s);
     account_status::register(s);
     events::register(s);

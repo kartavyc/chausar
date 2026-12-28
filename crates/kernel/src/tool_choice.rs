@@ -21,9 +21,11 @@ pub fn changed() -> Error {
 
 type Lookup = fn(&Connection, &str, &str, Option<&str>) -> Result<Vec<RequestedTool>>;
 
+type GrantCheck = fn(&Connection, &str, &RequestedTool, crate::Ms, &str) -> Result<()>;
+
 /// Read only the named server when checking a saved request. Never start it.
 #[derive(Clone, Copy)]
-pub struct ToolChoices(pub Lookup);
+pub struct ToolChoices(pub Lookup, pub GrantCheck);
 
 /// Recheck the work behind a call, including when an approval wakes up later.
 pub struct RunTool(pub fn(&Connection, &str, &Actor) -> Result<Option<RequestedTool>>);

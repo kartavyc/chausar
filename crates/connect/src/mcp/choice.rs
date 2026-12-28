@@ -40,6 +40,24 @@ pub(super) fn matches(pin: &RequestedTool, s: &McpServer, t: &McpTool) -> bool {
         && t.access_id.as_ref() == Some(&pin.access_id)
 }
 
+pub(super) fn check_grant(
+    db: &Connection,
+    ws: &str,
+    pin: &RequestedTool,
+    updated_at: chausar_kernel::Ms,
+    definition: &str,
+) -> Result<()> {
+    let s = get(db, ws, &pin.server_id).map_err(|_| changed())?;
+    if s.updated_at != updated_at
+        || s.reconnect_epoch.is_some()
+        || pin.access_id.is_empty()
+        || !s.tools.iter().any(|t| t.classified && t.definition == definition && matches(pin, &s, t))
+    {
+        return Err(changed());
+    }
+    Ok(())
+}
+
 pub(crate) fn selected(ctx: &Ctx) -> Result<Option<RequestedTool>> {
     if !matches!(ctx.actor, Actor::Agent { .. }) {
         return Ok(None);

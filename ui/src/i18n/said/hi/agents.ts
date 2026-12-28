@@ -4,6 +4,7 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Allow a connected tool for one agent": "एक एजेंट को जुड़े टूल की अनुमति दें",
   "Only the owner can manage skill teaching sessions.": "सिर्फ़ मालिक स्किल सिखाने के सत्र संभाल सकता है।",
   "This teaching session has ended.": "सिखाने का यह सत्र खत्म हो गया है।",
   "Choose a different skill origin.": "स्किल का कोई दूसरा स्रोत चुनें।",
@@ -555,6 +556,10 @@ export const hi: Words = {
   "The agent needs its own folder inside this workspace.": "एजेंट को इस वर्कस्पेस में अपना फ़ोल्डर चाहिए।",
   "Restore the original folder and remove any shortcuts in its place.":
     "मूल फ़ोल्डर वापस रखें और उसकी जगह बने शॉर्टकट हटाएँ।",
+  "Search replaced notes": "बदले गए नोट खोजें",
+  "Only the owner on this computer can search replaced notes.": "सिर्फ़ इस कंप्यूटर के मालिक बदले गए नोट खोज सकते हैं।",
+  "Enter a few search words without secrets, up to 160 characters.":
+    "खोजने के लिए कुछ शब्द लिखें, ज़्यादा से ज़्यादा 160 अक्षर। गोपनीय जानकारी न लिखें।",
   "Add a private note for an agent": "एजेंट के लिए निजी नोट जोड़ें",
   "Ask the owner to review saved notes or raise the limit. Do not try to save this note again.":
     "मालिक से सहेजे गए नोट देखने या सीमा बढ़ाने के लिए कहें। इस नोट को फिर से सहेजने की कोशिश न करें।",

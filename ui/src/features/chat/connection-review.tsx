@@ -108,7 +108,7 @@ export function ChatConnectionReview({
 
 function ReviewTool({ server, tool, recipient }: Review) {
   const canManage = useAgentAccess();
-  const supported = useHasAll(["agents.get", "permissions.list", "permissions.save"]);
+  const supported = useHasAll(["agents.get", "permissions.list", "permissions.allow_chat_tool"]);
   const [review, setReview] = useState<Review>();
   const [saved, setSaved] = useState<string>();
   if (!supported || !canManage([recipient.agent.id], "manage") || server.state !== "ready") return null;
@@ -193,7 +193,24 @@ function ConfirmAccess({
         setStale(true);
         return;
       }
-      await call("permissions.save", { policy }, signal);
+      await call(
+        "permissions.allow_chat_tool",
+        {
+          requested: {
+            agent_id: recipient.agent.id,
+            server_id: review.server.id,
+            tool: tool.tool,
+            access_id: tool.access_id!,
+            effect: tool.effect,
+          },
+          agent_updated_at: recipient.agent.updated_at,
+          agent_name: recipient.agent.name,
+          chat: recipient.chat && { id: recipient.chat.id, updated_at: recipient.chat.updated_at },
+          server_updated_at: review.server.updated_at,
+          definition: tool.definition,
+        },
+        signal,
+      );
       if (!signal.aborted) {
         void rules.refetch();
         onSaved();

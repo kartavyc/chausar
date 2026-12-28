@@ -1,5 +1,7 @@
 //! A selection is a constraint on a single direct request. Its immutable
 //! identity stays in internal run and message keys, outside transcripts and events.
+mod grant;
+
 use super::{Conversation, ConversationKind, QueuedMessage, agent, conversation, run};
 use crate::{only, run::flow::NewRun};
 use chausar_kernel::tool_choice::{RequestedTool, RunTool, ToolChoices, changed};
@@ -99,6 +101,7 @@ fn review(c: &Ctx, id: &str) -> Result<MessageToolReview> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    grant::register(s);
     s.provide(Arc::new(RunTool(selected)));
     s.ops.add(
         Op::read("messages.tool_for_edit", "Check the tool chosen for a message").ui_only(),

@@ -154,11 +154,39 @@ for (const hindi of [false, true]) {
       }
 
       await openReview.click();
-      await allow.click();
-      await expect(dialog).toHaveCount(0);
       const [ready] = (await app.call("mcp.list", {}, ws)) as McpServer[];
       const [lookup] = ready!.tools;
       expect(lookup?.access_id).toBeTruthy();
+      const grant = {
+        requested: {
+          agent_id: agent.id,
+          server_id: ready!.id,
+          tool: lookup!.tool,
+          access_id: lookup!.access_id,
+          effect: lookup!.effect,
+        },
+        agent_updated_at: agent.updated_at,
+        agent_name: agent.name,
+        chat: { id: chat.id, updated_at: chat.updated_at },
+        server_updated_at: ready!.updated_at,
+        definition: lookup!.definition,
+      };
+      // The engine compares every revision in the same transaction that creates the rule.
+      const save = (change: object, desk = ws) =>
+        app.call("permissions.allow_chat_tool", { ...grant, ...change }, desk);
+      for (const change of [
+        { chat: { id: chat.id, updated_at: chat.updated_at + 1 } },
+        { agent_updated_at: agent.updated_at + 1 },
+        { server_updated_at: ready!.updated_at + 1 },
+        { definition: lookup!.definition + "changed" },
+        { requested: { ...grant.requested, access_id: "different-installation" } },
+      ])
+        await expect(save(change)).rejects.toThrow(/changed/);
+      await expect(save({}, other)).rejects.toThrow();
+      expect(await permissions()).toEqual([]);
+      await allow.click();
+      await expect(dialog).toHaveCount(0);
+      await expect(save({})).rejects.toThrow(/changed/);
       expect(await permissions()).toMatchObject([
         {
           workspace_id: ws,
