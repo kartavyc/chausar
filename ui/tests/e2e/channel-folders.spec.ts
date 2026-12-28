@@ -38,6 +38,12 @@ const test = base.extend<{ folders: string[] }>({
   },
 });
 
+async function savedFolders(page: Page) {
+  // The nested review hides the editor from accessibility queries before the write completes.
+  await expect(review(page)).toHaveCount(0);
+  await expect(editor(page)).toHaveCount(0);
+}
+
 async function studio(app: Stage) {
   const ws = await app.workspace("Print studio");
   const lead = (await app.call("agents.lead", {}, ws)) as Agent;
@@ -113,7 +119,7 @@ test("the owner cancels a draft, then reviews and saves from a discussion withou
   await expect(reviewedFolders.nth(1)).toContainText(second);
   await expect(reviewedFolderList).not.toContainText(noncanonical);
   await button(review(page), "Save folder access").click();
-  await expect(editor(page)).toHaveCount(0);
+  await savedFolders(page);
   expect((await get()).folders.map(({ path }) => path)).toEqual([first, second]);
   expect(await app.call("conversations.channel", { id }, ws)).toMatchObject({ folder: "Workshop files" });
   expect(await app.call("files.linked", {}, ws)).toEqual([]);
@@ -190,7 +196,7 @@ test("editing or closing during a review drops late results and repeated clicks 
     node.click();
     node.click();
   });
-  await expect(editor(page)).toHaveCount(0);
+  await savedFolders(page);
   expect(saves).toBe(1);
   expect((await get()).folders.map(({ path }) => path)).toEqual([third]);
 });
@@ -222,7 +228,7 @@ test("a replaced directory requires a fresh review before the owner can save acc
   await start.click();
   await expect(review(page)).toContainText(path);
   await save.click();
-  await expect(editor(page)).toHaveCount(0);
+  await savedFolders(page);
   expect((await get()).folders.map((folder) => folder.path)).toEqual([path]);
 });
 
@@ -299,7 +305,7 @@ test("a roster change dismisses the review and reloads the revoked folders and n
     `${lead.name} (agent)`,
   ]);
   await button(review(page), "Save folder access").click();
-  await expect(editor(page)).toHaveCount(0);
+  await savedFolders(page);
   expect((await get()).folders.map(({ path }) => path)).toEqual([second]);
 });
 
@@ -348,7 +354,7 @@ test("an unavailable path stays visible and can be removed without access to its
   await expect(review(page)).toContainText(first);
   await expect(review(page)).toContainText("including after folder access ends");
   await button(review(page), "Save folder access").click();
-  await expect(editor(page)).toHaveCount(0);
+  await savedFolders(page);
   expect((await get()).folders.map(({ path }) => path)).toEqual([second, third]);
 });
 
