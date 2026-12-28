@@ -1,5 +1,6 @@
 //! What changed for this reader. Notices never contain prompts, agent names,
 //! task titles, reply previews or sign-in details.
+mod agent_preferences;
 mod preferences;
 
 use chausar_kernel::people::agents::AgentLevel;
@@ -31,9 +32,10 @@ fn list(c: &Ctx) -> Result<Vec<WorkNotice>> {
         } else {
             false
         };
+        let member = agent_preferences::member_key(c, device.as_deref());
         let sql = include_str!("notices/list.sql").replace("{open}", super::OPEN);
         let mut q = snapshot.prepare_cached(&sql)?;
-        let mut rows = q.query(params![ws, device, since, now])?;
+        let mut rows = q.query(params![ws, device, since, now, member])?;
         let mut out = Vec::new();
         'notice: while let Some(row) = rows.next()? {
             let mut notice = WorkNotice {
@@ -86,6 +88,7 @@ fn can_read(c: &Ctx, db: &rusqlite::Connection, ws: &str, id: &str) -> Result<bo
 }
 
 pub(super) fn register(s: &mut Setup) {
+    agent_preferences::register(s);
     preferences::register(s);
     s.provide(std::sync::Arc::new(super::sign_in_notices::NOTICES));
     s.ops.add(

@@ -138,6 +138,11 @@ impl Module for Agents {
                 version: 35,
                 sql: include_str!("conversation/chat_alert_pauses.sql"),
             },
+            Migration {
+                module: "agents",
+                version: 36,
+                sql: include_str!("run/agent_notification_preferences.sql"),
+            },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {

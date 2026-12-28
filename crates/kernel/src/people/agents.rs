@@ -84,6 +84,8 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
     &[
         ("agents.list", Agents(View)),
         ("agents.get", Agents(View)),
+        ("agents.notification_preference", Agents(View)),
+        ("agents.set_notification_preference", Agents(View)),
         ("agents.lead", Agents(View)),
         ("agents.portrait", Agents(View)),
         ("agents.templates", Agents(View)),

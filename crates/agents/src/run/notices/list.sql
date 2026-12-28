@@ -1,7 +1,8 @@
 WITH RECURSIVE visible AS (
-  SELECT id, coalesce(json_extract(profile,'$.notify'),'needs_you') AS level,
-    json_extract(profile,'$.finish_check') AS review
-  FROM agents WHERE workspace_id=?1 AND hidden=0 AND state<>'archived'
+  SELECT a.id, coalesce(nullif(p.mode,'inherit'),json_extract(a.profile,'$.notify'),'needs_you') AS level,
+    json_extract(a.profile,'$.finish_check') AS review
+  FROM agents a LEFT JOIN agent_notification_preferences p ON p.agent_id=a.id AND p.reader=?5
+  WHERE a.workspace_id=?1 AND a.hidden=0 AND a.state<>'archived'
 ), paused AS (
   SELECT p.conversation_id FROM channel_alert_preferences p
   JOIN conversations c ON c.id=p.conversation_id AND c.workspace_id=?1
