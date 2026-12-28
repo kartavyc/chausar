@@ -147,6 +147,10 @@ pub struct AgentWait {
 /// within the caller's transaction. The result is an opaque comparison key.
 pub struct WorkflowSender(pub fn(&Connection, &str, &str) -> Result<Option<String>>);
 
+/// Connect supplies a verified Slack delivery, the current account and whether
+/// the owner linked this direct sender. A returned run owns the message in this transaction.
+pub struct SlackWorkflow(pub fn(&crate::Tx, &Event, &Value, &str, bool) -> Result<Option<String>>);
+
 /// Extra field checks for a typed workflow step, resolved from the version it is running.
 /// Agents can then request one correction for both schema and form problems in the same run.
 pub struct WorkflowForm(pub fn(&Connection, &str, &Actor) -> Result<Option<AnswerForm>>);

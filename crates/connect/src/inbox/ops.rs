@@ -63,6 +63,8 @@ pub struct ThreadRow {
 }
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ThreadView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slack_review: Option<bool>,
     #[serde(default)]
     pub reply_watches: Vec<watch::ReplyWatch>,
     pub watch_offer: Option<watch::WatchOffer>,
@@ -90,6 +92,9 @@ pub struct ThreadView {
 }
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct Assign {
+    /// The host owner can separately opt the current agent into preparing Slack replies.
+    #[serde(default)]
+    pub slack_review: Option<bool>,
     pub thread_id: String,
     /// Require the conversation and its assignee to be unchanged since review.
     #[serde(default)]
@@ -384,6 +389,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         sent_checks,
         reply_watches,
         watch_offer,
+        slack_review,
     ) = ctx.read(|c| {
         let t = super::thread(c, &ws, id)?;
         if t.channel == "telegram"
@@ -414,7 +420,12 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
             vec![]
         };
         let (history, offer) = watch::view(c, &t, matches!(ctx.actor, Actor::Owner))?;
-        Ok((t, p, msgs, fu, reply, route, revision, block, sent_checks, history, offer))
+        let review = if t.channel == "slack" && ctx.is_host_owner() && t.assigned_agent.is_some() {
+            Some(slack::grant(c, &t)?.is_some())
+        } else {
+            None
+        };
+        Ok((t, p, msgs, fu, reply, route, revision, block, sent_checks, history, offer, review))
     })?;
     let mut customer = None;
     if let Some(oid) = person.as_ref().and_then(|p| p.object_id.clone())
@@ -424,6 +435,7 @@ pub async fn thread_view(ctx: &Ctx, id: &str) -> Result<ThreadView> {
         customer = sys.call("objects.get", json!({ "id": oid, "links": true })).await.ok();
     }
     Ok(ThreadView {
+        slack_review,
         reply_watches,
         watch_offer,
         sent_checks,
@@ -690,6 +702,9 @@ pub fn register(s: &mut Setup) {
                 let t = super::thread(tx, &ws, &i.thread_id)?;
                 if let Some(rev) = i.reply_revision.as_deref() {
                     assist::check(tx, &t, rev)?;
+                }
+                if let Some(enabled) = i.slack_review {
+                    slack::set(&c, tx, &t, &i, enabled)?;
                 }
                 if i.agent_id.is_some() {
                     super::ingest::deny_while_held(tx,t.person_id.as_deref())?;

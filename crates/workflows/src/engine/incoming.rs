@@ -5,6 +5,15 @@ use chausar_kernel::Result;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 
 pub(crate) fn author(c: &Connection, ws: &str, run: &str) -> Result<Option<String>> {
+    // The fallback is a keyed agents.ask under its filing job. Count it in
+    // the same per-sender and per-agent limits as an incoming workflow.
+    if run.starts_with("job_") {
+        let person: Option<String> = c.query_row(
+            "SELECT payload->>'$.person_id' FROM jobs WHERE workspace_id=? AND id=? AND kind='inbox.slack_route'",
+            params![ws, run], |r| r.get(0),
+        ).optional()?;
+        return Ok(person.map(|id| format!("person:{id}")));
+    }
     let mut query = c.prepare_cached(
         "SELECT CASE WHEN root.cause->>'$.source'='message'
                        THEN root.input->>'$.channel' ELSE root.input->>'$.data.channel' END,

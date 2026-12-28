@@ -26,6 +26,7 @@ mod routing;
 pub mod rules;
 pub mod send;
 mod sent;
+mod slack;
 pub(crate) mod shown;
 mod teams;
 mod timer;
@@ -340,6 +341,7 @@ pub fn register(s: &mut Setup) {
     imported::register(s);
     bot_mail::register(s);
     pairing::register(s);
+    slack::register(s);
     whatsapp::register(s);
     teams::register(s);
     lark::register(s);

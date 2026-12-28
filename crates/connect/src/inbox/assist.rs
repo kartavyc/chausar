@@ -156,7 +156,7 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
             })
         })
         .collect();
-    let revision = crate::content_hash(&json!([
+    let mut revision = crate::content_hash(&json!([
         t.workspace_id,
         t.id,
         t.person_id,
@@ -172,6 +172,9 @@ fn snapshot(db: &rusqlite::Connection, t: &Thread, dispatching: Option<&str>) ->
         ids,
         recent
     ]));
+    if let Some(grant) = slack::grant(db, t)? {
+        revision = crate::content_hash(&json!([revision, grant]));
+    }
     Ok(Snapshot { revision, block, recent })
 }
 

@@ -214,7 +214,7 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
             let folder_ids = if polled { it.meta["folder_ids"].as_array() } else { None };
             let thread = super::thread(tx, ws, &thread_id)?;
             let route = super::routing::check(tx, &thread, None).ok();
-            tx.emit(NewEvent::new(
+            let seq = tx.emit(NewEvent::new(
                 ws,
                 "inbox",
                 "received",
@@ -233,6 +233,9 @@ fn file_items(tx: &Tx, c: &Connection, items: &[Inbound], poll: Option<&Ctx>, fr
                     "preview": it.text.chars().take(200).collect::<String>(),
                 }),
             ))?;
+            if polled && c.connector == "slack" && !opted_out {
+                super::slack::enqueue(tx, c, &thread, &id, &person_id, seq)?;
+            }
         }
         out.new_messages.push(id);
     }

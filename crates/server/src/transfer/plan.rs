@@ -315,6 +315,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("inbox_reply_watches", THIS_COMPUTER),
     ("inbox_seen", Data),
     ("inbox_settings", Data),
+    ("inbox_slack_reviews", THIS_COMPUTER),
     ("inbox_telegram_groups", THIS_COMPUTER),
     ("inbox_telegram_pairs", THIS_COMPUTER),
     ("inbox_telegram_routes", THIS_COMPUTER),

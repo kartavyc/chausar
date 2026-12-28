@@ -418,7 +418,7 @@ function Conversation({
                 {v.thread.subject && <span className="truncate">{v.thread.subject}</span>}
               </p>
               <div className="mt-2">
-                <Assign thread={v.thread} revision={v.reply_revision} />
+                <Assign thread={v.thread} revision={v.reply_revision} slackReview={v.slack_review} />
                 <SenderPairing
                   key={v.thread.id}
                   thread={v.thread}

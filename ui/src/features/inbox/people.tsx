@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Person, Thread } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, Field, List, Load, Row, SearchField, Select } from "@/kit";
+import { Button, Dialog, Field, List, Load, Row, SearchField, Select, Switch } from "@/kit";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
 import { useMay } from "@/shell/role";
@@ -12,7 +12,15 @@ const TOPICS = ["inbox", "inbox_threads"];
 const NOBODY = "nobody";
 
 /** Who handles a conversation: an agent, or nobody. Others read it. */
-export function Assign({ thread, revision }: { thread: Thread; revision: string }) {
+export function Assign({
+  thread,
+  revision,
+  slackReview,
+}: {
+  thread: Thread;
+  revision: string;
+  slackReview?: boolean | null;
+}) {
   const may = useMay("inbox.assign");
   const { team, byId } = useAgents();
   const assign = useAction("inbox.assign");
@@ -47,6 +55,30 @@ export function Assign({ thread, revision }: { thread: Thread; revision: string 
       <p className="w-full text-xs text-mute">
         {t("Assigning a conversation records responsibility. It does not start work or send a reply.")}
       </p>
+      {thread.channel === "slack" && thread.assigned_agent && typeof slackReview === "boolean" && (
+        <Switch
+          label={t("Prepare Slack replies for review")}
+          hint={
+            thread.group_chat
+              ? t(
+                  "For new messages addressed to the bot in this thread, a matching workflow goes first. Otherwise the assigned agent can propose a reply without sending it.",
+                )
+              : t(
+                  "Allow this sender to start matching workflows in direct messages and channels on this account. Otherwise the assigned agent can propose a reply here without sending it.",
+                )
+          }
+          checked={slackReview}
+          disabled={assign.isPending}
+          onChange={(enabled) =>
+            assign.mutate({
+              thread_id: thread.id,
+              agent_id: thread.assigned_agent,
+              reply_revision: revision,
+              slack_review: enabled,
+            })
+          }
+        />
+      )}
     </div>
   );
 }

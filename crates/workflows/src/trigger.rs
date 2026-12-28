@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub(crate) mod bot_mail;
+mod slack;
 
 /// A time this recent still counts as on time.
 pub(crate) const ON_TIME: Ms = 5 * MINUTE;
@@ -271,7 +272,8 @@ pub(crate) fn on_shared_event(k: &Kernel, e: &Event) -> Result<()> {
     let Some(ws) = &e.workspace_id else { return Ok(()) };
     // Imported rows have a single batch trigger. Don't query or decode the same list of
     // triggers for each individual row of a large import.
-    if skip_automatic_work(e) {
+    // Slack is queued in the filing transaction. Replaying the log cannot open a second route.
+    if slack::received(e) || skip_automatic_work(e) {
         return Ok(());
     }
     if e.topic == "workspaces" && e.kind == "updated" {
@@ -435,7 +437,7 @@ impl JobHandler for FireJob {
         let f: Fire = job.payload()?;
         let e = &f.event;
         // A stored job can outlive the records or privacy checks from when it was queued.
-        if private_event(&job.k, e)? || skip_automatic_work(e) {
+        if slack::received(e) || private_event(&job.k, e)? || skip_automatic_work(e) {
             return Outcome::done();
         }
         let Some(t) = job.read(|c| get(c, &f.id))? else { return Outcome::done() };
@@ -477,20 +479,7 @@ impl JobHandler for FireJob {
                 let Some(m) = message(&house, e, mailbox.as_ref(), folder_id.is_some()).await? else {
                     return Outcome::done();
                 };
-                if has_files
-                    .is_some_and(|want| m["attachments"].as_array().is_some_and(|a| !a.is_empty()) != want)
-                {
-                    return Outcome::done();
-                }
-                let text = format!(
-                    "{} {}",
-                    m["subject"].as_str().unwrap_or_default(),
-                    m["text"].as_str().unwrap_or_default()
-                );
-                if contains
-                    .as_ref()
-                    .is_some_and(|c| !text.to_lowercase().contains(c.trim().to_lowercase().as_str()))
-                {
+                if !content_matches(&m, contains, *has_files) {
                     return Outcome::done();
                 }
                 (Source::Message, m)
@@ -682,12 +671,31 @@ async fn message(
             return Ok(None);
         }
     }
-    Ok(Some(json!({
+    Ok(Some(message_input(e, full)))
+}
+
+fn content_matches(m: &Value, contains: &Option<String>, has_files: Option<bool>) -> bool {
+    if has_files.is_some_and(|want| m["attachments"].as_array().is_some_and(|a| !a.is_empty()) != want) {
+        return false;
+    }
+    contains.as_ref().is_none_or(|c| {
+        let text = format!(
+            "{} {}",
+            m["subject"].as_str().unwrap_or_default(),
+            m["text"].as_str().unwrap_or_default()
+        );
+        text.to_lowercase().contains(c.trim().to_lowercase().as_str())
+    })
+}
+
+fn message_input(e: &Event, full: &Value) -> Value {
+    let id = &e.data["message_id"];
+    json!({
         "thread_id": e.entity_id, "message_id": id, "channel": e.data["channel"], "from": e.data["from"],
         "connection_id":e.data["connection_id"],"subject": e.data["subject"], "text":full["text"], "person_id": e.data["person_id"],
         "folder_ids": e.data["folder_ids"].as_array().cloned().unwrap_or_default(),
         "attachments": full.get("attachments").cloned().unwrap_or(json!([])), "event": e.data,
-    })))
+    })
 }
 
 // ---- schedules ----------------------------------------------------------------------------------
@@ -791,6 +799,7 @@ impl JobHandler for TidyJob {
 }
 
 pub fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(chausar_kernel::kernel::SlackWorkflow(slack::start)));
     s.job("workflows.fire", FireJob);
     s.job("workflows.tick", TickJob);
     s.job("workflows.tidy", TidyJob);

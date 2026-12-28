@@ -439,6 +439,11 @@ export const hi = {
   "Write something first": "पहले कुछ लिखें",
   "Save as draft": "मसौदे में रखें",
   "Handled by": "सँभालने वाला",
+  "Prepare Slack replies for review": "जाँच के लिए Slack के जवाब तैयार करें",
+  "For new messages addressed to the bot in this thread, a matching workflow goes first. Otherwise the assigned agent can propose a reply without sending it.":
+    "इस बातचीत में बॉट को आए नए संदेश पर पहले उससे मेल खाने वाला वर्कफ़्लो चलेगा। नहीं तो ज़िम्मेदार एजेंट बिना भेजे जवाब सुझा सकता है।",
+  "Allow this sender to start matching workflows in direct messages and channels on this account. Otherwise the assigned agent can propose a reply here without sending it.":
+    "इस खाते पर इस व्यक्ति के सीधे संदेशों और चैनल में लिखे संदेशों को मेल खाने वाले वर्कफ़्लो शुरू करने दें। नहीं तो ज़िम्मेदार एजेंट यहाँ बिना भेजे जवाब सुझा सकता है।",
   Nobody: "कोई नहीं",
   "Customer record": "ग्राहक का रिकॉर्ड",
   "Change customer record": "ग्राहक का रिकॉर्ड बदलें",
