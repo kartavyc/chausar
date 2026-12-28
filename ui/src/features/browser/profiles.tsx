@@ -1,7 +1,7 @@
 import { KeyRound } from "lucide-react";
 import { useState } from "react";
 import type { Profile } from "@/contracts";
-import { useAction, useCall, useHasAll, useCurrentServer } from "@/engine";
+import { useAction, useCall, useHasAll, useCurrentServer, useOp, useStatus } from "@/engine";
 import { useAgents } from "@/features/agents/use-agents";
 import { t, tn } from "@/i18n";
 import {
@@ -22,6 +22,7 @@ import {
 import { Sites } from "./sites";
 import { SupervisedProfiles } from "./supervised";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
+import { SavedSignins } from "./saved-signins";
 import { useMay, useOwner } from "@/shell/role";
 
 const kindWords = {
@@ -188,6 +189,9 @@ export function EditProfile({ profile: p, close }: { profile: Profile; close: ()
   const mayEdit = useMay("browser.profile_update");
   const mayAllow = useMay("browser.profile_agents");
   const mayForget = useMay("browser.profile_forget");
+  const status = useStatus();
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  const hostOwner = status.state === "online" && !me.error && me.data?.host_owner === true;
   const [name, setName] = useState(p.name);
   const update = useAction("browser.profile_update");
   const allow = useAction("browser.profile_agents");
@@ -270,8 +274,9 @@ export function EditProfile({ profile: p, close }: { profile: Profile; close: ()
             : t("Chausar checks each site separately. Open the site to confirm which account is signed in.")}
         </p>
         <Sites profile={p.id} />
-        <EmptyAgain profile={p} />
-        {mayForget && (
+        <SavedSignins profile={p} />
+        {hostOwner && <EmptyAgain profile={p} />}
+        {hostOwner && mayForget && (
           <div>
             <Button
               kind="danger"
@@ -280,9 +285,12 @@ export function EditProfile({ profile: p, close }: { profile: Profile; close: ()
                 if (
                   await confirm({
                     title: t("Forget {name} and everything it is signed in to?", { name: p.name }),
-                    about: t(
-                      "Its sign-ins and saved pages are deleted for good. Downloads in Files and recordings are kept.",
-                    ),
+                    about: [
+                      t(
+                        "Its sign-ins and saved pages are deleted for good. Downloads in Files and recordings are kept.",
+                      ),
+                      t("Any saved sign-ins for this profile are also deleted."),
+                    ].join(" "),
                     action: t("Forget it"),
                     danger: true,
                   })
@@ -317,6 +325,7 @@ function EmptyAgain({ profile: p }: { profile: Profile }) {
               ? t("Every sign-in goes, at {sites}.", { sites: h.sites.join(", ") })
               : t("No site keeps a sign-in in it."),
             t("Saved pages, storage and cache go: {mb} MB.", { mb }),
+            t("Any saved sign-ins for this profile are also deleted."),
             h.tabs ? tn(h.tabs, "1 open tab is closed.", "{n} open tabs are closed.") : "",
           ]
             .filter(Boolean)

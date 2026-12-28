@@ -1,0 +1,296 @@
+import type { Me, ProfileKind } from "@/contracts";
+import type { Server } from "@/engine/servers";
+
+type Op = "list" | "unlock" | "lock" | "create" | "update" | "delete";
+export type InvokeSignins = (
+  command: "saved_signins",
+  args: { op: `browser.saved_signins_${Op}`; workspace: string; input: Record<string, string> },
+) => Promise<unknown>;
+export type SigninEntry = { id: string; revision: string; origin: string; updated_at: number };
+type Credentials = { origin: string; username: string; password: string };
+type Problem = "expired" | "conflict" | "invalid" | "limit" | "unavailable";
+type State = {
+  phase: "locked" | "opening" | "unlocked";
+  entries: readonly SigninEntry[];
+  pending?: boolean;
+  problem?: Problem;
+};
+
+export function localSigninOwner(
+  page: Pick<Location, "protocol" | "host">,
+  local: Window["__CHAUSAR__"],
+  server: Server,
+  me: Me | undefined,
+  kind: ProfileKind,
+): boolean {
+  const installed =
+    (page.protocol === "tauri:" && page.host === "localhost") ||
+    ((page.protocol === "http:" || page.protocol === "https:") && page.host === "tauri.localhost");
+  if (
+    !installed ||
+    local?.platform !== "desktop" ||
+    !local.token ||
+    local.url !== server.url ||
+    local.token !== server.token ||
+    me?.host_owner !== true ||
+    me.role !== "owner" ||
+    me.device_id != null ||
+    (kind !== "shared" && kind !== "agent" && kind !== "named")
+  )
+    return false;
+  const host = parsedUrl(local.url);
+  return !!host && ["127.0.0.1", "localhost", "[::1]"].includes(host.hostname);
+}
+
+function parsedUrl(value: string) {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+export function signinOrigin(raw: string): string | null {
+  const value = raw.trim();
+  if (!/^https:\/\/[^/@\\*?#%\s\p{Cc}]+\/?$/iu.test(value) || value.replace(/\/$/, "").endsWith(":"))
+    return null;
+  const url = parsedUrl(value);
+  return url?.protocol === "https:" ? url.origin : null;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+}
+
+function entry(value: unknown): SigninEntry {
+  const { id, revision, origin, updated_at } = record(value);
+  if (
+    typeof id !== "string" ||
+    !id ||
+    typeof revision !== "string" ||
+    !revision ||
+    typeof origin !== "string" ||
+    signinOrigin(origin) !== origin ||
+    typeof updated_at !== "number" ||
+    !Number.isSafeInteger(updated_at) ||
+    Math.abs(updated_at) > 8.64e15
+  )
+    throw "unavailable";
+  return { id, revision, origin, updated_at };
+}
+
+function problem(error: unknown): Problem {
+  switch (record(error).code) {
+    case "not_allowed_now":
+      return "expired";
+    case "conflict":
+      return "conflict";
+    case "invalid_input":
+      return "invalid";
+    case "rate_limited":
+      return "limit";
+    default:
+      return "unavailable";
+  }
+}
+
+const idle = 5 * 60_000;
+// Serialize only unlock and lock for a scope. A closed editor's delayed lock
+// must finish before another editor in this window can unlock the same profile.
+const controls = new Map<string, Promise<unknown>>();
+
+export function savedSigninsSession(
+  invoke: InvokeSignins,
+  workspace: string,
+  profile: string,
+  connected: () => boolean,
+) {
+  const scope = JSON.stringify([workspace, profile]);
+  const listeners = new Set<() => void>();
+  let state: State = { phase: "locked", entries: [] };
+  let generation = 0;
+  let needsLock = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let wallDeadline = 0;
+  let monotonicDeadline = 0;
+  let checking: number | undefined;
+
+  function publish(next: State) {
+    state = next;
+    for (const listener of listeners) listener();
+  }
+
+  function call(op: Op, input: Record<string, string> = {}) {
+    try {
+      return invoke("saved_signins", {
+        op: `browser.saved_signins_${op}`,
+        workspace,
+        input: { ...input, profile },
+      }).then(readEnvelope, () => Promise.reject("unavailable"));
+    } catch {
+      return Promise.reject("unavailable");
+    }
+  }
+
+  function readEnvelope(value: unknown) {
+    const response = record(value);
+    if (Object.hasOwn(response, "error")) throw problem(response.error);
+    if (!Object.hasOwn(response, "ok")) throw "unavailable";
+    return response.ok;
+  }
+
+  function control(op: "unlock" | "lock", current = generation) {
+    const result = (controls.get(scope) ?? Promise.resolve()).then(async () => {
+      if (op === "unlock" && !valid(current)) return;
+      if (record(await call(op)).ok !== true) throw "unavailable";
+    });
+    const settled = result.catch(() => {});
+    controls.set(scope, settled);
+    void settled.then(() => {
+      if (controls.get(scope) === settled) controls.delete(scope);
+    });
+    return result;
+  }
+
+  function reset(reason?: Problem) {
+    const current = ++generation;
+    clearTimeout(timer);
+    wallDeadline = monotonicDeadline = 0;
+    const lock = needsLock;
+    needsLock = false;
+    publish({ phase: "locked", entries: [], problem: reason });
+    if (!lock) return;
+    void control("lock").catch(() => {
+      if (!reason && valid(current)) publish({ phase: "locked", entries: [], problem: "unavailable" });
+    });
+  }
+
+  function expired() {
+    return wallDeadline !== 0 && (Date.now() >= wallDeadline || performance.now() >= monotonicDeadline);
+  }
+
+  function valid(current: number) {
+    if (current !== generation || !connected()) return false;
+    if (!expired()) return true;
+    reset("expired");
+    return false;
+  }
+
+  function setDeadline(wall: number, monotonic: number) {
+    wallDeadline = wall + idle;
+    monotonicDeadline = monotonic + idle;
+    clearTimeout(timer);
+    timer = setTimeout(() => reset("expired"), Math.max(0, monotonicDeadline - performance.now()));
+  }
+
+  async function list() {
+    const data = record(await call("list"));
+    if (data.locked === true) throw "expired";
+    if (data.locked !== false || !Array.isArray(data.entries)) throw "unavailable";
+    return data.entries.map(entry);
+  }
+
+  async function applyChange(
+    current: number,
+    op: "create" | "update" | "delete",
+    id: string | undefined,
+    wall: number,
+    monotonic: number,
+    response: Promise<unknown>,
+  ) {
+    try {
+      const result = await response;
+      if (!valid(current)) return;
+      const remaining = state.entries.filter((entry) => entry.id !== id);
+      if (op === "delete" && record(result).ok !== true) throw "unavailable";
+      const entries = op === "delete" ? remaining : [entry(result), ...remaining];
+      setDeadline(wall, monotonic);
+      publish({ phase: "unlocked", entries });
+    } catch (reason) {
+      if (!valid(current)) return;
+      if (reason === "conflict") {
+        try {
+          const entries = await list();
+          if (valid(current)) publish({ phase: "unlocked", entries, problem: "conflict" });
+        } catch (readError) {
+          if (valid(current)) reset(readError === "expired" ? readError : "unavailable");
+        }
+      } else if (reason === "invalid" || reason === "limit") {
+        publish({ phase: "unlocked", entries: state.entries, problem: reason });
+      } else {
+        reset(reason === "expired" ? reason : "unavailable");
+      }
+    }
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    lock: () => reset(),
+    async unlock() {
+      if (state.phase !== "locked" || !connected()) return;
+      const current = ++generation;
+      needsLock = true;
+      setDeadline(Date.now(), performance.now());
+      publish({ phase: "opening", entries: [] });
+      try {
+        await control("unlock", current);
+        if (!valid(current)) return;
+        const entries = await list();
+        if (valid(current)) publish({ phase: "unlocked", entries });
+      } catch (reason) {
+        if (valid(current)) reset(reason === "expired" ? reason : "unavailable");
+      }
+    },
+    async check(readRemote = true) {
+      const current = generation;
+      if (
+        !valid(current) ||
+        !readRemote ||
+        state.phase !== "unlocked" ||
+        state.pending ||
+        checking === current
+      )
+        return;
+      checking = current;
+      try {
+        await list();
+      } catch (reason) {
+        if (valid(current)) reset(reason === "expired" ? reason : "unavailable");
+      } finally {
+        if (checking === current) checking = undefined;
+      }
+    },
+    change(
+      change:
+        | { kind: "save"; credentials: Credentials; target?: SigninEntry }
+        | {
+            kind: "delete";
+            target: SigninEntry;
+          },
+    ) {
+      if (state.phase !== "unlocked" || state.pending || !valid(generation)) return;
+      const { target } = change;
+      if (
+        target &&
+        !state.entries.some(({ id, revision }) => id === target.id && revision === target.revision)
+      ) {
+        publish({ ...state, problem: "conflict" });
+        return;
+      }
+      const current = ++generation;
+      const reference: Record<string, string> = target ? { id: target.id, revision: target.revision } : {};
+      const wall = Date.now();
+      const monotonic = performance.now();
+      publish({ ...state, pending: true, problem: undefined });
+      const op = change.kind === "delete" ? "delete" : target ? "update" : "create";
+      const input = change.kind === "delete" ? reference : { ...reference, ...change.credentials };
+      return applyChange(current, op, target?.id, wall, monotonic, call(op, input));
+    },
+  };
+}
