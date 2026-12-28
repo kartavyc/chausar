@@ -408,7 +408,6 @@ export const hi: Words = {
   "This engine stores some records differently.": "यह इंजन कुछ रिकॉर्ड अलग तरह से रखता है।",
   "This file holds more than one workspace's own records, so nothing was brought in.":
     "इस फ़ाइल में एक से ज़्यादा कार्यक्षेत्र के अपने रिकॉर्ड हैं, इसलिए कुछ नहीं लाया गया।",
-  "This file is larger than Chausar takes.": "यह फ़ाइल उससे बड़ी है जितनी Chausar लेता है।",
   "This file is not a workspace file Chausar can bring in safely, so nothing was brought in.":
     "यह फ़ाइल ऐसी कार्यक्षेत्र फ़ाइल नहीं है जिसे Chausar सुरक्षित रूप से ला सके, इसलिए कुछ नहीं लाया गया।",
   "This file is not complete, so nothing was brought in.": "यह फ़ाइल पूरी नहीं है, इसलिए कुछ नहीं लाया गया।",
