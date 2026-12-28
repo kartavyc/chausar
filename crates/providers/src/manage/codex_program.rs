@@ -1,14 +1,14 @@
-//! Installing programs is a host action. A paired owner can manage other
+//! Installing programs is a host action. A remote or paired owner can manage other
 //! settings but cannot install, start, select or remove a copy through this API.
 use super::{Desk, Look};
 use crate::codex::{
     ID,
     managed::{CodexAction, CodexProgram, denied},
 };
-use chausar_kernel::{Actor, Ctx, Effect, Empty, Kernel, Op, Result, Setup};
+use chausar_kernel::{Ctx, Effect, Empty, Kernel, Op, Result, Setup};
 
 fn local(c: &Ctx) -> Result<()> {
-    if c.is_paired() || !matches!(c.actor, Actor::Owner) {
+    if !c.is_host_owner() {
         return Err(denied());
     }
     Ok(())
