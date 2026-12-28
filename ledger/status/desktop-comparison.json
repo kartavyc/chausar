@@ -408,8 +408,8 @@
       {
         "id": "OB-workspace-001",
         "status": "partial",
-        "file": "ui/src/shell/sidebar.tsx",
-        "note": "The sidebar links to business and agent tools. Usage and server choices sit elsewhere, and dedicated credits and pricing pages are missing."
+        "file": "ui/tests/e2e/sidebar-navigation.spec.ts",
+        "note": "Wide and compact sidebar checks cover usage, server settings, plans and credits in English and Hindi. Changing to a member login hides owner shortcuts. Back restores the right computer. Price and credit information requires a configured billing provider. The complete route set still needs a combined check."
       },
       {
         "id": "OB-workspace-002",
@@ -421,7 +421,7 @@
         "id": "OB-workspace-003",
         "status": "partial",
         "file": "ui/tests/e2e/sidebar-folders.spec.ts",
-        "note": "Agent menu actions include opening the marketplace review without submitting the listing. The exact set of nested actions and native window behavior needs a combined check."
+        "note": "Wide and compact menus cover pinning, marking a chat read or unread, and keeping a draft while asking a side question. The publish action opened a marketplace review. Submission and native window switching are unverified."
       },
       {
         "id": "OB-workspace-004",
@@ -433,7 +433,7 @@
         "id": "OB-workspace-005",
         "status": "partial",
         "file": "ui/tests/e2e/workspace-panes.spec.ts",
-        "note": "Two desktop passes covered chat tabs for agent settings, terminal and private side questions, file drafts, task tabs, split, maximize, close, restoration and permissions. Every upstream pane type and native window behavior have not been established."
+        "note": "Local tests cover restoring split panels, moving and closing tabs, draft preservation, files, thread lists, agent settings, terminal, tasks and private questions. Pointer and keyboard cancellation work at two and three pane sizes. Channel settings and provider subagent details need verification."
       },
       {
         "id": "OB-workspace-006",
@@ -444,8 +444,8 @@
       {
         "id": "OB-workspace-007",
         "status": "partial",
-        "file": "ui/tests/e2e/chat-team-post.spec.ts",
-        "note": "Channels store a purpose, picture, lead and team. Posting to people starts no AI work. One folder shortcut and one reply switch fall short of several scoped folders and per-reader alert choices."
+        "file": "ui/tests/e2e/channel-roster.spec.ts",
+        "note": "Local checks cover team creation with one agent, searchable members, lead changes, picture persistence and removal, removal during active work, and separate reader alerts for a chat and its discussions. Host folder review and revocation still need end-to-end checks."
       },
       {
         "id": "OB-workspace-008",
@@ -624,8 +624,8 @@
       {
         "id": "OB-providers-012",
         "status": "partial",
-        "file": "ui/tests/e2e/model-list.spec.ts",
-        "note": "Connect, sign in, check and disconnect providers. Hide or restore models per workspace. The model list does not expose all provider cache settings."
+        "file": "ui/tests/e2e/provider-cache.spec.ts",
+        "note": "Connect and disconnect providers, hide or restore models, and choose cache behavior by workspace and eligible Anthropic account or host Claude Code. Tests reject stale edits and remote owner changes. Live sign-in, downloads, cache savings and usage are unverified."
       },
       {
         "id": "OB-providers-013",
