@@ -186,6 +186,13 @@ impl Plan {
         out.remove(&i);
         out
     }
+    /// Successors within the same pass. A loop's body and its closing edges are in another scope.
+    pub(crate) fn after_in_scope(&self, i: usize) -> HashSet<usize> {
+        let scope = self.scope(i);
+        self.walk(i, |x| {
+            self.edges_out(x).filter_map(|(_, t)| (self.scope(t) == scope).then_some(t)).collect()
+        })
+    }
     pub fn reachable(&self) -> HashSet<usize> {
         let mut seen: HashSet<usize> = self.triggers().collect();
         for t in self.triggers().collect::<Vec<_>>() {

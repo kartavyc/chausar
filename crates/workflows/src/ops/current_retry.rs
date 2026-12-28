@@ -7,6 +7,7 @@ use crate::def::{Definition, Kind};
 use crate::diff::{self, Change};
 use crate::engine::start::{self, NewRun};
 use crate::engine::store::{self, Cause, Mode, Options, Run, Step};
+use crate::graph::Plan;
 use crate::hands;
 use crate::library;
 use crate::machines::{RunState, StepState, WorkflowState};
@@ -45,7 +46,7 @@ pub struct WorkflowCurrentRetry {
 struct Candidate {
     review: WorkflowCurrentRetryReview,
     kept: Vec<Step>,
-    each: Option<Step>,
+    loops: Vec<Step>,
     new: NewRun,
 }
 
@@ -95,7 +96,7 @@ fn settings_changed(changes: &[Change], node: &str) -> bool {
         .any(|c| c.node.as_deref() == Some(node) && !matches!(c.field.as_deref(), Some("title" | "note")))
 }
 
-fn check_prior_work(db: &Connection, run: &Run, each: Option<&Step>) -> Result<()> {
+fn check_prior_work(db: &Connection, run: &Run) -> Result<()> {
     // A failed root can still be recording a parallel step or a child workflow.
     let unsettled: bool = db.query_row(
         "SELECT EXISTS(
@@ -104,7 +105,7 @@ fn check_prior_work(db: &Connection, run: &Run, each: Option<&Step>) -> Result<(
             UNION ALL
             SELECT 1 FROM workflow_runs w JOIN workflow_steps s ON s.run_id=w.id
                 WHERE w.root_run_id=?1 AND w.workspace_id=?2 AND s.state IN ('ready','running','waiting')
-                    AND s.id IS NOT ?3
+                    AND NOT (w.id=?1 AND s.state='waiting' AND s.kind='each' AND s.wait_kind IS 'loop')
             UNION ALL
             SELECT 1 FROM workflow_runs w JOIN approvals a ON a.actor->>'$.run_id'=w.id
                 WHERE w.root_run_id=?1 AND w.workspace_id=?2 AND a.workspace_id=?2
@@ -117,7 +118,7 @@ fn check_prior_work(db: &Connection, run: &Run, each: Option<&Step>) -> Result<(
                 JOIN receipts r ON r.id=a.receipt_id
                 WHERE w.root_run_id=?1 AND w.workspace_id=?2 AND r.state IN ('sending','uncertain')
         )",
-        params![run.id, run.workspace_id, each.map(|s| &s.id)], |r| r.get(0),
+        params![run.id, run.workspace_id], |r| r.get(0),
     )?;
     if unsettled {
         return Err(Error::conflict("Work from the earlier run still needs to settle."));
@@ -142,10 +143,41 @@ fn can_restart(s: &Step) -> bool {
     // even a failed tool might have written something before returning its error.
     s.started_at.is_none()
         || s.input.is_none() && !crate::engine::flow::inline(s.kind)
+        || s.kind == Kind::Each && s.progress.is_none()
         || matches!(
             s.kind,
             Kind::Condition | Kind::Switch | Kind::Transform | Kind::End | Kind::Wait | Kind::Human
         )
+}
+
+/// A loop with unfinished work cannot hand its result to successors in the enclosing pass.
+/// Other instances of the same loop have their own inputs and results.
+fn mark_downstream<'a>(
+    plan: &Plan,
+    s: &'a Step,
+    downstream: &mut HashMap<&'a str, HashSet<usize>>,
+) -> Result<()> {
+    let mut i = plan.find(&s.node_id).ok_or_else(no_boundary)?;
+    let mut iter = s.iter.as_str();
+    loop {
+        downstream.entry(iter).or_default().extend(plan.after_in_scope(i));
+        let Some(scope) = plan.scope(i) else { return Ok(()) };
+        i = scope;
+        iter = iter.rsplit_once('/').map_or("", |(outer, _)| outer);
+    }
+}
+
+fn follows_unfinished(plan: &Plan, s: &Step, downstream: &HashMap<&str, HashSet<usize>>) -> bool {
+    let Some(mut i) = plan.find(&s.node_id) else { return true };
+    let mut iter = s.iter.as_str();
+    loop {
+        if downstream.get(iter).is_some_and(|d| d.contains(&i)) {
+            return true;
+        }
+        let Some(scope) = plan.scope(i) else { return false };
+        i = scope;
+        iter = iter.rsplit_once('/').map_or("", |(outer, _)| outer);
+    }
 }
 
 fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
@@ -194,14 +226,15 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
                 && s.error.is_some()
         })
         .ok_or_else(no_boundary)?;
-    let checkpoint = loop_retry::checkpoint(db, &previous, &plan, &changes, &all, failed)?;
-    let each = checkpoint.as_ref().map(|c| c.step);
-    check_prior_work(db, old, each)?;
+    check_prior_work(db, old)?;
+    let checkpoint = loop_retry::checkpoint(db, &previous, &plan, &changes, &all)?;
+    let loops: Vec<_> = checkpoint.iter().flat_map(|c| c.waiting()).collect();
+    let waiting: HashSet<_> = loops.iter().map(|s| s.id.as_str()).collect();
     let mut kept = Vec::new();
     let mut settled = Vec::new();
     let mut downstream = HashMap::<&str, HashSet<usize>>::new();
     for s in &all {
-        if each.is_some_and(|each| s.id == each.id) {
+        if waiting.contains(s.id.as_str()) {
             continue;
         }
         match s.state {
@@ -212,26 +245,17 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
             StepState::Skipped if checkpoint.is_some() && s.kind != Kind::Trigger => settled.push(s),
             StepState::Done | StepState::Skipped => {}
             StepState::Failed | StepState::Stopped if s.ports.is_empty() && can_restart(s) => {
-                downstream
-                    .entry(&s.iter)
-                    .or_default()
-                    .extend(plan.after(plan.find(&s.node_id).ok_or_else(no_boundary)?));
+                mark_downstream(&plan, s, &mut downstream)?;
             }
             _ => return Err(no_boundary()),
         }
     }
-    let follows_unfinished = |s: &Step| {
-        plan.find(&s.node_id).is_none_or(|i| {
-            ["", s.iter.as_str()].iter().any(|iter| downstream.get(iter).is_some_and(|d| d.contains(&i)))
-        })
-    };
-    if each.is_some_and(follows_unfinished) {
+    if loops
+        .iter()
+        .chain(&kept)
+        .any(|s| follows_unfinished(&plan, s, &downstream) || settings_changed(&changes, &s.node_id))
+    {
         return Err(no_boundary());
-    }
-    for s in &kept {
-        if follows_unfinished(s) || settings_changed(&changes, &s.node_id) {
-            return Err(no_boundary());
-        }
     }
     let mut hands = library::hands_of(db, wf, version)?;
     hands::join(&mut hands, old.hands.clone());
@@ -271,7 +295,12 @@ fn candidate(db: &Connection, old: &Run) -> Result<Candidate> {
             ..Options::default()
         },
     };
-    Ok(Candidate { review, kept: settled.into_iter().cloned().collect(), each: each.cloned(), new })
+    Ok(Candidate {
+        review,
+        kept: settled.into_iter().cloned().collect(),
+        loops: loops.into_iter().cloned().collect(),
+        new,
+    })
 }
 
 pub fn register(s: &mut Setup) {
@@ -311,7 +340,7 @@ pub fn register(s: &mut Setup) {
                     return Err(Error::conflict("The workflow or earlier run changed during review.")
                         .recovery("Review the current settings again before starting an attempt."));
                 }
-                start::start_retry(tx, c.new, &c.kept, c.each.as_ref())
+                start::start_retry(tx, c.new, &c.kept, &c.loops)
             })
         },
     );

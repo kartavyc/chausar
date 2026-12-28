@@ -5,33 +5,37 @@ use super::*;
 impl Flow<'_, '_> {
     // ---- loops ----------------------------------------------------------------------------
 
-    /// Install the verified checkpoint before this attempt can be admitted from the queue.
-    pub(in crate::engine) fn keep_loop(&mut self, old: &Step) -> Result<()> {
-        let mut each = self.place(self.node(&old.node_id)?, &old.iter)?;
+    pub(super) fn keep_rounds(&self, each: &mut Step, old: &Step) -> Result<()> {
         each.input.clone_from(&old.input);
         each.progress.clone_from(&old.progress);
-        each.started_at = old.started_at;
-        let wait = Wait::new(WaitKind::Loop, format!("loop:{}", each.id), "Working through the list.");
         self.tx.execute(
             "INSERT INTO workflow_rounds(step_id,n,result,error,started_at,finished_at)
              SELECT ?1,n,result,error,started_at,finished_at FROM workflow_rounds WHERE step_id=?2",
             params![each.id, old.id],
         )?;
+        Ok(())
+    }
+
+    /// Install the verified checkpoint before this attempt can be admitted from the queue.
+    pub(in crate::engine) fn keep_loop(&mut self, old: &Step) -> Result<()> {
+        let mut each = self.place(self.node(&old.node_id)?, &old.iter)?;
+        self.keep_rounds(&mut each, old)?;
+        each.started_at = old.started_at;
+        let wait = Wait::new(WaitKind::Loop, format!("loop:{}", each.id), "Working through the list.");
         self.wait(each, wait)
     }
 
-    pub(super) fn resume_kept_pass(&mut self) -> Result<()> {
-        let pass: Option<(String, u32)> = self
-            .tx
-            .query_row(
-                "SELECT s.node_id,r.n FROM workflow_steps s JOIN workflow_rounds r ON r.step_id=s.id
-             WHERE s.run_id=? AND s.state='waiting' AND s.wait_kind='loop' AND r.finished_at IS NULL",
-                [&self.run.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        if let Some((node, n)) = pass {
-            self.moved(&format!("{node}:{n}"))?;
+    pub(super) fn resume_kept_passes(&mut self) -> Result<()> {
+        let mut q = self.tx.prepare_cached(
+            "SELECT s.*, r.n FROM workflow_steps s JOIN workflow_rounds r ON r.step_id=s.id
+             WHERE s.run_id=? AND s.state='waiting' AND s.wait_kind='loop' AND r.finished_at IS NULL
+             ORDER BY length(s.iter) DESC, s.rowid, r.n",
+        )?;
+        let passes = q
+            .query_map([&self.run.id], |r| Ok(store::round_iter(&store::load_step(r)?, r.get("n")?)))?
+            .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+        for iter in passes {
+            self.moved(&iter)?;
         }
         Ok(())
     }
@@ -103,13 +107,11 @@ impl Flow<'_, '_> {
                 "INSERT INTO workflow_rounds(step_id,n,started_at) VALUES(?,?,?)",
                 params![each.id, n, self.tx.now],
             )?;
-            let mine = format!("{}:{n}", each.node_id);
-            self.moved(&if each.iter.is_empty() { mine } else { format!("{}/{mine}", each.iter) })?;
+            self.moved(&store::round_iter(&each, n))?;
         }
     }
     pub(super) fn until(&self, each: &Step, u: &ConditionConfig, n: u32) -> Result<bool> {
-        let mine = format!("{}:{n}", each.node_id);
-        let iter = if each.iter.is_empty() { mine } else { format!("{}/{mine}", each.iter) };
+        let iter = store::round_iter(each, n);
         let mut v = data::values(
             self.tx,
             &self.run,

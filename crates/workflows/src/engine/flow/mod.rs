@@ -123,10 +123,17 @@ impl<'a, 't> Flow<'a, 't> {
             if old.state == StepState::Skipped {
                 self.close(&mut step, StepEvent::Skip, None)?;
             } else {
+                if old.kind == Kind::Each {
+                    self.keep_rounds(&mut step, old)?;
+                }
                 step.output.clone_from(&old.output);
                 step.ports.clone_from(&old.ports);
                 step.pinned = true;
-                self.close(&mut step, StepEvent::Finish, None)?;
+                // A pass with several completed endings still uses their original finish order.
+                step.started_at = old.started_at;
+                step.finished_at = old.finished_at;
+                store::put_step(self.tx, &step)?;
+                self.advance_step(&mut step, StepEvent::Finish, None)?;
             }
         }
         Ok(())
@@ -162,7 +169,7 @@ impl<'a, 't> Flow<'a, 't> {
         }
         self.moved("")?;
         if self.run.options.retry_of.is_some() {
-            self.resume_kept_pass()?;
+            self.resume_kept_passes()?;
         }
         self.pump()
     }

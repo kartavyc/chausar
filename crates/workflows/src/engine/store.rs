@@ -173,6 +173,13 @@ impl Step {
         if self.iter.is_empty() { self.node_id.clone() } else { format!("{}@{}", self.node_id, self.iter) }
     }
 }
+
+/// The full address of one pass of this loop instance.
+pub fn round_iter(each: &Step, n: u32) -> String {
+    let mine = format!("{}:{n}", each.node_id);
+    if each.iter.is_empty() { mine } else { format!("{}/{mine}", each.iter) }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "WorkflowWait")]
 pub struct Wait {

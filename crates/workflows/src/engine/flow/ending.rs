@@ -117,17 +117,21 @@ impl Flow<'_, '_> {
         for s in store::open_steps(self.tx, &self.run.id, "")? {
             // What is already under way finishes and is recorded, so continuing does not repeat it.
             let under_way = s.state == StepState::Running
-                || s.wait
-                    .as_ref()
-                    .is_some_and(|w| matches!(w.kind, WaitKind::Loop | WaitKind::Agent | WaitKind::Workflow));
-            let approved_agent = if matches!(s.kind, Kind::Agent | Kind::Model)
-                && let Some(id) = s.wait.as_ref().and_then(|w| w.key.strip_prefix("approval:"))
-            {
-                matches!(approval::get(self.tx, id)?.state, ApprovalState::Approved | ApprovalState::Done)
+                || s.wait.as_ref().is_some_and(|w| {
+                    matches!(
+                        w.kind,
+                        WaitKind::Loop | WaitKind::Agent | WaitKind::Workflow | WaitKind::Receipt
+                    )
+                });
+            let approved = if let Some(id) = s.wait.as_ref().and_then(|w| w.key.strip_prefix("approval:")) {
+                matches!(
+                    approval::get(self.tx, id)?.state,
+                    ApprovalState::Approved | ApprovalState::Done | ApprovalState::Failed
+                )
             } else {
                 false
             };
-            if !under_way && !approved_agent {
+            if !under_way && !approved {
                 self.drop_step(s, StepEvent::Stop)?;
             }
         }
