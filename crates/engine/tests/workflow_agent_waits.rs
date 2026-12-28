@@ -57,8 +57,15 @@ async fn another_turn_can_see_the_hold_without_starting_the_work_again() {
         call("agents.list", json!({})),
         answer("Checked."),
     ]);
+    // Roster details require an active turn in the owner's direct chat. An
+    // unrestricted tool list alone does not grant a helper team access.
+    let chat = op(&c, "conversations.create", json!({"agent_ids":[agent]})).await;
     let inspector =
-        op(&c, "agents.ask", json!({"agent_id":agent,"prompt":"Check progress.","tools":["*"]})).await;
+        op(&c, "messages.send", json!({"conversation_id":chat["id"], "text":"Check progress."})).await;
+    eventually("inspector read workflow and roster", || {
+        model.last().is_some_and(|turn| turn.run_id == inspector["run_id"] && turn.results.len() == 2)
+    })
+    .await;
     let seen = model.last().unwrap();
     assert_ne!(seen.run_id, work);
     let original = op(&c, "runs.get", json!({"id":work})).await;
@@ -193,7 +200,14 @@ async fn only_the_linked_delegation_can_explain_a_step() {
     let view = op(&ctx, "workflows.run_get", input.clone()).await;
     assert_eq!(view["waits"][0]["reset_at"], at, "{view}");
     assert!(!view.to_string().contains("Private planting notes"));
-    let team = op(&ctx, "agents.list", json!({})).await;
+    // The waiting workflow can inspect its own step, but cannot browse the
+    // rest of the team. The owner's roster still explains both linked waits.
+    let restricted = op(&ctx, "agents.list", json!({})).await;
+    assert_eq!(restricted.as_array().unwrap().len(), 1);
+    assert_eq!(restricted[0]["id"], agent);
+    assert!(restricted[0].get("waiting").is_none());
+    let team = op(&c, "agents.list", json!({})).await;
+    assert_eq!(team.as_array().unwrap().len(), 2);
     for member in team.as_array().unwrap() {
         assert_eq!(member["waiting"][0]["reset_at"], at);
     }
