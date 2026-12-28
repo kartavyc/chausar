@@ -197,3 +197,54 @@ test("older pins stay reachable and unpinning the oldest does not pull in anothe
   await expect(entries.last()).toContainText("Offer 2");
   await expect(older).toHaveCount(0);
 });
+
+test("a full pin list recovers and a pin reaches beyond five thousand messages", async ({
+  app,
+  page,
+}, info) => {
+  const ws = await app.workspace("Order dispatch");
+  const c = (await app.call("conversations.create", { title: "Dispatch records" }, ws)) as Conversation;
+  const id = (n: number) => "msg_" + c.id + "_" + n;
+  const db = new DatabaseSync(app.home + "/chausar.sqlite");
+  const last = 5050;
+  try {
+    db.exec("PRAGMA busy_timeout=4000; BEGIN IMMEDIATE");
+    const add = db.prepare(
+      "INSERT INTO messages(id,workspace_id,conversation_id,sender,state,text,created_at,updated_at,pinned) VALUES(?,?,?,'owner','complete',?,?,?,?)",
+    );
+    const part = db.prepare("INSERT INTO message_parts(message_id,idx,body) VALUES(?,0,?)");
+    const start = Date.now() - last;
+    for (let n = 1; n <= last; n++) {
+      const text = "Parcel record " + n;
+      const pinned = n === 1 || (n >= last - 19 && n < last);
+      add.run(id(n), ws, c.id, text, start + n, start + n, Number(pinned));
+      part.run(id(n), JSON.stringify({ type: "text", text }));
+    }
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+  await app.open(page, "/chat/" + c.id, ws);
+  const row = (n: number) => page.locator("article#" + id(n));
+  const choose = async (n: number, name: string) => {
+    await row(n).hover();
+    await row(n).getByRole("button", { name: "More for this message" }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  await choose(last, "Pin");
+  await expect(page.getByText("Unpin a message before adding another.", { exact: true })).toBeVisible();
+  await choose(last - 1, "Unpin");
+  await expect(page.getByText("Message unpinned.", { exact: true })).toBeVisible();
+  await choose(last, "Pin");
+  await expect(page.getByText("Message pinned.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Pinned messages" }).click();
+  const pins = page.getByRole("dialog", { name: "Pinned messages" });
+  const entries = pins.getByRole("listitem");
+  await expect(entries).toHaveCount(20);
+  await expect(entries.first()).toContainText("Parcel record " + last);
+  await expect(pins.getByText("Parcel record " + (last - 1), { exact: true })).toHaveCount(0);
+  await entries.last().getByRole("link").click();
+  await expect(row(1)).toBeInViewport({ timeout: 15_000 });
+  await expect(row(1)).toContainText("Parcel record 1");
+  await page.screenshot({ path: info.outputPath("recovered-pin.png") });
+});
