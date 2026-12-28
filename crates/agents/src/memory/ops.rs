@@ -81,7 +81,12 @@ pub struct MemoryCopy {
     pub text: String,
 }
 
+pub(super) fn direct_owner(c: &Ctx) -> bool {
+    c.is_host_owner() && !c.is_local_script() && c.approval().is_none() && c.model_request().is_none()
+}
+
 pub(crate) fn register(s: &mut Setup) {
+    super::archive::register(s);
     super::budget::register(s);
     super::provider::register(s);
     super::service::register(s);

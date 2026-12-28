@@ -22,7 +22,11 @@ for (const s of [
     const w = (en: string, hindi: string) => (hi ? hindi : en);
     const ws = await app.workspace(`Mala Sweets ${s.language}`);
     // Something the owner says by hand, then a newer answer that replaces it.
-    await app.call("memory.save", { text: "Deliveries go out at noon.", subject: "delivery.time" }, ws);
+    const prior = (await app.call(
+      "memory.save",
+      { text: "Deliveries go out at noon.", subject: "delivery.time" },
+      ws,
+    )) as { id: string };
     await app.call("memory.save", { text: "Deliveries go out at two.", subject: "delivery.time" }, ws);
     await page.addInitScript((l) => {
       const prefs = JSON.parse(localStorage.getItem("chausar.prefs") ?? "{}");
@@ -91,4 +95,23 @@ for (const s of [
     await main.getByRole("searchbox").or(main.getByRole("textbox")).first().fill("deliveries");
     await expect(main.getByText("Deliveries go out at two.")).toBeVisible();
     await expect(main.getByText("The shop is closed on Mondays.")).toHaveCount(0);
+    await expect(main.getByText("Deliveries go out at noon.")).toHaveCount(0);
+
+    const history = w("Search replaced shared notes", "बदले गए साझा नोट खोजें");
+    await main.getByRole("button", { name: history }).click();
+    const archive = page.getByRole("dialog", { name: history });
+    const keywords = archive.getByRole("searchbox");
+    await keywords.fill("deliveries");
+    await expect(archive).not.toContainText("Deliveries go out at noon.");
+    await keywords.press("Enter");
+    await expect(archive).toContainText("Deliveries go out at noon.");
+    await expect(archive).toContainText(w("Ended", "को समाप्त हुआ"));
+    await expect(archive).not.toContainText("Deliveries go out at two.");
+    await app.call("memory.forget", { id: prior.id }, ws);
+    await expect(archive).toContainText(
+      w("No replaced notes match those words.", "इन शब्दों से मेल खाने वाला कोई पुराना नोट नहीं मिला।"),
+    );
+    await expect(archive).not.toContainText("Deliveries go out at noon.");
+    await page.keyboard.press("Escape");
+    await expect(main.getByText("Deliveries go out at two.")).toBeVisible();
   });

@@ -29,6 +29,7 @@ import { canOpen, openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { BringNotes } from "./bring-notes";
+import { MemoryArchive } from "./memory-archive";
 import { MemoryProvider } from "./memory-provider";
 import { SavedNotes } from "./memory-budget";
 import { agentName } from "./names";
@@ -87,6 +88,7 @@ export function Knows({ agent }: { agent: Agent }) {
     ) : null;
   return (
     <>
+      <MemoryArchive agent={agent} />
       <SavedNotes
         key={agent.id}
         agent={agent}
@@ -132,6 +134,7 @@ export function KnownByAll() {
   const found = useOp("memory.search", { query, limit: 40 }, { enabled: query.length > 1 });
   return (
     <>
+      <MemoryArchive />
       <SearchField
         value={text}
         onChange={setText}

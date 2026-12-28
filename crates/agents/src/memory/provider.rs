@@ -67,7 +67,7 @@ pub(crate) fn remove(tx: &Tx, ws: &str, id: &str) -> Result<()> {
 }
 
 fn owner(c: &Ctx) -> Result<&str> {
-    if !c.is_host_owner() || c.is_local_script() || c.approval().is_some() || c.model_request().is_some() {
+    if !super::ops::direct_owner(c) {
         return Err(Error::new(Code::Denied, "Only the owner on this computer can set up memory searches."));
     }
     c.workspace()

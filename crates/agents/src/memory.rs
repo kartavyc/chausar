@@ -13,6 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod archive;
 mod budget;
 mod ops;
 pub(crate) mod provider;
