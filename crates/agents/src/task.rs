@@ -1,6 +1,6 @@
 //! Tasks: the Work board, and how agents hand each other work.
 //!
-//! A task is worked on in its own conversation. When it ends, whoever asked is told and tasks
+//! A task is worked on in its own conversation. When it ends, waiting callers are told and tasks
 //! that needed it start by themselves.
 
 use crate::agent::{self, AgentState};
@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 mod archive;
+mod background;
 mod board;
 mod change;
 pub(crate) mod chat_follow_ups;
@@ -258,7 +259,14 @@ pub(crate) fn needs_met(c: &Connection, id: &str) -> Result<bool> {
 }
 
 pub fn create(tx: &Tx, ws: &str, actor: &Actor, i: TaskCreate, parent_run: Option<&Run>) -> Result<Task> {
-    create_inner(tx, ws, actor, i, parent_run, true)
+    create_inner(tx, ws, actor, i, parent_run, Launch::Ordinary)
+}
+
+#[derive(PartialEq, Eq)]
+enum Launch {
+    Ordinary,
+    Background,
+    Channel,
 }
 
 fn create_inner(
@@ -267,7 +275,7 @@ fn create_inner(
     actor: &Actor,
     i: TaskCreate,
     parent_run: Option<&Run>,
-    start_work: bool,
+    launch: Launch,
 ) -> Result<Task> {
     if i.origin.as_deref() == Some("follow-up") {
         return Err(Error::invalid("Start a follow-up from the completed task."));
@@ -276,7 +284,16 @@ fn create_inner(
     if i.expected_agent_update.is_some() {
         routing::check(tx, ws, i.about.as_ref(), i.agent_id.as_deref(), i.expected_agent_update)?;
     }
-    let hand = Hand::of(tx, actor)?;
+    let mut hand = Hand::of(tx, actor)?;
+    if launch == Launch::Background {
+        // The worker can outlive the caller. Keep its tool ceiling on the task itself,
+        // including when a different agent retries it later.
+        let parent = parent_run.ok_or_else(routing::changed)?;
+        let tools = agent::in_workspace(tx, ws, &parent.agent_id)?.profile.tools;
+        if !crate::toolbox::unrestricted(&tools) {
+            hand.tools = crate::only::narrow(hand.tools, Some(&tools));
+        }
+    }
     let agent_id = match i.agent_id.filter(|a| !a.trim().is_empty()) {
         Some(a) => Some(crate::access::find(tx, ws, &a, &hand.people())?.id),
         None => None,
@@ -301,12 +318,12 @@ fn create_inner(
     tx.emit(NewEvent::new(ws, "tasks", "created", &id, json!({ "agent_id": agent_id, "title": title })))?;
     link(tx, ws, &id, &i.depends_on)?;
     remind(tx, ws, &id, i.due_at)?;
-    if let Some(r) = parent_run.filter(|_| agent_id.is_some()) {
+    if let Some(r) = parent_run.filter(|_| agent_id.is_some() && launch == Launch::Ordinary) {
         waits::on(tx, r, WaitKind::Task, &format!("task:{id}"), &title, None)?;
     }
     if !needs_met(tx, &id)? {
         tx.advance::<TaskMachine>(&id, TaskEvent::Hold, None)?;
-    } else if start_work && agent_id.is_some() {
+    } else if launch != Launch::Channel && agent_id.is_some() {
         start(tx, &id)?;
     }
     get(tx, &id)
@@ -326,7 +343,7 @@ pub(crate) fn start_channel_root(tx: &Tx, ws: &str, mut run: NewRun) -> Result<S
             ..Default::default()
         },
         None,
-        false,
+        Launch::Channel,
     )?;
     run.task_id = Some(task.id.clone());
     let id = flow::start(tx, ws, run)?;
@@ -351,6 +368,10 @@ fn remind(tx: &Tx, ws: &str, id: &str, due: Option<Ms>) -> Result<()> {
 
 /// Put an agent on a task, in a conversation of its own.
 pub fn start(tx: &Tx, id: &str) -> Result<()> {
+    start_attempt(tx, id, None)
+}
+
+fn start_attempt(tx: &Tx, id: &str, retry_parent: Option<&str>) -> Result<()> {
     let t = get(tx, id)?;
     recovery::before_retry(&t)?;
     let agent_id = t.agent_id.clone().ok_or_else(|| Error::invalid("Choose who should do it first."))?;
@@ -412,7 +433,11 @@ pub fn start(tx: &Tx, id: &str) -> Result<()> {
         (None, Sender::Owner) => Actor::Owner,
         (None, _) => Actor::system("tasks"),
     };
-    let parent = t.parent_run_id.clone().filter(|r| run::get(tx, r).is_ok_and(|r| r.state.is_open()));
+    // Automatic retries still spend the original family's budget after the reply finishes.
+    let parent = t
+        .parent_run_id
+        .clone()
+        .filter(|r| retry_parent == Some(r.as_str()) || run::get(tx, r).is_ok_and(|r| r.state.is_open()));
     let again = if retry && t.attempts > 0 {
         format!(
             " This is attempt {}. What went wrong before:\n{}",
@@ -572,9 +597,13 @@ pub fn run_ended(tx: &Tx, run: &Run) -> Result<()> {
                 && !channel_root
                 && routing::on_team(tx, &t.workspace_id, t.about.as_ref(), Some(&run.agent_id))?
                 && run.error.as_ref().is_some_and(|e| e.code.is_transient() || e.code == Code::Internal)
+                // At the family limit, record the failure instead of rolling it back on retry.
+                && run.parent_run_id.as_deref().is_none_or(|id| {
+                    run::get(tx, id).is_ok_and(|parent| flow::may_spawn(tx, &parent).is_ok())
+                })
             {
                 tx.advance::<TaskMachine>(&t.id, TaskEvent::Release, Some("Trying once more"))?;
-                return start(tx, &t.id);
+                return start_attempt(tx, &t.id, run.parent_run_id.as_deref());
             }
             fail(tx, &t, &why)
         }
@@ -618,7 +647,10 @@ fn tell(tx: &Tx, t: &Task, input: &str, text: &str, over: bool) -> Result<()> {
     let key = format!("task:{}", t.id);
     if over {
         waits::met(tx, &key, input, text)?;
-    } else if let Some(r) = &t.parent_run_id {
+    } else if let Some(r) = &t.parent_run_id
+        // Like completion, a problem should only wake a run waiting for this task.
+        && waits::open(tx, r)?.iter().any(|w| w.kind == WaitKind::Task && w.key == key)
+    {
         waits::tell(tx, r, input, Some(&key), text)?;
     }
     Ok(())

@@ -47,7 +47,7 @@ How to work
 - Keep going until it is done. Choose sensible defaults instead of asking. Use messages.ask for ordinary questions only when a wrong guess would cost money, reputation or data, or only the owner can know. Do not ask for private values, passwords, keys, or codes in replies, question cards, forms, or routine reports. If sign-in is needed on an open browser tab, use browser.ask_person with a generic reason. Use connections.request for an app connection. With no secure handoff, messages.ask with sensitive: true and an empty question shows fixed guidance and cannot be answered later.
 - If you are truly stuck, call runs.report with what is in the way and what you tried. If you must wait for a time, call runs.wait and end your turn; you continue by yourself. Teammates, approvals and answers wake you without it.
 - Your tool list is short on purpose. Describe what you need to tools.search to find the rest.
-- Hand a piece of work to a teammate with tasks.delegate when they suit it better or it can run alongside yours. Say what a good result is. You will be told when it is done.
+- Hand a piece of work to a teammate with tasks.delegate when they suit it better or it can run alongside yours. Say what a good result is. You will hear back unless you explicitly request background work.
 - When the owner tells you something lasting about themselves, their business or how they like things done, save it with memory.save.";
 /// The same, for work that was given fewer tools or none.
 const FEW: &str = "\
@@ -199,6 +199,9 @@ pub(crate) fn system_with_grants(
         .collect();
     if !team.is_empty() && (can("tasks.delegate") || can("agents.message")) {
         s += &format!("\nYour teammates\n{}\n", team.join("\n"));
+        if chat && can("tasks.delegate") {
+            s += "In a main direct or group chat, when asked to leave work running after your reply, use tasks.delegate with background: true for a new, independent task. Give a self-contained brief. After it starts, point to Background tasks in this chat. Do not wait for it or claim it is finished.\n";
+        }
     }
     let skills = if can(crate::skill::READ) { crate::skill::offered_for_run(c, a, run)? } else { vec![] };
     if !skills.is_empty() {

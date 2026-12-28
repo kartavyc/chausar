@@ -1,8 +1,8 @@
 //! Changing a task: editing it, giving it to someone, moving it along and deleting it.
 
 use super::{
-    Task, TaskCreate, TaskDelegate, TaskEvent, TaskMachine, TaskState, TaskUpdate, create, fail, finish, get,
-    in_workspace, link, needs_met, remind, start, tell, unmeetable,
+    Task, TaskCreate, TaskDelegate, TaskEvent, TaskMachine, TaskState, TaskUpdate, create_inner, fail,
+    finish, get, in_workspace, link, needs_met, remind, start, tell, unmeetable,
 };
 use crate::access;
 use crate::agent::{self, AgentState};
@@ -205,6 +205,16 @@ fn assign(tx: &Tx, ws: &str, t: &Task, new: Option<String>) -> Result<()> {
 
 /// Give work to a teammate: a new task, or one that exists.
 pub fn delegate(tx: &Tx, ws: &str, actor: &Actor, i: TaskDelegate) -> Result<Task> {
+    delegate_inner(tx, ws, actor, i, super::Launch::Ordinary)
+}
+
+pub(super) fn delegate_inner(
+    tx: &Tx,
+    ws: &str,
+    actor: &Actor,
+    i: TaskDelegate,
+    launch: super::Launch,
+) -> Result<Task> {
     let parent = match actor {
         Actor::Agent { agent_id, run_id } => {
             let run = run::in_workspace(tx, ws, run_id)?;
@@ -247,7 +257,7 @@ pub fn delegate(tx: &Tx, ws: &str, actor: &Actor, i: TaskDelegate) -> Result<Tas
         }
     }
     let Some(id) = i.id else {
-        return create(
+        return create_inner(
             tx,
             ws,
             actor,
@@ -263,6 +273,7 @@ pub fn delegate(tx: &Tx, ws: &str, actor: &Actor, i: TaskDelegate) -> Result<Tas
                 ..Default::default()
             },
             parent.as_ref(),
+            launch,
         );
     };
     let t = in_workspace(tx, ws, &id)?;

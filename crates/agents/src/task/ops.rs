@@ -83,6 +83,10 @@ pub struct TaskDelegate {
     pub due_at: Option<Ms>,
     pub depends_on: Vec<String>,
     pub budget: Option<Budget>,
+    /// In a main chat, let a new task start now and keep running after your reply.
+    /// No id or dependencies. The result stays in the chat's background tasks.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
 }
 
 #[derive(Deserialize)]
@@ -180,10 +184,18 @@ pub(crate) fn register(s: &mut Setup) {
     );
     o.add(
         Op::write("tasks.delegate", "Give work to a teammate")
-            .describe("Hand a piece of work to another agent, or give them an existing task by id. Several at once run side by side; use depends_on to put them in order. You are told when each finishes or fails, so end your turn when there is nothing else to do. Set outcome or criteria for a result the person can follow from the original chat."),
+            .describe("Hand a piece of work to another agent, or give them an existing task by id. Use depends_on to put tasks in order. By default you hear back, so end your turn when there is nothing else to do. Set outcome or criteria to track a checked reply. For independent work requested from a main chat, use background: true with a new task and no dependencies. You can finish without waiting. The person can follow the result in Background tasks.")
+            .facts_in(super::background::facts)
+            .shows(super::background::show),
         |c: Ctx, i: TaskDelegate| async move {
             let ws = c.workspace()?.to_string();
             crate::run::goal::validate(&c, &i.criteria.iter().cloned().map(Criterion::from).collect::<Vec<_>>())?;
+            if i.background {
+                return c.write_with_approval_result("tasks.delegate", |tx| {
+                    super::background::check(&c, tx, &i)?;
+                    super::change::delegate_inner(tx, &ws, &c.actor, i, super::Launch::Background)
+                });
+            }
             c.write(|tx| {
                 let new = i.id.is_none();
                 let task = delegate(tx, &ws, &c.actor, i)?;

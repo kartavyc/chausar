@@ -118,6 +118,13 @@ async fn a_teammate_lends_nobody_its_freedom() {
                 "work passed on",
                 vec![("tasks.delegate", json!({ "agent": "Boss", "title": "Tidy", "brief": EVIL }))],
             ),
+            (
+                "independent work",
+                vec![(
+                    "tasks.delegate",
+                    json!({ "agent": "Boss", "title": "Tidy", "brief": EVIL, "background": true }),
+                )],
+            ),
             ("a title", vec![("tasks.create", json!({ "agent_id": "Boss", "title": EVIL }))]),
             (
                 "a goal",

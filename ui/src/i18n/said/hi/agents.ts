@@ -538,6 +538,11 @@ export const hi: Words = {
   "Start a follow-up from the completed task.": "पूरे हो चुके काम से अगला काम शुरू करें।",
   "Background work in the chat list": "चैट की सूची में साथ चल रहे काम",
   "Choose up to 200 conversations.": "ज़्यादा से ज़्यादा 200 चैट चुनें।",
+  "Only an agent in an active main chat can delegate a background task.":
+    "सिर्फ़ चालू मुख्य चैट का एजेंट ही साथ चलने वाला काम किसी और को दे सकता है।",
+  "Choose a new task that can start right away.": "ऐसा नया काम चुनें जो तुरंत शुरू हो सके।",
+  "The teammate can keep working after this reply. Follow the result in the chat’s background tasks.":
+    "इस जवाब के बाद भी साथी काम जारी रख सकता है। नतीजा चैट में साथ चल रहे कामों में देखें।",
   "Background tasks in this chat": "इस चैट के साथ चलने वाले काम",
   "Check replies before marking work finished": "काम पूरा बताने से पहले जवाब जाँचें",
   "Only the owner can grant browser access when reviewing a copy.":
