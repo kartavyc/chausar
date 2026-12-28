@@ -102,7 +102,18 @@ async fn setup() -> (Kernel, Ctx, Arc<Gh>) {
     .await;
     let k = kernel(None).await;
     let owner = testkit::owner(&k);
-    connect(&owner, "github", json!({"token": "github_pat_test"}), json!({"base_url": url})).await;
+    let step = owner
+        .call("connections.start", json!({"connector":"github","method":"api_key","config":{"base_url":url}}))
+        .await
+        .unwrap();
+    let done = owner
+        .call(
+            "connections.finish",
+            json!({"connection_id":step["connection_id"],"values":{"token":"github_pat_test"}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(done["connection"]["state"], "ready", "{done}");
     (k, owner, g)
 }
 fn approve(key: &str) -> Value {

@@ -250,6 +250,7 @@ test("a named reviewer edits the selected list until the owner removes that acce
   browser,
 }) => {
   test.setTimeout(60_000);
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const ws = await app.workspace("Sample dispatch workshop");
   await app.call(
     "objects.type_save",
