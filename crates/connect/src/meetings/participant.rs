@@ -91,7 +91,11 @@ fn session_in(c: &Ctx, db: &Connection, r: &Receipt) -> Result<Session> {
 
 pub(super) fn session(c: &Ctx, id: &str) -> Result<Session> {
     let ws = owner(c)?;
-    c.read(|db| session_in(c, db, &receipt(db, ws, id)?))
+    c.read(|db| session_at(c, db, ws, id))
+}
+
+pub(super) fn session_at(c: &Ctx, db: &Connection, ws: &str, id: &str) -> Result<Session> {
+    session_in(c, db, &receipt(db, ws, id)?)
 }
 
 impl Session {

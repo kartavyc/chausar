@@ -225,3 +225,33 @@ async fn one_review_pays_for_one_draft_of_exactly_what_was_reviewed() {
     }
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_caption_answer_keeps_its_context_through_review_and_delivery() {
+    let brain = Scripted::new([answer(ANSWER)]);
+    let (k, c, s, meeting) = desk(brain.clone()).await;
+    let visit = c.call("meetings.join", approved(&c, &meeting).await).await.unwrap();
+    let id = visit["id"].clone();
+    s.state("in_call_recording", captions(&s));
+    let line = asked(&c, &id).await;
+    let review = ai(&c, json!({"id":id,"line":line})).await;
+    let reply = c
+        .call("meetings.draft_answer", json!({"id":id,"line":line,"ai_review":review,"confirm_cost":true}))
+        .await
+        .unwrap();
+    let draft = json!({"id":id,"message":reply["message"],"participant":reply["participant"]});
+
+    *s.after.lock().unwrap() = Some("The date moved to Wednesday.".into());
+    let stale = c.call("meetings.review_reply", draft.clone()).await.unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    *s.after.lock().unwrap() = None;
+    let approval = c.call("meetings.review_reply", draft).await.unwrap();
+    *s.after.lock().unwrap() = Some("The date moved to Wednesday.".into());
+    let send = json!({"id":id,"message":reply["message"],"review":approval,"confirm_everyone":true});
+    let stale = c.call("meetings.reply", send).await.unwrap_err();
+    assert_eq!(stale.code, Code::Conflict);
+    assert_eq!(s.count(), 1);
+    assert_eq!(brain.seen().len(), 1);
+    assert!(!in_db(&k, "Wednesday") && !in_db(&k, "They arrive on Tuesday."));
+    k.shutdown().await;
+}

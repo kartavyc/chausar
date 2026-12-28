@@ -5,6 +5,8 @@ mod assist;
 mod common;
 #[path = "meetings/recovery.rs"]
 mod recovery;
+#[path = "meetings/reply.rs"]
+mod reply;
 
 use axum::{
     Json, Router,
@@ -31,6 +33,7 @@ struct PendingRead {
 #[derive(Clone)]
 struct Script {
     pause: Arc<Mutex<Option<Arc<PendingRead>>>>,
+    pause_post: Arc<Mutex<Option<Arc<PendingRead>>>>,
     base: String,
     status: Arc<Mutex<Value>>,
     posts: Arc<Mutex<Vec<(String, Value)>>>,
@@ -68,6 +71,7 @@ async fn setup_on(k: Kernel) -> (Kernel, Ctx, Script, Value) {
     let mut script = Script {
         base: String::new(),
         pause: Default::default(),
+        pause_post: Default::default(),
         status: Default::default(),
         reads: Default::default(),
         after: Default::default(),
@@ -111,6 +115,11 @@ async fn setup_on(k: Kernel) -> (Kernel, Ctx, Script, Value) {
                 let body = if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap() };
                 s.posts.lock().unwrap().push((uri.path().into(),body));
                 let (status,v) = s.response.lock().unwrap().clone();
+                let pause = s.pause_post.lock().unwrap().take();
+                if let Some(p) = pause {
+                    p.started.notify_one();
+                    p.resume.notified().await;
+                }
                 return (status,Json(v));
             }
             if uri.path() == "/api/v1/bot/" && uri.query().is_some_and(|q| q.starts_with("metadata__chausar_check=")) {
@@ -203,9 +212,7 @@ async fn real_wire_format_only_the_reviewed_join_reply_leave_and_private_caption
     let recording = c.call("meetings.status", id.clone()).await.unwrap();
     assert_eq!(recording["phase"], "recording");
     let draft = json!({"id":visit["id"],"participant":recording["reply_review"],"message":REPLY});
-    let reads = s.reads();
-    let reviewed = c.call("meetings.review_reply", draft).await.unwrap();
-    assert_eq!(s.reads(), reads);
+    let reviewed = c.call("meetings.review_reply", draft.clone()).await.unwrap();
     let mut reply = json!({"id":visit["id"],"review":reviewed,"message":REPLY,"confirm_everyone":false});
     assert_eq!(c.call("meetings.reply", reply.clone()).await.unwrap_err().code, Code::Denied);
     reply["confirm_everyone"] = json!(true);
@@ -216,6 +223,7 @@ async fn real_wire_format_only_the_reviewed_join_reply_leave_and_private_caption
     assert_eq!(c.call("meetings.reply", reply.clone()).await.unwrap_err().code, Code::Conflict);
     assert_eq!(s.count(), 1);
     s.state("in_call_recording", json!([]));
+    reply["review"] = c.call("meetings.review_reply", draft).await.unwrap();
     s.answer(StatusCode::OK, json!({"id":BOT,"meeting_url":INVITE}));
     for submitted in [true, false] {
         let result = c.call("meetings.reply", reply.clone()).await.unwrap();
@@ -383,6 +391,9 @@ async fn mismatched_participant_and_uncertain_sends_never_leak_or_repeat() {
     assert!(c.call("meetings.reply", send.clone()).await.is_err());
     assert_eq!(s.count(), 1);
     s.state("in_call_not_recording", json!([]));
+    let draft = json!({"id":visit["id"],"message":REPLY,"participant":status["reply_review"]});
+    let mut send = send;
+    send["review"] = c.call("meetings.review_reply", draft).await.unwrap();
     s.answer(StatusCode::BAD_GATEWAY, json!({"message":REPLY}));
     for (op, input) in [("meetings.reply", send), ("meetings.leave", id.clone())] {
         for _ in 0..2 {

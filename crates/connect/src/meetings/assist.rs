@@ -2,7 +2,7 @@
 //! the exact words and AI, and that review works once: the words are read again for the draft and
 //! must be the same. `agents` owns the review and the model call, which gets no tools, saved notes or
 //! chat. An answer returns to the ordinary reviewed reply, a summary to the owner's private notes.
-use super::{MeetingPhase, leaving, participant::Session, phase, session, transcript};
+use super::{MeetingPhase, departure, leaving, participant::Session, phase, reply, session, transcript};
 use crate::content_hash;
 use chausar_kernel::{Code, Ctx, Error, Result};
 use schemars::JsonSchema;
@@ -89,6 +89,7 @@ struct Sends {
     outside: Value,
     words: String,
     incomplete: bool,
+    answer_context: Option<reply::Context>,
 }
 
 impl Sends {
@@ -188,38 +189,50 @@ async fn question(c: &Ctx, s: &Session, id: &str, line: Option<&str>, pasted: Op
         return Err(one_question());
     }
     // A reply needs a participant who is in the call now.
+    let ws = c.workspace()?;
+    let (leave_attempts, leaving) = c.read(|db| departure(db, ws, id))?;
     let bot = s.read(c, id).await?;
-    if !matches!(phase(&bot), MeetingPhase::InCall | MeetingPhase::Recording) || leaving(c, id)? {
+    if !matches!(phase(&bot), MeetingPhase::InCall | MeetingPhase::Recording) || leaving {
         return Err(Error::new(
             Code::NotAllowedNow,
             "Chausar can draft a reply only while it is in the call.",
         ));
     }
-    let (words, outside, about) = match (line, pasted) {
+    let (words, outside, question_context, caption_context) = match (line, pasted) {
         (Some(reference), _) => {
             let transcript = transcript::fetch(&s.api, &bot, &s.review).await?;
             let (nearby, question) = heard(&transcript.lines, reference)?;
-            let about = content_hash(&json!([s.review, reference, transcript]));
+            let captions = transcript::fingerprint(&bot, &transcript);
             let outside = json!([
                 {"source":"meeting captions","text":nearby},
                 {"source":"question to answer","text":question}
             ]);
-            (nearby, outside, about)
+            (nearby, outside, reference, Some(captions))
         }
         (None, Some(question)) => {
-            (question.to_owned(), json!([{"source":"question to answer","text":question}]), s.review.clone())
+            (question.to_owned(), json!([{"source":"question to answer","text":question}]), question, None)
         }
         (None, None) => return Err(one_question()),
     };
+    if c.read(|db| departure(db, ws, id))? != (leave_attempts, false) {
+        return Err(Error::conflict("The meeting changed. The draft was discarded."));
+    }
     let instructions = "Draft one short chat reply to the question put to Chausar in an online meeting. \
         The owner will check and edit it before anyone sees it. Reply in the question's language, \
         in plain text on one line. Never invent facts, figures, dates or promises. If the captions do \
         not answer it, say that you will check."
         .to_string();
-    Ok(Sends { about, instructions, outside, words, incomplete: false })
+    let context = reply::Context { status: reply::status_context(&bot), captions: caption_context };
+    let about =
+        content_hash(&json!([s.review, context.status, leave_attempts, question_context, context.captions]));
+    Ok(Sends { about, instructions, outside, words, incomplete: false, answer_context: Some(context) })
 }
 
-pub(super) async fn answer(c: &Ctx, i: MeetingAnswerRequest) -> Result<MeetingAnswer> {
+pub(super) async fn answer(
+    c: &Ctx,
+    replies: &reply::Reviews,
+    i: MeetingAnswerRequest,
+) -> Result<MeetingAnswer> {
     let s = session(c, &i.id)?;
     pays(i.confirm_cost)?;
     let sends = question(c, &s, &i.id, i.line.as_deref(), i.pasted.as_deref()).await?;
@@ -227,7 +240,16 @@ pub(super) async fn answer(c: &Ctx, i: MeetingAnswerRequest) -> Result<MeetingAn
     unchanged(c, &i.id, &s, true)?;
     let (text, usage) = sample(c, &i.ai_review, &sends).await?;
     unchanged(c, &i.id, &s, true)?;
-    Ok(MeetingAnswer { message: one_line(&text)?, participant: s.review, usage })
+    let current = question(c, &s, &i.id, i.line.as_deref(), i.pasted.as_deref()).await?;
+    unchanged(c, &i.id, &s, true)?;
+    if current.about != sends.about {
+        return Err(Error::conflict("The meeting changed. The draft was discarded."));
+    }
+    let message = one_line(&text)?;
+    if let Some(context) = sends.answer_context {
+        replies.remember_answer(&s.review, &message, context)?;
+    }
+    Ok(MeetingAnswer { message, participant: s.review, usage })
 }
 
 async fn captions(c: &Ctx, s: &Session, id: &str, language: &MeetingLanguage) -> Result<Sends> {
@@ -262,7 +284,7 @@ async fn captions(c: &Ctx, s: &Session, id: &str, language: &MeetingLanguage) ->
         if incomplete { " The captions are only part of the meeting, so say so." } else { "" }
     );
     let outside = json!([{"source":"meeting captions","text":words}]);
-    Ok(Sends { about, instructions, outside, words, incomplete })
+    Ok(Sends { about, instructions, outside, words, incomplete, answer_context: None })
 }
 
 pub(super) async fn summarize(c: &Ctx, i: MeetingSummaryRequest) -> Result<MeetingSummary> {

@@ -33,6 +33,21 @@ fn link(record: &Value) -> Option<&str> {
     transcript["data"]["download_url"].as_str().filter(|s| !s.is_empty())
 }
 
+// Signed URLs can rotate while the recording, transcript and its contents stay the same.
+pub(super) fn recording_context(bot: &Value) -> Vec<Value> {
+    recordings(bot)
+        .iter()
+        .map(|record| {
+            let transcript = media(record);
+            json!([record["id"], transcript["id"], transcript["status"]["code"], link(record).is_some()])
+        })
+        .collect()
+}
+
+pub(super) fn fingerprint(bot: &Value, transcript: &MeetingTranscript) -> String {
+    content_hash(&json!([recording_context(bot), transcript]))
+}
+
 pub(super) fn captions(bot: &Value, finished: bool) -> MeetingCaptions {
     let records = recordings(bot);
     if records.iter().any(|r| link(r).is_some()) {
@@ -89,7 +104,7 @@ pub(super) async fn fetch(api: &Api, bot: &Value, visit: &str) -> Result<Meeting
     let incomplete = links.len() != records.len() || links.len() > 8;
     for (index, url) in links.into_iter().take(8) {
         let data = api.download(url).await?;
-        for segment in data.as_array().ok_or_else(unreadable)? {
+        for (position, segment) in data.as_array().ok_or_else(unreadable)?.iter().enumerate() {
             let words = segment["words"].as_array().ok_or_else(unreadable)?;
             let text = words
                 .iter()
@@ -112,7 +127,7 @@ pub(super) async fn fetch(api: &Api, bot: &Value, visit: &str) -> Result<Meeting
                 .filter(|s| *s >= 0.0 && *s < 86400.0)
                 .map(|s| s as u64);
             let ask = addressed(name.as_deref(), &text)
-                .then(|| content_hash(&json!([visit, index, participant_id, seconds, text])));
+                .then(|| content_hash(&json!([visit, index, position, participant_id, seconds, text])));
             lines.push(MeetingLine { recording: index + 1, participant_id, name, seconds, text, ask });
         }
     }

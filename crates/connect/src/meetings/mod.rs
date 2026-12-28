@@ -5,12 +5,12 @@ pub(crate) mod join;
 pub(crate) mod link;
 mod participant;
 pub(crate) mod recall;
+mod reply;
 mod transcript;
 
 use participant::{Session, session};
 pub(crate) use recall::connector;
 
-use crate::content_hash;
 use chausar_kernel::{
     Actor, ById, Code, Ctx, DONE, Dispatch, Done, Effect, Empty, Error, Ms, Op, Receipt, Result, Setup,
     external, rusqlite::params,
@@ -143,16 +143,22 @@ struct MeetingStatus {
     reply_review: Option<String>,
 }
 
+fn departure(db: &chausar_kernel::rusqlite::Connection, ws: &str, id: &str) -> Result<(u32, bool)> {
+    use chausar_kernel::rusqlite::OptionalExtension;
+    Ok(db
+        .query_row(
+            "SELECT attempts, state IN ('sending','confirmed','uncertain') FROM receipts
+         WHERE workspace_id=? AND key=? AND tool='meetings.leave'",
+            params![ws, format!("meeting:leave:{id}")],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
 fn leaving(c: &Ctx, id: &str) -> Result<bool> {
     let ws = owner(c)?;
-    c.read(|db| {
-        Ok(db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND key=?
-        AND state IN ('sending','confirmed','uncertain'))",
-            params![ws, format!("meeting:leave:{id}")],
-            |r| r.get(0),
-        )?)
-    })
+    c.read(|db| Ok(departure(db, ws, id)?.1))
 }
 
 async fn status(c: &Ctx, id: &str, s: Session) -> Result<MeetingStatus> {
@@ -167,90 +173,6 @@ async fn status(c: &Ctx, id: &str, s: Session) -> Result<MeetingStatus> {
         matches!(phase, MeetingPhase::Finished | MeetingPhase::Failed | MeetingPhase::Expired),
     );
     Ok(MeetingStatus { phase, captions, leave_requested, can_leave, reply_review })
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct MeetingDraft {
-    id: String,
-    message: String,
-    participant: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct MeetingReply {
-    id: String,
-    message: String,
-    review: String,
-    confirm_everyone: bool,
-}
-
-fn reply_body(message: &str) -> Result<Value> {
-    let text = message.trim();
-    if text.is_empty()
-        || text.chars().count() > 1000
-        || text.contains(['<', '>'])
-        || text.contains(char::is_control)
-    {
-        return Err(Error::invalid(
-            "Write one line of plain text, up to 1,000 characters, without angle brackets.",
-        ));
-    }
-    Ok(json!({"to":"everyone","message":text}))
-}
-
-fn approval(participant: &str, body: &Value) -> String {
-    content_hash(&json!([participant, body]))
-}
-
-fn review_reply(c: &Ctx, i: MeetingDraft) -> Result<String> {
-    let session = session(c, &i.id)?;
-    if session.terminal.is_some() || session.review != i.participant || leaving(c, &i.id)? {
-        return Err(Error::conflict("Check the participant again before replying."));
-    }
-    Ok(approval(&session.review, &reply_body(&i.message)?))
-}
-
-#[derive(Serialize, JsonSchema)]
-struct MeetingReplyResult {
-    submitted: bool,
-}
-
-async fn reply(c: &Ctx, i: MeetingReply) -> Result<MeetingReplyResult> {
-    owner(c)?;
-    if !i.confirm_everyone {
-        return Err(Error::new(Code::Denied, "Approve this exact reply to everyone in the meeting."));
-    }
-    let body = reply_body(&i.message)?;
-    let s = session(c, &i.id)?;
-    if approval(&s.review, &body) != i.review || status(c, &i.id, s).await?.reply_review.is_none() {
-        return Err(Error::conflict("Check the participant again before replying."));
-    }
-    let key = format!("meeting:reply:{}:{}", i.id, content_hash(&body));
-    // The kernel returns a confirmed receipt without calling the dispatch closure on a replay.
-    let mut submitted = false;
-    c.external(
-        "meetings.reply",
-        &key,
-        "Send one reply to everyone in the meeting",
-        json!({"meeting":i.id,"to":"everyone"}),
-        || {
-            submitted = true;
-            async {
-                match session(c, &i.id) {
-                    Ok(s)
-                        if s.terminal.is_none()
-                            && approval(&s.review, &body) == i.review
-                            && matches!(leaving(c, &i.id), Ok(false)) =>
-                    {
-                        s.api.post(&format!("{}/send_chat_message/", s.bot), Some(body)).await
-                    }
-                    _ => Dispatch::Rejected(Error::conflict("Check the participant again before replying.")),
-                }
-            }
-        },
-    )
-    .await?;
-    Ok(MeetingReplyResult { submitted })
 }
 
 async fn leave(c: &Ctx, id: &str) -> Result<Done> {
@@ -279,6 +201,7 @@ async fn leave(c: &Ctx, id: &str) -> Result<Done> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    let replies = reply::register(s);
     s.ops.add(
         Op::read("meetings.list", "List recent online meetings").ui_only(),
         |c: Ctx, _: Empty| async move { visits(&c) },
@@ -316,19 +239,14 @@ pub(super) fn register(s: &mut Setup) {
         Op::write("meetings.draft_answer", "Draft an answer to a participant’s question")
             .ui_only()
             .timeout(120),
-        |c: Ctx, i: assist::MeetingAnswerRequest| async move { assist::answer(&c, i).await },
+        move |c: Ctx, i: assist::MeetingAnswerRequest| {
+            let replies = replies.clone();
+            async move { assist::answer(&c, &replies, i).await }
+        },
     );
     s.ops.add(
         Op::write("meetings.summarize", "Draft a private meeting summary").ui_only().timeout(120),
         |c: Ctx, i: assist::MeetingSummaryRequest| async move { assist::summarize(&c, i).await },
-    );
-    s.ops.add(
-        Op::read("meetings.review_reply", "Review one reply to the meeting").ui_only(),
-        |c: Ctx, i: MeetingDraft| async move { review_reply(&c, i) },
-    );
-    s.ops.add(
-        Op::new(Effect::Send, "meetings.reply", "Reply to everyone in the meeting").ui_only(),
-        |c: Ctx, i: MeetingReply| async move { reply(&c, i).await },
     );
     s.ops.add(
         Op::new(Effect::Send, "meetings.leave", "Leave an online meeting").ui_only(),
