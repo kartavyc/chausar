@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 mod calls;
+mod review;
 mod scope;
 pub use calls::{call_key, calls, cut_off, lose_open, lose_turn, output, settle_asked};
 use calls::{in_words, load_call};
@@ -180,6 +181,7 @@ pub struct Toolbox {
     side_work: bool,
     /// Only looks. Used by the reviewer, who must not change what it judges.
     read_only: bool,
+    review_reads: review::Reads,
     writer: Option<Arc<Writer>>,
 }
 enum Ready {
@@ -223,6 +225,7 @@ impl Toolbox {
             private_chat,
             side_work,
             read_only: writer.is_none(),
+            review_reads: review::Reads::default(),
             writer,
         })
     }
@@ -657,11 +660,7 @@ impl ToolHost for Toolbox {
         }
         let ctx = self.scope.guarded(&self.ctx, &name);
         if self.read_only {
-            // The reviewer's looking around is not part of the work it reviews.
-            self.check_reviewer()?;
-            let r = ctx.without_optional_fetches().call(&name, input).await;
-            self.check_reviewer()?;
-            return self.say("", &spec, r);
+            return self.call_for_review(ctx, &name, &spec, input).await;
         }
         let id = match self.begin(&spec, effect, &input)? {
             Ready::Go(id) => id,

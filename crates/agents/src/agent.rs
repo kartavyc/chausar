@@ -551,7 +551,12 @@ fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Age
     if p.plan_first != was_plan_first {
         crate::plan::switched(tx, ws)?;
     }
-    tx.emit(NewEvent::new(ws, "agents", "updated", &i.id, json!({"name": name})))?;
+    let mut changed = json!({"name": name});
+    if p.tools != old.profile.tools {
+        // A held review must see an intervening revocation even after the list is restored.
+        changed["tools"] = json!(p.tools);
+    }
+    tx.emit(NewEvent::new(ws, "agents", "updated", &i.id, changed))?;
     get_for(tx, &i.id, device)
 }
 

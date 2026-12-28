@@ -114,13 +114,13 @@ fn revision(v: &Value) -> Result<[u8; 32]> {
     Ok(Sha256::digest(serde_json::to_vec(v)?).into())
 }
 
-fn invalidate(report: &mut Report, index: usize) {
+fn invalidate(report: &mut Report, index: Option<usize>) {
     report.met = false;
     // The reviewer may have relied on the changed source for any criterion.
     // Drop its entire verdict, including the prose that claimed success.
     report.reviewer = None;
     for (n, f) in report.findings.iter_mut().enumerate() {
-        if n == index || f.by == "reviewer" {
+        if Some(n) == index || f.by == "reviewer" {
             f.met = false;
             f.by = "check".into();
             f.evidence = "The evidence changed or became unavailable during review.".into();
@@ -304,7 +304,7 @@ async fn by_reviewer(
     Ok((findings, t.by))
 }
 
-async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins)> {
+async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins, Arc<Toolbox>)> {
     let agent = c.read(|db| agent::get(db, &run.agent_id))?;
     let tools = Arc::new(Toolbox::new(c.clone(), agent, run, None)?);
     let goal = run.goal.clone().unwrap_or_default();
@@ -357,7 +357,7 @@ async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins)> {
         for (index, path, file) in &pins.files {
             let now = file::Revision::read(c, &dir, path).await?;
             if now.as_ref() != Some(file) {
-                invalidate(&mut report, *index);
+                invalidate(&mut report, Some(*index));
             }
         }
     }
@@ -368,12 +368,12 @@ async fn review(c: &Ctx, run: &Run) -> Result<(Report, Pins)> {
             if let Some(Check::Op { op, input, .. }) = &list[index].check {
                 let now = read(&tools, op, input).await.and_then(|v| revision(&v));
                 if now.ok() != Some(expected) {
-                    invalidate(&mut report, index);
+                    invalidate(&mut report, Some(index));
                 }
             }
         }
     }
-    Ok((report, pins))
+    Ok((report, pins, tools))
 }
 
 /// Check a run that says it is finished, and finish it, send it back, or report what is unmet.
@@ -405,7 +405,7 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
         {
             return Ok(current);
         }
-        let (mut report, pins) = match report {
+        let (mut report, pins, tools) = match report {
             Ok(r) => r,
             Err(e) => {
                 // Honest about not knowing: it is neither called done nor called wrong.
@@ -422,7 +422,7 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
                     if let Some(Check::Op { op, .. }) = &goal.criteria[index].check
                         && !toolbox::profile_allows(&agent.profile.tools, op)
                     {
-                        invalidate(&mut report, index);
+                        invalidate(&mut report, Some(index));
                     }
                 }
             }
@@ -431,9 +431,12 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
             let dir = agent::get(tx, &run.agent_id)?.profile.dir;
             for (index, path, file) in pins.files {
                 if !file.current(k.home(), &run.workspace_id, &dir, &path) {
-                    invalidate(&mut report, index);
+                    invalidate(&mut report, Some(index));
                 }
             }
+        }
+        if report.reviewer.is_some() && tools.review_reads_revoked(tx)? {
+            invalidate(&mut report, None);
         }
         flow::set_json(tx, &run.id, "report", &report)?;
         tx.execute("UPDATE runs SET checks=checks+1 WHERE id=?", [&run.id])?;
