@@ -45,9 +45,7 @@ export function ThisDevice() {
               <p className="mt-1 text-sm text-mute">{t("Each connected computer keeps its own choice.")}</p>
             ) : null}
           </SettingTarget>
-          <SettingTarget name="accent">
-            <PaletteSettings />
-          </SettingTarget>
+          <PaletteSettings />
           <ActivityStrip />
           <SettingTarget name="text-size">
             <Line label={t("Text size")}>
@@ -132,7 +130,9 @@ export function ThisDevice() {
         <DeviceMedia />
       </SettingTarget>
       <DesktopUpdates />
-      <DesktopPages labeled />
+      <SettingTarget name="desktop-page-launchers" className="empty:hidden">
+        <DesktopPages labeled />
+      </SettingTarget>
       <Awake />
       <DeviceConnection />
       <SettingTarget className="mb-10" name="access">

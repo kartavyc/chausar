@@ -33,20 +33,22 @@ export function FindSetting({
       const part = parts.find((p) => p.id === row.section);
       if (!part) continue;
       const label = t(row.title);
-      if (matches([label, row.title, row.words, row.id, t(part.title)].join(" ")))
+      if (matches([label, row.title, row.words, row.id, part.title, t(part.title)].join(" ")))
         found.push({ label, section: t(part.title), open: () => goToSetting(row.id) });
     }
     for (const place of places) {
       const label = t(place.title);
-      if (matches([label, place.title, place.words, t(place.on)].join(" ")))
+      if (matches([label, place.title, place.words, place.on, t(place.on)].join(" ")))
         found.push({ label, section: t(place.on), open: () => go(place.to) });
     }
     for (const part of parts) {
       if (matches([part.title, t(part.title), part.words].join(" ")))
         found.push({ label: t(part.title), open: () => go("/settings/" + part.id) });
     }
-    const priority = (v: Result) =>
-      v.label.toLowerCase() === query ? 0 : v.label.toLowerCase().startsWith(query) ? 1 : 2;
+    const priority = (v: Result) => {
+      const lower = v.label.toLowerCase();
+      return lower === query ? 0 : lower.startsWith(query) ? 1 : lower.includes(query) ? 2 : 3;
+    };
     found.sort((a, b) => priority(a) - priority(b));
   }
   const choose = (r: Result) => {

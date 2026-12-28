@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t, language } from "@/i18n";
 import { isMac, Switch } from "@/kit";
 import { useLocalMacOwner } from "@/shell/desktop-menu";
+import { SettingTarget } from "./target";
 
 type Options = { server: string; hindi: boolean; enabled?: boolean; expected?: boolean };
 type Shell = { core?: { invoke: (name: "activity_strip", args: Options) => Promise<boolean> } };
@@ -55,7 +56,7 @@ export function ActivityStrip() {
     }
   };
   return (
-    <div>
+    <SettingTarget name="activity-strip">
       <Switch
         label={t("Show activity above other windows")}
         hint={t(
@@ -75,6 +76,6 @@ export function ActivityStrip() {
           {error}
         </p>
       )}
-    </div>
+    </SettingTarget>
   );
 }

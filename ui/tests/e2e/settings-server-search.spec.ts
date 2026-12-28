@@ -1,4 +1,5 @@
-import type { Pairing } from "../../src/contracts";
+import { randomUUID } from "node:crypto";
+import type { DeviceTeam, Pairing } from "../../src/contracts";
 import { expect, test } from "./fixtures";
 
 test("search opens each server panel, on the control itself or the page that has it", async ({
@@ -18,9 +19,17 @@ test("search opens each server panel, on the control itself or the page that has
     ["audit", "Access history"],
     ["two people", "A team of two"],
     ["SCIM", "Company directories"],
+    ["managed hosting", "Managed server"],
     ["disk", "Server storage"],
+    ["labs", "Background reviews"],
+    ["restore", "Backups"],
+    ["diagnostics", "Diagnostics"],
+    ["erasure cleanup", "Past candidate erasures"],
     ["transfer export", "Take one workspace with you"],
     ["transfer import", "Bring in a workspace"],
+    ["bubble style", "Bubble style"],
+    ["chat background", "Chat background"],
+    ["connection status", "Connection on this device"],
   ] as const) {
     await search().fill(words);
     await search().press("Enter");
@@ -28,6 +37,12 @@ test("search opens each server panel, on the control itself or the page that has
     await expect(group, words).toBeFocused();
     await expect(group, words).toBeInViewport();
   }
+
+  // Team-only controls stay hidden in a standalone workspace; their section still opens cleanly.
+  await search().fill("Allow personal integrations");
+  await expect(page.getByText("No matching settings")).toBeVisible();
+  await search().fill("Shared workspace naming");
+  await expect(page.getByText("No matching settings")).toBeVisible();
 
   await search().fill("audit");
   await search().press("Enter");
@@ -39,8 +54,25 @@ test("search opens each server panel, on the control itself or the page that has
   await page.keyboard.press("Escape");
 
   for (const [words, path, shown] of [
+    ["billing", "/settings/billing", page.getByRole("heading", { name: "Plans and credits" })],
+    [
+      "google calendar",
+      "/settings/calendar-reminders",
+      page.getByRole("link", { name: /Connect Google Calendar/ }),
+    ],
+    [
+      "integration count",
+      "/settings/integration-inventory",
+      page.getByRole("heading", { name: "Integration inventory" }),
+    ],
+    [
+      "team policy",
+      "/settings/team-integration-policy",
+      page.getByRole("heading", { name: "Team integration settings" }),
+    ],
     ["personality", "/agents", page.getByRole("button", { name: /^Shared instructions and style/ })],
     ["defaults for new", "/agents", page.getByRole("button", { name: /^Defaults for new agents/ })],
+    ["approval mode", "/permissions", page.getByRole("heading", { name: "Permissions", level: 1 })],
     ["memory facts", "/agents/known", page.getByRole("heading", { name: "What your agents know" })],
     ["vault", "/connections", page.getByRole("heading", { name: "Connections", level: 1 })],
     ["publish", "/websites", page.getByRole("heading", { name: "Websites", level: 1 })],
@@ -54,6 +86,122 @@ test("search opens each server panel, on the control itself or the page that has
     await page.goBack();
     await expect(search()).toBeVisible();
   }
+});
+
+test("desktop host and platform-specific settings appear only when supported and focus the right control", async ({
+  app,
+  page,
+  browser,
+}) => {
+  const ws = await app.workspace("Mac desktop host");
+  await page.addInitScript(
+    ({ url, token }) => {
+      Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+      Object.assign(window, {
+        __CHAUSAR__: { url, token, platform: "desktop" },
+        __TAURI__: {
+          core: {
+            invoke: async (name: string) => {
+              if (name === "desktop_update")
+                return {
+                  current: "1.0.0",
+                  enabled: true,
+                  available: null,
+                  prepared: null,
+                  restart_later: false,
+                };
+              if (name === "activity_strip") return false;
+              if (name === "keep_awake")
+                return { mode: "off", supply: "plugged", active: false, unsaved: false };
+              if (name === "desktop_page_manage") return true;
+              if (name === "screen_shortcut") return { combo: "mod+alt+shift+s", enabled: true };
+              throw new Error("unsupported");
+            },
+          },
+        },
+      });
+    },
+    { url: app.url, token: app.token },
+  );
+  await app.open(page, "/settings/this-device", ws);
+  const search = () => page.getByRole("searchbox", { name: "Search settings" });
+  for (const [words, title] of [
+    ["upgrade", "App updates"],
+    ["caffeinate", "Keep this Mac awake"],
+    ["activity strip", "Show activity above other windows"],
+    ["desktop page launcher", "Desktop page launchers"],
+    ["private ip", "Private addresses only"],
+    ["point and ask", "Ask about screen from any app"],
+    ["local scripts", "Requests an hour per agent"],
+    ["mcp client", "MCP client keys"],
+    ["openai compatible", "Model API keys"],
+  ] as const) {
+    await search().fill(words);
+    await search().press("Enter");
+    const group = page.getByRole("group", { name: title, exact: true });
+    await expect(group, words).toBeFocused();
+    await expect(group, words).toBeInViewport();
+  }
+
+  // Non-Mac web session cannot search or open desktop/platform/host-only settings.
+  const webContext = await browser.newContext();
+  try {
+    const webPage = await webContext.newPage();
+    await webPage.addInitScript(() => {
+      Object.defineProperty(navigator, "platform", { value: "Linux x86_64" });
+    });
+    await app.open(webPage, "/settings/this-device", ws);
+    const webSearch = webPage.getByRole("searchbox", { name: "Search settings" });
+    for (const words of [
+      "caffeinate",
+      "activity strip",
+      "desktop page launcher",
+      "mcp client",
+      "point and ask",
+    ]) {
+      await webSearch.fill(words);
+      await expect(webPage.getByText("No matching settings"), words).toBeVisible();
+    }
+    await webPage.goto(app.url + "/settings/this-device?show=keep-awake");
+    await expect(webPage.getByRole("alert")).toContainText("unavailable here");
+    await webPage.goto(app.url + "/settings/client-keys?show=mcp-client-keys");
+    await expect(webPage.getByRole("alert")).toContainText("unavailable here");
+  } finally {
+    await webContext.close();
+  }
+});
+
+test("team-only administrator settings appear in a saved team workspace and focus their controls", async ({
+  app,
+  page,
+}) => {
+  const solo = await app.workspace("Solo studio");
+  const team = (await app.call(
+    "devices.team_create",
+    {
+      id: randomUUID(),
+      shared: { name: "Shared studio" },
+      first_name: "Fictional member one",
+      first: { name: "Member one desk" },
+      second_name: "Fictional member two",
+      second: { name: "Member two desk" },
+    },
+    solo,
+  )) as DeviceTeam;
+  await app.open(page, "/settings/workspace", team.shared_id);
+  const search = () => page.getByRole("searchbox", { name: "Search settings" });
+
+  await search().fill("Allow personal integrations");
+  await search().press("Enter");
+  const policyGroup = page.getByRole("group", { name: "Allow personal integrations", exact: true });
+  await expect(policyGroup).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(policyGroup.getByRole("switch", { name: "Allow personal integrations" })).toBeFocused();
+
+  await search().fill("Shared workspace naming");
+  await search().press("Enter");
+  const namingGroup = page.getByRole("group", { name: "Shared workspace naming", exact: true });
+  await expect(namingGroup).toBeFocused();
 });
 
 test("Hindi search opens server panels and a teammate is offered none of the owner’s", async ({

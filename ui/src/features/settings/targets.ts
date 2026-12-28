@@ -1,16 +1,49 @@
 /** Stable names for preferences. A reply can identify rows, never supply a location or action. */
 import type { OpName } from "@/engine";
 
+export type Availability =
+  | "online"
+  | "active-workspace"
+  | "app-updates"
+  | "activity-strip"
+  | "keep-awake"
+  | "desktop-page-launchers"
+  | "screen-shortcut"
+  | "team-integration-policy"
+  | "shared-workspace-naming"
+  | "client-request-limit";
+
 export type Destination = {
   id: string;
   title: string;
   section:
-    "this-device" | "workspace" | "privacy" | "ai" | "usage" | "servers" | "browser" | "devices" | "data";
+    | "this-device"
+    | "workspace"
+    | "privacy"
+    | "ai"
+    | "usage"
+    | "servers"
+    | "browser"
+    | "devices"
+    | "data"
+    | "client-keys"
+    | "shortcuts"
+    | "team-integration-policy";
   words: string;
   owner?: boolean;
   needs?: readonly OpName[];
   /** Only the desktop app has this control. */
   desktop?: boolean;
+  /** Only windows inside the Chausar desktop app have this control. */
+  desktopApp?: boolean;
+  /** Only the desktop app connected to its own host engine has this control. */
+  desktopHost?: boolean;
+  /** Only macOS has this control. */
+  mac?: boolean;
+  /** Only desktop builds with screen selection have this control. */
+  screenPicker?: boolean;
+  /** Control also depends on live engine or desktop shell availability. */
+  available?: Availability;
 };
 
 export const destinations = [
@@ -19,7 +52,30 @@ export const destinations = [
     id: "accent",
     title: "Accent colour",
     section: "this-device",
-    words: "accent color palette theme buttons रंग",
+    words: "accent color palette theme colours buttons रंग थीम",
+  },
+  {
+    id: "bubble-style",
+    title: "Bubble style",
+    section: "this-device",
+    words: "chat message bubbles filled outline plain text बबल संदेश शैली",
+  },
+  {
+    id: "chat-background",
+    title: "Chat background",
+    section: "this-device",
+    words: "chat wallpaper color colour theme background चैट पृष्ठभूमि रंग",
+  },
+  {
+    id: "activity-strip",
+    title: "Show activity above other windows",
+    section: "this-device",
+    words: "activity strip floating overlay notch menu bar approvals status गतिविधि पट्टी ऊपर",
+    owner: true,
+    desktop: true,
+    desktopHost: true,
+    mac: true,
+    available: "activity-strip",
   },
   { id: "text-size", title: "Text size", section: "this-device", words: "font scale large zoom अक्षर" },
   { id: "font", title: "Font", section: "this-device", words: "typeface typography Geist system फ़ॉन्ट" },
@@ -82,6 +138,7 @@ export const destinations = [
     section: "workspace",
     words: "chat color message bubble appearance चैट संदेश रंग",
     needs: ["people.chat_colours", "people.set_chat_colour"],
+    available: "active-workspace",
   },
   {
     id: "show-agent-steps",
@@ -160,7 +217,8 @@ export const destinations = [
     id: "learning",
     title: "Learning from work",
     section: "workspace",
-    words: "agents learn skills memory teach suggestions सीखना",
+    words:
+      "agents learn skills memory teach suggestions review timing archive replies quiet period सीखना समीक्षा",
     owner: true,
     needs: ["skills.set_learning"],
   },
@@ -193,7 +251,7 @@ export const destinations = [
     title: "Background reviews",
     section: "servers",
     words:
-      "background reviews chat summaries daily spending cap learning notice primary agent समीक्षा चैट सारांश खर्च",
+      "background reviews labs experiments proactive chat summaries daily spending cap reserve plan capacity learning notice primary agent समीक्षा प्रयोग चैट सारांश खर्च",
     owner: true,
     needs: ["servers.list", "agents.background_reviews", "agents.set_background_reviews"],
   },
@@ -211,6 +269,65 @@ export const destinations = [
     section: "this-device",
     words: "update upgrade version install download अपडेट संस्करण",
     desktop: true,
+    available: "app-updates",
+  },
+  {
+    id: "desktop-page-launchers",
+    title: "Desktop page launchers",
+    section: "this-device",
+    words: "desktop page launcher shortcut install app window revoke डेस्कटॉप पेज लॉन्चर शॉर्टकट",
+    desktop: true,
+    desktopHost: true,
+    available: "desktop-page-launchers",
+  },
+  {
+    id: "keep-awake",
+    title: "Keep this Mac awake",
+    section: "this-device",
+    words: "power sleep idle battery plugged mac awake caffeinate नींद बैटरी बिजली जागता",
+    owner: true,
+    desktop: true,
+    mac: true,
+    available: "keep-awake",
+  },
+  {
+    id: "device-connection",
+    title: "Connection on this device",
+    section: "this-device",
+    words: "connection status online offline check latency install app कनेक्शन जांच",
+  },
+  {
+    id: "private-network",
+    title: "Private addresses only",
+    section: "this-device",
+    words: "network private ip lan local https addresses security निजी पता नेटवर्क",
+    desktopApp: true,
+  },
+  {
+    id: "screen-shortcut",
+    title: "Ask about screen from any app",
+    section: "shortcuts",
+    words: "point and ask screen capture screenshot global shortcut hotkey स्क्रीन शॉर्टकट",
+    desktop: true,
+    screenPicker: true,
+    available: "screen-shortcut",
+  },
+  {
+    id: "shared-workspace-naming",
+    title: "Shared workspace naming",
+    section: "workspace",
+    words: "team rename handoff naming control offer grant साझा कार्यक्षेत्र नाम",
+    needs: ["team_names.status"],
+    available: "shared-workspace-naming",
+  },
+  {
+    id: "team-personal-integrations",
+    title: "Allow personal integrations",
+    section: "team-integration-policy",
+    words: "team personal integrations tool servers mcp plugins custom api policy टीम निजी एकीकरण नीति",
+    owner: true,
+    needs: ["devices.team_integration_policy", "devices.set_team_integration_policy"],
+    available: "team-integration-policy",
   },
   {
     id: "workspace-name",
@@ -233,6 +350,22 @@ export const destinations = [
     title: "Trusted chat sites",
     section: "privacy",
     words: "links domains websites remove trust लिंक भरोसा",
+  },
+  {
+    id: "past-erasures",
+    title: "Past candidate erasures",
+    section: "privacy",
+    words: "erasure cleanup departing client archived desk privacy delete विलोपन सफाई",
+    owner: true,
+    needs: ["playbooks.list_departing_client_erasures", "playbooks.finish_departing_client_erasure"],
+  },
+  {
+    id: "diagnostics",
+    title: "Diagnostics",
+    section: "privacy",
+    words: "health database check failed jobs support report troubleshooting निदान जांच स्वास्थ्य",
+    owner: true,
+    needs: ["system.health"],
   },
   {
     id: "approval-review",
@@ -305,12 +438,64 @@ export const destinations = [
     needs: ["devices.list", "devices.directories"],
   },
   {
+    id: "managed-server",
+    title: "Managed server",
+    section: "servers",
+    words: "managed hosting billing provider storage plans order प्रबंधित सर्वर बिलिंग",
+    owner: true,
+    needs: [
+      "servers.list",
+      "billing.connection",
+      "billing.snapshot",
+      "billing.server_review",
+      "billing.server_order",
+    ],
+    available: "online",
+  },
+  {
     id: "server-storage",
     title: "Server storage",
     section: "servers",
     words: "disk space files terminals processes डिस्क जगह",
     owner: true,
     needs: ["servers.list", "system.resources"],
+    available: "online",
+  },
+  {
+    id: "client-request-limit",
+    title: "Requests an hour per agent",
+    section: "client-keys",
+    words: "local scripts rate limit hourly requests throttle api limit स्क्रिप्ट प्रति घंटा सीमा",
+    owner: true,
+    desktopHost: true,
+    needs: ["devices.client_key_settings", "devices.set_client_request_limit"],
+    available: "client-request-limit",
+  },
+  {
+    id: "mcp-client-keys",
+    title: "MCP client keys",
+    section: "client-keys",
+    words: "mcp client bearer token endpoint key api एमसीपी कुंजी टोकन",
+    owner: true,
+    desktopHost: true,
+    needs: ["devices.client_key_settings"],
+  },
+  {
+    id: "model-api-keys",
+    title: "Model API keys",
+    section: "client-keys",
+    words: "openai compatible model api key client endpoint bearer token मॉडल एपीआई कुंजी",
+    owner: true,
+    desktopHost: true,
+    needs: ["devices.client_key_settings"],
+  },
+  {
+    id: "backups",
+    title: "Backups",
+    section: "data",
+    words: "backup restore recovery snapshot daily copies rollback बैकअप पुनर्स्थापना रिकवरी",
+    owner: true,
+    needs: ["system.backup", "backups.list"],
   },
   {
     id: "export-workspace",

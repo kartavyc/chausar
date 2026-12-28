@@ -29,6 +29,7 @@ import {
   Time,
   toast,
 } from "@/kit";
+import { SettingTarget } from "./target";
 
 const client = {
   mcp: {
@@ -82,21 +83,28 @@ export function ClientKeys() {
         {(data) => (
           <>
             {canLimit && data.requests_per_hour != null && (
-              <RequestLimit
-                key={data.requests_per_hour}
-                saved={data.requests_per_hour}
-                refresh={() => void settings.refetch()}
-              />
+              <SettingTarget name="client-request-limit" className="mb-10 last:mb-0">
+                <RequestLimit
+                  key={data.requests_per_hour}
+                  saved={data.requests_per_hour}
+                  refresh={() => void settings.refetch()}
+                />
+              </SettingTarget>
             )}
             {(["mcp", "model"] as const).map((audience) => (
-              <KeyGroup
+              <SettingTarget
                 key={`${workspace.id}/${audience}`}
-                audience={audience}
-                group={data[audience]}
-                readers={data.readers}
-                agents={agents.data}
-                workspace={name}
-              />
+                name={audience === "mcp" ? "mcp-client-keys" : "model-api-keys"}
+                className="mb-10 last:mb-0"
+              >
+                <KeyGroup
+                  audience={audience}
+                  group={data[audience]}
+                  readers={data.readers}
+                  agents={agents.data}
+                  workspace={name}
+                />
+              </SettingTarget>
             ))}
           </>
         )}

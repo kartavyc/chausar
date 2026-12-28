@@ -92,8 +92,14 @@ test("every offered destination is present and takes focus on the owner’s phon
   const ws = await app.workspace("Small screen");
   await page.setViewportSize({ width: 390, height: 844 });
   await app.open(page, "/settings", ws);
-  // Update controls exist only inside the desktop app.
-  for (const d of destinations.filter((d) => !("desktop" in d))) {
+  // Desktop, host-only, platform-only and team-only controls are verified in their own environments.
+  for (const d of destinations.filter(
+    (d) =>
+      !("desktop" in d) &&
+      !("desktopApp" in d) &&
+      !("desktopHost" in d) &&
+      (!("available" in d) || d.available === "online" || d.available === "active-workspace"),
+  )) {
     await page.goto(app.url + settingPath(d.id));
     const group = page.getByRole("group", { name: d.title, exact: true });
     await expect(group, d.id).toBeFocused();

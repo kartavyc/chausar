@@ -24,16 +24,18 @@ export function ServerStorage() {
   return (
     <>
       {managed && (
-        <Section title={t("Managed server")}>
-          <Button aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? t("Hide provider report") : t("Check plans and storage with the provider")}
-          </Button>
-          {open && (
-            <div className="mt-3">
-              <Billing managed />
-            </div>
-          )}
-        </Section>
+        <SettingTarget name="managed-server" className="mb-10 last:mb-0">
+          <Section title={t("Managed server")}>
+            <Button aria-expanded={open} onClick={() => setOpen(!open)}>
+              {open ? t("Hide provider report") : t("Check plans and storage with the provider")}
+            </Button>
+            {open && (
+              <div className="mt-3">
+                <Billing managed />
+              </div>
+            )}
+          </Section>
+        </SettingTarget>
       )}
       <SettingTarget name="server-storage" className="mb-10 last:mb-0">
         <Section title={t("Storage on {server}", { server: server.name })}>

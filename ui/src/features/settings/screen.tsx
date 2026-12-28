@@ -1,5 +1,5 @@
 import { type ComponentType, useMemo } from "react";
-import { type OpName, useCurrentServer, useOperations } from "@/engine";
+import { type OpName, useCurrentServer, useOp, useOperations } from "@/engine";
 import { t } from "@/i18n";
 import { Button, List, Page, Row, Waiting, cx } from "@/kit";
 import type { ScreenProps } from "@/shell/feature";
@@ -45,16 +45,30 @@ const parts: Part[] = [
   {
     id: "ai",
     title: "AI",
-    words: "providers model API key local server मॉडल",
+    words: "providers model API key local server llm मॉडल",
     needs: "providers.list",
     Body: Ai,
   },
-  { id: "usage", title: "AI usage", needs: "usage.summary", owner: true, Body: Usage },
-  { id: "billing", title: "Plans and credits", needs: "billing.connection", owner: true, Body: Billing },
+  {
+    id: "usage",
+    title: "AI usage",
+    words: "costs spend tokens csv खर्च टोकन",
+    needs: "usage.summary",
+    owner: true,
+    Body: Usage,
+  },
+  {
+    id: "billing",
+    title: "Plans and credits",
+    words: "billing subscription credits plan payment wallet बिलिंग क्रेडिट योजना",
+    needs: "billing.connection",
+    owner: true,
+    Body: Billing,
+  },
   {
     id: "routines",
     title: "Routines",
-    words: "schedule recurring automation दिनचर्या",
+    words: "schedule recurring automation cron दिनचर्या",
     needs: "routines.list",
     owner: true,
     Body: RoutineSettings,
@@ -62,6 +76,7 @@ const parts: Part[] = [
   {
     id: "calendar-reminders",
     title: "Private meeting reminders",
+    words: "calendar google outlook meetings schedule alerts कैलेंडर बैठक याद",
     needs: "calendar.private_reminders",
     owner: true,
     Body: CalendarReminderSettings,
@@ -70,6 +85,7 @@ const parts: Part[] = [
   {
     id: "integration-inventory",
     title: "Integration inventory",
+    words: "integrations connections apps mcp tool servers count team providers एकीकरण गिनती प्रदाता",
     needs: "connections.inventory",
     owner: true,
     Body: IntegrationInventory,
@@ -77,17 +93,35 @@ const parts: Part[] = [
   {
     id: "team-integration-policy",
     title: "Team integration settings",
+    words: "personal integrations tool servers mcp plugins policy team निजी एकीकरण नीति",
     needs: "devices.team_integration_policy",
     owner: true,
     Body: TeamIntegrationPolicy,
   },
-  { id: "account", title: "Email account", needs: "account.status", owner: true, Body: Account },
-  { id: "this-device", title: "This device", Body: ThisDevice },
-  { id: "privacy", title: "Privacy", Body: Privacy },
+  {
+    id: "account",
+    title: "Email account",
+    words: "email sign in login delete account resend turnstile security ईमेल खाता साइन इन सुरक्षा",
+    needs: "account.status",
+    owner: true,
+    Body: Account,
+  },
+  {
+    id: "this-device",
+    title: "This device",
+    words: "appearance theme look writing chat local device डिवाइस",
+    Body: ThisDevice,
+  },
+  {
+    id: "privacy",
+    title: "Privacy",
+    words: "previews trusted sites erasure diagnostics data गोपनीयता",
+    Body: Privacy,
+  },
   {
     id: "computer",
     title: "Computer control",
-    words: "remote desktop screen डेस्कटॉप",
+    words: "remote desktop screen control apps permissions accessibility डेस्कटॉप कंप्यूटर नियंत्रण अनुमति",
     needs: "computer.status",
     owner: true,
     Body: ComputerSettings,
@@ -105,19 +139,51 @@ const parts: Part[] = [
       </>
     ),
   },
-  { id: "watching", title: "Watching", needs: "watches.list", Body: Watching },
-  { id: "devices", title: "Phones and computers", needs: "devices.list", owner: true, Body: Devices },
+  {
+    id: "watching",
+    title: "Watching",
+    words: "monitor track restock competitor page alerts निगरानी स्टॉक",
+    needs: "watches.list",
+    Body: Watching,
+  },
+  {
+    id: "devices",
+    title: "Phones and computers",
+    words: "members people pair phone computer roles team scim directory डिवाइस सदस्य फ़ोन",
+    needs: "devices.list",
+    owner: true,
+    Body: Devices,
+  },
   {
     id: "client-keys",
     title: "MCP and model API keys",
+    words: "mcp model api keys openai bearer token local scripts rate limit एमसीपी मॉडल एपीआई कुंजी",
     needs: "devices.client_key_settings",
     owner: true,
     desktopHost: true,
     Body: ClientKeys,
   },
-  { id: "data", title: "Backup and data", needs: "system.backup", Body: Data },
-  { id: "servers", title: "Servers", needs: "servers.list", owner: true, Body: Servers },
-  { id: "shortcuts", title: "Shortcuts", Body: Shortcuts },
+  {
+    id: "data",
+    title: "Backup and data",
+    words: "backup restore export import transfer logs diagnostics बैकअप निर्यात आयात लॉग",
+    needs: "system.backup",
+    Body: Data,
+  },
+  {
+    id: "servers",
+    title: "Servers",
+    words: "remote worker deploy storage agent limit labs experiments background reviews सर्वर",
+    needs: "servers.list",
+    owner: true,
+    Body: Servers,
+  },
+  {
+    id: "shortcuts",
+    title: "Shortcuts",
+    words: "keyboard hotkeys keybindings keys कीबोर्ड शॉर्टकट",
+    Body: Shortcuts,
+  },
 ];
 
 export default function SettingsScreen(props: ScreenProps) {
@@ -141,15 +207,33 @@ function CurrentSettings({ params }: ScreenProps) {
   const server = useCurrentServer();
   const host = window.__CHAUSAR__;
   const desktopHost = !!host && host.url === server.url && host.token === server.token;
+  const desktopApp = host?.platform === "desktop";
+  const account = useOp(
+    "account.status",
+    {},
+    {
+      enabled: owner === true && !!ops?.has("account.status") && desktopApp,
+      topics: ["account", "account_sessions"],
+    },
+  );
+  const accountPasskeys = desktopApp && Boolean(account.data?.can_configure);
   const here = useMemo(
     () =>
-      parts.filter(
-        (p) =>
-          (!p.needs || ops?.has(p.needs)) &&
-          (!p.owner || owner || (keepSetup && p.id === "devices")) &&
-          (!p.desktopHost || desktopHost),
-      ),
-    [ops, owner, keepSetup, desktopHost],
+      parts
+        .filter(
+          (p) =>
+            (!p.needs || ops?.has(p.needs)) &&
+            (!p.owner || owner || (keepSetup && p.id === "devices")) &&
+            (!p.desktopHost || desktopHost),
+        )
+        .map((p) => {
+          if (p.id !== "account" || !desktopApp) return p;
+          const extra = accountPasskeys
+            ? " organization sso passkeys passkey संगठन पासकी"
+            : " organization sso संगठन";
+          return { ...p, words: (p.words ?? "") + extra };
+        }),
+    [ops, owner, keepSetup, desktopHost, desktopApp, accountPasskeys],
   );
   const { ready, rows, places } = useSettingsAccess();
   const requested = usePlace().query.getAll("show");

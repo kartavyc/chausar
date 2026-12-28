@@ -6,6 +6,7 @@ import { useCommands } from "@/shell/commands";
 import { useMenuKeyCapture } from "@/shell/desktop-menu";
 import { computerPrefix, fixedCommand, screenShortcutProblem, shortcutProblem } from "@/shell/shortcuts";
 import { defaultScreenShortcut, screenShortcutName, useScreenShortcut } from "./screen-shortcut";
+import { SettingTarget } from "./target";
 
 type Binding = ReturnType<typeof useCommands>[number];
 const globalId = "screen.global";
@@ -175,38 +176,40 @@ export function Shortcuts() {
       <List>
         {screen.status && (
           <li className="py-3">
-            <Switch
-              label={t(screenShortcutName)}
-              checked={screen.status.enabled}
-              disabled={screen.busy}
-              onChange={(enabled) => void changeScreen({ enabled })}
-              hint={t(
-                "Drag to select an area. Esc cancels. Review and cover private details before sending.",
-              )}
-            />
-            <div className="mt-2 flex items-center gap-2">
-              {screen.status.combo !== defaultScreenShortcut && (
-                <Button
-                  kind="ghost"
-                  size="sm"
-                  disabled={screen.busy}
-                  aria-label={t("Reset the shortcut for {name}", { name: t(screenShortcutName) })}
-                  onClick={() => void changeScreen({ combo: defaultScreenShortcut })}
-                >
-                  {t("Reset")}
-                </Button>
-              )}
-              <Recorder
-                id={globalId}
-                name={t(screenShortcutName)}
-                combo={screen.status.combo}
-                recording={changing === globalId}
-                start={begin(globalId)}
-                cancel={cancel}
-                take={(combo) => void changeScreen({ combo })}
+            <SettingTarget name="screen-shortcut">
+              <Switch
+                label={t(screenShortcutName)}
+                checked={screen.status.enabled}
+                disabled={screen.busy}
+                onChange={(enabled) => void changeScreen({ enabled })}
+                hint={t(
+                  "Drag to select an area. Esc cancels. Review and cover private details before sending.",
+                )}
               />
-            </div>
-            {alert(globalId)}
+              <div className="mt-2 flex items-center gap-2">
+                {screen.status.combo !== defaultScreenShortcut && (
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    disabled={screen.busy}
+                    aria-label={t("Reset the shortcut for {name}", { name: t(screenShortcutName) })}
+                    onClick={() => void changeScreen({ combo: defaultScreenShortcut })}
+                  >
+                    {t("Reset")}
+                  </Button>
+                )}
+                <Recorder
+                  id={globalId}
+                  name={t(screenShortcutName)}
+                  combo={screen.status.combo}
+                  recording={changing === globalId}
+                  start={begin(globalId)}
+                  cancel={cancel}
+                  take={(combo) => void changeScreen({ combo })}
+                />
+              </div>
+              {alert(globalId)}
+            </SettingTarget>
           </li>
         )}
         {commands

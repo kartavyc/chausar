@@ -29,7 +29,9 @@ export function Data() {
         <Arrival workspaceId={ws.id} name={ws.name} putBack={asleep.data.hold.why === "put_back"} />
       )}
       {listed ? (
-        <Backups />
+        <SettingTarget name="backups" className="mb-10 last:mb-0">
+          <Backups />
+        </SettingTarget>
       ) : (
         <Section title={t("Back up the data")}>
           <p className="mb-3 text-fg2">

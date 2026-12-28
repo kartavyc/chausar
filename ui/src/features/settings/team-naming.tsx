@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Input, Section, Select, confirm, full, useNow } from "@/kit";
 
 import type { TeamNameAssignment, TeamNameTarget } from "@/contracts";
+import { SettingTarget } from "./target";
 
 export function useTeamNaming() {
   return useOp(
@@ -66,121 +67,126 @@ export function TeamNaming({ status }: { status: Query }) {
 
   if (!host && !offer && !info.grant && !error) return null;
   return (
-    <Section title={t("Shared workspace naming")}>
-      <div className="space-y-3">
-        <p className="text-fg2">
-          {t(
-            "This handoff grants permission to rename this shared workspace. The host owner keeps server and device administration.",
-          )}
-        </p>
-        {info.grant && (
-          <>
-            <p>
-              {t("Naming control is assigned to {email} on {device}.", {
-                email: info.grant.email,
-                device: info.grant.device_name,
-              })}
-            </p>
-            {host && (
-              <Button
-                busy={busy}
-                onClick={() =>
-                  void run(async () => {
-                    if (
-                      await confirm({
-                        title: t("Take back naming control?"),
-                        about: t("This ends the previous naming grant and cancels any open offer."),
-                        action: t("Take back naming control"),
-                      })
-                    )
-                      await call("team_names.reclaim", { id: info.grant!.id });
-                  })
-                }
-              >
-                {t("Take back naming control")}
-              </Button>
-            )}
-          </>
-        )}
-        {host && offer ? (
-          <>
-            <p>
-              {t("Waiting for {email} on {device}. The offer expires on {date}.", {
-                email: offer.email,
-                device: offer.device_name,
-                date: full(offer.expires_at!),
-              })}
-            </p>
-            <Button busy={busy} onClick={() => void run(() => call("team_names.cancel", { id: offer.id }))}>
-              {t("Cancel naming offer")}
-            </Button>
-          </>
-        ) : host && info.can_offer && info.devices.length > 0 ? (
-          <form
-            className="space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const form = new FormData(e.currentTarget);
-              const device = info.devices.find((d) => d.device_id === selected) ?? info.devices[0];
-              if (device)
-                void create({ device_id: device.device_id, email: String(form.get("email")).trim() });
-            }}
-          >
-            <Field label={t("Team member device")}>
-              <Select
-                value={
-                  info.devices.find((d) => d.device_id === selected)?.device_id ?? info.devices[0]?.device_id
-                }
-                onChange={selectDevice}
-                options={info.devices.map((d) => ({ value: d.device_id, label: d.device_name }))}
-              />
-            </Field>
-            <Field label={t("Verified email account")}>
-              <Input name="email" type="email" maxLength={254} required />
-            </Field>
-            <Button type="submit" busy={busy}>
-              {t("Review naming offer")}
-            </Button>
-          </form>
-        ) : host ? (
+    <SettingTarget name="shared-workspace-naming" className="mb-10 last:mb-0">
+      <Section title={t("Shared workspace naming")}>
+        <div className="space-y-3">
           <p className="text-fg2">
-            {info.can_offer
-              ? t("Connect a confirmed team member device before offering naming control.")
-              : t("Sign in to the email account on this computer before offering a handoff.")}
-          </p>
-        ) : offer ? (
-          <>
-            <p>
-              {t("The owner offered you naming control for {workspace}.", {
-                workspace: offer.workspace_name,
-              })}
-            </p>
-            {page && <AcceptOffer key={offer.id} offer={offer} page={page} run={run} busy={busy} now={now} />}
-            {canDecline && (
-              <Button
-                kind="ghost"
-                busy={busy}
-                onClick={() =>
-                  void run(async () => {
-                    const yes = await confirm({
-                      title: t("Decline naming offer?"),
-                      about: t("This closes the offer to rename {workspace}.", {
-                        workspace: offer.workspace_name,
-                      }),
-                      action: t("Decline offer"),
-                    });
-                    if (yes) await call("team_names.decline", { id: offer.id });
-                  })
-                }
-              >
-                {t("Decline naming offer")}
-              </Button>
+            {t(
+              "This handoff grants permission to rename this shared workspace. The host owner keeps server and device administration.",
             )}
-          </>
-        ) : null}
-        {error && <ErrorNote error={error} />}
-      </div>
-    </Section>
+          </p>
+          {info.grant && (
+            <>
+              <p>
+                {t("Naming control is assigned to {email} on {device}.", {
+                  email: info.grant.email,
+                  device: info.grant.device_name,
+                })}
+              </p>
+              {host && (
+                <Button
+                  busy={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      if (
+                        await confirm({
+                          title: t("Take back naming control?"),
+                          about: t("This ends the previous naming grant and cancels any open offer."),
+                          action: t("Take back naming control"),
+                        })
+                      )
+                        await call("team_names.reclaim", { id: info.grant!.id });
+                    })
+                  }
+                >
+                  {t("Take back naming control")}
+                </Button>
+              )}
+            </>
+          )}
+          {host && offer ? (
+            <>
+              <p>
+                {t("Waiting for {email} on {device}. The offer expires on {date}.", {
+                  email: offer.email,
+                  device: offer.device_name,
+                  date: full(offer.expires_at!),
+                })}
+              </p>
+              <Button busy={busy} onClick={() => void run(() => call("team_names.cancel", { id: offer.id }))}>
+                {t("Cancel naming offer")}
+              </Button>
+            </>
+          ) : host && info.can_offer && info.devices.length > 0 ? (
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                const device = info.devices.find((d) => d.device_id === selected) ?? info.devices[0];
+                if (device)
+                  void create({ device_id: device.device_id, email: String(form.get("email")).trim() });
+              }}
+            >
+              <Field label={t("Team member device")}>
+                <Select
+                  value={
+                    info.devices.find((d) => d.device_id === selected)?.device_id ??
+                    info.devices[0]?.device_id
+                  }
+                  onChange={selectDevice}
+                  options={info.devices.map((d) => ({ value: d.device_id, label: d.device_name }))}
+                />
+              </Field>
+              <Field label={t("Verified email account")}>
+                <Input name="email" type="email" maxLength={254} required />
+              </Field>
+              <Button type="submit" busy={busy}>
+                {t("Review naming offer")}
+              </Button>
+            </form>
+          ) : host ? (
+            <p className="text-fg2">
+              {info.can_offer
+                ? t("Connect a confirmed team member device before offering naming control.")
+                : t("Sign in to the email account on this computer before offering a handoff.")}
+            </p>
+          ) : offer ? (
+            <>
+              <p>
+                {t("The owner offered you naming control for {workspace}.", {
+                  workspace: offer.workspace_name,
+                })}
+              </p>
+              {page && (
+                <AcceptOffer key={offer.id} offer={offer} page={page} run={run} busy={busy} now={now} />
+              )}
+              {canDecline && (
+                <Button
+                  kind="ghost"
+                  busy={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const yes = await confirm({
+                        title: t("Decline naming offer?"),
+                        about: t("This closes the offer to rename {workspace}.", {
+                          workspace: offer.workspace_name,
+                        }),
+                        action: t("Decline offer"),
+                      });
+                      if (yes) await call("team_names.decline", { id: offer.id });
+                    })
+                  }
+                >
+                  {t("Decline naming offer")}
+                </Button>
+              )}
+            </>
+          ) : null}
+          {error && <ErrorNote error={error} />}
+        </div>
+      </Section>
+    </SettingTarget>
   );
 }
 

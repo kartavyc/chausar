@@ -5,6 +5,7 @@ import type { LegacyErasureRecord } from "@/engine/ops";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Section, Waiting } from "@/kit";
 import { date } from "@/kit/format";
+import { SettingTarget } from "./target";
 
 const LIST = "playbooks.list_departing_client_erasures";
 const FINISH = "playbooks.finish_departing_client_erasure";
@@ -125,168 +126,174 @@ function OwnerCleanup() {
   const retry = retryIssue !== undefined;
   const canFinish = !review?.issue || retry;
   return (
-    <Section title={t("Past candidate erasures")}>
-      <p ref={intro} tabIndex={-1} className="mb-3 text-sm text-fg2">
-        {t(
-          "Find archived Job search Desk records left by older erasures in this workspace. Only record IDs and archive dates are shown.",
-        )}
-      </p>
-      {!started && (
-        <Button
-          disabled={!online}
-          onClick={() => {
-            intro.current?.focus();
-            start(true);
-          }}
-        >
-          {t("Find records")}
-        </Button>
-      )}
-      {started && !online && (
-        <p role="status" className="text-sm text-fg2">
-          {t("Waiting for the engine to reconnect.")}
+    <SettingTarget name="past-erasures" className="mb-10 last:mb-0">
+      <Section title={t("Past candidate erasures")}>
+        <p ref={intro} tabIndex={-1} className="mb-3 text-sm text-fg2">
+          {t(
+            "Find archived Job search Desk records left by older erasures in this workspace. Only record IDs and archive dates are shown.",
+          )}
         </p>
-      )}
-      {started && online && (
-        <>
-          <div role="status" className="text-sm">
-            {result === "removed" &&
-              t("The archived Desk record was removed and database cleanup is complete.")}
-            {result === "already-gone" &&
-              t("The archived Desk record was already gone and database cleanup is complete.")}
-            {result === "checkpoint" && t("Database cleanup is complete.")}
-          </div>
-          {retryIssue && !open && (
-            <div className="mb-3">
+        {!started && (
+          <Button
+            disabled={!online}
+            onClick={() => {
+              intro.current?.focus();
+              start(true);
+            }}
+          >
+            {t("Find records")}
+          </Button>
+        )}
+        {started && !online && (
+          <p role="status" className="text-sm text-fg2">
+            {t("Waiting for the engine to reconnect.")}
+          </p>
+        )}
+        {started && online && (
+          <>
+            <div role="status" className="text-sm">
+              {result === "removed" &&
+                t("The archived Desk record was removed and database cleanup is complete.")}
+              {result === "already-gone" &&
+                t("The archived Desk record was already gone and database cleanup is complete.")}
+              {result === "checkpoint" && t("Database cleanup is complete.")}
+            </div>
+            {retryIssue && !open && (
+              <div className="mb-3">
+                <ErrorNote
+                  error={problem(retryIssue)}
+                  action={
+                    <Button
+                      size="sm"
+                      onClick={(e) => {
+                        returnTo.current = e.currentTarget;
+                        setOpen(true);
+                      }}
+                    >
+                      {t("Resume cleanup")}
+                    </Button>
+                  }
+                />
+              </div>
+            )}
+            {list.error ? (
               <ErrorNote
-                error={problem(retryIssue)}
-                action={
-                  <Button
-                    size="sm"
-                    onClick={(e) => {
-                      returnTo.current = e.currentTarget;
-                      setOpen(true);
-                    }}
-                  >
-                    {t("Resume cleanup")}
-                  </Button>
-                }
+                error={{ message: t("The engine could not load eligible records.") }}
+                onRetry={() => void list.refetch()}
               />
-            </div>
-          )}
-          {list.error ? (
-            <ErrorNote
-              error={{ message: t("The engine could not load eligible records.") }}
-              onRetry={() => void list.refetch()}
-            />
-          ) : list.isPending ? (
-            <Waiting rows={2} />
-          ) : list.data?.records.length ? (
-            <ul className="divide-y divide-line">
-              {list.data.records.map((entry) => (
-                <li
-                  key={entry.record}
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2"
-                >
-                  <div className="min-w-0">{recordLabel(entry)}</div>
+            ) : list.isPending ? (
+              <Waiting rows={2} />
+            ) : list.data?.records.length ? (
+              <ul className="divide-y divide-line">
+                {list.data.records.map((entry) => (
+                  <li
+                    key={entry.record}
+                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2"
+                  >
+                    <div className="min-w-0">{recordLabel(entry)}</div>
+                    <Button
+                      size="sm"
+                      disabled={retry}
+                      aria-label={t("Review cleanup for {id}", { id: entry.record })}
+                      onClick={(e) => {
+                        returnTo.current = e.currentTarget;
+                        setResult(undefined);
+                        setReview({ entry });
+                        setOpen(true);
+                      }}
+                    >
+                      {t("Review cleanup")}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p role="status" className="text-sm text-fg2">
+                {next != null || pages.length > 1
+                  ? t("No eligible records on this page.")
+                  : t("No eligible archived Desk records found.")}
+              </p>
+            )}
+            {(pages.length > 1 || next != null) && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {pages.length > 1 && (
                   <Button
                     size="sm"
-                    disabled={retry}
-                    aria-label={t("Review cleanup for {id}", { id: entry.record })}
-                    onClick={(e) => {
-                      returnTo.current = e.currentTarget;
-                      setResult(undefined);
-                      setReview({ entry });
-                      setOpen(true);
+                    onClick={() => {
+                      intro.current?.focus();
+                      setPages(pages.slice(0, -1));
                     }}
                   >
-                    {t("Review cleanup")}
+                    {t("Previous page")}
                   </Button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p role="status" className="text-sm text-fg2">
-              {next != null || pages.length > 1
-                ? t("No eligible records on this page.")
-                : t("No eligible archived Desk records found.")}
-            </p>
-          )}
-          {(pages.length > 1 || next != null) && (
-            <div className="mt-2 flex flex-wrap gap-2">
-              {pages.length > 1 && (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    intro.current?.focus();
-                    setPages(pages.slice(0, -1));
-                  }}
-                >
-                  {t("Previous page")}
+                )}
+                {next != null && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      intro.current?.focus();
+                      setPages([...pages, next]);
+                    }}
+                  >
+                    {t("Next page")}
+                  </Button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+        {review && open && (
+          <Dialog
+            open
+            onOpenChange={(show) => !show && close()}
+            returnTo={returnTo}
+            title={t("Finish past erasure?")}
+            about={t("This cleanup cannot be undone.")}
+            actions={
+              <>
+                <Button disabled={finish.isPending} onClick={close}>
+                  {review.issue === "conflict"
+                    ? t("Refresh records")
+                    : review.issue
+                      ? t("Close")
+                      : t("Cancel")}
                 </Button>
-              )}
-              {next != null && (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    intro.current?.focus();
-                    setPages([...pages, next]);
-                  }}
-                >
-                  {t("Next page")}
-                </Button>
-              )}
+                {canFinish && (
+                  <Button
+                    kind="danger"
+                    disabled={!online}
+                    busy={finish.isPending}
+                    onClick={() => void cleanup()}
+                  >
+                    {review.issue === "checkpoint"
+                      ? t("Retry database cleanup")
+                      : retry
+                        ? t("Retry cleanup")
+                        : t("Finish cleanup")}
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <div className="space-y-3 text-sm">
+              <div>{recordLabel(review.entry)}</div>
+              <p>
+                {t(
+                  "Cleanup permanently removes this archived Desk record, its change history and its search entry.",
+                )}
+              </p>
+              <p>
+                {t(
+                  "The issued invoice, billed customer record, original erasure approval and record of the erasure are kept. Contact suppression stays in place to prevent future outreach.",
+                )}
+              </p>
+              <p>{t("Backups made before cleanup may still contain the archived record.")}</p>
+              {review.issue && <ErrorNote error={problem(review.issue)} />}
+              {!online && <p role="status">{t("Waiting for the engine to reconnect.")}</p>}
             </div>
-          )}
-        </>
-      )}
-      {review && open && (
-        <Dialog
-          open
-          onOpenChange={(show) => !show && close()}
-          returnTo={returnTo}
-          title={t("Finish past erasure?")}
-          about={t("This cleanup cannot be undone.")}
-          actions={
-            <>
-              <Button disabled={finish.isPending} onClick={close}>
-                {review.issue === "conflict" ? t("Refresh records") : review.issue ? t("Close") : t("Cancel")}
-              </Button>
-              {canFinish && (
-                <Button
-                  kind="danger"
-                  disabled={!online}
-                  busy={finish.isPending}
-                  onClick={() => void cleanup()}
-                >
-                  {review.issue === "checkpoint"
-                    ? t("Retry database cleanup")
-                    : retry
-                      ? t("Retry cleanup")
-                      : t("Finish cleanup")}
-                </Button>
-              )}
-            </>
-          }
-        >
-          <div className="space-y-3 text-sm">
-            <div>{recordLabel(review.entry)}</div>
-            <p>
-              {t(
-                "Cleanup permanently removes this archived Desk record, its change history and its search entry.",
-              )}
-            </p>
-            <p>
-              {t(
-                "The issued invoice, billed customer record, original erasure approval and record of the erasure are kept. Contact suppression stays in place to prevent future outreach.",
-              )}
-            </p>
-            <p>{t("Backups made before cleanup may still contain the archived record.")}</p>
-            {review.issue && <ErrorNote error={problem(review.issue)} />}
-            {!online && <p role="status">{t("Waiting for the engine to reconnect.")}</p>}
-          </div>
-        </Dialog>
-      )}
-    </Section>
+          </Dialog>
+        )}
+      </Section>
+    </SettingTarget>
   );
 }

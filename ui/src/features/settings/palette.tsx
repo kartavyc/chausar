@@ -13,6 +13,7 @@ import {
 } from "@/kit/palette";
 import { paletteFiles, scanPalettes, showPalettes } from "@/kit/palette-files";
 import { t } from "@/i18n";
+import { SettingTarget } from "./target";
 
 function Dot({ color }: { color: string }) {
   return (
@@ -33,49 +34,55 @@ export function PaletteSettings() {
   const custom = validColor(chatBackground);
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{t("Theme colours")}</span>
-        <Button icon={Paintbrush} onClick={() => show(true)}>
-          {now && <Dot color={now.accent} />}
-          <span className="max-w-40 truncate">{now?.name || t("Chausar green")}</span>
-        </Button>
-        {open && <Editor value={saved} close={() => show(false)} />}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{t("Bubble style")}</span>
-        <Segmented
-          label={t("Bubble style")}
-          value={bubbleStyle}
-          onChange={(style) => prefs.set((p) => ({ ...p, bubbleStyle: style }))}
-          options={[
-            { value: "filled", label: t("Filled") },
-            { value: "outline", label: t("Outline") },
-            { value: "plain", label: t("Plain text") },
-          ]}
-        />
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">{t("Chat background")}</span>
-        <div className="flex items-center gap-2">
-          <input
-            type="color"
-            aria-label={t("Chat background")}
-            className="size-8 cursor-pointer rounded-md"
-            value={custom ? chatBackground : (now?.chatBackground ?? now?.background ?? "#fbfbfa")}
-            onChange={(e) => {
-              const color = e.currentTarget.value;
-              prefs.set((p) => ({ ...p, chatBackground: color }));
-            }}
-          />
-          {custom ? (
-            <Button size="sm" onClick={() => prefs.set((p) => ({ ...p, chatBackground: null }))}>
-              {t("Use theme background")}
-            </Button>
-          ) : (
-            <span className="text-sm text-fg2">{t("Using theme background")}</span>
-          )}
+      <SettingTarget name="accent">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium">{t("Theme colours")}</span>
+          <Button icon={Paintbrush} onClick={() => show(true)}>
+            {now && <Dot color={now.accent} />}
+            <span className="max-w-40 truncate">{now?.name || t("Chausar green")}</span>
+          </Button>
+          {open && <Editor value={saved} close={() => show(false)} />}
         </div>
-      </div>
+      </SettingTarget>
+      <SettingTarget name="bubble-style">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium">{t("Bubble style")}</span>
+          <Segmented
+            label={t("Bubble style")}
+            value={bubbleStyle}
+            onChange={(style) => prefs.set((p) => ({ ...p, bubbleStyle: style }))}
+            options={[
+              { value: "filled", label: t("Filled") },
+              { value: "outline", label: t("Outline") },
+              { value: "plain", label: t("Plain text") },
+            ]}
+          />
+        </div>
+      </SettingTarget>
+      <SettingTarget name="chat-background">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium">{t("Chat background")}</span>
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label={t("Chat background")}
+              className="size-8 cursor-pointer rounded-md"
+              value={custom ? chatBackground : (now?.chatBackground ?? now?.background ?? "#fbfbfa")}
+              onChange={(e) => {
+                const color = e.currentTarget.value;
+                prefs.set((p) => ({ ...p, chatBackground: color }));
+              }}
+            />
+            {custom ? (
+              <Button size="sm" onClick={() => prefs.set((p) => ({ ...p, chatBackground: null }))}>
+                {t("Use theme background")}
+              </Button>
+            ) : (
+              <span className="text-sm text-fg2">{t("Using theme background")}</span>
+            )}
+          </div>
+        </div>
+      </SettingTarget>
     </div>
   );
 }

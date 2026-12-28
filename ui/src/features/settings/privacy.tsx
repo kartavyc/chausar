@@ -91,7 +91,9 @@ export function Privacy() {
               <UsageChoice />
             </SettingTarget>
           </Section>
-          <Diagnostics />
+          <SettingTarget name="diagnostics" className="mb-10 last:mb-0 empty:hidden">
+            <Diagnostics />
+          </SettingTarget>
         </>
       )}
       <Section

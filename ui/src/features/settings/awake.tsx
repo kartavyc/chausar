@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { t } from "@/i18n";
 import { isMac, Section, Switch } from "@/kit";
 import { useOwner } from "@/shell/role";
+import { SettingTarget } from "./target";
 
 type Mode = "off" | "plugged" | "always";
 type PowerState = {
@@ -91,46 +92,48 @@ export function Awake() {
         ? Battery
         : Plug;
   return (
-    <Section title={t("Power")}>
-      <div className="flex flex-col gap-4 pt-2">
-        <Switch
-          checked={enabled}
-          disabled={saving}
-          onChange={(on) => change(on ? "plugged" : "off")}
-          label={t("Keep this Mac awake")}
-          hint={t(
-            "Keep agents and routines running when the Mac is idle. The display can turn off. Closing the lid may still put the Mac to sleep.",
-          )}
-        />
-        {enabled && (
+    <SettingTarget name="keep-awake" className="mb-10 last:mb-0">
+      <Section title={t("Power")}>
+        <div className="flex flex-col gap-4 pt-2">
           <Switch
-            checked={status.mode === "always"}
+            checked={enabled}
             disabled={saving}
-            onChange={(on) => change(on ? "always" : "plugged")}
-            label={t("Also on battery")}
-            hint={t("Uses more power. Leave off to pause when unplugged.")}
-          />
-        )}
-        <div className="flex items-start gap-2 text-sm text-fg2" role="status">
-          <Icon aria-hidden size={16} className="mt-0.5 shrink-0" />
-          <div>
-            <p>{stateLabel(status)}</p>
-            {enabled && (
-              <p className="mt-1 text-mute">
-                {t(
-                  "Closing the window keeps Chausar in the menu bar. Quitting the app releases the sleep control.",
-                )}
-              </p>
+            onChange={(on) => change(on ? "plugged" : "off")}
+            label={t("Keep this Mac awake")}
+            hint={t(
+              "Keep agents and routines running when the Mac is idle. The display can turn off. Closing the lid may still put the Mac to sleep.",
             )}
+          />
+          {enabled && (
+            <Switch
+              checked={status.mode === "always"}
+              disabled={saving}
+              onChange={(on) => change(on ? "always" : "plugged")}
+              label={t("Also on battery")}
+              hint={t("Uses more power. Leave off to pause when unplugged.")}
+            />
+          )}
+          <div className="flex items-start gap-2 text-sm text-fg2" role="status">
+            <Icon aria-hidden size={16} className="mt-0.5 shrink-0" />
+            <div>
+              <p>{stateLabel(status)}</p>
+              {enabled && (
+                <p className="mt-1 text-mute">
+                  {t(
+                    "Closing the window keeps Chausar in the menu bar. Quitting the app releases the sleep control.",
+                  )}
+                </p>
+              )}
+            </div>
           </div>
+          {status.unsaved && (
+            <p role="alert">
+              {t("This change lasts only until you quit. Check this setting next time you open Chausar.")}
+            </p>
+          )}
+          {error && <p role="alert">{error}</p>}
         </div>
-        {status.unsaved && (
-          <p role="alert">
-            {t("This change lasts only until you quit. Check this setting next time you open Chausar.")}
-          </p>
-        )}
-        {error && <p role="alert">{error}</p>}
-      </div>
-    </Section>
+      </Section>
+    </SettingTarget>
   );
 }
