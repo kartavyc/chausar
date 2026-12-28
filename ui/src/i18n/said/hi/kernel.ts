@@ -225,7 +225,6 @@ export const hi: Words = {
   Limits: "सीमाएँ",
   Name: "नाम",
   "Never allow": "कभी अनुमति न दें",
-  Note: "ध्यान दें",
   "Only when it": "सिर्फ़ तब जब यह",
   Remove: "हटाएँ",
   Rule: "नियम",

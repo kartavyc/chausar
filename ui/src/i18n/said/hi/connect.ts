@@ -2,6 +2,7 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  Note: "ध्यान दें",
   "Delete service data": "सेवा से डेटा हटाएँ",
   "API operation": "API की कार्रवाई",
   "DELETE may permanently remove data. Check the address and account before approving.":
