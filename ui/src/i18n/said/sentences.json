@@ -761,6 +761,10 @@
       "crate": "providers"
     },
     {
+      "text": "A program such as Codex or Claude Code may use its own tools without asking Chausar.",
+      "crate": "agents"
+    },
+    {
       "text": "A program this agent works with could not be stopped, so nothing was changed.",
       "crate": "agents"
     },
@@ -2621,10 +2625,6 @@
       "crate": "agents"
     },
     {
-      "text": "Change a custom agent picture in its settings.",
-      "crate": "agents"
-    },
-    {
       "text": "Change a device's custom roles",
       "crate": "server"
     },
@@ -2783,6 +2783,10 @@
     {
       "text": "Change the rules agents work by",
       "crate": "careers"
+    },
+    {
+      "text": "Change the server’s agent limit",
+      "crate": "kernel"
     },
     {
       "text": "Change the step, or give it another path for when it fails.",
@@ -4301,6 +4305,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Choose and review the picture separately in the profile chat or agent settings.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose another AI in Settings, AI. Start this work again if it does not continue by itself.",
       "crate": "providers"
     },
@@ -4387,6 +4395,10 @@
     {
       "text": "Choose either a bank statement line or other payment evidence.",
       "crate": "business"
+    },
+    {
+      "text": "Choose either a complete AI choice or individual AI changes.",
+      "crate": "agents"
     },
     {
       "text": "Choose either no skills or a list of skills.",
@@ -4606,6 +4618,10 @@
     },
     {
       "text": "Choose up to 200 conversations.",
+      "crate": "agents"
+    },
+    {
+      "text": "Choose up to 64 distinct tool names listed by Chausar.",
       "crate": "agents"
     },
     {
@@ -4859,6 +4875,10 @@
     {
       "text": "Collect a shared window picture",
       "crate": "computer"
+    },
+    {
+      "text": "Colour without a picture",
+      "crate": "agents"
     },
     {
       "text": "Comes back as its own record",
@@ -5881,6 +5901,10 @@
       "crate": "business"
     },
     {
+      "text": "Each member can change their own notifications in Agent settings.",
+      "crate": "agents"
+    },
+    {
       "text": "Each provider can be in the list once.",
       "crate": "providers"
     },
@@ -6107,6 +6131,10 @@
     {
       "text": "Enter a web address without a username or password.",
       "crate": "browser"
+    },
+    {
+      "text": "Enter a whole number from 1 to 500.",
+      "crate": "kernel"
     },
     {
       "text": "Enter an HTTPS audit destination without credentials, a query, or a fragment.",
@@ -8741,6 +8769,10 @@
       "crate": "connect"
     },
     {
+      "text": "List each remaining profile change once.",
+      "crate": "agents"
+    },
+    {
       "text": "List events",
       "crate": "connect"
     },
@@ -9559,6 +9591,10 @@
     {
       "text": "Meeting attendance changed. Refresh the calendar and review the meeting again.",
       "crate": "connect"
+    },
+    {
+      "text": "Members who use the workspace default follow this choice.",
+      "crate": "agents"
     },
     {
       "text": "Memory",
@@ -11013,6 +11049,10 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner can manage the server’s agent limit.",
+      "crate": "kernel"
+    },
+    {
       "text": "Only the owner can manage website links.",
       "crate": "content"
     },
@@ -12227,6 +12267,10 @@
     {
       "text": "Product variant back in stock",
       "crate": "business"
+    },
+    {
+      "text": "Profile note",
+      "crate": "agents"
     },
     {
       "text": "Profit by customer",
@@ -13813,6 +13857,10 @@
       "crate": "computer"
     },
     {
+      "text": "Review other access changes in the agent’s settings.",
+      "crate": "agents"
+    },
+    {
       "text": "Review past candidate erasures",
       "crate": "market"
     },
@@ -14091,6 +14139,10 @@
     {
       "text": "Running side by side comes before it.",
       "crate": "careers"
+    },
+    {
+      "text": "Running turns keep their current AI. New turns that follow the agent use this choice.",
+      "crate": "agents"
     },
     {
       "text": "Running.",
@@ -14919,6 +14971,10 @@
     {
       "text": "See the rules for messages",
       "crate": "outreach"
+    },
+    {
+      "text": "See the server’s agent limit",
+      "crate": "kernel"
     },
     {
       "text": "See the ways to open a first email",
@@ -18151,6 +18207,10 @@
     {
       "text": "The agent is waiting for the scheduled time.",
       "crate": "agents"
+    },
+    {
+      "text": "The agent limit changed. Reload it before saving.",
+      "crate": "kernel"
     },
     {
       "text": "The agent needs its own folder inside this workspace.",
@@ -22179,6 +22239,10 @@
     {
       "text": "This server does not ask for a sign-in.",
       "crate": "connect"
+    },
+    {
+      "text": "This server has reached its agent limit.",
+      "crate": "kernel"
     },
     {
       "text": "This server's tools changed since you looked.",

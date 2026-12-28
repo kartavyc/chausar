@@ -4018,6 +4018,8 @@ export type DefaultsTarget = {
   current: NewAgentDefaults;
 };
 
+export type DeferredProfileChange = "portrait" | "further_access" | "personal_notifications";
+
 export type DefinitionOnly = {
   definition: WorkflowDefinition;
 };
@@ -12587,6 +12589,12 @@ export type Profile2 = {
   unknown: ProfileKind2[];
 };
 
+export type ProfileAi = {
+  provider_id?: string | null;
+  model?: string | null;
+  effort?: Effort | null;
+};
+
 export type ProfileAnswer = {
   candidate_id: string;
   /** What they typed or tapped. */
@@ -12621,17 +12629,22 @@ export type ProfileChanges = {
   personality?: string | null;
   /** A colour for the default icon, as #rrggbb. Empty restores its default colour. */
   avatar_color?: string | null;
+  /** Replace the complete AI choice. An empty object follows the workspace default. Omit effort to follow the default thinking level. Do not combine with the individual AI fields. */
+  ai?: ProfileAi | null;
   /** The connected AI account ID. Empty uses the workspace default. */
   provider_id?: string | null;
   /** The model ID. Empty uses the account default. */
   model?: string | null;
   effort?: Effort | null;
   /** The complete ordered list of backups, each with a connected AI account ID. */
-  fallbacks?: Choice[] | null;
+  fallbacks?: ProfileAi[] | null;
   wait_for_ai?: boolean | null;
   autonomy?: Autonomy | null;
   /** Whether the teammate's commands may use the internet. */
   network?: boolean | null;
+  /** Replace the tool list with exact Chausar operation names. Empty follows existing permissions. */
+  tools?: string[] | null;
+  /** The workspace default for this teammate. Personal notification choices are separate. */
   notify?: Notify | null;
 };
 
@@ -12698,6 +12711,8 @@ export type ProfileProposal = {
   id: string;
   /** Only fields the owner asked to change. Empty text clears a text field. */
   changes: ProfileChanges;
+  /** Requested changes that need a separate owner action. Leave out if all changes can be proposed. */
+  deferred?: DeferredProfileChange[];
 };
 
 /** One thing learnt, with the words it rests on. */
@@ -15505,6 +15520,12 @@ export type ServerAdd = {
   token?: string | null;
 };
 
+export type ServerAgentLimit = {
+  limit?: number | null;
+  default_limit: number;
+  agent_count: number;
+};
+
 export type ServerCall = {
   id: string;
   op: string;
@@ -15636,6 +15657,13 @@ export type SetRule = {
   scope: Scope2;
   choice: Choice2;
   seen: string;
+};
+
+export type SetServerAgentLimit = {
+  /** Null restores the server default. */
+  limit?: number | null;
+  /** The saved limit the owner saw before making this change. */
+  expected_limit?: number | null;
 };
 
 export type SetServerExperiments = {
@@ -20332,6 +20360,8 @@ export interface Ops {
   "agents.resume": { input: ById; output: Agent };
   /** Save workspace instructions (admin) */
   "agents.save_workspace_rules": { input: SaveRules; output: RulesFile };
+  /** See the server’s agent limit (read) */
+  "agents.server_limit": { input: Empty; output: ServerAgentLimit };
   /** Change background review settings (admin) */
   "agents.set_background_reviews": { input: SetReviews; output: ReviewStatus };
   /** Set defaults for new agents (admin) */
@@ -20342,6 +20372,8 @@ export interface Ops {
   "agents.set_notification_preference": { input: AgentNotificationChange; output: AgentNotificationPreference };
   /** Change an agent’s picture (admin) */
   "agents.set_portrait": { input: SetPortrait; output: string | null };
+  /** Change the server’s agent limit (admin) */
+  "agents.set_server_limit": { input: SetServerAgentLimit; output: ServerAgentLimit };
   /** Suggest specialists from reviewed examples (write) */
   "agents.suggest_specialists": { input: SpecialistRequest; output: SpecialistIdea[] };
   /** Agent templates (read) */
