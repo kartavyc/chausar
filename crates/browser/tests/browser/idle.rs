@@ -162,3 +162,72 @@ async fn reopening_one_page_after_stop_never_loads_its_siblings() {
     assert!(!hub.is_live(&second) && !hub.is_live(&third));
     stop(&k).await;
 }
+
+#[tokio::test]
+async fn a_picked_file_survives_both_kinds_of_cleanup() {
+    let Some(k) = kernel().await else { return };
+    let (base, _, _) = fixture::serve().await;
+    fixture::known(&k, &base);
+    let agent = testkit::agent(&k, "agent_a");
+    let hub = Hub::of(&k).unwrap();
+    let tab = open(&agent, &format!("{base}/upload")).await;
+    assert_eq!(
+        eval(
+            &hub.live(&tab).unwrap(),
+            r#"(() => {
+        const input = document.querySelector("input[type=file]");
+        const batch = new DataTransfer();
+        batch.items.add(new File(["local fixture"], "example.txt"));
+        input.files = batch.files;
+        return input.files.length;
+    })()"#
+        )
+        .await
+        .unwrap(),
+        1
+    );
+    k.clock().advance(16 * MINUTE);
+    hub.sweep(&k, 10 * MINUTE).await;
+    assert!(hub.is_live(&tab));
+    assert_eq!(
+        eval(&hub.live(&tab).unwrap(), r#"document.querySelector("input").files.length"#).await.unwrap(),
+        1
+    );
+    eval(&hub.live(&tab).unwrap(), r#"document.querySelector("input").value = "";"#).await.unwrap();
+    expire(&k).await;
+    assert!(hub.running_profiles().is_empty());
+}
+
+#[tokio::test]
+async fn an_idle_agent_page_sleeps_and_resumes_alongside_active_work() {
+    let Some(k) = kernel().await else { return };
+    let (base, _, _) = fixture::serve().await;
+    fixture::known(&k, &base);
+    let agent = testkit::agent(&k, "agent_a");
+    let hub = Hub::of(&k).unwrap();
+    let article = open(&agent, &format!("{base}/article")).await;
+    let form = open(&agent, &format!("{base}/form")).await;
+    let active = open(&agent, &format!("{base}/")).await;
+    eval(&hub.live(&form).unwrap(), r#"document.querySelector("textarea").value="Unfinished";"#)
+        .await
+        .unwrap();
+    let in_use = hub.live(&article).unwrap();
+    k.clock().advance(16 * MINUTE);
+    snap(&agent, &active).await;
+    hub.sweep(&k, 10 * MINUTE).await;
+    assert!(hub.is_live(&article));
+    drop(in_use);
+    hub.sweep(&k, 10 * MINUTE).await;
+    assert!(!hub.is_live(&article));
+    assert!(hub.is_live(&form) && hub.is_live(&active));
+    let row = agent.call("browser.tab", json!({"tab":article})).await.unwrap();
+    assert_eq!(row["state"], "agent");
+    assert_eq!(row["live"], false);
+    let doc = snap(&agent, &article).await;
+    assert!(doc["snapshot"]["text"].as_str().unwrap().contains("Week one"));
+    assert_eq!(
+        eval(&hub.live(&form).unwrap(), r#"document.querySelector("textarea").value"#).await.unwrap(),
+        "Unfinished"
+    );
+    stop(&k).await;
+}

@@ -133,6 +133,10 @@ pub struct LiveTab {
     /// Requests under way: id and when it started.
     pub inflight: Mutex<HashMap<String, i64>>,
     pub last_net: AtomicI64,
+    /// Kernel time of the last use, independently of sibling pages.
+    last_used: AtomicI64,
+    /// Keep the session visible to Chrome events until Page.close finishes.
+    unloading: AtomicBool,
     /// How many live views are open on this tab.
     pub watching: AtomicUsize,
     /// Changes only when control changes hands. A spectator may come and go during a press.
@@ -295,7 +299,7 @@ impl Hub {
         Ok(())
     }
     pub fn live(&self, tab: &str) -> Option<Arc<LiveTab>> {
-        lock(&self.tabs).get(tab).filter(|t| !t.cdp.closed()).cloned()
+        lock(&self.tabs).get(tab).filter(|t| !t.cdp.closed() && !t.unloading.load(Ordering::SeqCst)).cloned()
     }
 
     pub(crate) fn invalidate_profile_refs(&self, profile: &str, keep_elements: bool) {
@@ -328,7 +332,7 @@ impl Hub {
         let k = &c.k;
         let ws = c.workspace()?;
         if let Some(t) = self.live(tab_id).filter(|t| t.workspace_id == ws) {
-            self.touch(&t.profile_id, k);
+            self.used(&t, k);
             return Ok(t);
         }
         let profile = load(k, ws, tab_id)?.profile_id;
@@ -341,6 +345,7 @@ impl Hub {
         crate::profiles::may_drive(c, &row)?;
         // Another caller could have restored this tab while we waited for admission.
         if let Some(t) = self.live(tab_id) {
+            self.used(&t, k);
             return Ok(t);
         }
         let _attaching = self.attaching(tab_id);
@@ -385,6 +390,11 @@ impl Hub {
         tabs.values().any(|o| {
             o.id != t.id && o.profile_id == t.profile_id && o.with_owner() && gate::base(&o.address()) == site
         })
+    }
+
+    pub(crate) fn used(&self, t: &LiveTab, k: &Kernel) {
+        t.last_used.store(k.now(), Ordering::SeqCst);
+        self.touch(&t.profile_id, k);
     }
 
     fn touch(&self, profile: &str, k: &Kernel) {
@@ -488,6 +498,8 @@ impl Hub {
             frames: Mutex::default(),
             inflight: Mutex::default(),
             last_net: AtomicI64::new(0),
+            last_used: AtomicI64::new(k.now()),
+            unloading: AtomicBool::new(false),
             watching: AtomicUsize::new(0),
             control_generation: AtomicUsize::new(0),
             view_generation: AtomicUsize::new(0),
@@ -1037,6 +1049,9 @@ async fn handle(
             if let (Some(t), Some(id)) =
                 (ev.session.as_deref().and_then(|s| tab_by_session(hub, cdp, s)), p["requestId"].as_str())
             {
+                if matches!(p["request"]["method"].as_str(), Some("POST" | "PUT" | "PATCH")) {
+                    hub.used(&t, k);
+                }
                 lock(&t.inflight).insert(id.to_string(), wall());
                 t.last_net.store(wall(), Ordering::SeqCst);
             }

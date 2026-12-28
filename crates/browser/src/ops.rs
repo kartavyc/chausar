@@ -2848,6 +2848,7 @@ pub fn register(s: &mut Setup) {
                 picture(&c, &t, None).await;
             } else if let Some(t) = hub(&c)?.live(&i.tab) {
                 t.view_generation.fetch_add(1, Ordering::SeqCst);
+                hub(&c)?.used(&t, &c.k);
                 // Closing a view must never relaunch a stopped browser or reload its tabs.
                 let left =
                     t.watching.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));

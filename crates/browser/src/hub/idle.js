@@ -13,6 +13,10 @@
         continue;
       }
       if (node.shadowRoot) roots.push(node.shadowRoot);
+      if (node instanceof HTMLInputElement && node.type === "file" && node.files?.length) return true;
+      if (node instanceof HTMLMediaElement && !node.paused && !node.ended) return true;
+      if (node instanceof HTMLInputElement && ["checkbox", "radio"].includes(node.type) && node.checked !== node.defaultChecked) return true;
+      if (node instanceof HTMLSelectElement && Array.from(node.options).some(o => o.selected !== o.defaultSelected && (o.defaultSelected || o.index !== 0))) return true;
       if (node instanceof HTMLTextAreaElement || (node instanceof HTMLInputElement && textTypes.has(node.type))) {
         if (!node.readOnly && !node.matches(":disabled") && !node.matches(privateField) && node.value.length > 0) return true;
       }

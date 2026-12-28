@@ -18,6 +18,7 @@ chausar-confine = { path = "../confine" }
 chausar-net = { path = "../net" }
 hex.workspace = true
 sha2.workspace = true
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 url = "2"
 chrono.workspace = true
 futures.workspace = true
