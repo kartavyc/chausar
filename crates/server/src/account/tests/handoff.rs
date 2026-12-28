@@ -119,6 +119,16 @@ fn request_naming(id: &Value) -> Value {
     json!({"id":id,"proof":Uuid::new_v4().to_string()})
 }
 
+async fn decline_is_stale(member: &Ctx, id: &Value) {
+    // The account operation rejects a stale offer. At the member boundary an
+    // opaque offer ID must not reveal whether it exists in another workspace.
+    let result = member.read(|db| {
+        crate::account::handoff::recipient_email(member, db, member.k.now(), id.as_str().unwrap())
+    });
+    assert_eq!(result.unwrap_err().code, Code::Conflict);
+    assert_eq!(member.call(DECLINE, json!({"id": id})).await.unwrap_err().code, Code::NotFound);
+}
+
 fn code_state(c: &Ctx, id: &Value) -> String {
     c.read(|db| {
         Ok(db.query_row("SELECT state FROM account_requests WHERE id=?", [id.as_str().unwrap()], |r| {
@@ -225,7 +235,7 @@ async fn cancelling_expiring_and_changing_either_identity_make_offers_unusable()
     let answer = proof(&t, &t.first, &first).await;
     t.host.call("team_names.cancel", json!({"id":first})).await.unwrap();
     assert_eq!(code_state(&t.host, &answer["request_id"]), "closed");
-    assert_eq!(t.first.call(DECLINE, json!({"id":first})).await.unwrap_err().code, Code::Conflict);
+    decline_is_stale(&t.first, &first).await;
     assert!(t.first.call("team_names.accept", answer).await.is_err());
     assert!(t.host.call("team_names.offer", original_review).await.is_err());
 
@@ -235,7 +245,7 @@ async fn cancelling_expiring_and_changing_either_identity_make_offers_unusable()
     assert_eq!(expired["expires_at"], t.host.k.now() + MINUTE);
     t.host.k.clock().advance(MINUTE);
     assert!(t.first.call(STATE, json!({})).await.unwrap()["offer"].is_null());
-    assert_eq!(t.first.call(DECLINE, json!({"id":first})).await.unwrap_err().code, Code::Conflict);
+    decline_is_stale(&t.first, &first).await;
     assert!(t.first.call("team_names.request_code", json!({"id":first,"proof":"unused"})).await.is_err());
 
     let reviewed = review(&t.host, "first", RECIPIENT).await;
@@ -369,10 +379,7 @@ async fn delivery_in_flight_cannot_reopen_a_declined_cancelled_or_expired_offer(
                 DECLINE => t.first.call(end, json!({"id":id})).await.unwrap(),
                 "expiry" => {
                     t.host.k.clock().advance(MINUTE);
-                    assert_eq!(
-                        t.first.call(DECLINE, json!({"id":id})).await.unwrap_err().code,
-                        Code::Conflict
-                    );
+                    decline_is_stale(&t.first, &id).await;
                     Value::Null
                 }
                 _ => t.host.call(end, json!({"id":id})).await.unwrap(),
