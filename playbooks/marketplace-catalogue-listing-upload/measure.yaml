@@ -1,0 +1,54 @@
+metrics:
+  - id: covered_skus
+    title: Approved sellable offers
+    definition: Sellable offers that passed review in cleared or delivered batches.
+    query: {type: mc_batch, where: [{field: state, op: in, value: [cleared, handed_off]}], measures: [{fn: sum, field: considered_count, as: total}]}
+    unit: count
+    good: up
+  - id: active_skus
+    title: Observed live matches
+    definition: Approved offers shown active and matching in the latest accepted evidence for each batch.
+    query: {type: mc_batch, where: [{field: state, op: in, value: [cleared, handed_off]}], measures: [{fn: sum, field: live_count, as: total}]}
+    unit: count
+    good: up
+  - id: unresolved_skus
+    title: Offers still open
+    definition: Cleared SKU rows with no live match, including suppressed, rejected, pending, mismatched and unverified rows.
+    query: {type: mc_batch, where: [{field: state, op: in, value: [cleared, handed_off]}], measures: [{fn: sum, field: open_count, as: total}]}
+    unit: count
+    good: down
+  - id: held_batches
+    title: Held candidates
+    definition: Files with blocking readiness findings or a withheld review.
+    query: {type: mc_batch, where: [{field: state, op: eq, value: held}], measures: [{fn: count, as: count}]}
+    unit: count
+    good: down
+dashboards:
+  - id: marketplace-catalogue
+    title: Marketplace catalogue desk
+    pages:
+      - id: pilot-batches
+        title: Pilot batches
+        widgets:
+          - {id: covered, title: Approved offers, kind: stat, metric: covered_skus, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: live, title: Live matches, kind: stat, metric: active_skus, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: unresolved, title: Open offers, kind: stat, metric: unresolved_skus, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: held, title: Held candidates, kind: stat, metric: held_batches, layout: {x: 9, y: 0, w: 3, h: 2}}
+          - id: batch-queue
+            title: Upload review and results queue
+            kind: queue
+            query: {type: mc_batch, where: [{field: state, op: in, value: [draft, held, cleared]}], sort: [{field: updated_at, dir: desc}]}
+            layout: {x: 0, y: 2, w: 12, h: 4}
+improvement:
+  - id: readiness-pattern
+    cadence: after each three batches
+    reads: [held_batches, covered_skus]
+    question: Which source fields or family mappings caused repeat holds?
+    who: owner
+    may_change: [Add a request for the missing evidence to the next category intake and measure whether avoidable holds fall.]
+  - id: result-pattern
+    cadence: weekly
+    reads: [active_skus, unresolved_skus]
+    question: Which portal reasons or evidence gaps delay a live match?
+    who: owner
+    may_change: [Agree an evidence collection schedule with the seller and use measured rework to quote the next batch.]

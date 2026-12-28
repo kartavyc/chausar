@@ -1,0 +1,19 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: delivered-batch
+    title: Agreed catalogue pilot service
+    every: once
+    for: {type: mc_batch, bill_to: customer, if: "state == 'handed_off' and not empty(fields.handoff_ref) and not empty(fields.scope_ref) and not empty(fields.ledger)"}
+    components: [batch_review]
+    message: invoice-note
+    approval: true
+terms: Draft the fixed service fee after the accepted handoff. Confirm the recorded quote and the tax treatment before issuing it in Money.
+late:
+  - Use the agreed billing channel after the due date and reference the issued document.
+  - Link any dispute to the accepted batch scope and private results register for owner review.
+disputes: Compare the agreed scope with the upload review and handoff. Ask the owner to review a correction or adjustment in Money if the records support the dispute.
+tax: Product HSN and GST belong to each seller's offer mapping. The desk accountant separately confirms how to invoice the review service.

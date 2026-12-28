@@ -1,0 +1,198 @@
+{
+  "id": "draft-batch-invoice",
+  "title": "Draft the catalogue batch fee",
+  "summary": "Prepare one service invoice after the seller’s accepted delivery. The owner reviews and issues through Money.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Delivered catalogue batch ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the catalogue desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the delivered catalogue batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "delivered",
+        "kind": "condition",
+        "title": "Is the seller’s evidenced delivery recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "mc_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "handed_off"
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.handoff_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.customer }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.ledger }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "draft",
+        "kind": "tool",
+        "title": "Draft or read the one accepted batch fee",
+        "config": {
+          "tool": "playbooks.bill",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "rule": "delivered-batch"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "review_fee",
+        "kind": "condition",
+        "title": "Did Money find missing billing details?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.draft.output.installations.0.problems }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "note",
+        "kind": "tool",
+        "title": "Render the invoice cover separately",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "invoice-note"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        }
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "Complete delivery and billing information before drafting the fee",
+        "config": {},
+        "position": {
+          "x": 320,
+          "y": 200
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Compare draft fee, scope and tax in Money before issuing",
+        "config": {},
+        "position": {
+          "x": 640,
+          "y": 200
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "batch",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "delivered",
+        "to": "draft",
+        "port": "yes"
+      },
+      {
+        "from": "delivered",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "review_fee",
+        "to": "stop",
+        "port": "yes"
+      },
+      {
+        "from": "review_fee",
+        "to": "note",
+        "port": "no"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "delivered"
+      },
+      {
+        "from": "draft",
+        "to": "review_fee"
+      },
+      {
+        "from": "note",
+        "to": "done"
+      }
+    ]
+  }
+}

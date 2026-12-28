@@ -1,0 +1,295 @@
+{
+  "id": "load-manifest",
+  "title": "Load a seller catalogue manifest",
+  "summary": "Read the normalized private mapping into a draft batch and keep the source revision on the record.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Draft catalogue batch ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "manifest_path",
+        "label": "Private Files path of the manifest JSON",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the catalogue desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the current draft batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "draft",
+        "kind": "condition",
+        "title": "Can this draft be changed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "mc_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            },
+            {
+              "value": "{{ nodes.batch.output.archived }}",
+              "op": "eq",
+              "to": false
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "file",
+        "kind": "tool",
+        "title": "Read the normalized manifest JSON",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ trigger.manifest_path }}",
+            "encoding": "text"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "read",
+        "kind": "code",
+        "title": "Compare the input manifest with the draft’s scope",
+        "config": {
+          "code": "const { batch, report, file } = input;\nconst fields = batch.fields;\nlet manifest;\ntry {\n  manifest = JSON.parse(report);\n} catch {\n  return { ok: false, reason: 'Use the private catalogue manifest JSON and correct its syntax.' };\n}\nif (!manifest || !Array.isArray(manifest.rows) || manifest.rows.length < 1 || manifest.rows.length > 40 ||\n    !Array.isArray(manifest.baseline) || manifest.baseline.length > 400)\n  return { ok: false, reason: 'Supply one to forty sellable offers and up to four hundred relevant baseline entries.' };\nif (manifest.account !== fields.account_ref || manifest.marketplace !== fields.marketplace ||\n    manifest.category !== fields.category || manifest.master !== fields.master_ref ||\n    manifest.template !== fields.template_ref || manifest.baseline_ref !== fields.baseline_ref)\n  return { ok: false, reason: 'The account, category, master, template or baseline differs from the draft batch.' };\nconst source = { path: file.path, revision: file.version, sha256: file.sha256 };\nfunction canonical(value) {\n  if (Array.isArray(value)) return value.map(canonical);\n  if (value && typeof value === 'object')\n    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));\n  return value;\n}\nconst stored = fields.manifest_source;\nconst duplicate = stored?.path === source.path && stored.revision === source.revision && stored.sha256 === source.sha256 &&\n  JSON.stringify(canonical(fields.manifest)) === JSON.stringify(canonical(manifest));\nreturn { ok: true, duplicate, manifest, source };\n",
+          "input": {
+            "report": "{{ nodes.file.output.text }}",
+            "batch": "{{ nodes.batch.output }}",
+            "file": "{{ nodes.file.output.file }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "matches",
+        "kind": "condition",
+        "title": "Does the manifest identify the correct draft?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.read.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        }
+      },
+      {
+        "id": "same",
+        "kind": "condition",
+        "title": "Is this exact manifest already loaded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.read.output.result.duplicate }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 200
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save only the matching draft manifest and file revision",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "manifest": "{{ nodes.read.output.result.manifest }}",
+              "manifest_source": "{{ nodes.read.output.result.source }}"
+            }
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 200
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "refused",
+        "kind": "human",
+        "title": "Read why the manifest was held",
+        "config": {
+          "question": "Fix the private manifest file before loading it again.",
+          "details": "{{ nodes.read.output.result.reason }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Review the manifest"
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 200
+        }
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "Use a current draft and refresh it if another reviewer changed the record",
+        "config": {},
+        "position": {
+          "x": 1280,
+          "y": 200
+        }
+      },
+      {
+        "id": "missing",
+        "kind": "end",
+        "title": "Check the manifest path and source references",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 400
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Run upload review to check offer identity and readiness",
+        "config": {},
+        "position": {
+          "x": 320,
+          "y": 400
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "batch",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "draft",
+        "to": "file",
+        "port": "yes"
+      },
+      {
+        "from": "draft",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "file",
+        "to": "missing",
+        "port": "error"
+      },
+      {
+        "from": "matches",
+        "to": "same",
+        "port": "yes"
+      },
+      {
+        "from": "matches",
+        "to": "refused",
+        "port": "no"
+      },
+      {
+        "from": "same",
+        "to": "done",
+        "port": "yes"
+      },
+      {
+        "from": "same",
+        "to": "save",
+        "port": "no"
+      },
+      {
+        "from": "save",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "refused",
+        "to": "missing",
+        "port": "noted"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "draft"
+      },
+      {
+        "from": "file",
+        "to": "read"
+      },
+      {
+        "from": "read",
+        "to": "matches"
+      },
+      {
+        "from": "save",
+        "to": "done"
+      }
+    ]
+  }
+}

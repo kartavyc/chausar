@@ -1,0 +1,899 @@
+{
+  "id": "review-upload",
+  "title": "Review a marketplace upload file",
+  "summary": "Check current seller authority, product identity, category inputs and the exact private upload file. Record the owner’s review decision.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Catalogue batch record ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "approval_ref",
+        "label": "Seller’s written approval for the reviewed file, if supplied",
+        "kind": "text",
+        "required": false
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the catalogue desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the seller batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "candidate",
+        "kind": "condition",
+        "title": "Can this batch be reviewed or verified?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "mc_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "in",
+              "to": [
+                "draft",
+                "cleared"
+              ]
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "authority",
+        "kind": "tool",
+        "title": "Check authority and batch references",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "check": "batch_basis"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "basis_ready",
+        "kind": "condition",
+        "title": "Are the upload basis references present?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.authority.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "seller",
+        "kind": "tool",
+        "title": "Read the engaged seller",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.seller }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "seller_check",
+        "kind": "tool",
+        "title": "Check the seller controls and authority",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.seller.output.id }}",
+            "check": "seller_controls"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 200
+        }
+      },
+      {
+        "id": "seller_ready",
+        "kind": "condition",
+        "title": "Can this seller authorize the batch?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.seller_check.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 200
+        }
+      },
+      {
+        "id": "overlap",
+        "kind": "tool",
+        "title": "Find overlapping open batches for the account",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mc_batch",
+            "where": [
+              {
+                "field": "marketplace",
+                "op": "eq",
+                "value": "{{ nodes.batch.output.fields.marketplace }}"
+              },
+              {
+                "field": "account_ref",
+                "op": "eq",
+                "value": "{{ nodes.batch.output.fields.account_ref }}"
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "draft",
+                  "held",
+                  "cleared"
+                ]
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 200
+        }
+      },
+      {
+        "id": "file",
+        "kind": "tool",
+        "title": "Read the current candidate file and fingerprint",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.batch.output.fields.upload_path }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 200
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "preflight",
+        "kind": "code",
+        "title": "Check identity, variants, readiness and file binding",
+        "config": {
+          "code": "const { batch, seller, duplicates, file, now } = input;\nconst fields = batch.fields;\nconst manifest = fields.manifest;\nconst hold = findings => ({ ok: false, findings });\nconst nonblank = value => typeof value === 'string' && value.trim().length > 0;\nconst token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value);\nconst skuKey = value => value.trim().toUpperCase();\nconst minor = value => Number.isSafeInteger(value) && value >= 0;\nconst day = new Date(now).toISOString().slice(0, 10);\nconst validDate = value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&\n  Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;\nconst gtinKey = value => value.padStart(14, '0');\nconst validGtin = value => typeof value === 'string' && /^(?:\\d{8}|\\d{12,14})$/.test(value) &&\n  [...value].reverse().reduce((sum, digit, index) => sum + Number(digit) * (index % 2 ? 3 : 1), 0) % 10 === 0;\nconst plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);\nconst issues = [];\nconst problem = (label, reason) => issues.push(label + ' — ' + reason);\n\nif (seller.type !== 'mc_seller' || seller.state !== 'engaged' || seller.archived || seller.fields.prohibited ||\n    !seller.fields.rights_confirmed || !seller.fields.master_available || !nonblank(seller.fields.owner_role)) {\n  return hold('Confirm the engaged seller, uploader, product source and rights before handling the file.');\n}\nif (duplicates !== 1) return hold('More than one open batch targets this seller account and marketplace. Finish or retire the overlap.');\nif (!file || file.state !== 'live' || file.draft || file.withheld || file.missing?.length || file.path !== fields.upload_path ||\n    !/^[0-9a-f]{64}$/.test(file.sha256) || !Number.isSafeInteger(file.version) || !(file.size > 0))\n  return hold('Use a nonempty, ready candidate upload in private Files and check its path.');\nif (!plain(manifest) || !plain(manifest.rules) || !Array.isArray(manifest.baseline) ||\n    !Array.isArray(manifest.rows) || manifest.rows.length < 1 || manifest.rows.length > 40 || manifest.baseline.length > 400)\n  return hold('Provide rules, 1 to 40 sellable offers and at most 400 relevant rows from the current seller baseline.');\nif (manifest.marketplace !== fields.marketplace || manifest.account !== fields.account_ref ||\n    manifest.category !== fields.category || manifest.template !== fields.template_ref ||\n    manifest.master !== fields.master_ref || manifest.baseline_ref !== fields.baseline_ref ||\n    manifest.file_sha256 !== file.sha256)\n  return hold('Match the manifest to the exact account, category, sources and candidate file fingerprint.');\nif (!validDate(manifest.checked_on) || !validDate(manifest.valid_through) ||\n    manifest.checked_on > day || manifest.valid_through < day ||\n    Date.parse(manifest.valid_through) - Date.parse(manifest.checked_on) > 7 * 86400000)\n  return hold('Refresh the seller baseline and category template. The desk review window is at most seven days.');\nif (![manifest.category_ref, manifest.tax_ref, manifest.label_ref].every(nonblank))\n  return hold('Supply the seller’s category eligibility, verified HSN/GST mapping and packaging declaration references.');\n\nconst { title_limit, image_min, image_max, required_attributes, variant_axes, tax_pairs } = manifest.rules;\nconst validKeys = values => Array.isArray(values) && values.length <= 30 && values.every(token) &&\n  new Set(values).size === values.length && !values.some(value => ['__proto__', 'constructor', 'prototype'].includes(value));\nif (!Number.isSafeInteger(title_limit) || title_limit < 1 || title_limit > 500 ||\n    !Number.isSafeInteger(image_min) || !Number.isSafeInteger(image_max) || image_min < 1 || image_max < image_min ||\n    image_max > 25 || !validKeys(required_attributes) || !validKeys(variant_axes) ||\n    !plain(tax_pairs) || Object.keys(tax_pairs).length === 0 || !Object.entries(tax_pairs).every(([hsn, rates]) =>\n      /^\\d{4,8}$/.test(hsn) && Array.isArray(rates) && rates.length && rates.every(rate => minor(rate) && rate <= 10000)))\n  return hold('Record the current category’s title, image, attribute and variant constraints and seller-confirmed HSN/GST pairs.');\n\nconst bySku = new Map();\nconst baselineIds = new Set();\nconst baselineGtins = new Map();\nfor (const entry of manifest.baseline) {\n  if (!plain(entry) || !token(entry.sku) || !token(entry.listing_id) || (entry.gtin != null && !validGtin(entry.gtin)))\n    return hold('Correct an invalid existing SKU, marketplace listing ID or barcode in the baseline export.');\n  const sku = skuKey(entry.sku);\n  if (bySku.has(sku) || baselineIds.has(skuKey(entry.listing_id)))\n    return hold('The seller baseline contains conflicting SKUs or marketplace listing IDs. Reconcile it before selecting updates.');\n  bySku.set(sku, entry);\n  baselineIds.add(skuKey(entry.listing_id));\n  if (entry.gtin != null) {\n    const key = gtinKey(entry.gtin);\n    if (baselineGtins.has(key)) return hold('The seller baseline assigns one barcode to multiple offers. Ask the seller to resolve the conflict.');\n    baselineGtins.set(key, sku);\n  }\n}\nconst usedSkus = new Set();\nconst usedIds = new Set();\nconst usedGtins = new Set();\nconst families = new Map();\nconst reviewRows = [];\nfor (const row of manifest.rows) {\n  if (!plain(row) || !token(row.sku)) {\n    problem('Offer', 'Supply the merchant’s exact SKU as text.');\n    continue;\n  }\n  const label = row.sku;\n  const key = skuKey(label);\n  const existing = bySku.get(key);\n  if (usedSkus.has(key)) problem(label, 'Duplicates another seller SKU, including case differences.');\n  usedSkus.add(key);\n  if (row.action === 'update') {\n    if (!existing || row.sku !== existing.sku || row.listing_id !== existing.listing_id || !token(row.listing_id) ||\n        (existing.gtin != null && (!validGtin(row.gtin) || gtinKey(existing.gtin) !== gtinKey(row.gtin))))\n      problem(label, 'Update identity disagrees with the seller baseline; resolve SKU, listing ID and barcode together.');\n    if (token(row.listing_id)) {\n      const listingKey = skuKey(row.listing_id);\n      if (usedIds.has(listingKey)) problem(label, 'The same marketplace listing ID is assigned to two offers.');\n      usedIds.add(listingKey);\n    }\n  } else if (row.action !== 'create' || existing || row.listing_id != null) {\n    problem(label, 'Create collides with an existing SKU or an assigned listing ID. Confirm the correct identity path.');\n  }\n  if (!nonblank(row.brand) || !nonblank(row.rights_ref) || !nonblank(row.product_ref))\n    problem(label, 'Add the product evidence and the seller’s brand and media rights confirmation.');\n  if (row.gtin != null) {\n    if (!validGtin(row.gtin) || row.exemption != null) {\n      problem(label, 'Enter a valid GTIN as text or the approved exemption for this exact brand and category.');\n    } else {\n      const barcode = gtinKey(row.gtin);\n      if (usedGtins.has(barcode) || (baselineGtins.has(barcode) && baselineGtins.get(barcode) !== key))\n        problem(label, 'This GTIN is already mapped to another offer.');\n      usedGtins.add(barcode);\n    }\n  } else {\n    const exemption = row.exemption;\n    if (!plain(exemption) || !nonblank(exemption.ref) || exemption.brand !== row.brand ||\n        exemption.account !== fields.account_ref || exemption.marketplace !== fields.marketplace ||\n        exemption.category !== fields.category || exemption.approved !== true ||\n        !validDate(exemption.valid_through) || exemption.valid_through < day)\n      problem(label, 'Obtain the approved exemption covering this exact brand, account, marketplace and category.');\n  }\n  if (!nonblank(row.title) || /[\\r\\n]/.test(row.title) || [...row.title].length > title_limit ||\n      !plain(row.attributes) || required_attributes.some(attribute => !nonblank(row.attributes[attribute])))\n    problem(label, 'Complete the category’s required attributes and check the title length.');\n  if (typeof row.hsn !== 'string' || !/^\\d{4,8}$/.test(row.hsn) || !minor(row.gst_bps) ||\n      !Object.hasOwn(tax_pairs, row.hsn) || !tax_pairs[row.hsn].includes(row.gst_bps))\n    problem(label, 'Ask the seller for the confirmed HSN and GST pair.');\n  if (!minor(row.price_minor) || !minor(row.mrp_minor) || row.price_minor <= 0 ||\n      row.price_minor > row.mrp_minor || !minor(row.stock) || !nonblank(row.price_stock_ref) ||\n      !validDate(row.stock_through) || row.stock_through < day)\n    problem(label, 'Confirm INR selling price in paise, MRP, available units and the stock validity date.');\n  if (!Array.isArray(row.images) || row.images.length < image_min || row.images.length > image_max ||\n      row.images.some(image => !nonblank(image)) || new Set(row.images).size !== row.images.length ||\n      !nonblank(row.media_check_ref))\n    problem(label, 'Verify the image count, distinct references and the seller’s check of format, dimensions and rights.');\n  if (row.parent != null) {\n    if (!token(row.parent) || !variant_axes.length || !plain(row.options) ||\n        Object.keys(row.options).length !== variant_axes.length ||\n        variant_axes.some(axis => !nonblank(row.options[axis]))) {\n      problem(label, 'Enter the parent SKU and exactly the template axes for this child.');\n    } else {\n      const parent = skuKey(row.parent);\n      const signature = JSON.stringify(variant_axes.map(axis => row.options[axis].trim().toLowerCase()));\n      const family = families.get(parent) ?? { parent: row.parent, brand: row.brand, tuples: new Set() };\n      if (family.parent !== row.parent || family.brand !== row.brand || family.tuples.has(signature))\n        problem(label, 'The parent has a conflicting brand, spelling or duplicate option combination.');\n      family.tuples.add(signature);\n      families.set(parent, family);\n    }\n  } else if (row.options != null) {\n    problem(label, 'A standalone offer cannot carry variant options. Assign the correct parent or clear the options.');\n  }\n  reviewRows.push({\n    sku: row.sku, action: row.action, listing_id: row.listing_id ?? '', brand: row.brand,\n    identifier: row.gtin ?? row.exemption?.ref ?? '', title: row.title,\n    variant: row.parent == null ? 'Standalone' : row.parent + ' / ' + variant_axes.map(axis => axis + '=' + row.options?.[axis]).join(', '),\n    price_minor: row.price_minor, mrp_minor: row.mrp_minor, stock: row.stock, hsn: row.hsn, gst_bps: row.gst_bps,\n    attributes: JSON.stringify(row.attributes), images: Array.isArray(row.images) ? row.images.join(', ') : '',\n    evidence: [row.product_ref, row.rights_ref, row.media_check_ref, row.price_stock_ref].join(' / ')\n  });\n}\nfor (const [key, family] of families) {\n  if (usedSkus.has(key) || bySku.has(key) || family.tuples.size < 2)\n    problem(family.parent, 'Use a separate non-sellable parent key and include the full family with at least two distinct children.');\n}\nif (issues.length) return hold(issues.join('\\n'));\nconst basis = {\n  seller: seller.id, seller_version: seller.version, marketplace: fields.marketplace, account: fields.account_ref,\n  category: fields.category, master: fields.master_ref, template: fields.template_ref, baseline: fields.baseline_ref,\n  mandate: fields.mandate_ref, scope: fields.scope_ref, upload_path: fields.upload_path,\n  manifest_source: fields.manifest_source ?? null,\n  file_id: file.id, file_version: file.version, sha256: file.sha256, manifest\n};\nreturn { ok: true, basis, rows: reviewRows, count: reviewRows.length };\n",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "seller": "{{ nodes.seller.output }}",
+            "duplicates": "{{ nodes.overlap.output.total }}",
+            "file": "{{ nodes.file.output }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 400
+        }
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Did every offer and scope check pass?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.preflight.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 400
+        }
+      },
+      {
+        "id": "draft_failed",
+        "kind": "condition",
+        "title": "Is this candidate still in draft?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "draft"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 400
+        }
+      },
+      {
+        "id": "save_hold",
+        "kind": "tool",
+        "title": "Save the precise blocking findings",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "findings": "{{ nodes.preflight.output.result.findings }}"
+            }
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 400
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "block",
+        "kind": "tool",
+        "title": "Put the candidate on hold",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "hold"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 400
+        }
+      },
+      {
+        "id": "already_cleared",
+        "kind": "condition",
+        "title": "Was this file cleared before?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "cleared"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "verify_basis",
+        "kind": "code",
+        "title": "Compare fresh inputs to the approved upload basis",
+        "config": {
+          "code": "function canonical(value) {\n  if (Array.isArray(value)) return value.map(canonical);\n  if (value && typeof value === 'object') {\n    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));\n  }\n  return value;\n}\nconst { basis, clearance } = input;\nreturn { matches: Boolean(clearance?.approval) &&\n  JSON.stringify(canonical(basis)) === JSON.stringify(canonical(clearance.basis)) };\n",
+          "input": {
+            "basis": "{{ nodes.preflight.output.result.basis }}",
+            "clearance": "{{ nodes.batch.output.fields.clearance }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 600
+        }
+      },
+      {
+        "id": "unchanged",
+        "kind": "condition",
+        "title": "Does the exact approval still apply?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.verify_basis.output.result.matches }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 600
+        }
+      },
+      {
+        "id": "packet",
+        "kind": "tool",
+        "title": "Render the private upload review packet",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "upload-review",
+            "with": {
+              "rows": "{{ nodes.preflight.output.result.rows }}",
+              "sha256": "{{ nodes.preflight.output.result.basis.sha256 }}",
+              "file_version": "{{ nodes.preflight.output.result.basis.file_version }}",
+              "window": "{{ nodes.preflight.output.result.basis.manifest.valid_through }}"
+            }
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 600
+        }
+      },
+      {
+        "id": "has_ref",
+        "kind": "condition",
+        "title": "Did the seller confirm this precise candidate?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ trigger.approval_ref }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 600
+        }
+      },
+      {
+        "id": "decision",
+        "kind": "human",
+        "title": "Record the desk owner’s upload review",
+        "config": {
+          "question": "Approve the exact candidate for {{ nodes.batch.output.fields.account_ref }} under seller decision {{ trigger.approval_ref }}?",
+          "details": "{{ nodes.packet.output.body }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Approve this revision"
+            },
+            {
+              "id": "hold",
+              "label": "Keep it on hold"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 800
+        }
+      },
+      {
+        "id": "fresh_file",
+        "kind": "tool",
+        "title": "Reopen the current file after the owner answers",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "path": "{{ nodes.batch.output.fields.upload_path }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 800
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_seller",
+        "kind": "tool",
+        "title": "Check seller authority again after the answer",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.seller }}"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 800
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "fresh_overlap",
+        "kind": "tool",
+        "title": "Recheck other batches after the answer",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mc_batch",
+            "where": [
+              {
+                "field": "marketplace",
+                "op": "eq",
+                "value": "{{ nodes.batch.output.fields.marketplace }}"
+              },
+              {
+                "field": "account_ref",
+                "op": "eq",
+                "value": "{{ nodes.batch.output.fields.account_ref }}"
+              },
+              {
+                "field": "state",
+                "op": "in",
+                "value": [
+                  "draft",
+                  "held",
+                  "cleared"
+                ]
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 800
+        }
+      },
+      {
+        "id": "fresh",
+        "kind": "code",
+        "title": "Recheck the file, seller version, evidence window and stock after approval",
+        "config": {
+          "code": "const { basis, file, seller, now, approval, duplicates } = input;\nconst day = new Date(now).toISOString().slice(0, 10);\nif (typeof approval !== 'string' || !approval.trim() || approval.length > 200 ||\n    file.id !== basis.file_id || file.version !== basis.file_version || file.sha256 !== basis.sha256 || file.state !== 'live' || file.draft || file.withheld || file.missing?.length ||\n    seller.id !== basis.seller || seller.version !== basis.seller_version || seller.state !== 'engaged' || seller.archived ||\n    duplicates !== 1 || basis.manifest.valid_through < day ||\n    basis.manifest.rows.some(row => row.stock_through < day || (row.exemption && row.exemption.valid_through < day))) {\n  return { ok: false };\n}\nreturn { ok: true, clearance: { basis, approval: approval.trim(), approved_at: now } };\n",
+          "input": {
+            "file": "{{ nodes.fresh_file.output }}",
+            "seller": "{{ nodes.fresh_seller.output }}",
+            "duplicates": "{{ nodes.fresh_overlap.output.total }}",
+            "basis": "{{ nodes.preflight.output.result.basis }}",
+            "approval": "{{ trigger.approval_ref }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 800
+        }
+      },
+      {
+        "id": "safe_to_save",
+        "kind": "condition",
+        "title": "Are the reviewed file and permissions current?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.fresh.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 1000
+        }
+      },
+      {
+        "id": "stamp",
+        "kind": "tool",
+        "title": "Bind the decision to the exact reviewed version",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "clearance": "{{ nodes.fresh.output.result.clearance }}",
+              "considered_count": "{{ nodes.preflight.output.result.count }}",
+              "live_count": 0,
+              "open_count": "{{ nodes.preflight.output.result.count }}",
+              "findings": null
+            }
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 1000
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "mark_clear",
+        "kind": "tool",
+        "title": "Mark the precise upload revision cleared",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "clear"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 1000
+        }
+      },
+      {
+        "id": "save_withheld",
+        "kind": "tool",
+        "title": "Record the owner’s hold",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "findings": "The owner withheld approval. Ask which workbook values or evidence must change before another review."
+            }
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 1000
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "held",
+        "kind": "end",
+        "title": "Resolve the recorded findings and move the candidate back to draft",
+        "config": {},
+        "position": {
+          "x": 1280,
+          "y": 1000
+        }
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "Use a current draft or cleared catalogue batch",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 1200
+        }
+      },
+      {
+        "id": "file_missing",
+        "kind": "end",
+        "title": "Put the exact candidate in private Files and check its path",
+        "config": {},
+        "position": {
+          "x": 320,
+          "y": 1200
+        }
+      },
+      {
+        "id": "basis_missing",
+        "kind": "end",
+        "title": "Complete the seller mandate, fee scope and master, template and baseline references",
+        "config": {},
+        "position": {
+          "x": 640,
+          "y": 1200
+        }
+      },
+      {
+        "id": "changed",
+        "kind": "end",
+        "title": "The reviewed inputs changed. Refresh the packet and obtain a new decision",
+        "config": {},
+        "position": {
+          "x": 960,
+          "y": 1200
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "end",
+        "title": "Stop before upload. Retire or reconcile this separately and review a fresh batch",
+        "config": {},
+        "position": {
+          "x": 1280,
+          "y": 1200
+        }
+      },
+      {
+        "id": "verified",
+        "kind": "end",
+        "title": "Use the approved file fingerprint and target account in the seller portal",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 1400
+        }
+      },
+      {
+        "id": "preview",
+        "kind": "end",
+        "title": "Share the private packet for seller approval and run again with its reference",
+        "config": {},
+        "position": {
+          "x": 320,
+          "y": 1400
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "batch",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "candidate",
+        "to": "authority",
+        "port": "yes"
+      },
+      {
+        "from": "candidate",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "basis_ready",
+        "to": "seller",
+        "port": "yes"
+      },
+      {
+        "from": "basis_ready",
+        "to": "basis_missing",
+        "port": "no"
+      },
+      {
+        "from": "seller",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "seller_ready",
+        "to": "overlap",
+        "port": "yes"
+      },
+      {
+        "from": "seller_ready",
+        "to": "basis_missing",
+        "port": "no"
+      },
+      {
+        "from": "file",
+        "to": "file_missing",
+        "port": "error"
+      },
+      {
+        "from": "ready",
+        "to": "already_cleared",
+        "port": "yes"
+      },
+      {
+        "from": "ready",
+        "to": "draft_failed",
+        "port": "no"
+      },
+      {
+        "from": "draft_failed",
+        "to": "save_hold",
+        "port": "yes"
+      },
+      {
+        "from": "draft_failed",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "save_hold",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "already_cleared",
+        "to": "verify_basis",
+        "port": "yes"
+      },
+      {
+        "from": "already_cleared",
+        "to": "packet",
+        "port": "no"
+      },
+      {
+        "from": "unchanged",
+        "to": "verified",
+        "port": "yes"
+      },
+      {
+        "from": "unchanged",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "has_ref",
+        "to": "decision",
+        "port": "yes"
+      },
+      {
+        "from": "has_ref",
+        "to": "preview",
+        "port": "no"
+      },
+      {
+        "from": "decision",
+        "to": "fresh_file",
+        "port": "confirm"
+      },
+      {
+        "from": "decision",
+        "to": "save_withheld",
+        "port": "hold"
+      },
+      {
+        "from": "fresh_file",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "fresh_seller",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "safe_to_save",
+        "to": "stamp",
+        "port": "yes"
+      },
+      {
+        "from": "safe_to_save",
+        "to": "changed",
+        "port": "no"
+      },
+      {
+        "from": "stamp",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "save_withheld",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "candidate"
+      },
+      {
+        "from": "authority",
+        "to": "basis_ready"
+      },
+      {
+        "from": "seller",
+        "to": "seller_check"
+      },
+      {
+        "from": "seller_check",
+        "to": "seller_ready"
+      },
+      {
+        "from": "overlap",
+        "to": "file"
+      },
+      {
+        "from": "file",
+        "to": "preflight"
+      },
+      {
+        "from": "preflight",
+        "to": "ready"
+      },
+      {
+        "from": "save_hold",
+        "to": "block"
+      },
+      {
+        "from": "block",
+        "to": "held"
+      },
+      {
+        "from": "verify_basis",
+        "to": "unchanged"
+      },
+      {
+        "from": "packet",
+        "to": "has_ref"
+      },
+      {
+        "from": "fresh_file",
+        "to": "fresh_seller"
+      },
+      {
+        "from": "fresh_seller",
+        "to": "fresh_overlap"
+      },
+      {
+        "from": "fresh_overlap",
+        "to": "fresh"
+      },
+      {
+        "from": "fresh",
+        "to": "safe_to_save"
+      },
+      {
+        "from": "stamp",
+        "to": "mark_clear"
+      },
+      {
+        "from": "mark_clear",
+        "to": "verified"
+      },
+      {
+        "from": "save_withheld",
+        "to": "block"
+      }
+    ]
+  },
+  "main": true
+}

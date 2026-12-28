@@ -1,0 +1,14 @@
+id: basting
+title: Hold unapproved exemptions and incomplete offer facts without contacting anyone
+kind: missing_information
+today: "2027-01-02"
+fixtures: [fixtures/basting.yaml]
+steps:
+  - {"form": {"answers": {"channel_scope": "Meesho / BAST-IND", "owner_role": "", "master_available": true, "rights_confirmed": false}, "expect": {"missing": ["owner_role"], "invalid": ["rights_confirmed"]}}}
+  - {"qualify": {"record": "unsafe-seller", "expect": {"disqualified": "restricted-scope"}}}
+  - {"call": {"op": "files.write", "input": {"path": "basting/pilot.csv", "text": "seller_sku,action,marketplace_listing_id,title,brand,parent,colour,size,gtin,price_paise,mrp_paise,stock,hsn,gst_bps,material,images\nBAST-OK,create,,Basting Kite cotton carry bag BAST-OK,Basting Kite,,,,8901234567869,79900,94900,8,4202,1800,Cotton,BAST-OK-FRONT|BAST-OK-LABEL\nBAST-01,create,,Basting Kite cotton carry bag BAST-01,Basting Kite,,,,,120000,94900,8,42,1800,,\n"}, "expect": {"output": {"path": "basting/pilot.csv", "sha256": "c8c20a02deefc8349cddcab34878f8784ea44fdf99f0aacc0a299dfb7cccfc5a"}}}}
+  - {"workflow": {"id": "review-upload", "input": {"batch_id": "$fixture:basting-batch"}, "expect": {"output": {"state": "done", "steps": [{"node_id": "preflight", "state": "done", "output": {"result": {"ok": false}}}, {"node_id": "block", "state": "done", "output": {"state": "held"}}]}}}}
+  - {"call": {"op": "objects.get", "input": {"id": "$fixture:basting-batch"}, "expect": {"output": {"state": "held", "fields": {"findings": "BAST-01 — Obtain the approved exemption covering this exact brand, account, marketplace and category.\nBAST-01 — Complete the category’s required attributes and check the title length.\nBAST-01 — Ask the seller for the confirmed HSN and GST pair.\nBAST-01 — Confirm INR selling price in paise, MRP, available units and the stock validity date.\nBAST-01 — Verify the image count, distinct references and the seller’s check of format, dimensions and rights."}}}}}
+  - {"workflow": {"id": "find-seller-requests", "input": {}, "expect": {"output": {"state": "done", "steps": [{"node_id": "requests", "state": "done", "output": {"total": 0}}]}}}}
+  - {"call": {"op": "sandbox.outbox", "input": {"to": "uma@uninvited-catalogue.example"}, "expect": {"output": {"count": 0}}}}
+  - {"sent": {"expect": 0}}

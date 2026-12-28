@@ -1,0 +1,36 @@
+note: Fictional merchants, account IDs and category evidence.
+records:
+  - ref: silt-seller
+    type: mc_seller
+    state: engaged
+    fields:
+      seller_name: "Silt Cloth Works"
+      channel_scope: "Amazon India / SILT-IND"
+      owner_role: "Catalogue manager"
+      master_available: true
+      rights_confirmed: true
+      permission_ref: "SILT-SELLER-PERMISSION"
+      prohibited: false
+  - ref: silt-batch
+    type: mc_batch
+    state: draft
+    fields:
+      batch_name: "Silt catalogue pilot"
+      marketplace: "amazon"
+      account_ref: "SILT-IND"
+      category: "KURTI-COTTON"
+      master_ref: "SILT-MASTER-2"
+      template_ref: "SILT-T17"
+      baseline_ref: "SILT-BASE-4"
+      mandate_ref: "SILT-OPERATOR-1"
+      scope_ref: "SILT-SCOPE-7"
+      upload_path: "silt/pilot.csv"
+      seller: "silt-seller"
+  - ref: threadmill-invite
+    type: mc_invite
+    state: waiting
+    fields:
+      seller_name: "Threadmill Sample Cooperative"
+      contact: "Kavya Rao"
+      email: "kavya@threadmill-catalogue.example"
+      permission_ref: "THREAD-INVITE-17"

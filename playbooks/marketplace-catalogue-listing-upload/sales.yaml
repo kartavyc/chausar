@@ -1,0 +1,99 @@
+channels:
+  - id: onboarding-partners
+    title: Introductions from seller onboarding practices
+    why: Account setup advisers meet sellers immediately before their first catalogue upload.
+    steps:
+      - Offer a small pilot to advisers you already work with who serve merchants with a prepared product list.
+      - Ask the adviser to have interested merchants request a reply directly and log that invitation.
+    limits:
+      - Contact a named recipient only after their express request. Ignore lists of newly opened accounts.
+      - Prepare one reply to that address and let the seller decide whether to continue.
+    needs: [mail]
+    messages: [first-reply]
+  - id: seller-clinics
+    title: Opt-ins after a seller catalogue clinic
+    why: Wholesale and D2C sellers can bring an example of a rejected offer or a size and colour problem.
+    steps:
+      - Offer an opt-in review at a merchant association event or in a forum that permits it.
+      - Collect the failure example and a private reply address only from merchants who request an answer.
+    limits:
+      - Follow the organizer's rules. Keep registration records, directories and seller credentials out of the desk workspace.
+      - Leave silent recipients alone and honour any stop request.
+    needs: [mail]
+    messages: [first-reply]
+research:
+  - id: confirm-opt-in
+    step: Record the seller name, private recipient and the seller's own request to hear from the desk.
+    source: A merchant's own written invitation or their verified opt-in with a known adviser.
+    fills: [mc_invite.seller_name, mc_invite.contact, mc_invite.email, mc_invite.permission_ref]
+    rule: Leave an unverified or repeated address on the owner's intake list until resolved.
+  - id: identify-catalogue
+    step: Ask where the seller intends to list, what master is current and who can operate that account.
+    source: The merchant lead and its current category and product information.
+    fills: [mc_seller.channel_scope, mc_seller.owner_role, mc_seller.master_available]
+    rule: Confirm account and category per batch even if the seller already runs another one.
+  - id: inspect-authority
+    step: Establish who owns the product and photos and which marketplace approvals are already available.
+    source: Seller confirmations and their own evidence for the category and images.
+    fills: [mc_seller.rights_confirmed, mc_seller.prohibited]
+    rule: Decline unauthorized, copied or misleading content before quoting a pilot.
+qualification:
+  type: mc_seller
+  rules:
+    - {id: master, when: "fields.master_available", points: 3, reason: A dated product master is available.}
+    - {id: account, when: "not empty(fields.channel_scope) and not empty(fields.owner_role)", points: 3, reason: The account scope and uploader are known.}
+    - {id: rights, when: "fields.rights_confirmed", points: 2, reason: The seller can supply its supporting brand and photo permissions.}
+  disqualify:
+    - {id: restricted-scope, when: "fields.prohibited", reason: The request depends on unauthorized brand use or another excluded action.}
+  tiers:
+    - {id: ready, min: 8, action: Agree one pilot category and cap the number of sellable rows.}
+    - {id: clarify, min: 3, action: Identify the missing source or accountable person before quoting.}
+    - {id: wait, min: 0, action: Leave the inquiry open for the seller to provide an authorized scope.}
+process:
+  - id: find
+    state: mc_seller.invited
+    goal: Identify a live catalogue problem and a seller who asked for a personal reply.
+    owner: owner
+    actions: [Review the invitation and ask where the example SKU is blocked.]
+    messages: [first-reply]
+    wait_days: 7
+    if_silent: decline
+    exit: Prepare the one requested response or leave the inquiry on hold.
+  - id: scope
+    state: mc_seller.replied
+    goal: Establish the category, seller authority, documents and work boundaries for the pilot.
+    owner: owner
+    actions: [Share the intake checklist privately and capture the accountable people and conditions.]
+    messages: [intake]
+    wait_days: 10
+    if_silent: decline
+    exit: Record agreed work and advance the seller once the owner verifies the sources.
+  - id: delivery
+    state: mc_seller.engaged
+    goal: Complete the pilot upload review and use the observed results to discuss the next batch.
+    owner: owner
+    actions: [Review the finished register with the person responsible for resolving open SKUs.]
+    messages: [result-ledger]
+    wait_days: 30
+    exit: Agree a separately scoped next batch or close the engagement.
+onboarding:
+  type: mc_seller
+  message: intake
+  form:
+    - {field: channel_scope, label: Marketplace account and category, valid: "not empty(value)", sample: "Amazon India / SILT-IND / cotton shirts", missing: Supply the account ID and category for the pilot.}
+    - {field: owner_role, label: Named seller uploader, valid: "not empty(value)", sample: Catalogue manager, missing: Name the person who will confirm the upload and bring the evidence back.}
+    - {field: master_available, label: Dated product master is available, valid: "value == true", sample: true, missing: Supply an owner-confirmed product source revision.}
+    - {field: rights_confirmed, label: Can supply brand and media evidence, valid: "value == true", sample: true, missing: Supply evidence of authorized brand and image use.}
+  required:
+    - {id: channel-sources, what: Current template and seller listing reference, why: New and existing identities must be checked in the right seller account., how: Have the seller export the relevant records and supply private retrieval references., until: Keep preparation in draft.}
+    - {id: documents, what: Brand and image evidence and confirmed product declarations, why: Each offer needs facts the responsible seller stands behind., how: Request dated seller confirmation through the chosen private channel., until: Hold an affected offer out of the upload candidate.}
+retention:
+  - id: look-again
+    when: "state == 'engaged'"
+    every: month
+    action: Revisit open ticket and suppression cases with the catalogue lead, then scope any new items under a fresh template.
+upsell:
+  - id: additional-channel
+    when: "state == 'engaged' and fields.master_available"
+    every: once
+    action: Quote a second marketplace batch separately using its own category mapping and seller baseline.

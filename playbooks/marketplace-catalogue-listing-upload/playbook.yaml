@@ -1,0 +1,54 @@
+format: 1
+id: marketplace-catalogue-listing-upload
+version: 1.0.0
+title: Marketplace catalogue listing upload
+summary: Check offer identity, variants and readiness, bind review to the seller's upload file and reconcile observed marketplace results.
+category: e-commerce
+publisher: {id: chausar, name: Chausar}
+licence: CC-BY-4.0
+languages: [en]
+icon: store
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards, files]}
+parameters:
+  - {id: desk_name, kind: text, question: What catalogue desk name should the seller see?, sample: Weft and Parcel Catalogue Desk, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which desk mailbox answers sellers who ask for a reply?, sample: con_catalogue, shareable: false}
+  - {id: batch_fee, kind: money, question: What fixed price will you agree for a pilot with one batch?, sample: "4250"}
+  - {id: due_days, kind: integer, question: How many days are given to pay an issued invoice?, default: 7}
+  - {id: tax_treatment, kind: select, question: Which service invoice treatment did the desk accountant confirm?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: Which service invoice rate did the accountant confirm?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: Which code did the accountant provide for the desk service?, required: false}
+  - {id: reverse_charge, kind: boolean, question: Did the accountant confirm reverse charge for this service?, default: false}
+permissions:
+  - id: invited-replies
+    title: Approve a seller's requested reply
+    why: The desk checks the seller's recorded invitation and the exact wording before the message can leave.
+    rule: ask
+    tools: [outreach.start]
+sources:
+  - id: flat-file-errors
+    title: Bulk listing error guidance
+    publisher: Base.com
+    url: https://base.com/en-IN/blog/?p=21018
+    review_by: "2027-06-30"
+    supports: The supplied research identifies category attributes and tax fields as common sources of bulk listing errors.
+  - id: exemption-discussion
+    title: Seller forum discussion of GTIN exemption upload errors
+    publisher: Amazon India Seller Forums
+    url: https://sellercentral.amazon.in/seller-forums/discussions/t/ef4888b1-2ef3-4add-8c86-3c9522a50850
+    review_by: "2027-06-30"
+    supports: The research describes seller reports of brand mismatch and flat-file errors after exemption. Confirm any exemption directly with the merchant.
+  - id: listing-guide
+    title: Guide to creating listings on Meesho
+    publisher: Streamoid
+    url: https://streamoid.com/blog/how-to-list-your-products-on-meesho
+    review_by: "2027-06-30"
+    supports: The supplied guide describes image and template preparation. Current requirements are confirmed by the seller.
+  - id: seller-task
+    title: Cataloguing services FAQ
+    publisher: Sellertask
+    url: https://sellertask.freshdesk.com/support/solutions/articles/25000000098-cataloguing-services-faq
+    review_by: "2027-06-30"
+    supports: The research noted an advertised starting price of INR 30 per product. Scope, rates and current availability depend on the provider.
+changes:
+  - "1.0.0: account-scoped preflight, seller file approval and row-level live reconciliation."

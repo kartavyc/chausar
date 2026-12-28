@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Catalogue desk reply mailbox
+    why: Prepare a response for sellers who asked to hear from the desk, with owner release approval.
+    optional: true
+    tools: []
+    manual: Leave the routine paused when no desk mailbox is connected. Use the private channel in the seller's original request to reply after owner review.

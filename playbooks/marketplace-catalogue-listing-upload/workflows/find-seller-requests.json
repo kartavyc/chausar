@@ -1,0 +1,475 @@
+{
+  "id": "find-seller-requests",
+  "title": "Find marketplace sellers who asked for a reply",
+  "summary": "Review local opt-ins, reject duplicate addresses and queue a single first answer for owner release.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the catalogue desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "requests",
+        "kind": "tool",
+        "title": "Find up to five invited seller requests",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mc_invite",
+            "where": [
+              {
+                "field": "state",
+                "op": "eq",
+                "value": "waiting"
+              },
+              {
+                "field": "permission_ref",
+                "op": "not_empty"
+              }
+            ],
+            "limit": 5
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        }
+      },
+      {
+        "id": "each",
+        "kind": "each",
+        "title": "Review each requested reply",
+        "config": {
+          "items": "{{ nodes.requests.output.rows }}"
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "invited",
+        "kind": "condition",
+        "title": "Is there a specific invitation and recipient?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ item.fields.permission_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ item.fields.contact }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ item.fields.email }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "same",
+        "kind": "tool",
+        "title": "Find seller records at this reply address",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mc_seller",
+            "where": [
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.fields.email | lower }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "new_seller",
+        "kind": "condition",
+        "title": "Does the address need a new seller record?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same.output.total }}",
+              "op": "eq",
+              "to": 0
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        }
+      },
+      {
+        "id": "existing",
+        "kind": "condition",
+        "title": "Is this the same invitation still being processed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.same.output.total }}",
+              "op": "eq",
+              "to": 1
+            },
+            {
+              "value": "{{ nodes.same.output.rows.0.fields.invitation }}",
+              "op": "eq",
+              "to": "{{ item.id }}"
+            },
+            {
+              "value": "{{ nodes.same.output.rows.0.state }}",
+              "op": "eq",
+              "to": "invited"
+            }
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 200
+        }
+      },
+      {
+        "id": "create",
+        "kind": "tool",
+        "title": "Record the seller who asked about a catalogue pilot",
+        "config": {
+          "tool": "objects.create",
+          "input": {
+            "type": "mc_seller",
+            "fields": {
+              "seller_name": "{{ item.fields.seller_name }}",
+              "contact": "{{ item.fields.contact }}",
+              "email": "{{ item.fields.email | lower }}",
+              "permission_ref": "{{ item.fields.permission_ref }}",
+              "invitation": "{{ item.id }}",
+              "prohibited": false
+            }
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 200
+        }
+      },
+      {
+        "id": "locate",
+        "kind": "tool",
+        "title": "Read the single seller record for this invitation",
+        "config": {
+          "tool": "objects.query",
+          "input": {
+            "type": "mc_seller",
+            "where": [
+              {
+                "field": "invitation",
+                "op": "eq",
+                "value": "{{ item.id }}"
+              },
+              {
+                "field": "email",
+                "op": "eq",
+                "value": "{{ item.fields.email | lower }}"
+              }
+            ],
+            "limit": 2
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 200
+        }
+      },
+      {
+        "id": "unique",
+        "kind": "condition",
+        "title": "Is there one inquiry tied to this invitation?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.locate.output.total }}",
+              "op": "eq",
+              "to": 1
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 200
+        }
+      },
+      {
+        "id": "review",
+        "kind": "human",
+        "title": "Check the seller’s request",
+        "config": {
+          "question": "Did {{ item.fields.contact }} at {{ item.fields.seller_name }} ask for one reply?",
+          "details": "{{ item.fields.permission_ref }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Prepare the reply"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the inquiry private"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 400
+        }
+      },
+      {
+        "id": "render",
+        "kind": "tool",
+        "title": "Prepare the requested first answer",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.locate.output.rows.0.id }}",
+            "message": "first-reply"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 400
+        }
+      },
+      {
+        "id": "queue",
+        "kind": "tool",
+        "title": "Queue the exact response for owner release",
+        "config": {
+          "tool": "outreach.start",
+          "input": {
+            "recipient": {
+              "channel": "email",
+              "address": "{{ nodes.locate.output.rows.0.fields.email }}"
+            },
+            "from": {
+              "connection_id": "{{ settings.params.desk_mailbox }}"
+            },
+            "about": {
+              "type": "mc_seller",
+              "id": "{{ nodes.locate.output.rows.0.id }}"
+            },
+            "purpose": "sales",
+            "approval": "each",
+            "steps": [
+              {
+                "subject": "{{ nodes.render.output.subject }}",
+                "text": "{{ nodes.render.output.body }}",
+                "only_while": [
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "permission_ref",
+                    "is": "{{ item.fields.permission_ref }}",
+                    "words": "The seller’s recorded invitation still matches the reply."
+                  },
+                  {
+                    "id": "{{ item.id }}",
+                    "field": "email",
+                    "is": "{{ item.fields.email }}",
+                    "words": "The private recipient address is still the one the seller supplied."
+                  },
+                  {
+                    "id": "{{ nodes.locate.output.rows.0.id }}",
+                    "field": "prohibited",
+                    "is": false,
+                    "words": "The request is within the catalogue desk scope."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 400
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "queued",
+        "kind": "tool",
+        "title": "Record the single prepared reply",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.locate.output.rows.0.id }}",
+            "event": "prepare"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 400
+        }
+      },
+      {
+        "id": "consume",
+        "kind": "tool",
+        "title": "Mark this intake as handled",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ item.id }}",
+            "event": "handle"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 400
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Finish the inquiry queue",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "skip",
+        "kind": "end",
+        "title": "Review permission or duplicate intake in the seller list before making contact",
+        "config": {},
+        "position": {
+          "x": 320,
+          "y": 600
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "invited",
+        "to": "same",
+        "port": "yes"
+      },
+      {
+        "from": "invited",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "new_seller",
+        "to": "create",
+        "port": "yes"
+      },
+      {
+        "from": "new_seller",
+        "to": "existing",
+        "port": "no"
+      },
+      {
+        "from": "existing",
+        "to": "locate",
+        "port": "yes"
+      },
+      {
+        "from": "existing",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "unique",
+        "to": "review",
+        "port": "yes"
+      },
+      {
+        "from": "unique",
+        "to": "skip",
+        "port": "no"
+      },
+      {
+        "from": "review",
+        "to": "render",
+        "port": "confirm"
+      },
+      {
+        "from": "review",
+        "to": "skip",
+        "port": "hold"
+      },
+      {
+        "from": "queue",
+        "to": "skip",
+        "port": "error"
+      },
+      {
+        "from": "start",
+        "to": "requests"
+      },
+      {
+        "from": "requests",
+        "to": "each"
+      },
+      {
+        "from": "same",
+        "to": "new_seller"
+      },
+      {
+        "from": "create",
+        "to": "locate"
+      },
+      {
+        "from": "locate",
+        "to": "unique"
+      },
+      {
+        "from": "render",
+        "to": "queue"
+      },
+      {
+        "from": "queue",
+        "to": "queued"
+      },
+      {
+        "from": "queued",
+        "to": "consume"
+      },
+      {
+        "from": "each",
+        "to": "invited",
+        "port": "item"
+      },
+      {
+        "from": "each",
+        "to": "done",
+        "port": "done"
+      }
+    ]
+  }
+}

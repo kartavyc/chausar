@@ -1,0 +1,93 @@
+types:
+  - name: mc_invite
+    title: Seller catalogue invitation
+    plural: Seller catalogue invitations
+    icon: mail
+    title_field: seller_name
+    description: Local intake with the seller's request to receive one catalogue reply.
+    fields:
+      - {name: seller_name, title: Seller name, kind: text, required: true}
+      - {name: contact, title: Seller contact, kind: text, sensitive: true}
+      - {name: email, title: Original reply address, kind: email, sensitive: true}
+      - {name: permission_ref, title: Evidence of the seller's permission to reply, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: waiting, explain: The invitation is open for desk review.}
+        - {name: handled, explain: The desk has prepared one requested message., final: true}
+      transitions:
+        - {from: waiting, event: handle, to: handled, by: [system, owner]}
+
+  - name: mc_seller
+    title: Catalogue seller
+    plural: Catalogue sellers
+    icon: store
+    title_field: seller_name
+    description: A merchant intake and the single invited reply from the catalogue desk.
+    fields:
+      - {name: seller_name, title: Seller, kind: text, required: true}
+      - {name: contact, title: Seller contact, kind: text, sensitive: true}
+      - {name: email, title: Private reply address, kind: email, sensitive: true}
+      - {name: permission_ref, title: Stored request for one reply, kind: text, sensitive: true}
+      - {name: invitation, title: Original catalogue invitation, kind: relation, to: mc_invite}
+      - {name: channel_scope, title: Intended marketplace account and category, kind: text}
+      - {name: owner_role, title: Seller uploader and decision maker, kind: text}
+      - {name: master_available, title: Seller has a dated product master, kind: boolean}
+      - {name: rights_confirmed, title: Seller can supply brand and media rights, kind: boolean}
+      - {name: prohibited, title: Requested work outside legitimate scope, kind: boolean}
+    states:
+      states:
+        - {name: invited, explain: The desk has a local intake for possible contact.}
+        - {name: replied, explain: A single requested reply has been prepared for review.}
+        - {name: engaged, explain: The owner agreed and scoped an authorized catalogue service.}
+        - {name: closed, explain: The desk closed the inquiry or engagement., final: true}
+      transitions:
+        - {from: invited, event: prepare, to: replied, guard: "not empty(fields.permission_ref) and not fields.prohibited", by: [system, owner]}
+        - {from: replied, event: engage, to: engaged, guard: "not empty(fields.channel_scope) and not empty(fields.owner_role) and fields.master_available and fields.rights_confirmed and not fields.prohibited", by: [owner]}
+        - {from: invited, event: decline, to: closed, by: [owner]}
+        - {from: replied, event: decline, to: closed, by: [owner]}
+        - {from: engaged, event: close, to: closed, by: [owner]}
+
+  - name: mc_batch
+    title: Catalogue upload batch
+    plural: Catalogue upload batches
+    icon: clipboard
+    title_field: batch_name
+    description: One seller, marketplace, account, category template and file revision with its proposed offers and independently recorded outcomes.
+    fields:
+      - {name: batch_name, title: Batch name, kind: text, required: true}
+      - {name: seller, title: Engaged seller, kind: relation, to: mc_seller, required: true}
+      - {name: customer, title: Organisation to bill, kind: relation, to: organisation}
+      - {name: marketplace, title: Marketplace, kind: select, options: [amazon, flipkart, meesho, other], required: true}
+      - {name: account_ref, title: Exact marketplace seller account ID, kind: text, required: true}
+      - {name: category, title: Exact category key, kind: text, required: true}
+      - {name: master_ref, title: Product master revision reference, kind: text}
+      - {name: template_ref, title: Current category template revision reference, kind: text}
+      - {name: baseline_ref, title: Seller listing export reference for this account, kind: text}
+      - {name: mandate_ref, title: Named uploader and seller authority reference, kind: text, sensitive: true}
+      - {name: scope_ref, title: Accepted scope and fixed fee reference, kind: text}
+      - {name: upload_path, title: Private Files path of the exact candidate upload, kind: text, sensitive: true}
+      - {name: manifest, title: Product and channel mapping, kind: json, sensitive: true}
+      - {name: manifest_source, title: Loaded manifest file revision, kind: json, sensitive: true}
+      - {name: clearance, title: Human decision and frozen upload basis, kind: json, sensitive: true}
+      - {name: ledger, title: Latest accepted seller submission and SKU observations, kind: json, sensitive: true}
+      - {name: considered_count, title: Approved sellable offers, kind: integer}
+      - {name: live_count, title: Offers observed live and matching, kind: integer}
+      - {name: open_count, title: Approved offers without a live match, kind: integer}
+      - {name: findings, title: Reason the candidate is in review, kind: long_text}
+      - {name: handoff_ref, title: Accepted private delivery reference, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: draft, explain: The seller's proposed file needs preflight and owner review.}
+        - {name: held, explain: Fix or isolate the indicated findings before asking the owner again.}
+        - {name: cleared, explain: The seller may use the precise handoff candidate after rechecking the current file and portal.}
+        - {name: handed_off, explain: The seller received the evidence-backed ledger. Later observations can still be recorded.}
+        - {name: retired, explain: This candidate has been withdrawn or replaced., final: true}
+      transitions:
+        - {from: draft, event: hold, to: held, by: [owner, system]}
+        - {from: held, event: revise, to: draft, by: [owner]}
+        - {from: draft, event: clear, to: cleared, guard: "not empty(fields.clearance) and fields.considered_count > 0", by: [owner, system]}
+        - {from: cleared, event: deliver, to: handed_off, guard: "not empty(fields.ledger) and not empty(fields.handoff_ref) and not empty(fields.customer)", by: [owner]}
+        - {from: draft, event: retire, to: retired, by: [owner]}
+        - {from: held, event: retire, to: retired, by: [owner]}
+        - {from: cleared, event: retire, to: retired, by: [owner]}
+        - {from: handed_off, event: retire, to: retired, by: [owner]}

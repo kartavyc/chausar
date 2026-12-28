@@ -1,0 +1,78 @@
+customer:
+  who: Indian manufacturers, wholesalers and independent brands preparing a first catalogue or a seasonal assortment for a marketplace.
+  size: A seller with a product master and dozens to hundreds of sellable SKUs. Start with one small category batch.
+  where: India, in a marketplace and seller account the merchant can operate.
+  buyer: The seller owner or catalogue lead who controls the product master, listing permissions and upload decision.
+  signals:
+    - A new marketplace account is ready but the product master has no consistent category, images or size and colour mapping.
+    - A previous file was accepted for processing while individual listings stayed rejected, suppressed or missing.
+    - A second channel uses a different listing ID for the same product and the seller cannot tell which identity is safe to update.
+  not_for:
+    - Sellers seeking counterfeit, unauthorized brand use, copied media, fabricated compliance claims or somebody else's account access.
+    - Teams that cannot name a seller-side uploader or supply a current category template and product evidence.
+problem:
+  statement: Product data, marketplace identity and actual listing status live in separate files and are easy to confuse during bulk upload.
+  cost: Duplicate offers, an overwritten listing or a suppressed child variant can leave stock unlisted and cost the owner another round of correction.
+  alternatives:
+    - Enter products directly in the marketplace portal and inspect the results one by one.
+    - Use a cataloguing contractor or a bulk catalogue tool. See seller-task for an advertised starting rate and confirm an actual quote for your category.
+outcome:
+  statement: An approved batch with a traceable seller SKU register showing which offers were observed live, which have marketplace problems and which need evidence.
+  measured_by: [covered_skus, active_skus, unresolved_skus, held_batches]
+offer:
+  name: Marketplace catalogue upload review
+  summary: One private pilot batch for a named seller account and category, including a preflight, a reviewed file and a result ledger.
+  deliverables:
+    - {what: A readiness decision and row-specific correction list, by: [validate]}
+    - {what: An approved manifest and file fingerprint for the seller's chosen account and template, by: [approve_batch]}
+    - {what: A SKU-to-listing-ID register with submitted, active, rejected, suppressed or unverified observations, by: [reconcile]}
+  includes:
+    - {what: One agreed review cycle with instructions for correcting failed rows and preserving the original ticket, by: [reconcile]}
+  excludes:
+    - Marketplace login, upload, retry, listing edits, photo production, Ads and inventory management.
+    - Tax classification, legal clearance, exemptions and any promise of marketplace acceptance or sales.
+  cycle: Agree the category, offer count and evidence window. When the seller shares its ticket and listing evidence, review the register and deliver it with a named next step for open rows.
+  pilot: Use one category with at least one ordinary offer and one representative variant family if the assortment has variants.
+pricing:
+  model: One fixed price for a capped pilot batch and one agreed results handoff.
+  components:
+    - {id: batch_review, label: Catalogue batch review and results handoff, kind: fixed, price: batch_fee}
+  guidance:
+    - Count sellable offers rather than parent identifiers when agreeing the row cap and price.
+    - Quote additional channels, photo production or an extra rework cycle separately after measuring the pilot.
+economics:
+  assumptions:
+    - {id: offer_count, label: Sellable offers in a pilot, value: 20, unit: count, source: estimate, note: Compare scoped offers with the final eligible rows in each of the first three batches.}
+    - {id: minutes_each, label: Mapping and proof minutes per offer, value: 8, unit: minutes, source: estimate, note: Log active mapping and result reconciliation time separately from marketplace waiting time.}
+    - {id: coordination, label: Seller review and handoff minutes, value: 45, unit: minutes, source: estimate, note: "Time the preflight walkthrough, approval and evidence handoff for each pilot."}
+    - {id: hourly_cost, label: Desk cost per working hour, value: 450, unit: INR, source: estimate, note: Replace with the desk's fully loaded cost for the people who completed the pilot.}
+    - {id: rework, label: Expected correction minutes per batch, value: 30, unit: minutes, source: estimate, note: Record correction time against the reason and compare the first three batches.}
+  formulas:
+    - {id: direct_minutes, label: Direct minutes per batch, expr: "a.offer_count * a.minutes_each + a.coordination + a.rework", unit: minutes}
+    - {id: labour_cost, label: Direct labour cost, expr: "f.direct_minutes * a.hourly_cost / 60", unit: INR}
+    - {id: contribution, label: Contribution after direct labour, expr: "params.batch_fee - f.labour_cost", unit: INR}
+  sensitivity:
+    - Split the timing by ordinary offers and variants to see whether larger families need a separate quote.
+    - Track seller waiting independently of desk time when comparing turnarounds.
+limits:
+  - id: current-template
+    kind: platform
+    rule: Template requirements and identity paths depend on the selected seller account, marketplace and category.
+    handling: Require the current template and baseline export for that account. Hold a mismatch until the seller reconciles the identifiers or supplies current exemption evidence.
+    sources: [flat-file-errors, exemption-discussion]
+    enforced_by: [batch_basis, seller_controls]
+  - id: evidence-owned
+    kind: ethics
+    rule: The desk prepares listings only for products and images the seller is authorized to use.
+    handling: Decline unauthorized work and ask the seller's accountable people for brand, media and category evidence before review.
+    sources: [exemption-discussion, listing-guide]
+    enforced_by: [seller_controls, content_review]
+  - id: seller-classification
+    kind: professional
+    rule: The seller confirms HSN, GST and required label declarations for its products.
+    handling: Record the seller's signed mapping and use the desk check only to compare entries with that mapping and the category template.
+    sources: [flat-file-errors]
+    enforced_by: [batch_basis, content_review]
+check_before_relying:
+  - The research includes a seller forum and secondary guides. Confirm the current category fields, permitted identifier exceptions and image standards in the seller's portal for each batch.
+  - Marketplace category approvals, product declarations and the tax treatment of goods require seller confirmation. The playbook validates recorded inputs and evidence references.

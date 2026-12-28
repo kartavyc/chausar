@@ -1,0 +1,83 @@
+note: Fictional merchants, account IDs and category evidence.
+records:
+  - ref: kite-seller
+    type: mc_seller
+    state: engaged
+    fields:
+      seller_name: "Kite Cloth Works"
+      channel_scope: "Flipkart / KITE-IND"
+      owner_role: "Catalogue manager"
+      master_available: true
+      rights_confirmed: true
+      permission_ref: "KITE-SELLER-PERMISSION"
+      prohibited: false
+  - ref: kite-batch
+    type: mc_batch
+    state: draft
+    fields:
+      batch_name: "Kite catalogue pilot"
+      marketplace: "flipkart"
+      account_ref: "KITE-IND"
+      category: "CLOTH-BAG"
+      master_ref: "KITE-MASTER-2"
+      template_ref: "KITE-T17"
+      baseline_ref: "KITE-BASE-4"
+      mandate_ref: "KITE-OPERATOR-1"
+      scope_ref: "KITE-SCOPE-7"
+      upload_path: "kite/pilot.csv"
+      manifest:
+        marketplace: "flipkart"
+        account: "KITE-IND"
+        category: "CLOTH-BAG"
+        master: "KITE-MASTER-2"
+        template: "KITE-T17"
+        baseline_ref: "KITE-BASE-4"
+        file_sha256: "68a8bb019ae6d04f0c8819e051150a2520b8e7b9376ac49def610e5f7e088bcd"
+        checked_on: "2027-01-01"
+        valid_through: "2027-01-08"
+        category_ref: "KITE-CAT-1"
+        tax_ref: "KITE-TAX-2"
+        label_ref: "KITE-PACK-2"
+        rules: {"title_limit": 110, "image_min": 1, "image_max": 4, "required_attributes": ["material"], "variant_axes": ["colour", "size"], "tax_pairs": {"6204": [500], "4202": [1800]}}
+        baseline:
+          - {"sku": "KITE-1", "listing_id": "OTHER-101", "gtin": "8901234567869"}
+        rows:
+          - {"sku": "KITE-1", "action": "update", "brand": "Basting Kite", "title": "Basting Kite cotton carry bag KITE-1", "product_ref": "KITE-1-PACK", "rights_ref": "BASTING-KITE-RIGHTS-4", "media_check_ref": "KITE-1-MEDIA-2", "price_stock_ref": "KITE-1-PRICE-STOCK-3", "attributes": {"material": "Cotton"}, "hsn": "4202", "gst_bps": 1800, "price_minor": 79900, "mrp_minor": 94900, "stock": 8, "stock_through": "2027-01-08", "images": ["KITE-1-FRONT", "KITE-1-LABEL"], "gtin": "8901234567869", "listing_id": "RIGHT-101", "parent": "KITE", "options": {"colour": "Blue", "size": "Small"}}
+          - {"sku": "KITE-2", "action": "create", "brand": "Basting Kite", "title": "Basting Kite cotton carry bag KITE-2", "product_ref": "KITE-2-PACK", "rights_ref": "BASTING-KITE-RIGHTS-4", "media_check_ref": "KITE-2-MEDIA-2", "price_stock_ref": "KITE-2-PRICE-STOCK-3", "attributes": {"material": "Cotton"}, "hsn": "4202", "gst_bps": 1800, "price_minor": 79900, "mrp_minor": 94900, "stock": 8, "stock_through": "2027-01-08", "images": ["KITE-2-FRONT", "KITE-2-LABEL"], "gtin": "08901234567869", "parent": "KITE", "options": {"colour": "blue", "size": "small"}}
+          - {"sku": "kite-1", "action": "create", "brand": "Basting Kite", "title": "Basting Kite cotton carry bag kite-1", "product_ref": "kite-1-PACK", "rights_ref": "BASTING-KITE-RIGHTS-4", "media_check_ref": "kite-1-MEDIA-2", "price_stock_ref": "kite-1-PRICE-STOCK-3", "attributes": {"material": "Cotton"}, "hsn": "4202", "gst_bps": 1800, "price_minor": 79900, "mrp_minor": 94900, "stock": 8, "stock_through": "2027-01-08", "images": ["kite-1-FRONT", "kite-1-LABEL"], "gtin": "8901234567852"}
+      seller: "kite-seller"
+  - ref: kite-copy
+    type: mc_batch
+    state: draft
+    fields:
+      batch_name: "Duplicate Kite review"
+      marketplace: "flipkart"
+      account_ref: "KITE-IND"
+      category: "CLOTH-BAG"
+      master_ref: "KITE-MASTER-2"
+      template_ref: "KITE-T17"
+      baseline_ref: "KITE-BASE-4"
+      mandate_ref: "KITE-OPERATOR-1"
+      scope_ref: "KITE-SCOPE-7"
+      upload_path: "kite/pilot.csv"
+      manifest:
+        marketplace: "flipkart"
+        account: "KITE-IND"
+        category: "CLOTH-BAG"
+        master: "KITE-MASTER-2"
+        template: "KITE-T17"
+        baseline_ref: "KITE-BASE-4"
+        file_sha256: "68a8bb019ae6d04f0c8819e051150a2520b8e7b9376ac49def610e5f7e088bcd"
+        checked_on: "2027-01-01"
+        valid_through: "2027-01-08"
+        category_ref: "KITE-CAT-1"
+        tax_ref: "KITE-TAX-2"
+        label_ref: "KITE-PACK-2"
+        rules: {"title_limit": 110, "image_min": 1, "image_max": 4, "required_attributes": ["material"], "variant_axes": ["colour", "size"], "tax_pairs": {"6204": [500], "4202": [1800]}}
+        baseline:
+          - {"sku": "KITE-1", "listing_id": "OTHER-101", "gtin": "8901234567869"}
+        rows:
+          - {"sku": "KITE-1", "action": "update", "brand": "Basting Kite", "title": "Basting Kite cotton carry bag KITE-1", "product_ref": "KITE-1-PACK", "rights_ref": "BASTING-KITE-RIGHTS-4", "media_check_ref": "KITE-1-MEDIA-2", "price_stock_ref": "KITE-1-PRICE-STOCK-3", "attributes": {"material": "Cotton"}, "hsn": "4202", "gst_bps": 1800, "price_minor": 79900, "mrp_minor": 94900, "stock": 8, "stock_through": "2027-01-08", "images": ["KITE-1-FRONT", "KITE-1-LABEL"], "gtin": "8901234567869", "listing_id": "RIGHT-101", "parent": "KITE", "options": {"colour": "Blue", "size": "Small"}}
+          - {"sku": "KITE-2", "action": "create", "brand": "Basting Kite", "title": "Basting Kite cotton carry bag KITE-2", "product_ref": "KITE-2-PACK", "rights_ref": "BASTING-KITE-RIGHTS-4", "media_check_ref": "KITE-2-MEDIA-2", "price_stock_ref": "KITE-2-PRICE-STOCK-3", "attributes": {"material": "Cotton"}, "hsn": "4202", "gst_bps": 1800, "price_minor": 79900, "mrp_minor": 94900, "stock": 8, "stock_through": "2027-01-08", "images": ["KITE-2-FRONT", "KITE-2-LABEL"], "gtin": "08901234567869", "parent": "KITE", "options": {"colour": "blue", "size": "small"}}
+          - {"sku": "kite-1", "action": "create", "brand": "Basting Kite", "title": "Basting Kite cotton carry bag kite-1", "product_ref": "kite-1-PACK", "rights_ref": "BASTING-KITE-RIGHTS-4", "media_check_ref": "kite-1-MEDIA-2", "price_stock_ref": "kite-1-PRICE-STOCK-3", "attributes": {"material": "Cotton"}, "hsn": "4202", "gst_bps": 1800, "price_minor": 79900, "mrp_minor": 94900, "stock": 8, "stock_through": "2027-01-08", "images": ["kite-1-FRONT", "kite-1-LABEL"], "gtin": "8901234567852"}
+      seller: "kite-seller"

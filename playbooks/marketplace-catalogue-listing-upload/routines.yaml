@@ -1,0 +1,6 @@
+routines:
+  - id: review-seller-opt-ins
+    title: Review marketplace seller inquiries
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-seller-requests}
+    why: Group seller-initiated enquiries into one weekly review so the owner can examine each original request.

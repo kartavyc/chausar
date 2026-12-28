@@ -1,0 +1,59 @@
+note: Fictional merchants, account IDs and category evidence.
+records:
+  - ref: basting-seller
+    type: mc_seller
+    state: engaged
+    fields:
+      seller_name: "Basting Cloth Works"
+      channel_scope: "Meesho / BAST-IND"
+      owner_role: "Catalogue manager"
+      master_available: true
+      rights_confirmed: true
+      permission_ref: "BASTING-SELLER-PERMISSION"
+      prohibited: false
+  - ref: basting-batch
+    type: mc_batch
+    state: draft
+    fields:
+      batch_name: "Basting catalogue pilot"
+      marketplace: "meesho"
+      account_ref: "BAST-IND"
+      category: "CLOTH-BAG"
+      master_ref: "BASTING-MASTER-2"
+      template_ref: "BASTING-T17"
+      baseline_ref: "BASTING-BASE-4"
+      mandate_ref: "BASTING-OPERATOR-1"
+      scope_ref: "BASTING-SCOPE-7"
+      upload_path: "basting/pilot.csv"
+      manifest:
+        marketplace: "meesho"
+        account: "BAST-IND"
+        category: "CLOTH-BAG"
+        master: "BASTING-MASTER-2"
+        template: "BASTING-T17"
+        baseline_ref: "BASTING-BASE-4"
+        file_sha256: "c8c20a02deefc8349cddcab34878f8784ea44fdf99f0aacc0a299dfb7cccfc5a"
+        checked_on: "2027-01-01"
+        valid_through: "2027-01-08"
+        category_ref: "BASTING-CAT-1"
+        tax_ref: "BASTING-TAX-2"
+        label_ref: "BASTING-PACK-2"
+        rules: {"title_limit": 110, "image_min": 1, "image_max": 4, "required_attributes": ["material"], "variant_axes": ["colour", "size"], "tax_pairs": {"6204": [500], "4202": [1800]}}
+        baseline: []
+        rows:
+          - {"sku": "BAST-OK", "action": "create", "brand": "Basting Kite", "title": "Basting Kite cotton carry bag BAST-OK", "product_ref": "BAST-OK-PACK", "rights_ref": "BASTING-KITE-RIGHTS-4", "media_check_ref": "BAST-OK-MEDIA-2", "price_stock_ref": "BAST-OK-PRICE-STOCK-3", "attributes": {"material": "Cotton"}, "hsn": "4202", "gst_bps": 1800, "price_minor": 79900, "mrp_minor": 94900, "stock": 8, "stock_through": "2027-01-08", "images": ["BAST-OK-FRONT", "BAST-OK-LABEL"], "gtin": "8901234567869"}
+          - {"sku": "BAST-01", "action": "create", "brand": "Basting Kite", "title": "Basting Kite cotton carry bag BAST-01", "product_ref": "BAST-01-PACK", "rights_ref": "BASTING-KITE-RIGHTS-4", "media_check_ref": "", "price_stock_ref": "BAST-01-PRICE-STOCK-3", "attributes": {}, "hsn": "42", "gst_bps": 1800, "price_minor": 120000, "mrp_minor": 94900, "stock": 8, "stock_through": "2026-12-25", "images": [], "exemption": {"ref": "BAST-PENDING", "brand": "Another Brand", "account": "BAST-IND", "marketplace": "meesho", "category": "CLOTH-BAG", "approved": false, "valid_through": "2027-01-08"}}
+      seller: "basting-seller"
+  - ref: unsafe-seller
+    type: mc_seller
+    state: invited
+    fields:
+      seller_name: "Fictional Label Request"
+      prohibited: true
+  - ref: uninvited
+    type: mc_invite
+    state: waiting
+    fields:
+      seller_name: "Uninvited Sample Store"
+      contact: "Uma Sen"
+      email: "uma@uninvited-catalogue.example"

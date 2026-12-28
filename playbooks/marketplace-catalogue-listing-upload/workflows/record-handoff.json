@@ -1,0 +1,241 @@
+{
+  "id": "record-handoff",
+  "title": "Record the catalogue results handoff",
+  "summary": "Record the desk owner’s attestation that the seller received the specific reviewed register and any open SKU follow-ups.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Cleared catalogue batch ID",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the catalogue desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the reviewed batch and delivered result reference",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "ready",
+        "kind": "condition",
+        "title": "Has the seller received an evidenced result ledger?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "mc_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "eq",
+              "to": "cleared"
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.ledger }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.handoff_ref }}",
+              "op": "not_empty"
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.customer }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "confirm",
+        "kind": "human",
+        "title": "Confirm private delivery and open follow-ups",
+        "config": {
+          "question": "Did the seller receive the reviewed register and agree who follows up each open SKU?",
+          "details": "Handoff {{ nodes.batch.output.fields.handoff_ref }} | report {{ nodes.batch.output.fields.ledger.report_ref }} | platform ticket {{ nodes.batch.output.fields.ledger.ticket }} | open SKUs {{ nodes.batch.output.fields.open_count }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record the completed handoff"
+            },
+            {
+              "id": "hold",
+              "label": "Leave the handoff open"
+            }
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "latest",
+        "kind": "tool",
+        "title": "Check the register and reference still match",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "same",
+        "kind": "condition",
+        "title": "Does the approved handoff still describe this version?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.latest.output.state }}",
+              "op": "eq",
+              "to": "cleared"
+            },
+            {
+              "value": "{{ nodes.latest.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.batch.output.version }}"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        }
+      },
+      {
+        "id": "deliver",
+        "kind": "tool",
+        "title": "Record the seller’s results handoff",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "deliver"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 200
+        }
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "Check the reviewed register, billing organisation and seller’s private receipt",
+        "config": {},
+        "position": {
+          "x": 640,
+          "y": 200
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The catalogue service handoff is recorded",
+        "config": {},
+        "position": {
+          "x": 960,
+          "y": 200
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "batch",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "ready",
+        "to": "confirm",
+        "port": "yes"
+      },
+      {
+        "from": "ready",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "confirm",
+        "to": "latest",
+        "port": "confirm"
+      },
+      {
+        "from": "confirm",
+        "to": "stop",
+        "port": "hold"
+      },
+      {
+        "from": "latest",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "same",
+        "to": "deliver",
+        "port": "yes"
+      },
+      {
+        "from": "same",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "ready"
+      },
+      {
+        "from": "latest",
+        "to": "same"
+      },
+      {
+        "from": "deliver",
+        "to": "done"
+      }
+    ]
+  }
+}

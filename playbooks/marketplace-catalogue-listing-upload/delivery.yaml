@@ -1,0 +1,119 @@
+steps:
+  - id: intake
+    title: Scope one seller account and category
+    owner: owner
+    consumes: [mc_seller.channel_scope, mc_seller.owner_role, mc_seller.master_available, mc_seller.rights_confirmed]
+    produces: [mc_batch.batch_name, mc_batch.seller, mc_batch.marketplace, mc_batch.account_ref, mc_batch.category, mc_batch.master_ref, mc_batch.template_ref, mc_batch.baseline_ref, mc_batch.mandate_ref, mc_batch.scope_ref, mc_batch.customer]
+    checks: [seller_controls, batch_basis]
+    how: Agree a pilot with the seller's designated operator and identify the exact selling account and category. Have that operator provide the latest template, the dated listing baseline and the owner-approved product master.
+    if_fails: Keep the batch in draft and request the missing record. Decline counterfeit goods, unauthorized brands and manufactured claims.
+  - id: map
+    title: Map products and candidate file
+    owner: offer-reader
+    consumes: [intake]
+    produces: [mc_batch.upload_path, mc_batch.manifest, mc_batch.manifest_source]
+    workflow: load-manifest#save
+    checks: [content_review]
+    how: Map each sellable offer by SKU to a create or update and connect complete variant families. Draft factual wording and present it to the owner. The seller provides the workbook, declared product values and supporting evidence. The desk owner saves the final candidate in private Files, checks each workbook row and records the fingerprint on the manifest.
+    if_fails: Prevent upload of a collision or unconfirmed family. Correct the source first or formally split blocked offers from the pilot while preserving complete families and the agreed scope.
+  - id: validate
+    title: Test the proposed file against the product and category evidence
+    owner: owner
+    consumes: [map]
+    produces: [mc_batch.findings]
+    workflow: review-upload#preflight
+    checks: [batch_basis, content_review]
+    how: Run the review without a seller clearance reference. Read the individual findings or inspect the private ready packet. Compare the account baseline, exact seller and marketplace identifiers, barcode or confirmed exemption, template fields, pictures and variant axes.
+    if_fails: Tell the seller which SKU or reference conflicts. Replace a changed workbook or template with another candidate and keep the earlier proof where it can be found.
+  - id: approve_batch
+    title: Clear the specific upload file
+    owner: owner
+    consumes: [validate]
+    produces: [mc_batch.clearance, mc_batch.considered_count, mc_batch.open_count]
+    workflow: review-upload#decision
+    checks: [batch_basis, content_review]
+    approval: true
+    how: Compare the rendered packet to the seller's current workbook and signed decision for the account, category and file fingerprint. Run the workflow with that decision reference and confirm only if the packet still describes the same upload.
+    if_fails: Withhold review if the evidence or bytes changed. Ask the seller to confirm the revised candidate before clearing it.
+  - id: submit
+    title: Apply the approved upload in the seller portal
+    owner: client
+    consumes: [approve_batch]
+    produces: []
+    checks: [approved_candidate]
+    approval: true
+    how: Have the seller use their own portal and verify the downloaded bytes, account, category, template, stock and baseline immediately before submitting. Preserve the upload ticket, timestamp and returned file. The desk reruns the review on the cleared record before handover.
+    if_fails: Stop if the marketplace might have processed an upload. Inspect the original ticket and current listing status before making any separate retry decision.
+  - id: reconcile
+    title: Distinguish upload processing from verified live listings
+    owner: owner
+    consumes: [submit]
+    produces: [mc_batch.ledger, mc_batch.live_count, mc_batch.open_count, mc_batch.handoff_ref]
+    workflow: reconcile-upload#record
+    approval: true
+    how: With the seller, pair the report and the dated seller status and storefront capture with each approved SKU. Save the normalized seller observation and run reconciliation. Hand over the register privately with the owner and next step for each unresolved row.
+    if_fails: Keep missing, delayed, rejected, suppressed and mismatched SKUs open. Ask for the exact evidence against the original ticket. Open a new reviewed batch if another upload is agreed.
+checks:
+  - id: seller_controls
+    title: Seller controls its products and upload access
+    applies_to: mc_seller
+    kind: rule
+    severity: block
+    rule: "state == 'engaged' and fields.master_available and fields.rights_confirmed and not fields.prohibited and not empty(fields.owner_role)"
+    fail: Confirm the engaged seller, product master, rights and named uploader.
+  - id: batch_basis
+    title: Account, template, sources and mandate are recorded
+    applies_to: mc_batch
+    kind: rule
+    severity: block
+    rule: "not empty(fields.account_ref) and not empty(fields.category) and not empty(fields.master_ref) and not empty(fields.template_ref) and not empty(fields.baseline_ref) and not empty(fields.mandate_ref) and not empty(fields.scope_ref) and not empty(fields.upload_path)"
+    fail: Record the seller mandate and matching sources before upload review.
+  - id: approved_candidate
+    title: The owner cleared a scoped candidate
+    applies_to: mc_batch
+    kind: rule
+    severity: block
+    rule: "in(state, ['cleared', 'handed_off']) and not empty(fields.clearance) and fields.considered_count > 0"
+    fail: Wait for the desk review and reopen the exact approved file before submitting.
+  - id: content_review
+    title: Seller approves the product claims and workbook mapping
+    applies_to: mc_batch
+    kind: judge
+    severity: warn
+    rubric:
+      - Compare the title, descriptive copy, package details and images to the actual product. Hold unsupported certification claims, wrong variant imagery and unverified use of a brand.
+      - Verify that the file maps the current template and the account category, including any control rows, required attributes, baseline and seller tax decision. Confirm seller authorization before using an exemption.
+    fail: Ask the seller to confirm the content, product evidence and exact category workbook.
+evidence:
+  - {id: candidate, kind: file, what: "The named upload file, SHA-256 and Files version, and seller review.", proves: The seller reviewed one exact account and file revision., required_for: [approve_batch, submit]}
+  - {id: receipt, kind: record, what: Original upload ticket and dated listing observations mapped to the expected offers., proves: Each offer has a recorded result or an explicit evidence gap., required_for: [reconcile]}
+exceptions:
+  - id: blocked-offers
+    when: A candidate contains missing readiness evidence or conflicting SKU, barcode or variant assignments.
+    detect: {type: mc_batch, state: held}
+    action: Read the findings and ask the seller to reconcile source rows. Use a newly reviewed file for a scoped clean subset when the seller agrees.
+    handled_by: owner
+    raise_after_hours: 24
+  - id: rights-denied
+    when: No seller authorization is available for a brand, photo or category.
+    action: Decline the affected scope and request only the documents needed to confirm genuine authority.
+    handled_by: owner
+  - id: missing-results
+    when: A ticket or seller view leaves some offers without a verified match.
+    detect: {type: mc_batch, if: "in(state, ['cleared', 'handed_off']) and fields.open_count > 0"}
+    action: Check the existing portal ticket. Record the exact status and request a new observation when the marketplace responds.
+    handled_by: owner
+    raise_after_hours: 24
+  - id: changed-template
+    when: The template, product master, approval window, photo or upload file changes.
+    action: Pause use of the candidate. Refresh the sources and ask the seller to check and approve a fresh file fingerprint.
+    handled_by: owner
+  - id: suppressed-after-review
+    when: The marketplace suppresses a previously active offer.
+    action: Record new dated evidence under the original ticket. Give the seller the reason and the affected SKU and use a new approval to prepare a correction.
+    handled_by: owner
+first_delivery:
+  - Agree the named seller account, category, offer limit, fee and authorized operator in writing.
+  - Ask for the master, template and a dated current listing baseline. Start with a representative family and one standalone offer where possible.
+  - Run preflight, inspect the workbook and collect the exact seller approval before handing off the fingerprinted file.
+  - Wait for the original seller ticket and listing evidence. Review the SKU results and share the private ledger with unresolved rows clearly shown.

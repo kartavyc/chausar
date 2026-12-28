@@ -1,0 +1,443 @@
+{
+  "id": "reconcile-upload",
+  "title": "Reconcile a marketplace upload",
+  "summary": "Match a seller observation to the frozen upload approval and show the owner an evidence-backed SKU register.",
+  "definition": {
+    "settings": {
+      "max_running": 1,
+      "when_busy": "queue"
+    },
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Cleared catalogue batch ID",
+        "kind": "text",
+        "required": true
+      },
+      {
+        "id": "report_path",
+        "label": "Private Files path of the normalized seller observation JSON",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Start from the catalogue desk",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the frozen upload and previous results",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "approved",
+        "kind": "condition",
+        "title": "Does this batch have an approved candidate?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "mc_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "in",
+              "to": [
+                "cleared",
+                "handed_off"
+              ]
+            },
+            {
+              "value": "{{ nodes.batch.output.archived }}",
+              "op": "eq",
+              "to": false
+            },
+            {
+              "value": "{{ nodes.batch.output.fields.clearance }}",
+              "op": "not_empty"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        }
+      },
+      {
+        "id": "approval_check",
+        "kind": "tool",
+        "title": "Check the frozen approval is usable",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "check": "approved_candidate"
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 0
+        }
+      },
+      {
+        "id": "has_clearance",
+        "kind": "condition",
+        "title": "Was this upload reviewed?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.approval_check.output.pass }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        }
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Read the seller observation",
+        "config": {
+          "tool": "files.read",
+          "input": {
+            "path": "{{ trigger.report_path }}",
+            "encoding": "text"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 200
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "match",
+        "kind": "code",
+        "title": "Reconcile every expected sellable SKU against the receipt",
+        "config": {
+          "code": "const { batch, report, file, now } = input;\nlet receipt;\ntry {\n  receipt = JSON.parse(report);\n} catch {\n  return { ok: false, reason: 'Supply a valid normalized seller observation JSON file.' };\n}\nfunction canonical(value) {\n  if (Array.isArray(value)) return value.map(canonical);\n  if (value && typeof value === 'object')\n    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));\n  return value;\n}\nconst clearance = batch.fields.clearance;\nconst old = batch.fields.ledger;\nconst refuse = reason => ({ ok: false, reason });\nconst token = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value);\nconst isText = value => typeof value === 'string' && value.trim().length > 0;\nconst plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);\nconst time = value => typeof value === 'string' && /T.*(?:Z|[+-]\\d{2}:\\d{2})$/.test(value) ? Date.parse(value) : NaN;\nconst basis = clearance?.basis;\nif (!basis || !clearance.approval || !Array.isArray(basis.manifest?.rows))\n  return refuse('Recover the frozen upload approval before accepting an observation.');\nif (!plain(receipt) || receipt.marketplace !== basis.marketplace || receipt.account !== basis.account ||\n    receipt.file_sha256 !== basis.sha256 || receipt.template !== basis.template ||\n    !token(receipt.ticket) || !isText(receipt.report_ref) || !Array.isArray(receipt.rows) || receipt.rows.length > 40)\n  return refuse('Use the exact seller account, template, file fingerprint, ticket and report evidence for this approval.');\nconst submitted = time(receipt.submitted_at);\nconst observed = time(receipt.observed_at);\nconst approvalTime = time(clearance.approved_at);\nconst deadline = date => Date.parse(date + 'T23:59:59.999Z');\nconst expires = Math.min(deadline(basis.manifest.valid_through), ...basis.manifest.rows.flatMap(row =>\n  [deadline(row.stock_through), ...(row.exemption ? [deadline(row.exemption.valid_through)] : [])]));\nif (!(submitted >= approvalTime && submitted <= expires && observed >= submitted && observed <= time(now)))\n  return refuse('Check the zoned approval, submission and observation times against the approved review window.');\nif (old && (receipt.ticket !== old.ticket || submitted !== time(old.submitted_at)))\n  return refuse('This batch already has a submission. Reconcile its original ticket and review any resubmission as a new batch.');\n\nconst expected = new Map(basis.manifest.rows.map(row => [row.sku, row]));\nconst reported = new Map();\nconst listingIds = new Set();\nfor (const item of receipt.rows) {\n  if (!plain(item) || !expected.has(item.sku) || reported.has(item.sku))\n    return refuse('The report contains a foreign or duplicate SKU. Reconcile the report before replacing the current ledger.');\n  if (!['pending', 'rejected', 'suppressed', 'active'].includes(item.status) ||\n      (item.status !== 'pending' && !isText(item.evidence)) ||\n      (['rejected', 'suppressed'].includes(item.status) && !isText(item.reason)) ||\n      (item.status === 'active' && (!token(item.listing_id) || !plain(item.observed))) ||\n      (item.listing_id != null && (!token(item.listing_id) || !isText(item.evidence))) ||\n      (item.url != null && (typeof item.url !== 'string' || !/^https:\\/\\/[A-Za-z0-9.-]+(?:\\/[^\\s<>]*)?$/.test(item.url))))\n    return refuse('Record a supported result, evidence reference, and the marketplace reason for any rejection or suppression.');\n  if (item.listing_id != null) {\n    const key = item.listing_id.toUpperCase();\n    if (listingIds.has(key)) return refuse('The report maps the same marketplace listing ID to more than one offer.');\n    listingIds.add(key);\n  }\n  reported.set(item.sku, item);\n}\nlet live = 0;\nconst rows = [];\nfor (const row of basis.manifest.rows) {\n  const item = reported.get(row.sku);\n  const previous = old?.rows.find(entry => entry.sku === row.sku);\n  const expectedId = row.listing_id ?? previous?.listing_id;\n  if (!item) {\n    rows.push({ sku: row.sku, listing_id: expectedId ?? '', status: 'unverified',\n      reason: 'SKU omitted from the supplied observation. Check the original ticket and seller listing view.', evidence: '' });\n    continue;\n  }\n  let status = item.status;\n  let reason = item.reason ?? '';\n  const candidateId = item.listing_id ?? expectedId ?? '';\n  const baselineOwner = basis.manifest.baseline.find(entry => entry.listing_id.toUpperCase() === candidateId.toUpperCase());\n  if ((expectedId && item.listing_id && expectedId !== item.listing_id) ||\n      (baselineOwner && baselineOwner.sku !== row.sku) ||\n      (candidateId && old?.rows.some(entry => entry.sku !== row.sku && entry.listing_id.toUpperCase() === candidateId.toUpperCase()))) {\n    status = 'mismatch';\n    reason = 'Marketplace listing ID ' + item.listing_id + ' conflicts with the approved mapping, baseline or earlier recorded result.';\n  } else if (status === 'active') {\n    const actual = item.observed;\n    const axes = basis.manifest.rules.variant_axes;\n    const sameVariant = row.parent == null ? actual.parent == null && actual.options == null :\n      actual.parent === row.parent && plain(actual.options) &&\n      Object.keys(actual.options).length === axes.length && axes.every(axis => actual.options[axis] === row.options[axis]);\n    const differences = [];\n    if (actual.title !== row.title) differences.push('title');\n    if (actual.brand !== row.brand) differences.push('brand');\n    if (actual.category !== basis.category) differences.push('category');\n    if (!sameVariant) differences.push('parent or variant options');\n    if (actual.price_minor !== row.price_minor) differences.push('price (expected ' + row.price_minor +\n      ' paise, observed ' + (Number.isSafeInteger(actual.price_minor) ? actual.price_minor + ' paise' : 'missing') + ')');\n    if (actual.stock !== row.stock) differences.push('stock (expected ' + row.stock +\n      ', observed ' + (Number.isSafeInteger(actual.stock) ? actual.stock : 'missing') + ')');\n    if (!differences.length) {\n      live += 1;\n      reason = 'Seller status and storefront values match the approved offer.';\n    } else {\n      status = 'mismatch';\n      reason = 'The storefront differs from the reviewed offer: ' + differences.join(', ') + '.';\n    }\n  } else if (status === 'pending') {\n    reason = 'Check the original ticket when processing completes.';\n  }\n  rows.push({ sku: row.sku, listing_id: status === 'mismatch' && expectedId ? expectedId : candidateId,\n    reported_id: item.listing_id ?? '', status, reason, evidence: item.evidence ?? '',\n    url: status === 'active' ? item.url ?? '' : '', observed: item.observed ?? null });\n}\nconst ledger = {\n  ticket: receipt.ticket, report_ref: receipt.report_ref, submitted_at: receipt.submitted_at,\n  observed_at: receipt.observed_at, normalized_file: file.path, file_revision: file.version, file_sha256: file.sha256, rows\n};\nif (old && JSON.stringify(canonical(ledger)) === JSON.stringify(canonical(old)))\n  return { ok: true, duplicate: true, ledger, live, open: rows.length - live };\nif (old && (observed <= time(old.observed_at) || old.report_ref === receipt.report_ref))\n  return refuse('Preserve the current ledger until the seller supplies a distinct, newer capture.');\nreturn { ok: true, duplicate: false, ledger, live, open: rows.length - live };\n",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "report": "{{ nodes.report.output.text }}",
+            "file": "{{ nodes.report.output.file }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 200
+        }
+      },
+      {
+        "id": "trusted",
+        "kind": "condition",
+        "title": "Does the seller observation belong to this upload?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result.ok }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 200
+        }
+      },
+      {
+        "id": "ledger",
+        "kind": "tool",
+        "title": "Render the private SKU evidence register",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "result-ledger",
+            "with": {
+              "basis": "{{ nodes.batch.output.fields.clearance.basis }}",
+              "ledger": "{{ nodes.match.output.result.ledger }}",
+              "live": "{{ nodes.match.output.result.live }}",
+              "open": "{{ nodes.match.output.result.open }}"
+            }
+          }
+        },
+        "position": {
+          "x": 960,
+          "y": 200
+        }
+      },
+      {
+        "id": "replay",
+        "kind": "condition",
+        "title": "Was this observation already recorded?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.match.output.result.duplicate }}",
+              "op": "eq",
+              "to": true
+            }
+          ]
+        },
+        "position": {
+          "x": 1280,
+          "y": 200
+        }
+      },
+      {
+        "id": "record",
+        "kind": "human",
+        "title": "Accept the result evidence",
+        "config": {
+          "question": "Accept this dated seller report for {{ nodes.batch.output.fields.batch_name }}?",
+          "details": "{{ nodes.ledger.output.body }}",
+          "choices": [
+            {
+              "id": "confirm",
+              "label": "Record reviewed evidence"
+            },
+            {
+              "id": "hold",
+              "label": "Keep the current register"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 400
+        }
+      },
+      {
+        "id": "save",
+        "kind": "tool",
+        "title": "Save the evidence register and coverage counts together",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "ledger": "{{ nodes.match.output.result.ledger }}",
+              "live_count": "{{ nodes.match.output.result.live }}",
+              "open_count": "{{ nodes.match.output.result.open }}"
+            }
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 400
+        },
+        "on_error": "branch"
+      },
+      {
+        "id": "refused",
+        "kind": "human",
+        "title": "Read the reason the observation was refused",
+        "config": {
+          "question": "Obtain a corrected seller capture before recording a result.",
+          "details": "{{ nodes.match.output.result.reason }}",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Review the evidence with the seller"
+            }
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 400
+        }
+      },
+      {
+        "id": "stop",
+        "kind": "end",
+        "title": "Recover the immutable approved upload before reviewing a report",
+        "config": {},
+        "position": {
+          "x": 960,
+          "y": 400
+        }
+      },
+      {
+        "id": "missing",
+        "kind": "end",
+        "title": "Save the seller evidence in private Files using the observation format",
+        "config": {},
+        "position": {
+          "x": 1280,
+          "y": 400
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "end",
+        "title": "Ask the seller for evidence for the exact approved submission and run again",
+        "config": {},
+        "position": {
+          "x": 0,
+          "y": 600
+        }
+      },
+      {
+        "id": "withheld",
+        "kind": "end",
+        "title": "Keep the existing accepted result unchanged",
+        "config": {},
+        "position": {
+          "x": 320,
+          "y": 600
+        }
+      },
+      {
+        "id": "changed",
+        "kind": "end",
+        "title": "The batch was edited while the evidence was in review. Reopen and confirm the newest result",
+        "config": {},
+        "position": {
+          "x": 640,
+          "y": 600
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "Use the reviewed register and follow up open SKUs against the original ticket",
+        "config": {},
+        "position": {
+          "x": 960,
+          "y": 600
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "batch",
+        "to": "stop",
+        "port": "error"
+      },
+      {
+        "from": "approved",
+        "to": "approval_check",
+        "port": "yes"
+      },
+      {
+        "from": "approved",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "has_clearance",
+        "to": "report",
+        "port": "yes"
+      },
+      {
+        "from": "has_clearance",
+        "to": "stop",
+        "port": "no"
+      },
+      {
+        "from": "report",
+        "to": "missing",
+        "port": "error"
+      },
+      {
+        "from": "trusted",
+        "to": "ledger",
+        "port": "yes"
+      },
+      {
+        "from": "trusted",
+        "to": "refused",
+        "port": "no"
+      },
+      {
+        "from": "replay",
+        "to": "done",
+        "port": "yes"
+      },
+      {
+        "from": "replay",
+        "to": "record",
+        "port": "no"
+      },
+      {
+        "from": "record",
+        "to": "save",
+        "port": "confirm"
+      },
+      {
+        "from": "record",
+        "to": "withheld",
+        "port": "hold"
+      },
+      {
+        "from": "save",
+        "to": "changed",
+        "port": "error"
+      },
+      {
+        "from": "refused",
+        "to": "fix",
+        "port": "noted"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "approved"
+      },
+      {
+        "from": "approval_check",
+        "to": "has_clearance"
+      },
+      {
+        "from": "report",
+        "to": "match"
+      },
+      {
+        "from": "match",
+        "to": "trusted"
+      },
+      {
+        "from": "ledger",
+        "to": "replay"
+      },
+      {
+        "from": "save",
+        "to": "done"
+      }
+    ]
+  }
+}
