@@ -1,27 +1,16 @@
 import { Search, Users } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ActiveRun, Conversation } from "@/contracts";
 import { useAction } from "@/engine";
 import { agentName } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
+import { ChannelRoster, ReviewRosterRemoval, rosterLimit } from "@/features/channel-roster/roster";
 import { useTaskSearch } from "@/features/work/task-search";
 import { ChecklistEntry, CheckItem, checklistItem } from "./checklist";
 import { NewTask } from "@/features/work/new-task";
 import { taskWords } from "@/features/work/words";
 import { t } from "@/i18n";
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  ErrorNote,
-  Field,
-  IconButton,
-  Input,
-  List,
-  Load,
-  Row,
-  StateLabel,
-} from "@/kit";
+import { Button, Dialog, ErrorNote, Field, IconButton, Input, List, Load, Row, StateLabel } from "@/kit";
 import { useAsleep } from "@/shell/asleep";
 import { openPanel } from "@/shell/panel";
 import { useAgentAccess, useCan, useConversationAccess } from "@/shell/role";
@@ -34,8 +23,7 @@ export function TeamButton({ conversation: c }: { conversation?: Conversation })
   const can = useCan();
   const access = useAgentAccess();
   const { team } = useAgents();
-  if (!c && (!can("conversations.create") || team.filter((a) => access([a.id], "chat")).length < 2))
-    return null;
+  if (!c && (!can("conversations.create") || !team.some((a) => access([a.id], "chat")))) return null;
   if (c?.kind === "work" || c?.kind === "side") return null;
   const close = () => setShow(null);
   return (
@@ -47,14 +35,7 @@ export function TeamButton({ conversation: c }: { conversation?: Conversation })
           {t("New team chat")}
         </Button>
       )}
-      {show === "team" && (
-        <Team
-          key={c?.channel_id ? JSON.stringify(c.agent_ids) : c?.id}
-          c={c}
-          close={close}
-          newTask={() => setShow("task")}
-        />
-      )}
+      {show === "team" && <Team key={c?.id} c={c} close={close} newTask={() => setShow("task")} />}
       {show === "task" && c && <NewTask conversation={c} onClose={close} />}
     </>
   );
@@ -66,27 +47,35 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
   const chatAccess = useConversationAccess(c);
   const { team, lead, byId, query } = useAgents();
   const [name, setName] = useState("");
-  const [original] = useState(c?.agent_ids ?? (lead && access([lead.id], "chat") ? [lead.id] : []));
+  const choices = team.filter((a) => access([a.id], "chat"));
+  const [original] = useState(c?.agent_ids ?? (lead && choices.includes(lead) ? [lead.id] : []));
   const [ids, setIds] = useState(original);
+  const [reviewing, reviewRemoval] = useState(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const starting = useAction("conversations.create", { quiet: true });
   const saving = useAction("conversations.update", { quiet: true });
   const busy = starting.isPending || saving.isPending;
-  const members = Array.from(
-    new Set([...ids, ...team.filter((a) => access([a.id], "chat")).map((a) => a.id)]),
-  );
+  const group = c?.kind === "group";
   const changed = ids.join() !== original.join();
-  const stale = Boolean(c && original.join() !== c.agent_ids.join());
-  const waiting = Boolean(c && c.queued > 0);
-  const editable =
-    !c || (!c.channel_id && can("conversations.update") && chatAccess("chat") && c.state !== "archived");
-  const disabled = !editable || busy || stale || waiting;
+  const editable = c
+    ? !c.channel_id && can("conversations.update") && chatAccess("chat") && c.state !== "archived"
+    : can("conversations.create");
+  const stale =
+    editable && !!c && (saving.error?.code === "conflict" || original.join() !== c.agent_ids.join());
+  const waiting = editable && Boolean(c && c.queued > 0);
+  const editing = editable && !stale;
+  const displayedIds = editing ? ids : (c?.agent_ids ?? []);
+  const disabled = !editing || busy || waiting;
+  const active = c?.active.map((run) => run.agent_id) ?? [];
+  // Discussions can have active work that the main chat does not list.
+  const removed = group ? original.filter((id) => !ids.includes(id)) : [];
   const valid =
     !disabled &&
     ids.length > 0 &&
-    ids.length <= 12 &&
+    ids.length <= rosterLimit &&
     access(ids, "chat") &&
-    !c?.active.some((r) => !ids.includes(r.agent_id)) &&
-    (c ? changed : ids.length >= 2 && name.trim().length > 0);
+    (group || active.every((id) => ids.includes(id))) &&
+    (c ? changed : name.trim().length > 0);
   const submit = () => {
     if (!valid) return;
     if (c) saving.mutate({ id: c.id, agent_ids: ids, expected_agents: original }, { onSuccess: close });
@@ -102,6 +91,11 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
       );
   };
   const error = starting.error ?? saving.error;
+  const notice = stale ? (
+    <p role="alert">{t("The team changed elsewhere. Reopen to see the latest team.")}</p>
+  ) : waiting ? (
+    <p role="status">{t("Clear or deliver queued messages before changing who receives them.")}</p>
+  ) : null;
   return (
     <Dialog
       open
@@ -111,7 +105,13 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
         <>
           <Button onClick={close}>{c && !changed ? t("Done") : t("Cancel")}</Button>
           {editable && (
-            <Button kind="primary" busy={busy} disabled={!valid} onClick={submit}>
+            <Button
+              ref={saveButton}
+              kind="primary"
+              busy={busy}
+              disabled={!valid}
+              onClick={() => (removed.length ? reviewRemoval(true) : submit())}
+            >
               {c ? t("Save team") : t("Create team chat")}
             </Button>
           )}
@@ -125,9 +125,11 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
           </Field>
         )}
         <div className="space-y-2">
-          <p className="text-sm text-fg2">
-            {t("The first agent answers by default. Use @name for one agent or @everyone for the group.")}
-          </p>
+          {displayedIds.length > 1 && (
+            <p className="text-sm text-fg2">
+              {t("The first agent answers by default. Use @name for one agent or @everyone for the group.")}
+            </p>
+          )}
           {c?.channel_id && (
             <Button
               size="sm"
@@ -139,63 +141,25 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
               {t("View team in main chat")}
             </Button>
           )}
-          {editable && <p className="text-sm text-fg2">{t("Agents you add can read earlier messages.")}</p>}
-          {editable && c?.kind === "group" && !c.parent_id && (
-            <p className="text-sm text-fg2">
-              {t(
-                "Changes apply to all discussions. Removing an agent stops their current replies and assigned work here.",
-              )}
-            </p>
+          {editable && !!c && (
+            <p className="text-sm text-fg2">{t("Agents you add can read earlier messages.")}</p>
           )}
-          {stale ? (
-            <p role="alert">{t("The team changed elsewhere. Reopen to see the latest team.")}</p>
-          ) : (
-            waiting && (
-              <p role="status">{t("Clear or deliver queued messages before changing who receives them.")}</p>
-            )
+          {editing && group && !c.parent_id && (
+            <p className="text-sm text-fg2">{t("Team changes apply to all discussions.")}</p>
           )}
+          {notice}
           {query.error && <ErrorNote error={query.error} onRetry={() => void query.refetch()} />}
-          <ul className="max-h-56 overflow-y-auto px-2">
-            {members.map((id) => {
-              const agent = byId.get(id);
-              const checked = ids.includes(id);
-              if (!checked && !editable) return null;
-              const active = c?.active.some((r) => r.agent_id === id);
-              const name = agentName(agent);
-              return (
-                <li key={id} className="flex min-h-10 items-center gap-2 py-1 wrap-anywhere">
-                  <Checkbox
-                    label={name}
-                    checked={checked}
-                    disabled={disabled || active || (!checked && ids.length >= 12)}
-                    onChange={(on) => setIds(on ? [...ids, id] : ids.filter((item) => item !== id))}
-                  />
-                  {agent?.state === "paused" && <span className="text-sm text-mute">{t("Paused")}</span>}
-                  {agent?.state === "archived" && <span className="text-sm text-mute">{t("Archived")}</span>}
-                  {checked &&
-                    (ids[0] === id ? (
-                      <span className="ml-auto text-sm text-mute">{t("Answers first")}</span>
-                    ) : (
-                      editable && (
-                        <Button
-                          size="sm"
-                          kind="ghost"
-                          className="ml-auto"
-                          disabled={disabled || agent?.state !== "active"}
-                          aria-label={t("Let {name} answer first", { name })}
-                          onClick={() => setIds([id, ...ids.filter((item) => item !== id)])}
-                        >
-                          {t("Make first")}
-                        </Button>
-                      )
-                    ))}
-                </li>
-              );
-            })}
-          </ul>
-          {!c && ids.length < 2 && <p className="text-sm text-mute">{t("Choose at least two agents.")}</p>}
-          {ids.length === 12 && <p className="text-sm text-mute">{t("A group can have up to 12 agents.")}</p>}
-          {error && <ErrorNote error={error} />}
+          <ChannelRoster
+            ids={displayedIds}
+            original={editing ? original : displayedIds}
+            choices={editing ? choices : []}
+            byId={byId}
+            editable={editing}
+            disabled={disabled}
+            working={group ? [] : active}
+            onChange={setIds}
+          />
+          {error && !(reviewing && editable) && <ErrorNote error={error} />}
         </div>
         {c && c.active.length > 0 && (
           <section aria-label={t("Current work")} className="space-y-2">
@@ -209,6 +173,19 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
           <ChatTasks key={c.id} c={c} disabled={busy || changed || stale} close={close} newTask={newTask} />
         )}
       </div>
+      {reviewing && editable && (
+        <ReviewRosterRemoval
+          agents={removed.map((id) => ({ id, name: agentName(byId.get(id)) }))}
+          discussions={!c?.parent_id}
+          pending={busy}
+          disabled={!valid}
+          notice={notice}
+          error={stale ? null : error}
+          returnTo={saveButton}
+          onCancel={() => reviewRemoval(false)}
+          onSave={submit}
+        />
+      )}
     </Dialog>
   );
 }

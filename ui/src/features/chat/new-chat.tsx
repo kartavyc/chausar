@@ -64,6 +64,7 @@ function ComposeTo() {
     setPicked([...now]);
   };
   const only = chosen.length === 1 ? chosen[0] : undefined;
+  const showChips = recipients.length > 1 || (recipients.length === 1 && !chosen.includes(recipients[0]!));
   // Files dropped here, from the browser or on the desktop window, go with the first message.
   const box = useRef<ComposerHandle>(null);
   const drop = useDrop((files) => box.current?.add(files));
@@ -143,28 +144,29 @@ function ComposeTo() {
               }}
             />
           ))}
-        {(recipients.length > 1 || (recipients.length === 1 && !chosen.includes(recipients[0]!))) && (
+        {recipients.length > 0 && (
           <div role="group" aria-label={t("Who it is for")} className="mt-4 flex flex-wrap gap-1.5">
             <TeamButton />
-            {recipients.map((a) => {
-              const on = chosen.includes(a);
-              return (
-                <button
-                  key={a.id}
-                  type="button"
-                  aria-pressed={on}
-                  disabled={!on && chosen.length >= 12}
-                  onClick={() => toggle(a.id)}
-                  className={cx(
-                    "flex h-9 items-center gap-2 rounded-md border pl-1.5 pr-3 touch:h-11",
-                    on ? "border-fg bg-surface font-medium" : "border-transparent text-fg2 hover:bg-hover",
-                  )}
-                >
-                  <Face agent={a} size={24} />
-                  {agentName(a)}
-                </button>
-              );
-            })}
+            {showChips &&
+              recipients.map((a) => {
+                const on = chosen.includes(a);
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={!on && chosen.length >= 12}
+                    onClick={() => toggle(a.id)}
+                    className={cx(
+                      "flex h-9 items-center gap-2 rounded-md border pl-1.5 pr-3 touch:h-11",
+                      on ? "border-fg bg-surface font-medium" : "border-transparent text-fg2 hover:bg-hover",
+                    )}
+                  >
+                    <Face agent={a} size={24} />
+                    {agentName(a)}
+                  </button>
+                );
+              })}
           </div>
         )}
       </div>

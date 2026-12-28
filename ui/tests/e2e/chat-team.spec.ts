@@ -10,9 +10,10 @@ test("create a team, change the first responder and restore the chat", async ({ 
   await app.open(page, "/chat/new", ws);
   await page.getByRole("button", { name: "New team chat" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Chat name").fill("Studio planning");
   const create = dialog.getByRole("button", { name: "Create team chat" });
   await expect(create).toBeDisabled();
+  await dialog.getByLabel("Chat name").fill("Studio planning");
+  await expect(create).toBeEnabled();
   await dialog.getByRole("checkbox", { name: "Asha Rao" }).check();
   await create.click();
   const team = page.getByRole("button", { name: "Team and tasks" });

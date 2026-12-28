@@ -66,7 +66,7 @@ export function InitialChat({ conversation: c, area, composer, writable, beside,
   const missing = !available && open;
   const title = team ? t("Your team") : agent && agentName(agent);
   const detail =
-    team && agent && available
+    team && agent && available && list.some((other) => other.id !== agent.id && other.state === "active")
       ? t("{name} answers first. Use @ to ask another agent.", { name: agentName(agent) })
       : !team && agent && !agent.lead
         ? cleanText(agent.description || agent.role)
