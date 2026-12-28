@@ -53,7 +53,7 @@ impl Suggestion {
     }
 }
 
-fn usable(s: &str) -> bool {
+pub(crate) fn usable(s: &str) -> bool {
     let lower = s.to_lowercase();
     crate::redact::safe_to_share(s)
         && ![

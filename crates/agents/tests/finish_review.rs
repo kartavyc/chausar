@@ -1,5 +1,7 @@
 //! Real run and notice reads with a scripted AI. No desktop delivery or external tools.
 mod common;
+#[path = "finish_review/semantic.rs"]
+mod semantic;
 
 use chausar_kernel::{Actor, MINUTE, testkit};
 use chausar_providers::testkit::{Scripted, Step, answer, call};

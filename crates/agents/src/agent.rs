@@ -122,7 +122,7 @@ pub struct Profile {
     /// Ask the AI to show a short plan at the start of longer work. Does not grant permission.
     #[serde(default)]
     pub brief_plan: bool,
-    /// Flag possible gaps after a tool reply. Local checks only, with no retries.
+    /// Flag possible gaps after a tool reply. AI checks also need background review consent. No retries.
     #[serde(default)]
     pub finish_check: bool,
 }
@@ -613,6 +613,10 @@ fn apply_update(tx: &Tx, old: Agent, i: AgentUpdate, device: Option<&str>, resto
         crate::plan::switched(tx, ws)?;
     }
     let mut changed = json!({"name": name});
+    if p.finish_check != old.profile.finish_check {
+        // Switching off and back on must not revive a pending review.
+        changed["finish_check_changed"] = json!(true);
+    }
     if p.tools != old.profile.tools {
         // A held review must see an intervening revocation even after the list is restored.
         changed["tools"] = json!(p.tools);

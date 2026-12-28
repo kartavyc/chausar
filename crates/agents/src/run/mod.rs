@@ -130,7 +130,7 @@ pub struct Run {
     /// Result of checking the goal.
     pub report: Option<Report>,
     pub plan: Vec<PlanStep>,
-    /// An optional local warning on runs.get. Never changes completion, goals or permissions.
+    /// An optional warning on runs.get. Never changes completion, goals or permissions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish_review: Option<FinishReview>,
     /// Where its plan stands, when nothing may change before the owner's yes to it (`plan`).
@@ -366,6 +366,7 @@ pub(crate) fn register(s: &mut Setup) {
     routine_wake::register(s);
     routine_follow::register(s);
     notices::register(s);
+    review::register(s);
     paid_media::register(s);
     s.job("agents.run", drive::Kick);
     s.provide(std::sync::Arc::new(live::Live::default()));

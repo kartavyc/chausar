@@ -1043,6 +1043,16 @@ impl Turn<'_> {
                     compact::background::consider(tx, &decided, &self.r, told.history_mark)?;
                 }
                 crate::next_message::consider(tx, &decided, &self.r)?;
+                if self.agent.profile.finish_check
+                    && !told.transient_memory
+                    && !self.supervised_excerpt
+                    && told.local_file.is_none()
+                    && !self.private_project(tx).unwrap_or(true)
+                    && super::review::consider(tx, &decided, &self.r, told.history_mark).is_err()
+                {
+                    // Optional review setup must never roll back a completed reply.
+                    tracing::debug!(run = %decided.id, "finish review unavailable");
+                }
             }
             Ok(decided)
         })?;

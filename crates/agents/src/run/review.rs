@@ -1,10 +1,11 @@
-//! A local caution on an existing answer, never a verdict or a second turn.
-//! Calculated when a person reads a run or its notice so edits, deletion and
-//! revoked access cannot leave a second copy of a chat in another store.
+//! Recheck local evidence on every human read. An optional model finding can
+//! add a warning, never clear one or start another turn.
+mod semantic;
 use super::deliverables::DELIVERY_WARNING;
 use chausar_kernel::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
+pub(super) use semantic::{consider, register};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -15,6 +16,12 @@ pub enum FinishReview {
     ActionUncertain,
     FileMissing,
     RepeatReply,
+    Incomplete,
+}
+
+enum Review {
+    Warning(FinishReview),
+    Candidate { reply: Reply, previous: Option<String> },
 }
 
 struct Reply {
@@ -31,6 +38,16 @@ struct Reply {
 // At most the last 64 calls and 96 parts per message. Outsize or unfamiliar evidence
 // is inconclusive. Never deserialize a tool's arguments or send its results on.
 pub(super) fn check(db: &Connection, ws: &str, run: &str) -> Result<Option<FinishReview>> {
+    match local(db, ws, run)? {
+        Some(Review::Warning(reason)) => Ok(Some(reason)),
+        Some(Review::Candidate { reply, previous }) => {
+            semantic::warning(db, ws, run, &reply, previous.as_deref())
+        }
+        None => Ok(None),
+    }
+}
+
+fn local(db: &Connection, ws: &str, run: &str) -> Result<Option<Review>> {
     // A timer or approval can wake the run without another human message.
     // Select the latest instruction *before* validating it. A removed request
     // or a manual resume without a message must never select an older one.
@@ -137,20 +154,24 @@ pub(super) fn check(db: &Connection, ws: &str, run: &str) -> Result<Option<Finis
     if !parts.text {
         return Ok(None);
     }
-    if action.is_some() {
-        return Ok(action);
+    if let Some(reason) = action {
+        return Ok(Some(Review::Warning(reason)));
     }
     if file && parts.missing {
-        return Ok(Some(FinishReview::FileMissing));
+        return Ok(Some(Review::Warning(FinishReview::FileMissing)));
     }
     // The run keeps its plan when a person changes the request.
     if reply.plan_open && (!reply.follow_up || planned || parts.plan) {
-        return Ok(Some(FinishReview::OpenPlan));
+        return Ok(Some(Review::Warning(FinishReview::OpenPlan)));
     }
-    if !write && !parts.structured && !parts.missing && !reply.follow_up && repeated(db, ws, &reply)? {
-        return Ok(Some(FinishReview::RepeatReply));
+    if parts.structured || parts.missing || reply.follow_up {
+        return Ok(None);
     }
-    Ok(None)
+    let previous = if write { None } else { previous(db, ws, &reply)? };
+    if let Some((_, true)) = previous {
+        return Ok(Some(Review::Warning(FinishReview::RepeatReply)));
+    }
+    Ok(Some(Review::Candidate { reply, previous: previous.map(|(run, _)| run) }))
 }
 
 // Project only state, never receipt payloads. Like external::Attempt::state,
@@ -225,7 +246,7 @@ fn parts(db: &Connection, id: &str) -> Result<Option<Parts>> {
     Ok(None)
 }
 
-fn repeated(db: &Connection, ws: &str, reply: &Reply) -> Result<bool> {
+fn previous(db: &Connection, ws: &str, reply: &Reply) -> Result<Option<(String, bool)>> {
     // Compare just two adjacent exchanges in one chat. No old text leaves
     // SQLite. Exclude repeated prompts, short stock answers, imports, edits
     // and replies with distinct files, cards or other structured results.
@@ -237,7 +258,7 @@ fn repeated(db: &Connection, ws: &str, reply: &Reply) -> Result<bool> {
            FROM messages WHERE workspace_id=?1 AND conversation_id=?2 AND seq<=?3
            ORDER BY seq DESC LIMIT 4
          ), pair AS (SELECT *,row_number() OVER (ORDER BY seq DESC) AS n FROM recent)
-         SELECT prior.id FROM pair a,pair h,pair prior,pair before
+         SELECT prior.id,prior.run_id,prior.words=a.words FROM pair a,pair h,pair prior,pair before
          JOIN runs prev ON prev.id=prior.run_id AND prev.workspace_id=?1 AND prev.conversation_id=?2
          WHERE a.n=1 AND h.n=2 AND prior.n=3 AND before.n=4
            AND h.id=?4 AND prev.kind='chat' AND prev.state='done' AND prev.parent_run_id IS NULL
@@ -253,10 +274,13 @@ fn repeated(db: &Connection, ws: &str, reply: &Reply) -> Result<bool> {
            AND h.state='complete' AND before.state='complete' AND prior.state='complete'
            AND h.edited_at IS NULL AND before.edited_at IS NULL AND prior.edited_at IS NULL
            AND length(h.words)>0 AND length(before.words)>0 AND h.words<>before.words
-           AND length(a.words)>=160 AND prior.words=a.words",
+           AND length(a.words)>=160 AND length(prior.words)>=160",
     )?;
-    let previous: Option<String> =
-        q.query_row(params![ws, reply.chat, reply.seq, reply.request], |r| r.get(0)).optional()?;
-    let Some(id) = previous else { return Ok(false) };
-    Ok(parts(db, &id)?.is_some_and(|p| p.text && !p.structured && !p.missing))
+    let previous = q
+        .query_row(params![ws, reply.chat, reply.seq, reply.request], |r| {
+            Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?))
+        })
+        .optional()?;
+    let Some((id, run, exact)) = previous else { return Ok(None) };
+    Ok(parts(db, &id)?.is_some_and(|p| p.text && !p.structured && !p.missing).then_some((run, exact)))
 }

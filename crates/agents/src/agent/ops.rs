@@ -56,7 +56,7 @@ pub struct AgentCreate {
     /// Ask for a brief opening plan in longer work. The stricter plan_first still takes priority.
     #[serde(default)]
     pub brief_plan: bool,
-    /// Flag possible gaps after a tool reply. Local checks only, with no retries.
+    /// Flag possible gaps after a tool reply. AI checks also need background review consent. No retries.
     #[serde(default)]
     pub finish_check: bool,
 }
