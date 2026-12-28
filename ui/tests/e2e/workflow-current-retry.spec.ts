@@ -204,3 +204,98 @@ test("an attempted tool blocks a new attempt while the original can still go on"
   expect(await fixture.runIds()).toEqual([old.id]);
   expect(await fixture.notes()).toEqual(before);
 });
+
+function batch(value: string): WorkflowDefinition {
+  return {
+    nodes: [
+      { id: "start", kind: "trigger", config: { on: "manual" } },
+      { id: "each", kind: "each", config: { items: ["Asha", "Ravi", "Mia"] } },
+      note("record", "Record request", "{{ item }}"),
+      { id: "pick", kind: "condition", config: { rules: [{ value: "{{ index }}", op: "eq", to: 1 }] } },
+      { id: "shape", kind: "transform", title: "Prepare result", config: { value } },
+      { id: "keep", kind: "transform", config: { value: "{{ nodes.record.output.id }}" } },
+      { id: "end", kind: "end", config: { result: "{{ nodes.each.output.results }}" } },
+    ],
+    edges: [
+      { from: "start", to: "each" },
+      { from: "each", port: "item", to: "record" },
+      { from: "record", to: "pick" },
+      { from: "pick", port: "yes", to: "shape" },
+      { from: "pick", port: "no", to: "keep" },
+      { from: "each", port: "done", to: "end" },
+    ],
+  };
+}
+
+for (const language of ["en", "hi"] as const) {
+  test(`review a failed loop after restart and keep both recorded requests (${language})`, async ({
+    fresh,
+    page,
+  }) => {
+    const hindi = language === "hi";
+    const ws = await fresh.workspace("Retry pending request");
+    const call = <Op extends keyof Ops>(op: Op, value: Ops[Op]["input"]) =>
+      fresh.call(op, value, ws) as Promise<Ops[Op]["output"]>;
+    const publish = async (value: string, id?: string) => {
+      const saved = await call("workflows.save", { id, title: "File requests", definition: batch(value) });
+      await call("workflows.publish", { id: saved.id, version: saved.version, hash: saved.hash });
+      return saved.id;
+    };
+    const workflowId = await publish("{{ item | money }}");
+    const { id } = await call("workflows.run", { id: workflowId, input: {} });
+    const run = (id: string, iter?: string) => call("workflows.run_get", { id, iter });
+    const records = () => call("objects.query", { type: "note" });
+    await expect
+      .poll(() => run(id))
+      .toMatchObject({ state: "failed", error: { node_id: "shape", iter: "each:1" } });
+    const before = await records();
+    expect(before.total).toBe(2);
+    await publish("Reviewed {{ item }}", workflowId);
+    await fresh.kill();
+    await fresh.restart();
+
+    await page.addInitScript((prefs) => localStorage.setItem("chausar.prefs", JSON.stringify(prefs)), {
+      language,
+      lookedAround: [ws],
+    });
+    await fresh.open(page, runPath(id), ws);
+    const reviewLabel = hindi ? "प्रकाशित सेटिंग के साथ दोबारा चलाएँ" : offer;
+    await page.getByRole("button", { name: reviewLabel, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: reviewLabel, exact: true });
+    const pass = hindi ? "चक्र" : "pass";
+    await expect(
+      dialog.getByText(`${hindi ? "असफल चरण" : "Failed step"} · Prepare result (${pass} 2)`, { exact: true }),
+    ).toBeVisible();
+    for (const n of [1, 2]) {
+      await expect(
+        dialog.getByRole("listitem").filter({ hasText: `Record request (${pass} ${n})` }),
+      ).toContainText("objects.create");
+    }
+    expect(await records()).toEqual(before);
+    await dialog
+      .getByRole("button", { name: hindi ? "नया प्रयास शुरू करें" : "Start new attempt", exact: true })
+      .click();
+    await expect(
+      page.getByRole("link", { name: hindi ? "मूल रन खोलें" : "Open the original run", exact: true }),
+    ).toHaveAttribute("href", runPath(id));
+    const next = decodeURIComponent(new URL(page.url()).pathname.slice("/workflows/runs/".length));
+    expect(next).not.toBe(id);
+    await expect.poll(() => run(next)).toMatchObject({ state: "done", options: { retry_of: id } });
+    const after = await records();
+    expect(after.total).toBe(3);
+    expect(after.rows).toEqual(expect.arrayContaining(before.rows!));
+    const ids = ["Asha", "Ravi", "Mia"].map(
+      (name) => after.rows!.find((row) => row.fields.body === name)?.id,
+    );
+    expect(ids.every(Boolean)).toBe(true);
+    expect((await run(next)).output).toEqual([ids[0], "Reviewed Ravi", ids[2]]);
+    for (const index of [0, 1]) {
+      const passRun = await run(next, `each:${index}`);
+      expect(passRun.steps.find((s) => s.node_id === "record")).toMatchObject({
+        pinned: true,
+        output: { id: ids[index] },
+      });
+    }
+    expect((await run(id)).state).toBe("failed");
+  });
+}
