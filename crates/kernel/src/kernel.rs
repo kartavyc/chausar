@@ -763,6 +763,7 @@ impl Kernel {
             protected_device: None,
             authenticated_device: None,
             remote: false,
+            local_script: false,
             model_request: None,
             desktop_question: None,
             direct_saved_signins: None,
@@ -845,6 +846,7 @@ pub struct Ctx {
     protected_device: Option<String>,
     authenticated_device: Option<String>,
     remote: bool,
+    local_script: bool,
     /// The request bound by a text-only client transport, never by operation input.
     model_request: Option<String>,
     /// Set by the desktop dashboard operation after checking the installed grant.
@@ -942,6 +944,16 @@ impl Ctx {
 
     pub fn is_host_owner(&self) -> bool {
         matches!(self.actor, Actor::Owner) && !self.remote && !self.paired
+    }
+
+    /// Set by the local script transport after authenticating the host owner.
+    pub fn with_local_script(mut self) -> Self {
+        self.local_script = true;
+        self
+    }
+
+    pub fn is_local_script(&self) -> bool {
+        self.local_script && self.is_host_owner()
     }
 
     pub fn is_direct_saved_signins(&self) -> bool {

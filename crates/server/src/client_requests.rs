@@ -1,7 +1,7 @@
-//! A client request spends a place only if its message and run commit together.
+//! A client request spends a place only if admission and its work commit together.
 
 use chausar_kernel::rusqlite::{Connection, params};
-use chausar_kernel::{Code, Ctx, DONE, Effect, Error, Op, Result, Setup, Tx};
+use chausar_kernel::{Code, Ctx, DONE, Effect, Error, HOUR, Ms, Op, Result, Setup, Tx};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -16,18 +16,30 @@ pub(crate) fn limit(db: &Connection) -> Result<u32> {
     Ok(db.query_row("SELECT per_hour FROM client_request_limit WHERE singleton=1", [], |r| r.get(0))?)
 }
 
-/// Shared by MCP and model API clients. Device, key and conversation changes do not reset it.
-pub fn admit_client_request(tx: &Tx, agent: &str) -> Result<()> {
-    tx.execute("DELETE FROM client_requests WHERE accepted_at<=?", [tx.now.saturating_sub(3_600_000)])?;
-    let used: u32 =
-        tx.query_row("SELECT count(*) FROM client_requests WHERE agent_id=?", [agent], |r| r.get(0))?;
-    if used >= limit(tx)? {
+/// Agents resolves the saved routine's target, including an omitted agent or a name.
+pub struct RoutineScriptAgent(pub fn(&Connection, &str, Option<&str>) -> Result<String>);
+
+/// Check before running a routine's preliminary read. Admission rechecks in the write transaction.
+pub fn check_client_request(db: &Connection, agent: &str, now: Ms) -> Result<()> {
+    let used: u32 = db.query_row(
+        "SELECT count(*) FROM client_requests WHERE agent_id=? AND accepted_at>?",
+        params![agent, now.saturating_sub(HOUR)],
+        |r| r.get(0),
+    )?;
+    if used >= limit(db)? {
         return Err(Error::new(
             Code::RateLimited,
             "This agent has reached its hourly limit for local scripts.",
         )
         .recovery("Try again later or change the limit in client key settings."));
     }
+    Ok(())
+}
+
+/// Shared by MCP, model API and local routine scripts for the same agent.
+pub fn admit_client_request(tx: &Tx, agent: &str) -> Result<()> {
+    check_client_request(tx, agent, tx.now)?;
+    tx.execute("DELETE FROM client_requests WHERE accepted_at<=?", [tx.now.saturating_sub(HOUR)])?;
     tx.execute("INSERT INTO client_requests(agent_id,accepted_at) VALUES (?,?)", params![agent, tx.now])?;
     Ok(())
 }

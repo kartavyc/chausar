@@ -13,7 +13,7 @@ mod audit_forwarding;
 pub use account::{clear_restored_account_credentials, desktop_scope as desktop_account_scope};
 mod client_requests;
 pub mod desktop_questions;
-pub use client_requests::admit_client_request;
+pub use client_requests::{RoutineScriptAgent, admit_client_request, check_client_request};
 pub mod devices;
 pub use devices::connections::ConnectionGuard;
 mod follow_ups;
@@ -447,6 +447,11 @@ async fn one_call(
             (local.is_some() || tls.is_some()) && relay.is_none_or(|r| r == "local"),
         )
         .with_remote_origin(local.is_none() || relay.is_some());
+    let ctx = if name == "routines.run_now" && ctx.is_host_owner() && !headers.contains_key(header::ORIGIN) {
+        ctx.with_local_script()
+    } else {
+        ctx
+    };
     let call = ctx.call(&name, body.map_or(Value::Null, |b| b.0));
     let out = match connection {
         Some(connection) if name != "devices.sign_out" => tokio::select! {

@@ -300,3 +300,212 @@ async fn model_and_mcp_requests_share_the_hour_even_when_keys_change() {
     assert_eq!(used(), 31);
     desk.k.shutdown().await;
 }
+
+fn run_routine(desk: &Desk, token: &str, ws: &str, input: &Value) -> RequestBuilder {
+    desk.http
+        .post(format!("{}/api/op/routines.run_now", desk.url))
+        .bearer_auth(token)
+        .header("x-chausar-workspace", ws)
+        .json(input)
+}
+
+async fn routine_done(desk: &Desk, run: &Value, agent: &str) {
+    testkit::eventually("the routine finished on its agent", || {
+        desk.k
+            .db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM routine_log AS log
+                 JOIN conversations AS c ON c.routine_run_id=log.run_id
+                 JOIN runs AS r ON r.conversation_id=c.id
+                 WHERE log.run_id=? AND log.outcome='done' AND r.agent_id=?)",
+                    [run.as_str().unwrap(), agent],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn local_routine_scripts_share_the_configured_agent_limit() {
+    let desk = Desk::start_clients(Scripted::echo(), true, true).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let c = desk.ctx(&ws);
+    let target = bot(&c, "Fictional script editor").await;
+    let (_, member) = desk.pair(&ws, "member").await;
+    let (viewer, _) = desk.pair(&ws, "viewer").await;
+    let (model, _) = desk.key(&member, &ws, &[&target]).await;
+    let (mcp, _) = issue(&desk, &member, &ws, &[&target]).await;
+    let save = |title: &str, action: Value| json!({"title":title,"paused":true,"schedule":{"every":"3h"},"do":action});
+    let routine = c
+        .call(
+            "routines.save",
+            save(
+                "Synthetic inventory",
+                json!({
+                    "agent_id":"fictIONAL script editor", "prompt":"Count the fictional boxes."
+                }),
+            ),
+        )
+        .await
+        .unwrap();
+    let first = json!({"id":routine["id"],"key":"first-script-run"});
+    let second = json!({"id":routine["id"],"key":"second-script-run"});
+    let history = json!({"id":routine["id"]});
+    let script = |input: &Value| run_routine(&desk, &desk.owner, &ws, input);
+    let used = |agent: &str| {
+        desk.k
+            .db()
+            .read(|db| {
+                Ok(db.query_row("SELECT count(*) FROM client_requests WHERE agent_id=?", [agent], |r| {
+                    r.get::<_, u32>(0)
+                })?)
+            })
+            .unwrap()
+    };
+
+    for token in [&model, &mcp] {
+        assert_eq!(
+            run_routine(&desk, token, &ws, &first).send().await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        run_routine(&desk, &viewer, &ws, &first).send().await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        script(&json!({"id":routine["id"],"expected":"stale"})).send().await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(used(&target), 0);
+    assert_eq!(c.call("routines.history", history.clone()).await.unwrap(), json!([]));
+
+    c.call("devices.set_client_request_limit", json!({"per_hour":60,"expected_per_hour":30})).await.unwrap();
+    for _ in 0..57 {
+        desk.k.db().write(|tx| chausar_server::admit_client_request(tx, &target)).unwrap();
+    }
+    good(desk.ask(&model, &target, "A sample caption", false).await).await;
+    submit(&desk, &mcp, &target, "A sample note").await;
+    assert_eq!(used(&target), 59);
+
+    let run = good(script(&first).send().await.unwrap()).await["ok"]["id"].clone();
+    routine_done(&desk, &run, &target).await;
+    assert_eq!(used(&target), 60);
+    assert_eq!(good(script(&first).send().await.unwrap()).await["ok"]["id"], run);
+    let refused = script(&second).send().await.unwrap();
+    assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(refused.json::<Value>().await.unwrap()["error"]["code"], "rate_limited");
+    assert_eq!(
+        desk.ask(&model, &target, "Over the shared limit", false).await.status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    let entries = c.call("routines.history", history).await.unwrap();
+    assert_eq!(entries.as_array().unwrap().len(), 1);
+    assert_eq!(entries[0]["run_id"], run);
+    assert_eq!(entries[0]["source"], "manual");
+
+    // The default lead has a separate allowance. Desktop's ordinary operation uses its socket.
+    let lead_stats = c.call("agents.list", json!({})).await.unwrap();
+    let lead = lead_stats.as_array().unwrap().iter().find(|a| a["lead"] == true).unwrap();
+    let lead_id = lead["id"].as_str().unwrap();
+    let peer = c
+        .call("routines.save", save("Synthetic labels", json!({"prompt":"Count the labels."})))
+        .await
+        .unwrap();
+    let peer_run = good(script(&json!({"id":peer["id"]})).send().await.unwrap()).await["ok"]["id"].clone();
+    routine_done(&desk, &peer_run, lead_id).await;
+    assert_eq!(used(lead_id), 1);
+    let (mut socket, hello) = desk.rpc(&desk.owner).await;
+    assert!(hello["hello"].is_object());
+    socket
+        .send(Message::Text(
+            json!({"id":1,"op":"routines.run_now","input":{"id":routine["id"]},"workspace":ws})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let desktop_run = rpc_reply(&mut socket).await["ok"]["id"].clone();
+    routine_done(&desk, &desktop_run, &target).await;
+    assert_eq!(used(&target), 60);
+
+    let half_hour = chausar_kernel::HOUR / 2;
+    let scheduled = c
+        .call(
+            "routines.save",
+            json!({
+                "title":"Scheduled fictional count", "schedule":{"at":(desk.k.now() + half_hour).to_string()},
+                "do":{"agent_id":target,"prompt":"Count the scheduled boxes."}
+            }),
+        )
+        .await
+        .unwrap();
+    desk.k.clock().advance(half_hour);
+    testkit::eventually("a scheduled routine can finish at the script limit", || {
+        desk.k.db().read(|db| {
+            Ok(db.prepare("SELECT 1 FROM routine_log WHERE routine_id=? AND source='schedule' AND outcome='done'")?
+                .exists([scheduled["id"].as_str().unwrap()])?)
+        }).unwrap()
+    }).await;
+    assert_eq!(used(&target), 60);
+
+    desk.k.clock().advance(half_hour - 1);
+    assert_eq!(script(&second).send().await.unwrap().status(), StatusCode::TOO_MANY_REQUESTS);
+    desk.k.clock().advance(1);
+    let new_run = good(script(&second).send().await.unwrap()).await["ok"]["id"].clone();
+    assert_ne!(run, new_run);
+    routine_done(&desk, &new_run, &target).await;
+    assert_eq!(used(&target), 1);
+    desk.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_local_routine_script_still_needs_the_agents_tool_approval() {
+    let brain = Scripted::new([
+        call("files.write", json!({"path":"fictional-label.txt","text":"Sample label"})),
+        answer("Finished the test prompt."),
+    ]);
+    let desk = Desk::start_clients(brain, false, false).await;
+    let ws = testkit::first_workspace(&desk.k);
+    let c = desk.ctx(&ws);
+    let target = bot(&c, "Fictional label editor").await;
+    c.call(
+        "permissions.save",
+        json!({"policy":{"title":"Review sample labels","rule":"ask",
+        "scope":{"tools":["files.write"],"agent_ids":[target]}}}),
+    )
+    .await
+    .unwrap();
+    let routine = c
+        .call(
+            "routines.save",
+            json!({
+                "title":"Review a label", "schedule":{"every":"3h"}, "paused":true,
+                "do":{"agent_id":target,"prompt":"Draft a sample label."}
+            }),
+        )
+        .await
+        .unwrap();
+    let start = run_routine(&desk, &desk.owner, &ws, &json!({"id":routine["id"]}));
+    good(start.send().await.unwrap()).await;
+    testkit::eventually("the script's routine asks for approval", || {
+        desk.k
+            .db()
+            .read(|db| {
+                Ok(db
+                    .prepare("SELECT 1 FROM approvals WHERE state='pending' AND tool='files.write'")?
+                    .exists([])?)
+            })
+            .unwrap()
+    })
+    .await;
+    let pending = c.call("approvals.list", json!({"state":"pending"})).await.unwrap();
+    assert_eq!(pending[0]["tool"], "files.write");
+    let id = &pending[0]["id"];
+    c.call("approvals.answer", json!({"id":id,"approve":false})).await.unwrap();
+    assert_eq!(c.call("approvals.get", json!({"id":id})).await.unwrap()["state"], "declined");
+    desk.k.shutdown().await;
+}

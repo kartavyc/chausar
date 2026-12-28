@@ -313,6 +313,12 @@ fn outcome(r: &Run) -> Option<Result<Answer>> {
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(chausar_server::RoutineScriptAgent(|db, ws, agent_id| {
+        match agent_id.filter(|id| !id.is_empty()) {
+            Some(who) => Ok(agent::find(db, ws, who)?.id),
+            None => agent::lead_id(db, ws)?.ok_or_else(|| Error::not_found("agent", "Chausar")),
+        }
+    })));
     s.ops.add(
         Op::write("agents.ask", "Ask an agent one thing")
             .describe("One piece of thinking with an answer, in words or in a given JSON form. It has no tools unless `tools` names them. Waits for the answer unless `background`. With no AI provider to ask it says so, and what to do about it.")
