@@ -161,3 +161,65 @@ test("a member's chat settings expose only personal notices and close access whe
   await expect(notices).toHaveCount(0);
   await expect(preference()).rejects.toThrow();
 });
+
+test("chat preferences keep voice choices local and follow the agent’s current email rules", async ({
+  app,
+  page,
+}) => {
+  const ws = await app.workspace("Proofreading studio");
+  const create = (name: string) =>
+    app.call("agents.create", { name, autonomy: "prepare" }, ws) as Promise<Agent>;
+  const ira = await create("Ira");
+  const sam = await create("Sam");
+  const rule = async (id: string, title: string) =>
+    app.call(
+      "permissions.save",
+      {
+        policy: { title, rule: "ask", scope: { agent_ids: [id], tools: ["inbox.send"] } },
+      },
+      ws,
+    ) as Promise<{ id: string }>;
+  const review = await rule(ira.id, "Review print proofs");
+  await rule(sam.id, "Review illustrations");
+  const chat = (await app.call(
+    "conversations.create",
+    { kind: "direct", agent_ids: [ira.id] },
+    ws,
+  )) as Conversation;
+  await page.addInitScript(
+    ({ url, token }) => {
+      Object.assign(window, { __CHAUSAR__: { url, token, platform: "desktop" } });
+      Object.defineProperty(window.speechSynthesis, "getVoices", {
+        value: () => [
+          { voiceURI: "local", name: "Studio", lang: "en-IN", localService: true },
+          { voiceURI: "remote", name: "Internet", lang: "en-IN", localService: false },
+        ],
+      });
+    },
+    { url: app.url, token: app.token },
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await app.open(page, "/chat/" + chat.id, ws);
+  await openSettings(page);
+  await settingsViews(page).getByRole("radio", { name: "Preferences" }).click();
+  const voice = page.getByRole("combobox", { name: "Local reply voice" });
+  await expect(voice.getByRole("option")).toHaveText(["Match reply language", "Studio · en-IN"]);
+  await voice.selectOption({ label: "Studio · en-IN" });
+  const keys = page.getByRole("region", { name: "Local scripts" });
+  await expect(keys.getByRole("link", { name: "Manage client keys for this workspace" })).toHaveAttribute(
+    "href",
+    /settings\/client-keys$/,
+  );
+  const email = page.getByRole("region", { name: "Email sending" });
+  await expect(email.getByText("Review print proofs")).toBeVisible();
+  await expect(email).not.toContainText("Review illustrations");
+  await app.call("permissions.remove", { id: review.id }, ws);
+  await expect(email.getByText("Review print proofs")).toHaveCount(0);
+  await expect(email.getByText("No saved rules for these email tools.")).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.goto(app.url + "/agents/" + ira.id + "?tab=preferences");
+  await expect(voice.locator("option:checked")).toHaveText("Studio · en-IN");
+  await page.goto(app.url + "/agents/" + sam.id + "?tab=preferences");
+  await expect(voice.locator("option:checked")).toHaveText("Match reply language");
+  await expect(email.getByText("Review illustrations")).toBeVisible();
+});
