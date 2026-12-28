@@ -14,9 +14,11 @@ const messages = {
     review: "Review role",
     save: "Save custom role",
     change: "Change custom role for Sample tablet",
-    select: "Custom role",
+    remove: "Remove custom role",
+    reviewRemoval: "Review removal of Studio lead",
+    remaining: "Remaining roles",
     reviewChange: "Review role change",
-    apply: "Apply custom role",
+    apply: "Apply custom roles",
     edit: "Edit role Studio review",
     revoke: "Revoke custom role",
     revoked: "Role revoked",
@@ -31,9 +33,11 @@ const messages = {
     review: "भूमिका की समीक्षा करें",
     save: "कस्टम भूमिका सहेजें",
     change: "Sample tablet की कस्टम भूमिका बदलें",
-    select: "कस्टम भूमिका",
+    remove: "कस्टम भूमिका हटाएँ",
+    reviewRemoval: "Studio lead हटाने की समीक्षा करें",
+    remaining: "बाकी भूमिकाएँ",
     reviewChange: "भूमिका में बदलाव की समीक्षा करें",
-    apply: "कस्टम भूमिका लागू करें",
+    apply: "कस्टम भूमिकाएँ लागू करें",
     edit: "Studio review भूमिका बदलें",
     revoke: "कस्टम भूमिका वापस लें",
     revoked: "भूमिका वापस ली गई",
@@ -122,12 +126,44 @@ for (const language of ["en", "hi"] as const) {
         await expect(dialog).toHaveCount(0);
 
         await click(words.change);
-        await choose(level(words.select), "Studio review");
+        const role = (name: string) => dialog.getByRole("checkbox", { name, exact: true });
+        await role("Studio review").press("Space");
+        await expect(role("Studio review")).toBeChecked();
         await click(words.reviewChange, dialog);
         await expect(dialog).toContainText(reader.name + " · " + words.view);
         await expect(dialog).toContainText(reviewer.name + " · " + words.view);
         await click(words.apply, dialog);
         await expect(dialog).toHaveCount(0);
+        await check({ [reader.id]: "view", [reviewer.id]: "view" });
+
+        // Combine a stronger grant with the first role. Device limits still apply.
+        await click(words.create);
+        await dialog.getByRole("textbox", { name: words.name }).fill("Studio lead");
+        await choose(level(reviewer.name), words.manage);
+        await click(words.review, dialog);
+        await click(words.save, dialog);
+        await expect(dialog).toHaveCount(0);
+        await click(words.change);
+        await expect(role("Studio review")).toBeChecked();
+        await role("Studio lead").check();
+        await click(words.reviewChange, dialog);
+        await expect(dialog).toContainText(reader.name + " · " + words.view);
+        await expect(dialog).toContainText(reviewer.name + " · " + words.manage);
+        await check({ [reader.id]: "view", [reviewer.id]: "view" });
+        await click(words.apply, dialog);
+        await expect(dialog).toHaveCount(0);
+        await check({ [reader.id]: "view", [reviewer.id]: "manage" });
+
+        // Confirm the exact device and surviving role before removing the stronger grant.
+        await click(words.reviewRemoval);
+        await expect(dialog).toContainText("Sample tablet");
+        await expect(dialog).toContainText(words.remaining);
+        await expect(dialog).toContainText("Studio review");
+        await expect(dialog).toContainText(reviewer.name + " · " + words.view);
+        await check({ [reader.id]: "view", [reviewer.id]: "manage" });
+        await click(words.remove, dialog);
+        await expect(dialog).toHaveCount(0);
+        await expect(page.getByRole("button", { name: words.reviewRemoval })).toHaveCount(0);
         await check({ [reader.id]: "view", [reviewer.id]: "view" });
 
         await click(words.edit);
@@ -143,7 +179,7 @@ for (const language of ["en", "hi"] as const) {
         await expect(memberAgent(newcomer.name)).toHaveCount(0);
 
         await click(words.change);
-        await choose(level(words.select), words.revoke);
+        await role("Studio review").uncheck();
         await click(words.reviewChange, dialog);
         await expect(dialog).toContainText(words.closed);
         await click(words.revoke, dialog);
