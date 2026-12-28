@@ -378,9 +378,17 @@ export function ConversationMenu({
   if (!choices.length) return null;
   // Keep both read-only views reachable at small widths, without a second
   // menu repeating the same choices.
-  const readOnly = choices.every((choice) => choice === results || choice === usage);
+  const readOnly = choices.every(
+    (choice) => choice === results || choice === usage || copyLink.includes(choice),
+  );
   return (
     <>
+      {readOnly &&
+        copyLink.map((item) =>
+          item && item !== "separator" && "label" in item && item.icon ? (
+            <IconButton key={item.label} icon={item.icon} label={item.label} onClick={item.onSelect} />
+          ) : null,
+        )}
       {readOnly && narrow && usage && (
         <IconButton icon={usage.icon} label={usage.label} onClick={usage.onSelect} />
       )}

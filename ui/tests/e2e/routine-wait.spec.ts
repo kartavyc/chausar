@@ -268,6 +268,7 @@ test("waiting follows the person's role and the chat's workspace", async ({ brow
   const viewer = await pair("viewer");
   const looking = await open(viewer);
   await expect(state(looking)).toHaveText("Not started yet");
+  await expect(looking.getByRole("button", { name: "Copy chat link", exact: true })).toBeVisible();
   await expect(looking.getByRole("button", { name: "More for this conversation" })).toHaveCount(0);
   await expect(caller(app.url, viewer)("conversations.wait_for_routine", input, ws)).rejects.toThrow();
 
