@@ -190,7 +190,7 @@ test("a paired member with manage access cannot mute or unmute from the sidebar"
   await page.goto("http://tauri.localhost/chat/new");
   const row = rowFor(page, words.en.nav);
   await row.press("Shift+F10");
-  await expect(page.getByRole("menu", { name: "Ira", exact: true })).toBeVisible();
+  await expect(page.getByRole("menu", { name: words.en.trigger, exact: true })).toBeVisible();
   await expect(item(page, words.en.mute)).toHaveCount(0);
   await expect(item(page, words.en.unmute)).toHaveCount(0);
   expect(await getAgent(app, workspace, source.id)).toMatchObject({ notify: "nothing" });
