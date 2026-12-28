@@ -299,9 +299,9 @@
       },
       {
         "id": "OB-messaging-015",
-        "status": "partial",
-        "file": "crates/agents/src/message/ops.rs",
-        "note": "Only owners can delete. Ordinary members cannot remove their own messages."
+        "status": "tested",
+        "file": "crates/agents/tests/team_post_replies.rs",
+        "note": "Members may remove only their own idle posts. Owner removal, busy refusal, role changes and replay after deletion passed in the local engine. The desktop checks also covered a second member and a reload."
       },
       {
         "id": "OB-messaging-016",
@@ -600,8 +600,8 @@
       {
         "id": "OB-providers-008",
         "status": "partial",
-        "file": "crates/providers/tests/models.rs",
-        "note": "Direct models stream and invoke tools. The complete provider list and OpenRouter speed tiers differ."
+        "file": "crates/providers/tests/openrouter.rs",
+        "note": "Local API tests exercised Fast and Ultrafast on explicitly selected OpenRouter models. A custom endpoint cannot opt into paid routing by claiming a model name. Actual billing, errors at a live limit and equivalence across providers remain open."
       },
       {
         "id": "OB-providers-009",
@@ -654,8 +654,8 @@
       {
         "id": "OB-providers-017",
         "status": "partial",
-        "file": "crates/providers/src/codex/mod.rs",
-        "note": "Codex unloads after every turn and resumes by ID. A matching one-time stream recovery is unverified."
+        "file": "crates/providers/tests/codex_stream.rs",
+        "note": "Scripted stream loss permits one continuation on the same Codex thread. Tests cover cancellation, restart and account identity. Real provider sessions and idle unloading across runtimes remain open."
       },
       {
         "id": "OB-providers-018",
@@ -720,8 +720,8 @@
       {
         "id": "OB-browser-002",
         "status": "partial",
-        "file": "ui/tests/e2e/browser-elements.spec.ts",
-        "note": "All five desktop element-sharing cases passed with engine e6d755bd, including duplicates, handoff, reloading, navigation and bounded excerpts. Earlier outline tests cover identity and incremental changes. Script execution and tool input recovery remain open."
+        "file": "crates/browser/src/ops.rs",
+        "note": "Local tests cover live page actions and snapshot differences. Five input repairs accept an unambiguous reference or field while preserving approval checks. General page JavaScript execution differs."
       },
       {
         "id": "OB-browser-003",
@@ -786,8 +786,8 @@
       {
         "id": "OB-browser-013",
         "status": "partial",
-        "file": "crates/browser/src/hub.rs",
-        "note": "Idle profiles stop after a configurable delay. Individual tabs do not sleep sooner under memory pressure or expire after an hour."
+        "file": "crates/browser/tests/browser/idle.rs",
+        "note": "A local Chromium run proved individual sleep, selective restore and hour expiry. Active runs, uploads, drafts and kept tabs survive. Whole profiles also have a separate idle policy. Actual system memory pressure remains unverified."
       },
       {
         "id": "OB-browser-014",
@@ -912,8 +912,8 @@
       {
         "id": "OB-computer_use-012",
         "status": "partial",
-        "file": "crates/computer/src/capability.rs",
-        "note": "A status response can distinguish the computer in use and explain missing permissions or an unavailable display. Physical device testing and an agent response with each native failure remain outstanding."
+        "file": "crates/engine/tests/computer_status.rs",
+        "note": "Read-only tool checks distinguish host, server, missing permission and blocked controls using local platform fixtures. Native permission and lock transitions on all three systems remain open."
       },
       {
         "id": "OB-computer_use-013",
@@ -961,7 +961,7 @@
         "id": "OB-marketplace-006",
         "status": "partial",
         "file": "ui/tests/e2e/market-import-skill.spec.ts",
-        "note": "Preview a local folder or pack, choose several plain-text installs and repairs, keep agent access, recover interrupted changes and undo a revision. Scripts and shared-file packs remain excluded."
+        "note": "Local pack review and repair copy shared text references into each independent skill. Access and prior revisions survive repair. Executable scripts and broader pack formats remain open."
       },
       {
         "id": "OB-marketplace-007",
@@ -1253,9 +1253,9 @@
       },
       {
         "id": "OB-workflows-002",
-        "status": "partial",
-        "file": "crates/workflows/tests/approved_receipt.rs",
-        "note": "All 11 local workflow checks passed after correcting the review wait. Completed work survives retries, private events remain scoped and uncertain sends wait for owner review after restart. Concurrent and nested retries remain open."
+        "status": "tested",
+        "file": "crates/workflows/tests/current_retry_nested.rs",
+        "note": "Local engine and desktop checks cover branching, approval, outputs, loops, nested passes and retry with current settings. Two competing confirmations and one stale request produced one result per action after restart and kept the independent wait deadline."
       },
       {
         "id": "OB-workflows-003",
@@ -1391,9 +1391,9 @@
       },
       {
         "id": "OB-files-005",
-        "status": "partial",
-        "file": "ui/tests/e2e/chat-attachment-revision.spec.ts",
-        "note": "Tests bind uploads to the reviewed version. Retrying failed cleanup and large remote transfers need separate proof."
+        "status": "tested",
+        "file": "crates/files/tests/attachment_transfers.rs",
+        "note": "Local HTTP and storage tests cover streaming, hash and length checks, paths, limits, damaged receipts, role changes and revocation. Failed cleanup survives restart and protects new references and replacement files."
       },
       {
         "id": "OB-files-006",
@@ -1403,9 +1403,9 @@
       },
       {
         "id": "OB-files-007",
-        "status": "partial",
-        "file": "ui/tests/e2e/optional-usage.spec.ts",
-        "note": "Settings offers a local diagnostics export with a limited set of health indicators. Folder archives are separately covered by files-browser.spec.ts. There is no combined account menu export."
+        "status": "tested",
+        "file": "ui/tests/e2e/account-menu-exports.spec.ts",
+        "note": "Five desktop checks cover English and Hindi account export choices, review before download and remote restrictions for viewers, members and paired owners. Separate folder archive and diagnostics tests cover the output."
       },
       {
         "id": "OB-automation-001",
@@ -1662,8 +1662,8 @@
       {
         "id": "OB-settings-002",
         "status": "partial",
-        "file": "ui/tests/e2e/palette.spec.ts",
-        "note": "Portable themes include six colours, contrast adjustments, background preferences and three bubble styles. Native transparency, blur, motion, fonts and logo controls remain incomplete."
+        "file": "ui/tests/e2e/appearance.spec.ts",
+        "note": "Device font and reduced motion preferences survive reload in English and Hindi. The system setting still applies. The Chausar mark keeps its brand colour. Native effects need platform checks."
       },
       {
         "id": "OB-settings-003",
@@ -4200,7 +4200,7 @@
         "name": "Expose bots as models to an OpenAI-compatible client",
         "status": "partial",
         "file": "crates/engine/tests/openai_compat.rs",
-        "note": "Local clients exercise bot listing, streaming, isolation, disconnects and revocation. Keys are restricted to their intended client service. Interoperability with an independent live client is unverified.",
+        "note": "All eight local API tests passed including streaming, isolation, concurrent limits across keys, disconnect and revocation. Interoperability with a live independent client remains open.",
         "upstream": [
           "apps/api/src/bot-access/openai-compat.ts",
           "apps/api/src/bot-access/public-api-routes.ts"
