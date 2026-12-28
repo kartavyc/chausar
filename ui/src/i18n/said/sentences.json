@@ -709,6 +709,10 @@
       "crate": "business"
     },
     {
+      "text": "A person already answered a question in this run.",
+      "crate": "workflows"
+    },
+    {
       "text": "A person must review the receipt link.",
       "crate": "business"
     },
@@ -1017,6 +1021,14 @@
       "crate": "server"
     },
     {
+      "text": "AI use",
+      "crate": "workflows"
+    },
+    {
+      "text": "Abandon an unverified phone attempt",
+      "crate": "connect"
+    },
+    {
       "text": "About",
       "crate": "business"
     },
@@ -1319,6 +1331,10 @@
     {
       "text": "Allow an AI program more addresses",
       "crate": "providers"
+    },
+    {
+      "text": "Allow an agent to start this routine",
+      "crate": "workflows"
     },
     {
       "text": "Allow an employer despite recent bad news",
@@ -4027,6 +4043,10 @@
     {
       "text": "Choose a shape only for a picture or video.",
       "crate": "content"
+    },
+    {
+      "text": "Choose a short delivery ID using letters, digits, dots, underscores, colons or dashes.",
+      "crate": "workflows"
     },
     {
       "text": "Choose a skill, agent, workflow, dashboard or playbook.",
@@ -8785,6 +8805,10 @@
       "crate": "workflows"
     },
     {
+      "text": "List routines you may start with an event",
+      "crate": "workflows"
+    },
+    {
       "text": "List saved device teams",
       "crate": "server"
     },
@@ -8875,6 +8899,10 @@
     {
       "text": "List unused device codes",
       "crate": "server"
+    },
+    {
+      "text": "List unverified phone attempts",
+      "crate": "connect"
     },
     {
       "text": "List web addresses that start workflows",
@@ -10853,6 +10881,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can manage agent access to a routine.",
+      "crate": "workflows"
+    },
+    {
       "text": "Only the owner can manage agent defaults.",
       "crate": "agents"
     },
@@ -10946,6 +10978,10 @@
     },
     {
       "text": "Only the owner can request this from a direct chat.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Only the owner can retry with published settings.",
       "crate": "workflows"
     },
     {
@@ -11122,6 +11158,10 @@
     },
     {
       "text": "Only the owner on this computer can review caller replies.",
+      "crate": "connect"
+    },
+    {
+      "text": "Only the owner on this computer can review unverified calls.",
       "crate": "connect"
     },
     {
@@ -11447,6 +11487,10 @@
     {
       "text": "Open the money summary",
       "crate": "business"
+    },
+    {
+      "text": "Open the new attempt to see how it went.",
+      "crate": "workflows"
     },
     {
       "text": "Open the original run, check what happened, and add a note about what still needs to be done before continuing.",
@@ -12158,6 +12202,10 @@
     },
     {
       "text": "Publish a workflow",
+      "crate": "workflows"
+    },
+    {
+      "text": "Publish different settings before starting a new attempt.",
       "crate": "workflows"
     },
     {
@@ -13029,6 +13077,10 @@
       "crate": "connect"
     },
     {
+      "text": "Released statement lines can be matched again.",
+      "crate": "business"
+    },
+    {
       "text": "Reload it, then make your change again.",
       "crate": "content"
     },
@@ -13433,6 +13485,10 @@
       "crate": "careers"
     },
     {
+      "text": "Retry with published settings",
+      "crate": "workflows"
+    },
+    {
       "text": "Return result to",
       "crate": "agents"
     },
@@ -13493,6 +13549,10 @@
       "crate": "content"
     },
     {
+      "text": "Review a retry with published settings",
+      "crate": "workflows"
+    },
+    {
       "text": "Review a shared workspace naming offer",
       "crate": "server"
     },
@@ -13513,6 +13573,10 @@
       "crate": "agents"
     },
     {
+      "text": "Review agent access to a routine",
+      "crate": "workflows"
+    },
+    {
       "text": "Review agent profile changes",
       "crate": "agents"
     },
@@ -13527,6 +13591,10 @@
     {
       "text": "Review an issued invoice",
       "crate": "market"
+    },
+    {
+      "text": "Review an unverified phone attempt",
+      "crate": "connect"
     },
     {
       "text": "Review and change who does a task",
@@ -13673,6 +13741,10 @@
       "crate": "careers"
     },
     {
+      "text": "Review the current settings again before starting an attempt.",
+      "crate": "workflows"
+    },
+    {
       "text": "Review the existing customer in Money before recording the fee.",
       "crate": "market"
     },
@@ -13697,8 +13769,16 @@
       "crate": "market"
     },
     {
+      "text": "Review the original run and continue it from where it stopped.",
+      "crate": "workflows"
+    },
+    {
       "text": "Review the playbook again before trying the change again.",
       "crate": "market"
+    },
+    {
+      "text": "Review the routine and agent again before allowing access.",
+      "crate": "workflows"
     },
     {
       "text": "Review this MCP event routine before switching it on.",
@@ -13743,6 +13823,10 @@
     {
       "text": "Revoke a supervised site assignment",
       "crate": "browser"
+    },
+    {
+      "text": "Revoke agent access to a routine",
+      "crate": "workflows"
     },
     {
       "text": "Revoke an MCP client key",
@@ -15713,6 +15797,10 @@
       "crate": "computer"
     },
     {
+      "text": "Start a routine with an event",
+      "crate": "workflows"
+    },
+    {
       "text": "Start a separate run for the other candidate.",
       "crate": "careers"
     },
@@ -15815,6 +15903,10 @@
     {
       "text": "Starting the sandbox was interrupted. Chausar will check for a container and remove it.",
       "crate": "computer"
+    },
+    {
+      "text": "Starting this routine can use your AI plan.",
+      "crate": "workflows"
     },
     {
       "text": "Starts",
@@ -18433,6 +18525,10 @@
       "crate": "workflows"
     },
     {
+      "text": "The event is too large.",
+      "crate": "workflows"
+    },
+    {
       "text": "The event must end after it starts.",
       "crate": "connect"
     },
@@ -18939,6 +19035,10 @@
     {
       "text": "The new record changed. Ask for approval again.",
       "crate": "business"
+    },
+    {
+      "text": "The new settings cannot safely continue this run.",
+      "crate": "workflows"
     },
     {
       "text": "The new version changed since you looked at it.",
@@ -20121,6 +20221,10 @@
       "crate": "workflows"
     },
     {
+      "text": "The workflow or earlier run changed during review.",
+      "crate": "workflows"
+    },
+    {
       "text": "The workspace instruction file changed. Reload it to review the latest version.",
       "crate": "agents"
     },
@@ -20831,6 +20935,10 @@
     {
       "text": "This agent changed. Review the agent before copying it.",
       "crate": "agents"
+    },
+    {
+      "text": "This agent does not have current access to start this routine.",
+      "crate": "workflows"
     },
     {
       "text": "This agent is not paused, so there is nothing to resume.",
@@ -21846,6 +21954,10 @@
     },
     {
       "text": "This routine runs when it receives an MCP event.",
+      "crate": "workflows"
+    },
+    {
+      "text": "This run already has a new attempt.",
       "crate": "workflows"
     },
     {
@@ -23863,6 +23975,10 @@
     {
       "text": "Wording they were shown",
       "crate": "outreach"
+    },
+    {
+      "text": "Work from the earlier run still needs to settle.",
+      "crate": "workflows"
     },
     {
       "text": "Work given to other engines",
@@ -26351,6 +26467,11 @@
       "why": "too little fixed text"
     },
     {
+      "text": "{id} · {on_date} · {description}",
+      "crate": "business",
+      "why": "too little fixed text"
+    },
+    {
       "text": "{id} · {value} from {value2}",
       "crate": "business",
       "why": "too little fixed text"
@@ -26423,11 +26544,6 @@
     {
       "text": "{title} {version}",
       "crate": "browser",
-      "why": "too little fixed text"
-    },
-    {
-      "text": "{title} · {value} · {amount}",
-      "crate": "business",
       "why": "too little fixed text"
     },
     {

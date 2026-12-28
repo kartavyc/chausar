@@ -5,6 +5,31 @@ export type ABackup = {
   id: string;
 };
 
+export type Abandon = {
+  id: string;
+  version: string;
+};
+
+export type AbandonOffer = {
+  id: string;
+  created_at: number;
+  proof: Proof;
+  original_line_connected: boolean;
+  review_after: number;
+  can_review: boolean;
+  abandoned_at?: number | null;
+};
+
+export type AbandonReview = {
+  id: string;
+  created_at: number;
+  from?: string | null;
+  to?: string | null;
+  proof: Proof;
+  original_line_connected: boolean;
+  version: string;
+};
+
 /** A record something is about, such as a customer, invoice or workflow. */
 export type About = {
   type: string;
@@ -62,6 +87,11 @@ export type AccessChange = {
   changed_by?: string | null;
   prior?: AccessScope | null;
   granted?: AccessScope | null;
+};
+
+export type AccessQuery = {
+  id: string;
+  agent_id?: string | null;
 };
 
 export type AccessSave = {
@@ -3891,6 +3921,15 @@ export type DeleteEmailAccount = {
 };
 
 export type Delivery = "started" | "queued" | "steered";
+
+export type Delivery2 = {
+  status: "started";
+  run_id: string;
+} | {
+  status: "duplicate";
+} | {
+  status: "filtered";
+};
 
 /** Signal `delta` on a conversation: more text for an item that is still being written. */
 export type DeltaSignal = {
@@ -14006,6 +14045,12 @@ export type Reviewed = {
   window: string;
 };
 
+export type ReviewedGrant = {
+  id: string;
+  agent_id: string;
+  token: string;
+};
+
 export type ReviewedTask = {
   task: WindowTask;
   name: string;
@@ -14020,6 +14065,11 @@ export type Revoke = {
 
 export type Revoke2 = {
   id: string;
+};
+
+export type RevokeGrant = {
+  id: string;
+  grant_id: string;
 };
 
 export type Revoked = {
@@ -14831,6 +14881,14 @@ export type Scope3 = "private" | "shared";
 export type ScopeNote = {
   scope: string;
   why: string;
+};
+
+export type ScopedEvent = {
+  routine_id: string;
+  capability: string;
+  /** Reuse the same ID when retrying the same event. */
+  delivery_id: string;
+  body: unknown;
 };
 
 export type Scroll = {
@@ -18535,6 +18593,33 @@ export type WebSecretSave = {
   value: string;
 };
 
+export type WebhookAccess = {
+  grant?: WebhookGrant | null;
+  review?: WebhookAccessReview | null;
+};
+
+export type WebhookAccessReview = {
+  token: string;
+  routine: string;
+  sender: string;
+  receiver: string;
+  minutes: number;
+};
+
+export type WebhookCapability = {
+  routine_id: string;
+  routine: string;
+  capability: string;
+  expires_at: number;
+};
+
+export type WebhookGrant = {
+  id: string;
+  agent_id: string;
+  expires_at: number;
+  active: boolean;
+};
+
 export type Week = {
   /** Any moment in the week. Defaults to the last full week. */
   in_week_of?: number | null;
@@ -18897,6 +18982,27 @@ export type WorkflowChecked = {
   reads: string[];
 };
 
+export type WorkflowCurrentRetry = {
+  id: string;
+  /** The fingerprint returned by `workflows.run_retry_review`. */
+  fingerprint: string;
+};
+
+export type WorkflowCurrentRetryReview = {
+  status: "ready";
+  fingerprint: string;
+  from_version: number;
+  version: number;
+  /** Node ID of the failure in the original run. */
+  failed_step: string;
+  /** Node IDs whose recorded results will carry forward. */
+  kept_steps: string[];
+  changes: WorkflowChange[];
+} | {
+  status: "started";
+  run_id: string;
+};
+
 export type WorkflowDataPortType = "text" | "image" | "file";
 
 export type WorkflowDefinition = {
@@ -19021,11 +19127,11 @@ export type WorkflowFile = {
 export type WorkflowFix = {
   kind: WorkflowFixKind;
   text: string;
-  /** The app to connect, request to answer, or agent run to review. */
+  /** The app to connect, request to answer, agent run to review, or new attempt to open. */
   target?: string | null;
 };
 
-export type WorkflowFixKind = "connect" | "retry" | "answer" | "edit" | "draft";
+export type WorkflowFixKind = "connect" | "retry" | "open_attempt" | "answer" | "edit" | "draft";
 
 export type WorkflowGet = {
   id: string;
@@ -19261,7 +19367,7 @@ export type WorkflowRunGet = {
 
 export type WorkflowRunMode = "live" | "dry";
 
-/** How a trial run differs from an ordinary one. */
+/** Options for trials, partial runs and separate retry attempts. */
 export type WorkflowRunOptions = {
   /** Stop after this step. */
   until_node?: string | null;
@@ -19271,6 +19377,10 @@ export type WorkflowRunOptions = {
   /** Use these results instead of running the steps: step id to output. */
   pins?: Record<string, unknown>;
   test_id?: string | null;
+  /** The failed run whose completed results this new attempt carries forward. */
+  retry_of?: string | null;
+  /** The review that started this attempt, for a repeated confirmation. */
+  retry_review?: string | null;
 };
 
 export type WorkflowRunRow = {
@@ -21821,6 +21931,10 @@ export interface Ops {
   "permissions.remove": { input: ById; output: Done };
   /** Save a standing permission (admin) */
   "permissions.save": { input: PolicySave; output: Policy };
+  /** Abandon an unverified phone attempt (write) */
+  "phone.abandon": { input: Abandon; output: Done };
+  /** Review an unverified phone attempt (read) */
+  "phone.abandon_review": { input: ById; output: AbandonReview };
   /** Connect a Twilio phone number (admin) */
   "phone.connect": { input: PhoneSetup; output: PhoneLine };
   /** Check phone conversation availability (read) */
@@ -21847,6 +21961,8 @@ export interface Ops {
   "phone.media_turn": { input: PhoneMediaTurnRequest; output: PhoneMediaTurn };
   /** Check recent phone calls (fetch) */
   "phone.recent": { input: RecentPhoneCalls; output: PhoneHistory };
+  /** List unverified phone attempts (read) */
+  "phone.recovery": { input: Empty; output: AbandonOffer[] };
   /** Speak the reviewed response on this call (send) */
   "phone.reply": { input: ReplyReview; output: PhoneCall };
   /** Review one exact response to the caller (write) */
@@ -22031,8 +22147,18 @@ export interface Ops {
   "routines.schedule_preview": { input: RoutinePreview; output: SchedulePreview };
   /** Test in a separate conversation (act) */
   "routines.test": { input: RoutineRunNow; output: WorkflowRun };
+  /** Review agent access to a routine (read) */
+  "routines.webhook_access": { input: AccessQuery; output: WebhookAccess };
+  /** List routines you may start with an event (read) */
+  "routines.webhook_capabilities": { input: Empty; output: WebhookCapability[] };
+  /** Start a routine with an event (write) */
+  "routines.webhook_deliver": { input: ScopedEvent; output: Delivery2 };
   /** Prepare a routine started by another app (write) */
   "routines.webhook_draft": { input: WebRoutineDraft; output: WebRoutine };
+  /** Allow an agent to start this routine (admin) */
+  "routines.webhook_grant": { input: ReviewedGrant; output: WebhookGrant };
+  /** Revoke agent access to a routine (admin) */
+  "routines.webhook_revoke": { input: RevokeGrant; output: Done };
   /** List routines started by other apps (read) */
   "routines.webhooks": { input: Empty; output: WebRoutine[] };
   /** Show what runs by itself on a calendar (read) */
@@ -22461,6 +22587,10 @@ export interface Ops {
   "workflows.run_get": { input: WorkflowRunGet; output: WorkflowRunView };
   /** Continue a failed run (write) */
   "workflows.run_retry": { input: ById; output: WorkflowRun };
+  /** Retry with published settings (write) */
+  "workflows.run_retry_current": { input: WorkflowCurrentRetry; output: WorkflowRun };
+  /** Review a retry with published settings (read) */
+  "workflows.run_retry_review": { input: ById; output: WorkflowCurrentRetryReview };
   /** List the rounds of a loop (read) */
   "workflows.run_rounds": { input: ById; output: WorkflowRound[] };
   /** List workflow runs (read) */
