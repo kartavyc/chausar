@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::manifest::Verification;
+use chausar_kernel::Secret;
 
 /// How a key is sent and checked.
 #[derive(Clone, Copy)]
@@ -216,28 +217,65 @@ pub fn settings_provider(connector: &str) -> Option<&'static str> {
     }
 }
 
-#[async_trait::async_trait]
-impl Connector for Studio {
-    fn manifest(&self) -> &Manifest {
-        &self.m
-    }
-    async fn identify(&self, c: &Conn) -> Result<Identity> {
-        let key = c.secret("token")?;
-        let name = &self.m.name;
+impl Studio {
+    fn request(&self, http: &reqwest::Client, base: &str, key: &Secret) -> reqwest::RequestBuilder {
         let (path, req) = match self.check {
             Check::Bearer(p) => (p.to_string(), None),
             Check::Header(p, h) => (p.to_string(), Some(h)),
             Check::KeyUnknownRequest(p) => (p.replace("{id}", NO_REQUEST), None),
         };
-        let url = format!("{}{path}", c.base().trim_end_matches('/'));
-        let mut r = c.http().get(url);
-        r = match (self.check, req) {
+        let url = format!("{}{path}", base.trim_end_matches('/'));
+        let r = http.get(url);
+        match (self.check, req) {
             (Check::Bearer(_), _) => r.bearer_auth(key.expose()),
             (_, Some(h)) => r.header(h, key.expose()),
             _ => r.header("Authorization", format!("Key {}", key.expose())),
-        };
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Connector for Studio {
+    fn manifest(&self) -> &Manifest {
+        &self.m
+    }
+    async fn check_studio_key(&self, key: &Secret) -> Result<(), Code> {
+        if settings_provider(&self.m.id).is_none() {
+            return Err(Code::Denied);
+        }
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(12))
+            .build()
+            .map_err(|_| Code::Unavailable)?;
+        let response =
+            self.request(&http, &self.m.base_url, key).send().await.map_err(|_| Code::Unavailable)?;
+        // Neither model list identifies an account. Ignore all returned text.
+        match response.status().as_u16() {
+            200 => Ok(()),
+            400 | 401 | 403 => Err(Code::AuthRequired),
+            _ => Err(Code::Unavailable),
+        }
+    }
+    async fn identify(&self, c: &Conn) -> Result<Identity> {
+        let key = c.secret("token")?;
+        let name = &self.m.name;
+        let r = self.request(c.http(), &c.base(), &key);
         let resp = c.timed(r).send().await.map_err(|e| crate::http::transport(name, e.without_url()))?;
         let status = resp.status().as_u16();
+        // A later connection check must not echo a model-list response either.
+        if settings_provider(&self.m.id).is_some() {
+            return match status {
+                200 => {
+                    Ok(Identity { id: self.m.id.clone(), name: format!("{name} key"), ..Default::default() })
+                }
+                400 | 401 | 403 => {
+                    Err(Error::new(Code::AuthRequired, format!("{name} did not accept that key.")))
+                }
+                _ => Err(crate::http::status(name, &self.m.id, status, "", None)),
+            };
+        }
         let body = resp.text().await.unwrap_or_default();
         let refused = || {
             Error::new(Code::AuthRequired, format!("{name} did not accept that key."))
@@ -245,8 +283,6 @@ impl Connector for Studio {
         };
         match (self.check, status) {
             (_, 401 | 403) => Err(refused()),
-            // Google answers a bad key with 400 and says so.
-            (Check::Header(_, "x-goog-api-key"), 400) if body.contains("API key not valid") => Err(refused()),
             (Check::KeyUnknownRequest(_), 404) => {
                 Ok(Identity { id: self.m.id.clone(), name: format!("{name} key"), ..Default::default() })
             }

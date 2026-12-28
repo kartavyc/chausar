@@ -292,6 +292,10 @@ export const hi = {
   "Remove allowance": "सीमा हटाएँ",
   "Not now": "अभी नहीं",
   "Connect {name}": "{name} जोड़ें",
+  "Chausar will check the key saved in Settings at {host} and save a separate copy for {workspace}. Changes in Settings won’t update this copy. Disconnect to remove it.":
+    "चौसर सेटिंग में सहेजी गई कुंजी को {host} पर जाँचेगा और {workspace} के लिए उसकी अलग कॉपी सहेजेगा। सेटिंग में बदलाव करने से यह कॉपी नहीं बदलेगी। इसे हटाने के लिए कनेक्शन हटाएँ।",
+  "This will replace the key for this connection. Choose a key for the same account.":
+    "इस कनेक्शन की कुंजी बदल जाएगी। उसी खाते की कुंजी चुनें।",
   "Use the key saved in Settings": "सेटिंग में रखी चाबी इस्तेमाल करें",
   "Open this address and enter the code.": "यह पता खोलें और कोड डालें।",
   "Connected as {who}.": "{who} के रूप में जुड़ गया।",

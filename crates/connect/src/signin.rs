@@ -1,6 +1,7 @@
 //! Connecting, checking, repairing and removing accounts: `connectors.*` and `connections.*`.
 
 mod native;
+mod settings_key;
 mod yes;
 use crate::adapters::{lark, sendblue, teams, whatsapp_device};
 use crate::connection::{self, Connection, ConnectionEvent, ConnectionMachine, ConnectionState, secret_name};
@@ -32,9 +33,12 @@ pub enum Step {
         fields: Vec<Field>,
         setup: Vec<String>,
         /// When the same key is already saved for chat under Settings: the words for the offer.
-        /// Using it needs the owner to choose it (`connections.finish {use_settings_key: true}`).
+        /// Copying it requires the owner to confirm the matching settings_choice.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reuse: Option<String>,
+        /// Opaque review reference for this key and connection.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        settings_choice: Option<String>,
     },
     /// Open this address in a browser. The connection becomes ready by itself when you return.
     OpenUrl { connection_id: String, url: String },
@@ -79,6 +83,9 @@ pub struct ConnectionFinish {
     /// Use the key already saved for this provider under Settings, AI. Only the owner may.
     #[serde(default)]
     pub use_settings_key: bool,
+    /// Required when using a saved key. Return the reference from the reviewed form.
+    #[serde(default)]
+    pub settings_choice: Option<String>,
 }
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct ConnectionsList {
@@ -193,31 +200,10 @@ pub async fn finish(ctx: &Ctx, i: ConnectionFinish) -> Result<Step> {
     }
     let (_, m) = hub.connector(&c.connector)?;
     let how = method(&m, Some(c.method))?.clone();
-    let mut values = i.values;
-    if i.use_settings_key {
-        if !matches!(ctx.actor, chausar_kernel::Actor::Owner) || !values.is_empty() {
-            return Err(Error::new(
-                chausar_kernel::Code::Denied,
-                "Only the owner can reuse a key saved in Settings.",
-            ));
-        }
-        let key = settings_key(ctx, &c).ok_or_else(|| {
-            Error::invalid(format!("There is no {} key saved in Settings.", m.name))
-                .recovery("Paste a key instead.")
-        })?;
-        values.insert("token".into(), key.expose().to_string());
+    if i.use_settings_key || i.settings_choice.is_some() {
+        return settings_key::finish(ctx, &hub, i).await;
     }
-    proceed(ctx, &hub, c, &how, values).await
-}
-
-/// The key saved for chat models under Settings, for a connector that can use the same one.
-fn settings_key(ctx: &Ctx, c: &Connection) -> Option<Secret> {
-    // A saved provider key must never follow a user-supplied destination.
-    if c.config != json!({}) {
-        return None;
-    }
-    let id = crate::adapters::studio::settings_provider(&c.connector)?;
-    ctx.k.vault().get(&format!("provider:{id}:key")).ok().flatten()
+    proceed(ctx, &hub, c, &how, i.values).await
 }
 
 async fn proceed(
@@ -267,13 +253,16 @@ async fn proceed(
                 field.default = c.config[&field.name].as_str().map(str::to_owned);
             }
         }
+        let settings_choice = settings_key::offer(ctx, hub, &c)?;
         return Ok(Step::Form {
             connection_id: c.id.clone(),
             title: how.title.clone(),
             fields,
             setup: m.setup.clone(),
-            reuse: settings_key(ctx, &c)
+            reuse: settings_choice
+                .as_ref()
                 .map(|_| format!("Use the {} key already saved in Settings, AI", m.name)),
+            settings_choice,
         });
     }
     let unknown: Vec<_> =

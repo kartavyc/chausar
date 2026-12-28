@@ -94,11 +94,22 @@ impl Vault {
     fn read(&self, c: &rusqlite::Connection, name: &str) -> Result<Option<Secret>> {
         self.open(c, name, |plain, _| plain)
     }
+    /// Review a saved credential without opening it. As with versioned_in,
+    /// keep the revision local and bind the caller's choice to its destination.
+    pub fn revision_in(&self, c: &Connection, name: &str) -> Result<Option<String>> {
+        Ok(Self::sealed(c, name)?.as_deref().map(Self::revision))
+    }
+    fn sealed(c: &Connection, name: &str) -> Result<Option<Vec<u8>>> {
+        Ok(c.query_row("SELECT sealed FROM secrets WHERE name=?", [name], |r| r.get(0)).optional()?)
+    }
+    fn revision(sealed: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(sealed))
+    }
     /// Read a key and its local revision from the same sealed bytes. The revision changes
     /// on replacement and must not be returned to a caller or copied to other engines.
     pub fn versioned_in(&self, c: &rusqlite::Connection, name: &str) -> Result<Option<(Secret, String)>> {
-        use sha2::{Digest, Sha256};
-        self.open(c, name, |plain, sealed| (plain, hex::encode(Sha256::digest(sealed))))
+        self.open(c, name, |plain, sealed| (plain, Self::revision(sealed)))
     }
     fn open<T>(
         &self,
@@ -106,9 +117,7 @@ impl Vault {
         name: &str,
         read: impl FnOnce(Secret, &[u8]) -> T,
     ) -> Result<Option<T>> {
-        let sealed: Option<Vec<u8>> =
-            c.query_row("SELECT sealed FROM secrets WHERE name=?", [name], |r| r.get(0)).optional()?;
-        sealed
+        Self::sealed(c, name)?
             .map(|s| {
                 let plain = self.sealer.open(&s)?;
                 String::from_utf8(plain)

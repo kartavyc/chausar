@@ -62,6 +62,8 @@ mod mac {
     ) -> Option<Target<'a>> {
         let (service, origin) = match connector {
             "exa" => ("Exa", "https://api.exa.ai"),
+            "openai" => ("OpenAI", "https://api.openai.com"),
+            "gemini" => ("Google Gemini", "https://generativelanguage.googleapis.com"),
             "monid" => ("Monid", "https://api.monid.ai"),
             "firecrawl" => ("Firecrawl", "https://api.firecrawl.dev"),
             _ => return None,
@@ -90,7 +92,7 @@ mod mac {
     }
 
     // Only the fixed prompt and validated workspace name appear in the alert.
-    fn ask(mtm: MainThreadMarker, title: String, note: String) -> Option<String> {
+    fn ask(mtm: MainThreadMarker, title: String, note: String, hindi: bool) -> Option<String> {
         let dialog = NSAlert::new(mtm);
         dialog.setMessageText(&NSString::from_str(&title));
         dialog.setInformativeText(&NSString::from_str(&note));
@@ -98,11 +100,23 @@ mod mac {
             NSSecureTextField::alloc(mtm),
             NSRect::new(NSPoint::new(0., 0.), NSSize::new(320., 26.)),
         );
-        field.setPlaceholderString(Some(&NSString::from_str("API key")));
+        field.setPlaceholderString(Some(&NSString::from_str(if hindi {
+            "API कुंजी"
+        } else {
+            "API key"
+        })));
         dialog.setAccessoryView(Some(&field));
         dialog.window().setInitialFirstResponder(Some(&field));
-        dialog.addButtonWithTitle(&NSString::from_str("Check and connect"));
-        dialog.addButtonWithTitle(&NSString::from_str("Cancel"));
+        dialog.addButtonWithTitle(&NSString::from_str(if hindi {
+            "जाँचकर कनेक्ट करें"
+        } else {
+            "Check and connect"
+        }));
+        dialog.addButtonWithTitle(&NSString::from_str(if hindi {
+            "रद्द करें"
+        } else {
+            "Cancel"
+        }));
         let answer = (dialog.runModal() == NSAlertFirstButtonReturn).then(|| field.stringValue().to_string());
         field.setStringValue(&NSString::from_str(""));
         answer
@@ -136,16 +150,30 @@ mod mac {
         let row =
             engine.call_in("connections.get", json!({"id":connection}), Some(&workspace)).ok_or("changed")?;
         let t = target(space, &row, &workspace, &connection, &connector).ok_or("changed")?;
-        let title = format!("Connect {} in “{}”?", t.service, t.name);
-        let note = format!(
-            "Paste only the {} API key from your password manager. Never enter your master password.\n\nChausar checks it at {} and saves an encrypted copy on this Mac. Agents in this workspace can use the account under your rules. Disconnect to remove the copy. Your clipboard stays unchanged.",
-            t.service, t.origin
-        );
+        let hindi = space["language"] == "hi";
+        let (title, note) = if hindi {
+            (
+                format!("“{}” में {} को कनेक्ट करें?", t.name, t.service),
+                format!(
+                    "पासवर्ड मैनेजर से सिर्फ़ {} की API कुंजी यहाँ चिपकाएँ। मास्टर पासवर्ड कभी न डालें।\n\nचौसर इसे {} पर जाँचेगा और इस Mac पर इसकी एन्क्रिप्ट की हुई कॉपी सहेजेगा। इस कार्यस्थान के एजेंट आपके नियमों के अनुसार खाते का इस्तेमाल कर सकेंगे। कॉपी हटाने के लिए कनेक्शन हटाएँ। आपका क्लिपबोर्ड नहीं बदलेगा।",
+                    t.service, t.origin
+                ),
+            )
+        } else {
+            (
+                format!("Connect {} in “{}”?", t.service, t.name),
+                format!(
+                    "Paste only the {} API key from your password manager. Never enter your master password.\n\nChausar checks it at {} and saves an encrypted copy on this Mac. Agents in this workspace can use the account under your rules. Disconnect to remove the copy. Your clipboard stays unchanged.",
+                    t.service, t.origin
+                ),
+            )
+        };
         let (tx, rx) = mpsc::sync_channel(1);
         let source = w.clone();
         w.run_on_main_thread(move || {
-            let answer =
-                MainThreadMarker::new().filter(|_| focused(&source)).and_then(|mtm| ask(mtm, title, note));
+            let answer = MainThreadMarker::new()
+                .filter(|_| focused(&source))
+                .and_then(|mtm| ask(mtm, title, note, hindi));
             let _ = tx.send(answer);
         })
         .map_err(|_| "local")?;
@@ -206,6 +234,16 @@ mod mac {
             let row = json!({"id":"c","workspace_id":"ws","connector":"exa","method":"api_key","config":{},"state":"signing_in","updated_at":123,"orphaned":false});
             assert_eq!(target(&space, &row, "ws", "c", "exa").unwrap().origin, "https://api.exa.ai");
             assert!(target(&space, &row, "ws", "c", "monid").is_none());
+            for (id, origin) in [
+                ("openai", "https://api.openai.com"),
+                ("gemini", "https://generativelanguage.googleapis.com"),
+            ] {
+                let mut studio = row.clone();
+                studio["connector"] = json!(id);
+                assert_eq!(target(&space, &studio, "ws", "c", id).unwrap().origin, origin);
+                studio["config"] = json!({"base_url":"https://example.invalid"});
+                assert!(target(&space, &studio, "ws", "c", id).is_none());
+            }
             for (k, v) in [
                 ("config", json!({"base_url":"https://example.test"})),
                 ("workspace_id", json!("other")),

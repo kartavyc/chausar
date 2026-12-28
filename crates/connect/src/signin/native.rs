@@ -1,8 +1,8 @@
 //! A key entered in the Mac secure field. Only the owner's local app can
-//! finish an unchanged, new sign-in for one of the built-in research services.
+//! finish an unchanged, new sign-in for an allowlisted research or studio service.
 use super::*;
 use crate::connector::Identity;
-use chausar_kernel::{Actor, Code, rusqlite};
+use chausar_kernel::{Code, rusqlite};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -20,14 +20,20 @@ fn changed() -> Error {
 }
 
 impl NativeKey {
+    fn studio(&self) -> bool {
+        crate::adapters::studio::settings_provider(&self.connector).is_some()
+    }
+
     fn check(&self, db: &rusqlite::Connection, ws: &str) -> Result<Connection> {
         let active: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=? AND name=? AND state='active')",
             params![ws, self.workspace_name],
             |r| r.get(0),
         )?;
+        crate::mcp::restrictions::require_personal(db, ws)?;
         let c = connection::get(db, ws, &self.connection_id)?;
         if !active
+            || (self.studio() && !settings_key::fixed_destination(db, &self.connector, &self.origin)?)
             || c.connector != self.connector
             || c.method != SignInKind::ApiKey
             || c.state != ConnectionState::SigningIn
@@ -43,16 +49,15 @@ impl NativeKey {
 }
 
 pub(super) async fn finish(ctx: Ctx, input: NativeKey) -> Result<Done> {
-    if !matches!(ctx.actor, Actor::Owner) || ctx.is_paired() {
+    if !settings_key::local_owner(&ctx) {
         return Err(Error::new(Code::Denied, "Only the owner on this computer can use the Mac key field."));
     }
     let ws = ctx.workspace()?;
     let hub = hub(&ctx)?;
     let (_, manifest) = hub.connector(&input.connector)?;
-    if !matches!(input.connector.as_str(), "exa" | "firecrawl" | "monid")
+    if !(input.studio() || matches!(input.connector.as_str(), "exa" | "firecrawl" | "monid"))
         || manifest.base_url != input.origin
         || !input.origin.starts_with("https://")
-        || hub.base_override(&input.connector).is_some()
         || input.key.is_empty()
         || input.key.len() > 4096
         || !input.key.bytes().all(|b| b.is_ascii_graphic())
@@ -61,8 +66,15 @@ pub(super) async fn finish(ctx: Ctx, input: NativeKey) -> Result<Done> {
     }
     let lock = hub.sign_in_lock(&input.connection_id);
     let _attempt = lock.lock().await;
+    if ctx.cancel.is_cancelled() || hub.base_override(&input.connector).is_some() {
+        return Err(changed());
+    }
     ctx.read(|db| input.check(db, ws))?;
-    let who = crate::adapters::search::check_key(&input.connector, &manifest.base_url, &input.key).await?;
+    let who = if input.studio() {
+        settings_key::check_studio_key(&hub, &input.connector, &Secret::new(&input.key)).await?
+    } else {
+        crate::adapters::search::check_key(&input.connector, &manifest.base_url, &input.key).await?
+    };
     store(&ctx, &input, &who)
 }
 
@@ -70,7 +82,11 @@ fn store(ctx: &Ctx, input: &NativeKey, who: &Identity) -> Result<Done> {
     let ws = ctx.workspace()?;
     ctx.write(|tx| {
         let row = input.check(tx, ws)?;
-        ctx.k.vault().put(tx, &secret_name(&row.id, "key"), &Secret::new(&input.key))?;
+        if ctx.cancel.is_cancelled() || hub(ctx)?.base_override(&row.connector).is_some() {
+            return Err(changed());
+        }
+        let field = if input.studio() { "token" } else { "key" };
+        ctx.k.vault().put(tx, &secret_name(&row.id, field), &Secret::new(&input.key))?;
         connection::ready(tx, &row, who, None)?;
         Ok(DONE)
     })
@@ -99,7 +115,9 @@ mod tests {
         // Reject before any provider call, including an owner using a paired device.
         let agent = testkit::agent(&k, "test");
         let paired = ctx.clone().with_paired(true);
-        for actor in [&agent, &paired] {
+        let remote = ctx.clone().with_remote_origin(true);
+        let script = ctx.clone().with_local_script();
+        for actor in [&agent, &paired, &remote, &script] {
             assert!(actor.call("connections.native_key", input.clone()).await.is_err());
         }
         for (field, change) in [

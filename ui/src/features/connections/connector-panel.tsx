@@ -33,7 +33,7 @@ import { useOwner } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
 import { GoogleSetup, isGoogle } from "./google-setup";
 import { Belongs } from "./belongs";
-import { SecureKey } from "./secure-key";
+import { SecureKey, SettingsKey } from "./secure-key";
 import { effectWords } from "./words";
 
 /** One service: what it enables, what it costs, how to sign in, and what agents may do with it. */
@@ -546,10 +546,10 @@ export function SignIn({
         ...(c.id === "github" ? { method: "api_key" as const } : {}),
       }),
     );
-  const send = (values: Record<string, string>, reuse = false) =>
+  const send = (values: Record<string, string>) =>
     void submit(() =>
       shown?.step === "form"
-        ? call("connections.finish", { connection_id: shown.connection_id, values, use_settings_key: reuse })
+        ? call("connections.finish", { connection_id: shown.connection_id, values })
         : call("connections.start", { connector: c.id, values }),
     );
   return (
@@ -629,18 +629,7 @@ export function SignIn({
           <Button kind="primary" type="submit" busy={busy}>
             {c.id === "whatsapp_device" ? t("Show QR code") : t("Connect")}
           </Button>
-          {shown.reuse && (
-            <Button
-              busy={busy}
-              type="button"
-              onClick={(e) => {
-                e.currentTarget.form?.reset();
-                send({}, true);
-              }}
-            >
-              {t("Use the key saved in Settings")}
-            </Button>
-          )}
+          {shown.reuse && <SettingsKey c={c} form={shown} busy={busy} submit={submit} />}
         </form>
       )}
       {shown?.step === "qr" && <PairPhone id={shown.connection_id} close={onClose} />}

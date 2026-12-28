@@ -88,6 +88,11 @@ pub trait Connector: Send + Sync {
     fn manifest(&self) -> &Manifest;
     /// Check the credentials and say who they belong to. Used after sign-in and for health.
     async fn identify(&self, c: &Conn) -> Result<Identity>;
+    /// Validate a reviewed key before it replaces any saved studio token.
+    /// Only built-in studio connectors with a fixed destination opt in.
+    async fn check_studio_key(&self, _key: &Secret) -> Result<(), Code> {
+        Err(Code::Denied)
+    }
     /// Run one verb. Verbs whose effect leaves Chausar are wrapped in a receipt by the caller.
     async fn call(&self, c: &Conn, verb: &str, input: Value) -> Result<Value>;
     /// Fetch what arrived since `cursor`. Connectors without incoming messages return nothing.
