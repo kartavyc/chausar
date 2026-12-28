@@ -116,7 +116,7 @@ test("channel settings edit the main channel from a discussion and reopen in its
   await main.getByRole("button", { name: "Discussions", exact: true }).click();
   await page
     .getByRole("dialog", { name: "Discussions" })
-    .getByRole("button", { name: "Glaze samples" })
+    .getByRole("button", { name: "Glaze samples", exact: true })
     .click();
   await expect(purpose).toHaveValue("Review kiln samples");
   await expect(panel.getByRole("tab", { name: "Workspace files" })).toBeVisible();
