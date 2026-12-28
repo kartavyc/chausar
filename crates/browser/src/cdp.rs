@@ -4,7 +4,7 @@
 //! JSON on purpose: the protocol moves faster than typed bindings, and we use few of its domains.
 
 use chausar_kernel::{Code, Error, Result};
-use futures::{Sink, SinkExt, Stream, StreamExt};
+use futures::{Sink, SinkExt, Stream, StreamExt, future::BoxFuture};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,6 +25,16 @@ pub struct CdpEvent {
 pub trait Cdp: Send + Sync {
     /// Send `method` to the browser (`session: None`) or a page session, and wait for the answer.
     async fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value>;
+    /// Queue a command before returning, so a caller can hold its local access
+    /// guards until dispatch without holding them while Chrome answers.
+    fn queue_call(
+        &self,
+        _session: Option<&str>,
+        _method: &str,
+        _params: Value,
+    ) -> Result<BoxFuture<'_, Result<Value>>> {
+        Err(Error::unavailable("The browser connection is unavailable."))
+    }
     fn events(&self) -> broadcast::Receiver<CdpEvent>;
     fn closed(&self) -> bool;
 }
@@ -136,40 +146,65 @@ impl Line {
 #[async_trait::async_trait]
 impl Cdp for Line {
     async fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value> {
+        self.queue_call(session, method, params)?.await
+    }
+
+    fn queue_call(
+        &self,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+    ) -> Result<BoxFuture<'_, Result<Value>>> {
         if self.closed() {
             return Err(Error::unavailable("The browser has closed.").recovery("Open the page again."));
         }
-        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
         let mut msg = json!({"id": id, "method": method, "params": params});
         if let Some(s) = session {
             msg["sessionId"] = json!(s);
         }
         let (tx, rx) = oneshot::channel();
         self.waiters.lock().unwrap_or_else(|p| p.into_inner()).insert(id, tx);
+        let pending = Pending { waiters: &self.waiters, id };
         self.out.send(msg.to_string()).map_err(|_| Error::unavailable("The browser has closed."))?;
-        match tokio::time::timeout(Duration::from_secs(30), rx).await {
-            Ok(Ok(Ok(v))) => Ok(v),
-            Ok(Ok(Err(e))) => Err(Error::new(
-                Code::InvalidInput,
-                format!(
-                    "The browser refused: {}",
-                    e.get("message").and_then(Value::as_str).unwrap_or("unknown error")
-                ),
-            )
-            .detail(format!("{method}: {e}"))),
-            Ok(Err(_)) => Err(Error::unavailable("The browser has closed.").recovery("Open the page again.")),
-            Err(_) => {
-                self.waiters.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
-                Err(Error::new(Code::Timeout, "The page did not answer in time.")
+        let method = method.to_owned();
+        Ok(Box::pin(async move {
+            let _pending = pending;
+            match tokio::time::timeout(Duration::from_secs(30), rx).await {
+                Ok(Ok(Ok(v))) => Ok(v),
+                Ok(Ok(Err(e))) => Err(Error::new(
+                    Code::InvalidInput,
+                    format!(
+                        "The browser refused: {}",
+                        e.get("message").and_then(Value::as_str).unwrap_or("unknown error")
+                    ),
+                )
+                .detail(format!("{method}: {e}"))),
+                Ok(Err(_)) => {
+                    Err(Error::unavailable("The browser has closed.").recovery("Open the page again."))
+                }
+                Err(_) => Err(Error::new(Code::Timeout, "The page did not answer in time.")
                     .recovery("It may be showing a dialog or still loading. Take a snapshot to see.")
-                    .detail(method.to_string()))
+                    .detail(method)),
             }
-        }
+        }))
     }
+
     fn events(&self) -> broadcast::Receiver<CdpEvent> {
         self.events.subscribe()
     }
     fn closed(&self) -> bool {
         self.closed.load(Ordering::SeqCst)
+    }
+}
+
+struct Pending<'a> {
+    waiters: &'a Waiters,
+    id: u64,
+}
+
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        self.waiters.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.id);
     }
 }

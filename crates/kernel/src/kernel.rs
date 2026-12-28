@@ -952,7 +952,7 @@ impl Ctx {
 
     /// The dedicated authenticated desktop POST is the only transport allowed
     /// to call this. Normally a call can prepare facts, a preview or an approval.
-    /// These six handlers instead receive their input directly, once.
+    /// These handlers instead receive their input directly, once.
     pub async fn call_saved_signins(
         &self,
         session: &crate::saved_signins::Session,
@@ -1138,10 +1138,34 @@ impl Ctx {
         unlock_until: Option<std::time::Instant>,
         f: impl FnOnce(&crate::db::Tx) -> Result<T>,
     ) -> Result<T> {
+        self.write_guarded(
+            |tx| {
+                self.saved_signins_guard(unlock_until).map(drop)?;
+                f(tx)
+            },
+            || self.saved_signins_guard(unlock_until),
+        )
+    }
+
+    /// Keep desktop detach on one side of a synchronous private browser dispatch.
+    /// The caller holds the vault unlock and the workspace's write transaction.
+    pub fn use_saved_signins<T>(
+        &self,
+        until: std::time::Instant,
+        dispatch: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let _attached = self.saved_signins_guard(Some(until))?;
+        dispatch()
+    }
+
+    fn saved_signins_guard(
+        &self,
+        unlock_until: Option<std::time::Instant>,
+    ) -> Result<std::sync::MutexGuard<'_, Option<std::time::Instant>>> {
         use crate::saved_signins::{denied, private_error};
         let direct =
             self.direct_saved_signins.as_ref().filter(|_| self.is_host_owner()).ok_or_else(denied)?;
-        let check = || {
+        direct.session.at_commit(|| {
             if self.cancel.is_cancelled() || self.k.stopping().is_cancelled() {
                 return Err(private_error(Code::Cancelled));
             }
@@ -1151,14 +1175,7 @@ impl Ctx {
                 return Err(private_error(Code::NotAllowedNow));
             }
             Ok(())
-        };
-        self.write_guarded(
-            |tx| {
-                direct.session.at_commit(check).map(drop)?;
-                f(tx)
-            },
-            || direct.session.at_commit(check),
-        )
+        })
     }
 
     fn write_guarded<T, G>(

@@ -2,7 +2,7 @@
 //! history, recordings, downloads, approvals and broadcast signals. A private
 //! tab must never take any of those paths, even for its first navigation.
 mod folder;
-mod page;
+pub(super) mod page;
 
 use crate::chrome::{self, Chrome, Launch};
 use chausar_kernel::base::{WorkspaceState, workspace};
@@ -109,6 +109,7 @@ fn route(c: &Ctx, profile: Option<&str>) -> Result<Option<String>> {
 
 struct Entry {
     ws: String,
+    profile: Option<String>,
     page: page::Page,
     // Drop Chrome before removing the directory, even if the viewer left.
     chrome: Chrome,
@@ -151,6 +152,30 @@ fn sessions(k: &Kernel) -> Result<Arc<Sessions>> {
     k.ext::<Sessions>().ok_or_else(unavailable)
 }
 
+pub(super) fn contact_page(c: &Ctx, tab: &str, profile: &str) -> Result<page::Page> {
+    check(c)?;
+    with_contact_tab(c, tab, profile, |page| Ok(page.clone()))
+}
+
+pub(super) fn with_contact_tab<T>(
+    c: &Ctx,
+    tab: &str,
+    profile: &str,
+    use_page: impl FnOnce(&page::Page) -> Result<T>,
+) -> Result<T> {
+    if !c.is_host_owner() {
+        return Err(unavailable());
+    }
+    let ws = c.workspace()?;
+    let tabs = sessions(&c.k)?;
+    let entries = tabs.tabs();
+    let entry = entries
+        .get(tab)
+        .filter(|entry| entry.ws == ws && entry.profile.as_deref() == Some(profile) && entry.live())
+        .ok_or_else(unavailable)?;
+    use_page(&entry.page)
+}
+
 async fn open(c: Ctx, i: PrivateOpen, limit: Arc<Semaphore>) -> Result<PrivateTab> {
     let proxy = route(&c, i.profile.as_deref())?;
     let ws = check(&c)?.to_owned();
@@ -188,6 +213,7 @@ async fn open(c: Ctx, i: PrivateOpen, limit: Arc<Semaphore>) -> Result<PrivateTa
         tab.clone(),
         Entry {
             ws,
+            profile: i.profile,
             page,
             chrome,
             _folder: folder,

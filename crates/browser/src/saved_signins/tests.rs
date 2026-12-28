@@ -5,8 +5,8 @@ use chausar_kernel::{Actor, Autonomy, Clock, Home, Kernel, Module, Options, Role
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-const PROFILE: &str = "bprof_fixture";
-const OTHER: &str = "bprof_fixture_extra";
+pub(super) const PROFILE: &str = "bprof_fixture";
+pub(super) const OTHER: &str = "bprof_fixture_extra";
 const SITE: &str = "https://catalog.test";
 const USERNAME: &str = "fictional-vault-name";
 const PASSWORD: &str = "fictional-vault-value";
@@ -57,17 +57,17 @@ impl Module for Level {
     }
 }
 
-struct Fixture {
+pub(super) struct Fixture {
     home: Home,
     sealing: Arc<Sealing>,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self { home: testkit::temp_home(), sealing: Arc::new(Sealing::default()) }
     }
 
-    fn open(&self, autonomy: Autonomy) -> Kernel {
+    pub(super) fn open(&self, autonomy: Autonomy) -> Kernel {
         Kernel::open(
             Options {
                 home: self.home.clone(),
@@ -87,7 +87,7 @@ impl Drop for Fixture {
     }
 }
 
-fn profile(k: &Kernel, ws: &str, id: &str, kind: &str) {
+pub(super) fn profile(k: &Kernel, ws: &str, id: &str, kind: &str) {
     k.db()
         .write(|tx| {
             tx.execute(
@@ -231,10 +231,14 @@ async fn only_explicit_unlock_exposes_site_metadata_and_it_expires_and_restarts_
     let state = k.ext::<Unlocks>().unwrap();
     let scope = Scope { workspace: ws, profile: PROFILE.into() };
     let expired = Instant::now() - Duration::from_secs(1);
-    let deadline = state.0.lock().unwrap()[&scope].until;
+    let deadline = state.0.lock().unwrap()[&(scope.clone(), Section::Signins)].until;
     invoke(&host, LIST, p.clone()).await;
-    assert_eq!(state.0.lock().unwrap()[&scope].until, deadline, "list polling extended the unlock");
-    state.0.lock().unwrap().get_mut(&scope).unwrap().until = expired;
+    assert_eq!(
+        state.0.lock().unwrap()[&(scope.clone(), Section::Signins)].until,
+        deadline,
+        "list polling extended the unlock"
+    );
+    state.0.lock().unwrap().get_mut(&(scope, Section::Signins)).unwrap().until = expired;
     assert_eq!(invoke(&host, LIST, p.clone()).await, closed);
     refuted(&host, DELETE, target(PROFILE, &a), Code::NotAllowedNow).await;
     assert_eq!(k.db().last_seq().unwrap(), seq);

@@ -142,13 +142,20 @@ pub(crate) struct Direct {
     pub access: Access,
 }
 
-pub(crate) const NAMES: [&str; 6] = [
+pub(crate) const NAMES: &[&str] = &[
     "browser.saved_signins_list",
     "browser.saved_signins_unlock",
     "browser.saved_signins_lock",
     "browser.saved_signins_create",
     "browser.saved_signins_update",
     "browser.saved_signins_delete",
+    "browser.saved_signins_contacts_list",
+    "browser.saved_signins_contacts_unlock",
+    "browser.saved_signins_contacts_lock",
+    "browser.saved_signins_contacts_create",
+    "browser.saved_signins_contacts_update",
+    "browser.saved_signins_contacts_delete",
+    "browser.saved_signins_contacts_fill",
 ];
 
 /// Includes the aliases used by model tool transports.
@@ -163,7 +170,7 @@ pub fn is_operation(name: &str) -> bool {
     else {
         return false;
     };
-    matches!(action, "list" | "unlock" | "lock" | "create" | "update" | "delete")
+    NAMES.iter().any(|name| name.strip_prefix("browser.saved_signins_") == Some(action))
 }
 
 pub fn denied() -> Error {

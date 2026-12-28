@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { PrivateAction, PrivateFrame, PrivateOpen, PrivateTab } from "@/contracts";
+import type { PrivateAction, PrivateFrame, PrivateOpen, PrivateTab, Profile } from "@/contracts";
 import {
   asError,
   type EngineError,
@@ -23,6 +23,8 @@ import {
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, IconButton, Input, Waiting, cx } from "@/kit";
 import { useOwner } from "@/shell/role";
+import { BrowserContacts } from "./saved-signins";
+import { signinOrigin, type ContactFillResult } from "./saved-signins-session";
 
 // Do not put the URL, control input, pictures or tab handle in query, mutation,
 // navigation or browser storage. A new connection must never resume the tab.
@@ -113,11 +115,13 @@ export function usePrivateTab(close: () => void, allowed = true) {
 export function PrivateViewer({
   tab,
   network,
+  contactProfile,
   close,
   returnTo,
 }: {
   tab: PrivateTab;
   network: boolean;
+  contactProfile?: Pick<Profile, "id" | "kind">;
   close: () => void;
   returnTo?: RefObject<HTMLElement | null>;
 }) {
@@ -184,6 +188,23 @@ export function PrivateViewer({
       }
     });
   }
+
+  function fillContact(fill: () => Promise<ContactFillResult>): Promise<ContactFillResult> {
+    const epoch = version.current;
+    const result = queue.current.then(() => {
+      if (closed.current || epoch !== version.current || document.hidden || !document.hasFocus())
+        return "cancelled" as const;
+      activity.current = Date.now();
+      return fill();
+    });
+    queue.current = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+
+  const contactOrigin = frame && signinOrigin(new URL(frame.url).origin);
 
   function send(event: unknown) {
     if (frame) act({ kind: "input", document: frame.document, event });
@@ -345,6 +366,14 @@ export function PrivateViewer({
         </div>
       ) : (
         <Waiting />
+      )}
+      {frame && contactProfile && contactOrigin && !failure && (
+        <div className="mt-3">
+          <BrowserContacts
+            profile={contactProfile}
+            page={{ tab: tab.tab, document: frame.document, origin: contactOrigin, run: fillContact }}
+          />
+        </div>
       )}
     </Dialog>
   );

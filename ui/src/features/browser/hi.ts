@@ -1,9 +1,11 @@
+import { contactProfilesHi } from "./contact-profiles-hi";
 import { lessonHi } from "./lesson-hi";
 import { savedSigninsHi } from "./saved-signins-hi";
 import { supervisedHi } from "./supervised-hi";
 export const hi = {
   ...supervisedHi,
   ...savedSigninsHi,
+  ...contactProfilesHi,
   "Checkout verification": "भुगतान का सत्यापन",
   "Reviewed merchant {name}": "समीक्षा में दिखा व्यापारी {name}",
   "Reviewed checkout site {site}": "समीक्षा में दिखी भुगतान साइट {site}",

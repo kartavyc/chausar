@@ -43,7 +43,7 @@ export function NewTab({
         : t("Shared by all agents");
   if (blocked && (privateTab.session || privateTab.busy)) return null;
   if (privateTab.session && privateTab.available)
-    return <PrivateViewer {...privateTab.session} close={done} />;
+    return <PrivateViewer {...privateTab.session} contactProfile={selected} close={done} />;
   if (making)
     return (
       <MakeProfile

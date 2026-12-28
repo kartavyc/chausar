@@ -7,9 +7,9 @@ use serde::Serialize;
 use url::Url;
 use uuid::Uuid;
 
-const MAX_ENTRIES: usize = 200;
+pub(super) const MAX_ENTRIES: usize = 200;
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct Scope {
     pub(super) workspace: String,
     pub(super) profile: String,
@@ -18,16 +18,16 @@ pub(super) struct Scope {
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "SavedSigninEntry")]
 pub(super) struct Entry {
-    id: String,
-    revision: String,
+    pub(super) id: String,
+    pub(super) revision: String,
     // Canonical URL origin for the local, unlocked UI. No other text comes back.
-    origin: String,
-    updated_at: i64,
+    pub(super) origin: String,
+    pub(super) updated_at: i64,
 }
 
 pub(super) struct Target<'a> {
-    id: &'a str,
-    revision: &'a str,
+    pub(super) id: &'a str,
+    pub(super) revision: &'a str,
 }
 
 impl<'a> Target<'a> {
@@ -39,7 +39,7 @@ impl<'a> Target<'a> {
         Ok(Self { id, revision })
     }
 
-    fn prefix(&self, scope: &str) -> String {
+    pub(super) fn prefix(&self, scope: &str) -> String {
         format!("{scope}{}:{}:", self.id, self.revision)
     }
 }
@@ -48,7 +48,7 @@ fn workspace_prefix(workspace: &str) -> String {
     format!("{BROWSER_SAVED_SIGNIN_PREFIX}{}:", hex::encode(workspace))
 }
 
-fn profile_prefix(workspace: &str, profile: &str) -> String {
+pub(super) fn profile_prefix(workspace: &str, profile: &str) -> String {
     format!("{}{}:", workspace_prefix(workspace), hex::encode(profile))
 }
 
@@ -64,7 +64,7 @@ pub fn remove_workspace(tx: &Tx, workspace: &str) -> Result<()> {
     Ok(())
 }
 
-fn canonical_origin(raw: &str) -> Option<String> {
+pub(super) fn canonical_origin(raw: &str) -> Option<String> {
     let (scheme, authority) = raw.split_at_checked(8)?;
     let authority = authority.strip_suffix('/').unwrap_or(authority);
     if !scheme.eq_ignore_ascii_case("https://")
@@ -82,9 +82,13 @@ fn canonical_origin(raw: &str) -> Option<String> {
 }
 
 pub(super) fn entries(vault: &Vault, tx: &Tx, scope: &Scope) -> Result<Vec<Entry>> {
-    let scope = profile_prefix(&scope.workspace, &scope.profile);
+    entries_at(vault, tx, &profile_prefix(&scope.workspace, &scope.profile))
+}
+
+pub(super) fn entries_at(vault: &Vault, tx: &Tx, scope: &str) -> Result<Vec<Entry>> {
     let mut q = tx.prepare(
         "SELECT name, updated_at FROM secrets WHERE substr(name,1,length(?1))=?1 AND substr(name,-7)=':origin'
+         AND substr(name,length(?1)+1,9)!='contacts:'
          ORDER BY updated_at DESC, name LIMIT ?2",
     ).map_err(|_| unavailable())?;
     let mut rows = q.query(params![scope, MAX_ENTRIES as i64 + 1]).map_err(|_| unavailable())?;
@@ -95,7 +99,7 @@ pub(super) fn entries(vault: &Vault, tx: &Tx, scope: &Scope) -> Result<Vec<Entry
         }
         let name: String = row.get(0).map_err(|_| unavailable())?;
         let (id, revision) = name
-            .strip_prefix(&scope)
+            .strip_prefix(scope)
             .and_then(|tail| tail.strip_suffix(":origin"))
             .and_then(|tail| tail.split_once(':'))
             .ok_or_else(unavailable)?;

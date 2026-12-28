@@ -2,6 +2,18 @@ import type { Words } from "../../said-match";
 
 /** What the browser crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Confirm the exact HTTPS origin before filling a contact field.":
+    "संपर्क फ़ील्ड भरने से पहले सटीक HTTPS साइट पते की पुष्टि करें।",
+  "The contact field changed. Select it again.": "संपर्क फ़ील्ड बदल गया है। उसे फिर से चुनें।",
+  "Select an empty visible contact field on the confirmed site.":
+    "पुष्टि की गई साइट पर संपर्क जानकारी का खाली और दिखाई दे रहा फ़ील्ड चुनें।",
+  "Enter at least one contact field within the allowed lengths.": "तय लंबाई के अंदर कम से कम एक संपर्क जानकारी भरें।",
+  "A contact profile already exists for this site.": "इस साइट के लिए संपर्क प्रोफ़ाइल पहले से है।",
+  "This browser profile has too many contact profiles.":
+    "इस ब्राउज़र प्रोफ़ाइल में संपर्क प्रोफ़ाइलों की सीमा पूरी हो गई है।",
+  "This contact profile changed or is no longer available for the site.":
+    "यह संपर्क प्रोफ़ाइल बदल गई है या अब इस साइट के लिए उपलब्ध नहीं है।",
+  "This contact field is empty.": "यह संपर्क फ़ील्ड खाली है।",
   "Enter a username and a password within the allowed lengths.":
     "उपयोगकर्ता नाम और पासवर्ड तय लंबाई की सीमा में दर्ज करें।",
   "Only the owner on this computer can erase a browser profile.":

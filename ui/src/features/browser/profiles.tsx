@@ -22,7 +22,7 @@ import {
 import { Sites } from "./sites";
 import { SupervisedProfiles } from "./supervised";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
-import { SavedSignins } from "./saved-signins";
+import { BrowserContacts, SavedSignins } from "./saved-signins";
 import { useMay, useOwner } from "@/shell/role";
 
 const kindWords = {
@@ -275,6 +275,7 @@ export function EditProfile({ profile: p, close }: { profile: Profile; close: ()
         </p>
         <Sites profile={p.id} />
         <SavedSignins profile={p} />
+        <BrowserContacts profile={p} />
         {hostOwner && <EmptyAgain profile={p} />}
         {hostOwner && mayForget && (
           <div>
@@ -289,7 +290,7 @@ export function EditProfile({ profile: p, close }: { profile: Profile; close: ()
                       t(
                         "Its sign-ins and saved pages are deleted for good. Downloads in Files and recordings are kept.",
                       ),
-                      t("Any saved sign-ins for this profile are also deleted."),
+                      t("Saved sign-ins and contact profiles for this profile are also deleted."),
                     ].join(" "),
                     action: t("Forget it"),
                     danger: true,
@@ -325,7 +326,7 @@ function EmptyAgain({ profile: p }: { profile: Profile }) {
               ? t("Every sign-in goes, at {sites}.", { sites: h.sites.join(", ") })
               : t("No site keeps a sign-in in it."),
             t("Saved pages, storage and cache go: {mb} MB.", { mb }),
-            t("Any saved sign-ins for this profile are also deleted."),
+            t("Saved sign-ins and contact profiles for this profile are also deleted."),
             h.tabs ? tn(h.tabs, "1 open tab is closed.", "{n} open tabs are closed.") : "",
           ]
             .filter(Boolean)

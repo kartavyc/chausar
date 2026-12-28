@@ -2,7 +2,7 @@ use super::*;
 use tauri::Url;
 
 #[test]
-fn only_the_six_saved_sign_in_calls_and_their_fields_are_accepted() {
+fn only_allowlisted_saved_sign_in_calls_and_their_fields_are_accepted() {
     for (name, input) in [
         ("list", json!({ "profile": "test-profile" })),
         ("unlock", json!({ "profile": "test-profile" })),
@@ -42,6 +42,35 @@ fn only_the_six_saved_sign_in_calls_and_their_fields_are_accepted() {
         "profile": "test-profile", "origin": "https://example.test", "username": "", "password": "x".repeat(MAX_REQUEST),
     } });
     assert!(Call::parse(&oversized).unwrap().encode().is_none());
+}
+
+#[test]
+fn contact_calls_require_exact_typed_fields_and_interactive_fill() {
+    let mut save = json!({
+        "op": "browser.saved_signins_contacts_create",
+        "input": {
+            "profile": "fixture", "origin": "https://contacts.test:8443",
+            "fields": { "name": "synthetic-contact", "postal-code": "fixture-post" }
+        },
+        "workspace": "fixture-workspace"
+    });
+    assert!(Call::parse(&save).is_some());
+    save["input"]["fields"]["address-line1"] = json!(12);
+    assert!(Call::parse(&save).is_none());
+    save["input"]["fields"] = json!({"password": "forbidden-fixture"});
+    assert!(Call::parse(&save).is_none());
+    let mut fill = json!({
+        "op": "browser.saved_signins_contacts_fill",
+        "input": { "profile": "fixture", "id": "fixture-id", "revision": "fixture-revision",
+            "origin": "https://contacts.test:8443", "tab": "private", "document": "current", "field": "name" }
+    });
+    assert!(Call::parse(&fill).is_some());
+    fill["input"]["selector"] = json!("#unsupported");
+    assert!(Call::parse(&fill).is_none());
+    assert!(Operation::ContactsFill.allowed(true, || true));
+    assert!(!Operation::ContactsFill.allowed(true, || false));
+    assert!(!Operation::ContactsFill.allowed(false, || true));
+    assert!(Operation::ContactsLock.allowed(true, || false));
 }
 
 #[test]

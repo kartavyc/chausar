@@ -49,5 +49,4 @@ export const savedSigninsHi = {
   Password: "पासवर्ड",
   "Replace sign-in": "साइन-इन बदलें",
   "Save sign-in": "साइन-इन सहेजें",
-  "Any saved sign-ins for this profile are also deleted.": "इस प्रोफ़ाइल के सभी सहेजे गए साइन-इन भी मिट जाते हैं।",
 };

@@ -2,16 +2,21 @@ import type { Me, ProfileKind } from "@/contracts";
 import type { Server } from "@/engine/servers";
 
 type Op = "list" | "unlock" | "lock" | "create" | "update" | "delete";
+type VaultOp = `browser.saved_signins_${Op | `contacts_${Op | "fill"}`}`;
+export type VaultSection = "signins" | "contacts";
+type VaultInput = Record<string, string | Record<string, string>>;
+export type ContactFillResult = "filled" | "expired" | "conflict" | "missing" | "unavailable" | "cancelled";
 export type InvokeSignins = (
   command: "saved_signins",
-  args: { op: `browser.saved_signins_${Op}`; workspace: string; input: Record<string, string> },
+  args: { op: VaultOp; workspace: string; input: VaultInput },
 ) => Promise<unknown>;
 export type SigninEntry = { id: string; revision: string; origin: string; updated_at: number };
 export function hasSigninRevision(entries: readonly SigninEntry[], target: SigninEntry) {
   return entries.some(({ id, revision }) => id === target.id && revision === target.revision);
 }
 
-type Credentials = { origin: string; username: string; password: string };
+type VaultFields =
+  { origin: string; username: string; password: string } | { origin: string; fields: Record<string, string> };
 type Problem = "expired" | "conflict" | "invalid" | "limit" | "unavailable" | "retired" | "profileReset";
 type Recovery = "unlock" | "check" | "changed" | "unchanged" | "missing";
 type Interrupted = { kind: "change" } | { kind: "replacement"; id: string; revision: string };
@@ -111,8 +116,9 @@ export function savedSigninsSession(
   workspace: string,
   profile: string,
   connected: () => boolean,
+  section: VaultSection = "signins",
 ) {
-  const scope = JSON.stringify([workspace, profile]);
+  const scope = JSON.stringify([workspace, profile, section]);
   const listeners = new Set<() => void>();
   let state: State = { phase: "locked", entries: [] };
   let generation = 0;
@@ -123,16 +129,20 @@ export function savedSigninsSession(
   let checking: number | undefined;
   let pending: Interrupted | undefined;
   let interrupted: Interrupted | undefined;
+  let filling = false;
 
   function publish(next: State) {
     state = next;
     for (const listener of listeners) listener();
   }
 
-  function call(op: Op, input: Record<string, string> = {}) {
+  function call(op: Op | "fill", input: VaultInput = {}) {
     try {
       return invoke("saved_signins", {
-        op: `browser.saved_signins_${op}`,
+        op:
+          op === "fill" || section === "contacts"
+            ? `browser.saved_signins_contacts_${op}`
+            : `browser.saved_signins_${op}`,
         workspace,
         input: { ...input, profile },
       }).then(readEnvelope, () => Promise.reject("unavailable"));
@@ -143,7 +153,10 @@ export function savedSigninsSession(
 
   function readEnvelope(value: unknown) {
     const response = record(value);
-    if (Object.hasOwn(response, "error")) throw problem(response.error);
+    if (Object.hasOwn(response, "error")) {
+      if (section === "contacts" && record(response.error).code === "not_found") throw "missing";
+      throw problem(response.error);
+    }
     if (!Object.hasOwn(response, "ok")) throw "unavailable";
     return response.ok;
   }
@@ -314,9 +327,40 @@ export function savedSigninsSession(
         if (checking === current) checking = undefined;
       }
     },
+    async fill(
+      target: SigninEntry,
+      destination: { tab: string; document: string; origin: string },
+      field: string,
+    ): Promise<ContactFillResult> {
+      if (section !== "contacts" || filling || state.phase !== "unlocked" || !valid(generation))
+        return "cancelled";
+      if (target.origin !== destination.origin || !hasSigninRevision(state.entries, target))
+        return "conflict";
+      const current = generation;
+      filling = true;
+      try {
+        const result = await call("fill", {
+          ...destination,
+          id: target.id,
+          revision: target.revision,
+          field,
+        });
+        if (!valid(current)) return "cancelled";
+        return record(result).ok === true ? "filled" : "unavailable";
+      } catch (reason) {
+        if (!valid(current)) return "cancelled";
+        if (reason === "expired") {
+          reset("expired");
+          return "expired";
+        }
+        return reason === "conflict" || reason === "missing" ? reason : "unavailable";
+      } finally {
+        filling = false;
+      }
+    },
     change(
       change:
-        | { kind: "save"; credentials: Credentials; target?: SigninEntry }
+        | { kind: "save"; credentials: VaultFields; target?: SigninEntry }
         | {
             kind: "delete";
             target: SigninEntry;

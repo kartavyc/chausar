@@ -1,6 +1,7 @@
 //! Local owner management of explicitly entered site sign-ins. The only read of
 //! sealed data is for canonical origins. Nothing here reads the credential body.
 
+mod contacts;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -20,7 +21,15 @@ pub use store::{remove_profile, remove_workspace};
 const IDLE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Default)]
-struct Unlocks(Mutex<HashMap<Scope, Unlock>>);
+struct Unlocks(Mutex<HashMap<(Scope, Section), Unlock>>);
+
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+enum Section {
+    Signins,
+    Contacts,
+}
+
+type OpenVaults = HashMap<(Scope, Section), Unlock>;
 
 struct Unlock {
     session: Session,
@@ -111,7 +120,7 @@ fn active(c: &Ctx, tx: &Tx, scope: &Scope) -> Result<()> {
     Ok(())
 }
 
-fn with_unlocks<T>(c: &Ctx, f: impl FnOnce(&mut HashMap<Scope, Unlock>) -> Result<T>) -> Result<T> {
+fn with_unlocks<T>(c: &Ctx, f: impl FnOnce(&mut OpenVaults) -> Result<T>) -> Result<T> {
     let state = c.k.ext::<Unlocks>().ok_or_else(unavailable)?;
     let mut deadlines = state.0.lock().map_err(|_| unavailable())?;
     let now = Instant::now();
@@ -122,7 +131,7 @@ fn with_unlocks<T>(c: &Ctx, f: impl FnOnce(&mut HashMap<Scope, Unlock>) -> Resul
 fn scoped<T>(
     c: &Ctx,
     profile: String,
-    f: impl FnOnce(&mut HashMap<Scope, Unlock>, Scope, &Session) -> Result<T>,
+    f: impl FnOnce(&mut OpenVaults, Scope, &Session) -> Result<T>,
 ) -> Result<T> {
     if !admitted(c) {
         return Err(denied());
@@ -149,18 +158,30 @@ fn checked<T>(
     })
 }
 
-fn mutate<T>(c: &Ctx, profile: String, f: impl FnOnce(&Tx, &Scope) -> Result<T>) -> Result<T> {
+fn mutate<T>(
+    c: &Ctx,
+    profile: String,
+    section: Section,
+    f: impl FnOnce(&Tx, &Scope) -> Result<T>,
+) -> Result<T> {
     scoped(c, profile, |unlocks, scope, session| {
-        let deadline = deadline(unlocks.get(&scope), session).ok_or_else(locked)?;
+        let deadline = deadline(unlocks.get(&(scope.clone(), section)), session).ok_or_else(locked)?;
         let result = checked(c, &scope, Some(deadline), |tx| f(tx, &scope))?;
-        refresh(c, unlocks, scope, session)?;
+        refresh(c, unlocks, scope, section, session)?;
         Ok(result)
     })
 }
 
-fn refresh(c: &Ctx, unlocks: &mut HashMap<Scope, Unlock>, scope: Scope, session: &Session) -> Result<()> {
+fn refresh(
+    c: &Ctx,
+    unlocks: &mut OpenVaults,
+    scope: Scope,
+    section: Section,
+    session: &Session,
+) -> Result<()> {
     let access = c.saved_signins_access().ok_or_else(denied)?.clone();
-    unlocks.insert(scope, Unlock { session: session.clone(), access, until: Instant::now() + IDLE });
+    unlocks
+        .insert((scope, section), Unlock { session: session.clone(), access, until: Instant::now() + IDLE });
     Ok(())
 }
 
@@ -187,13 +208,22 @@ pub(super) fn reset_profile<T>(
 }
 
 async fn list(c: Ctx, input: Profile) -> Result<List> {
-    scoped(&c, input.profile, |unlocks, scope, session| {
-        let deadline = deadline(unlocks.get(&scope), session);
-        checked(&c, &scope, None, |tx| {
+    list_section(&c, input.profile, Section::Signins, store::entries)
+}
+
+fn list_section(
+    c: &Ctx,
+    profile: String,
+    section: Section,
+    entries: impl FnOnce(&chausar_kernel::Vault, &Tx, &Scope) -> Result<Vec<Entry>>,
+) -> Result<List> {
+    scoped(c, profile, |unlocks, scope, session| {
+        let deadline = deadline(unlocks.get(&(scope.clone(), section)), session);
+        checked(c, &scope, None, |tx| {
             if let Some(until) = deadline
                 && Instant::now() < until
             {
-                let entries = store::entries(c.k.vault(), tx, &scope)?;
+                let entries = entries(c.k.vault(), tx, &scope)?;
                 if Instant::now() < until {
                     return Ok(List { locked: false, entries });
                 }
@@ -204,18 +234,23 @@ async fn list(c: Ctx, input: Profile) -> Result<List> {
 }
 
 async fn unlock(c: Ctx, input: Profile) -> Result<Done> {
-    scoped(&c, input.profile, |unlocks, scope, session| {
-        checked(&c, &scope, None, |_| Ok(()))?;
-        refresh(&c, unlocks, scope, session)?;
-        Ok(DONE)
-    })
+    set_unlock(&c, input.profile, Section::Signins, true)
 }
 
 async fn lock(c: Ctx, input: Profile) -> Result<Done> {
-    scoped(&c, input.profile, |unlocks, scope, session| {
-        checked(&c, &scope, None, |_| Ok(()))?;
-        if deadline(unlocks.get(&scope), session).is_some() {
-            unlocks.remove(&scope);
+    set_unlock(&c, input.profile, Section::Signins, false)
+}
+
+fn set_unlock(c: &Ctx, profile: String, section: Section, open: bool) -> Result<Done> {
+    scoped(c, profile, |unlocks, scope, session| {
+        checked(c, &scope, None, |_| Ok(()))?;
+        if open {
+            refresh(c, unlocks, scope, section, session)?;
+        } else {
+            let key = (scope, section);
+            if deadline(unlocks.get(&key), session).is_some() {
+                unlocks.remove(&key);
+            }
         }
         Ok(DONE)
     })
@@ -224,7 +259,7 @@ async fn lock(c: Ctx, input: Profile) -> Result<Done> {
 async fn create(c: Ctx, input: Create) -> Result<Entry> {
     let username = Secret::new(input.username);
     let password = Secret::new(input.password);
-    mutate(&c, input.profile, |tx, scope| {
+    mutate(&c, input.profile, Section::Signins, |tx, scope| {
         store::save(c.k.vault(), tx, scope, None, &input.origin, &username, &password)
     })
 }
@@ -232,14 +267,14 @@ async fn create(c: Ctx, input: Create) -> Result<Entry> {
 async fn update(c: Ctx, input: Update) -> Result<Entry> {
     let username = Secret::new(input.username);
     let password = Secret::new(input.password);
-    mutate(&c, input.profile, |tx, scope| {
+    mutate(&c, input.profile, Section::Signins, |tx, scope| {
         let target = store::Target::new(&input.id, &input.revision)?;
         store::save(c.k.vault(), tx, scope, Some(target), &input.origin, &username, &password)
     })
 }
 
 async fn delete(c: Ctx, input: Delete) -> Result<Done> {
-    mutate(&c, input.profile, |tx, scope| {
+    mutate(&c, input.profile, Section::Signins, |tx, scope| {
         let target = store::Target::new(&input.id, &input.revision)?;
         store::remove(tx, scope, target)?;
         Ok(DONE)
@@ -257,6 +292,7 @@ fn operation(effect: Effect, name: &str, title: &str) -> Op {
 
 pub(crate) fn register(s: &mut Setup) {
     s.provide(Arc::new(Unlocks::default()));
+    contacts::register(s);
     s.ops.add(operation(Effect::Read, "browser.saved_signins_list", "List saved sign-ins"), list);
     s.ops.add(operation(Effect::Write, "browser.saved_signins_unlock", "Unlock saved sign-ins"), unlock);
     s.ops.add(operation(Effect::Write, "browser.saved_signins_lock", "Lock saved sign-ins"), lock);

@@ -6,15 +6,17 @@ use crate::{cdp::Cdp, chrome::Chrome, network, ops};
 use chausar_kernel::{Error, Result};
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 use url::Url;
 
 const WIDTH: u32 = 1160;
 const HEIGHT: u32 = 720;
 
 #[derive(Clone)]
-pub(super) struct Page {
+pub(crate) struct Page {
     cdp: Arc<dyn Cdp>,
     session: String,
+    contact: Arc<tokio::sync::Mutex<()>>,
 }
 
 pub(super) fn address(raw: &str) -> Result<String> {
@@ -61,7 +63,7 @@ impl Page {
             &cdp.call(None, "Target.attachToTarget", json!({"targetId":target,"flatten":true})).await?,
             "sessionId",
         )?;
-        let page = Self { cdp, session };
+        let page = Self { cdp, session, contact: Default::default() };
         page.call(
             "Emulation.setDeviceMetricsOverride",
             json!({"width":WIDTH,"height":HEIGHT,"deviceScaleFactor":1,"mobile":false}),
@@ -134,5 +136,87 @@ impl Page {
             }
         }
         Ok(())
+    }
+}
+
+const CONTACT_ACTION: &str = include_str!("contact.js");
+const CONTACT_GROUP: &str = "chausar-contact";
+
+impl Page {
+    pub(crate) fn contact_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.contact
+    }
+
+    pub(crate) async fn focused_contact(&self, document: &str, origin: &str, field: &str) -> Result<String> {
+        let changed = || Error::conflict("Select an empty visible contact field on the confirmed site.");
+        // Release the previous handle, including after a lost reply.
+        self.call("Runtime.releaseObjectGroup", json!({"objectGroup":CONTACT_GROUP})).await?;
+        let tree = self.call("Page.getFrameTree", json!({})).await?;
+        let top = &tree["frameTree"]["frame"];
+        if top["loaderId"].as_str() != Some(document)
+            || Url::parse(&value(top, "url")?)
+                .ok()
+                .is_none_or(|url| url.origin().ascii_serialization() != origin)
+        {
+            return Err(changed());
+        }
+        let world = self
+            .call(
+                "Page.createIsolatedWorld",
+                json!({"frameId":value(top, "id")?, "worldName":"chausar-contact"}),
+            )
+            .await?;
+        let context = world["executionContextId"].as_i64().ok_or_else(unavailable)?;
+        let args = json!([origin, field]);
+        let expression = format!("({CONTACT_ACTION})(...{args})");
+        let response = self
+            .call(
+                "Runtime.evaluate",
+                json!({
+                    "expression": expression,
+                    "contextId": context,
+                    "objectGroup": CONTACT_GROUP,
+                    "silent": true,
+                }),
+            )
+            .await?;
+        let object = value(&response["result"], "objectId").map_err(|_| changed())?;
+        if response.get("exceptionDetails").is_some() || self.location().await?.1 != document {
+            return Err(changed());
+        }
+        Ok(object)
+    }
+
+    pub(crate) fn queue_contact(
+        &self,
+        object: &str,
+        origin: &str,
+        field: &str,
+        value: &chausar_kernel::Secret,
+        until: Instant,
+    ) -> Result<futures::future::BoxFuture<'_, Result<Value>>> {
+        // The remote object is tied to the isolated world's document and actual
+        // node. Recheck it synchronously before assigning the one selected field.
+        let remaining = until.saturating_duration_since(Instant::now()).min(Duration::from_secs(1));
+        if remaining.is_zero() {
+            return Err(unavailable());
+        }
+        let expires = (SystemTime::now() + remaining)
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_err(|_| unavailable())?
+            .as_millis() as u64;
+        self.cdp
+            .queue_call(
+                Some(&self.session),
+                "Runtime.callFunctionOn",
+                json!({
+                    "objectId": object,
+                    "functionDeclaration": CONTACT_ACTION,
+                    "arguments": [{"value":origin}, {"value":field}, {"value":value.expose()}, {"value":expires}],
+                    "returnByValue": true,
+                    "silent": true,
+                }),
+            )
+            .map_err(|_| unavailable())
     }
 }

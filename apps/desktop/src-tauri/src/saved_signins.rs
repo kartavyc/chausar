@@ -38,20 +38,37 @@ enum Operation {
     Update,
     #[serde(rename = "browser.saved_signins_delete")]
     Delete,
+    #[serde(rename = "browser.saved_signins_contacts_list")]
+    ContactsList,
+    #[serde(rename = "browser.saved_signins_contacts_unlock")]
+    ContactsUnlock,
+    #[serde(rename = "browser.saved_signins_contacts_lock")]
+    ContactsLock,
+    #[serde(rename = "browser.saved_signins_contacts_create")]
+    ContactsCreate,
+    #[serde(rename = "browser.saved_signins_contacts_update")]
+    ContactsUpdate,
+    #[serde(rename = "browser.saved_signins_contacts_delete")]
+    ContactsDelete,
+    #[serde(rename = "browser.saved_signins_contacts_fill")]
+    ContactsFill,
 }
 
 impl Operation {
     fn allowed(self, trusted: bool, interactive: impl FnOnce() -> bool) -> bool {
-        trusted && (matches!(self, Self::Lock) || interactive())
+        trusted && (matches!(self, Self::Lock | Self::ContactsLock) || interactive())
     }
 
-    fn fields(self) -> &'static [&'static str] {
-        match self {
+    fn fields(self) -> Option<&'static [&'static str]> {
+        Some(match self {
             Self::List | Self::Unlock | Self::Lock => &["profile"],
             Self::Create => &["profile", "origin", "username", "password"],
             Self::Update => &["profile", "id", "revision", "origin", "username", "password"],
-            Self::Delete => &["profile", "id", "revision"],
-        }
+            Self::Delete | Self::ContactsDelete => &["profile", "id", "revision"],
+            Self::ContactsList | Self::ContactsUnlock | Self::ContactsLock => &["profile"],
+            Self::ContactsCreate | Self::ContactsUpdate => return None,
+            Self::ContactsFill => &["profile", "id", "revision", "origin", "tab", "document", "field"],
+        })
     }
 }
 
@@ -67,10 +84,37 @@ impl Call {
     fn parse(body: &Value) -> Option<Self> {
         let call = Self::deserialize(body).ok()?;
         let input = call.input.as_object()?;
-        let fields = call.op.fields();
-        (input.len() == fields.len()
-            && fields.iter().all(|field| input.get(*field).is_some_and(Value::is_string)))
-        .then_some(call)
+        let strings =
+            |fields: &[&str]| fields.iter().all(|field| input.get(*field).is_some_and(Value::is_string));
+        let valid = if let Some(fields) = call.op.fields() {
+            input.len() == fields.len() && strings(fields)
+        } else {
+            let fields: &[&str] = match call.op {
+                Operation::ContactsCreate => &["profile", "origin"],
+                Operation::ContactsUpdate => &["profile", "id", "revision", "origin"],
+                _ => return None,
+            };
+            let allowed = [
+                "name",
+                "email",
+                "tel",
+                "address-line1",
+                "address-line2",
+                "address-level2",
+                "address-level1",
+                "postal-code",
+                "country-name",
+            ];
+            input.len() == fields.len() + 1
+                && strings(fields)
+                && input.get("fields").and_then(Value::as_object).is_some_and(|values| {
+                    !values.is_empty()
+                        && values
+                            .iter()
+                            .all(|(key, value)| allowed.contains(&key.as_str()) && value.is_string())
+                })
+        };
+        valid.then_some(call)
     }
 
     fn encode(&self) -> Option<Vec<u8>> {

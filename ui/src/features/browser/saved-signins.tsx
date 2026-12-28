@@ -20,7 +20,9 @@ import {
   signinOrigin,
   type InvokeSignins,
   type SigninEntry,
+  type VaultSection,
 } from "./saved-signins-session";
+import { ContactEntries, ContactFill, type ContactPage } from "./contact-profiles";
 
 type Session = ReturnType<typeof savedSigninsSession>;
 type Listen = (
@@ -35,7 +37,25 @@ type Native = {
   window?: { getCurrentWindow(): { label: string } };
 };
 
-export function SavedSignins({ profile }: { profile: Pick<Profile, "id" | "kind"> }) {
+type VaultProfile = Pick<Profile, "id" | "kind">;
+
+export function SavedSignins({ profile }: { profile: VaultProfile }) {
+  return <BrowserVault profile={profile} section="signins" />;
+}
+
+export function BrowserContacts({ profile, page }: { profile: VaultProfile; page?: ContactPage }) {
+  return <BrowserVault profile={profile} section="contacts" page={page} />;
+}
+
+function BrowserVault({
+  profile,
+  section,
+  page,
+}: {
+  profile: VaultProfile;
+  section: VaultSection;
+  page?: ContactPage;
+}) {
   const server = useCurrentServer();
   const status = useStatus();
   const workspace = useWorkspace();
@@ -64,6 +84,8 @@ export function SavedSignins({ profile }: { profile: Pick<Profile, "id" | "kind"
       label={label}
       workspace={workspace.id}
       profile={profile.id}
+      section={section}
+      page={page}
     />
   );
 }
@@ -74,12 +96,16 @@ function SigninDisclosure({
   label,
   workspace,
   profile,
+  section,
+  page,
 }: {
   invoke: InvokeSignins;
   listen: Listen;
   label: string;
   workspace: string;
   profile: string;
+  section: VaultSection;
+  page?: ContactPage;
 }) {
   const [open, show] = useState(false);
   const id = useId();
@@ -87,7 +113,7 @@ function SigninDisclosure({
     <section className="grid gap-2 rounded-md border border-line p-3">
       <div>
         <Button aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => show(!open)}>
-          {t("Saved sign-ins")}
+          {section === "contacts" ? t("Contact profiles") : t("Saved sign-ins")}
         </Button>
       </div>
       {open && (
@@ -98,6 +124,8 @@ function SigninDisclosure({
           label={label}
           workspace={workspace}
           profile={profile}
+          section={section}
+          page={page}
         />
       )}
     </section>
@@ -111,6 +139,8 @@ function SigninManager({
   label,
   workspace,
   profile,
+  section,
+  page,
 }: {
   id: string;
   invoke: InvokeSignins;
@@ -118,23 +148,31 @@ function SigninManager({
   label: string;
   workspace: string;
   profile: string;
+  section: VaultSection;
+  page?: ContactPage;
 }) {
   const engine = useEngine();
   const server = useCurrentServer();
   const status = useStatus();
   const session = useMemo(
     () =>
-      savedSigninsSession(invoke, workspace, profile, () => {
-        const selected = currentServer(servers.get());
-        return (
-          engine.getStatus() === status &&
-          selected?.id === server.id &&
-          selected.url === server.url &&
-          selected.token === server.token &&
-          workspaceHere(server.id) === workspace
-        );
-      }),
-    [invoke, workspace, profile, engine, status, server],
+      savedSigninsSession(
+        invoke,
+        workspace,
+        profile,
+        () => {
+          const selected = currentServer(servers.get());
+          return (
+            engine.getStatus() === status &&
+            selected?.id === server.id &&
+            selected.url === server.url &&
+            selected.token === server.token &&
+            workspaceHere(server.id) === workspace
+          );
+        },
+        section,
+      ),
+    [invoke, workspace, profile, engine, status, server, section],
   );
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   const [listener, setListener] = useState<{ session: Session; ready: boolean }>();
@@ -188,6 +226,18 @@ function SigninManager({
     };
   }, [engine, label, listen, profile, session, workspace]);
 
+  const contact = section === "contacts";
+  const contactMessage = {
+    expired: t("Contact profiles locked. Unlock them to continue."),
+    conflict: t(
+      "A contact profile for that site already exists, or the entry changed. Check the list and try again.",
+    ),
+    invalid: t("Enter an exact HTTPS origin and at least one contact field within the allowed length."),
+    limit: t("This browser profile has too many contact profiles."),
+    unavailable: t("Contact profiles are unavailable on this desktop. Try opening them again."),
+    retired: t("The vault connection ended. Unlock contact profiles to continue."),
+    profileReset: t("This browser profile was reset. Unlock contact profiles to check what is saved now."),
+  };
   const message = {
     expired: t("Saved sign-ins locked. Unlock them to continue."),
     conflict: t(
@@ -214,16 +264,28 @@ function SigninManager({
   };
   return (
     <div id={id} className="grid gap-3">
-      <p className="text-sm text-fg2">
-        {t(
-          "Save one sign-in per HTTPS origin in this profile. Saved usernames and passwords cannot be viewed here.",
-        )}
-      </p>
-      <p className="text-sm text-fg2">
-        {t(
-          "Saved sign-ins lock after five minutes. Saving, replacing, or deleting a sign-in restarts the timer.",
-        )}
-      </p>
+      {contact ? (
+        <p className="text-sm text-fg2">
+          {page
+            ? t("Choose an empty contact field in the private page before filling it.")
+            : t(
+                "Save one contact profile per HTTPS origin. Saved values stay hidden. Unlocks last five minutes.",
+              )}
+        </p>
+      ) : (
+        <>
+          <p className="text-sm text-fg2">
+            {t(
+              "Save one sign-in per HTTPS origin in this profile. Saved usernames and passwords cannot be viewed here.",
+            )}
+          </p>
+          <p className="text-sm text-fg2">
+            {t(
+              "Saved sign-ins lock after five minutes. Saving, replacing, or deleting a sign-in restarts the timer.",
+            )}
+          </p>
+        </>
+      )}
       <div>
         <Button
           ref={lock}
@@ -231,27 +293,52 @@ function SigninManager({
           disabled={state.phase !== "unlocked" && listening !== true}
           onClick={state.phase === "unlocked" ? session.lock : () => void session.unlock()}
         >
-          {state.phase === "unlocked" ? t("Lock saved sign-ins") : t("Unlock saved sign-ins")}
+          {contact
+            ? state.phase === "unlocked"
+              ? t("Lock contact profiles")
+              : t("Unlock contact profiles")
+            : state.phase === "unlocked"
+              ? t("Lock saved sign-ins")
+              : t("Unlock saved sign-ins")}
         </Button>
       </div>
       {(state.problem || listening === false) && (
         <p role="alert" className="text-sm text-fail">
-          {message[state.problem ?? "unavailable"]}
+          {(contact ? contactMessage : message)[state.problem ?? "unavailable"]}
         </p>
       )}
       {state.recovery && (
         <p role="status" className="text-sm text-fg2">
-          {recovery[state.recovery]}
+          {contact
+            ? t("Check the contact profile list before trying the last change again.")
+            : recovery[state.recovery]}
         </p>
       )}
-      {state.phase === "unlocked" && (
-        <SigninEntries
-          entries={state.entries}
-          pending={state.pending}
-          change={session.change}
-          lockButton={lock}
-        />
-      )}
+      {state.phase === "unlocked" &&
+        (contact ? (
+          page ? (
+            <ContactFill
+              key={JSON.stringify([page.tab, page.document, page.origin])}
+              entries={state.entries}
+              session={session}
+              page={page}
+            />
+          ) : (
+            <ContactEntries
+              entries={state.entries}
+              pending={state.pending}
+              change={session.change}
+              lockButton={lock}
+            />
+          )
+        ) : (
+          <SigninEntries
+            entries={state.entries}
+            pending={state.pending}
+            change={session.change}
+            lockButton={lock}
+          />
+        ))}
     </div>
   );
 }
