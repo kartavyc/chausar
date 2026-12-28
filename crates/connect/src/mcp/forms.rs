@@ -41,6 +41,7 @@ struct Call {
     effect: Effect,
     access: String,
     actor: Actor,
+    clock: progress::Clock,
     deadline: tokio::time::Instant,
     stop: CancellationToken,
 }
@@ -61,6 +62,7 @@ struct Active {
 /// than one request overlaps, neither can accept an answer until both end.
 pub(super) struct Session {
     active: Mutex<Active>,
+    pub(super) progress: progress::Calls,
     legacy_sse: bool,
     pub(super) watch: catalog::Watch,
     pub(super) program: Option<String>,
@@ -96,6 +98,7 @@ impl Session {
     pub(super) fn new(ctx: &Ctx, s: &McpServer) -> Self {
         Self {
             active: Mutex::default(),
+            progress: progress::Calls::default(),
             legacy_sse: matches!(s.transport, Transport::Http { legacy_sse: true, .. }),
             watch: catalog::Watch::new(ctx, s),
             program: None,
@@ -117,7 +120,7 @@ impl Session {
         }
         Lease(self)
     }
-    pub(super) fn lookup(&self, c: &Ctx, s: &McpServer, t: &McpTool) -> Lease<'_> {
+    pub(super) fn lookup(&self, c: &Ctx, s: &McpServer, t: &McpTool, clock: progress::Clock) -> Lease<'_> {
         let Some(access) = t.access_id.clone() else {
             return self.other();
         };
@@ -147,12 +150,21 @@ impl Session {
             effect: t.effect,
             actor: c.actor.clone(),
             stop: c.cancel.child_token(),
+            clock,
             deadline: tokio::time::Instant::now() + Duration::from_secs(85),
         }))
     }
 }
 
 impl rmcp::ClientHandler for Session {
+    async fn on_progress(
+        &self,
+        params: rmcp::model::ProgressNotificationParam,
+        _: rmcp::service::NotificationContext<RoleClient>,
+    ) {
+        self.progress.report(&params.progress_token);
+    }
+
     async fn on_tool_list_changed(&self, _: rmcp::service::NotificationContext<RoleClient>) {
         self.state().clear();
         self.watch.invalidate();
@@ -190,7 +202,7 @@ impl rmcp::ClientHandler for Session {
             return decline();
         };
         let (tx, rx) = oneshot::channel();
-        let (stop, deadline) = {
+        let (stop, deadline, _pause) = {
             let mut active = self.state();
             let Some(call) = active.call.clone() else {
                 return decline();
@@ -199,6 +211,7 @@ impl rmcp::ClientHandler for Session {
             if active.asked || left.is_zero() || call.stop.is_cancelled() {
                 return decline();
             }
+            let Some(pause) = call.clock.pause() else { return decline() };
             active.asked = true;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
             let form = McpForm {
@@ -213,7 +226,7 @@ impl rmcp::ClientHandler for Session {
                 expires_at: (now + left).as_millis() as Ms,
             };
             active.waiting = Some(Waiting { form, answer: tx, cancelled: context.ct.clone() });
-            (call.stop, call.deadline)
+            (call.stop, call.deadline, pause)
         };
         let cancel = || ElicitResult::new(ElicitationAction::Cancel);
         Ok(tokio::select! { biased;

@@ -19,6 +19,7 @@ mod offer_ops;
 pub(crate) mod offers;
 mod output_schema;
 mod plugin;
+mod progress;
 pub(crate) mod restrictions;
 mod result;
 pub(crate) mod routing;
@@ -533,7 +534,7 @@ pub struct Manager {
 }
 
 const START_TIMEOUT: Duration = Duration::from_secs(30);
-const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+const REMOTE_TIMEOUT: Duration = Duration::from_secs(120);
 
 impl Manager {
     pub(crate) fn flows(&self) -> std::sync::MutexGuard<'_, HashMap<String, Login>> {
@@ -801,6 +802,7 @@ async fn start(
             let http = reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .pool_max_idle_per_host(0)
+                .read_timeout(progress::HTTP_TIMEOUT)
                 .build()
                 .map_err(|e| Error::internal("http client").detail(e))?;
             let http = routing::HttpClient::new(http, &extra, live);
@@ -892,7 +894,7 @@ async fn discover(ctx: &Ctx, hub: &Hub, s: &McpServer, client: &Arc<Client>) -> 
     let _request = client.service().other();
     let version = client.service().watch.version();
     let local = matches!(s.transport, Transport::Stdio { .. });
-    let deadline = if local { START_TIMEOUT } else { CALL_TIMEOUT };
+    let deadline = if local { START_TIMEOUT } else { REMOTE_TIMEOUT };
     let tools = match tokio::time::timeout(deadline, client.list_all_tools()).await {
         Ok(Ok(t)) => t,
         Ok(Err(e)) => {
@@ -1075,7 +1077,8 @@ pub fn tool_specs(ctx: &Ctx, _hub: &Hub) -> Result<Vec<ToolSpec>> {
                 input_schema: t.input_schema,
                 output_schema: None,
                 idempotent: matches!(t.effect, Effect::Read | Effect::Fetch),
-                timeout_secs: CALL_TIMEOUT.as_secs(),
+                // The kernel also times startup and discovery before the tool call.
+                timeout_secs: (START_TIMEOUT + REMOTE_TIMEOUT + progress::CEILING).as_secs(),
             })
         })
         .collect())
@@ -1177,25 +1180,23 @@ async fn call_bound(
         }
         let schema = result::schema(current_tool)?;
         restrictions::Live::new(ctx, &current).check()?;
-        let _request = client.service().lookup(ctx, s, t);
         let request = CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone());
         let pending = dispatch::Pending::new(ctx, &current, current_tool);
-        let call =
-            routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref(), &pending);
-        let reply = tokio::time::timeout(CALL_TIMEOUT, call).await;
+        let reply =
+            routing::call(&client, ctx, &current, current_tool, request, parameters.as_ref(), &pending).await;
         if let Some(e) = pending.rejection() {
             return Err(e);
         }
         let r = match reply {
-            Ok(Ok(r)) => r,
-            Ok(Err(rmcp::ServiceError::ResponseTooLarge { .. })) => {
+            Ok(r) => r,
+            Err(rmcp::ServiceError::ResponseTooLarge { .. }) => {
                 return Err(Error::unavailable("The tool sent a result too large to open."));
             }
-            Ok(Err(rmcp::ServiceError::Timeout { .. })) | Err(_) => {
+            Err(rmcp::ServiceError::Timeout { .. }) => {
                 return Err(Error::new(Code::Timeout, format!("{} did not answer in time.", s.title)));
             }
             // The peer's protocol error and decoder diagnostics can contain its raw payload.
-            Ok(Err(_)) => return Err(Error::unavailable(format!("{} had a problem.", s.title))),
+            Err(_) => return Err(Error::unavailable(format!("{} had a problem.", s.title))),
         };
         result::accept(ctx, &s.title, r, schema.as_ref(), search.is_none()).await
     };

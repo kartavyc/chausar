@@ -1,17 +1,15 @@
 use super::{PREFIX, Parameters};
-use crate::mcp::{CALL_TIMEOUT, Client, McpServer, McpTool, Transport, dispatch, get, restrictions::Live};
+use crate::mcp::{Client, McpServer, McpTool, Transport, dispatch, get, progress, restrictions::Live};
 use chausar_kernel::{Ctx, Effect, db::Db};
 use reqwest::header::{HeaderName, HeaderValue};
+use rmcp::ServiceError;
 use rmcp::model::{
-    CallToolRequest, CallToolRequestParams, CallToolResult, CancelledNotificationParam, ClientJsonRpcMessage,
-    ClientRequest, RequestId, ServerResult,
+    CallToolRequest, CallToolRequestParams, CallToolResult, ClientJsonRpcMessage, ClientRequest, ServerResult,
 };
-use rmcp::service::{Peer, PeerRequestOptions};
 use rmcp::transport::common::client_side_sse::BoxedSseResponse;
 use rmcp::transport::streamable_http_client::{
     StreamableHttpClient, StreamableHttpError, StreamableHttpPostResponse, StreamableHttpResponseLimits,
 };
-use rmcp::{RoleClient, ServiceError};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -77,18 +75,9 @@ pub(in crate::mcp) async fn call(
             headers: parameters.headers().collect(),
         });
     }
-    let handle = client
-        .peer()
-        .send_cancellable_request(
-            ClientRequest::CallToolRequest(request),
-            PeerRequestOptions::with_timeout(CALL_TIMEOUT),
-        )
-        .await?;
-    let mut cancel = CancelOnDrop(client.peer().clone(), Some(handle.id.clone()));
-    let result = handle.await_response().await;
-    cancel.1 = None;
+    let result = progress::call(client, ctx, s, t, request).await?;
     // Keep the peer helper's treatment of contentless replies.
-    match result? {
+    match result {
         ServerResult::CallToolResult(result) => Ok(result),
         ServerResult::EmptyResult(_) => {
             let mut result = CallToolResult::default();
@@ -110,20 +99,6 @@ pub(in crate::mcp) async fn call(
             Ok(result)
         }
         _ => Err(ServiceError::UnexpectedResponse),
-    }
-}
-
-/// Dropping a pending call should still notify the peer, as with Peer::call_tool.
-struct CancelOnDrop(Peer<RoleClient>, Option<RequestId>);
-
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        if let Some(id) = self.1.take() {
-            let peer = self.0.clone();
-            tokio::spawn(async move {
-                let _ = peer.notify_cancelled(CancelledNotificationParam::new(Some(id), None)).await;
-            });
-        }
     }
 }
 

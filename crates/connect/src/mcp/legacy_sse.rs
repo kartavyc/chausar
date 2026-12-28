@@ -1,7 +1,9 @@
 //! The 2024-11-05 HTTP transport. A single GET carries server messages and
 //! tells us where to POST. Losing that stream ends the session.
 
-use super::{CALL_TIMEOUT, McpServer, START_TIMEOUT, dispatch, restrictions::Live, result::WIRE_LIMIT};
+use super::{
+    McpServer, REMOTE_TIMEOUT, START_TIMEOUT, dispatch, progress, restrictions::Live, result::WIRE_LIMIT,
+};
 use axum::body::Bytes;
 use chausar_kernel::{Error, Result, Secret};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
@@ -196,7 +198,10 @@ impl Transport<RoleClient> for LegacySse {
             if body.len() > WIRE_LIMIT {
                 return Err(WireError::Limit);
             }
-            let request = http.post(endpoint).headers(headers).body(body).timeout(CALL_TIMEOUT);
+            // Some servers acknowledge the POST only after streaming the tool result.
+            let timeout =
+                if dispatch::handoff(&item).is_some() { progress::HTTP_TIMEOUT } else { REMOTE_TIMEOUT };
+            let request = http.post(endpoint).headers(headers).body(body).timeout(timeout);
             let response = tokio::select! {
                 biased;
                 _ = stop.cancelled() => return Err(WireError::Closed),
