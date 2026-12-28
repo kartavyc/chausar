@@ -86,6 +86,13 @@ test("every command of the palette does something", async ({ page, app }) => {
       continue;
     }
     await entry.click();
+    if (name === "Stop everything agents are doing") {
+      // An empty workspace has no work to confirm. Closing the palette alone is not success.
+      await expect(page.getByText("Nothing is running", { exact: true })).toBeVisible();
+      await expect(palette).toHaveCount(0);
+      for (const e of errors()) wrong.push(`${name}: ${e.slice(0, 200)}`);
+      continue;
+    }
     const changed = await expect
       .poll(look, { timeout: 5000 })
       .not.toBe(before)
