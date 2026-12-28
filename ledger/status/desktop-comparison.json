@@ -1602,8 +1602,8 @@
       {
         "id": "OB-onboarding-001",
         "status": "partial",
-        "file": "ui/tests/e2e/first-choice.spec.ts",
-        "note": "Choose an AI and review an editable starting request for a business, skill or CV. Return to current work and drafts in the workspace. Local checks cover conflicts, group chats, narrow screens and Hindi. The first launch and hosted account setup differ."
+        "file": "ui/tests/e2e/first-start.spec.ts",
+        "note": "First launch offers the language switch, current computer, saved servers, invitation review and Linux setup guide before AI selection. Tests cover keyboard navigation, Hindi, cancellation, retry and consent. Hosted plan setup and actual remote provisioning remain open."
       },
       {
         "id": "OB-onboarding-002",
@@ -1613,9 +1613,9 @@
       },
       {
         "id": "OB-onboarding-003",
-        "status": "partial",
-        "file": "ui/src/features/settings/servers.tsx",
-        "note": "People can pair a host and revisit workspaces. A separate welcome for each returning server is missing."
+        "status": "tested",
+        "file": "ui/tests/e2e/first-start.spec.ts",
+        "note": "The welcome shows saved computers and invitation review. Exploring a second local engine keeps this computer’s welcome open on reload. Returning to the saved server preserves its prior choice."
       },
       {
         "id": "OB-onboarding-004",
