@@ -21,9 +21,10 @@ import type { Event, Workspace } from "@/contracts";
 import { store, useStore } from "@/kit/store";
 import { Engine, type EngineError, type Signal, type Status, asError } from "./client";
 import type { Input, OpName, Output } from "./ops";
+import { listenForQueryEvents } from "./query-events";
 import type { Server } from "./servers";
 import { listenForReads } from "./read-counts";
-import { affects, topicsFor } from "./topics";
+import { topicsFor } from "./topics";
 
 type Connection = { engine: Engine; server: Server };
 const EngineContext = createContext<Connection | null>(null);
@@ -54,24 +55,7 @@ export function EngineProvider({ server, children }: { server: Server; children:
     const { engine, client } = value;
     engine.open();
     const offReads = listenForReads(client);
-    let waiting = new Set<string>();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // A burst of events becomes one round of refetching.
-    const flush = () => {
-      const topics = waiting;
-      waiting = new Set();
-      timer = undefined;
-      void client.invalidateQueries({
-        predicate: (q) => {
-          const t = q.meta?.topics as string[] | "all" | undefined;
-          return t !== undefined && [...topics].some((topic) => affects(t, { topic }));
-        },
-      });
-    };
-    const offEvent = engine.onEvent((e) => {
-      waiting.add(e.topic);
-      timer ??= setTimeout(flush, 40);
-    });
+    const offEvent = listenForQueryEvents(client, engine);
     // A phone's permissions can change during a disconnect. A narrowed workspace list
     // may leave no visible event, so verify active views even when there was no replay.
     let online = engine.status.state === "online";
@@ -106,7 +90,6 @@ export function EngineProvider({ server, children }: { server: Server; children:
       offEvent();
       offReset();
       offStatus();
-      clearTimeout(timer);
       engine.close();
     };
   }, [value]);

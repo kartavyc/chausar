@@ -1,8 +1,15 @@
+import { QueryClient, QueryObserver, type UseQueryResult } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
-import type { Approval, Run } from "@/contracts";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import type { Approval, Event, Run } from "@/contracts";
+import { Engine, EngineError } from "@/engine/client";
+import { listenForQueryEvents } from "@/engine/query-events";
+import { opQuery } from "@/engine/react";
+import ApprovalPanel from "@/features/approvals/approval-panel";
+import { ApprovalById } from "@/features/approvals/by-id";
 import { ApprovalCard } from "@/features/approvals/card";
 import { ownPermissionStanding } from "@/features/approvals/own-permission";
+import { TipProvider } from "@/kit/overlay";
 import { prefs } from "@/kit/prefs";
 import { t } from "@/i18n";
 
@@ -24,7 +31,8 @@ vi.mock("@/shell/role", () => ({
   useMay: mayReadRun,
 }));
 vi.mock("@/features/agents/use-agents", () => ({
-  useWho: () => ({ actor: () => "Sample agent" }),
+  Face: () => null,
+  useWho: () => ({ actor: () => "Sample agent", agentOf: () => undefined }),
 }));
 vi.mock("@/features/permissions/grant", () => ({ useWideAsk: () => false, GrantAsked: () => null }));
 vi.mock("@/kit/time", async (load) => ({
@@ -67,7 +75,23 @@ type Evidence = Parameters<typeof ownPermissionStanding>[0]["native_permission_d
 const card = (changes?: Partial<Approval> & { native_permission_delivery?: Evidence }) =>
   renderToStaticMarkup(<ApprovalCard approval={{ ...request, ...changes }} said />);
 
+function approvalViews(
+  chat: UseQueryResult<Approval, EngineError>,
+  detail: UseQueryResult<Approval, EngineError> = chat,
+) {
+  read.mockImplementation((op) => (op === "approvals.get" ? chat : undefined));
+  const inChat = renderToStaticMarkup(<ApprovalById id={request.id} said />);
+  read.mockImplementation((op) => (op === "approvals.get" ? detail : undefined));
+  const inDetail = renderToStaticMarkup(
+    <TipProvider>
+      <ApprovalPanel id={request.id} />
+    </TipProvider>,
+  );
+  return [inChat, inDetail];
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   prefs.set((p) => ({ ...p, language: "en" }));
   answer.mockReset();
   read.mockReset();
@@ -145,6 +169,128 @@ it("shows uncertainty for this request even without access to the run", () => {
   const html = card({ native_permission_delivery: "uncertain" });
   expect(html).toContain("The permission may have reached the program");
   expect(html).not.toContain("Open the run");
+});
+
+function liveReads() {
+  vi.useFakeTimers();
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  const engine = new Engine({ url: "http://localhost", token: "" });
+  const call = vi.spyOn(engine, "call");
+  let receive!: (event: Event) => void;
+  const stop = listenForQueryEvents(client, {
+    onEvent: (listener) => {
+      receive = listener;
+      return () => {};
+    },
+  });
+  onTestFinished(() => {
+    stop();
+    client.clear();
+  });
+
+  const options = (workspace = request.workspace_id) =>
+    opQuery(engine, workspace, "approvals.get", { id: request.id });
+  const watch = () => {
+    const observer = new QueryObserver<Approval, EngineError>(client, options());
+    onTestFinished(observer.subscribe(() => {}));
+    return observer;
+  };
+  let seq = 0;
+  const delivery = async (evidence: Evidence, workspace = request.workspace_id) => {
+    receive({
+      seq: ++seq,
+      topic: "approvals",
+      kind: "delivery_changed",
+      workspace_id: workspace,
+      entity_id: request.id,
+      actor: "system",
+      at: seq + 1,
+      data: { native_permission_delivery: evidence },
+    });
+    await vi.advanceTimersByTimeAsync(40);
+  };
+  return { call, watch, options, delivery };
+}
+
+it.each([
+  ["sent", "Permission sent"],
+  ["withheld", "Permission withheld"],
+  ["cancelled", "Permission delivery cancelled"],
+  ["uncertain", "Permission delivery uncertain"],
+] as const)(
+  "shows %s in chat and details when a delivery event overtakes the first read",
+  async (evidence, label) => {
+    const { call, watch, delivery } = liveReads();
+    const first = Promise.withResolvers<Approval>();
+    const fresh = Promise.withResolvers<Approval>();
+    call.mockReturnValueOnce(first.promise).mockReturnValueOnce(fresh.promise);
+    const chat = watch();
+    const detail = watch();
+    expect(call).toHaveBeenCalledTimes(1);
+
+    await delivery(evidence);
+    const stale = { ...request, native_permission_delivery: "waiting" };
+    const saved = { ...request, updated_at: 2, native_permission_delivery: evidence };
+    first.resolve(stale);
+    fresh.resolve(saved);
+    await chat.getCurrentQuery().promise;
+
+    for (const html of approvalViews(chat.getCurrentResult(), detail.getCurrentResult())) {
+      expect(html).toContain(label);
+      expect(html).not.toContain("Sending permission");
+    }
+    expect(call.mock.calls[0]?.[2]?.signal?.aborted).toBe(true);
+    expect(call).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("offers a retry in chat and details when updating a loaded approval fails", async () => {
+  const { call, watch, delivery } = liveReads();
+  const waiting = { ...request, native_permission_delivery: "waiting" };
+  const failed = new EngineError({ code: "not_found", message: "Approval is unavailable." });
+  call.mockResolvedValueOnce(waiting).mockRejectedValueOnce(failed);
+  const open = watch();
+  await open.getCurrentQuery().promise;
+
+  await delivery("sent");
+  for (const html of approvalViews(open.getCurrentResult())) {
+    expect(html).toContain("Approval is unavailable.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("Sending permission");
+  }
+  expect(call).toHaveBeenCalledTimes(2);
+
+  const sent = { ...request, native_permission_delivery: "sent" };
+  call.mockResolvedValueOnce(sent);
+  const retried = await open.refetch();
+  for (const html of approvalViews(retried)) expect(html).toContain("Permission sent");
+});
+
+it("keeps the result of a switched workspace read when an old approval refresh finishes", async () => {
+  const { call, watch, options, delivery } = liveReads();
+  const first = Promise.withResolvers<Approval>();
+  const refresh = Promise.withResolvers<Approval>();
+  const failed = new EngineError({ code: "not_found", message: "Approval is unavailable." });
+  call.mockReturnValueOnce(first.promise).mockReturnValueOnce(refresh.promise).mockRejectedValueOnce(failed);
+  const open = watch();
+
+  await delivery("sent");
+  const otherWorkspace = "ws-other";
+  open.setOptions(options(otherWorkspace));
+  await expect(open.getCurrentQuery().promise).rejects.toBe(failed);
+  first.resolve(request);
+  const sent = { ...request, native_permission_delivery: "sent" };
+  refresh.resolve(sent);
+
+  await delivery("sent");
+  expect(open.getCurrentResult()).toMatchObject({ error: failed, data: undefined });
+  expect(call).toHaveBeenCalledTimes(3);
+
+  const current = { ...request, workspace_id: otherWorkspace, native_permission_delivery: "cancelled" };
+  call.mockResolvedValueOnce(current);
+  await delivery("cancelled", otherWorkspace);
+  expect(open.getCurrentResult().data).toEqual(current);
+  expect(call).toHaveBeenCalledTimes(4);
 });
 
 it("reads the saved state if the provider stops waiting while the owner answers", () => {
