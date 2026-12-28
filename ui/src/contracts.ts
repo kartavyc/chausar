@@ -9901,6 +9901,8 @@ export type OpenIn2 = {
   profile?: string | null;
   /** Use this agent's own profile instead of the shared one. */
   own_profile?: boolean;
+  /** Leave an agent tab open for the person even after an hour without use. */
+  keep?: boolean;
 };
 
 export type OpenLink = {
