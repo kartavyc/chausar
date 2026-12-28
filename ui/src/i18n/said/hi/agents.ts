@@ -50,6 +50,8 @@ export const hi: Words = {
   "Private chats kept": "बनी रहने वाली निजी चैट",
   "Private replies stopped": "रुकने वाले निजी जवाब",
   "Chat kept": "चैट बनी रहेगी",
+  "Private chats kept": "निजी चैट जो बनी रहेंगी",
+  "Private replies stopped": "निजी जवाब जो रोक दिए जाएँगे",
   "Temporary folders": "अस्थायी फ़ोल्डर",
   Removed: "हटाया जाएगा",
   Review: "समीक्षा",

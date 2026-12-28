@@ -12169,6 +12169,10 @@
       "crate": "business"
     },
     {
+      "text": "Private chats kept",
+      "crate": "agents"
+    },
+    {
       "text": "Private notes and checkmarks belong to readers of this engine.",
       "crate": "server"
     },
@@ -12179,6 +12183,10 @@
     {
       "text": "Private remote computer",
       "crate": "computer"
+    },
+    {
+      "text": "Private replies stopped",
+      "crate": "agents"
     },
     {
       "text": "Private side chats",
