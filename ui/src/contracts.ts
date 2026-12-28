@@ -19278,6 +19278,7 @@ export const fixedApprovalTools: ReadonlySet<string> = new Set([
   "agents.propose_profile",
   "computer.sandbox_create",
   "messages.request_side_work",
+  "money.recurring_run",
   "money.recurring_save",
   "money.recurring_step",
   "objects.customer_edit",

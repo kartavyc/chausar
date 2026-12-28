@@ -1854,7 +1854,7 @@
     },
     {
       "text": "Ask the owner to do it.",
-      "crate": "computer"
+      "crate": "business"
     },
     {
       "text": "Ask the owner to let you use it, or use the shared browser.",
@@ -5719,6 +5719,10 @@
     {
       "text": "Enter the client ID of a GitHub app with device flow enabled.",
       "crate": "connect"
+    },
+    {
+      "text": "Enter the date the plan starts.",
+      "crate": "business"
     },
     {
       "text": "Enter the email settings or turn off email sign-in.",
@@ -17943,6 +17947,10 @@
     {
       "text": "The newer version could not be read.",
       "crate": "market"
+    },
+    {
+      "text": "The next billing date is out of range.",
+      "crate": "business"
     },
     {
       "text": "The number we have for them is wrong.",

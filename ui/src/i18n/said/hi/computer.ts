@@ -241,7 +241,6 @@ export const hi: Words = {
   "{name} on this computer": "इस कंप्यूटर पर {name}",
   '"{name}" cannot be chosen now.': '"{name}" अभी चुना नहीं जा सकता।',
   "A double click is made at a point.": "डबल क्लिक किसी बिंदु पर किया जाता है।",
-  "Ask the owner to do it.": "मालिक से इसे करने को कहें।",
   "Choosing a menu command is not available here.": "यहाँ मेनू का कोई आदेश चुनना उपलब्ध नहीं है।",
   "Delete something in an app": "किसी ऐप में कुछ हटाएँ",
   "Give x and y inside the control.": "कंट्रोल के अंदर का x और y दें।",

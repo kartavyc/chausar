@@ -2,6 +2,9 @@ import type { Words } from "../../said-match";
 
 /** What the business crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Ask the owner to do it.": "मालिक से इसे करने को कहें।",
+  "Enter the date the plan starts.": "योजना शुरू होने की तारीख डालें।",
+  "The next billing date is out of range.": "अगले बिल की तारीख तय सीमा से बाहर है।",
   "Choose fields or a lifecycle step to change.": "बदलने के लिए फ़ील्ड या चरण चुनें।",
   "A reason belongs to a lifecycle step.": "कारण के साथ वह चरण भी चुनें जिसके लिए आप इसे बता रहे हैं।",
   "Edit a customer or lead": "ग्राहक या संभावित ग्राहक की जानकारी बदलें",
