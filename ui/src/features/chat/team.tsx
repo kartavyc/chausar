@@ -99,7 +99,7 @@ function Team({ c, close, newTask }: { c?: Conversation; close: () => void; newT
   return (
     <Dialog
       open
-      onOpenChange={(o) => !o && close()}
+      onOpenChange={(o) => !o && !reviewing && close()}
       title={c ? t("Team and tasks") : t("New team chat")}
       actions={
         <>
