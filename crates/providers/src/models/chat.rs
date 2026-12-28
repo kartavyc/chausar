@@ -91,6 +91,10 @@ impl Wire for Chat {
             .collect();
         json!({ "role": "user", "content": content })
     }
+    fn voice(&self, data: &str) -> Option<Value> {
+        matches!(self.0, Flavour::OpenRouter | Flavour::Other)
+            .then(|| json!({"type":"input_audio","input_audio":{"data":data,"format":"wav"}}))
+    }
     fn results(&self, done: &[Done]) -> Vec<Value> {
         done.iter().map(|d| json!({ "role": "tool", "tool_call_id": d.id, "content": d.text })).collect()
     }
@@ -193,6 +197,11 @@ impl Chat {
             capabilities: Capabilities {
                 tools,
                 images,
+                audio: match self.0 {
+                    Flavour::OpenRouter => has(&m["architecture"]["input_modalities"], "audio"),
+                    Flavour::Other => has(&m["input_modalities"], "audio"),
+                    _ => false,
+                },
                 files: self.0 == Flavour::OpenRouter,
                 reasoning,
                 steer: true,

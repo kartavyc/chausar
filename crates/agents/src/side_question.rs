@@ -70,11 +70,7 @@ fn authorize(c: &Ctx, tx: &Tx, i: &SideQuestion) -> Result<(Conversation, Agent,
     {
         return Err(Error::new(Code::NotAllowedNow, "Ask an active agent in an open chat."));
     }
-    let choice = chat.choice.clone().unwrap_or_else(|| Choice {
-        provider_id: a.profile.provider_id.clone(),
-        model: a.profile.model.clone(),
-        effort: a.profile.effort,
-    });
+    let choice = a.ai(chat.choice.as_ref());
     if choice != i.expected_choice {
         return Err(changed());
     }

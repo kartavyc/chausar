@@ -1,10 +1,11 @@
 /** A call belongs to one visible studio and one chat, never to the route behind it. */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Agent, Choice, VoiceStatus } from "@/contracts";
 import { asError, EngineError, useCall, useOp, useStatus } from "@/engine";
 import { t } from "@/i18n";
 import type { DraftStore } from "./drafts";
 import { useStartChat } from "./send";
+import { VoiceSegments, type VoiceClip } from "./voice-sharing";
 import { liveTurn } from "./voice-stream";
 import { inputError, quietInput, useVoiceInput } from "./voice-input";
 import { useVoicePlayback } from "./voice-playback";
@@ -51,6 +52,7 @@ export function useVoiceCall(
   const incoming = useRef(Promise.resolve());
   const startTime = useRef(0);
   const pending = useRef("");
+  const segments = useRef<VoiceSegments | undefined>(undefined);
   const held = useRef<ReturnType<typeof setTimeout> | null>(null);
   const token = useRef<AbortController | null>(null);
   const messages = useOp(
@@ -116,6 +118,7 @@ export function useVoiceCall(
   };
   const flush = () => {
     if (held.current) clearTimeout(held.current);
+    segments.current = undefined;
     preserve(pending.current);
     pending.current = "";
   };
@@ -188,6 +191,7 @@ export function useVoiceCall(
     endedAt: number,
     ctl: AbortController,
     addressed?: { id: string; name: string },
+    voice?: VoiceClip,
   ) => {
     ctl.signal.throwIfAborted();
     await finish();
@@ -214,7 +218,9 @@ export function useVoiceCall(
             message: t("This agent is unavailable. Close Voice mode and choose another agent."),
           });
       }
-      if (id) {
+      if (id && voice) {
+        await call("voice.send_message", { conversation_id: id, text: words, ...voice });
+      } else if (id) {
         const incomingAgent = target.incoming?.agentId;
         await call("messages.send", {
           conversation_id: id,
@@ -228,6 +234,7 @@ export function useVoiceCall(
           target.recipients.map((a) => a.id),
           {
             signal: ctl.signal,
+            voice,
             opened: (c) => {
               roomRef.current = c.id;
               setRoom(c.id);
@@ -261,7 +268,12 @@ export function useVoiceCall(
     }
     await deliver(words, performance.now(), ctl);
   };
-  const begin = async (consent: VoiceStatus, privateMode: boolean) => {
+  const begin = async (
+    consent: VoiceStatus,
+    privateMode: boolean,
+    permission?: RefObject<VoiceClip["recipient"] | undefined>,
+  ) => {
+    const recipient = permission?.current;
     if (ear.current || !online || (hold && writing)) return;
     if (hold) interrupt();
     const named = !hold && nameFirst;
@@ -409,6 +421,8 @@ export function useVoiceCall(
             return;
           }
           notice("");
+          if (recipient && permission?.current === recipient)
+            (segments.current ??= new VoiceSegments()).add(blob);
           pending.current = [pending.current, text].filter(Boolean).join(" ");
           if (held.current) clearTimeout(held.current);
           if (!hold && !completeSentence(pending.current)) {
@@ -420,9 +434,20 @@ export function useVoiceCall(
             return;
           }
           const words = pending.current;
+          const audio = segments.current;
           pending.current = "";
+          segments.current = undefined;
           try {
-            await deliver(words, endedAt, ctl, turnInput.to);
+            const clip = recipient && (await audio?.finish(recipient));
+            if (recipient && !clip && permission?.current === recipient)
+              notice(t("Long message. Only the transcript will be sent."));
+            await deliver(
+              words,
+              endedAt,
+              ctl,
+              turnInput.to,
+              permission?.current === recipient ? clip : undefined,
+            );
           } catch (err) {
             const uncertain = asError(err).code === "uncertain";
             if (named || uncertain) {

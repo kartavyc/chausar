@@ -94,6 +94,7 @@ struct Opened {
     session: Session,
     told: Assembled,
     prompt_guard: Option<PromptGuard>,
+    voice: Option<chausar_providers::VoiceAttachment>,
 }
 
 /// An MCP request may already hold the host when its lease is dropped. Stop admitting calls
@@ -141,6 +142,7 @@ impl ToolHost for TurnTools {
 pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationToken) -> Result<()> {
     let hub =
         k.ext::<ProviderHub>().ok_or_else(|| Error::missing("provider", "No AI provider is set up."))?;
+    let run = k.db().write(|tx| super::required_ai::bind(tx, &run.id))?;
     let a = k.db().read(|c| agent::get(c, &run.agent_id))?;
     let run = if run.turn == 0 && run.agent_choice.is_some() {
         k.db().write(|tx| super::model_route::bind(tx, &hub, get(tx, &run.id)?))?
@@ -205,6 +207,13 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if excerpt.is_some() {
         s = Session::default();
     }
+    if s.id.is_some()
+        && s.required_ai != a.required_ai
+        && s.reading_route.as_deref() != Some(compact::reading_route(&r).as_str())
+    {
+        k.db().write(|tx| session::after_rule_change(tx, &run, &r.provider_id))?;
+        s = Session { compact_next: s.compact_next, ..Session::default() };
+    }
     if !r.runtime.capabilities().sessions {
         s.id = None;
     }
@@ -267,7 +276,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             Ok(opened)
         })?
     };
-    let Some(Opened { run, agent: a, session: s, told, prompt_guard }) = opened else { return Ok(()) };
+    let Some(Opened { run, agent: a, session: s, told, prompt_guard, voice }) = opened else { return Ok(()) };
     live::signal(k, &run, None);
     let mut input = told.input.clone();
     let mut teammate_receipt = false;
@@ -437,7 +446,10 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         req.own_tools = free.is_some() && native && !(suggest && read_only_at_suggest);
         let gone = super::removed::watch(k, &hub, &ws, &account, news);
         tokio::pin!(gone);
-        let work = runtime.turn_tracked(req, events, &mut receipts);
+        let work = match voice.filter(|_| !scoped && !answer_only) {
+            Some(clip) => runtime.turn_with_voice(req, events, &mut receipts, clip),
+            None => runtime.turn_tracked(req, events, &mut receipts),
+        };
         tokio::pin!(work);
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         let mut heard = Instant::now();
@@ -684,6 +696,9 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     }
     crate::queue::request::recheck(tx, run)?;
     let a = agent::get(tx, &run.agent_id)?;
+    if super::required_ai::moved(run, &a) {
+        return Ok(None); // taken again at once, on what the owner chose meanwhile
+    }
     let now = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
     let private_memory = crate::memory::allows_private(tx, run)?;
     let s = if !private_memory && now.id.is_some() && !now.shared_memory_only {
@@ -725,7 +740,8 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
             text: "Carry on.".into(),
         });
     }
-    let prompt_guard = waits::private_results(ctx, tx, &run, &mut inputs)?;
+    let mut prompt_guard = waits::private_results(ctx, tx, &run, &mut inputs)?;
+    let voice = crate::queue::voice::take(ctx, tx, &run, r, &inputs, &mut prompt_guard)?;
     let told = context::assemble(tx, &run, &a, &s, &inputs)?;
     if private_memory && s.id.is_some() && now.shared_memory_only {
         // Mark the reused session before dispatch, even if the provider does not finish.
@@ -739,7 +755,7 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         tx.execute("UPDATE run_inputs SET turn=? WHERE id=?", params![run.turn, i.id])?;
     }
     crate::memory::used(tx, &run, &told.memories)?;
-    Ok(Some(Opened { run, agent: a, session: s, told, prompt_guard }))
+    Ok(Some(Opened { run, agent: a, session: s, told, prompt_guard, voice }))
 }
 fn deliver(tx: &Tx, run: &Run, ids: &[i64]) -> Result<()> {
     for id in ids {
@@ -836,6 +852,7 @@ impl Turn<'_> {
                 had: self.had,
                 workspace_rules_revision: told.workspace_rules_revision,
                 reading_route: &compact::reading_route(&self.r),
+                required_ai: self.agent.required_ai.as_ref(),
             },
         )?;
         if let Some(id) = id

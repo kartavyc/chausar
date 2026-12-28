@@ -29,7 +29,8 @@ fn saved(db: &Connection, id: &str) -> Result<Option<Held>> {
 
 pub(crate) fn current(db: &Connection, hub: &ProviderHub, a: &Agent) -> Result<Option<Choice>> {
     let Some(held) = saved(db, &a.id)? else { return Ok(None) };
-    if a.profile.wait_for_ai
+    if a.required_ai.is_some()
+        || a.profile.wait_for_ai
         || held.preference != crate::agent::ai_choice(&a.profile)
         || hub.resolve_in(db, &a.workspace_id, &held.preference).is_ok_and(|r| pick(&r) != held.primary)
     {

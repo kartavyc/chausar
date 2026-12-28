@@ -5,8 +5,8 @@ use crate::message;
 use crate::run::Run;
 use crate::types::Part;
 use chausar_kernel::{Code, Error, JobCtx, JobHandler, Ms, NewJob, Outcome, Result, SECOND, Setup, Tx};
-use chausar_providers::ProviderHub;
 use chausar_providers::runtime::{SessionRemoval, Usage};
+use chausar_providers::{Choice, ProviderHub};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -144,6 +144,7 @@ pub(super) struct Seen<'a> {
     pub had: bool,
     pub workspace_rules_revision: i64,
     pub reading_route: &'a str,
+    pub required_ai: Option<&'a Choice>,
 }
 
 /// Remember the session of a turn. `had` says one was on record when the turn began: if it is gone
@@ -179,6 +180,30 @@ pub(super) fn save(tx: &Tx, run: &Run, provider: &str, seen: Seen<'_>) -> Result
             tx.now,
             seen.reading_route,
         ],
+    )?;
+    // Kept apart from the usage above, which stays as it was when a turn reports none.
+    tx.execute(
+        "UPDATE agent_sessions SET usage=CASE WHEN ?4 IS NULL THEN json_remove(usage,'$.required_ai')
+           ELSE json_set(usage,'$.required_ai',json(?4)) END
+         WHERE conversation_id=?1 AND agent_id=?2 AND provider_id=?3",
+        params![
+            run.conversation_id,
+            run.agent_id,
+            provider,
+            seen.required_ai.map(serde_json::to_string).transpose()?
+        ],
+    )?;
+    Ok(())
+}
+
+/// A program can keep the model a session began with. When the owner's one AI for every agent came,
+/// went or changed since, and this turn runs on something else, begin again from Chausar's transcript.
+/// The earlier copy stays on record for deletion.
+pub(super) fn after_rule_change(tx: &Tx, run: &Run, provider: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE agent_sessions SET session=NULL, seen_upto=0, usage='{}', updated_at=?4
+         WHERE conversation_id=?1 AND agent_id=?2 AND provider_id=?3",
+        params![run.conversation_id, run.agent_id, provider, tx.now],
     )?;
     Ok(())
 }

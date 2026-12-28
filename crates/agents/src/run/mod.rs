@@ -24,6 +24,7 @@ pub(crate) mod outside;
 mod paid_media;
 pub(crate) mod removed;
 mod reopen;
+mod required_ai;
 mod review;
 pub(crate) mod revocation;
 mod sign_in_notices;
@@ -144,6 +145,9 @@ pub struct Run {
     pub(crate) backups: Option<Vec<Choice>>,
     #[serde(skip)]
     pub(crate) agent_choice: Option<Choice>,
+    /// What it would run on without the owner's one AI for every agent.
+    #[serde(skip)]
+    pub(crate) own_ai: Option<required_ai::Own>,
     #[serde(skip)]
     pub(crate) check_in: Option<check_in::Mode>,
     #[serde(skip)]
@@ -227,6 +231,7 @@ fn load(r: &Row) -> rusqlite::Result<Run> {
         choice: saved.choice,
         backups: saved.backups,
         agent_choice: saved.agent_choice,
+        own_ai: saved.own,
         check_in: saved.check_in,
         limited: saved.limited,
         reopen: saved.reopen,

@@ -219,6 +219,22 @@ pub(crate) fn met_from(
     }
     Ok(rows.len())
 }
+/// The owner chose one AI for every agent here, another one, or none again. Work held for an account
+/// tries once more: it may have been waiting for one it no longer uses.
+pub(crate) fn ai_changed(tx: &Tx, ws: &str) -> Result<()> {
+    let mut q = tx.prepare_cached(
+        "SELECT w.id, w.run_id, w.key FROM run_waits w JOIN runs r ON r.id=w.run_id
+         WHERE r.workspace_id=? AND w.state='open' AND w.kind='provider'",
+    )?;
+    let rows: Vec<(String, String, String)> =
+        q.query_map([ws], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+    for (id, run, key) in rows {
+        tx.advance::<WaitMachine>(&id, WaitEvent::Meet, Some("AI changed"))?;
+        let text = "The owner changed which AI does the work. Carry on from where you were.";
+        tell(tx, &run, kind::STATUS, Some(&key), text)?;
+    }
+    Ok(())
+}
 /// Stop waiting, for the kinds given, or for everything when `kinds` is empty. A plan stays with the
 /// owner whatever else they say: only its own question, another plan or the end settles it (`plan`).
 /// So does the question whether something happened outside (`outside`).

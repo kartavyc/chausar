@@ -23,6 +23,9 @@ fn requested(db: &Connection, ws: &str, routine: &ScheduledAgent) -> Result<Choi
         }
         conversation::channel::check_destination(db, ws, &chat.id, who)?;
     }
+    if let Some(rule) = agent::required_ai::read(db, ws)? {
+        return Ok(rule);
+    }
     if let Some(pick) = &routine.choice {
         return super::check_in::choice(pick);
     }

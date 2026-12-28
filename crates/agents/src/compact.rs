@@ -308,8 +308,8 @@ fn choice_for(
     chat: &conversation::Conversation,
     a: &Agent,
 ) -> Result<Choice> {
-    if let Some(choice) = &chat.choice {
-        return Ok(choice.clone());
+    if a.required_ai.is_some() || chat.choice.is_some() {
+        return Ok(a.ai(chat.choice.as_ref()));
     }
     Ok(run::model_route::current(db, hub, a)?.unwrap_or_else(|| agent::ai_choice(&a.profile)))
 }
@@ -393,7 +393,7 @@ async fn compact_now(c: &Ctx, id: &str) -> Result<()> {
             return Err(Error::invalid("Choose a one-to-one conversation to shorten."));
         };
         let a = agent::in_workspace(tx, ws, a)?;
-        let choice = chat.choice.clone().unwrap_or_else(|| agent::ai_choice(&a.profile));
+        let choice = a.ai(chat.choice.as_ref());
         let client = hub.resolve_in(tx, ws, &choice)?;
         let window = current_window(tx, id, &a.id, &client)?;
         let plan = prepare(tx, id, None, 0, summary_budget(window))?
@@ -408,7 +408,7 @@ async fn compact_now(c: &Ctx, id: &str) -> Result<()> {
     c.write(|tx| {
         let chat = idle_direct_chat(c, tx, id)?;
         let agent = agent::in_workspace(tx, ws, &a)?;
-        let current = chat.choice.clone().unwrap_or_else(|| agent::ai_choice(&agent.profile));
+        let current = agent.ai(chat.choice.as_ref());
         if c.cancel.is_cancelled() || chat.agent_ids != [a.as_str()]
             || current != choice
             || !hub.resolve_in(tx, ws, &current).is_ok_and(|r| reading_route(&r) == route)

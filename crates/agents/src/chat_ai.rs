@@ -118,6 +118,11 @@ fn validate_picks(
     choice: Option<&Choice>,
     backups: &[Choice],
 ) -> Result<()> {
+    if (choice.is_some() || !backups.is_empty())
+        && crate::agent::required_ai::read(tx, &chat.workspace_id)?.is_some()
+    {
+        return Err(crate::agent::required_ai::refused());
+    }
     let mut seen = std::collections::HashSet::new();
     for pick in choice.into_iter().chain(backups) {
         let hub = c.k.ext::<ProviderHub>().ok_or_else(|| Error::internal("missing provider hub"))?;

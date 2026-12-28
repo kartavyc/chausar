@@ -41,6 +41,7 @@ import { Details } from "./details";
 import { SharedGuidance } from "./guidance";
 import { Knows } from "./memory";
 import { Powers } from "./powers";
+import { SharedAi } from "./required-ai";
 import { AgentPreferences } from "./preferences";
 import { Face } from "./use-agents";
 import { FirstTaskLink } from "./first-task";
@@ -257,6 +258,7 @@ function Mind({ a, onChange }: { a: Agent; onChange: (v: AgentUpdate) => void })
   // The one chosen earlier stays in the list when it is out of order, so the choice is not hidden.
   const able = list.filter((p) => works(p) || (p.connected && p.id === a.provider_id));
   const usual = list.find((p) => p.default);
+  if (a.required_ai) return <SharedAi title={t("Which AI it uses")} choice={a.required_ai} />;
   if (!able.length) return null;
   return (
     <Section title={t("Which AI it uses")}>

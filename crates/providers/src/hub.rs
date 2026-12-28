@@ -166,6 +166,22 @@ impl ProviderHub {
         Ok(resolved)
     }
 
+    /// Read only the saved catalogue. Opening Voice mode must never contact a provider.
+    pub fn voice_model(&self, db: &Connection, r: &Resolved) -> Result<Option<String>> {
+        if !self.managed {
+            return Ok(None);
+        }
+        let p = store::get(db, &r.provider_id)?;
+        if p.reach.client_id != r.client_id {
+            return Ok(None);
+        }
+        Ok(p.models
+            .into_iter()
+            .find(|m| r.model.as_ref().map_or(m.is_default, |id| id == &m.id))
+            .filter(|m| m.capabilities.audio)
+            .map(|m| m.id))
+    }
+
     /// Read the provider's sign-in warning for this local selection without starting its runtime.
     pub fn sign_in_warning(
         &self,

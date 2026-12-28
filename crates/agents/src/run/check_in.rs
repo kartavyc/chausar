@@ -23,6 +23,9 @@ pub(super) struct Saved {
     /// The original agent preference for this run. Explicit chat and request choices omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_choice: Option<Choice>,
+    /// Set aside while the owner has one AI for every agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<super::required_ai::Own>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_in: Option<Mode>,
     /// Client that returned a limit. The retry stays on this provider even if
@@ -54,19 +57,24 @@ pub(super) fn validate(k: &Kernel, db: &Connection, ws: &str, pick: &CheckInChoi
     hub.check_pick(db, ws, &choice(pick)?).map_err(|_| unavailable())
 }
 
-fn requested(k: &Kernel, db: &Connection, run: &Run, a: &Agent) -> Result<Option<(Mode, Choice)>> {
+/// How the AI was picked, which one is asked for, and the one set aside while the owner has one AI for
+/// every agent.
+type Requested = (Mode, Choice, Option<Choice>);
+
+fn requested(k: &Kernel, db: &Connection, run: &Run, a: &Agent) -> Result<Option<Requested>> {
     let Some(lookup) = k.ext::<ResolveCheckIn>() else { return Ok(None) };
     Ok(match lookup.0(db, &run.workspace_id, &run.actor, k.now())? {
         None => None,
-        Some(CheckInModel::Selected(pick)) => Some((Mode::Selected, choice(&pick)?)),
-        Some(CheckInModel::FollowAgent) => Some((
-            Mode::FollowAgent,
-            Choice {
-                provider_id: a.profile.provider_id.clone(),
-                model: a.profile.model.clone(),
-                effort: a.profile.effort,
-            },
-        )),
+        Some(asked) => {
+            let (mode, own) = match asked {
+                CheckInModel::Selected(pick) => (Mode::Selected, choice(&pick)?),
+                CheckInModel::FollowAgent => (Mode::FollowAgent, crate::agent::ai_choice(&a.profile)),
+            };
+            Some(match &a.required_ai {
+                Some(rule) => (mode, rule.clone(), Some(own)),
+                None => (mode, own, None),
+            })
+        }
     })
 }
 
@@ -75,8 +83,8 @@ pub(super) fn resolve(k: &Kernel, hub: &ProviderHub, run: &Run, a: &Agent) -> Re
         return Ok(None);
     }
     let ws = &run.workspace_id;
-    let (mode, want) = if let Some(mode) = run.check_in {
-        (mode, run.choice.clone())
+    let (mode, want, own) = if let Some(mode) = run.check_in {
+        (mode, run.choice.clone(), None)
     } else {
         if run.turn != 0 {
             return Ok(None);
@@ -87,11 +95,16 @@ pub(super) fn resolve(k: &Kernel, hub: &ProviderHub, run: &Run, a: &Agent) -> Re
     let mut r = hub.resolve(k, ws, &want).map_err(|_| unavailable())?;
     // An omitted thinking level on a specific model means its own default,
     // even if this account is also the workspace or agent default.
-    if mode == Mode::Selected {
+    if mode == Mode::Selected || a.required_ai.is_some() {
         r.effort = want.effort;
     }
     let pick = Choice { provider_id: Some(r.provider_id.clone()), model: r.model.clone(), effort: r.effort };
-    let saved = Saved { choice: pick, check_in: Some(mode), ..Default::default() };
+    let saved = Saved {
+        choice: pick,
+        check_in: Some(mode),
+        own: own.clone().map(super::required_ai::Own::of),
+        ..Default::default()
+    };
     let check = |db: &Connection| hub.check_pick(db, ws, &saved.choice).map_err(|_| unavailable());
     if run.check_in.is_some() {
         k.db().read(check)?;
@@ -99,7 +112,7 @@ pub(super) fn resolve(k: &Kernel, hub: &ProviderHub, run: &Run, a: &Agent) -> Re
         k.db().write(|tx| {
             // The account and the work must still match at the point we bind them.
             let current = crate::agent::get(tx, &a.id)?;
-            if requested(k, tx, run, &current)? != Some((mode, want)) {
+            if requested(k, tx, run, &current)? != Some((mode, want, own)) {
                 return Err(unavailable());
             }
             check(tx)?;

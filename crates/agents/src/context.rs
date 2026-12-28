@@ -214,6 +214,8 @@ pub struct Session {
     pub used: u64,
     pub window: u64,
     pub reading_route: Option<String>,
+    /// The owner's one AI for every agent when it was last used, if there was one.
+    pub(crate) required_ai: Option<chausar_providers::Choice>,
     pub compact_next: bool,
 }
 pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) -> Result<Session> {
@@ -236,6 +238,7 @@ pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) 
                 used: u["context_tokens"].as_u64().unwrap_or(0),
                 window: u["context_window"].as_u64().unwrap_or(0),
                 reading_route: u["reading_route"].as_str().map(str::to_owned),
+                required_ai: serde_json::from_value(u["required_ai"].clone()).unwrap_or_default(),
                 compact_next,
             })
         },

@@ -11,7 +11,7 @@ use crate::{
 use chausar_kernel::{
     Actor, Dispatch, JobCtx, JobHandler, MINUTE, Ms, NewEvent, NewJob, Outcome, Result, Setup, Tx, base, hold,
 };
-use chausar_providers::{Choice, ProviderHub, Resolved};
+use chausar_providers::{ProviderHub, Resolved};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -110,11 +110,7 @@ impl Request {
         }
         let chat = conversation::in_workspace(db, ws, id)?;
         let a = agent::in_workspace(db, ws, &run.agent_id)?;
-        let choice = chat.choice.unwrap_or(Choice {
-            provider_id: a.profile.provider_id,
-            model: a.profile.model,
-            effort: a.profile.effort,
-        });
+        let choice = a.ai(chat.choice.as_ref());
         if chat.kind != ConversationKind::Direct
             || chat.state != ConversationState::Open
             || chat.origin == "history_import"

@@ -15,6 +15,7 @@ import { MicHelp } from "../settings/media-access";
 import { DictationLanguage } from "./speech-language";
 import { VoiceSetup } from "./voice-setup";
 import { HoldToTalk } from "./voice-hold";
+import { useVoiceSharing } from "./voice-sharing";
 import { VoiceInput, speeds } from "./voice-input";
 import { VoiceChoices, liveDisclosure } from "./voice-choices";
 import { openPanel } from "@/shell/panel";
@@ -129,6 +130,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
   const options = useOp("voice.live_status", {}, { enabled: owner === true, topics: ["connections"] });
   const liveOptions = owner && !options.error ? options.data : undefined;
   const v = useVoiceCall(target, live, nameFirst, liveOptions?.connected ? liveOptions.voices : undefined);
+  const sharing = useVoiceSharing(target, owner === true);
   const [checking, setChecking] = useState(false);
   const [settings, setSettings] = useState(false);
   const { hold } = v.settings;
@@ -155,6 +157,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
   const keyboard = () => {
     if (checking || v.writing) return;
     lock(undefined);
+    sharing.choose(undefined);
     setLive(false);
     v.keyboard();
   };
@@ -166,7 +169,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
   const begin = () => {
     if (!typing && consent && allowed && !checking) {
       lock({ settings: consent, personal });
-      void v.begin(consent, personal);
+      void v.begin(consent, personal, sharing.permission);
     }
   };
   const end = () => {
@@ -175,6 +178,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
   };
   const resetAudio = () => {
     v.reset();
+    sharing.choose(undefined);
     lock(undefined);
     setLive(false);
     chooseSettings(false);
@@ -247,7 +251,7 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
           <VoiceStage
             voice={v}
             mode={mode}
-            remote={!local || live || consent?.listen === "openai"}
+            remote={!local || live || !!sharing.approved || consent?.listen === "openai"}
             checking={checking}
             settings={settings}
             loading={loading}
@@ -326,6 +330,28 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
                   openPanel("connector", "openai");
                 }}
               />
+            )}
+            {canRecord && sharing.available && (
+              <label className="flex w-full items-start gap-2 rounded-lg border border-line p-3 text-sm wrap-anywhere">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  disabled={checking}
+                  checked={!!sharing.approved}
+                  onChange={(e) =>
+                    sharing.choose(e.target.checked ? (sharing.available ?? undefined) : undefined)
+                  }
+                />
+                <span>
+                  {t("Send audio with each transcript to {provider} ({model}) for this call", {
+                    provider: sharing.available.provider_name,
+                    model: sharing.available.model,
+                  })}
+                  <span className="mt-1 block text-xs text-fg2">
+                    {t("The provider may retain audio and charge extra. Only text stays in chat.")}
+                  </span>
+                </span>
+              </label>
             )}
             {welcome && (
               <div className="space-y-3 text-center text-sm text-fg2">
@@ -415,7 +441,11 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
             {[
               note,
               privacy,
-              live
+              sharing.approved &&
+                t("Voice messages also go to {provider} as audio.", {
+                  provider: sharing.approved.provider_name,
+                }),
+              live || (sharing.approved && !consent?.keep)
                 ? t("Chausar does not save this audio.")
                 : consent?.keep
                   ? t("Recordings are saved.")

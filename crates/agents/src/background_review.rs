@@ -4,7 +4,7 @@ use crate::{agent, brain};
 use chausar_kernel::{
     Actor, Code, Ctx, DAY, Effect, Error, Money, Ms, NewEvent, Op, Result, Setup, Tx, base, hold, new_id,
 };
-use chausar_providers::{Choice, ProviderHub, Resolved};
+use chausar_providers::{ProviderHub, Resolved};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -131,11 +131,11 @@ fn chosen(db: &Connection, hub: &ProviderHub, ws: &str, id: &str, now: Ms) -> Op
         return None;
     }
     // Inheriting a default could silently restore an old grant after an A → B → A change.
-    let choice = Choice {
-        provider_id: Some(a.profile.provider_id?),
-        model: Some(a.profile.model?),
-        effort: a.profile.effort,
-    };
+    // One AI for every agent names both, and changing it withdraws consent.
+    let choice = a.ai(None);
+    if choice.provider_id.is_none() || choice.model.is_none() {
+        return None;
+    }
     let r = hub.resolve_in(db, ws, &choice).ok()?;
     let caps = r.runtime.capabilities();
     if caps.sessions || caps.executes {

@@ -2,6 +2,7 @@
 //! Counting rows is cheap. Load words only in the background job, never during preview.
 use crate::{conversation::Conversation, message, run, types::Part};
 use chausar_kernel::Result;
+use chausar_providers::Choice;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -21,6 +22,9 @@ pub(super) struct Batch {
     pub from: i64,
     agent: String,
     pairs: Vec<Pair>,
+    /// The owner's one AI for every agent. A review agreed to under another rule is a different one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    required: Option<Choice>,
     #[serde(skip)]
     eligible: usize,
 }
@@ -33,6 +37,9 @@ impl Batch {
     pub fn next(db: &Connection, c: &Conversation, through: i64) -> Result<Self> {
         let from = cursor(db, &c.id)?;
         let agent = c.agent_ids.first().cloned().unwrap_or_default();
+        // Words that only another account has seen are not sent to the required one.
+        let required = crate::agent::required_ai::read(db, &c.workspace_id)?;
+        let account = required.as_ref().and_then(|r| r.provider_id.as_deref());
         // Use a single successful run as a turn, not every intermediate model
         // response or tool call. A fork's copied messages have no local run.
         // Forgetting increments the turn counter even on a finished run.
@@ -52,12 +59,12 @@ impl Batch {
              AND coalesce(json_extract(r.choice,'$.provider_id'),m.provider)=m.provider
              AND m.edited_at IS NULL AND m.turn<=r.turn
              AND NOT EXISTS(SELECT 1 FROM run_inputs i WHERE i.run_id=r.id AND i.turn>m.turn)
-             AND trim(m.text)!='' AND m.provider IS NOT NULL
+             AND trim(m.text)!='' AND m.provider IS NOT NULL AND (?6 IS NULL OR m.provider=?6)
              AND m.seq=(SELECT max(seq) FROM messages WHERE run_id=r.id AND sender='agent')
              ORDER BY m.seq LIMIT 40",
         )?;
         let mut pairs: Vec<Pair> = Vec::new();
-        let rows = q.query_map(params![c.id, from, through, c.workspace_id, agent], |r| {
+        let rows = q.query_map(params![c.id, from, through, c.workspace_id, agent, account], |r| {
             Ok(Pair {
                 input: r.get(0)?,
                 reply: r.get(1)?,
@@ -81,7 +88,7 @@ impl Batch {
             }
             eligible += 1;
         }
-        Ok(Self { from, agent, pairs, eligible })
+        Ok(Self { from, agent, pairs, required, eligible })
     }
     pub fn reaches(&self, threshold: u8) -> bool {
         threshold > 0 && self.eligible >= usize::from(threshold)
@@ -96,7 +103,8 @@ impl Batch {
         self.pairs.first().map(|p| p.provider.clone())
     }
     pub fn model(&self) -> Option<String> {
-        self.pairs.first().and_then(|p| p.model.clone())
+        let first = self.pairs.first()?;
+        self.required.as_ref().map_or_else(|| first.model.clone(), |r| r.model.clone())
     }
     pub fn key(&self, revision: &serde_json::Value) -> Result<String> {
         Ok(hex::encode(Sha256::digest(serde_json::to_vec(&(self, revision))?)))

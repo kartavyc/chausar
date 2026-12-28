@@ -160,12 +160,7 @@ fn current_in(db: &Connection, c: &Ctx, request: &Request, posted: Option<&str>)
     if a.hidden || a.state != agent::AgentState::Active {
         return Ok(None);
     }
-    let profile = a.profile;
-    let choice = chat.choice.unwrap_or(Choice {
-        provider_id: profile.provider_id,
-        model: profile.model,
-        effort: profile.effort,
-    });
+    let choice = a.ai(chat.choice.as_ref());
     if choice != r.choice {
         return Ok(None);
     }

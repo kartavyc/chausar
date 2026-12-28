@@ -16,6 +16,16 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
+// A restarted program can advertise different capabilities from the saved catalogue.
+fn voice_block(
+    able: &Capabilities,
+    model: Option<&str>,
+    voice: Option<crate::VoiceAttachment>,
+) -> Option<Value> {
+    let clip = voice.filter(|v| able.audio && Some(v.model.as_str()) == model)?;
+    Some(json!({"type":"audio", "mimeType":"audio/wav", "data":clip.data}))
+}
+
 impl Acp {
     /// Continue the old session, or start a new one. Also says whether it knows the past.
     async fn session(
@@ -358,6 +368,7 @@ impl Acp {
         events: mpsc::Sender<TurnEvent>,
         seen: &Seen,
         goal_review: bool,
+        voice: Option<crate::VoiceAttachment>,
     ) -> Result<Ended> {
         std::fs::create_dir_all(&req.cwd)?;
         // Links in the path would make our own folder look like another.
@@ -375,7 +386,7 @@ impl Acp {
             _ = req.cancel.cancelled() => return Err(fault::stopped()),
             r = self.start(errand) => r?,
         };
-        let result = self.run_turn(&mut live, &mut req, &events, seen, &attached).await;
+        let result = self.run_turn(&mut live, &mut req, &events, seen, &attached, voice).await;
         // The caller can release the native lease once we return, so wait for the child to exit.
         if result.is_ok() {
             // Let it save the conversation before anyone resumes it.
@@ -393,6 +404,7 @@ impl Acp {
         events: &mpsc::Sender<TurnEvent>,
         seen: &Seen,
         attached: &Private,
+        voice: Option<crate::VoiceAttachment>,
     ) -> Result<Ended> {
         // A session may or may not keep the mode it was put in. So held work always gets a new one,
         // and ordinary work never goes on in one that was held.
@@ -424,6 +436,7 @@ impl Acp {
         let _ = events.send(TurnEvent::Started { session: keep.clone(), model: model.clone() }).await;
 
         let mut story = Story::default();
+        story.grok = self.about.id == super::grok::ID;
         story.network = req.network;
         story.confined = live.cell.is_some();
         story.program.clone_from(&self.about.name);
@@ -436,7 +449,6 @@ impl Acp {
             let _ = events.send(TurnEvent::Notice { text }).await;
         }
         story.roots.push(req.cwd.clone());
-        story.grok = self.about.id == super::grok::ID;
         story.roots.extend(req.extra_dirs.iter().cloned());
         if req.mcp.is_some() {
             let tools = req.tools.tools().await?;
@@ -463,6 +475,7 @@ impl Acp {
             first.push(text(t));
         }
         first.extend(Self::blocks(&req.input, able.images, attached).await?);
+        first.extend(voice_block(&able, model.as_deref(), voice));
         if let Some(s) = &req.output_schema {
             first.push(text(schema::instruct(s)));
         }
@@ -697,4 +710,20 @@ impl Asks {
             peer.reply(id, cancelled()).await;
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn voice_requires_a_live_audio_handshake_and_the_reviewed_model() {
+    let clip = || Some(crate::VoiceAttachment { model: "sample".into(), data: "fixture".into() });
+    let able =
+        |audio| super::options::can(&json!({"agentCapabilities":{"promptCapabilities":{"audio":audio}}}));
+    assert_eq!(
+        voice_block(&able(true), Some("sample"), clip()),
+        Some(json!({"type":"audio","mimeType":"audio/wav","data":"fixture"}))
+    );
+    assert_eq!(voice_block(&able(false), Some("sample"), clip()), None);
+    assert_eq!(voice_block(&able(true), Some("different"), clip()), None);
+    assert_eq!(voice_block(&able(true), None, clip()), None);
+    assert_eq!(voice_block(&able(true), Some("sample"), None), None);
 }

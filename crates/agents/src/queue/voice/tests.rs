@@ -1,0 +1,97 @@
+use super::*;
+use chausar_kernel::{Clock, testkit};
+use chausar_providers::{manage::Providers, runtime::Runtime, testkit::Scripted};
+use serde_json::json;
+
+// No workers, provider calls, microphones or files. A 200 ms WAV of silence.
+fn sample() -> String {
+    "UklGRiQZAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAZAAAA".to_owned() + &"A".repeat(8532)
+}
+
+#[tokio::test]
+async fn voice_belongs_to_one_unedited_message_and_one_authorized_model() {
+    let k = testkit::open(
+        testkit::temp_home(),
+        Clock::manual(testkit::START),
+        vec![Box::new(Providers::known(&[])), Box::new(crate::Agents)],
+    );
+    let c = testkit::owner(&k);
+    let ws = c.workspace().unwrap();
+    let hub = k.ext::<ProviderHub>().unwrap();
+    let brain = Scripted::echo();
+    let mut models = brain.models().await.unwrap();
+    models[0].capabilities.audio = true;
+    hub.add("fixture", "Fixture", brain);
+    let (agent, chat) = c
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO providers(id,name,kind,state,models,connected_at,created_at,updated_at)
+            VALUES('fixture','Fixture','api','ready',?,1,1,1)",
+                [serde_json::to_string(&models)?],
+            )?;
+            let agent = agent::create(
+                tx,
+                ws,
+                agent::AgentCreate { name: "Mira".into(), ..Default::default() },
+                false,
+            )?;
+            let chat = conversation::create(
+                tx,
+                ws,
+                conversation::ConversationCreate { agent_ids: vec![agent.id.clone()], ..Default::default() },
+            )?;
+            Ok((agent.id, chat.id))
+        })
+        .unwrap();
+    let query = json!({"conversation_id":chat,"agent_id":agent});
+    let to = c.call("voice.chat_target", query.clone()).await.unwrap();
+    assert_eq!(to["model"], models[0].id);
+    let request = json!({"conversation_id":chat,"text":"कल क्या है?","recipient":to,"audio":sample()});
+    assert!(c.clone().with_remote_origin(true).call("voice.send_message", request.clone()).await.is_err());
+    for level in ["suggest", "prepare", "within_limits", "autonomous"] {
+        c.call("agents.update", json!({"id":agent,"autonomy":level})).await.unwrap();
+        let assistant = testkit::agent(&k, &agent);
+        assert!(assistant.call("voice.chat_target", query.clone()).await.is_err());
+        assert!(assistant.call("voice.send_message", request.clone()).await.is_err());
+    }
+    let member =
+        c.clone().with_actor(Actor::Person { device_id: "other".into(), role: chausar_kernel::Role::Member });
+    assert!(member.call("voice.send_message", request.clone()).await.is_err());
+    assert!(k.ext::<Recordings>().unwrap().0.lock().unwrap().is_empty());
+    let sent = c.call("voice.send_message", request.clone()).await.unwrap();
+    let id = sent["run_id"].as_str().unwrap();
+    let mid = sent["message_id"].as_str().unwrap();
+    let mut guard = None;
+    c.write(|tx| {
+        let msg = message::get(tx, mid)?;
+        assert!(matches!(msg.parts.as_slice(), [Part::Text { text }] if text == "कल क्या है?"));
+        tx.advance::<run::RunMachine>(id, run::RunEvent::Start, None)?;
+        tx.execute("UPDATE runs SET turn=1,turn_open=1 WHERE id=?", [id])?;
+        let work = run::get(tx, id)?;
+        let inputs = crate::context::undelivered(tx, id)?;
+        let provider = hub.resolve_in(tx, ws, &work.choice)?;
+        assert!(take(&c, tx, &work, &provider, &inputs, &mut guard)?.is_some());
+        assert!(take(&c, tx, &work, &provider, &inputs, &mut guard)?.is_none());
+        Ok(())
+    })
+    .unwrap();
+    let guard = guard.unwrap();
+    guard().unwrap();
+
+    // A later message queues as text, with no WAV in the queue entry or the editable draft.
+    let queued = c.call("voice.send_message", request).await.unwrap();
+    assert_eq!(queued["delivery"], "queued");
+    let queue = c.call("messages.queue", json!({"conversation_id":chat})).await.unwrap();
+    assert!(!queue.to_string().contains("UklGR"));
+    let store = k.ext::<Recordings>().unwrap();
+    assert_eq!(store.0.lock().unwrap().len(), 1);
+    c.call("messages.queue_edit", json!({"id":queued["message_id"],"text":"Edited"})).await.unwrap();
+    assert!(store.0.lock().unwrap().is_empty());
+    c.write(|tx| {
+        tx.execute("UPDATE providers SET models='[]' WHERE id='fixture'", [])?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(c.call("voice.chat_target", query).await.unwrap().is_null());
+    assert!(guard().is_err());
+}

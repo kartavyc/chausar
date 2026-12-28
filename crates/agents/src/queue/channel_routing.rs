@@ -113,6 +113,9 @@ fn snapshot(db: &Connection, ws: &str, d: &Draft) -> Result<Snapshot> {
         if a.hidden || a.state != agent::AgentState::Active {
             continue;
         }
+        if chat.agent_ids.first() == Some(id) {
+            choice = a.ai(None);
+        }
         members.push(Candidate {
             id: a.id.clone(),
             name: a.name,
@@ -121,11 +124,6 @@ fn snapshot(db: &Connection, ws: &str, d: &Draft) -> Result<Snapshot> {
         });
         if chat.agent_ids.first() == Some(id) {
             lead = Some(a.id);
-            choice = Choice {
-                provider_id: a.profile.provider_id,
-                model: a.profile.model,
-                effort: a.profile.effort,
-            };
         }
     }
     let addressed = members.len() == 1 || !mentions(&d.text, &names).is_empty();

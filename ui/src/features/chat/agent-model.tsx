@@ -7,6 +7,7 @@ import { effortWords, ModelPick } from "@/features/ai/model-pick";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Spinner } from "@/kit";
 import { useMay, useOwner } from "@/shell/role";
+import { go } from "@/shell/router";
 
 // The engine advertises the complete choice on agents.update.
 type AgentWithRoute = Agent & { next_ai?: Choice | null; fallback_ai?: Choice | null };
@@ -55,7 +56,28 @@ export function AgentModel({ chat }: { chat: Conversation }) {
     },
   );
   if (!eligible || !agent || agent.state === "archived") return null;
+  if (agent.required_ai) return <Shared choice={agent.required_ai} />;
   return <Picker key={agent.id} agent={agent} chat={chat} />;
+}
+
+/** The owner's one AI for every agent. It is changed for all of them at once, under Agents. */
+function Shared({ choice }: { choice: Choice }) {
+  const providers = useOp("providers.list", {});
+  const label = t("Same AI for every agent");
+  const shown = name(choice, providers.data ?? []);
+  return (
+    <Button
+      size="sm"
+      kind="ghost"
+      icon={Cpu}
+      aria-label={[label, shown, t("Change it under Agents")].join(" · ")}
+      title={[label, shown].join(" · ")}
+      className="min-w-0"
+      onClick={() => go("/agents")}
+    >
+      <span className="max-w-36 truncate narrow:hidden">{shown}</span>
+    </Button>
+  );
 }
 
 function Picker({ agent, chat }: { agent: AgentWithRoute; chat: Conversation }) {

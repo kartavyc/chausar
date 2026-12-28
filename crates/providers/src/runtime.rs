@@ -32,6 +32,9 @@ pub struct Capabilities {
     pub tools: bool,
     pub images: bool,
     pub files: bool,
+    /// Explicit support for a WAV beside a chat transcript, on this model and protocol.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub audio: bool,
     pub reasoning: bool,
     /// Can accept more input while a turn is running.
     pub steer: bool,
@@ -438,6 +441,17 @@ pub trait Runtime: Send + Sync {
     ) -> Result<Ended> {
         *receipts = None;
         self.turn(req, events).await
+    }
+    /// Voice mode keeps the recording outside serializable inputs, history and steering.
+    /// Only adapters with a matching catalogue entry can consume it.
+    async fn turn_with_voice(
+        &self,
+        req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+        receipts: &mut Option<Steering>,
+        _voice: crate::VoiceAttachment,
+    ) -> Result<Ended> {
+        self.turn_tracked(req, events, receipts).await
     }
     /// Ask the runtime to shrink its own session. Returns the session to continue with.
     async fn compact(&self, session: &str) -> Result<Option<String>> {

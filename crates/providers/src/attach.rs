@@ -66,3 +66,31 @@ pub fn retell(history: &[Past]) -> Option<String> {
         said.collect::<Vec<_>>().join("\n")
     ))
 }
+
+/// A one-turn attachment. Never serialize or log it with a request, file or chat record.
+pub struct VoiceAttachment {
+    pub(crate) model: String,
+    pub(crate) data: String,
+}
+
+impl VoiceAttachment {
+    /// Accept only Voice mode's canonical 16 kHz mono PCM envelope. No metadata or extra chunks.
+    pub fn wav(model: String, data: String) -> Option<Self> {
+        let codec = base64::engine::general_purpose::STANDARD;
+        if data.len() > 5_120_060 {
+            return None;
+        }
+        let bytes = codec.decode(&data).ok()?;
+        let samples = bytes.len().checked_sub(44)?;
+        if !(6_400..=3_840_000).contains(&samples)
+            || !samples.is_multiple_of(2)
+            || &bytes[..4] != b"RIFF"
+            || bytes[4..8] != ((samples + 36) as u32).to_le_bytes()
+            || &bytes[8..40] != b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data"
+            || bytes[40..44] != (samples as u32).to_le_bytes()
+        {
+            return None;
+        }
+        Some(Self { model, data })
+    }
+}

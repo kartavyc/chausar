@@ -24,7 +24,7 @@ export default function AgentPanel({ id }: PanelProps) {
             rows={[
               [t("Job"), a.role],
               [t("On its own"), a.autonomy && t(autonomy[a.autonomy].title)],
-              [t("Model"), a.model],
+              [t("Model"), a.required_ai?.model ?? a.model],
             ]}
           />
           <Button className="mt-6" onClick={() => go(`/chat/new?with=${a.id}`)}>

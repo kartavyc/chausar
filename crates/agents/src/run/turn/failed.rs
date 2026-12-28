@@ -101,6 +101,8 @@ pub(super) fn failed(
         // A work chat with its own list uses only that list, even if it is empty.
         if switchable && !pinned && !provider_activity && !a.profile.wait_for_ai
             && !current.profile.wait_for_ai
+            // One AI for every agent means exactly that one, also when it is out of order.
+            && a.required_ai.is_none() && current.required_ai.is_none()
             && (now.backups.is_some() || current.profile.fallbacks == a.profile.fallbacks)
             && let Some(o) = hub.fallback_in(
                 tx,
@@ -140,6 +142,7 @@ pub(super) fn failed(
                 choice: now.choice.clone(),
                 backups: now.backups.clone(),
                 agent_choice: now.agent_choice.clone(),
+                own: now.own_ai.clone(),
                 check_in: now.check_in,
                 limited: now.limited.clone(),
                 reopen: None, reset_at: now.limited.as_ref().and(reset_at),

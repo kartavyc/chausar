@@ -159,6 +159,7 @@ impl Scripted {
                 tools: true,
                 images: true,
                 files: true,
+                audio: false,
                 reasoning: true,
                 steer: true,
                 sessions: true,

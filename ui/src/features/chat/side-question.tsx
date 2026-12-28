@@ -6,6 +6,7 @@ import { t } from "@/i18n";
 import { Button, ErrorNote, Select, Textarea, Waiting, prefs, useStore } from "@/kit";
 import { store, type Store } from "@/kit/store";
 import { useAgents } from "@/features/agents/use-agents";
+import { nextAi } from "@/features/ai/required";
 import { useOpenTemporaryPane } from "@/shell/panel-scope";
 import { PanelTools } from "@/shell/panel-tabs";
 import { useAsleep } from "@/shell/asleep";
@@ -53,7 +54,7 @@ function useQuestionAccess(chat: Conversation | undefined, team: Agent[]) {
     identity,
     enabled,
     chat?.choice,
-    choices.map((a) => [a.id, a.provider_id, a.model, a.effort]),
+    choices.map((a) => [a.id, nextAi(a, chat?.choice)]),
   ]);
   return { enabled, choices, scope };
 }
@@ -123,14 +124,13 @@ function QuestionPane({ id, data }: { id: string; data: Store<QuestionState> }) 
     const request = new AbortController();
     pending.current = request;
     setSession({ ...s, busy: true, error: undefined });
-    const { provider_id, model, effort } = agent;
     try {
       const reply = await call(
         "conversations.side_question",
         {
           conversation_id: chat.id,
           agent_id: agent.id,
-          expected_choice: chat.choice ?? { provider_id, model, effort },
+          expected_choice: nextAi(agent, chat.choice),
           previous_ai: s.ai,
           question,
           earlier: s.exchanges,

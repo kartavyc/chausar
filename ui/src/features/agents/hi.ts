@@ -9,12 +9,14 @@ import { computerHi } from "./computer-hi";
 import { linuxServerHi } from "./linux-server-hi";
 import { exchangeHi } from "./exchange-hi";
 import { briefPlanHi } from "./brief-plan-hi";
+import { requiredAiHi } from "./required-ai-hi";
 import { workspaceRulesHi } from "./workspace-rules-hi";
 import { chatLinkHi } from "./chat-link-hi";
 export const hi = {
   ...chatLinkHi,
   ...guidanceHi,
   ...workspaceRulesHi,
+  ...requiredAiHi,
   ...defaultBrowserHi,
   ...copyHi,
   ...briefPlanHi,

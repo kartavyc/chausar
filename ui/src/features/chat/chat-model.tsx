@@ -113,7 +113,9 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   const usual = choices.data?.default ?? list.find((p) => p.default && p.connected);
   const defaults: Choice | undefined = usual && "id" in usual ? { provider_id: usual.id } : usual;
   const selected = (c ? c.choice : choice) ?? null;
-  const label = (agent: Agent) => describe(selected ?? agent, defaults, list);
+  // The owner's one AI for every agent stands in front of this chat's choice, which is kept.
+  const rule = team.find((a) => a.required_ai)?.required_ai ?? null;
+  const label = (agent: Agent) => describe(rule ?? selected ?? agent, defaults, list);
   const names = Array.from(new Set(team.map(label)));
   const current =
     names.length === 1 ? names[0]! : selected ? describe(selected, defaults, list) : t("Agent settings");
@@ -121,7 +123,7 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   const next = c?.next_ai ?? null;
   const nextLabel = next?.choice ? describe(next.choice, defaults, list) : t("Agent settings");
   const locked = busy && !(canSchedule && editingNext);
-  const read = readOnly || !owner || !chooseOp || (!c && !onChoose) || c?.state === "archived";
+  const read = readOnly || !owner || !!rule || !chooseOp || (!c && !onChoose) || c?.state === "archived";
   const ready = list.filter(available).map((p) => {
     // For the workspace's chosen provider, its saved model overrides the catalogue default.
     if (p.id !== defaults?.provider_id || !defaults.model) return p;
@@ -215,13 +217,14 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
   };
   // Keep the default qualifier in the full description and the dialog, while
   // leaving the resolved provider and model in view alongside workspace access.
-  const short = c && team.length === 1 ? describe(selected ?? team[0]!, defaults, list, true) : current;
+  const short =
+    c && team.length === 1 ? describe(rule ?? selected ?? team[0]!, defaults, list, true) : current;
   const title = work
     ? t("AI for this work chat")
     : c?.kind === "side"
       ? t("AI for this side chat")
       : t("AI for this chat");
-  const planned = next ? t("After the queue clears · {model}", { model: nextLabel }) : null;
+  const planned = next && !rule ? t("After the queue clears · {model}", { model: nextLabel }) : null;
   return (
     <>
       <button
@@ -279,7 +282,11 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
           <div className="flex flex-col gap-4">
             <section className="rounded-md bg-hover p-3 text-sm">
               <h3 className="mb-1 font-medium">
-                {selected ? t("Chat choice") : t("Following agent settings")}
+                {rule
+                  ? t("Same AI for every agent")
+                  : selected
+                    ? t("Chat choice")
+                    : t("Following agent settings")}
               </h3>
               {names.length > 1 ? (
                 team.map((a) => (
@@ -291,6 +298,7 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                 <p className="wrap-anywhere">{current}</p>
               )}
               {owner &&
+                !rule &&
                 team.map((a) => {
                   const primary = selected?.provider_id ?? a.provider_id ?? defaults?.provider_id;
                   const order = backupRoute(
@@ -308,18 +316,44 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                   );
                 })}
             </section>
-            <p className="text-sm text-fg2">
-              {work
-                ? t("These choices apply to future work in this chat. Existing replies keep their history.")
-                : c?.kind === "side"
-                  ? t(
-                      "Only this side chat changes. The main chat and other side chats keep their AI and queues. The agent keeps its backup settings.",
-                    )
-                  : t(
-                      "This choice applies to every agent in this chat. Each agent keeps its backup settings. Replies show which model answered when available.",
-                    )}
-            </p>
-            {busy && canSchedule && (
+            {rule && (
+              <div className="flex flex-col items-start gap-2 text-sm text-fg2">
+                <p>{t("The owner chose one AI for every agent in this workspace. Backups are not used.")}</p>
+                {selected && (
+                  <p>
+                    {c
+                      ? t(
+                          "This chat’s own choice is kept and applies again if the owner removes the shared one.",
+                        )
+                      : t("Remove this chat’s own choice to send with the shared AI.")}
+                  </p>
+                )}
+                {selected && !c && onChoose && (
+                  <Button size="sm" disabled={disabled} onClick={() => onChoose(null)}>
+                    {t("Use the shared AI")}
+                  </Button>
+                )}
+                {owner && (
+                  <Link className="underline" to="/agents">
+                    {t("Change it under Agents")}
+                  </Link>
+                )}
+              </div>
+            )}
+            {!rule && (
+              <p className="text-sm text-fg2">
+                {work
+                  ? t("These choices apply to future work in this chat. Existing replies keep their history.")
+                  : c?.kind === "side"
+                    ? t(
+                        "Only this side chat changes. The main chat and other side chats keep their AI and queues. The agent keeps its backup settings.",
+                      )
+                    : t(
+                        "This choice applies to every agent in this chat. Each agent keeps its backup settings. Replies show which model answered when available.",
+                      )}
+              </p>
+            )}
+            {busy && canSchedule && !rule && (
               <section className="flex flex-col gap-2 rounded-md border border-line p-3 text-sm">
                 <h3 className="flex items-start gap-2 font-medium wrap-anywhere">
                   <Clock3 size={16} className="mt-0.5 shrink-0" aria-hidden />
@@ -349,7 +383,7 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                 )}
               </section>
             )}
-            {owner && canList && !providers.error && (
+            {owner && !rule && canList && !providers.error && (
               <PlanChoice
                 accounts={ready}
                 selected={
@@ -366,12 +400,12 @@ export function ChatModel({ conversation: c, team, readOnly, disabled, choice, o
                 }
               />
             )}
-            {locked && !canSchedule && (
+            {locked && !canSchedule && !rule && (
               <p role="status">
                 {t("Wait until this chat has no work running or queued before changing its AI.")}
               </p>
             )}
-            {!owner && <p>{t("Only the owner can change this chat’s AI.")}</p>}
+            {!owner && !rule && <p>{t("Only the owner can change this chat’s AI.")}</p>}
             {!read && !locked && (
               <>
                 {providers.isLoading ? (

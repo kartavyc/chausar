@@ -31,6 +31,7 @@ mod route;
 mod skills;
 mod steering;
 pub(crate) use handoff::pass_floor;
+pub(crate) mod voice;
 pub(crate) use ops::register;
 pub use ops::{QueueEdit, QueueOf, QueueReorder, QueueSnapshot};
 
@@ -659,6 +660,16 @@ pub(crate) async fn send_checked(
             || expected.is_none()
             || named_run.is_some()
             || return_to.is_some()
+) -> Result<MessageSent> {
+    send_inner(c, i, named_run, return_to, None).await
+}
+
+async fn send_inner(
+    c: &Ctx,
+    i: MessageSend,
+    named_run: Option<&str>,
+    return_to: Option<&str>,
+    voice: Option<voice::Clip>,
             || !i.to.is_empty()
             || !i.files.is_empty()
             || !i.skills.is_empty()
@@ -728,6 +739,9 @@ pub(crate) async fn send_checked(
             m.follow_up = Some(run.id.clone());
         }
         let who = speakers(tx, &conv, &m.text, &m.to, m.reply_to.as_deref(), sender.agent_id())?;
+        if let Some(clip) = voice {
+            voice::remember(c, tx, &m, clip)?;
+        }
         for id in &who {
             crate::access::check(tx, &ws, &people, id)?;
         }

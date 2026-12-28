@@ -117,9 +117,17 @@ async fn run(
         if let Some(check) = &prompt_guard {
             check()?;
         }
-        let r = match client.take() {
-            Some(r) => r,
-            None => hub.resolve(&c.k, c.workspace()?, &t.choice)?,
+        let ws = c.workspace()?;
+        let rule = c.read(|db| crate::agent::required_ai::read(db, ws))?;
+        let r = match (client.take(), &rule) {
+            // Checked for this request before the owner chose another AI for every agent.
+            (Some(r), Some(rule))
+                if rule.provider_id.as_ref() != Some(&r.provider_id) || rule.model != r.model =>
+            {
+                return Err(crate::agent::required_ai::refused());
+            }
+            (Some(r), _) => r,
+            (None, rule) => hub.resolve(&c.k, ws, rule.as_ref().unwrap_or(&t.choice))?,
         };
         let cancel = c.cancel.child_token();
         // A review has its own empty folder, away from the worker's workspace.

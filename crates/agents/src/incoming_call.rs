@@ -98,7 +98,7 @@ fn enabled(db: &Connection, ws: &str) -> Result<bool> {
     Ok(db.prepare_cached("SELECT 1 FROM agent_call_preferences WHERE workspace_id=?")?.exists([ws])?)
 }
 
-fn owner(c: &Ctx, db: &Connection) -> Result<()> {
+pub(crate) fn owner(c: &Ctx, db: &Connection) -> Result<()> {
     if c.is_host_owner() {
         return Ok(());
     }

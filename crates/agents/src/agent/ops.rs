@@ -310,6 +310,7 @@ pub(crate) fn register(s: &mut Setup) {
     })));
     chausar_kernel::agent_limit::register(s);
     super::defaults::register(s);
+    super::required_ai::register(s);
     super::guidance::register(s);
     super::workspace_rules::register(s);
     super::profile_proposal::register(s);

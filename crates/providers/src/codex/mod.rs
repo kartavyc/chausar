@@ -49,6 +49,7 @@ pub(crate) fn capabilities() -> Capabilities {
         tools: true,
         images: true,
         files: true,
+        audio: false,
         reasoning: true,
         steer: true,
         sessions: true,

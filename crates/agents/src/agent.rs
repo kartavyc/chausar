@@ -20,6 +20,7 @@ mod ops;
 pub(crate) mod portrait;
 pub(crate) mod profile_proposal;
 mod removal;
+pub(crate) mod required_ai;
 pub(crate) mod workspace_rules;
 pub(crate) mod yes;
 pub(crate) use ops::register;
@@ -137,6 +138,10 @@ pub struct Agent {
     /// The owner's choice waiting for work already in progress to finish.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_ai: Option<Choice>,
+    /// The AI the owner chose for every agent here. It is used instead of this agent's own choice,
+    /// a chat's or a routine's, and nothing backs it up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_ai: Option<Choice>,
     /// The effective backup while the primary is out of quota. Shown to the owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_ai: Option<Choice>,
@@ -184,6 +189,7 @@ const SELECT: &str = "WITH RECURSIVE model_chats(id) AS (
     WHERE state IN ('queued','working','checking','waiting','blocked') AND conversation_id NOT IN model_chats
   )
   SELECT a.*, coalesce((SELECT choice FROM agent_next_ai WHERE agent_id=a.id),'null') AS next_ai,
+  (SELECT settings->'$.required_ai' FROM workspaces WHERE id=a.workspace_id) AS required_ai,
   (SELECT revision FROM agent_portraits WHERE agent_id=a.id) AS portrait,
   (SELECT id FROM shared_runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_id,
   (SELECT state FROM shared_runs r WHERE r.workspace_id=a.workspace_id AND r.agent_id=a.id ORDER BY r.state IN ('working','checking') DESC, r.updated_at DESC, r.id DESC LIMIT 1) AS run_state,
@@ -202,6 +208,7 @@ fn load(r: &Row) -> rusqlite::Result<Agent> {
         name: r.get("name")?,
         profile: json_col(r, "profile")?,
         next_ai: json_col(r, "next_ai")?,
+        required_ai: required_ai::parse(r.get::<_, Option<String>>("required_ai")?.as_deref()),
         fallback_ai: None,
         copy_revision: None,
         reader_notify: None,
@@ -503,6 +510,11 @@ fn validated_patch(
     if i.extra_dirs.is_none() && p.extra_dirs != old.profile.extra_dirs {
         return Err(Error::conflict("This setting changed elsewhere. Check the latest text before saving."));
     }
+    // Going back to the usual AI is always possible. Another choice would be saved and never used.
+    let (own, next) = (ai_choice(&old.profile), ai_choice(&p));
+    if old.required_ai.is_some() && next != own && (next.provider_id.is_some() || next.model.is_some()) {
+        return Err(required_ai::refused());
+    }
     Ok((name, folder, p))
 }
 
@@ -584,6 +596,13 @@ fn update(tx: &Tx, ws: &str, i: AgentUpdate, device: Option<&str>) -> Result<Age
 
 pub(crate) fn ai_choice(p: &Profile) -> Choice {
     Choice { provider_id: p.provider_id.clone(), model: p.model.clone(), effort: p.effort }
+}
+
+impl Agent {
+    /// What its next work here runs on, given the choice made in the chat, if any.
+    pub(crate) fn ai(&self, chat: Option<&Choice>) -> Choice {
+        self.required_ai.as_ref().or(chat).cloned().unwrap_or_else(|| ai_choice(&self.profile))
+    }
 }
 
 pub(crate) fn set_ai(p: &mut Profile, choice: &Choice) {

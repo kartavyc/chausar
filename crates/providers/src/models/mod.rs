@@ -288,6 +288,11 @@ impl Api {
         } else {
             self.native_models().await?
         };
+        if self.kind == Kind::Compatible && self.wire.path() != "/chat/completions" {
+            for model in &mut out {
+                model.capabilities.audio = false;
+            }
+        }
         let pick =
             self.kind.suggested().iter().find(|s| out.iter().any(|m| m.id == **s)).map(|s| s.to_string());
         let pick = pick.or_else(|| out.iter().find(|m| m.is_default).or(out.first()).map(|m| m.id.clone()));
@@ -444,7 +449,7 @@ impl Runtime for Api {
         true
     }
     async fn turn_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
-        run::turn(self, req, events, run::Mode::OneRequest, &mut Steering::default()).await
+        run::turn(self, req, events, run::Mode::OneRequest, None, &mut Steering::default()).await
     }
     async fn turn_tracked(
         &self,
@@ -452,7 +457,17 @@ impl Runtime for Api {
         events: mpsc::Sender<TurnEvent>,
         receipts: &mut Option<Steering>,
     ) -> Result<Ended> {
-        run::turn(self, req, events, run::Mode::Normal, receipts.insert(Steering::default())).await
+        run::turn(self, req, events, run::Mode::Normal, None, receipts.insert(Steering::default())).await
+    }
+    async fn turn_with_voice(
+        &self,
+        req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+        receipts: &mut Option<Steering>,
+        voice: crate::VoiceAttachment,
+    ) -> Result<Ended> {
+        run::turn(self, req, events, run::Mode::Normal, Some(voice), receipts.insert(Steering::default()))
+            .await
     }
 }
 
@@ -470,7 +485,7 @@ impl Backend for Api {
         Some(self.turn_once(req, events).await)
     }
     async fn answer_once(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
-        run::turn(self, req, events, run::Mode::NoRetry, &mut Steering::default()).await
+        run::turn(self, req, events, run::Mode::NoRetry, None, &mut Steering::default()).await
     }
     async fn glance(&self) -> Health {
         let check = Fix::new(FixKind::CheckAgain, format!("Check {}", self.name));

@@ -31,6 +31,7 @@ import { Appearance } from "./portrait";
 import { ProfileField } from "./profile-field";
 import { ReplyStyle } from "./guidance";
 import { ReplyColour } from "./reply-colour";
+import { SharedAi } from "./required-ai";
 import { AgentNotifications } from "./notification-level";
 
 export function Details({ a: given }: { a: Agent }) {
@@ -195,6 +196,7 @@ function Away({ a, save }: { a: Agent; save: Save }) {
     const m = p?.models.find((x) => x.id === c.model);
     return [p?.name ?? c.provider_id, c.model && (m?.name || c.model)].filter(Boolean).join(", ");
   };
+  if (a.required_ai) return <SharedAi title={t("If its AI is not available")} choice={a.required_ai} />;
   if (!list.length && !usual.length) return null;
   return (
     <Section title={t("If its AI is not available")}>

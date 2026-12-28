@@ -105,7 +105,7 @@ fn review(c: &Ctx, db: &Connection, actor: &Actor, i: &Request) -> Result<Review
         return Err(changed());
     }
     let hub = c.k.ext::<ProviderHub>().ok_or_else(unsupported)?;
-    let client = hub.resolve_in(db, ws, &parent.choice).map_err(|_| unsupported())?;
+    let client = hub.resolve_in(db, ws, &a.ai(Some(&parent.choice))).map_err(|_| unsupported())?;
     let model = client.model.as_deref().ok_or_else(unsupported)?;
     let prompt = mark::untrusted("proposed side task", &i.text);
     let now = c.k.now();

@@ -41,6 +41,9 @@ impl Wire for Gemini {
             .collect();
         json!({ "type": "user_input", "content": content })
     }
+    fn voice(&self, data: &str) -> Option<Value> {
+        Some(json!({"type":"audio","mime_type":"audio/wav","data":data}))
+    }
     fn results(&self, done: &[Done]) -> Vec<Value> {
         done.iter()
             .map(|d| {
@@ -120,6 +123,21 @@ impl Wire for Gemini {
             if !chats || not_chat.iter().any(|n| id.contains(n)) {
                 return None;
             }
+            // Older Gemini catalogues omit modalities. Limit that fallback to known chat models.
+            let audio = match m.get("inputModalities") {
+                Some(types) => {
+                    types.as_array().is_some_and(|a| a.iter().any(|x| x == "AUDIO" || x == "audio"))
+                }
+                None => matches!(
+                    id.as_str(),
+                    "gemini-2.0-flash"
+                        | "gemini-2.5-flash"
+                        | "gemini-2.5-flash-lite"
+                        | "gemini-2.5-pro"
+                        | "gemini-3-flash-preview"
+                        | "gemini-3.1-pro-preview"
+                ),
+            };
             let thinks = m["thinking"] == true;
             Some(ModelInfo {
                 name: m["displayName"].as_str().unwrap_or(&id).into(),
@@ -133,6 +151,7 @@ impl Wire for Gemini {
                 capabilities: Capabilities {
                     tools: true,
                     images: true,
+                    audio,
                     files: true,
                     reasoning: thinks,
                     steer: true,

@@ -105,11 +105,12 @@ function Offer({
   const review: (ReviewStatus & { suggest_in_chat?: boolean }) | undefined = reviews.data;
   const reviewAllowed =
     review?.agent_id === agentId && !!review.selection && !review.needs_consent && !!profile;
-  const sameAI =
+  const own =
     profile?.provider_id === reply.provenance?.provider &&
     (!chat.choice?.provider_id || chat.choice.provider_id === profile?.provider_id) &&
     (!chat.choice?.model || chat.choice.model === profile?.model) &&
     (!chat.choice?.effort || chat.choice.effort === profile?.effort);
+  const sameAI = profile?.required_ai ? profile.required_ai.provider_id === reply.provenance?.provider : own;
   const canEnable = !reviewSupported || (reviewAllowed && sameAI);
   const reviewBlocked = reviewSupported && reviews.isSuccess && !canEnable;
   const request = { conversation_id: chat.id, question_id: question.id, reply_id: reply.id };

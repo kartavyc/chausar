@@ -120,6 +120,10 @@ pub trait Wire: Send + Sync {
     fn path(&self) -> &'static str;
     fn past(&self, from_agent: bool, text: &str) -> Value;
     fn user(&self, parts: &[Part]) -> Value;
+    /// Unsupported protocols always retain the ordinary transcript representation.
+    fn voice(&self, _data: &str) -> Option<Value> {
+        None
+    }
     fn results(&self, done: &[Done]) -> Vec<Value>;
     fn body(&self, ask: &Ask) -> Value;
     fn reader(&self) -> Box<dyn Reader>;

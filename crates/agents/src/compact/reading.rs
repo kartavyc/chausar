@@ -52,7 +52,7 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
             let agent = agent::in_workspace(db, ws, a)?;
             let choice = match &hub {
                 Some(hub) => choice_for(db, hub, &conv, &agent)?,
-                None => conv.choice.clone().unwrap_or_else(|| agent::ai_choice(&agent.profile)),
+                None => agent.ai(conv.choice.as_ref()),
             };
             let client = hub.as_ref().and_then(|hub| hub.resolve_in(db, ws, &choice).ok());
             let provider = client.as_ref().map(|r| r.provider_id.as_str()).or(choice.provider_id.as_deref());

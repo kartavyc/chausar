@@ -1,4 +1,10 @@
 export const voiceHi = {
+  "Send audio with each transcript to {provider} ({model}) for this call":
+    "इस कॉल में हर संदेश के लिखे हुए शब्दों के साथ उसकी आवाज़ भी {provider} ({model}) को भेजें",
+  "The provider may retain audio and charge extra. Only text stays in chat.":
+    "प्रदाता आवाज़ सहेज सकता है और अलग से शुल्क ले सकता है। चैट में सिर्फ़ लिखे हुए शब्द रहेंगे।",
+  "Voice messages also go to {provider} as audio.": "बोलकर भेजे गए संदेशों की आवाज़ भी {provider} को जाती है।",
+  "Long message. Only the transcript will be sent.": "संदेश लंबा है। सिर्फ़ लिखे हुए शब्द भेजे जाएँगे।",
   "Incoming agent calls": "एजेंट से आने वाली कॉल",
   "Allow incoming agent calls": "एजेंट से आने वाली कॉल की अनुमति दें",
   "Agents in this workspace can request a voice chat on your open Chausar screens. You decide whether to answer and when to turn on your microphone.":

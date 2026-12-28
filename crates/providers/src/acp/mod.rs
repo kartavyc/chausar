@@ -368,7 +368,20 @@ impl Runtime for Acp {
     async fn turn(&self, mut req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
         crate::jail::extra_folders(&mut req, &events).await;
         let seen = Seen::default();
-        self.work(req, events, &seen, false).await.map_err(|e| self.or_shut_out(e, &seen))
+        self.work(req, events, &seen, false, None).await.map_err(|e| self.or_shut_out(e, &seen))
+    }
+
+    async fn turn_with_voice(
+        &self,
+        mut req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+        receipts: &mut Option<Steering>,
+        voice: crate::VoiceAttachment,
+    ) -> Result<Ended> {
+        *receipts = None;
+        crate::jail::extra_folders(&mut req, &events).await;
+        let seen = Seen::default();
+        self.work(req, events, &seen, false, Some(voice)).await.map_err(|e| self.or_shut_out(e, &seen))
     }
 
     async fn goal_review_turn(&self, mut req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
@@ -377,7 +390,7 @@ impl Runtime for Acp {
         req.extra_dirs.clear();
         req.session = None;
         let seen = Seen::default();
-        self.work(req, events, &seen, true).await.map_err(|e| self.or_shut_out(e, &seen))
+        self.work(req, events, &seen, true, None).await.map_err(|e| self.or_shut_out(e, &seen))
     }
 
     async fn forget(&self, session: &str) -> Result<bool> {

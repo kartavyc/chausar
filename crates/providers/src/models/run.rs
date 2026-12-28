@@ -38,11 +38,34 @@ pub(super) enum Mode {
     OneRequest,
 }
 
+fn user_input(
+    wire: &dyn Wire,
+    parts: &[Part],
+    info: Option<&ModelInfo>,
+    voice: Option<crate::VoiceAttachment>,
+) -> Value {
+    let mut user = wire.user(parts);
+    if let Some(voice) = voice
+        && info.is_some_and(|model| model.capabilities.audio)
+        && let Some(audio) = wire.voice(&voice.data)
+    {
+        let content = &mut user["content"];
+        if let Some(text) = content.as_str() {
+            *content = json!([{"type":"text","text":text}]);
+        }
+        if let Some(parts) = content.as_array_mut() {
+            parts.push(audio);
+        }
+    }
+    user
+}
+
 pub(super) async fn turn(
     api: &Api,
     mut req: TurnRequest,
     events: mpsc::Sender<TurnEvent>,
     mode: Mode,
+    voice: Option<crate::VoiceAttachment>,
     receipts: &mut Steering,
 ) -> Result<Ended> {
     let cache = api.prompt_cache()?;
@@ -54,6 +77,7 @@ pub(super) async fn turn(
     if api.manual.as_ref().is_some_and(|chosen| chosen != &selected) {
         return Err(crate::fault::no_model(api.id(), api.name(), Some(&selected)));
     }
+    let voice = voice.filter(|v| v.model == selected);
     let (model, service_tier) = match (api.kind, openrouter::selection(&selected)) {
         (super::Kind::OpenRouter, Some((model, Some(tier)))) if api.openrouter_offers(model, tier).await => {
             (model.to_owned(), Some(tier))
@@ -75,7 +99,7 @@ pub(super) async fn turn(
         talk.push(wire.past(false, "Continue our conversation."));
     }
     talk.extend(req.history.iter().map(|p| wire.past(p.from_agent, &p.text)));
-    talk.push(wire.user(&read(&req.input).await?));
+    talk.push(user_input(wire, &read(&req.input).await?, info.as_ref(), voice));
     if format.is_none()
         && let Some(s) = &req.output_schema
     {
@@ -650,3 +674,6 @@ mod review_tests {
         assert!(body.get("tools").is_none());
     }
 }
+
+#[cfg(test)]
+mod voice_tests;

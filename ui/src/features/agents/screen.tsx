@@ -32,6 +32,7 @@ import { AgentDefaults } from "./defaults";
 import { SharedGuidance } from "./guidance";
 import { useCorrectComputer } from "./open-computer";
 import { useComputers } from "./computers";
+import { RequiredAi } from "./required-ai";
 import { Transfer } from "./transfer";
 import { NewAgent } from "./new-agent";
 import { StopAllButton } from "./stop-all";
@@ -113,6 +114,7 @@ function CurrentTeam() {
           <>
             {owner && <SpecialistPicker />}
             {owner && <SharedGuidance />}
+            {owner && <RequiredAi />}
             {owner && <AgentDefaults agents={(query.data ?? []).filter((a) => a.state !== "archived")} />}
             {groups.map((g) => (
               <Section key={g} title={g || undefined} className={g ? "mt-8" : undefined}>

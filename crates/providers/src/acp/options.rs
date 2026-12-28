@@ -52,6 +52,7 @@ pub fn can(hello: &Value) -> Capabilities {
         tools: c["mcpCapabilities"]["http"] == true,
         images: c["promptCapabilities"]["image"] == true,
         files: true,
+        audio: c["promptCapabilities"]["audio"] == true,
         reasoning: true,
         steer: false,
         sessions: c["loadSession"] == true || c["sessionCapabilities"]["resume"].is_object(),

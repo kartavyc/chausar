@@ -79,12 +79,17 @@ fn queue_event(
         let mut m = item(tx, &ws, id)?;
         let handoff = m.reason == super::handoff::LIMIT && matches!(e, QueueEvent::Continue);
         if handoff && c.actor != Actor::Owner {
-            return Err(Error::new(Code::Denied, "Only the owner can continue a handoff that reached its limit."));
+            return Err(Error::new(
+                Code::Denied,
+                "Only the owner can continue a handoff that reached its limit.",
+            ));
         }
         if !(c.actor == Actor::Owner && (handoff || matches!(e, QueueEvent::Cancel))) {
             require_author(c, &m.sender)?;
         }
-        if let Some(snapshot) = snapshot { snapshot.check(&m)?; }
+        if let Some(snapshot) = snapshot {
+            snapshot.check(&m)?;
+        }
         if let Some(seen) = seen {
             let text_changed = match &seen.expected_text {
                 Some(text) => text != &m.text,
@@ -95,21 +100,16 @@ fn queue_event(
             }
         }
         if matches!(e, QueueEvent::Continue | QueueEvent::Release) {
-            let chat=conversation::in_workspace(tx,&ws,&m.conversation_id)?;
+            let chat = conversation::in_workspace(tx, &ws, &m.conversation_id)?;
             if handoff && !super::handoff::check_held(tx, &chat, &m)? {
                 return Err(Error::conflict("The agent for this message changed. Check the chat again."));
             }
-            check_recipient(
-                tx,
-                &chat,
-                &m.to,
-                m.sender.agent_id(),
-            )?;
+            check_recipient(tx, &chat, &m.to, m.sender.agent_id())?;
             if !super::reply_available(tx, &chat, m.reply_to.as_deref())? {
                 return Err(Error::conflict("The agent for this message changed. Check the chat again."));
             }
-            super::skills::verify(tx,&chat,&m)?;
-            super::request::check(tx,&chat,&m)?;
+            super::skills::verify(tx, &chat, &m)?;
+            super::request::check(tx, &chat, &m)?;
             if m.text.is_empty() && super::quotes::held_without_content(tx, &chat, &m.files)? {
                 return Err(super::quotes::removed_from_queue());
             }
@@ -121,12 +121,14 @@ fn queue_event(
             )?;
         }
         tx.advance::<QueueMachine>(id, e, None)?;
+        super::voice::discard(c, id);
         changed(tx, &ws, &m.conversation_id)?;
         flow::next(tx, &m.conversation_id)
     })
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    super::voice::register(s);
     super::openai::register(s);
     super::channel_routing::register(s);
     s.machine::<QueueMachine>();
@@ -191,6 +193,7 @@ pub(crate) fn register(s: &mut Setup) {
                     seen.check(&m)?;
                 }
                 if text != m.text {
+                    super::voice::discard(&c, &i.id);
                     super::owner_origin::queue_changed(tx, &c, &mut m)?;
                 }
                 tx.execute(
