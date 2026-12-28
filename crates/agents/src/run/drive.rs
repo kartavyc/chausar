@@ -3,7 +3,7 @@
 use super::live::{self, Live};
 use super::outside::{self, Ending};
 use super::waits::{self, kind};
-use super::{Run, RunEvent, RunMachine, RunState, flow, get, goal, many, turn, write};
+use super::{Run, RunEvent, RunMachine, RunState, flow, get, goal, many, native, turn, write};
 use crate::agent::{self, AgentState};
 use crate::conversation::{self, ConversationState};
 use crate::mark::note;
@@ -72,6 +72,10 @@ fn give_up(k: &Kernel, id: &str, e: Error) {
         let run = get(tx, id)?;
         if matches!(run.state, RunState::Working | RunState::Checking | RunState::Queued | RunState::Waiting)
         {
+            if let Some(failed) = native::fail_if_dispatched(tx, &run, None)? {
+                return Ok(Some(failed));
+            }
+            native::discard_session(tx, &run)?;
             write::close_broken(tx, id, write::CRASHED)?;
             return fail(tx, &run, &e).map(Some);
         }
@@ -153,6 +157,20 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
                     continue;
                 }
                 if run.turn_open {
+                    let failed = k.db().write(|tx| {
+                        if !super::holds(tx, id, run.turn)? {
+                            return Ok(None);
+                        }
+                        let failed = native::fail_if_dispatched(tx, &run, None)?;
+                        if failed.is_none() {
+                            native::discard_session(tx, &run)?;
+                        }
+                        Ok(failed)
+                    })?;
+                    if let Some(r) = failed {
+                        live::signal(k, &r, None);
+                        return Ok(());
+                    }
                     // A crash left no proof that a routine prompt was never accepted.
                     if super::reopen::routine(&run) {
                         k.db().write(|tx| {
@@ -168,8 +186,12 @@ async fn drive(k: &Kernel, live: &Arc<Live>, id: &str, cancel: &CancellationToke
                     if super::codex::recover(k, &run).await? {
                         return Ok(());
                     }
-                    k.db()
-                        .write(|tx| interrupted(tx, &run, "Chausar was restarted while you were working."))?;
+                    k.db().write(|tx| {
+                        if super::holds(tx, id, run.turn)? {
+                            interrupted(tx, &run, "Chausar was restarted while you were working.")?;
+                        }
+                        Ok(())
+                    })?;
                     continue;
                 }
                 if let Some(why) = k.db().read(|c| flow::over_limit(c, &run))? {
@@ -313,13 +335,19 @@ pub fn interrupted(tx: &Tx, run: &Run, why: &str) -> Result<()> {
     Ok(())
 }
 
-/// End an open turn and start it again from what is stored now. With a new number, so that nothing
-/// still on its way from the old one is taken for its own.
+/// Cut off the old turn. Start a new one from the recorded inputs if it is safe to continue.
 pub fn cut(tx: &Tx, run: &Run, why: &str) -> Result<()> {
-    interrupted(tx, run, why)?;
-    tx.execute("UPDATE runs SET turn=turn+1 WHERE id=?", [&run.id])?;
+    let failed = native::fail_if_dispatched(tx, run, None)?.is_some();
+    if !failed {
+        native::discard_session(tx, run)?;
+        interrupted(tx, run, why)?;
+        tx.execute("UPDATE runs SET turn=turn+1 WHERE id=?", [&run.id])?;
+    }
     tx.emit(NewEvent::new(&run.workspace_id, "runs", "interrupted", &run.id, json!({ "turn": run.turn })))?;
-    flow::kick(tx, &run.id)
+    if !failed {
+        flow::kick(tx, &run.id)?;
+    }
+    Ok(())
 }
 
 /// Pick up after a stop or crash, and cancel work in memory when its run is stopped.
@@ -330,12 +358,22 @@ pub fn recover(k: &Kernel) -> Result<()> {
             continue;
         }
         k.db().write(|tx| {
+            let run = match get(tx, &run.id) {
+                Ok(run) => run,
+                Err(e) if e.code == Code::NotFound => return Ok(()),
+                Err(e) => return Err(e),
+            };
             if super::desktop_question::stop_if_revoked(k, tx, &run)? {
                 return Ok(());
             }
             match run.state {
                 RunState::Working | RunState::Checking => {
+                    crate::permit::abandoned(tx, &run.id)?;
                     if run.resumes >= MAX_RESUMES {
+                        if native::fail_if_dispatched(tx, &run, None)?.is_some() {
+                            return Ok(());
+                        }
+                        native::discard_session(tx, &run)?;
                         write::close_broken(tx, &run.id, write::CRASHED)?;
                         fail(
                             tx,
@@ -348,8 +386,8 @@ pub fn recover(k: &Kernel) -> Result<()> {
                         )?;
                         return Ok(());
                     }
-                    crate::permit::abandoned(tx, &run.id)?;
                     if run.turn_open {
+                        native::discard_session(tx, &run)?;
                         tx.execute("UPDATE runs SET resumes=resumes+1 WHERE id=?", [&run.id])?;
                     }
                     flow::kick(tx, &run.id)?;

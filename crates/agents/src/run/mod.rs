@@ -16,6 +16,7 @@ pub mod goal;
 pub(crate) mod helpers;
 pub mod live;
 pub(crate) mod model_route;
+mod native;
 mod notices;
 pub(crate) mod outside;
 mod paid_media;

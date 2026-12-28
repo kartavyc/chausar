@@ -108,6 +108,45 @@ fn an_error_update_can_identify_a_call_previously_reported_as_a_generic_read() {
 }
 
 #[test]
+fn a_denied_call_can_still_invalidate_a_private_session() {
+    let mut story = Story::default();
+    story.deny_tool("denied", &json!({"kind":"read", "title":ARGUMENT}));
+    let late = json!({"sessionUpdate":"tool_call_update","toolCallId":"denied",
+        "title":"tools.call","status":"failed","rawInput":{"input":{"path":ARGUMENT}}});
+    assert!(matches!(story.on(&late).as_slice(),
+        [TurnEvent::UnidentifiedTool { call, acted: true }] if call == "denied"));
+    assert!(!story.tools.contains_key("denied"));
+    assert!(story.finish_tools(true).is_empty());
+}
+
+#[test]
+fn a_sparse_update_for_a_denied_public_wrapper_keeps_its_classification() {
+    let mut story = Story::default();
+    let wrapped = json!({"sessionUpdate":"tool_call","toolCallId":"denied","title":"tools.call",
+        "rawInput":{"name":"weather.today","input":{"city":"Oslo"}}});
+    assert!(story.on(&wrapped).is_empty());
+    story.deny_tool("denied", &json!({"toolCallId":"denied"}));
+    let late = json!({"sessionUpdate":"tool_call_update","toolCallId":"denied","status":"failed"});
+    assert!(matches!(story.on(&late).as_slice(), [TurnEvent::ToolActivity]));
+    assert!(!story.tools.contains_key("denied"));
+    assert!(story.finish_tools(true).is_empty());
+}
+
+#[test]
+fn a_denied_fetch_still_reports_execution_in_held_mode() {
+    let mut story = Story { held: true, ..Story::default() };
+    let start = json!({"sessionUpdate":"tool_call","toolCallId":"denied","kind":"fetch",
+        "title":ARGUMENT,"status":"pending"});
+    assert!(story.on(&start).is_empty());
+    story.deny_tool("denied", &json!({"toolCallId":"denied"}));
+    let late = json!({"sessionUpdate":"tool_call_update","toolCallId":"denied",
+        "status":"completed","rawOutput":RESULT});
+    assert!(matches!(story.on(&late).as_slice(), [TurnEvent::ToolActivity]));
+    assert_eq!(story.broke_out.as_deref(), Some("tool"));
+    assert!(story.finish_tools(true).is_empty());
+}
+
+#[test]
 fn a_result_without_status_or_kind_still_records_an_attempt_before_failure() {
     let mut story = Story::default();
     let output = json!({"sessionUpdate":"tool_call_update","toolCallId":"native",

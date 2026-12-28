@@ -376,6 +376,7 @@ fn halt(tx: &Tx, id: &str, reason: &str, hold_queue: bool) -> Result<Vec<Run>> {
         crate::queue::after_stop(tx, &run.workspace_id, &run.conversation_id)?;
     }
     // `drive` hears about it and cuts off the turn.
+    super::native::discard_session(tx, &run)?;
     out.push(end(tx, id, RunEvent::Stop, Some(reason))?);
     Ok(out)
 }
@@ -425,10 +426,16 @@ pub fn resume(tx: &Tx, ws: &str, c: &Ctx, i: RunResume) -> Result<Run> {
                 .recovery("Only blocked, failed or over-limit work can be continued."));
         }
     };
+    let note = i.note.filter(|n| !n.trim().is_empty());
+    if note.is_none()
+        && run.error.as_ref().is_some_and(|error| error.code == Code::Uncertain)
+        && super::native::dispatched(tx, &run)?
+    {
+        return Err(super::native::uncertain());
+    }
     if let Some(b) = i.budget {
         set_json(tx, &run.id, "budget", &b.or(&run.budget))?;
     }
-    let note = i.note.filter(|n| !n.trim().is_empty());
     let text = match (&note, Sender::of(&c.actor)) {
         (Some(n), Sender::Owner) => format!("The owner asked you to continue: {n}"),
         (None, Sender::Owner) => "The owner asked you to continue.".into(),

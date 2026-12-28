@@ -28,6 +28,12 @@ pub enum Verdict {
 }
 
 #[derive(Default)]
+struct DeniedTool {
+    forbidden_while_held: bool,
+    known_wrapper_target: bool,
+}
+
+#[derive(Default)]
 pub struct Story {
     /// Chausar's tools, if the program was given them.
     pub ours: Vec<ToolSpec>,
@@ -47,6 +53,8 @@ pub struct Story {
     items: u64,
     tools: HashMap<String, Value>,
     pending_identity: Vec<String>,
+    /// Denied IDs stay hidden through completion. Only classification flags survive eviction.
+    denied_calls: HashMap<String, DeniedTool>,
     /// Keep wrapper IDs through renames, and remember which permissions made a call ambiguous.
     wrappers: HashMap<String, bool>,
     reported_tool_activity: bool,
@@ -104,6 +112,9 @@ impl Story {
                 self.broke_out = Some("helper tool".into());
             }
         }
+        if self.denied_calls.contains_key(parent) || self.denied_calls.contains_key(id) {
+            return None;
+        }
         self.helpers.action(parent, id, kind)
     }
     pub fn child_update(&mut self, session: &str, p: &Value) -> Option<TurnEvent> {
@@ -113,7 +124,7 @@ impl Story {
         let call = p["parentToolCallId"].as_str()?;
         match p["type"].as_str()? {
             "update" => self.child(call, &p["update"]),
-            "status" => self.helpers.status(
+            "status" if !self.denied_calls.contains_key(call) => self.helpers.status(
                 call,
                 match p["status"].as_str()? {
                     "running" => Status::Running,
@@ -260,8 +271,47 @@ impl Story {
         event.into_iter().collect()
     }
 
+    pub(super) fn deny_tool(&mut self, id: &str, request: &Value) {
+        if id.is_empty() {
+            return;
+        }
+        let buffered = self.tools.remove(id);
+        self.pending_identity.retain(|call| call != id);
+        let forbidden = self.held
+            && (self.unapproved_kind(request) || buffered.as_ref().is_some_and(|u| self.unapproved_kind(u)));
+        let denied = self.denied_calls.entry(id.into()).or_default();
+        denied.forbidden_while_held |= forbidden;
+        if self.wrappers.contains_key(id) {
+            if request.get("rawInput").is_some() {
+                denied.known_wrapper_target = private_tools::target(request).is_some();
+            } else if let Some(buffered) = buffered {
+                denied.known_wrapper_target = private_tools::target(&buffered).is_some();
+            }
+        }
+    }
+
+    fn denied_update(&mut self, call: &str, u: &Value) -> Vec<TurnEvent> {
+        let forbidden = self.held && self.unapproved_kind(u);
+        if let Some(denied) = self.denied_calls.get_mut(call) {
+            denied.forbidden_while_held |= forbidden;
+            if denied.forbidden_while_held && u["status"] == "completed" {
+                self.broke_out = Some("tool".into());
+            }
+        }
+        // A late private identity can still make the session unsafe to reuse.
+        let mut out: Vec<_> = self.private_permission(u).into_iter().collect();
+        if !self.reported_tool_activity && has_acted(u) {
+            self.reported_tool_activity = true;
+            out.push(TurnEvent::ToolActivity);
+        }
+        out
+    }
+
     fn tool(&mut self, u: &Value) -> Vec<TurnEvent> {
         let Some(call) = u["toolCallId"].as_str().filter(|id| !id.is_empty()) else { return vec![] };
+        if self.denied_calls.contains_key(call) {
+            return self.denied_update(call, u);
+        }
         self.remember_wrapper(u);
         if self.private_calls.contains_key(call) {
             return self.private_update(u);
@@ -324,6 +374,7 @@ impl Story {
         for (call, invalidated) in &self.wrappers {
             let tool = self.tools.get(call);
             if !invalidated
+                && !self.denied_calls.contains_key(call)
                 && !self.private_calls.contains_key(call)
                 && tool.and_then(private_tools::target).is_none()
             {
@@ -486,11 +537,20 @@ impl Story {
         }
         let id = update["toolCallId"].as_str()?;
         let invalidated = self.wrappers.get_mut(id)?;
-        if let Some(input) = update.get("rawInput") {
-            // An explicit unknown input replaces the old target, even if completion omits its input.
-            self.tools.entry(id.into()).or_insert_with(|| json!({}))["rawInput"] = input.clone();
-        }
-        if *invalidated || private_tools::target(&details).is_some() {
+        let identified = private_tools::target(&details).is_some();
+        let identified = if let Some(denied) = self.denied_calls.get_mut(id) {
+            if update.get("rawInput").is_some() {
+                denied.known_wrapper_target = identified;
+            }
+            denied.known_wrapper_target
+        } else {
+            if let Some(input) = update.get("rawInput") {
+                // An explicit unknown input replaces the old target, even if completion omits its input.
+                self.tools.entry(id.into()).or_insert_with(|| json!({}))["rawInput"] = input.clone();
+            }
+            identified
+        };
+        if *invalidated || identified {
             return None;
         }
         // The unresolved request may already have exposed private input to the provider session.

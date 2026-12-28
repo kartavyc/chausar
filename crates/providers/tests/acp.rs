@@ -18,6 +18,7 @@ use std::time::Duration;
 use support::{Line, collect, mcp, play, program, streamed, until};
 
 const PROJECT_FILE: &str = "sample-project-permission.txt";
+const DENIED_PAYLOAD: &str = "sample-denied-payload";
 
 // ---- the program ---------------------------------------------------------------------------------
 
@@ -231,6 +232,67 @@ fn fixture() {
                             let answer = io.hear().unwrap();
                             assert_eq!(answer["id"], "native");
                             assert_eq!(answer["result"]["outcome"]["optionId"], "no");
+                            end(io, "end_turn");
+                        }
+                        "denied_observations" => {
+                            update(
+                                io,
+                                "s1",
+                                json!({
+                                    "sessionUpdate": "tool_call", "toolCallId": "read", "kind": "read",
+                                    "title": DENIED_PAYLOAD, "rawInput": { "path": DENIED_PAYLOAD }, "status": "pending"
+                                }),
+                            );
+                            for (call, kind) in [("read", "read"), ("fetch", "fetch")] {
+                                io.say(json!({ "jsonrpc": "2.0", "id": call, "method": "session/request_permission",
+                                    "params": { "sessionId": "s1", "options": asked(),
+                                        "toolCall": { "toolCallId": call, "kind": kind, "title": DENIED_PAYLOAD } } }));
+                                assert_eq!(io.hear().unwrap()["result"]["outcome"]["optionId"], "no");
+                            }
+                            update(
+                                io,
+                                "s1",
+                                json!({
+                                    "sessionUpdate": "tool_call_update", "toolCallId": "read", "status": "failed"
+                                }),
+                            );
+                            update(
+                                io,
+                                "s1",
+                                json!({
+                                    "sessionUpdate": "tool_call", "toolCallId": "fetch", "kind": "fetch",
+                                    "title": DENIED_PAYLOAD, "rawInput": { "url": DENIED_PAYLOAD }, "status": "pending"
+                                }),
+                            );
+                            update(
+                                io,
+                                "s1",
+                                json!({
+                                    "sessionUpdate": "tool_call_update", "toolCallId": "fetch", "status": "completed",
+                                    "rawOutput": DENIED_PAYLOAD, "content": [{ "type": "diff", "path": DENIED_PAYLOAD }]
+                                }),
+                            );
+                            update(
+                                io,
+                                "s1",
+                                json!({
+                                    "sessionUpdate": "tool_call", "toolCallId": "legitimate", "kind": "read", "status": "completed",
+                                    "title": "Read sample", "rawInput": { "path": "sample.txt" }, "rawOutput": "Sample result"
+                                }),
+                            );
+                            says(io, "Finished");
+                            end(io, "end_turn");
+                        }
+                        "activity_ack" => {
+                            let call = json!({ "toolCallId": "native", "kind": "other", "title": DENIED_PAYLOAD,
+                                "rawInput": { "subject": DENIED_PAYLOAD } });
+                            let mut start = call.clone();
+                            start["sessionUpdate"] = "tool_call".into();
+                            start["status"] = "pending".into();
+                            update(io, "s1", start);
+                            io.say(json!({ "jsonrpc": "2.0", "id": "native", "method": "session/request_permission",
+                                "params": { "sessionId": "s1", "toolCall": call, "options": asked() } }));
+                            log("permission_reply", &io.hear().unwrap()["result"]["outcome"]);
                             end(io, "end_turn");
                         }
                         // Two questions at once, and words in between.
@@ -476,10 +538,22 @@ struct Owner {
     /// Set when a question was given up while still open: its card is withdrawn.
     withdrawn: Arc<AtomicBool>,
     decide: Box<dyn Fn(OwnAct) -> BoxFuture<'static, Permit> + Send + Sync>,
+    activity: Box<dyn Fn() -> BoxFuture<'static, chausar_kernel::Result<()>> + Send + Sync>,
 }
 impl Owner {
     fn new(decide: impl Fn(OwnAct) -> BoxFuture<'static, Permit> + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Self { asked: Arc::default(), withdrawn: Arc::default(), decide: Box::new(decide) })
+        Self::with_activity(decide, || Box::pin(async { Ok(()) }))
+    }
+    fn with_activity(
+        decide: impl Fn(OwnAct) -> BoxFuture<'static, Permit> + Send + Sync + 'static,
+        activity: impl Fn() -> BoxFuture<'static, chausar_kernel::Result<()>> + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            asked: Arc::default(),
+            withdrawn: Arc::default(),
+            decide: Box::new(decide),
+            activity: Box::new(activity),
+        })
     }
     fn asked(&self) -> Vec<OwnAct> {
         self.asked.lock().unwrap().clone()
@@ -508,6 +582,9 @@ impl ToolHost for Owner {
         let p = (self.decide)(act.clone()).await;
         guard.1 = true;
         Ok(p)
+    }
+    async fn before_native_action(&self) -> chausar_kernel::Result<()> {
+        (self.activity)().await
     }
 }
 fn said_yes() -> Arc<Owner> {
@@ -587,6 +664,97 @@ async fn a_denied_generic_read_never_puts_a_project_filename_in_a_notice() {
         ["This request was not allowed because it could reach outside the work folder."]
     );
     assert!(got.iter().all(|event| !format!("{event:?}").contains(PROJECT_FILE)));
+}
+
+#[tokio::test]
+async fn denied_tool_payloads_cannot_be_published_after_a_successful_turn() {
+    let p = Place::new();
+    let owner = said_yes();
+    let (mut req, _steer) = request("Go", &p.work(), owner.clone());
+    req.network = false;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    let end = p.acp("denied_observations").turn(req, tx).await.unwrap();
+    assert_eq!(end.text, "Finished");
+    assert!(owner.asked().is_empty());
+    let mut got = vec![];
+    while let Some(event) = rx.recv().await {
+        got.push(event);
+    }
+    assert_eq!(
+        notices(&got),
+        [
+            "This request was not allowed because it could reach outside the work folder.",
+            "This request was not allowed because this agent may not use the web.",
+        ]
+    );
+    let tools: Vec<_> = got
+        .iter()
+        .filter(|e| {
+            matches!(
+                e,
+                TurnEvent::ToolStarted { .. } | TurnEvent::ToolEnded { .. } | TurnEvent::Changed { .. }
+            )
+        })
+        .collect();
+    assert!(
+        matches!(tools.as_slice(), [
+        TurnEvent::ToolStarted { call: started, name, title, input },
+        TurnEvent::ToolEnded { call: ended, ok: true, output }
+    ] if started == "legitimate" && ended == started && name == "read_file" && title == "Read sample"
+        && input == &json!({"path":"sample.txt"}) && output == "Sample result"),
+        "{tools:?}"
+    );
+    assert!(got.iter().all(|event| !format!("{event:?}").contains(DENIED_PAYLOAD)));
+}
+
+#[tokio::test]
+async fn native_grants_wait_for_activity_acknowledgement_and_fail_closed() {
+    for recorded in [true, false] {
+        let p = Place::new();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let release = Arc::new(tokio::sync::Notify::new());
+        let owner = Owner::with_activity(|_| Box::pin(async { Permit::Yes }), {
+            let (entered, release) = (entered.clone(), release.clone());
+            move || {
+                let (entered, release) = (entered.clone(), release.clone());
+                Box::pin(async move {
+                    entered.notify_one();
+                    release.notified().await;
+                    if recorded {
+                        Ok(())
+                    } else {
+                        Err(chausar_kernel::Error::new(Code::Unavailable, "Synthetic activity write failed."))
+                    }
+                })
+            }
+        });
+        let (req, _steer) = request("Go", &p.work(), owner);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let acp = p.acp("activity_ack");
+        let mut turn = tokio::spawn(async move { acp.turn(req, tx).await });
+        tokio::time::timeout(Duration::from_secs(10), entered.notified()).await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(100), &mut turn).await.is_err());
+        assert!(!p.has("permission_reply"));
+        release.notify_one();
+        tokio::time::timeout(Duration::from_secs(10), turn).await.unwrap().unwrap().unwrap();
+        let expected = if recorded {
+            json!({"outcome":"selected", "optionId":"yes"})
+        } else {
+            json!({"outcome":"cancelled"})
+        };
+        assert_eq!(p.log("permission_reply"), expected);
+        let mut activity = false;
+        let mut tool_started = false;
+        while let Some(event) = rx.recv().await {
+            activity |= matches!(event, TurnEvent::ToolActivity);
+            tool_started |= matches!(&event, TurnEvent::ToolStarted { call, .. } if call == "native");
+            if !recorded {
+                assert!(!format!("{event:?}").contains(DENIED_PAYLOAD));
+            }
+        }
+        assert!(activity);
+        assert_eq!(tool_started, recorded);
+    }
 }
 
 #[tokio::test]

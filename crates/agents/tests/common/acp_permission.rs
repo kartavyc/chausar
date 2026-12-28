@@ -50,11 +50,23 @@ fn fixture() {
                 json!({"sessionId":SESSION,"modes":{"currentModeId":"plan",
                 "availableModes":[{"id":"plan","name":"Plan"}]}}),
             ),
+            "session/load" if role == "restore-stall" => {
+                assert_eq!(msg["params"]["sessionId"], SESSION);
+                std::fs::write(&outcome, "restoring").unwrap();
+            }
             "session/set_mode" | "session/delete" => reply(id, json!({})),
+            "session/prompt" if role == "restore-stall" => {
+                send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":SESSION,
+                    "update":{"sessionUpdate":"agent_message_chunk",
+                        "content":{"type":"text","text":"Initial reply."}}}}));
+                reply(id, json!({"stopReason":"end_turn"}));
+            }
             "session/prompt" => {
                 let tool = match role.as_str() {
-                    "command" => json!({"toolCallId":"command","kind":"execute","title":"Run sample",
-                        "rawInput":{"command":"echo sample"}}),
+                    "command" | "command-stall" => {
+                        json!({"toolCallId":"command","kind":"execute","title":"Run sample",
+                        "rawInput":{"command":"echo sample"}})
+                    }
                     "wrapper" => json!({"toolCallId":"wrapped","kind":"read","title":"tools.call",
                         "locations":[{"path":LOCATION}]}),
                     _ => panic!("unknown fixture role"),
@@ -66,7 +78,11 @@ fn fixture() {
                 ]}}));
                 let answer: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
                 assert_eq!(answer["id"], "permission");
-                let choice = answer["result"]["outcome"]["optionId"].as_str().unwrap();
+                let outcome_value = &answer["result"]["outcome"];
+                let choice = outcome_value["optionId"].as_str().unwrap_or_else(|| {
+                    assert_eq!(outcome_value["outcome"], "cancelled");
+                    "cancelled"
+                });
                 std::fs::write(&outcome, choice).unwrap();
                 if role == "command" {
                     send(

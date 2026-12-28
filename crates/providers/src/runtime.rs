@@ -6,7 +6,7 @@
 //! The harness cannot tell them apart.
 
 use async_trait::async_trait;
-use chausar_kernel::{Result, ToolSpec};
+use chausar_kernel::{Code, Error, Result, ToolSpec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -146,6 +146,11 @@ pub trait ToolHost: Send + Sync {
     /// no. Dropping the future means nobody waits any more. Not to be offered to a model.
     async fn permit(&self, _act: &OwnAct) -> Result<Permit> {
         Ok(Permit::No)
+    }
+    /// Commit a record that an already authorized native action may run. A runtime must wait for
+    /// success before releasing an action it cannot track through `call`.
+    async fn before_native_action(&self) -> Result<()> {
+        Err(Error::new(Code::Cancelled, "This work was stopped."))
     }
 }
 

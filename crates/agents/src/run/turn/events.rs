@@ -63,7 +63,16 @@ impl Turn<'_> {
                 if session.is_some() {
                     // A new session knows the history it was given and nothing later yet.
                     let seen = if s.id.is_some() { s.seen_upto } else { told.cut };
-                    self.k.db().write(|tx| self.save_session(tx, told, session.as_deref(), seen, None))?;
+                    self.k.db().write(|tx| {
+                        if self.r.runtime.unattributed_tool_steps()
+                            && !crate::run::holds(tx, &self.run.id, self.run.turn)?
+                        {
+                            return session.as_deref().map_or(Ok(()), |id| {
+                                crate::session::leave_from_turn(tx, &self.run, &self.r.provider_id, id)
+                            });
+                        }
+                        self.save_session(tx, told, session.as_deref(), seen, None)
+                    })?;
                     self.had = true;
                     self.provider_session = session;
                 }

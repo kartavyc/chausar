@@ -14,7 +14,6 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 
 impl Acp {
     /// Continue the old session, or start a new one. Also says whether it knows the past.
@@ -158,10 +157,11 @@ impl Acp {
             loop {
                 let give_up = stopping.unwrap_or_else(|| tokio::time::Instant::now() + TURN);
                 if let Some(what) = &story.broke_out {
-                    asks.withdraw(peer).await;
+                    let e = fault::no_restraint(&self.about.id, &self.about.name)
+                        .detail(format!("it did \"{what}\" although it was told not to act"));
+                    asks.withdraw(peer, story).await;
                     peer.stop();
-                    let e = fault::no_restraint(&self.about.id, &self.about.name);
-                    return Err(e.detail(format!("it did \"{what}\" although it was told not to act")));
+                    return Err(e);
                 }
                 tokio::select! {
                     biased;
@@ -170,16 +170,16 @@ impl Acp {
                             asks.add(ask, req.tools.clone(), self.ask_for);
                         }
                     }
-                    Some(done) = asks.next(), if asks.any() => asks.answer(peer, done, events, &req.cancel).await,
+                    Some(done) = asks.next(), if asks.any() => asks.answer(peer, done, events, req, story).await,
                     r = &mut call => break r,
                     _ = req.cancel.cancelled(), if stopping.is_none() => {
                         // Every question still open is withdrawn, and the program hears so.
-                        asks.withdraw(peer).await;
+                        asks.withdraw(peer, story).await;
                         peer.note("session/cancel", json!({ "sessionId": session })).await;
                         stopping = Some(tokio::time::Instant::now() + Duration::from_secs(5));
                     }
                     _ = tokio::time::sleep_until(give_up) => {
-                        asks.withdraw(peer).await;
+                        asks.withdraw(peer, story).await;
                         // The turn is over only when the program is: it may have tools of its own.
                         peer.finish(Duration::ZERO).await;
                         return Err(fault::stopped());
@@ -187,9 +187,10 @@ impl Acp {
                 }
             }
         };
-        asks.withdraw(peer).await;
+        asks.withdraw(peer, story).await;
         while let Ok(m) = news.try_recv() {
             if let Some(ask) = Self::hear(peer, session, m, req, events, story).await {
+                story.deny_tool(&ask.tool_call, &ask.act.request);
                 peer.reply(ask.id, cancelled()).await; // the turn is over
             }
         }
@@ -242,10 +243,12 @@ impl Acp {
             }
             Incoming::Ask { id, method, params } if method == "session/request_permission" => {
                 let call = &params["toolCall"];
+                let tool_call = call["toolCallId"].as_str().unwrap_or_default();
                 if req.cancel.is_cancelled() {
                     if let Some(e) = story.private_permission(call) {
                         let _ = events.send(e).await;
                     }
+                    story.deny_tool(tool_call, call);
                     peer.reply(id, cancelled()).await;
                     return None;
                 }
@@ -255,13 +258,23 @@ impl Acp {
                     let _ = events.send(e).await;
                 }
                 match verdict {
-                    Verdict::Yes => peer.reply(id, choose(&options, true)).await,
+                    Verdict::Yes => {
+                        let reply = choose(&options, true);
+                        if reply["outcome"]["outcome"] != "selected" {
+                            story.deny_tool(tool_call, call);
+                        }
+                        peer.reply(id, reply).await;
+                    }
                     Verdict::No(text) => {
+                        story.deny_tool(tool_call, call);
                         peer.reply(id, choose(&options, false)).await;
                         let _ = events.send(TurnEvent::Notice { text: text.into() }).await;
                     }
-                    Verdict::NoPrivate => peer.reply(id, choose(&options, false)).await,
-                    Verdict::Ask(act) => return Some(Ask { id, options, act }),
+                    Verdict::NoPrivate => {
+                        story.deny_tool(tool_call, call);
+                        peer.reply(id, choose(&options, false)).await;
+                    }
+                    Verdict::Ask(act) => return Some(Ask { id, tool_call: tool_call.into(), options, act }),
                 }
                 None
             }
@@ -436,6 +449,7 @@ fn cancelled() -> Value {
 /// A request the owner decides.
 pub(super) struct Ask {
     id: Value,
+    tool_call: String,
     options: Value,
     act: OwnAct,
 }
@@ -444,12 +458,12 @@ pub(super) struct Ask {
 #[derive(Default)]
 struct Asks {
     open: tokio::task::JoinSet<(Ask, Option<Permit>)>,
-    /// The ids still waiting, so they can be told when the wait is withdrawn.
-    ids: Vec<Value>,
+    /// The request and tool IDs still waiting, so a withdrawn call is hidden before its reply.
+    ids: Vec<(Value, String)>,
 }
 impl Asks {
     fn add(&mut self, ask: Ask, host: std::sync::Arc<dyn ToolHost>, wait: Duration) {
-        self.ids.push(ask.id.clone());
+        self.ids.push((ask.id.clone(), ask.tool_call.clone()));
         self.open.spawn(async move {
             let got = match tokio::time::timeout(wait, host.permit(&ask.act)).await {
                 Ok(Ok(p)) => Some(p),
@@ -478,16 +492,36 @@ impl Asks {
         peer: &Peer,
         (ask, got): (Ask, Option<Permit>),
         events: &mpsc::Sender<TurnEvent>,
-        cancel: &CancellationToken,
+        req: &TurnRequest,
+        story: &mut Story,
     ) {
-        self.ids.retain(|i| *i != ask.id);
+        self.ids.retain(|(id, _)| *id != ask.id);
         let yes = got == Some(Permit::Yes);
         let reply = choose(&ask.options, yes);
         let allowing = yes && reply["outcome"]["outcome"] == "selected";
         // After an allow reply the provider can act without sending any further tool updates.
-        if cancel.is_cancelled()
-            || allowing && (events.send(TurnEvent::ToolActivity).await.is_err() || cancel.is_cancelled())
-        {
+        let ready = !allowing
+            || tokio::select! {
+                biased;
+                _ = req.cancel.cancelled() => false,
+                ready = async {
+                    if events.send(TurnEvent::ToolActivity).await.is_err() || req.cancel.is_cancelled() {
+                        return false;
+                    }
+                    match req.tools.before_native_action().await {
+                        Ok(()) => true,
+                        Err(e) => {
+                            tracing::warn!(code = ?e.code, "native tool activity could not be recorded");
+                            false
+                        }
+                    }
+                } => ready,
+            };
+        let stopped = req.cancel.is_cancelled() || !ready;
+        if stopped || !allowing {
+            story.deny_tool(&ask.tool_call, &ask.act.request);
+        }
+        if stopped {
             peer.reply(ask.id, cancelled()).await;
             return;
         }
@@ -500,10 +534,11 @@ impl Asks {
         let _ = events.send(TurnEvent::Notice { text: permission_notice.into() }).await;
     }
     /// Stop waiting for every open request, and tell the program each was cancelled.
-    async fn withdraw(&mut self, peer: &Peer) {
+    async fn withdraw(&mut self, peer: &Peer, story: &mut Story) {
         self.open.abort_all();
         while self.open.join_next().await.is_some() {}
-        for id in std::mem::take(&mut self.ids) {
+        for (id, tool_call) in std::mem::take(&mut self.ids) {
+            story.deny_tool(&tool_call, &Value::Null);
             peer.reply(id, cancelled()).await;
         }
     }

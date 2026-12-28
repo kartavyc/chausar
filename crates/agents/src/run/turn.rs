@@ -3,7 +3,7 @@
 use super::live::{self, Live};
 use super::waits::{self, kind};
 use super::write::Writer;
-use super::{Run, RunEvent, RunKind, RunMachine, RunState, drive, flow, get};
+use super::{Run, RunEvent, RunKind, RunMachine, RunState, drive, flow, get, native};
 use crate::agent::{self, Agent};
 use crate::compact;
 use crate::context::{self, Assembled, Session};
@@ -75,6 +75,7 @@ struct Turn<'a> {
     private_calls: HashSet<String>,
     pending_tool_steps: Option<Vec<events::ToolStep>>,
     unsettled_host_call: bool,
+    unclassified_tool_stream: bool,
     provider_session: Option<String>,
     last_words: Option<String>,
     /// A session is on record for this turn.
@@ -97,6 +98,10 @@ struct Opened {
 struct TurnTools {
     host: Arc<dyn ToolHost>,
     calls: Semaphore,
+    ctx: Ctx,
+    run: Run,
+    provider: Resolved,
+    cancel: CancellationToken,
 }
 
 #[async_trait::async_trait]
@@ -113,6 +118,25 @@ impl ToolHost for TurnTools {
 
     async fn permit(&self, act: &OwnAct) -> Result<Permit> {
         self.host.permit(act).await
+    }
+
+    async fn before_native_action(&self) -> Result<()> {
+        let stopped = || Error::new(Code::Cancelled, "This work was stopped.");
+        let k = &self.ctx.k;
+        let hub = k.ext::<ProviderHub>().ok_or_else(stopped)?;
+        k.db().write_as(&self.ctx.actor.to_string(), |tx| {
+            if self.cancel.is_cancelled()
+                || k.stopping().is_cancelled()
+                || !super::holds(tx, &self.run.id, self.run.turn)?
+                || plan::closed(tx, &self.run.agent_id, &self.run.id)?
+                || chausar_kernel::hold::is_held(tx, &self.run.workspace_id)?
+                || !crate::access::run_is_allowed(tx, &self.run)?
+                || hub.taken_away(tx, &self.run.workspace_id, &self.provider)?.is_some()
+            {
+                return Err(stopped());
+            }
+            native::dispatching(tx, &self.run, &self.provider.provider_id)
+        })
     }
 }
 
@@ -247,8 +271,16 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         Arc::new(Toolbox::new(ctx.clone(), a.clone(), &run, Some(writer.clone()))?)
     };
     let none = answer_only || run.tools.as_ref().is_some_and(Vec::is_empty);
-    let tracked_tools = (!none && r.runtime.unattributed_tool_steps())
-        .then(|| Arc::new(TurnTools { host: tools.clone(), calls: Semaphore::new(Semaphore::MAX_PERMITS) }));
+    let tracked_tools = (!none && r.runtime.unattributed_tool_steps()).then(|| {
+        Arc::new(TurnTools {
+            host: tools.clone(),
+            calls: Semaphore::new(Semaphore::MAX_PERMITS),
+            ctx: ctx.clone(),
+            run: run.clone(),
+            provider: r.clone(),
+            cancel: turn_cancel.clone(),
+        })
+    });
     let tools: Arc<dyn ToolHost> = tracked_tools.as_ref().map_or(tools, |host| host.clone());
     let lease = if none { None } else { Some(crate::mcp::lend(k, tools.clone()).await?) };
     // ACP gives the runtime its working directory even when its own tools are off.
@@ -315,6 +347,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         private_calls: HashSet::new(),
         pending_tool_steps: tracked_tools.is_some().then(Vec::new),
         unsettled_host_call: false,
+        unclassified_tool_stream: false,
         provider_session: s.id.clone(),
         last_words: None,
         had: s.id.is_some(),
@@ -382,8 +415,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                     k.db().write(|tx| match super::holds(tx, &t.run.id, t.run.turn)? {
                         true => {
                             drive::cut(tx, &get(tx, &t.run.id)?, plan::FIRST.why)?;
-                            let why = vec![Part::note(plan::FIRST.why)];
-                            message::note(tx, &t.run.workspace_id, &t.run.conversation_id, why).map(drop)
+                            if get(tx, &t.run.id)?.state == RunState::Working {
+                                let why = vec![Part::note(plan::FIRST.why)];
+                                message::note(tx, &t.run.workspace_id, &t.run.conversation_id, why)?;
+                            }
+                            Ok(())
                         }
                         false => Ok(()),
                     })?;
@@ -438,6 +474,11 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             }
         }
     };
+    if killed && runtime.unattributed_tool_steps() {
+        // The adapter was dropped before it could classify its buffered tool observations.
+        t.unclassified_tool_stream = true;
+        t.release_private_session()?;
+    }
     if free.is_some() && killed {
         // It would not end by itself and is being killed as a group: that takes a moment.
         tokio::time::sleep(plan::free::KILLED).await;
@@ -543,10 +584,20 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             if stopped {
                 return k.db().write(|tx| t.count(tx));
             }
-            k.db().write(|tx| {
+            let settled = k.db().write(|tx| {
                 t.count(tx)?;
-                deliver(tx, &t.run, &delivered)
+                let current = get(tx, &t.run.id)?;
+                if current.state != RunState::Working || current.turn != t.run.turn || !current.turn_open {
+                    return Ok(Some(current));
+                }
+                deliver(tx, &t.run, &delivered)?;
+                let taken = removed.as_ref().map(|_| t.r.provider_id.as_str());
+                native::fail_if_dispatched(tx, &current, taken)
             })?;
+            if let Some(r) = settled {
+                live::signal(k, &r, None);
+                return Ok(());
+            }
             if let Some(why) = over {
                 let r = k.db().write(|tx| {
                     tx.execute("UPDATE runs SET turn_open=0 WHERE id=?", [&t.run.id])?;
@@ -604,6 +655,9 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         params![tx.now, run.id],
     )?;
     let run = get(tx, &run.id)?;
+    if r.runtime.unattributed_tool_steps() {
+        native::opened(tx, &run, &r.provider_id)?;
+    }
     if inputs.is_empty() {
         inputs.push(context::Told {
             id: 0,
@@ -638,6 +692,7 @@ impl Turn<'_> {
     }
     fn private_project(&self, db: &rusqlite::Connection) -> Result<bool> {
         Ok(self.unsettled_host_call
+            || self.unclassified_tool_stream
             || !self.private_calls.is_empty()
             || project_called(db, &self.run.id, self.run.turn)?)
     }
