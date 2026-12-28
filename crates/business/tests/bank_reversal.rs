@@ -173,6 +173,82 @@ async fn reversing_a_payment_posted_from_the_statement_keeps_its_original_claim(
 }
 
 #[tokio::test]
+async fn released_line_keeps_account_evidence_and_history_after_buyer_erasure_and_rematch() {
+    let k = testkit::kernel(vec![Box::new(Business)]).await;
+    let c = testkit::owner(&k);
+    let name = "Tamarind Fixture";
+    let email = "tamarind-fixture@example.test";
+    let buyer = call(&c, "objects.create", json!({"type":"customer","fields":{"name":name,"email":email}}))
+        .await["id"]
+        .clone();
+    let draft = call(
+        &c,
+        "money.invoice_create",
+        json!({"customer":buyer,"lines":[{"description":"Fixture service fee","unit_minor":2500}]}),
+    )
+    .await;
+    let invoice = call(&c, "money.invoice_issue", json!({"id":draft["id"]})).await["id"].clone();
+    let original = call(
+        &c,
+        RECORD,
+        json!({"invoice":invoice,"amount_minor":2500,"received_on":"2026-01-06","reference":"TEST-25"}),
+    )
+    .await;
+    let csv = CSV.replace("Fixture transfer", &format!("Transfer from {name} {email}"));
+    let line = call(&c, IMPORT, json!({"csv":csv})).await["lines"][0]["id"].clone();
+    let matched = call(&c, REVIEW, json!({"line":line})).await;
+    call(&c, LINK, json!({"line":line,"receipt":matched["receipts"][0]["choice"],"review":matched["proof"]}))
+        .await;
+    call(&c, STEP, json!({"id":original["id"],"event":"reverse","reason":format!("Duplicate for {email}")}))
+        .await;
+    let reopen = call(&c, REVIEW, json!({"line":line})).await;
+    assert_eq!(reopen["line"]["state"], "unmatched");
+    assert_eq!(reopen["line"]["payment_id"], Value::Null);
+    assert!(reopen["line"]["description"].as_str().unwrap().contains(email));
+
+    call(&c, "privacy.forget", json!({"subject":buyer})).await;
+    refuse(&c, "objects.get", json!({"id":buyer}), Code::NotFound).await;
+    let after_forget = call(&c, REVIEW, json!({"line":line})).await;
+    assert_ne!(after_forget["proof"], reopen["proof"]);
+    for value in [name, email] {
+        assert!(!after_forget.to_string().contains(value));
+    }
+    refuse(&c, CONFIRM, json!({"line":line,"invoice":invoice,"review":reopen["proof"]}), Code::Conflict)
+        .await;
+    let replacement =
+        call(&c, CONFIRM, json!({"line":line,"invoice":invoice,"review":after_forget["proof"]})).await;
+    assert_ne!(replacement["id"], original["id"]);
+    assert!(!replacement.to_string().contains(email));
+    let lines = call(&c, "money.bank_lines", json!({"state":"matched"})).await;
+    for field in ["id", "reference", "on_date", "amount_minor", "currency", "source"] {
+        assert_eq!(lines[0][field], reopen["line"][field]);
+    }
+    assert_eq!(lines[0]["payment_id"], replacement["id"]);
+    for value in [name, email] {
+        assert!(!lines.to_string().contains(value));
+    }
+
+    let history = call(&c, "activity.states", json!({"id":line})).await;
+    let changes = history.as_array().unwrap();
+    assert_eq!(
+        changes.iter().map(|change| change["event"].as_str().unwrap()).collect::<Vec<_>>(),
+        ["match", "unmatch", "match"]
+    );
+    assert_eq!(changes[1]["reason"], original["id"]);
+    let reopened = call(&c, "objects.get", json!({"id":changes[1]["reason"]})).await;
+    assert_eq!(reopened["state"], "reversed");
+    assert_eq!(reopened["fields"]["reference"], "TEST-25");
+    let old_payment_history = call(&c, "activity.states", json!({"id":original["id"]})).await;
+    for data in [history, reopened, old_payment_history] {
+        assert!(!data.to_string().contains(email));
+    }
+    let settled = call(&c, "objects.get", json!({"id":invoice})).await;
+    assert_eq!(settled["state"], "paid");
+    assert_eq!(settled["fields"]["balance"]["minor"], 0);
+    k.shutdown().await;
+}
+
+#[tokio::test]
 async fn failed_release_rolls_back_the_reversal_and_keeps_the_invoice_paid() {
     let k = testkit::kernel(vec![Box::new(Business)]).await;
     let c = testkit::owner(&k);

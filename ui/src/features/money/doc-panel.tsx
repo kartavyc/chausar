@@ -15,7 +15,7 @@ const day = (v: unknown) =>
   typeof v === "string" ? date(Date.parse(`${v}T00:00:00`), { year: true }) : null;
 
 export default function DocPanel({ id }: PanelProps) {
-  const doc = useOp("objects.get", { id }, { topics: ["money", "objects"] });
+  const doc = useOp("objects.get", { id }, { topics: ["money", "objects", "privacy"] });
   return (
     <Panel title={doc.data ? doc.data.title || (KINDS[doc.data.type]?.() ?? t("Record")) : t("Record")}>
       <Load query={doc}>{(o) => <Doc o={o} />}</Load>

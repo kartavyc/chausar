@@ -23,6 +23,9 @@ export const hi = {
   "This payment has been fully refunded.": "इस भुगतान की पूरी रकम लौटाई जा चुकी है।",
   "This payment already has a refund and cannot be reversed.":
     "इस भुगतान पर रिफ़ंड दर्ज है, इसलिए भुगतान वापस नहीं लिया जा सकता।",
+  "Reversal history": "वापस लिए गए भुगतानों का इतिहास",
+  "Payment reversed on {when}": "{when} को भुगतान की एंट्री वापस ली गई",
+  "No earlier matches were released by a reversal.": "भुगतान की एंट्री वापस लेने से कोई पिछला मिलान नहीं हटा।",
   "Waiting for payment": "भुगतान बाकी",
   "Partly paid": "आंशिक भुगतान",
   Paid: "भुगतान हो गया",

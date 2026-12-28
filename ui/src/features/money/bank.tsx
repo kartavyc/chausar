@@ -1,7 +1,7 @@
 /** The bank statement: bring a file in, see what matched what, and settle the rest by hand. */
 import { type ChangeEvent, useState } from "react";
 import type { BankLine as StatementLine, ImportResult, Mapping } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import { useAction, useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -21,6 +21,7 @@ import {
 } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
+import { BankReversalHistory } from "./bank-history";
 import { BankMatch, statementSource } from "./bank-match";
 import { WORDS } from "./words";
 
@@ -36,14 +37,23 @@ const FIELDS: [keyof Mapping, () => string][] = [
 ];
 
 export function Bank() {
+  const { id: server } = useCurrentServer();
+  const { id: workspace } = useWorkspace();
+  return <BankStatement key={JSON.stringify([server, workspace])} />;
+}
+
+function BankStatement() {
   const [state, setState] = useState<"unmatched" | "matched" | "ignored" | "all">("unmatched");
   const [importing, setImporting] = useState(false);
   const [matching, setMatching] = useState<StatementLine | null>(null);
+  const [history, setHistory] = useState<string | null>(null);
   const owner = useOwner();
+  const hasHistory = useHas("activity.states");
   const lines = useOp("money.bank_lines", state === "all" ? {} : { state }, {
     keep: true,
-    topics: ["money", "objects"],
+    topics: ["money", "objects", "privacy"],
   });
+  const historyLine = owner && hasHistory && !lines.error && lines.data?.find((line) => line.id === history);
   const ignore = useAction("money.bank_ignore");
   return (
     <Section title={t("Bank statement")}>
@@ -103,6 +113,20 @@ export function Bank() {
                 cell: (r) => money({ minor: r.amount_minor, currency: r.currency }),
                 sort: (r) => r.amount_minor,
               },
+              ...(owner && hasHistory
+                ? [
+                    {
+                      id: "history",
+                      title: "",
+                      cell: (r: StatementLine) =>
+                        r.amount_minor > 0 && (
+                          <Button size="sm" kind="ghost" onClick={() => setHistory(r.id)}>
+                            {t("Reversal history")}
+                          </Button>
+                        ),
+                    },
+                  ]
+                : []),
               {
                 id: "set",
                 title: "",
@@ -128,6 +152,7 @@ export function Bank() {
       </Load>
       {importing && <Import close={() => setImporting(false)} />}
       {matching && <BankMatch line={matching} close={() => setMatching(null)} />}
+      {historyLine && <BankReversalHistory line={historyLine} close={() => setHistory(null)} />}
     </Section>
   );
 }
