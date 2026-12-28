@@ -43,6 +43,9 @@ mime_type = { package = "mime", version = "0.3" }
 uuid.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [dev-dependencies]
 proptest.workspace = true
 reqwest.workspace = true

@@ -1,6 +1,7 @@
 //! The files, documents and terminals operations.
 
 mod reference;
+mod watch_paths;
 
 use crate::archive::Imported;
 use crate::blocking;
@@ -498,6 +499,7 @@ pub(crate) fn cwd(s: &Store, ws: &str, p: Option<&str>) -> Result<(std::path::Pa
 }
 
 pub fn register(s: &mut Setup) {
+    watch_paths::register(s);
     let o = &mut s.ops;
 
     o.add(Op::read("files.list", "List files").describe("Files and folders in one workspace folder, folders first. Paths are relative to the workspace's files; folders the owner linked appear under Linked/."), |c: Ctx, i: ListIn| async move {

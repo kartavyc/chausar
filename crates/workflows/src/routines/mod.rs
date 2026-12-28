@@ -8,6 +8,7 @@ pub(crate) mod ai;
 mod copy;
 pub(crate) mod dates;
 pub(crate) mod deadline;
+mod file_watch;
 mod handoffs;
 mod history;
 pub(crate) mod mcp_events;
@@ -399,6 +400,7 @@ pub async fn hands_after(ctx: &Ctx, i: &RoutineSave) -> Result<Hands> {
 }
 /// Everything that can be wrong with a routine, found before it is saved.
 pub async fn check(ctx: &Ctx, i: &RoutineSave, hands: &[Hand]) -> Result<()> {
+    i.body.validate_file_watch()?;
     if i.title.trim().is_empty() {
         return Err(Error::invalid("Give the routine a name."));
     }
@@ -468,6 +470,7 @@ fn not_live(title: &str) -> Error {
 }
 pub fn save(tx: &Tx, ws: &str, i: RoutineSave, hands: &Hands) -> Result<Routine> {
     i.body.validate_end(tx.now)?;
+    i.body.validate_file_watch()?;
     let hands = serde_json::to_string(hands)?;
     let tz = base::workspace(tx, ws)?.timezone;
     let body = serde_json::to_string(&i.body)?;

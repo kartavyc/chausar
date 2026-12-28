@@ -3,7 +3,7 @@
 use super::{
     LogOutcome, OnlyIf, Routine, RoutineAction, RoutineBody, RoutineCheck, get_row, line_up, local, next_time,
 };
-use super::{deadline, history::Provenance, mcp_events, script};
+use super::{deadline, file_watch, history::Provenance, mcp_events, script};
 use crate::compare;
 use crate::def::{CatchUp, Definition, Edge, Kind, Node};
 use crate::engine::start::{self, NewRun};
@@ -103,6 +103,7 @@ pub(super) fn part(mut result: Value, path: Option<&str>) -> Value {
     result
 }
 async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz::Tz) -> Result<Look> {
+    r.body.validate_file_watch()?;
     if let Some(s) = &c.script {
         let d = script::decide(k, r, c, s, at, zone).await?;
         return Ok(Look { result: d.result, mark: d.mark, go: d.wake, approval: Some(d.approval) });
@@ -110,6 +111,7 @@ async fn look(k: &Kernel, r: &Routine, c: &RoutineCheck, at: Ms, zone: chrono_tz
     let result = part(c.look(k, r, at, zone).await?, c.look_at.as_deref());
     let mark = hex::encode(Sha256::digest(result.to_string().as_bytes()));
     let go = match c.only_if {
+        OnlyIf::Changed if r.body.file_watch().is_some() && r.seen.is_none() => false,
         OnlyIf::Changed => r.seen.as_deref() != Some(mark.as_str()),
         OnlyIf::NotEmpty => match &result {
             Value::Null => false,
@@ -168,6 +170,9 @@ fn begin(
     input.insert("scheduled_for".into(), json!(local(tx, r, at)?));
     input
         .insert("missed".into(), json!(if start.catch_up == Some(CatchUp::Skip) { 0 } else { start.missed }));
+    if r.body.file_watch().is_some() {
+        input.insert("file_watch_hash".into(), json!(r.body.work_hash()?));
+    }
     if let Some(l) = seen {
         input.insert("check".into(), l.result);
         input.insert("mark".into(), json!(l.mark));
@@ -296,6 +301,7 @@ impl JobHandler for TickJob {
                     None => seen.map(|look| {
                         look.and_then(|l| {
                             script::standing(&job.k, tx, &r, l.approval.as_ref())?;
+                            file_watch::standing(tx, &r, &l.result)?;
                             Ok(l)
                         })
                     }),
@@ -308,8 +314,9 @@ impl JobHandler for TickJob {
                         e.message = looked(&r, &e);
                         start.log(tx, &r, at, LogOutcome::Failed, None, Some(&e))?;
                         trouble(tx, &r, failures, &e)?;
-                        if r.body.event_watch().is_some()
-                            && matches!(e.code, Code::Conflict | Code::NotFound | Code::AuthRequired)
+                        if r.body.file_watch().is_some()
+                            || (r.body.event_watch().is_some()
+                                && matches!(e.code, Code::Conflict | Code::NotFound | Code::AuthRequired))
                         {
                             let failing = get_row(tx, &r.id)?;
                             super::switch(tx, &failing, RoutineEvent::Pause)?;
@@ -318,7 +325,12 @@ impl JobHandler for TickJob {
                     }
                     Some(Ok(l)) if !l.go => {
                         start.log(tx, &r, at, LogOutcome::Quiet, None, None)?;
-                        if (r.body.event_watch().is_some() || r.body.script().is_some())
+                        if r.body.file_watch().is_some() && r.seen.is_none() {
+                            tx.execute("UPDATE routines SET seen=? WHERE id=?", params![l.mark, r.id])?;
+                        }
+                        if (r.body.event_watch().is_some()
+                            || r.body.script().is_some()
+                            || r.body.file_watch().is_some())
                             && r.state == RoutineState::Failing
                         {
                             failures = 0;
@@ -470,6 +482,7 @@ pub(crate) async fn request_run(
         }
         if let Some(look) = &seen {
             script::standing(&ctx.k, tx, &now, look.approval.as_ref())?;
+            file_watch::standing(tx, &now, &look.result)?;
         }
         let script_agent = script_agent(ctx, tx, &now, trial)?;
         if let Some(agent) = &script_agent {
@@ -546,7 +559,16 @@ fn record_end(tx: &Tx, run: &Run) -> Result<()> {
     let alive = matches!(r.state, RoutineState::Active | RoutineState::Failing);
     match run.state {
         RunState::Done => {
-            let mark = run.input.get("mark").and_then(Value::as_str);
+            // An earlier run may finish after the owner has chosen different paths.
+            let mark = match (r.body.file_watch(), run.input.get("file_watch_hash")) {
+                (None, None) => run.input.get("mark").and_then(Value::as_str),
+                (Some(_), Some(hash))
+                    if *hash == r.body.work_hash()? && run.cause.source == Source::Schedule =>
+                {
+                    run.input.get("mark").and_then(Value::as_str)
+                }
+                _ => None,
+            };
             tx.execute(
                 "UPDATE routines SET failures=0, seen=coalesce(?, seen) WHERE id=?",
                 params![mark, r.id],

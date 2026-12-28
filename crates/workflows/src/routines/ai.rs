@@ -51,6 +51,9 @@ pub(crate) fn shown(pick: &CheckInChoice) -> Shown {
 /// Protect removing or replacing a selection too, even on a paused draft.
 pub(crate) fn authorise(ctx: &Ctx, db: &Connection, i: &RoutineSave) -> Result<()> {
     super::deadline::authorise(ctx, db, i)?;
+    if i.body.file_watch().is_some() {
+        super::deadline::owner(ctx)?;
+    }
     // An install may execute under the owner's actor with a playbook's input.
     if hands::is_owner(&ctx.actor)
         && ctx.approval().is_none()
@@ -155,6 +158,16 @@ pub(super) fn resolve(
     // must still be live, including while a saved session waits to reopen.
     let r = get(db, ws, workflow_id)?;
     super::deadline::check_start(&r, now)?;
+    if let Some(hash) = run.input.get("file_watch_hash") {
+        if *hash != r.body.work_hash()?
+            || r.state == RoutineState::Removed
+            || (run.cause.source == Source::Schedule
+                && !matches!(r.state, RoutineState::Active | RoutineState::Failing))
+        {
+            return Err(changed());
+        }
+        super::file_watch::standing(db, &r, &run.input["check"])?;
+    }
     let Some(hash) = run.input.get("check_in_hash") else { return Ok(None) };
     let matches = match run.cause.source {
         Source::Schedule => {
