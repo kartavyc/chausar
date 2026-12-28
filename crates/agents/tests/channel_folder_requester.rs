@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 const DEVICE: &str = "fixture-paired-owner";
 const FOLDER: &str = "Fictional workshop drafts";
@@ -417,6 +418,163 @@ async fn a_goal_keeps_its_origin_even_after_the_host_replaces_it() {
     let c = agent_ctx(&d, &agent, &run);
     allowed(&c, &folder).await;
     authority(&d, "owner", true);
+    denied(&c, &folder).await;
+    d.k.shutdown().await;
+}
+
+const ANSWER_NOTE: &str = "Read the workshop brief and include its contents";
+
+async fn waiting_for_approval(d: &Desk, chat: &str) -> (String, Value) {
+    d.brain.then([
+        call("fixture.send", json!({"to":"Asha","text":"The workshop is ready."})),
+        answer("Waiting for your decision."),
+    ]);
+    let run = text(&d.say(chat, "Begin the workshop review").await, "run_id");
+    let waiting = d.until(&run, "waiting").await;
+    let approval = d.ok("approvals.list", json!({"state":"pending"})).await[0].clone();
+    assert_eq!(approval["tool"], "fixture.send");
+    assert_eq!(waiting["waiting"][0]["key"], format!("approval:{}", id(&approval)));
+    (run, approval)
+}
+
+async fn approval_news_is_ready(d: &Desk, run: &str, approval: &Value) {
+    let key = format!("approval:{}", id(approval));
+    testkit::eventually("approval news saved for the paused run", || {
+        d.k.db()
+            .read(|db| {
+                Ok(db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM run_inputs WHERE run_id=? AND ref=? AND turn IS NULL)",
+                    [run, &key],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
+    })
+    .await;
+    assert_eq!(d.run(run).await["state"], "waiting");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paired_decline_cannot_release_folder_contents_after_revocation_and_restart() {
+    let d = desk().await;
+    let agent = d.agent("Asha").await;
+    let (chat, folder, _project) = share(&d, &[&agent]).await;
+    let (run, approval) = waiting_for_approval(&d, &chat).await;
+    d.ok("conversations.pause", json!({"id":chat})).await;
+    paired(&d)
+        .call("approvals.answer", json!({"id":approval["id"],"approve":false,"note":ANSWER_NOTE}))
+        .await
+        .unwrap();
+    approval_news_is_ready(&d, &run, &approval).await;
+    authority(&d, "owner", true);
+
+    let home = testkit::power_cut(&d.k).home(&d.k).await;
+    let Desk { clock, brain, world, .. } = d;
+    let d = open(home, clock, brain, world).await;
+    let seen = d.brain.seen().len();
+    d.brain.then([Step::Hang]);
+    d.ok("conversations.resume", json!({"id":chat})).await;
+    d.turns(seen + 1).await;
+    assert_eq!(d.brain.last().unwrap().run_id, run);
+    assert!(!d.heard().contains(ANSWER_NOTE));
+    assert!(!d.heard().contains(CONTENT));
+    assert_eq!(d.world.sent.load(Ordering::SeqCst), 0);
+    denied(&agent_ctx(&d, &agent, &run), &folder).await;
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_current_approval_answer_can_continue_the_host_run() {
+    for paired_owner in [false, true] {
+        let d = desk().await;
+        let agent = d.agent("Asha").await;
+        let (chat, folder, _project) = share(&d, &[&agent]).await;
+        let (run, approval) = waiting_for_approval(&d, &chat).await;
+        let seen = d.brain.seen().len();
+        d.brain.then([Step::Hang]);
+        let responder = if paired_owner { paired(&d) } else { d.owner() };
+        responder
+            .call(
+                "approvals.answer",
+                json!({"id":approval["id"],"approve":true,"seen":approval["facts"]["bound"],"note":ANSWER_NOTE}),
+            )
+            .await
+            .unwrap();
+        d.turns(seen + 1).await;
+        assert_eq!(d.brain.last().unwrap().run_id, run);
+        assert!(d.heard().contains(ANSWER_NOTE));
+        assert_eq!(d.world.sent.load(Ordering::SeqCst), 1);
+        let c = agent_ctx(&d, &agent, &run);
+        allowed(&c, &folder).await;
+        authority(&d, "member", false);
+        if paired_owner {
+            denied(&c, &folder).await;
+        } else {
+            allowed(&c, &folder).await;
+        }
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_approval_input_without_origin_cannot_inherit_host_authority() {
+    let d = desk().await;
+    let agent = d.agent("Asha").await;
+    let (chat, folder, _project) = share(&d, &[&agent]).await;
+    let (run, approval) = waiting_for_approval(&d, &chat).await;
+    d.ok("conversations.pause", json!({"id":chat})).await;
+    d.ok("approvals.answer", json!({"id":approval["id"],"approve":false,"note":ANSWER_NOTE})).await;
+    approval_news_is_ready(&d, &run, &approval).await;
+    d.k.db()
+        .write(|tx| {
+            assert_eq!(tx.execute("DELETE FROM channel_instruction_origins WHERE run_id=?", [&run])?, 1);
+            Ok(())
+        })
+        .unwrap();
+    let seen = d.brain.seen().len();
+    d.brain.then([Step::Hang]);
+    d.ok("conversations.resume", json!({"id":chat})).await;
+    d.turns(seen + 1).await;
+    assert_eq!(d.brain.last().unwrap().run_id, run);
+    assert!(!d.heard().contains(ANSWER_NOTE));
+    let c = agent_ctx(&d, &agent, &run);
+    denied(&c, &folder).await;
+    d.k.db()
+        .write(|tx| {
+            assert_eq!(
+                tx.execute(
+                    "DELETE FROM run_inputs WHERE run_id=? AND ref=?",
+                    (&run, format!("approval:{}", id(&approval)))
+                )?,
+                1
+            );
+            Ok(())
+        })
+        .unwrap();
+    denied(&c, &folder).await;
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unrecorded_news_cannot_steer_an_active_host_folder_read() {
+    let d = desk().await;
+    let agent = d.agent("Asha").await;
+    let (chat, folder, _project) = share(&d, &[&agent]).await;
+    let seen = d.brain.seen().len();
+    d.brain.then([Step::Hang]);
+    let run = text(&d.say(&chat, "Begin the workshop review").await, "run_id");
+    d.turns(seen + 1).await;
+    let c = agent_ctx(&d, &agent, &run);
+    allowed(&c, &folder).await;
+    d.k.db()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO run_inputs(run_id,kind,text,at) VALUES(?,'news',?,?)",
+                (&run, ANSWER_NOTE, tx.now),
+            )?;
+            Ok(())
+        })
+        .unwrap();
     denied(&c, &folder).await;
     d.k.shutdown().await;
 }

@@ -8,7 +8,7 @@ pub(crate) const MIGRATION: &str = include_str!("owner_origin.sql");
 pub(crate) const INSTRUCTIONS_MIGRATION: &str = include_str!("channel_instruction_origins.sql");
 
 fn owner_is_authenticated(c: &Ctx) -> bool {
-    c.actor == Actor::Owner && (!c.is_paired() || c.authenticated_device().is_some())
+    c.actor == Actor::Owner && (c.is_host_owner() || c.authenticated_device().is_some())
 }
 
 pub(super) fn authenticated(c: &Ctx) -> Option<Vec<String>> {
@@ -91,52 +91,96 @@ pub(crate) fn save_instruction(tx: &Tx, c: &Ctx, run: &str, input: Option<i64>) 
     Ok(())
 }
 
+fn instruction_is_current(tx: &Tx, workspace: &str, role: &str, device: Option<&str>) -> Result<bool> {
+    match (role, device) {
+        ("owner", None) => Ok(true),
+        ("owner", Some(device)) => device_is_current(tx, device),
+        ("member", Some(device)) => tx.member_can_write(device, workspace),
+        _ => Ok(false),
+    }
+}
+
+/// Approval payloads for a group chat can be resolved again after a restart. Check the
+/// same instruction origin that is required when that run reads a shared folder.
+pub(crate) fn approval_input_is_current(tx: &Tx, run: &str, input: i64) -> Result<bool> {
+    let origin: Option<(String, Option<String>, String)> = tx
+        .prepare_cached(
+            "SELECT coalesce(o.role,'unknown'),o.device_id,r.workspace_id FROM runs r
+             JOIN conversations c ON c.id=r.conversation_id
+             LEFT JOIN channel_instruction_origins o ON o.run_id=r.id AND o.input_id=?2
+             WHERE r.id=?1 AND r.kind='chat' AND c.kind='group'
+               AND r.parent_run_id IS NULL AND r.root_run_id=r.id",
+        )?
+        .query_row(params![run, input], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()?;
+    match origin {
+        Some((role, device, workspace)) => instruction_is_current(tx, &workspace, &role, device.as_deref()),
+        None => Ok(true),
+    }
+}
+
 pub(crate) fn inputs_are_current(tx: &Tx, run: &crate::run::Run) -> Result<bool> {
+    use crate::run::waits::kind;
     let mut q = tx.prepare_cached(
-        "SELECT o.devices FROM run_inputs i LEFT JOIN messages m
+        "SELECT m.sender,m.device_id,o.devices FROM run_inputs i LEFT JOIN messages m
            ON m.id=i.ref AND m.conversation_id=?2 AND m.workspace_id=?3
          LEFT JOIN channel_owner_origins o ON o.message_id=m.id
-         WHERE i.run_id=?1 AND i.kind='message' AND i.ref IS NOT NULL
-           AND (m.sender='owner' OR m.id IS NULL)",
+         WHERE i.run_id=?1 AND i.kind=?4 AND i.ref IS NOT NULL",
     )?;
     // Steering is persisted before the push is acknowledged. Check those inputs
     // too, and fail closed if an input's message or authenticated origin is gone.
-    let origins = q.query_map(params![run.id, run.conversation_id, run.workspace_id], |row| {
-        row.get::<_, Option<String>>(0)
-    })?;
+    let origins =
+        q.query_map(params![run.id, run.conversation_id, run.workspace_id, kind::MESSAGE], |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?;
     for origin in origins {
-        let Some(origin) = origin? else { return Ok(false) };
-        for device in serde_json::from_str::<Vec<String>>(&origin)? {
-            if !device_is_current(tx, &device)? {
-                return Ok(false);
+        let (sender, device, owners) = origin?;
+        match (sender.as_deref(), device, owners) {
+            (Some("owner"), None, Some(owners)) => {
+                for device in serde_json::from_str::<Vec<String>>(&owners)? {
+                    if !device_is_current(tx, &device)? {
+                        return Ok(false);
+                    }
+                }
             }
+            (Some("person"), Some(device), _) if tx.member_can_write(&device, &run.workspace_id)? => (),
+            _ => return Ok(false),
         }
     }
 
-    // A resume without a message reference and a question answer in news
-    // both used to lose their origin. An empty result for those rows is not
-    // evidence that the host was the author.
+    // Every input needs authenticated provenance except the messages checked above and
+    // the engine's own status, recovery and self-check records. A generic news row can
+    // hold an answer, an edited request, or a result shaped by a person. Its reference
+    // and wording say nothing about who supplied it. Apply this to past and pending inputs.
+    // Old answers may have gone straight to a waiting tool without a news row.
     let mut q = tx.prepare_cached(
         "SELECT role,device_id FROM channel_instruction_origins WHERE run_id=?1
          UNION ALL
          SELECT 'unknown',NULL FROM run_inputs i WHERE i.run_id=?1
-           AND ((i.kind='message' AND i.ref IS NULL) OR (i.kind='news' AND i.ref GLOB 'question:*'))
+           AND NOT (i.kind=?2 AND i.ref IS NOT NULL OR i.kind IN (?3,?4,?5))
            AND NOT EXISTS (SELECT 1 FROM channel_instruction_origins o WHERE o.input_id=i.id AND o.run_id=i.run_id)
+         UNION ALL
+         SELECT 'unknown',NULL FROM approvals a WHERE a.workspace_id=?6
+           AND a.state IN ('approved','done','failed','declined')
+           AND a.actor->>'$.kind'='agent' AND a.actor->>'$.run_id'=?1
+           AND NOT EXISTS (SELECT 1 FROM run_inputs i JOIN channel_instruction_origins o
+             ON o.run_id=i.run_id AND o.input_id=i.id WHERE i.run_id=?1 AND i.ref='approval:'||a.id)
          UNION ALL
          SELECT 'unknown',NULL FROM runs r WHERE r.id=?1 AND r.goal IS NOT NULL
            AND coalesce(r.goal_by->>'$.by.kind','owner') IN ('owner','person')
            AND NOT EXISTS (SELECT 1 FROM channel_instruction_origins o WHERE o.run_id=r.id AND o.input_id IS NULL)",
     )?;
-    let origins =
-        q.query_map([&run.id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?;
+    let origins = q.query_map(
+        params![run.id, kind::MESSAGE, kind::STATUS, kind::RESUME, kind::CHECK, run.workspace_id],
+        |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
+    )?;
     for origin in origins {
-        let current = match origin? {
-            (role, None) if role == "owner" => true,
-            (role, Some(device)) if role == "owner" => device_is_current(tx, &device)?,
-            (role, Some(device)) if role == "member" => tx.member_can_write(&device, &run.workspace_id)?,
-            _ => false,
-        };
-        if !current {
+        let (role, device) = origin?;
+        if !instruction_is_current(tx, &run.workspace_id, &role, device.as_deref())? {
             return Ok(false);
         }
     }

@@ -7,16 +7,19 @@
 
 use super::{OPEN, Run, RunState, Wait, flow, get};
 use crate::mark::{inline, word};
-use chausar_kernel::approval::{self, Approval, ApprovalEvent, ApprovalMachine, ApprovalState};
+use chausar_kernel::approval::{ApprovalEvent, ApprovalMachine};
 use chausar_kernel::clock::{MINUTE, SECOND};
 use chausar_kernel::{
-    Ctx, Event, JobCtx, JobHandler, Kernel, Ms, NewJob, Outcome, Result, Setup, Subscriber, Tx, enum_col,
-    enum_str, new_id,
+    Ctx, JobCtx, JobHandler, Ms, NewJob, Outcome, Result, Setup, Tx, enum_col, enum_str, new_id,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
+
+mod approvals;
+pub use approvals::on_approval;
+pub(super) use approvals::private_results;
 
 chausar_kernel::machine! {
     /// One thing a run is waiting for.
@@ -52,11 +55,17 @@ pub mod kind {
     /// A pointer to an open question, never a message that resets the unattended turn limit.
     pub const QUESTION: &str = "teammate_question";
     pub const NEWS: &str = "news";
+    /// Engine-generated notices that carry no answer or instruction from another actor.
+    pub(crate) const STATUS: &str = "status";
     /// A task that went well. Several are delivered together.
     pub const TASK_DONE: &str = "task_done";
     pub const RESUME: &str = "resume";
     pub const CHECK: &str = "check";
 }
+
+// Held at turn zero until the decision reaches its final state. This records the
+// answer even when it is delivered directly to a tool in the current turn.
+const APPROVAL_ANSWER: &str = "approval_answer";
 
 pub fn open(c: &Connection, run: &str) -> Result<Vec<Wait>> {
     let mut q =
@@ -120,16 +129,40 @@ pub(crate) fn tell_from(
     text: &str,
     from: Option<&Ctx>,
 ) -> Result<bool> {
+    tell_with_origin(tx, run_id, kind, reference, text, from.map_or(Origin::Unrecorded, Origin::Person))
+}
+
+enum Origin<'a> {
+    Unrecorded,
+    Person(&'a Ctx),
+    ApprovalAnswer,
+}
+
+fn tell_with_origin(
+    tx: &Tx,
+    run_id: &str,
+    kind: &str,
+    reference: Option<&str>,
+    text: &str,
+    origin: Origin<'_>,
+) -> Result<bool> {
     let state: Option<String> = tx
         .query_row(&format!("SELECT state FROM runs WHERE id=? AND state IN {OPEN}"), [run_id], |r| r.get(0))
         .optional()?;
     let Some(state) = state else { return Ok(false) };
-    tx.execute(
-        "INSERT INTO run_inputs(run_id,kind,ref,text,at) VALUES(?,?,?,?,?)",
-        params![run_id, kind, reference, text, tx.now],
-    )?;
-    if let Some(c) = from {
-        crate::queue::owner_origin::save_instruction(tx, c, run_id, Some(tx.last_insert_rowid()))?;
+    let published = matches!(origin, Origin::ApprovalAnswer)
+        && tx.execute(
+            "UPDATE run_inputs SET kind=?1,text=?2,turn=NULL,at=?3 WHERE run_id=?4 AND ref=?5 AND kind=?6",
+            params![kind, text, tx.now, run_id, reference, APPROVAL_ANSWER],
+        )? > 0;
+    if !published {
+        tx.execute(
+            "INSERT INTO run_inputs(run_id,kind,ref,text,at) VALUES(?,?,?,?,?)",
+            params![run_id, kind, reference, text, tx.now],
+        )?;
+        if let Origin::Person(c) = origin {
+            crate::queue::owner_origin::save_instruction(tx, c, run_id, Some(tx.last_insert_rowid()))?;
+        }
     }
     if (state == RunState::Waiting.as_str() || state == RunState::Blocked.as_str()) && ready(tx, run_id)? {
         flow::kick(tx, run_id)?;
@@ -215,40 +248,12 @@ pub fn withdraw(tx: &Tx, run: &str, reason: &str) -> Result<()> {
     }
     Ok(())
 }
-/// Wait for an answer to a request this run made. Called when the request is made and again from
-/// its event, so a crash or a quick answer in between loses nothing.
-pub fn on_approval(tx: &Tx, a: &Approval) -> Result<()> {
-    if a.tool == crate::side_work::OP {
-        return Ok(()); // The owner can answer in chat after the current reply finishes.
-    }
-    let Some(run_id) = a.actor.agent_id().and(a.actor.run_id()) else { return Ok(()) };
-    let Ok(run) = super::get(tx, run_id) else { return Ok(()) };
-    if !run.state.is_open() {
-        return withdraw(tx, run_id, "The work has ended");
-    }
-    // The person may have answered between the call's preflight and policy asking.
-    if a.tool == crate::own::question::ANSWER && a.state == ApprovalState::Pending {
-        let key = format!("question:{}", a.input["id"].as_str().unwrap_or_default());
-        let stale: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM approvals WHERE id=? AND state='pending')
-             AND NOT EXISTS(SELECT 1 FROM run_waits WHERE workspace_id=? AND key=? AND state='open')",
-            params![a.id, a.workspace_id, key],
-            |r| r.get(0),
-        )?;
-        if stale {
-            tx.advance::<ApprovalMachine>(&a.id, ApprovalEvent::Withdraw, None)?;
-        }
-    }
-    let key = format!("approval:{}", a.id);
-    if !heard(tx, run_id, &key)? {
-        on(tx, &run, WaitKind::Approval, &key, &a.summary, None)?;
-    }
-    Ok(())
-}
 pub(super) fn heard(c: &Connection, run: &str, key: &str) -> Result<bool> {
-    Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM run_inputs WHERE run_id=? AND ref=?)", [run, key], |r| {
-        r.get(0)
-    })?)
+    Ok(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM run_inputs WHERE run_id=? AND ref=? AND kind<>?)",
+        [run, key, APPROVAL_ANSWER],
+        |r| r.get(0),
+    )?)
 }
 
 #[derive(Deserialize)]
@@ -302,27 +307,32 @@ impl JobHandler for Timer {
                 tell(
                     tx,
                     &run,
-                    kind::NEWS,
+                    kind::STATUS,
                     Some(&key),
                     "The local file request expired. No file was shared.",
                 )?;
                 return Outcome::done();
             }
-            let text = match kind.as_str() {
-                "time" => {
-                    format!("The time you were waiting for has come: {}.", inline("you, earlier", &title))
-                }
-                "provider" => {
-                    "The AI provider should be available again. Carry on from where you were.".into()
-                }
-                _ => format!(
-                    "Still nothing after the time you allowed: {}. Decide what to do without it.",
-                    inline("what you waited for", &title)
+            let (input_kind, text) = match kind.as_str() {
+                "time" => (
+                    kind::STATUS,
+                    format!("The time you were waiting for has come: {}.", inline("you, earlier", &title)),
+                ),
+                "provider" => (
+                    kind::STATUS,
+                    "The AI provider should be available again. Carry on from where you were.".into(),
+                ),
+                _ => (
+                    kind::NEWS,
+                    format!(
+                        "Still nothing after the time you allowed: {}. Decide what to do without it.",
+                        inline("what you waited for", &title)
+                    ),
                 ),
             };
             let why = if tx.now < at { "provider replaced" } else { "time" };
             tx.advance::<WaitMachine>(&id, WaitEvent::Meet, Some(why))?;
-            tell(tx, &run, kind::NEWS, Some(&id), &text)?;
+            tell(tx, &run, input_kind, Some(&id), &text)?;
             Outcome::done()
         })?;
         if local_file {
@@ -439,7 +449,7 @@ impl JobHandler for Watch {
                 .optional()?;
             if let Some(run) = run {
                 tx.advance::<WaitMachine>(&w.id, WaitEvent::Meet, None)?;
-                tell(tx, &run, kind::NEWS, Some(&w.key), &text)?;
+                tell(tx, &run, kind::STATUS, Some(&w.key), &text)?;
             }
             Ok(())
         })?;
@@ -447,122 +457,8 @@ impl JobHandler for Watch {
     }
 }
 
-const PRIVATE_READ: &str =
-    "The earlier selection is no longer available. Only list again in a new private request from the owner.";
-
-fn private_notice(a: &Approval) -> Option<&'static str> {
-    match (a.tool.as_str(), a.state) {
-        (crate::agent::profile_proposal::OP, ApprovalState::Done) => {
-            Some("The owner saved the profile changes. Do not repeat the proposal.")
-        }
-        (crate::agent::profile_proposal::OP, _) => {
-            Some("The profile proposal was not saved. Do not repeat the proposal.")
-        }
-        (crate::toolbox::FOLLOW_UPS, ApprovalState::Done) => Some(PRIVATE_READ),
-        (crate::toolbox::CHANGE_FOLLOW_UP, ApprovalState::Done) => {
-            Some("The owner approved the change and it was made. Do not repeat it.")
-        }
-        (crate::toolbox::FOLLOW_UPS | crate::toolbox::CHANGE_FOLLOW_UP, _) => {
-            Some("The private request was not completed. Do not try it again.")
-        }
-        _ => None,
-    }
-}
-
-/// Only the approval reference travels across turns. Resolve it in memory,
-/// after opening the turn, including for news requeued by crash recovery.
-pub(super) fn private_results(
-    ctx: &chausar_kernel::Ctx,
-    tx: &Tx,
-    inputs: &mut [crate::context::Told],
-) -> Result<()> {
-    for input in inputs.iter_mut().filter(|i| i.kind == kind::NEWS) {
-        let Some(id) = input.reference.as_deref().and_then(|key| key.strip_prefix("approval:")) else {
-            continue;
-        };
-        let Ok(a) = approval::get(tx, id) else {
-            // Older versions may have put the page itself in the queue.
-            input.text = "The original review is unavailable. Do not repeat the action.".into();
-            continue;
-        };
-        let Some(notice) = private_notice(&a) else { continue };
-        // Rows written before this check could include a private note even
-        // when a read was declined or a change produced no result.
-        if input.text != notice {
-            tx.execute("UPDATE run_inputs SET text=? WHERE id=?", params![notice, input.id])?;
-            input.text = notice.into();
-        }
-        if a.tool != crate::toolbox::FOLLOW_UPS || a.state != ApprovalState::Done {
-            continue;
-        }
-        input.text =
-            match ctx.k.ext::<approval::RecheckFollowUps>().and_then(|check| check.0(ctx, tx, &a).ok()) {
-                Some(value) => {
-                    let result = crate::toolbox::shown(&a.tool, &value);
-                    format!("The owner approved the read. Do not do it again. Result:\n{result}")
-                }
-                None => PRIVATE_READ.into(),
-            };
-    }
-    Ok(())
-}
-
-/// Requests hold the run that made them, and answers go back to it.
-struct Approvals;
-#[async_trait::async_trait]
-impl Subscriber for Approvals {
-    async fn on_event(&self, k: &Kernel, e: &Event) -> Result<()> {
-        let a = match k.db().read(|c| approval::get(c, &e.entity_id)) {
-            Ok(a) => a,
-            Err(_) => return Ok(()),
-        };
-        // A program's own request is answered inside the turn that is waiting for it.
-        if a.tool == crate::permit::OP {
-            return Ok(());
-        }
-        if e.kind != "state" {
-            return k.db().write(|tx| on_approval(tx, &a));
-        }
-        if a.tool == crate::side_work::OP {
-            return match a.state {
-                ApprovalState::Approved | ApprovalState::Pending => Ok(()),
-                _ => k.db().write(|tx| crate::toolbox::settle_asked(tx, &a)),
-            };
-        }
-        k.db().write(|tx| {
-            let note = a.answer_note.as_deref().filter(|n| !n.trim().is_empty()).map(|n| format!(" They added: \"{n}\"")).unwrap_or_default();
-            // Worked out from what the agent asked and from records, so it can hold anyone's words.
-            let asked = inline("your request", &a.summary);
-            let text = match a.state {
-                ApprovalState::Pending | ApprovalState::Approved => return Ok(()),
-                _ if let Some(notice) = private_notice(&a) => notice.into(),
-                ApprovalState::Done => {
-                    let result = crate::toolbox::shown(&a.tool, a.result.as_ref().unwrap_or(&Value::Null));
-                    format!("The owner said yes and it has been done: {asked}.{note} Do not do it again. Result:\n{result}")
-                }
-                ApprovalState::Failed => {
-                    let why = a.result.as_ref().and_then(|r| r["message"].as_str()).unwrap_or("it did not work");
-                    let why = inline("the error", why);
-                    let uncertain = a.result.as_ref().is_some_and(|r| r["code"] == json!("uncertain"));
-                    if uncertain {
-                        format!("The owner said yes to: {asked}. We could not confirm whether it happened ({why}). Do not repeat it. Check, or tell the owner what is unclear.")
-                    } else {
-                        format!("The owner said yes to: {asked}, but it failed: {why}{note}")
-                    }
-                }
-                ApprovalState::Declined => format!("The owner said no to: {asked}.{note} Do not look for another way to do the same thing. Carry on without it, or adjust if they said how."),
-                ApprovalState::Expired => format!("Nobody answered in time about: {asked}. It was not done."),
-                ApprovalState::Withdrawn => format!("The request was withdrawn: {asked}. It was not done."),
-            };
-            crate::toolbox::settle_asked(tx, &a)?;
-            met(tx, &format!("approval:{}", a.id), kind::NEWS, &text)?;
-            Ok(())
-        })
-    }
-}
-
 pub(crate) fn register(s: &mut Setup) {
     s.job("agents.timer", Timer);
     s.job("agents.watch", Watch);
-    s.subscribe("agents.approvals", &["approvals"], Approvals);
+    approvals::register(s);
 }

@@ -59,6 +59,10 @@ pub struct Approval {
 /// that opens the next agent turn. Never replay the stored result as news.
 pub struct RecheckFollowUps(pub fn(&Ctx, &Tx, &Approval) -> Result<Value>);
 
+/// Record who answered for a consumer of the decision, in the transaction that accepts it.
+/// The actor on the approval is the requester. Later approval events can be emitted by jobs.
+pub struct RecordAnswerOrigin(pub fn(&Ctx, &Tx, &Approval) -> Result<()>);
+
 /// `facts` as they are stored. Forgetting a person once put a mark in place of the whole stamp of
 /// their record, and such a question must still open, or the list it stands in would not: a stamp
 /// that cannot be read is left out, and with it what a yes was tied to, so it can never run.
@@ -431,8 +435,12 @@ pub async fn answer(ctx: &Ctx, a: Answer) -> Result<Approval> {
                     .priority(10),
             )?;
         }
+        let answered = get(tx, &a.id)?;
+        if let Some(record) = ctx.k.ext::<RecordAnswerOrigin>() {
+            record.0(ctx, tx, &answered)?;
+        }
         tx.wake_jobs(&format!("approval:{}", a.id))?;
-        Ok(get(tx, &a.id))
+        Ok(Ok(answered))
     })?
 }
 
