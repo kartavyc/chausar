@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { completionAt, readMentions } from "../../src/features/chat/composer-tokens";
+import type { RequestedTool } from "../../src/contracts";
+import { completionAt, readMentions, requestedSelections } from "../../src/features/chat/composer-tokens";
 import { unfinishedSearch } from "../../src/features/chat/reserved";
 
 describe("Composer tokens", () => {
@@ -53,5 +54,29 @@ describe("Composer tokens", () => {
       start: text.indexOf("@"),
       end: text.length,
     });
+  });
+
+  it("keeps both reviewed choices when the mentions match their recipient", () => {
+    const skill = { id: "skill", agent: "reviewer", name: "review", revision: "version-two" };
+    const tool: RequestedTool = {
+      agent_id: "reviewer",
+      server_id: "account",
+      access_id: "grant",
+      tool: "mcp.notes.lookup",
+      effect: "fetch",
+    };
+    const bound = {
+      to: ["reviewer"],
+      skills: ["skill"],
+      expect_skills: ["version-two"],
+      requested_tool: tool,
+    };
+    expect(requestedSelections("reviewer", ["reviewer"], skill, tool)).toEqual(bound);
+    expect(requestedSelections("reviewer", [], skill, tool)).toEqual(bound);
+    expect(requestedSelections("reviewer", ["reviewer", "helper"], skill, tool)).toBeUndefined();
+    expect(requestedSelections("reviewer", [], { ...skill, agent: "helper" }, tool)).toBeUndefined();
+    expect(requestedSelections("reviewer", [], skill, { ...tool, agent_id: "helper" })).toBeUndefined();
+    expect(requestedSelections(undefined, ["reviewer"], skill, tool)).toBeUndefined();
+    expect(requestedSelections(undefined, ["reviewer", "helper"])).toEqual({ to: ["reviewer", "helper"] });
   });
 });

@@ -1,4 +1,4 @@
-import { AtSign, BookOpen, ChevronDown, FolderOpen, Plug } from "lucide-react";
+import { AtSign, BookOpen, ChevronDown, FolderOpen, Globe, Plug, Wrench } from "lucide-react";
 import { t } from "@/i18n";
 import { Button, Menu, type MenuItem } from "@/kit";
 import { useMeetingNotes } from "./meetings";
@@ -23,11 +23,22 @@ export function ComposerTools({
   const items: MenuItem[] = [
     suggest.browse && { label: t("Browse workspace"), icon: FolderOpen, onSelect: suggest.browse },
     suggest.skills.length > 0 && { label: t("Use a skill"), icon: BookOpen, items: suggest.skills },
-    (group || suggest.canChoose) && {
+    suggest.browseTools && {
+      label: t("Choose a connected tool"),
+      icon: Wrench,
+      onSelect: suggest.browseTools,
+    },
+    (group || suggest.agents.available.length > 0) && {
       icon: AtSign,
-      label: group ? t("Bring someone in") : t("Choose a file or tool"),
+      label: t("Bring someone in"),
       disabled: sending,
       onSelect: () => suggest.open("@"),
+    },
+    suggest.canChooseTab && {
+      icon: Globe,
+      label: t("Mention a browser tab"),
+      disabled: sending,
+      onSelect: () => suggest.open("@tab:"),
     },
     suggest.connect && { label: t("Connect an app"), icon: Plug, onSelect: suggest.connect },
     meeting && { ...meeting.item, disabled: sending || voiceActive },

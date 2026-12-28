@@ -53,7 +53,21 @@ export function useToolChoice(
   const icon = <Wrench size={17} className="shrink-0 text-accent-text" aria-hidden />;
   const items: Item[] = [];
   function browse() {
-    if (target) setOpen({ store: draft, agent: target.id, term });
+    if (canChoose && !chosen) setOpen({ store: draft, agent: target.id, term });
+  }
+  function select(request: RequestedTool, edit?: { from: string; to: string }) {
+    if (!canChoose || !options.some((x) => sameTool(x.request, request))) return false;
+    const saved = draft.get();
+    if (
+      saved.tool ||
+      saved.tab ||
+      (saved.skill && saved.skill.agent !== request.agent_id) ||
+      saved.mentions?.some((mention) => mention.id !== request.agent_id) ||
+      (edit && saved.text !== edit.from)
+    )
+      return false;
+    draft.set({ ...saved, tool: request, text: edit?.to ?? saved.text });
+    return true;
   }
   if (canChoose && !chosen) {
     if (mode && !pending) {
@@ -99,6 +113,8 @@ export function useToolChoice(
     mode,
     pending: mode && pending,
     canChoose,
+    browse: canChoose && !chosen ? browse : undefined,
+    select,
     dialog:
       picker &&
       target &&
@@ -115,8 +131,7 @@ export function useToolChoice(
           close={close}
           setup={() => setOpen({ ...picker, setup: true })}
           choose={(request) => {
-            draft.set((d) => (d.tool || d.tab || d.skill ? d : { ...d, tool: request }));
-            close();
+            if (select(request)) close();
           }}
         />
       )),

@@ -1,9 +1,9 @@
 import { type KeyboardEvent, useId, useState, useEffect, useLayoutEffect, useRef } from "react";
-import { type Agent, type Skill, useOp } from "@/engine";
+import { type Agent, type Skill, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { cx, IconButton, useStore } from "@/kit";
 import { BookOpen, X } from "lucide-react";
-import { useMay } from "@/shell/role";
+import { useAgentAccess, useMay } from "@/shell/role";
 import { hasSkill } from "@/features/agents/skill-access";
 import type { DraftStore } from "./drafts";
 import { selectedSkill } from "./use-here";
@@ -36,10 +36,13 @@ export function useSuggest(
   const [composing, setComposing] = useState(false);
   const pin = useStore(draft, (d) => d.skill);
   const agents = useAgentMentions(draft, team, () => area.current?.focus());
-  const may = useMay("skills.list");
-  const skills = useOp("skills.list", {}, { enabled: may && !!target, topics: ["skills", "skill_versions"] });
+  const canChat = useAgentAccess();
+  const hasSkills = useHas("skills.list");
+  const mayListSkills = useMay("skills.list");
+  const mayUseSkill = hasSkills && mayListSkills && !!target && canChat([target.id], "chat");
+  const skills = useOp("skills.list", {}, { enabled: mayUseSkill, topics: ["skills", "skill_versions"] });
   const eligible =
-    target && target.state === "active" && !target.hidden && may
+    target && target.state === "active" && !target.hidden && mayUseSkill
       ? (skills.data ?? []).filter((s) => s.workspace_id === target.workspace_id && hasSkill(target, s))
       : [];
   const picked =
@@ -48,11 +51,16 @@ export function useSuggest(
       (s) =>
         s.id === pin.id && s.current?.id === pin.revision && s.name === pin.name && target?.id === pin.agent,
     );
+  const checkingSkill = !!pin && mayUseSkill && !skills.error && skills.isPending;
   const unavailable = !!pin && (!picked || disabled || !!skills.error);
   function select(s: Skill, next = text) {
     if (!target || pin || disabled || actions.disabled || composing || skills.error) return;
     draft.set((d) =>
-      d.text !== text || d.skill || d.tool || d.tab
+      d.text !== text ||
+      d.skill ||
+      d.tab ||
+      (d.tool && d.tool.agent_id !== target.id) ||
+      d.mentions?.some((mention) => mention.id !== target.id)
         ? d
         : { ...d, text: next, skill: selectedSkill(s, target) },
     );
@@ -95,7 +103,7 @@ export function useSuggest(
   const tools = useToolChoice(
     draft,
     target,
-    actions.direct && !pin && !tabs.chosen && !disabled,
+    actions.direct && !tabs.chosen && !disabled && (!pin || pin.agent === target?.id),
     dismissed ? undefined : mark,
     typed,
     start,
@@ -106,7 +114,13 @@ export function useSuggest(
   const blocked = unavailable || agents.blocked || tools.blocked || tabs.blocked || !!search;
   const waiting = shortcuts.waiting || tools.pending || (tabs.mode && tabs.pending);
   const canChooseSkill =
-    !pin && !tools.chosen && !tabs.chosen && !disabled && !actions.disabled && !composing && !skills.error;
+    !pin &&
+    !tabs.chosen &&
+    (!tools.chosen || tools.chosen.agent_id === target?.id) &&
+    !disabled &&
+    !actions.disabled &&
+    !composing &&
+    !skills.error;
   const options: Option[] = [];
   if (mark === "@" && !skillMode) {
     const boundAgent = pin?.agent ?? tools.chosen?.agent_id ?? tabs.chosen?.agent;
@@ -185,14 +199,11 @@ export function useSuggest(
     if (!found || draft.get().text !== text || composing) return;
     if (o.file && !actions.attach(o.file)) return;
     const next = text.slice(0, start) + o.insert + text.slice(found.end);
+    if (o.request && !tools.select(o.request, { from: text, to: next })) return;
     if (!o.dialog) place(next, start + o.insert.length);
     if (o.tab)
       draft.set((d) =>
         d.skill || d.tool || d.tab || d.text !== text ? d : { ...d, tab: o.tab, text: next },
-      );
-    else if (o.request)
-      draft.set((d) =>
-        d.skill || d.tool || d.tab || d.text !== text ? d : { ...d, tool: o.request, text: next },
       );
     else if (o.skill) select(o.skill, next);
     else if (o.agent) {
@@ -202,7 +213,7 @@ export function useSuggest(
           ? d
           : { ...d, text: next, mentions: [...(d.mentions ?? []), agent] },
       );
-    } else setText(next);
+    } else if (!o.request) setText(next);
     o.pick?.();
   };
   return {
@@ -213,7 +224,8 @@ export function useSuggest(
     composing,
     setComposing,
     tabs,
-    canChoose: (tools.canChoose && !tools.chosen) || tabs.canChoose,
+    canChooseTab: tabs.canChoose && !tabs.chosen,
+    browseTools: !actions.disabled && !composing ? tools.browse : undefined,
     unfinished: search &&
       !(
         start === search.start &&
@@ -277,7 +289,9 @@ export function useSuggest(
         <BookOpen size={15} aria-hidden className="shrink-0 text-accent-text" />
         <span className="min-w-0 flex-1 break-words" role="status">
           {t("Requested skill")} · <strong>{pin.name}</strong>
-          {unavailable ? (
+          {checkingSkill ? (
+            <span className="block text-xs text-mute">{t("Checking this skill…")}</span>
+          ) : unavailable ? (
             <span className="block text-xs text-wait-strong">
               {t("This skill changed or is unavailable here. Remove it to continue.")}
             </span>

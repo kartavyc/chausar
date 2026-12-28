@@ -52,6 +52,7 @@ import type { Selection } from "@/features/computer/start";
 import { ChatComputer } from "@/features/computer/chat";
 import { BrowserBeside } from "@/features/browser/beside";
 import { reviewAgentMentions } from "./mention-review";
+import { requestedSelections } from "./composer-tokens";
 import { channelRecoveryError, type DraftAttempt } from "./channel-send-receipt";
 export { useDraftText, useSetDraft } from "./drafts";
 export type Draft = {
@@ -185,7 +186,8 @@ export function Composer({
       : undefined;
   const clearReply = () => draftSource.set((d) => ({ ...d, replyTo: undefined }));
   const tray = useAttachments(draftSource, draftKey, !!scratch);
-  const { files, add, attach, attachments, ready, uploading, failed, hasLocal } = tray;
+  const { files, add, attach, attachments, ready, uploading, failed, hasLocal, allowed } = tray;
+  const filesBlocked = !allowed && files.length > 0;
   const owner = useOwner();
   // Native text stays with this composer in this window until Send.
   const [pickedElement, setPickedElement] = useState<{ key: string; lines: string[] }>();
@@ -244,8 +246,7 @@ export function Composer({
       area.current?.focus();
     },
   });
-  // Keep a selected skill attached to one reviewed agent. An @mention must
-  // never silently add another recipient to a skill request.
+  // A skill or tool binds to the one reviewed agent for this chat.
   const targets =
     conversation && conversation.kind !== "group" && conversation.agent_ids.length === 1
       ? team
@@ -255,6 +256,7 @@ export function Composer({
           ? recipients
           : undefined;
   const target = targets?.length === 1 ? targets[0] : undefined;
+  const to = mentioned.length ? mentioned : team.filter((a) => mentions(text, a.name)).map((a) => a.id);
   const quote = (words: string) => {
     draftSource.set((d) => ({ ...d, text: quotedDraft(d.text, words) }));
     requestAnimationFrame(() => area.current?.focus());
@@ -267,11 +269,7 @@ export function Composer({
     aside.enabled,
     draftSource,
     target,
-    side ||
-      sending ||
-      (mentioned.length
-        ? mentioned.some((id) => id !== target?.id)
-        : team.some((a) => a.id !== target?.id && mentions(text, a.name))),
+    side || sending || to.some((id) => id !== target?.id),
     {
       attach,
       quote,
@@ -318,6 +316,9 @@ export function Composer({
     (r) => r.state === "working" && r.requested_by && !mine(r.requested_by),
   );
   const tab = suggest.tabs.chosen;
+  const request = requestedSelections(target?.id, to, suggest.pin, suggest.tool);
+  const selectionBlocked = suggest.blocked || filesBlocked;
+  const blocked = selectionBlocked || !request;
   const canSteer =
     !tab && !element && working && !files.length && !side && !otherRequest && !suggest.pin && !suggest.tool;
   const save =
@@ -378,11 +379,12 @@ export function Composer({
     if (
       waiting ||
       draftSource.get() !== draft ||
-      (computer && (tab || element || mentioned.length)) ||
-      (route && (element || mentioned.length)) ||
+      (computer && (tab || element || mentioned.length || suggest.pin || suggest.tool)) ||
+      (route && (element || mentioned.length || suggest.pin || suggest.tool)) ||
       replyBlocked ||
       empty ||
-      suggest.blocked ||
+      selectionBlocked ||
+      !request ||
       suggest.composing ||
       failed ||
       uploading ||
@@ -392,7 +394,6 @@ export function Composer({
     )
       return;
     const now = other ? (mode === "steer" ? "queue" : "steer") : mode;
-    const to = mentioned.length ? mentioned : team.filter((a) => mentions(text, a.name)).map((a) => a.id);
     if (side) {
       aside.open(isSide(text) ? text.trim().slice(4).trim() : text.trim(), area.current);
       setText("");
@@ -421,12 +422,8 @@ export function Composer({
           ? { to: [tab.agent] }
           : computer
             ? { to: [computer.id], computer: computer.selection }
-            : suggest.pin
-              ? { to: [suggest.pin.agent], skills: [suggest.pin.id], expect_skills: [suggest.pin.revision] }
-              : suggest.tool
-                ? { to: [suggest.tool.agent_id], requested_tool: suggest.tool }
-                : { to }),
-        ...(mentioned.length > 0 && { to, explicitTo: true }),
+            : request),
+        ...(mentioned.length > 0 && { explicitTo: true }),
         reply_to: replyTo,
         returnTo: withResult ? returnTo : undefined,
         ...(!conversationId && owner && choice ? { choice } : {}),
@@ -704,7 +701,7 @@ export function Composer({
             kind="ghost"
             size="sm"
             className="mx-2 mt-1 self-start"
-            disabled={waiting || suggest.blocked || failed || uploading || sending}
+            disabled={waiting || blocked || failed || uploading || sending}
             onClick={() => void send(false, undefined, true)}
           >
             {t("Send and post result in main chat")}
@@ -729,7 +726,7 @@ export function Composer({
             }
           >
             <IconButton
-              disabled={side}
+              disabled={side || !allowed}
               icon={Paperclip}
               label={t("Attach files")}
               plainTip
@@ -858,9 +855,7 @@ export function Composer({
               <IconButton
                 icon={UsersRound}
                 label={t("Review who will answer")}
-                disabled={
-                  sending || waiting || replyBlocked || suggest.blocked || failed || uploading || sideBlocked
-                }
+                disabled={sending || waiting || replyBlocked || blocked || failed || uploading || sideBlocked}
                 onClick={() => void send(false, undefined, false, true)}
               />
             )}
@@ -872,7 +867,7 @@ export function Composer({
                 waiting ||
                 empty ||
                 replyBlocked ||
-                suggest.blocked ||
+                blocked ||
                 suggest.composing ||
                 failed ||
                 uploading ||

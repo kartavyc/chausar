@@ -11,6 +11,9 @@ export const suggestHi = {
   "That choice is no longer available. Press Escape to close the list.":
     "वह विकल्प अब उपलब्ध नहीं है। सूची बंद करने के लिए Escape दबाएँ।",
   "Choose a skill or remove the unfinished search.": "कौशल चुनें या अधूरी खोज हटाएँ।",
+  "Checking this skill…": "इस कौशल की जाँच हो रही है…",
+  "You can’t share attachments here. Remove them before sending.":
+    "आप यहाँ फ़ाइलें साझा नहीं कर सकते। भेजने से पहले उन्हें हटाएँ।",
   "Remove agent mentions before asking a side question.": "अलग से सवाल पूछने से पहले एजेंटों के उल्लेख हटाएँ।",
   "Choose a tool or remove the unfinished search.": "टूल चुनें या अधूरी खोज हटाएँ।",
   "Attach a file or remove the unfinished search.": "फ़ाइल जोड़ें या अधूरी खोज हटाएँ।",
@@ -20,7 +23,6 @@ export const suggestHi = {
   "Change tool": "टूल बदलें",
   "The requested tool or account changed. Check it before retrying.":
     "चुना हुआ टूल या खाता बदल गया है। फिर से कोशिश करने से पहले जाँचें।",
-  "Choose a file or tool": "फ़ाइल या टूल चुनें",
   "Requested tool": "चुना हुआ टूल",
   "Browse connected tools": "जुड़े हुए टूल देखें",
   "Check the list again": "सूची फिर से जाँचें",

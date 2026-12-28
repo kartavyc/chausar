@@ -7,6 +7,7 @@ import {
   useCall,
   useCurrentServer,
   useFiles,
+  useOp,
   useWorkspace,
 } from "@/engine";
 import { t } from "@/i18n";
@@ -61,6 +62,8 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
   const server = useCurrentServer();
   const workspace = useWorkspace();
   const call = useCall();
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  const allowed = !!me.data && !me.error && me.data.agents == null;
   const audience = useAudiences();
   const [saving, setSaving] = useState(false);
   const here = audience.data?.find((a) => a.workspace_id === workspace.id);
@@ -131,6 +134,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
     }
   };
   function retry(item: Attached) {
+    if (!allowed) return;
     const live = source.get().files.find((f) => f.key === item.key);
     if (
       !live?.failed ||
@@ -144,6 +148,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
     void start(live, audience.refetch());
   }
   const add = (list: Iterable<File>, screen = false) => {
+    if (!allowed) return false;
     // Never upgrade a staged file to automatic upload after access changes.
     const auto = automatic && !screen;
     let fresh: ReturnType<typeof audience.refetch> | undefined;
@@ -177,6 +182,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
     return true;
   };
   async function drop(path: string) {
+    if (!allowed) return;
     if (source.get().files.length >= maxFiles) {
       toast(limit());
       return;
@@ -245,6 +251,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
     }
   }
   const attach = (file: StoredFile) => {
+    if (!allowed) return false;
     const current = source.get().files;
     if (file.workspace_id !== workspace.id || file.state !== "live" || file.draft || file.withheld)
       return false;
@@ -278,11 +285,24 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
   };
   const attachments = async () => {
     if (!files.length) return { files: [] };
+    if (!allowed) throw new EngineError({ code: "denied", message: attachmentAccess() });
     if (files.length > maxFiles) throw new EngineError({ code: "invalid_input", message: limit() });
     const expected = [];
     for (const entry of files) {
       const pinned = entry.file;
-      const current = pinned ? await call("files.get", { id: pinned.id }) : await uploadLocal(entry);
+      const changed = () =>
+        new EngineError({
+          code: "conflict",
+          message: t("The file {name} changed or was removed. Check it and attach it again.", {
+            name: entry.name,
+          }),
+        });
+      const current = pinned
+        ? await call("files.get", { id: pinned.id }).catch((error: unknown) => {
+            const code = asError(error).code;
+            throw code === "not_found" || code === "denied" ? changed() : error;
+          })
+        : await uploadLocal(entry);
       if (
         current.workspace_id !== workspace.id ||
         current.state !== "live" ||
@@ -291,12 +311,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
             current.version !== pinned.version ||
             current.sha256 !== pinned.sha256))
       ) {
-        throw new EngineError({
-          code: "conflict",
-          message: t("The file {name} changed or was removed. Check it and attach it again.", {
-            name: entry.name,
-          }),
-        });
+        throw changed();
       }
       if (current.draft || current.withheld)
         throw new EngineError({ code: "conflict", message: t("This file is not ready to share.") });
@@ -305,6 +320,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
     return { files: expected.map((f) => f.id), expect_files: expected };
   };
   const saveFiles = async () => {
+    if (!allowed) return;
     setSaving(true);
     try {
       for (const item of files) if (item.local && !item.local.screen) await uploadLocal(item);
@@ -325,6 +341,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
   };
   return {
     files,
+    allowed,
     retry,
     sendingFile: sendingFile?.draft === draft ? sendingFile : undefined,
     add,
@@ -343,8 +360,10 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
   };
 }
 
+const attachmentAccess = () => t("You can’t share attachments here. Remove them before sending.");
+
 export function AttachmentTray({ state, busy }: { state: ReturnType<typeof useAttachments>; busy: boolean }) {
-  const { files, saving, uploading, remove, saveFiles } = state;
+  const { files, allowed, saving, uploading, remove, saveFiles } = state;
   const workspace = useWorkspace();
   const sending = state.sendingFile;
   const progress =
@@ -360,6 +379,11 @@ export function AttachmentTray({ state, busy }: { state: ReturnType<typeof useAt
   return (
     <div className="space-y-2 px-3 pt-3">
       {progress}
+      {!allowed && (
+        <p role="status" className="text-sm text-wait-strong">
+          {attachmentAccess()}
+        </p>
+      )}
       {files.length > maxFiles ? (
         <p role="alert">{limit()}</p>
       ) : (
@@ -392,7 +416,7 @@ export function AttachmentTray({ state, busy }: { state: ReturnType<typeof useAt
               </span>
             </span>
             {f.local && <span className="text-xs text-fg2">{t("On device")}</span>}
-            {f.failed && f.transfer && (
+            {allowed && f.failed && f.transfer && (
               <Button
                 size="sm"
                 kind="ghost"
@@ -414,7 +438,7 @@ export function AttachmentTray({ state, busy }: { state: ReturnType<typeof useAt
           </li>
         ))}
       </ul>
-      {staged && (
+      {allowed && staged && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="min-w-44 flex-1 text-xs text-fg2" role="status">
             {t(

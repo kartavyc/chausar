@@ -1,4 +1,29 @@
+import type { RequestedTool } from "@/contracts";
+import type { DraftSkill } from "./use-here";
+
 export type AgentMention = { id: string; label: string; name?: string };
+
+/** Both choices bind to the same recipient. Never replace an explicit recipient with a saved choice. */
+export function requestedSelections(
+  agent: string | undefined,
+  to: string[],
+  skill?: DraftSkill,
+  tool?: RequestedTool,
+): { to: string[]; skills?: string[]; expect_skills?: string[]; requested_tool?: RequestedTool } | undefined {
+  if (!skill && !tool) return { to };
+  if (
+    !agent ||
+    (skill && skill.agent !== agent) ||
+    (tool && tool.agent_id !== agent) ||
+    to.some((id) => id !== agent)
+  )
+    return;
+  return {
+    to: [agent],
+    ...(skill && { skills: [skill.id], expect_skills: [skill.revision] }),
+    ...(tool && { requested_tool: tool }),
+  };
+}
 
 /** Keep invalid saved references visible and blocked until removed. */
 export function readMentions(value: unknown): AgentMention[] | undefined {
