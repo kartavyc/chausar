@@ -131,7 +131,7 @@ Who wrote what: every message's words come from the playbook's own templates, fi
 
 > Hello Anita Pillai,
 >
-> This is your first report. It covers everything we recorded since you started with us, up to 17 December 2026.
+> This first report covers appointments we tracked from the start of your reminder service through 17 December 2026.
 >
 > - Appointments that took place: 2
 > - Cancelled in advance: 2

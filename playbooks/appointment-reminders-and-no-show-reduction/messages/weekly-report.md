@@ -10,7 +10,7 @@ variables: [fields, params, metrics, report, today]
 ---
 Hello {{ fields.contact_name? }},
 
-{{#if report.first}}This is your first report. It covers everything we recorded since you started with us, up to {{ date(report.to) }}.{{else}}This report covers everything recorded from your last report on {{ date(report.last_on) }} up to {{ date(report.to) }}.{{/if}}
+{{#if report.first}}This first report covers appointments we tracked from the start of your reminder service through {{ date(report.to) }}.{{else}}Here are the appointment outcomes recorded since your {{ date(report.last_on) }} report, through {{ date(report.to) }}.{{/if}}
 
 - Appointments that took place: {{ coalesce(metrics.appointments_held, 0) }}
 - Cancelled in advance: {{ coalesce(metrics.cancellations, 0) }}
