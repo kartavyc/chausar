@@ -125,7 +125,9 @@ async fn filters_before_paging_with_inclusive_start_and_exclusive_end() {
     assert_eq!(names(&page), ["Report before end", "REPORT at same time"]);
     assert_eq!(page["items"][1]["message_id"], anchor);
     assert_eq!(page["items"][1]["conversation_id"], a);
-    assert_eq!(page["items"][1]["target"], json!({"kind":"table","part":0,"path":[1]}));
+    let expected = br#"["REPORT at same time",{"type":"table","columns":[{"key":"count","label":"Count","numeric":true}],"rows":[]}]"#;
+    let digest = hex::encode(Sha256::digest(expected));
+    assert_eq!(page["items"][1]["target"], json!({"kind":"table","part":0,"path":[1],"sha256":digest}));
 
     // A backdated insertion and erasing the anchor must neither shift nor break the next page.
     reply(&owner, &a, &sender, START, vec![table("Report added after paging")], None);
