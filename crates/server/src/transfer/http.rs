@@ -1,7 +1,7 @@
 //! The file itself goes over plain HTTP, streamed, never through an operation's input:
 //!
-//! - `GET /transfer/out/{token}`: download a file `transfer.export` made. The token is a one-time
-//!   capability; only its hash is kept.
+//! - `GET /transfer/out/{token}`: a resumable workspace file or a single-use server ZIP.
+//!   Only the hash of the download capability is kept.
 //! - `POST /transfer/in` with header `x-chausar-size: <bytes>` starts an upload and returns its id;
 //!   `PUT /transfer/in/{id}?offset=<n>` sends more from where it stopped; `GET /transfer/in/{id}`
 //!   says how much has arrived. The owner only.
@@ -66,7 +66,8 @@ async fn download(
                 .recovery("Export the workspace again."),
         ));
     };
-    let mut f = tokio::fs::File::open(super::path_of(&app.k, &id)?).await.map_err(Error::from)?;
+    let path = super::path_of(&app.k, &id)?;
+    let mut f = tokio::fs::File::open(&path).await.map_err(Error::from)?;
     if let Some(device) = name.strip_prefix("instance:") {
         // A small ZIP has no resume protocol. Consume the link once, after rechecking a
         // joined owner's device in the same transaction. Workspace downloads still resume.
@@ -81,6 +82,8 @@ async fn download(
             }
             Ok(())
         })?;
+        // The open handle lasts for the response. Tidy retries if removal has to wait.
+        let _ = tokio::fs::remove_file(&path).await;
         let body = Body::from_stream(tokio_util::io::ReaderStream::new(f));
         return Ok((
             [
@@ -158,9 +161,11 @@ async fn start(
         )?;
         Ok(())
     })?;
-    tokio::fs::File::create(super::path_of(&app.k, &id)?.with_extension("part"))
-        .await
-        .map_err(Error::from)?;
+    let mut options = tokio::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    options.open(super::path_of(&app.k, &id)?.with_extension("part")).await.map_err(Error::from)?;
     let got = append(&app, &id, 0, body).await?;
     Ok(Json(json!({ "ok": { "id": id, "size": size, "received": got } })))
 }
@@ -232,4 +237,41 @@ async fn append(app: &App, id: &str, offset: u64, body: Body) -> Result<u64, Api
         app.k.db().write(|tx| Ok(tx.execute("UPDATE transfer_files SET done=1 WHERE id=?", [id])?))?;
     }
     Ok(n)
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn instance_download_is_single_use_and_checks_the_exporting_device_again() {
+    use crate::{OwnerToken, ServerModule, transfer};
+    use chausar_kernel::{Clock, testkit};
+    let k = testkit::open(
+        testkit::temp_home(),
+        Clock::manual(testkit::START),
+        vec![Box::new(ServerModule::default())],
+    );
+    let app = App { k: k.clone(), gate: std::sync::Arc::new(OwnerToken("fixture".into())) };
+    let id = new_id("xfr");
+    std::fs::write(transfer::path_of(&k, &id).unwrap(), b"sample").unwrap();
+    let token = k.db().write(|tx| {
+        tx.execute("INSERT INTO devices(id,name,role,token_hash,created_at) VALUES('desk','Desk','owner','fixture',0)",[])?;
+        tx.execute("INSERT INTO transfer_files(id,direction,name,size,done,created_at,expires_at)
+                    VALUES(?,'out','instance:desk',6,1,?,?)",params![id,tx.now,tx.now+1000])?;
+        transfer::out_token(tx,&id)
+    }).unwrap();
+    let get = || download(State(app.clone()), Path(token.clone()), HeaderMap::new());
+    let role = |value: &str| {
+        k.db()
+            .write(|tx| {
+                tx.execute("UPDATE devices SET role=? WHERE id='desk'", [value])?;
+                Ok(())
+            })
+            .unwrap()
+    };
+    role("member");
+    assert!(get().await.is_err());
+    role("owner");
+    let response = get().await.map_err(|e| e.0).unwrap();
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/zip");
+    assert_eq!(axum::body::to_bytes(response.into_body(), 6).await.unwrap().as_ref(), b"sample");
+    assert!(get().await.is_err());
 }

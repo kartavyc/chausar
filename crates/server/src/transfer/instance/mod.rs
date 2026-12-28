@@ -167,8 +167,8 @@ fn upload(c: &Ctx, db: &Connection, id: &str) -> Result<usize> {
     let size: Option<i64> = db
         .query_row(
             "SELECT size FROM transfer_files WHERE id=? AND direction='in' AND done=1 AND expires_at>?
-         AND (name=? OR name='file')",
-            params![id, c.k.now(), tag],
+         AND (name=? OR (name='file' AND ? IS NULL))",
+            params![id, c.k.now(), tag, c.authenticated_device()],
             |r| r.get(0),
         )
         .optional()?;
@@ -237,8 +237,11 @@ fn apply(c: Ctx, input: InstanceApply) -> Result<InstanceApplied> {
     let ws = c.workspace()?;
     let id = &input.file_id;
     let received = Received::load(&c, &bridge, id)?;
+    if input.keys.len() > received.doc.agents.len() {
+        return Err(stale());
+    }
     let keys: BTreeSet<_> = input.keys.iter().collect();
-    if keys.len() != input.keys.len() || keys.len() > received.doc.agents.len() {
+    if keys.len() != input.keys.len() {
         return Err(stale());
     }
     let result = c.write(|tx| {

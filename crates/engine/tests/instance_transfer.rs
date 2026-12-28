@@ -69,6 +69,18 @@ fn joined(k: &Kernel) -> Ctx {
     testkit::owner(k).with_device(Some("desk"), true).with_remote_origin(true)
 }
 
+// Keep the upload owner marker used by the HTTP transfer transport, without opening a listener.
+fn upload_to_desk(k: &Kernel, path: &std::path::Path) -> String {
+    let id = transfer::receive_file(k, path).unwrap();
+    k.db()
+        .write(|tx| {
+            tx.execute("UPDATE transfer_files SET name='upload:desk' WHERE id=?", [&id])?;
+            Ok(())
+        })
+        .unwrap();
+    id
+}
+
 fn choice(id: &str, preview: &Value) -> Value {
     let writer = preview["agents"].as_array().unwrap().iter().find(|a| a["name"] == "Writer").unwrap();
     json!({"file_id":id,"seen":preview["seen"],"keys":[writer["key"]],"include_settings":true})
@@ -142,7 +154,7 @@ async fn review_binds_bytes_destination_device_and_absent_settings_and_failure_r
     let (_, path) = export(&source).await;
     let to = engine();
     let dest = joined(&to);
-    let id = transfer::receive_file(&to, &path).unwrap();
+    let id = upload_to_desk(&to, &path);
     let preview = ok(&dest, PREVIEW, json!({"file_id":id})).await;
     let input = choice(&id, &preview);
     let ws = ok(&dest, "workspaces.create", json!({"name":"Other","kind":"business"})).await;
@@ -178,7 +190,7 @@ async fn no_delegated_authority_or_revoked_device_can_read_or_apply_a_transfer()
     let owner = joined(&k);
     let a = setup(&owner).await;
     let (_, path) = export(&owner).await;
-    let id = transfer::receive_file(&k, &path).unwrap();
+    let id = upload_to_desk(&k, &path);
     let p = ok(&owner, PREVIEW, json!({"file_id":id})).await;
     let apply = choice(&id, &p);
     k.db()
