@@ -702,6 +702,12 @@ export type AllowIn = {
   allowed?: boolean;
 };
 
+export type AllowMemoryAi = {
+  /** An allowed account and one of its listed models, both named. */
+  choice: Choice;
+  seen: string;
+};
+
 export type Allowance = {
   connection_id: string;
   /** Whether the service charges per call at all. */
@@ -5167,6 +5173,8 @@ export type EnableReviews = {
   reserve_percent?: number;
   /** Separate consent to post suggestions into opted-in chats. */
   suggest_in_chat?: boolean;
+  /** Separate consent to send finished replies to another account for memory reviews. None keeps them on the agent's own AI. */
+  memory_ai?: AllowMemoryAi | null;
 };
 
 export type Encoding = "text" | "base64";
@@ -9577,6 +9585,14 @@ export type Memory = {
   used_at?: number | null;
   created_at: number;
   updated_at: number;
+};
+
+export type MemoryAiStatus = {
+  /** The saved separate AI. None means the agent's own. */
+  choice?: Choice | null;
+  needs_consent: boolean;
+  /** The AI asked about, or the saved one. None when it cannot be used here. */
+  selection?: ReviewSelection | null;
 };
 
 export type MemoryAllowanceFor = {
@@ -14073,6 +14089,8 @@ export type ReadProjectFile = {
 
 export type ReadReviews = {
   agent_id?: string | null;
+  /** A separate AI the owner is considering for memory reviews. */
+  memory_ai?: Choice | null;
 };
 
 export type ReadRules = {
@@ -15151,6 +15169,7 @@ export type ReviewStatus = {
   suggest_in_chat: boolean;
   needs_consent: boolean;
   selection?: ReviewSelection | null;
+  memory_ai: MemoryAiStatus;
 };
 
 export type ReviewTeamRemoval = {
