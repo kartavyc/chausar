@@ -71,7 +71,12 @@ pub(super) async fn facts(c: Ctx, value: Value) -> Facts {
         return Facts::default();
     }
     // Read membership and the task recipient together using the same grant resolver as dispatch.
-    let result = c.k.db().write(|tx| review(&c, tx, &op::parse(value)?));
+    let result = c.k.db().write(|tx| {
+        let facts = review(&c, tx, &op::parse(value.clone())?)?;
+        let run_id = c.actor.run_id().ok_or_else(routing::changed)?;
+        queue::spoken::check(tx, run_id, c.approval(), &value)?;
+        Ok(facts)
+    });
     result.unwrap_or_else(|e| Facts { unread: Some(e), ..Default::default() })
 }
 
@@ -103,5 +108,5 @@ pub(super) fn check(c: &Ctx, tx: &Tx, i: &TaskDelegate) -> Result<()> {
     } else if !run::holds(tx, run_id, run::get(tx, run_id)?.turn)? {
         return Err(Error::new(Code::Cancelled, "This work was stopped."));
     }
-    Ok(())
+    queue::spoken::hand_over(tx, run_id, c.approval())
 }

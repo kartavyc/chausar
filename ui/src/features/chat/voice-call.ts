@@ -192,6 +192,7 @@ export function useVoiceCall(
     ctl: AbortController,
     addressed?: { id: string; name: string },
     voice?: () => VoiceClip | undefined,
+    spoken = true,
   ) => {
     ctl.signal.throwIfAborted();
     await finish();
@@ -230,10 +231,17 @@ export function useVoiceCall(
           text: words,
           expected_agents: incomingAgent ? [incomingAgent] : undefined,
           to: incomingAgent ? [incomingAgent] : addressed ? [addressed.id] : undefined,
+          ...(spoken && { spoken }),
         });
       } else {
         await startChat(
-          { text: words, files: [], to: addressed ? [addressed.id] : [], choice: target.choice ?? undefined },
+          {
+            text: words,
+            files: [],
+            to: addressed ? [addressed.id] : [],
+            choice: target.choice ?? undefined,
+            spoken,
+          },
           target.recipients.map((a) => a.id),
           {
             signal: ctl.signal,
@@ -269,7 +277,7 @@ export function useVoiceCall(
       ctl.signal.throwIfAborted();
       setAfter(recent[0]?.seq ?? 0);
     }
-    await deliver(words, performance.now(), ctl);
+    await deliver(words, performance.now(), ctl, undefined, undefined, false);
   };
   const begin = async (
     consent: VoiceStatus,

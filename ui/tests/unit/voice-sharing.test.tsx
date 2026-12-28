@@ -119,7 +119,10 @@ it("sends only words by default, even with a capable model, and offers no choice
   expect(sharing.approved).toBeUndefined();
   await begin();
   await say("कल क्या है?");
-  expect(call).toHaveBeenLastCalledWith("messages.send", expect.objectContaining({ text: "कल क्या है?" }));
+  expect(call).toHaveBeenLastCalledWith(
+    "messages.send",
+    expect.objectContaining({ text: "कल क्या है?", spoken: true }),
+  );
   expect(call.mock.calls.at(-1)?.[1]).not.toHaveProperty("audio");
   await act(() => root.render(<Call owner={false} />));
   expect(sharing.available).toBeNull();
@@ -199,6 +202,7 @@ it("sends only text if consent is withdrawn while the new room is being created"
     expect.objectContaining({
       conversation_id: created.id,
       text: "Check tomorrow.",
+      spoken: true,
     }),
   );
   expect(call.mock.calls.at(-1)?.[1]).not.toHaveProperty("audio");
@@ -246,4 +250,5 @@ it("drops an unfinished clip when muted and keeps typed turns text-only", async 
   await act(() => voice.typeTurn("लिखा हुआ।"));
   expect(call).toHaveBeenLastCalledWith("messages.send", expect.objectContaining({ text: "लिखा हुआ।" }));
   expect(call.mock.calls.at(-1)?.[1]).not.toHaveProperty("audio");
+  expect(call.mock.calls.at(-1)?.[1]).not.toHaveProperty("spoken");
 });

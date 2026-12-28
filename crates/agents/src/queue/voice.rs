@@ -228,6 +228,7 @@ async fn send(c: Ctx, i: VoiceMessage) -> Result<MessageSent> {
         expected_agents: Some(vec![i.recipient.agent_id.clone()]),
         to: vec![i.recipient.agent_id.clone()],
         mode: Some(SendMode::Queue),
+        spoken: true,
         ..Default::default()
     };
     let binding = Binding {

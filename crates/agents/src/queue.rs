@@ -30,6 +30,7 @@ pub(crate) mod owner_origin;
 pub(crate) mod request;
 mod route;
 mod skills;
+pub(crate) mod spoken;
 mod steering;
 pub(crate) mod voice;
 pub(crate) use handoff::pass_floor;
@@ -101,6 +102,9 @@ pub struct MessageSend {
     pub requested_tool: Option<RequestedTool>,
     /// Agents it is for. Leave empty to go by @names in the text.
     pub to: Vec<String>,
+    /// Said during a live voice call. Each such message can start one background task at most.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub spoken: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -146,17 +150,21 @@ pub struct QueuedMessage {
     to: Vec<String>,
     #[serde(skip)]
     follow_up: Option<String>,
+    #[serde(skip)]
+    spoken: bool,
 }
 
 #[derive(Serialize, Deserialize)]
 struct QueuedSender(
     Option<Actor>,
     Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] Option<String>,
+    // Always written, so that what follows keeps its place.
+    #[serde(default)] Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")] bool,
 );
 
 fn load(r: &Row) -> rusqlite::Result<QueuedMessage> {
-    let QueuedSender(actor, to, follow_up) = json_col(r, "sender")?;
+    let QueuedSender(actor, to, follow_up, spoken) = json_col(r, "sender")?;
     let actor = actor.ok_or(rusqlite::Error::InvalidQuery)?;
     let (skills, expect_skills, requested_tool) = json_col::<skills::Saved>(r, "skills")?.parts();
     let reason: String = r.get("reason")?;
@@ -178,6 +186,7 @@ fn load(r: &Row) -> rusqlite::Result<QueuedMessage> {
         owner_devices: json_col(r, "owner_devices")?,
         to,
         follow_up,
+        spoken,
     })
 }
 fn list(c: &Connection, conversation: &str) -> Result<Vec<QueuedMessage>> {
@@ -419,6 +428,8 @@ fn put_request(tx: &Tx, c: &Conversation, m: &QueuedMessage, sender: &Sender) ->
     owner_origin::save_message(tx, &m.id, m.owner_devices.as_deref())?;
     if let Some(pin) = &m.requested_tool {
         request::remember(tx, &m.id, pin)?;
+    } else if m.spoken {
+        spoken::mark(tx, &m.id)?;
     }
     conversation::title_from(tx, &c.id, &m.text)
 }
@@ -626,6 +637,7 @@ async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
         owner_devices: owner_origin::authenticated(c),
         to: i.to,
         follow_up: None,
+        spoken: i.spoken,
     })
 }
 
@@ -894,7 +906,7 @@ fn enqueue(tx: &Tx, ws: &str, m: &QueuedMessage, recipients: &[String], reason: 
     tx.execute(
         "INSERT INTO queued_messages(id,workspace_id,conversation_id,position,text,files,skills,reply_to,sender,reason,state,created_at,updated_at)
          VALUES(?1,?2,?3,(SELECT coalesce(max(position),0)+1 FROM queued_messages WHERE conversation_id=?3),?4,?5,?6,?7,?8,?9,'waiting',?10,?10)",
-        params![m.id, ws, m.conversation_id, m.text, serde_json::to_string(&m.files)?, serde_json::to_string(&skills::Saved::for_queue(m))?, m.reply_to, serde_json::to_string(&QueuedSender(m.actor.clone(), recipients.to_vec(), m.follow_up.clone()))?, reason, tx.now],
+        params![m.id, ws, m.conversation_id, m.text, serde_json::to_string(&m.files)?, serde_json::to_string(&skills::Saved::for_queue(m))?, m.reply_to, serde_json::to_string(&QueuedSender(m.actor.clone(), recipients.to_vec(), m.follow_up.clone(), m.spoken))?, reason, tx.now],
     )?;
     owner_origin::save_queue(tx, &m.id, m.owner_devices.as_deref())?;
     changed(tx, ws, &m.conversation_id)

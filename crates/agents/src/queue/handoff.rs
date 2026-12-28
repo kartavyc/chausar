@@ -200,6 +200,7 @@ pub(crate) fn pass_floor(tx: &Tx, run: &Run) -> Result<()> {
             owner_devices: None,
             to: held,
             follow_up: None,
+            spoken: false,
         };
         enqueue(tx, &chat.workspace_id, &queued, &queued.to, LIMIT)?;
         tx.advance::<QueueMachine>(&queued.id, QueueEvent::Stop, None)?;

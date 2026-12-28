@@ -551,6 +551,10 @@ export const hi: Words = {
   "Choose a new task that can start right away.": "ऐसा नया काम चुनें जो तुरंत शुरू हो सके।",
   "The teammate can keep working after this reply. Follow the result in the chat’s background tasks.":
     "इस जवाब के बाद भी साथी काम जारी रख सकता है। नतीजा चैट में साथ चल रहे कामों में देखें।",
+  "This spoken request already has a background task.":
+    "बोलकर दिए गए इस अनुरोध के लिए साथ चलने वाला काम पहले ही शुरू हो चुका है।",
+  "Follow that task in the chat. Say something new to start another.":
+    "चैट में उसी काम की प्रगति देखें। दूसरा काम शुरू करने के लिए कुछ नया बोलें।",
   "Background tasks in this chat": "इस चैट के साथ चलने वाले काम",
   "Check replies before marking work finished": "काम पूरा बताने से पहले जवाब जाँचें",
   "Only the owner can grant browser access when reviewing a copy.":

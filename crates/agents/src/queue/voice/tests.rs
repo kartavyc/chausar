@@ -77,6 +77,7 @@ async fn voice_belongs_to_one_unedited_message_and_one_authorized_model() {
     c.write(|tx| {
         let msg = message::get(tx, mid)?;
         assert!(matches!(msg.parts.as_slice(), [Part::Text { text }] if text == "कल क्या है?"));
+        assert!(crate::queue::spoken::key_after_edit(tx, mid, false)?.is_some());
         tx.advance::<run::RunMachine>(id, run::RunEvent::Start, None)?;
         tx.execute("UPDATE runs SET turn=1,turn_open=1 WHERE id=?", [id])?;
         let work = run::get(tx, id)?;

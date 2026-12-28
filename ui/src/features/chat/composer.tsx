@@ -83,6 +83,8 @@ export type Draft = {
   quotes?: CheckedQuote[];
   choice?: Choice;
   returnTo?: { parent: string; agent: string };
+  /** Said during a live voice call. */
+  spoken?: boolean;
 };
 export type ComposerHandle = {
   continuation: () => void;

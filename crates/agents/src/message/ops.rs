@@ -173,6 +173,8 @@ pub(crate) fn register(s: &mut Setup) {
                     parts.extend(m.parts.into_iter().filter(|p| !matches!(p, Part::Text { .. })));
                     let key = if crate::queue::computer::marked(tx, &i.id)? {
                         Some(crate::queue::computer::MARK.into())
+                    } else if let Some(key) = crate::queue::spoken::key_after_edit(tx, &i.id, i.rerun)? {
+                        Some(key)
                     } else {
                         crate::queue::request::part_key(tx, &i.id)?
                     };

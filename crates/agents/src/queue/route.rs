@@ -89,6 +89,9 @@ pub(super) fn prepare(tx: &Tx, m: &QueuedMessage, r: &Run, actor: &Actor) -> Res
         },
     )?;
     owner_origin::save_message(tx, &m.id, m.owner_devices.as_deref())?;
+    if m.spoken {
+        spoken::mark(tx, &m.id)?;
+    }
     hand::join(tx, r, actor)?;
     waits::tell(tx, &r.id, kind::MESSAGE, Some(&m.id), &m.text)?;
     let push = Push {
@@ -287,6 +290,7 @@ fn guide(c: Ctx, i: GuideHelper) -> Result<MessageSent> {
             owner_devices: owner_origin::authenticated(&c),
             to: vec![r.agent_id.clone()],
             follow_up: None,
+            spoken: false,
             files: vec![],
             skills: vec![],
             expect_skills: None,

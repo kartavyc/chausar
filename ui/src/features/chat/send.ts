@@ -104,6 +104,7 @@ export async function sendDraft(
     page_excerpt: reviewed?.excerpt,
     ...(d.browser_tab && { browser_tab: d.browser_tab }),
     mode: d.mode,
+    ...(d.spoken && { spoken: true }),
     reply_to: d.reply_to,
     ...(d.quotes?.length && { quotes: d.quotes }),
     to: c.kind === "group" && !d.explicitTo ? [] : d.to,
