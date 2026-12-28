@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::Agents;
+use crate::conversation::ConversationKind;
 use crate::plan::free::Bar;
 use chausar_kernel::testkit;
 use chausar_providers::backend::{Backend, Found, Health, SignIn, SignInWay};
