@@ -207,7 +207,12 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if !r.runtime.capabilities().sessions {
         s.id = None;
     }
-    if independent.is_none() && !answer_only {
+    if independent.is_none()
+        && !answer_only
+        && (s.id.is_none()
+            || s.shared_memory_only
+            || k.db().read(|db| crate::memory::allows_private(db, &run))?)
+    {
         s = compact::before_turn(&ctx, &run, &a, &r, s).await?;
     }
 
@@ -661,7 +666,13 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     crate::queue::request::recheck(tx, run)?;
     let a = agent::get(tx, &run.agent_id)?;
     let now = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
-    let s = if s.id == now.id {
+    let private_memory = crate::memory::allows_private(tx, run)?;
+    let s = if !private_memory && now.id.is_some() && !now.shared_memory_only {
+        // This binding may include private results from before the scope changed
+        // or from a turn that ran before we began tracking its memory scope.
+        session::drop_all(tx, &run.conversation_id, Some(&a.id), Some(&r.provider_id))?;
+        Session::default()
+    } else if s.id == now.id {
         s
     } else {
         Session { id: now.id.filter(|_| s.id.is_some()), ..Session::default() }
@@ -697,6 +708,14 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     }
     let prompt_guard = waits::private_results(ctx, tx, &run, &mut inputs)?;
     let told = context::assemble(tx, &run, &a, &s, &inputs)?;
+    if private_memory && s.id.is_some() && now.shared_memory_only {
+        // Mark the reused session before dispatch, even if the provider does not finish.
+        tx.execute(
+            "UPDATE agent_sessions SET usage=json_remove(usage,'$.shared_memory_only')
+             WHERE conversation_id=? AND agent_id=? AND provider_id=?",
+            params![run.conversation_id, a.id, r.provider_id],
+        )?;
+    }
     for i in &inputs {
         tx.execute("UPDATE run_inputs SET turn=? WHERE id=?", params![run.turn, i.id])?;
     }
@@ -797,7 +816,23 @@ impl Turn<'_> {
                 workspace_rules_revision: told.workspace_rules_revision,
                 reading_route: &compact::reading_route(&self.r),
             },
-        )
+        )?;
+        if let Some(id) = id
+            && super::holds(tx, &self.run.id, self.run.turn)?
+        {
+            tx.execute(
+                "UPDATE agent_sessions SET usage=json_set(usage,'$.shared_memory_only',json(?1))
+                 WHERE conversation_id=?2 AND agent_id=?3 AND provider_id=?4 AND session=?5",
+                params![
+                    json!(told.shared_memory_only).to_string(),
+                    chat,
+                    self.run.agent_id,
+                    self.r.provider_id,
+                    id
+                ],
+            )?;
+        }
+        Ok(())
     }
 
     /// The runtime finished its turn.

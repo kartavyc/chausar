@@ -197,6 +197,8 @@ pub fn system(c: &Connection, run: &Run, a: &Agent) -> Result<String> {
 #[derive(Debug, Clone, Default)]
 pub struct Session {
     pub id: Option<String>,
+    /// The session has only been used for turns whose private notes were withheld.
+    pub shared_memory_only: bool,
     pub seen_upto: i64,
     pub used: u64,
     pub window: u64,
@@ -218,6 +220,7 @@ pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) 
             }
             Ok(Session {
                 id: r.get(0)?,
+                shared_memory_only: u["shared_memory_only"].as_bool().unwrap_or(false),
                 seen_upto: r.get(1)?,
                 used: u["context_tokens"].as_u64().unwrap_or(0),
                 window: u["context_window"].as_u64().unwrap_or(0),
@@ -249,6 +252,7 @@ pub fn undelivered(c: &Connection, run: &str) -> Result<Vec<Told>> {
 
 pub struct Assembled {
     pub(crate) history_mark: i64,
+    pub(crate) shared_memory_only: bool,
     pub(crate) workspace_rules_revision: i64,
     pub input: Vec<Input>,
     pub history: Vec<Past>,
@@ -518,12 +522,12 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         .map(|i| i.text.as_str())
         .collect::<Vec<_>>()
         .join(" ");
+    let private_memory = crate::memory::allows_private(c, run)?;
     let recalled = if within(run.tools.as_deref(), "memory.search") {
         crate::memory::recall(
             c,
             &run.workspace_id,
-            // An owner speaking to a team does not share the agent's private notebook.
-            (!run.computer_blocked && conv.kind != ConversationKind::Group).then_some(a.id.as_str()),
+            private_memory.then_some(a.id.as_str()),
             &query,
             run.turn <= 1,
             c_now(c, run)?,
@@ -631,6 +635,7 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
     let memories = recalled.into_iter().map(|m| m.id).collect();
     Ok(Assembled {
         history_mark: crate::forget::mark(c)?,
+        shared_memory_only: !private_memory,
         workspace_rules_revision: agent::workspace_rules::applied_revision(c, &a.id)?,
         input: vec![Input::Text { text: blocks.join("\n\n") }],
         history,

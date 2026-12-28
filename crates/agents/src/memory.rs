@@ -16,6 +16,8 @@ use serde_json::json;
 mod budget;
 mod ops;
 pub(crate) mod service;
+#[cfg(test)]
+mod tests;
 mod tidy;
 pub(crate) use ops::register;
 pub use ops::{Forgotten, MemoryList, MemorySave, MemorySearch, MemoryUpdate, MemoryWhy};
@@ -121,25 +123,46 @@ fn get(c: &Connection, ws: &str, id: &str) -> Result<Memory> {
 }
 
 /// An unscoped caller sees shared facts only. The owner can review all agents.
-/// A teammate asking an agent cannot use that agent to retrieve its private notes.
 #[derive(Clone, Copy)]
 struct Access<'a> {
     owner: bool,
     agent: Option<&'a str>,
 }
+
+/// A private notebook belongs to the agent in its own work. A run can hand work
+/// on without a live parent, so check its persisted starter as well as its parent.
+fn private_in_run(db: &Connection, ws: &str, agent: &str, run: &str) -> Result<Option<bool>> {
+    Ok(db
+        .prepare_cached(
+            "WITH RECURSIVE rooms(id) AS (
+                SELECT conversation_id FROM runs WHERE id=?1 AND workspace_id=?2
+                UNION SELECT t.about->>'$.id' FROM runs r JOIN tasks t ON t.id=r.task_id
+                    WHERE r.id=?1 AND r.workspace_id=?2 AND t.workspace_id=?2 AND t.about->>'$.type'='conversation'
+                UNION SELECT c.parent_id FROM rooms JOIN conversations c ON c.id=rooms.id
+                    WHERE c.workspace_id=?2 AND c.parent_id IS NOT NULL
+             )
+             SELECT r.workspace_id=?2 AND r.agent_id=?3 AND NOT r.computer_blocked
+                AND r.parent_run_id IS NULL AND coalesce(r.actor->>'$.kind','agent')<>'agent'
+                AND EXISTS (SELECT 1 FROM conversations c WHERE c.id=r.conversation_id AND c.workspace_id=?2)
+                AND NOT EXISTS (SELECT 1 FROM rooms JOIN conversations c ON c.id=rooms.id
+                    WHERE c.workspace_id=?2 AND (c.kind='group' OR c.channel_id IS NOT NULL))
+             FROM runs r WHERE r.id=?1",
+        )?
+        .query_row(params![run, ws, agent], |r| r.get(0))
+        .optional()?)
+}
+
+pub(crate) fn allows_private(db: &Connection, run: &Run) -> Result<bool> {
+    Ok(private_in_run(db, &run.workspace_id, &run.agent_id, &run.id)?.unwrap_or(false))
+}
+
 fn access<'a>(db: &Connection, ws: &str, actor: &'a Actor) -> Result<Access<'a>> {
     let agent = match actor {
         Actor::Agent { agent_id, run_id } => {
             crate::agent::in_workspace(db, ws, agent_id)?;
-            let blocked = db
-                .query_row(
-                    "SELECT computer_blocked FROM runs WHERE id=? AND workspace_id=? AND agent_id=?",
-                    params![run_id, ws, agent_id],
-                    |r| r.get::<_, bool>(0),
-                )
-                .optional()?
-                .unwrap_or(false);
-            (!blocked).then_some(agent_id.as_str())
+            // Trusted agent contexts can exist outside a conversation. Model
+            // tool calls always carry their stored run.
+            private_in_run(db, ws, agent_id, run_id)?.unwrap_or(true).then_some(agent_id.as_str())
         }
         _ => None,
     };
