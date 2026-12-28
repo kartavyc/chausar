@@ -111,6 +111,7 @@ test("model-only workflow steps have their own usage after restart while agent s
   await expect
     .poll(() => call("workflows.run_get", { id: run.id }), { timeout: 15000 })
     .toMatchObject({ state: "done" });
+  await app.kill();
   await app.restart();
   const span = { from: Date.now() - 3600000, to: Date.now() + 60000, workspace_id: ws };
   const rows = await call("usage.summary", { ...span, by: "agent" });
