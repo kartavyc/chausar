@@ -11,27 +11,48 @@ use std::collections::HashSet;
 const KEPT_LINES: usize = 80;
 const KEPT_BYTES: usize = 48 * 1024;
 
-fn changed() -> Error {
+pub(super) fn changed() -> Error {
     Error::conflict("Check the participant again before viewing live captions.")
 }
 
-fn authorized(c: &Ctx, id: &str, review: &str) -> Result<(Session, u32)> {
+#[derive(PartialEq, Eq)]
+struct Access {
+    revision: Option<i64>,
+    leave_attempt: u32,
+}
+
+fn authorized(c: &Ctx, id: &str, review: &str) -> Result<(Session, Access)> {
     let ws = owner(c)?;
     c.read(|db| {
         let s = session_at(c, db, ws, id)?;
-        let (attempt, leaving) = departure(db, ws, id)?;
-        if s.review != review || !s.consented || s.terminal.is_some() || leaving || c.cancel.is_cancelled() {
+        let (leave_attempt, leaving) = departure(db, ws, id)?;
+        let revision = streaming::workspace_revision(db, ws)?;
+        if s.review != review
+            || !s.consented
+            || s.terminal.is_some()
+            || leaving
+            || c.cancel.is_cancelled()
+            || c.k.stopping().is_cancelled()
+            || !s.live_captions && (s.recording_denied || revision.is_none())
+        {
             return Err(changed());
         }
-        Ok((s, attempt))
+        Ok((s, Access { revision, leave_attempt }))
     })
 }
 
 pub(super) async fn snapshot(c: &Ctx, id: &str, review: &str) -> Result<MeetingTranscript> {
-    let (s, attempt) = authorized(c, id, review)?;
-    if s.live_revoked {
+    let (s, access) = authorized(c, id, review)?;
+    if s.live_revoked || access.revision.is_none() {
         return Ok(transcript::empty_live(MeetingCaptions::Unavailable));
     }
+    let check = || {
+        let (current, now) = authorized(c, id, review)?;
+        if now != access || current.live_captions != s.live_captions {
+            return Err(changed());
+        }
+        Ok(())
+    };
     let bot = s.read(c, id).await?;
     if s.live_captions {
         return streaming::snapshot(c, id, review, phase(&bot));
@@ -41,24 +62,19 @@ pub(super) async fn snapshot(c: &Ctx, id: &str, review: &str) -> Result<MeetingT
         MeetingPhase::InCall => MeetingCaptions::Pending,
         _ => return Err(changed()),
     };
-    if authorized(c, id, review)?.1 != attempt {
-        return Err(changed());
-    }
     if !matches!(state, MeetingCaptions::Ready) {
-        return Ok(MeetingTranscript { lines: Vec::new(), incomplete: false, live: Some(state) });
+        check()?;
+        return Ok(transcript::empty_live(state));
     }
 
-    let mut words = transcript::fetch(&s.api, &bot, review).await?;
+    let mut words = transcript::fetch_guarded(&s.api, &bot, review, check).await?;
     bound(&mut words);
     // A slow signed download can finish after departure, denial, or replacement of the recording.
-    if authorized(c, id, review)?.1 != attempt {
-        return Err(changed());
-    }
+    check()?;
     let current = s.read(c, id).await?;
     let observed = phase(&current);
-    if !matches!(observed, MeetingPhase::Recording | MeetingPhase::InCall)
-        || authorized(c, id, review)?.1 != attempt
-    {
+    check()?;
+    if !matches!(observed, MeetingPhase::Recording | MeetingPhase::InCall) {
         return Err(changed());
     }
     if observed != MeetingPhase::Recording || reply::status_context(&current) != reply::status_context(&bot) {
@@ -113,6 +129,7 @@ mod tests {
             text,
             ask: None,
             milliseconds: Some(ms),
+            valid_for_ms: None,
         };
         let mut words = MeetingTranscript {
             lines: (0..90).rev().map(|i| line(i, "Ira".into())).collect(),

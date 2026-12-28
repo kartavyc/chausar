@@ -6,6 +6,7 @@ import { Button, Field, Textarea } from "@/kit";
 import { ReviewAnswer, type AnswerSource } from "./meeting-ai";
 
 const POLL_MS = 10_000;
+const MAX_CAPTION_MS = 60_000;
 type Feed = {
   state: MeetingCaptions | "checking" | "interrupted" | "closed" | "unsupported";
   lines: MeetingTranscript["lines"];
@@ -103,32 +104,86 @@ function LiveFeed({
   const [source, choose] = useState<AnswerSource>();
 
   useLayoutEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let request: AbortController;
+    let poll: ReturnType<typeof setTimeout> | undefined;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    let expire: (() => void) | undefined;
+    let request: AbortController | undefined;
+
+    function clearExpiry() {
+      clearTimeout(expiry);
+      expire = undefined;
+    }
+
+    function refreshExpiry() {
+      expire?.();
+    }
+
+    function update(state: MeetingCaptions, lines: Feed["lines"], incomplete: boolean) {
+      show((prior) => ({
+        state,
+        lines,
+        gap: prior.gap || incomplete || (prior.state === "ready" && state !== "ready"),
+      }));
+      choose((prior) =>
+        prior && "line" in prior && !lines.some((line) => line.ask === prior.line) ? undefined : prior,
+      );
+    }
+
     async function read() {
-      request = new AbortController();
+      refreshExpiry();
+      const current = new AbortController();
+      request = current;
+      // Anchor the engine's remaining lifetimes to request start so delays cannot extend them.
+      const wall = Date.now();
+      const tick = performance.now();
       try {
         const input = { id, live_review: participant };
-        const result = await call("meetings.transcript", input, request.signal);
-        if (request.signal.aborted) return;
+        const result = await call("meetings.transcript", input, current.signal);
+        if (current.signal.aborted) return;
+        clearExpiry();
         // A newer desktop can still connect to an engine that offers only archived captions.
         const state = "live" in result ? result.live : undefined;
         if (state !== "ready" && state !== "pending" && state !== "unavailable") {
           show({ state: "unsupported", lines: [], gap: false });
           return;
         }
-        const lines = state === "ready" ? result.lines : [];
-        show((prior) => ({
-          state,
-          lines,
-          gap: prior.gap || result.incomplete || (prior.state === "ready" && state !== "ready"),
-        }));
-        choose((prior) =>
-          prior && "line" in prior && !lines.some((line) => line.ask === prior.line) ? undefined : prior,
-        );
+        if (streaming && state === "ready") {
+          let lines = result.lines.flatMap((line) => {
+            const ms = line.valid_for_ms;
+            return typeof ms === "number" && Number.isSafeInteger(ms) && ms >= 0 && ms <= MAX_CAPTION_MS
+              ? [{ line, ms }]
+              : [];
+          });
+          if (lines.length !== result.lines.length) {
+            show({ state: "unsupported", lines: [], gap: false });
+            return;
+          }
+          const count = lines.length;
+          const incomplete = result.incomplete;
+          expire = () => {
+            clearTimeout(expiry);
+            const elapsed = Math.max(Date.now() - wall, performance.now() - tick);
+            lines = lines.filter(({ ms }) => ms > elapsed);
+            update(
+              lines.length ? "ready" : "pending",
+              lines.map(({ line }) => line),
+              incomplete || lines.length < count,
+            );
+            if (lines.length) {
+              const next = Math.min(...lines.map(({ ms }) => ms));
+              expiry = setTimeout(refreshExpiry, Math.ceil(next - elapsed));
+            } else {
+              expire = undefined;
+            }
+          };
+          refreshExpiry();
+        } else {
+          update(state, state === "ready" ? result.lines : [], result.incomplete);
+        }
         if (streaming && state === "unavailable") return;
       } catch (error) {
-        if (request.signal.aborted) return;
+        if (current.signal.aborted) return;
+        clearExpiry();
         const { code, data } = asError(error);
         if (
           code === "invalid_input" &&
@@ -148,12 +203,17 @@ function LiveFeed({
         paste("");
         if (closed) return;
       }
-      timer = setTimeout(() => void read(), POLL_MS);
+      poll = setTimeout(() => void read(), POLL_MS);
     }
+    document.addEventListener("visibilitychange", refreshExpiry);
+    window.addEventListener("focus", refreshExpiry);
     void read();
     return () => {
-      request.abort();
-      clearTimeout(timer);
+      request?.abort();
+      clearTimeout(poll);
+      clearExpiry();
+      document.removeEventListener("visibilitychange", refreshExpiry);
+      window.removeEventListener("focus", refreshExpiry);
     };
   }, [call, id, participant, streaming]);
 

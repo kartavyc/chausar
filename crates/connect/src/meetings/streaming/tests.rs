@@ -259,8 +259,11 @@ async fn signed_captions_are_scoped_deduplicated_and_revoked() {
     );
     assert_eq!(f.deliver("msg_svix", &event).await, StatusCode::NO_CONTENT);
     assert_eq!(f.deliver("msg_duplicate_caption", &event).await, StatusCode::NO_CONTENT);
+    let mut current = f.snapshot();
+    let validity = current["lines"][0].as_object_mut().unwrap().remove("valid_for_ms").unwrap();
+    assert!((1..=60_000).contains(&validity.as_u64().unwrap()));
     assert_eq!(
-        f.snapshot(),
+        current,
         json!({"live":"ready","incomplete":false,"lines":[{
             "recording":1,"participant_id":12,"name":"Ira","seconds":2,"text":WORDS,"ask":null
         }]})
@@ -371,7 +374,10 @@ fn captions_expire_before_replay_ids() {
     let now = testkit::START;
     let tick = Instant::now();
     assert!(buffer.insert(scope.clone(), [1; 32], caption(), now, now, tick));
-    assert_eq!(buffer.snapshot(&scope, now, tick).lines.len(), 1);
+    assert_eq!(buffer.snapshot(&scope, now, tick).lines[0].valid_for_ms, Some(60_000));
+    let almost = tick + Duration::from_millis(59_875);
+    assert_eq!(buffer.snapshot(&scope, now - 1, almost).lines[0].valid_for_ms, Some(125));
+    assert_eq!(buffer.snapshot(&scope, now + 59_995, almost).lines[0].valid_for_ms, Some(5));
     let after = tick + Duration::from_secs(60);
     assert!(buffer.snapshot(&scope, now - 1, after).lines.is_empty());
     let later = now + 60_000;

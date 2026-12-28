@@ -128,7 +128,7 @@ impl Buffer {
         let mut lines: Vec<_> = window
             .events
             .iter()
-            .map(|(_, event)| {
+            .map(|(until, event)| {
                 let next = recordings.len() + 1;
                 let recording = *recordings.entry((&event.recording, &event.transcript)).or_insert(next);
                 MeetingLine {
@@ -139,6 +139,10 @@ impl Buffer {
                     text: event.text.clone(),
                     ask: None,
                     milliseconds: Some(event.milliseconds),
+                    valid_for_ms: Some(
+                        (until.wall.saturating_sub(now) as u64)
+                            .min(until.monotonic.duration_since(tick).as_millis() as u64),
+                    ),
                 }
             })
             .collect();

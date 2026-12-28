@@ -81,7 +81,9 @@ async fn signed_retries_after_restart_keep_the_original_caption_deadline() {
 
     // Recall can sign the same payload again with a fresh delivery timestamp.
     assert_eq!(f.deliver("msg_retried", &body).await, StatusCode::NO_CONTENT);
-    assert_eq!(f.snapshot()["live"], "ready");
+    let retried = f.snapshot();
+    assert_eq!(retried["live"], "ready");
+    assert!((1..=5000).contains(&retried["lines"][0]["valid_for_ms"].as_u64().unwrap()));
     f.k.clock().advance(5_000);
     assert_eq!(f.snapshot()["live"], "pending");
     assert_eq!(f.deliver("msg_new_delivery_id", &body).await, StatusCode::NO_CONTENT);

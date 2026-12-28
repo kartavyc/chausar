@@ -11,6 +11,7 @@ const { call, on, refetch } = vi.hoisted(() => ({
   on: new Map<string, Props>(),
   refetch: vi.fn(),
 }));
+const language = vi.hoisted(() => ({ current: "en" }));
 const visits: MeetingVisit[] = ["visit-one", "visit-two"].map((id) => ({
   id,
   bot: `bot-${id}`,
@@ -39,7 +40,7 @@ vi.mock("@/engine", () => ({
   useOp: (op: string) => ({ refetch, data: op === "meetings.list" ? visits : [account] }),
   asError: (e: unknown) => e,
 }));
-vi.mock("@/i18n", () => ({ t: (s: string) => s }));
+vi.mock("@/kit/prefs", () => ({ prefs: { get: () => ({ language: language.current }) } }));
 vi.mock("@/shell/panel", () => ({ openPanel: vi.fn() }));
 vi.mock("@/features/chat/meeting-excerpts", () => ({ PrivateNotes: () => <p>Private notes fixture</p> }));
 vi.mock("@/features/chat/meeting-history", () => ({
@@ -66,6 +67,7 @@ const ready = {
   incomplete: true,
   lines: [{ recording: 1, seconds: 4, participant_id: 7, name: "Ira Example", text: "Paper planets." }],
 };
+const streamReady = { ...ready, lines: ready.lines.map((line) => ({ ...line, valid_for_ms: 60_000 })) };
 const pending = { live: "pending", incomplete: false, lines: [] };
 const link = "https://meet.google.com/abc-defg-hij";
 const optIn = "Use real-time captions for this visit";
@@ -86,6 +88,7 @@ let status: object | undefined;
 
 beforeEach(async () => {
   vi.useFakeTimers();
+  language.current = "en";
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   fake = new Document();
   vi.stubGlobal("document", fake);
@@ -153,6 +156,63 @@ async function watch(id: string) {
 }
 
 const calls = (op: string) => call.mock.calls.filter(([name]) => name === op);
+
+async function resumeStream() {
+  const resume = {
+    scope: "owner-workspace",
+    visit: { ...visits[0]!, live_captions: true },
+    liveReview: "stream-token",
+  };
+  status = {
+    phase: "recording",
+    captions: "ready",
+    can_leave: true,
+    reply_review: "stream-token",
+    live_captions: true,
+  };
+  await act(async () => root.render(null));
+  await act(async () =>
+    root.render(<OnlineMeetings scope="owner-workspace" close={() => {}} resume={resume} />),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+}
+
+it("expires Hindi captions individually during a slow poll and ignores words that arrive too late", async () => {
+  language.current = "hi";
+  const older = { ...streamReady.lines[0], text: "कागज़ के ग्रह।", valid_for_ms: 10_250 };
+  const later = { ...older, seconds: 5, text: "चौसर, क्या तय हुआ?", valid_for_ms: 11_500 };
+  snapshot = { live: "ready", incomplete: false, lines: [older, later] };
+  await resumeStream();
+  expect(fake.body.textContent).toContain("सबसे नए उपलब्ध कैप्शन दिख रहे हैं");
+  expect(fake.body.textContent).toContain(older.text);
+  expect(fake.body.textContent).toContain(later.text);
+
+  let arrive: (result: unknown) => void = () => {};
+  call.mockImplementationOnce(() => new Promise((resolve) => (arrive = resolve)));
+  await act(async () => vi.advanceTimersByTimeAsync(10_249));
+  expect(calls("meetings.transcript")).toHaveLength(2);
+  expect(fake.body.textContent).toContain(older.text);
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(fake.body.textContent).not.toContain(older.text);
+  expect(fake.body.textContent).toContain(later.text);
+  await act(async () => vi.advanceTimersByTimeAsync(1250));
+  expect(fake.body.textContent).not.toContain(later.text);
+  expect(fake.body.textContent).toContain("Recall.ai से लाइव कैप्शन मिलने का इंतज़ार है।");
+
+  const fresh = { ...later, seconds: 6, text: "रिपोर्ट तैयार है।", valid_for_ms: 5000 };
+  await act(async () => arrive({ ...streamReady, lines: [{ ...later, valid_for_ms: 1500 }, fresh] }));
+  expect(fake.body.textContent).not.toContain(later.text);
+  expect(fake.body.textContent).toContain(fresh.text);
+  await act(async () => vi.advanceTimersByTimeAsync(3500));
+  expect(fake.body.textContent).not.toContain(fresh.text);
+  expect(calls("meetings.transcript")).toHaveLength(2);
+});
+
+it("keeps streaming captions hidden when the engine omits their validity", async () => {
+  await resumeStream();
+  expect(fake.body.textContent).toContain("This engine does not support the live transcript.");
+  expect(fake.body.textContent).not.toContain("Paper planets.");
+});
 
 it("keeps one private draft for repeated addressed chat and never sends it", async () => {
   await watch("visit-one");
@@ -429,7 +489,7 @@ it("clears a revoked stream immediately, ignores late captions and leaves manual
     reply_review: "stream-token",
     live_captions: true,
   };
-  snapshot = { ...ready, lines: [{ ...ready.lines[0], ask: "unexpected-caption-ask" }] };
+  snapshot = { ...streamReady, lines: [{ ...streamReady.lines[0], ask: "unexpected-caption-ask" }] };
   await act(async () => root.render(null));
   await act(async () => root.render(open()));
   await act(async () => vi.advanceTimersByTimeAsync(0));
@@ -473,6 +533,7 @@ it("clears a revoked stream immediately, ignores late captions and leaves manual
 });
 
 it("clears the open buffer when status reports that the verified stream is unavailable", async () => {
+  snapshot = streamReady;
   const resume = {
     scope: "owner-workspace",
     visit: { ...visits[0]!, live_captions: true },
@@ -500,7 +561,7 @@ it("clears the open buffer when status reports that the verified stream is unava
   expect(signal.aborted).toBe(true);
   expect(on.has("Show real-time captions")).toBe(false);
   expect(fake.body.textContent).toContain("Real-time captions are unavailable for this visit.");
-  await act(async () => arrive(ready));
+  await act(async () => arrive(streamReady));
   expect(fake.body.textContent).not.toContain("Paper planets.");
 
   await act(async () =>

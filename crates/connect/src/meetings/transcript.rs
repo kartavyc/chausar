@@ -1,6 +1,6 @@
 //! Outside words are never persisted. They reach a model only through the owner's explicit
 //! draft request in `assist`.
-use super::{live, recall::Api, session};
+use super::{live, owner, participant::session_at, recall::Api, streaming};
 use crate::content_hash;
 use chausar_kernel::{Code, Ctx, Error, Result};
 use schemars::JsonSchema;
@@ -73,6 +73,9 @@ pub(super) struct MeetingLine {
     pub text: String,
     /// Set when this line names Chausar. It identifies the line within this visit only.
     pub ask: Option<String>,
+    /// Streaming lines expire after this many milliseconds at snapshot time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub valid_for_ms: Option<u64>,
     #[serde(skip)]
     pub milliseconds: Option<u64>,
 }
@@ -111,19 +114,33 @@ pub(super) async fn review(c: &Ctx, i: MeetingTranscriptRequest) -> Result<Meeti
     if let Some(review) = i.live_review {
         return live::snapshot(c, &i.id, &review).await;
     }
-    let s = session(c, &i.id)?;
-    stored_caption_review(s.live_captions)?;
-    check_consent(s.consented)?;
+    let workspace = owner(c)?;
+    let authorized = || {
+        if c.cancel.is_cancelled() || c.k.stopping().is_cancelled() {
+            return Err(Error::new(Code::Cancelled, "Stopped."));
+        }
+        c.read(|db| {
+            let s = session_at(c, db, workspace, &i.id)?;
+            stored_caption_review(s.live_captions)?;
+            check_consent(s.consented)?;
+            let revision = streaming::workspace_revision(db, workspace)?.ok_or_else(live::changed)?;
+            Ok((s, revision))
+        })
+    };
+    let (s, revision) = authorized()?;
+    let check = || {
+        let (current, current_revision) = authorized()?;
+        if current.review != s.review {
+            return Err(Error::conflict("Reconnect the original Recall.ai account to check this meeting."));
+        }
+        if current_revision != revision {
+            return Err(live::changed());
+        }
+        Ok(())
+    };
     let data = s.read(c, &i.id).await?;
-    let words = fetch(&s.api, &data, &s.review).await?;
-    if c.cancel.is_cancelled() {
-        return Err(Error::new(Code::Cancelled, "Stopped."));
-    }
-    let current = session(c, &i.id)?;
-    check_consent(current.consented)?;
-    if current.review != s.review {
-        return Err(Error::conflict("Reconnect the original Recall.ai account to check this meeting."));
-    }
+    let words = fetch_guarded(&s.api, &data, &s.review, check).await?;
+    check()?;
     Ok(words)
 }
 
@@ -151,15 +168,26 @@ fn unreadable() -> Error {
 }
 
 pub(super) async fn fetch(api: &Api, bot: &Value, visit: &str) -> Result<MeetingTranscript> {
+    fetch_guarded(api, bot, visit, || Ok(())).await
+}
+
+pub(super) async fn fetch_guarded(
+    api: &Api,
+    bot: &Value,
+    visit: &str,
+    check: impl Fn() -> Result<()>,
+) -> Result<MeetingTranscript> {
     let records = recordings(bot);
     let links: Vec<_> = records.iter().enumerate().filter_map(|(i, r)| link(r).map(|u| (i, u))).collect();
     if links.is_empty() {
+        check()?;
         return Err(Error::new(Code::NotAllowedNow, "There is no transcript to review yet."));
     }
     let mut lines = vec![];
     let mut remaining = 2 * 1024 * 1024;
     let incomplete = links.len() != records.len() || links.len() > 8;
     for (index, url) in links.into_iter().take(8) {
+        check()?;
         let data = api.download(url).await?;
         let record = &records[index];
         let recording = record["id"].as_str().map_or_else(|| json!(index), |id| json!(id));
@@ -207,6 +235,7 @@ pub(super) async fn fetch(api: &Api, bot: &Value, visit: &str) -> Result<Meeting
                 text,
                 ask,
                 milliseconds,
+                valid_for_ms: None,
             });
         }
     }

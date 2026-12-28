@@ -92,6 +92,7 @@ pub(super) struct Session {
     pub review: String,
     pub terminal: Option<MeetingPhase>,
     pub consented: bool,
+    pub recording_denied: bool,
     pub live_captions: bool,
     pub live_revoked: bool,
 }
@@ -110,7 +111,8 @@ fn session_in(c: &Ctx, db: &Connection, r: &Receipt) -> Result<Session> {
         bot,
         review: review_token(r, &binding, bot),
         terminal: terminal(r),
-        consented: r.request["everyone_agreed"] == true,
+        consented: r.request["everyone_agreed"] == true && r.request["confirm_cost"] == true,
+        recording_denied: recording_denied(r),
         live_captions: streaming::selected(r),
         live_revoked: streaming::selected(r) && streaming::revoked(r),
     })
@@ -136,7 +138,7 @@ impl Session {
     pub(super) fn observe(&self, c: &Ctx, id: &str, data: &Value) -> Result<()> {
         let ws = owner(c)?;
         let observed = phase(data);
-        let denied = self.live_captions && denial_in(data);
+        let denied = denial_in(data);
         let write = || {
             c.write(|tx| {
                 let r = receipt(tx, ws, id)?;
@@ -236,7 +238,7 @@ pub(super) async fn reconcile(c: &Ctx, i: MeetingReconcile) -> Result<MeetingVis
         if r.state == ReceiptState::Uncertain {
             external::settle(tx, &i.id, true, None)?;
         }
-        save(tx, ws, &r, bot, phase(&data), streaming::selected(&r) && denial_in(&data))?;
+        save(tx, ws, &r, bot, phase(&data), denial_in(&data))?;
         visit(&receipt(tx, ws, &i.id)?)
     })
 }
