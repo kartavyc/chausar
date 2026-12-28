@@ -76,6 +76,14 @@ export const hi: Words = {
   "Delete mail folder {source} in {account_name}": "{account_name} में मेल फ़ोल्डर {source} हटाएँ",
   "Check the folder names in the original mailbox before settling the receipt in Activity.":
     "गतिविधि में रसीद का नतीजा दर्ज करने से पहले मूल मेल खाते में फ़ोल्डर के नाम जाँचें।",
+  "Only an agent can request this folder review.": "इस फ़ोल्डर की समीक्षा का अनुरोध सिर्फ़ एजेंट कर सकता है।",
+  "Check an empty mail folder for deletion": "हटाने से पहले खाली मेल फ़ोल्डर की जाँच करें",
+  "Delete one empty mail folder": "एक खाली मेल फ़ोल्डर हटाएँ",
+  "Approve only if you created this folder and want to delete it permanently.":
+    "मंज़ूरी तभी दें जब आपने यह फ़ोल्डर बनाया हो और आप इसे हमेशा के लिए हटाना चाहते हों।",
+  "Before deleting": "हटाने से पहले",
+  "Chausar checks that the folder is still empty just before deletion. IMAP cannot lock it between the check and deletion. New mail or a replacement folder could be deleted in that gap.":
+    "हटाने से ठीक पहले चौसर जाँचता है कि फ़ोल्डर अभी भी खाली है। जाँच और हटाने के बीच IMAP फ़ोल्डर को लॉक नहीं कर सकता। इस दौरान आया नया ईमेल या इसी नाम से दोबारा बना फ़ोल्डर भी हट सकता है।",
   "List IMAP folders to manage": "IMAP फ़ोल्डर की सूची देखें",
   "Review an IMAP folder change": "IMAP फ़ोल्डर में बदलाव की समीक्षा करें",
   "Apply a reviewed IMAP folder change": "IMAP फ़ोल्डर में जाँचा गया बदलाव लागू करें",

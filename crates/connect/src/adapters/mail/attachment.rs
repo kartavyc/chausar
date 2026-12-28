@@ -148,7 +148,11 @@ impl<'a> Target<'a> {
     }
 }
 
-fn credential_revision(ctx: &Ctx, db: &chausar_kernel::rusqlite::Connection, id: &str) -> Result<String> {
+pub(super) fn credential_revision(
+    ctx: &Ctx,
+    db: &chausar_kernel::rusqlite::Connection,
+    id: &str,
+) -> Result<String> {
     let key = crate::connection::secret_name(id, "password");
     ctx.k.vault().versioned_in(db, &key)?.map(|(_, revision)| revision).ok_or_else(|| {
         Error::new(Code::AuthRequired, "The mail account is missing its app password.")

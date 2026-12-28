@@ -1,4 +1,4 @@
-//! User-initiated folder changes. A separate review binds the operation to one account and one
+//! Owner-reviewed folder changes. A separate review binds the operation to one account and one
 //! observed mailbox.
 
 use super::*;
@@ -8,6 +8,7 @@ use chausar_kernel::{
 };
 use serde::Serialize;
 
+mod agent;
 mod catalog;
 use catalog::Catalog;
 
@@ -97,7 +98,6 @@ fn account(ctx: &Ctx, id: &str, account_id: &str) -> Result<Conn> {
 }
 
 fn verify_account(c: &Conn) -> Result<()> {
-    owner(&c.ctx)?;
     if c.ctx.cancel.is_cancelled() || c.ctx.k.stopping().is_cancelled() {
         return Err(Error::new(Code::Cancelled, "Stopped."));
     }
@@ -227,7 +227,18 @@ async fn prepare(c: &Conn, m: &mut Imap, change: &Edit) -> Result<Prepared> {
                 )
                 .optional()?)
         })?;
-        crate::content_hash(&json!([facts, settled]))
+        if matches!(c.ctx.actor, Actor::Agent { .. }) {
+            // The agent cannot carry a review across a credential or capability change.
+            crate::content_hash(&json!([
+                facts,
+                settled,
+                c.row.state,
+                agent::revision(c)?,
+                list.delete_checks()
+            ]))
+        } else {
+            crate::content_hash(&json!([facts, settled]))
+        }
     } else {
         crate::content_hash(&facts)
     };
@@ -237,6 +248,10 @@ async fn prepare(c: &Conn, m: &mut Imap, change: &Edit) -> Result<Prepared> {
 async fn apply(ctx: &Ctx, c: &Conn, input: Apply) -> Result<FolderResult> {
     let review = input.review;
     let deleting = matches!(&input.change, Edit::Delete { .. });
+    // All other edits still require the owner's own connection screen.
+    if !deleting || !matches!(ctx.actor, Actor::Agent { .. }) || ctx.approval().is_none() {
+        owner(ctx)?;
+    }
     if input.key.is_empty()
         || input.key.len() > 80
         || !input.key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -297,6 +312,9 @@ async fn apply(ctx: &Ctx, c: &Conn, input: Apply) -> Result<FolderResult> {
                 }
                 check_pending(c, &key, &review)?;
                 verify_account(c)?;
+                if matches!(ctx.actor, Actor::Agent { .. }) {
+                    ctx.before_acting()?;
+                }
                 Ok((m, prepared))
             }
             .await;
@@ -354,6 +372,7 @@ async fn apply(ctx: &Ctx, c: &Conn, input: Apply) -> Result<FolderResult> {
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    agent::register(s);
     s.ops.add(
         Op::new(Effect::Fetch, "connections.mail_folder_catalog", "List IMAP folders to manage")
             .ui_only()

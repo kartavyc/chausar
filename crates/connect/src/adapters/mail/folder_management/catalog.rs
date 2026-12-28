@@ -6,6 +6,7 @@ pub(super) struct Catalog {
     pub entries: BTreeMap<String, folders::Listed>,
     special: BTreeSet<String>,
     configured_sent: Option<String>,
+    special_use: bool,
     acl: bool,
     object_id: bool,
     utf8: bool,
@@ -155,10 +156,15 @@ impl Catalog {
             entries: entries(m, "LIST \"\" \"*\"").await?,
             special,
             configured_sent: c.config_str("sent_folder"),
+            special_use: caps.contains("SPECIAL-USE"),
             acl: caps.contains("ACL"),
             object_id: caps.contains("OBJECTID"),
             utf8: !caps.contains("IMAP4REV1"),
         })
+    }
+
+    pub(super) fn delete_checks(&self) -> [bool; 4] {
+        [self.special_use, self.acl, self.object_id, self.utf8]
     }
 
     pub(super) fn path(&self, f: &folders::Listed) -> Vec<String> {

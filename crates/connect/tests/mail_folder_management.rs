@@ -1,4 +1,6 @@
 //! A loopback IMAP server only. No credentials or external accounts are needed.
+#[path = "mail_folder_management/agent.rs"]
+mod agent;
 mod common;
 
 use chausar_connect::connection;
