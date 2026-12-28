@@ -1,17 +1,22 @@
 //! What an ACP program reports during a turn, turned into `TurnEvent`s. Pure, so it can be tested
 //! with recorded messages. Anything unknown is skipped.
 
+mod child_helpers;
+
 use super::{grok, private_tools};
 use crate::helper::{Observations, Source, Status};
 use crate::mcp;
 use crate::runtime::*;
 use chausar_kernel::ToolSpec;
+use child_helpers::{ChildHelpers, child_id};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 const OUTPUT_LIMIT: usize = 16_000;
 
+#[cfg(test)]
+mod child_helpers_tests;
 #[cfg(test)]
 mod grok_tests;
 #[cfg(test)]
@@ -51,6 +56,7 @@ pub struct Story {
     pub roots: Vec<PathBuf>,
     pub network: bool,
     pub(super) grok: bool,
+    pub(super) opencode: bool,
     /// It may not use tools of its own.
     pub held: bool,
     /// Chausar's confinement holds it in this run.
@@ -71,6 +77,7 @@ pub struct Story {
     /// Private IDs and whether each reported an action forbidden in held mode.
     private_calls: HashMap<String, bool>,
     helpers: Observations,
+    child_helpers: ChildHelpers,
     held_actions: HashSet<(String, String)>,
     grok_tools: HashMap<String, grok::Tool>,
     grok_searches: HashSet<&'static str>,
@@ -136,6 +143,25 @@ impl Story {
         self.tool_activity(acted && (known || denied))
     }
     pub fn child_update(&mut self, session: &str, p: &Value) -> Option<TurnEvent> {
+        if p.get("rootSessionId").is_some() {
+            let child = child_id(&p["childSessionId"])?;
+            if !self.opencode
+                || self.held
+                || p["rootSessionId"] != session
+                || p["parentSessionId"] != session
+                || p["depth"] != 1
+                || child == session
+                || self.child_helpers.parent(child).is_some_and(|call| {
+                    self.denied_calls.contains_key(call)
+                        || self.private_calls.contains_key(call)
+                        || self.wrappers.contains_key(call)
+                        || self.child_helpers.reviewing.contains(call)
+                })
+            {
+                return None;
+            }
+            return self.child_helpers.update(child, p);
+        }
         if p["parentSessionId"] != session || p["depth"].as_u64().is_some_and(|n| n > 1) {
             return None;
         }
@@ -159,6 +185,14 @@ impl Story {
             }
             _ => None,
         }
+    }
+    pub(super) fn review_helper_launch(&mut self, call: &str) {
+        if self.opencode {
+            self.child_helpers.reviewing.insert(call.into());
+        }
+    }
+    pub(super) fn finish_helper_review(&mut self, call: &str) {
+        self.child_helpers.reviewing.remove(call);
     }
     fn is_helper(&self, u: &Value) -> bool {
         if self.own(u).is_some() || !matches!(u["kind"].as_str(), None | Some("other" | "agent" | "subagent"))
@@ -303,6 +337,7 @@ impl Story {
             return;
         }
         let buffered = self.tools.remove(id);
+        self.finish_helper_review(id);
         self.grok_tools.remove(id);
         self.pending_tools.retain(|(call, _)| call != id);
         let forbidden = self.held
@@ -414,6 +449,9 @@ impl Story {
             }
             if helper {
                 self.observe_helper(call, &all);
+                if self.opencode && !self.held {
+                    out.extend(self.child_helpers.launch(call, &all));
+                }
             }
             if self.network
                 && !self.held
@@ -471,7 +509,9 @@ impl Story {
                 && let Some(event) = self.helpers.event(&call)
             {
                 // Publish only the sanitized report, after the call can no longer be declined.
-                if matches!(&event, TurnEvent::Helper { report, .. } if report.status != Status::Pending) {
+                if !self.child_helpers.linked(&call)
+                    && matches!(&event, TurnEvent::Helper { report, .. } if report.status != Status::Pending)
+                {
                     out.push(event);
                 }
                 continue;

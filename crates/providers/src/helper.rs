@@ -128,7 +128,7 @@ impl Observations {
         r.calls = n;
         self.event(call)
     }
-    pub fn action(&mut self, call: &str, id: &str, tool: &str) -> Option<TurnEvent> {
+    fn record_call(&mut self, call: &str, id: &str) -> Option<&mut Report> {
         let o = self.0.get_mut(call)?;
         if o.report.status.ended()
             || id.is_empty()
@@ -138,6 +138,15 @@ impl Observations {
         {
             return None;
         }
+        o.report.calls = o.report.calls.max(o.seen.len() as u32);
+        Some(&mut o.report)
+    }
+    pub fn count_call(&mut self, call: &str, id: &str) -> Option<TurnEvent> {
+        self.record_call(call, id)?;
+        self.event(call)
+    }
+    pub fn action(&mut self, call: &str, id: &str, tool: &str) -> Option<TurnEvent> {
+        let r = self.record_call(call, id)?;
         let a = match tool {
             "Read" | "read" | "read_file" => Action::Read,
             "Glob" | "Grep" | "search" | "search_files" => Action::Search,
@@ -146,12 +155,10 @@ impl Observations {
             "Bash" | "PowerShell" | "execute" => Action::Command,
             _ => Action::Tool,
         };
-        let r = &mut o.report;
         if r.actions.len() >= 8 {
             r.actions.remove(0);
         }
         r.actions.push(a);
-        r.calls = r.calls.max(o.seen.len() as u32);
         self.event(call)
     }
 }

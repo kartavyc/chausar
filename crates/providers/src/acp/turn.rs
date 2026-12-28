@@ -294,7 +294,10 @@ impl Acp {
         match m {
             Incoming::Note { method, params } => {
                 // Helpers it starts have sessions of their own. Their words are not its answer.
-                if method == "opencode/session/child_update" {
+                if matches!(
+                    method.as_str(),
+                    "opencode/session/child_update" | "_opencode/session/child_update"
+                ) {
                     if let Some(e) = story.child_update(session, &params) {
                         let _ = events.send(e).await;
                     }
@@ -348,6 +351,7 @@ impl Acp {
                         // The program's tool ID is for matching its updates. Each permission
                         // question needs its own identity, even when the action is identical.
                         act.request_id = Some(new_id("req"));
+                        story.review_helper_launch(tool_call);
                         return Some(Ask { id, tool_call: tool_call.into(), options, act });
                     }
                 }
@@ -476,6 +480,7 @@ impl Acp {
 
         let mut story = Story::default();
         story.grok = self.about.id == super::grok::ID;
+        story.opencode = self.is_opencode();
         story.network = req.network;
         story.confined = live.cell.is_some();
         story.program.clone_from(&self.about.name);
@@ -728,6 +733,9 @@ impl Asks {
                     story.deny_tool(&ask.tool_call, &ask.act.request);
                 })
                 .await;
+                if !self.ids.iter().any(|(_, call)| call == &ask.tool_call) {
+                    story.finish_helper_review(&ask.tool_call);
+                }
                 return;
             }
             Some(Permit::No) => "The owner declined the tool request.",
