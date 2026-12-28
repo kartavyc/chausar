@@ -152,13 +152,13 @@ impl Acp {
                 Code::NotAllowedNow,
                 format!("Use a different AI to check this goal because {name} works through a background service."),
             )
-            .data(json!({"provider": self.about.id, "need": "review_isolation", "reason": "background_service"}))
+            .data(json!({"provider": self.about.id, "need": "review_isolation", "reason_code": "background_service"}))
         } else {
             Error::new(
                 Code::NotAllowedNow,
                 format!("Use a different AI to check this goal because this computer cannot isolate {name}."),
             )
-            .data(json!({"provider": self.about.id, "need": "review_isolation", "reason": "confinement_unavailable"}))
+            .data(json!({"provider": self.about.id, "need": "review_isolation", "reason_code": "confinement_unavailable"}))
         };
         error.recovery("Choose a different AI for this agent, then start the task again.")
     }
@@ -402,7 +402,7 @@ mod tests {
                     let error = acp.confinement(true, available).unwrap_err();
                     let reason = if elsewhere { "background_service" } else { "confinement_unavailable" };
                     assert_eq!(error.code, Code::NotAllowedNow);
-                    assert_eq!(error.data.unwrap()["reason"], reason);
+                    assert_eq!(error.data.unwrap()["reason_code"], reason);
                     assert!(error.recovery.is_some());
                 }
             }

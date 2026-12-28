@@ -67,7 +67,6 @@ export const hi: Words = {
   "That folder name is reserved or already exists.": "यह फ़ोल्डर नाम आरक्षित है या पहले से मौजूद है।",
   "This email's current mail folder could not be verified.": "ईमेल के मौजूदा फ़ोल्डर की पुष्टि नहीं हो सकी।",
   "Check the original mailbox and the receipt in Activity.": "मूल मेल खाते और गतिविधि में रसीद जाँचें।",
-  "Stopped.": "रोक दिया गया।",
   "An earlier read status change for this email still needs checking.":
     "इस ईमेल को पहले पढ़ा या अपठित चिह्नित किया गया था। उसका नतीजा अभी जाँचना बाकी है।",
   "Check the email in the mailbox before settling the receipt.":
