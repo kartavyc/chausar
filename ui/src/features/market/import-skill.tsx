@@ -19,6 +19,7 @@ import {
   readSkill,
   safeName,
   skillFolders,
+  skillImportGuidance,
   type SkillFolder,
   type ImportPlan,
 } from "./skill-file";
@@ -337,11 +338,7 @@ function Picker({
               {t("Choose ZIP")}
             </Button>
           </div>
-          <p className="mt-3 text-sm text-fg2">
-            {t(
-              "Review templates and supported script sources as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out private files and sign-in details.",
-            )}
-          </p>
+          <p className="mt-3 text-sm text-fg2">{skillImportGuidance()}</p>
         </div>
         {reading && <Waiting />}
         {error && (

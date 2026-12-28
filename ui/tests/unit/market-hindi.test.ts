@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ours } from "@/features/market/catalog-hi";
+import { skillFolders, skillImportGuidance } from "@/features/market/skill-file";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { prefs } from "@/kit/prefs";
@@ -24,16 +25,21 @@ describe("the marketplace's own words", () => {
   });
   it("localises text resource selection and pack guidance", () => {
     prefs.set({ ...prefs.get(), language: "hi" });
-    expect(
-      t(
-        "Review YAML, HTML, SVG, templates and .snippet files as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out scripts, private files and sign-in details.",
-      ),
-    ).toMatch(/सहायक फ़ाइलों को टेक्स्ट.*PNG.*WebP.*JPEG/);
-    expect(
-      t(
-        "Choose one skill folder or a pack with one folder per skill. Shared files can be supported text files, PNGs, WebPs or baseline JPEGs.",
-      ),
-    ).toMatch(/साझा फ़ाइलों के लिए मान्य टेक्स्ट.*PNG.*WebP.*JPEG/);
+    const guidance = skillImportGuidance();
+    expect(guidance).toMatch(/YAML.*HTML.*SVG.*\.snippet.*स्क्रिप्ट.*टेक्स्ट के रूप में जाँचें/);
+    expect(guidance).toMatch(/PNG.*WebP.*बेसलाइन JPEG.*200 KB/);
+    expect(guidance).toContain("निजी फ़ाइलें और साइन इन की जानकारी शामिल न करें।");
+
+    const arrayBuffer = vi.fn(async () => new ArrayBuffer(0));
+    const files = ["pack/example/SKILL.md", "pack/shared.exe"].map((path) => ({
+      name: path.split("/").at(-1)!,
+      size: 0,
+      type: "",
+      webkitRelativePath: path,
+      arrayBuffer,
+    }));
+    expect(() => skillFolders(files)).toThrow(/साझा फ़ाइलों के लिए मान्य टेक्स्ट.*PNG.*WebP.*JPEG/);
+    expect(arrayBuffer).not.toHaveBeenCalled();
   });
   it("localises the agent template choices and what recipients get", () => {
     prefs.set({ ...prefs.get(), language: "hi" });

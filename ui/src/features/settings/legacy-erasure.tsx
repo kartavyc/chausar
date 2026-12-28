@@ -41,12 +41,18 @@ export function LegacyErasure({ owner, device }: { owner: boolean; device: strin
   const supported = useHasAll([LIST, FINISH]);
   const server = useCurrentServer();
   const workspace = useWorkspace();
-  if (!owner || !supported) return null;
-  return <OwnerCleanup key={JSON.stringify([server.id, server.url, workspace.id, device])} />;
+  const { state } = useStatus();
+  // A rejected connection can arrive before the cached owner role is cleared.
+  if (!owner || !supported || state === "denied") return null;
+  return (
+    <OwnerCleanup
+      key={JSON.stringify([server.id, server.url, workspace.id, device])}
+      online={state === "online"}
+    />
+  );
 }
 
-function OwnerCleanup() {
-  const online = useStatus().state === "online";
+function OwnerCleanup({ online }: { online: boolean }) {
   const { id, timezone } = useWorkspace();
   const client = useQueryClient();
   const [started, start] = useState(false);

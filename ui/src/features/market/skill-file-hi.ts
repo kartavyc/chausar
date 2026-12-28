@@ -72,8 +72,8 @@ export const fileSkillHi = {
     "साथ आई स्क्रिप्ट का स्रोत टेक्स्ट केवल पढ़ने के लिए उपलब्ध है।",
   "I reviewed the new or changed scripts and agree to share their source with this workspace.":
     "मैंने नई या बदली हुई स्क्रिप्ट जाँच ली हैं और उनका स्रोत इस कार्यक्षेत्र में साझा करने के लिए सहमत हूँ।",
-  "Review templates and supported script sources as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out private files and sign-in details.":
-    "टेम्पलेट और समर्थित स्क्रिप्ट के स्रोत टेक्स्ट के रूप में जाँचें। हर स्थिर PNG, WebP या बेसलाइन JPEG तस्वीर 200 KB तक की हो सकती है। निजी फ़ाइलें और साइन इन की जानकारी शामिल न करें।",
+  "Review YAML, HTML, SVG, templates, .snippet files and supported script sources as text. Each still PNG, WebP or baseline JPEG image can be up to 200 KB. Leave out private files and sign-in details.":
+    "YAML, HTML, SVG, टेम्पलेट, .snippet फ़ाइलें और समर्थित स्क्रिप्ट के स्रोत टेक्स्ट के रूप में जाँचें। हर स्थिर PNG, WebP या बेसलाइन JPEG तस्वीर 200 KB तक की हो सकती है। निजी फ़ाइलें और साइन इन की जानकारी शामिल न करें।",
   "Use a still, 8-bit grayscale or RGB PNG up to 200 KB and 1024 × 1024 pixels. Export without interlacing or extra metadata.":
     "200 KB और 1024 × 1024 पिक्सेल तक की स्थिर, 8-बिट ग्रेस्केल या RGB PNG तस्वीर चुनें। इंटरलेसिंग या अतिरिक्त मेटाडेटा के बिना एक्सपोर्ट करें।",
   "Use a baseline JPEG up to 200 KB and 1024 × 1024 pixels. Export without metadata or thumbnails.":

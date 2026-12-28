@@ -12,6 +12,12 @@ export type ImportPlan = {
   shared?: { copied: string[]; unlinked: string[] };
 };
 
+export function skillImportGuidance() {
+  return t(
+    "Review YAML, HTML, SVG, templates, .snippet files and supported script sources as text. Each still PNG, WebP or baseline JPEG image can be up to 200 KB. Leave out private files and sign-in details.",
+  );
+}
+
 const unsafe = () =>
   new Error(
     t(

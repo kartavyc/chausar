@@ -1,14 +1,15 @@
-import { act, type ComponentProps, type ReactNode } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LegacyErasure } from "@/features/settings/legacy-erasure";
+import type { Dialog } from "@/kit";
 import { Document, dispatch } from "./fake-dom";
 
 const { finish, list, invalidate, session } = vi.hoisted(() => ({
   finish: vi.fn(),
   list: vi.fn(),
   invalidate: vi.fn(),
-  session: { workspace: "ws_studio", supported: true, online: true },
+  session: { workspace: "ws_studio", supported: true, status: "online" },
 }));
 
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: invalidate }) }));
@@ -19,39 +20,17 @@ vi.mock("@/engine", () => ({
   useHasAll: () => session.supported,
   useOp: (_op: string, input: unknown, options: { enabled: boolean }) =>
     options.enabled ? list(input) : { isPending: true },
-  useStatus: () => ({ state: session.online ? "online" : "connecting" }),
+  useStatus: () => ({ state: session.status }),
   useWorkspace: () => ({ id: session.workspace, timezone: "Asia/Kolkata" }),
 }));
-vi.mock("@/i18n", () => ({
-  locale: () => "en-IN",
-  t: (s: string, vars?: Record<string, string>) => s.replace(/\{(\w+)\}/g, (m, k: string) => vars?.[k] ?? m),
-}));
-vi.mock("@/kit", () => ({
-  Button: ({
-    busy,
-    kind: _kind,
-    size: _size,
-    ...props
-  }: ComponentProps<"button"> & {
-    kind?: string;
-    size?: string;
-    busy?: boolean;
-  }) => <button aria-busy={busy} {...props} />,
-  Dialog: ({ title, children, actions }: { title: string; children: ReactNode; actions: ReactNode }) => (
+vi.mock(import("@/kit"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  Dialog: ({ title, children, actions }: ComponentProps<typeof Dialog>) => (
     <div role="dialog" aria-label={title}>
       {children}
       {actions}
     </div>
   ),
-  ErrorNote: ({ error, action }: { error: { message: string; recovery?: string }; action?: ReactNode }) => (
-    <div role="alert">
-      {error.message} {error.recovery} {action}
-    </div>
-  ),
-  Section: ({ title, children }: { title: string; children: ReactNode }) => (
-    <section aria-label={title}>{children}</section>
-  ),
-  Waiting: () => <p role="status">Loading</p>,
 }));
 
 const entry = { record: "obj_fixture_42", archived_at: Date.UTC(2025, 5, 10, 20) };
@@ -66,7 +45,7 @@ beforeEach(() => {
   vi.stubGlobal("window", Object.assign(new EventTarget(), { HTMLIFrameElement: class {} }));
   dom.defaultView = window;
   root = createRoot(dom.body as never);
-  Object.assign(session, { workspace: "ws_studio", supported: true, online: true });
+  Object.assign(session, { workspace: "ws_studio", supported: true, status: "online" });
   invalidate.mockReset();
   finish.mockReset();
   list.mockReset().mockImplementation(() => ({ data: { records: [entry], next: null } }));
@@ -172,4 +151,26 @@ it("requires a new review on conflict and discards a review when the workspace o
   expect(dom.body.textContent).toBe("");
   expect(list).toHaveBeenCalledTimes(reads);
   expect(finish).toHaveBeenCalledTimes(1);
+});
+
+it("discards the private review on connection denial even while the owner role is cached", async () => {
+  await show();
+  await press("Find records");
+  await press(review);
+  expect(dialog()?.textContent).toContain(entry.record);
+
+  session.status = "denied";
+  await show();
+  expect(dom.body.textContent).not.toContain(entry.record);
+  expect(dialog()).toBeUndefined();
+
+  const reads = list.mock.calls.length;
+  session.status = "online";
+  await show();
+  expect(dom.body.textContent).not.toContain(entry.record);
+  expect(dialog()).toBeUndefined();
+  expect(list).toHaveBeenCalledTimes(reads);
+  expect(finish).not.toHaveBeenCalled();
+  await press("Find records");
+  expect(dom.body.textContent).toContain(entry.record);
 });
