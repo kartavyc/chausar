@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Agent } from "../../src/contracts";
 import { expect, test } from "./fixtures";
 
@@ -77,6 +78,94 @@ function storedZip(name: string, contents: string): Buffer {
   end.writeUInt32LE(local.length + filename.length + body.length, 16);
   return Buffer.concat([local, filename, body, central, filename, end]);
 }
+
+test("exports one reviewed Rakazo setup and reimports it as a restricted agent", async ({ app, page }) => {
+  const ws = await app.workspace("Rakazo round trip");
+  await app.call(
+    "agents.create",
+    {
+      name: "Paper guide",
+      description: "Original paper description",
+      instructions: "Compare paper samples.",
+      role: "role-not-for-export",
+      personality: "personality-not-for-export",
+    },
+    ws,
+  );
+  await app.call("agents.create", { name: "Other agent", instructions: "other-agent-marker" }, ws);
+  const agents = async () => (await app.call("agents.list", {}, ws)) as Agent[];
+  await app.open(page, "/agents", ws);
+  await expect.poll(async () => (await agents()).some((agent) => agent.lead)).toBe(true);
+  const before = await agents();
+  const launch = page.getByRole("button", { name: "Import or export agents" });
+  await launch.click();
+  const popup = page.getByRole("dialog", { name: "Import or export agents" });
+  await popup.getByLabel("Agent to export").click();
+  await page.getByRole("option", { name: "Paper guide", exact: true }).click();
+  await popup.getByRole("button", { name: "Review Rakazo setup" }).click();
+  const exportReview = page.getByRole("dialog", { name: "Review Rakazo setup" });
+  await expect(exportReview.getByLabel("Name", { exact: true })).toHaveValue("Paper guide");
+  await expect(exportReview.getByLabel("Description", { exact: true })).toHaveValue(
+    "Original paper description",
+  );
+  await expect(exportReview.getByLabel("Instructions", { exact: true })).toHaveValue(
+    "Compare paper samples.",
+  );
+  await exportReview.getByLabel("Name", { exact: true }).fill("Paper reviewer");
+  await exportReview.getByLabel("Description", { exact: true }).fill("Reviews fictional paper.");
+  await exportReview
+    .getByLabel("Instructions", { exact: true })
+    .fill("Compare paper and ask before ordering.");
+  const downloadPromise = page.waitForEvent("download");
+  await exportReview.getByRole("button", { name: "Download Rakazo setup" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("bot-export.json");
+  const text = readFileSync(await download.path(), "utf8");
+  const manifest = JSON.parse(text);
+  expect(manifest).toEqual({
+    version: 1,
+    exportedAt: expect.any(String),
+    bot: {
+      name: "Paper reviewer",
+      description: "Reviews fictional paper.",
+      instructions: "Compare paper and ask before ordering.",
+    },
+    memory: [],
+    routines: [],
+    files: [],
+    history: [],
+  });
+  expect(new Date(manifest.exportedAt).toISOString()).toBe(manifest.exportedAt);
+  expect(text).not.toMatch(/role-not-for-export|personality-not-for-export|other-agent-marker/);
+  expect(await agents()).toEqual(before);
+
+  await launch.click();
+  await page.getByLabel("Agent file", { exact: true }).setInputFiles({
+    name: download.suggestedFilename(),
+    mimeType: "application/json",
+    buffer: Buffer.from(text),
+  });
+  const importReview = page.getByRole("dialog", { name: "Review import" });
+  await expect(importReview).toContainText("Rakazo bot setup");
+  await expect(importReview.getByLabel("Name", { exact: true })).toHaveValue("Paper reviewer");
+  await expect(importReview.getByLabel("Instructions", { exact: true })).toHaveValue(
+    "Compare paper and ask before ordering.",
+  );
+  expect(await agents()).toHaveLength(before.length);
+  await importReview.getByRole("button", { name: "Add one agent" }).click();
+  await expect(page.getByRole("dialog", { name: "Agents added" })).toBeVisible();
+  const after = await agents();
+  expect(after).toHaveLength(before.length + 1);
+  expect(after.find((agent) => agent.name === "Paper reviewer")).toMatchObject({
+    description: "Reviews fictional paper.",
+    instructions: "Compare paper and ask before ordering.",
+    autonomy: "suggest",
+    network: false,
+    tools: ["view.show"],
+    skills: ["@none"],
+  });
+  expect(await app.call("runs.list", {}, ws)).toEqual([]);
+});
 
 test("reviews a Rakazo JSON profile, resolves a name conflict and persists only the reviewed profile", async ({
   app,
