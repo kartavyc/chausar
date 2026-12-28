@@ -397,6 +397,7 @@ it("deduplicates models, excludes blank/default IDs, locks controls during test,
     { id: "opencode", model: zenBeamFree.id },
     expect.any(AbortSignal),
   );
+  await tick();
   // While testing, Cancel, Check OpenCode models, and radio fieldsets are disabled, and repeat clicks do nothing.
   expect(button("Cancel")?.getAttribute("disabled")).not.toBeNull();
   expect(button("Check OpenCode models")?.getAttribute("disabled")).not.toBeNull();

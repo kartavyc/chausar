@@ -116,6 +116,7 @@ fn yes(id: &Value, seen: &Value) -> Value {
 async fn a_paused_check_cannot_be_approved_again_from_an_old_review() {
     let b = Bench::new().await;
     b.write(FILE, READY).await;
+    b.write("orders.txt", "waiting").await;
     let draft = b.draft(reading()).await;
     let id = &draft["id"];
     let before = b.ok("routines.script_review", json!({"id": id})).await;

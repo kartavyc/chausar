@@ -135,7 +135,7 @@ impl Desk {
         Self { acp: Arc::new(Acp::new(about, Some(launch), root.join("home"))), log, work, _tmp: tmp }
     }
     async fn say(&self, text: &str, session: Option<String>) -> Ended {
-        let (mut req, _steer) = request(text, &self.work, Tools::new(vec![]));
+        let (mut req, _steer) = request(text, &self.work, Tools::none());
         (req.model, req.session) = (Some(CHOSEN.into()), session);
         let (events, _seen) = collect();
         self.acp.turn(req, events).await.unwrap()

@@ -7,6 +7,7 @@ import { EngineError } from "@/engine";
 import { Choices } from "@/features/start/choices";
 import { useFirstStart } from "@/features/start/first";
 import { prefs } from "@/kit/prefs";
+import { TipProvider } from "@/kit";
 import { Document, type Element, dispatch } from "./fake-dom";
 
 const session = vi.hoisted(() => ({ call: vi.fn(), list: [] as Provider[] }));
@@ -88,7 +89,7 @@ const ready = vi.fn();
 
 beforeEach(() => {
   const doc = new Document();
-  doc.defaultView = { document: doc, HTMLIFrameElement: class {} };
+  doc.defaultView = { document: doc, HTMLIFrameElement: class {}, setTimeout, clearTimeout };
   vi.stubGlobal("document", doc);
   vi.stubGlobal("window", doc.defaultView);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -124,7 +125,9 @@ const render = () =>
   act(() =>
     root.render(
       <QueryClientProvider client={client}>
-        <Setup />
+        <TipProvider>
+          <Setup />
+        </TipProvider>
       </QueryClientProvider>,
     ),
   );
