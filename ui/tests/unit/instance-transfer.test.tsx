@@ -34,7 +34,10 @@ vi.mock("@/shell/role", () => ({ useOwner: () => access.owner }));
 vi.mock("@/features/settings/target", () => ({
   SettingTarget: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/features/settings/upload", () => ({ useSendFile: () => sendFile, useDownload: () => download }));
+vi.mock("@/features/settings/instance-transfer-files", () => ({
+  maxZipSize: 8 * 1024 * 1024,
+  useInstanceTransferFiles: () => ({ upload: sendFile, download }),
+}));
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
   Checkbox: ({
@@ -146,7 +149,7 @@ it("keeps language-only exports compatible with older servers", async () => {
   expect(host.textContent).toContain("Settings in the ZIP · browser.language = hi");
   expect(download).not.toHaveBeenCalled();
   await click("Download ZIP");
-  expect(download).toHaveBeenCalledWith("/transfer/out/fixture", "fixture.zip");
+  expect(download).toHaveBeenCalledWith("/transfer/out/fixture", "fixture.zip", 128, expect.any(AbortSignal));
 });
 
 it("shows only the prepared server text, drops it on changes and explains omissions", async () => {
@@ -213,6 +216,7 @@ it("requires separate consent for the exact incoming text and clears it on a new
       include_settings: false,
       include_guidance: true,
     },
+    expect.any(AbortSignal),
   ]);
   expect(host.textContent).toContain("Settings added · Server instructions and style");
   expect(host.textContent).not.toContain(guidance.instructions);
@@ -269,6 +273,7 @@ it("applies only selected keys against the reviewed ZIP and reports the resultin
   expect(call.mock.calls[1]).toEqual([
     "transfer.instance_apply",
     { file_id: "uploaded-zip", seen: "checked-zip", keys: ["second"], include_settings: false },
+    expect.any(AbortSignal),
   ]);
   expect(host.textContent).toContain("Agents added · Binder 2");
   expect(host.textContent).toContain("Skills added · check-binding-2");
@@ -288,6 +293,7 @@ it("permits a settings-only choice and requires a fresh preview after a conflict
   expect(call.mock.calls[1]).toEqual([
     "transfer.instance_apply",
     { file_id: "uploaded-zip", seen: "checked-zip", keys: [], include_settings: true },
+    expect.any(AbortSignal),
   ]);
   expect(host.textContent).toContain("The transfer changed. Choose the ZIP again.");
   expect(button("Import selection")).toBeUndefined();
@@ -311,7 +317,38 @@ it("does not request a preview when an upload finishes after leaving the workspa
   await choose();
   access.workspace = "New workspace";
   await render();
+  expect(sendFile.mock.calls[0]?.[1].aborted).toBe(true);
   await act(() => upload.resolve("old-zip"));
   expect(call).not.toHaveBeenCalled();
   expect(button("Import selection")).toBeUndefined();
+});
+
+it("drops a pending download on a server change", async () => {
+  const pending = Promise.withResolvers<void>();
+  download.mockReturnValueOnce(pending.promise);
+  call.mockResolvedValueOnce(archive);
+  await render();
+  await click("Prepare ZIP");
+  await click("Download ZIP");
+  access.server = "Another server";
+  await render();
+  expect(download.mock.calls[0]?.[3].aborted).toBe(true);
+  await act(() => pending.resolve());
+  expect(host.textContent).not.toContain("Download started.");
+});
+
+it("drops an outstanding import result when owner access ends", async () => {
+  const pending = Promise.withResolvers<{ agents: string[]; skills: string[]; settings: string[] }>();
+  call.mockResolvedValueOnce(review).mockReturnValueOnce(pending.promise);
+  await render();
+  await choose();
+  await click("Binder");
+  await click("Import selection");
+  access.owner = false;
+  await render();
+  expect(call.mock.calls[1]?.[2].aborted).toBe(true);
+  await act(() => pending.resolve({ agents: ["Binder"], skills: [], settings: [] }));
+  access.owner = true;
+  await render();
+  expect(host.textContent).not.toContain("Agents added");
 });

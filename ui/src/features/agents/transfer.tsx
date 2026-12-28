@@ -2,6 +2,8 @@ import { ArrowLeftRight, Download, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Agent, AgentBundle, Output } from "@/contracts";
 import { EngineError, useCall, useCurrentServer, useHas, useWorkspace } from "@/engine";
+import { useInstanceTransferAccess } from "@/features/settings/instance-transfer-access";
+import { settingPath } from "@/features/settings/targets";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Checkbox, Dialog, Field, Select } from "@/kit";
@@ -59,6 +61,7 @@ type Preview =
 function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Agent[]; close: () => void }) {
   const call = useCall();
   const ws = useWorkspace();
+  const serverTransfer = useInstanceTransferAccess();
   const file = useRef<HTMLInputElement>(null);
   const [id, choose] = useState("");
   const [picking, setPicking] = useState(false);
@@ -302,6 +305,18 @@ function TransferDialog({ team, existing, close }: { team: Agent[]; existing: Ag
               <Button icon={Upload} disabled={busy} onClick={() => file.current?.click()}>
                 {t("Choose agent file")}
               </Button>
+              {serverTransfer && (
+                <Button
+                  kind="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    close();
+                    go(settingPath("instance-transfer"));
+                  }}
+                >
+                  {t("Transfer agents between servers")}
+                </Button>
+              )}
             </section>
             {team.length > 0 && (
               <section className="flex flex-col items-start gap-3 rounded-xl border border-line p-4">

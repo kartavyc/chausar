@@ -5,17 +5,23 @@ import type { Agent } from "@/contracts";
 import { EngineError } from "@/engine";
 import { Transfer } from "@/features/agents/transfer";
 import { prefs } from "@/kit/prefs";
+import { go } from "@/shell/router";
 import { archive } from "../agent-zip";
 import { dispatch, Document, type Element } from "./fake-dom";
 
-const { call, scope } = vi.hoisted(() => ({ call: vi.fn(), scope: { workspace: "print" } }));
+const { call, scope } = vi.hoisted(() => ({
+  call: vi.fn(),
+  scope: { workspace: "print", owner: false, serverTransfer: true },
+}));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useCall: () => call,
   useCurrentServer: () => ({ id: "desktop" }),
   useHas: () => true,
+  useHasAll: () => scope.serverTransfer,
   useWorkspace: () => ({ id: scope.workspace, name: scope.workspace }),
 }));
+vi.mock("@/shell/role", () => ({ useOwner: () => scope.owner }));
 vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
   Checkbox: ({ label, checked, disabled, onChange }: ComponentProps<typeof import("@/kit").Checkbox>) => (
@@ -73,6 +79,8 @@ beforeEach(() => {
   original = prefs.get();
   prefs.set({ ...original, language: "en" });
   scope.workspace = "print";
+  scope.owner = false;
+  scope.serverTransfer = true;
   call.mockReset().mockResolvedValue({ agents: [{ id: "new", name: "Proof reader 2" }], notes: [] });
 });
 afterEach(async () => {
@@ -85,6 +93,22 @@ afterEach(async () => {
 const render = () => act(() => root.render(<Transfer team={[]} existing={existing} />));
 const button = (label: string) => host.find((el) => el.tagName === "BUTTON" && el.textContent === label)[0]!;
 const click = (label: string) => act(async () => void dispatch(host, button(label), "click", { button: 0 }));
+
+it("opens the current server’s ZIP transfer only for an owner with support", async () => {
+  const label = "Transfer agents between servers";
+  await render();
+  await click("Import or export agents");
+  expect(button(label)).toBeUndefined();
+  scope.owner = true;
+  scope.serverTransfer = false;
+  await render();
+  expect(button(label)).toBeUndefined();
+  scope.serverTransfer = true;
+  await render();
+  await click(label);
+  expect(go).toHaveBeenCalledWith("/settings/data?show=instance-transfer");
+  expect(call).not.toHaveBeenCalled();
+});
 const props = <T,>(el: Element) =>
   Object.entries(el).find(([key]) => key.startsWith("__reactProps"))?.[1] as T;
 const upload = () =>

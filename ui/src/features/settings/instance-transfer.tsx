@@ -1,28 +1,27 @@
 import { Download, Upload } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { InstanceApplied, InstanceExported, InstanceGuidance, InstancePreview } from "@/contracts";
-import { asError, useCall, useCurrentServer, useHasAll, useOperations, useWorkspace } from "@/engine";
+import { asError, useCall, useCurrentServer, useOperations, useWorkspace } from "@/engine";
 import type { EngineError } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Section, bytes } from "@/kit";
-import { useOwner } from "@/shell/role";
+import { useInstanceTransferAccess } from "./instance-transfer-access";
+import { maxZipSize, useInstanceTransferFiles } from "./instance-transfer-files";
 import { SettingTarget } from "./target";
-import { instanceTransferOps } from "./targets";
-import { useDownload, useSendFile } from "./upload";
-
-const maxZipSize = 8 * 1024 * 1024;
 
 export function InstanceTransfer() {
-  const owner = useOwner();
-  const available = useHasAll(instanceTransferOps);
+  const available = useInstanceTransferAccess();
   const server = useCurrentServer();
   const workspace = useWorkspace();
-  if (!owner || !available) return null;
+  if (!available) return null;
   return (
     <SettingTarget name="instance-transfer" className="mb-10">
       <Section title={t("Transfer agents between servers")}>
         <div key={JSON.stringify([server.id, workspace.id])} className="grid gap-6">
           <p className="text-fg2">{t("Server · {name}", { name: server.name })}</p>
+          <p className="text-fg2">
+            {t("Use the workspace menu to choose the server and the workspace where agents will be added.")}
+          </p>
           <ExportZip />
           <ImportZip workspace={workspace.name} />
         </div>
@@ -36,7 +35,7 @@ function useTransferRequest<Step extends string>() {
   const pending = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState<Step>();
   const [error, setError] = useState<EngineError | { message: string }>();
-  useEffect(() => () => pending.current?.abort(), []);
+  useLayoutEffect(() => () => pending.current?.abort(), []);
 
   async function attempt(step: Step, run: (signal: AbortSignal) => Promise<void>) {
     if (pending.current) return;
@@ -83,15 +82,14 @@ function ExportZip() {
     { properties?: Record<string, unknown> } | undefined;
   const [includeSettings, setIncludeSettings] = useState(false);
   const [includeGuidance, setIncludeGuidance] = useState(false);
-  const [downloadState, setDownloadState] = useState<"ready" | "saving" | "started" | "failed">("ready");
-  const { busy, error, setError, attempt } = useTransferRequest<"prepare">();
+  const [downloaded, setDownloaded] = useState(false);
+  const { busy, error, setError, attempt } = useTransferRequest<"prepare" | "download">();
   const call = useCall();
-  const download = useDownload();
+  const { download } = useInstanceTransferFiles();
   const [archive, setArchive] = useState<InstanceExported>();
-  const saving = downloadState === "saving";
 
   function reset() {
-    setDownloadState("ready");
+    setDownloaded(false);
     setArchive(undefined);
     setError(undefined);
   }
@@ -111,15 +109,13 @@ function ExportZip() {
     });
   }
 
-  async function save() {
+  function save() {
     if (!archive) return;
-    setDownloadState("saving");
-    try {
-      await download(archive.url, archive.name);
-      setDownloadState("started");
-    } catch {
-      setDownloadState("failed");
-    }
+    void attempt("download", async (signal) => {
+      setArchive(undefined);
+      await download(archive.url, archive.name, archive.size, signal);
+      if (!signal.aborted) setDownloaded(true);
+    });
   }
 
   return (
@@ -146,7 +142,7 @@ function ExportZip() {
       <Checkbox
         label={t("Include the server’s browser language")}
         checked={includeSettings}
-        disabled={!!busy || saving}
+        disabled={!!busy}
         onChange={(checked) => {
           setIncludeSettings(checked);
           reset();
@@ -157,7 +153,7 @@ function ExportZip() {
           <Checkbox
             label={t("Include server instructions and reply style")}
             checked={includeGuidance}
-            disabled={!!busy || saving}
+            disabled={!!busy}
             onChange={(checked) => {
               setIncludeGuidance(checked);
               reset();
@@ -171,14 +167,13 @@ function ExportZip() {
         </>
       )}
       <div>
-        <Button busy={!!busy} disabled={saving} onClick={prepare}>
+        <Button busy={busy === "prepare"} disabled={busy === "download"} onClick={prepare}>
           {t("Prepare ZIP")}
         </Button>
       </div>
       {error && <ErrorNote error={error} />}
-      {downloadState === "failed" && (
-        <ErrorNote error={{ message: t("The download failed. Prepare a new ZIP and try again.") }} />
-      )}
+      {busy === "download" && <p role="status">{t("Downloading ZIP…")}</p>}
+      {downloaded && <p role="status">{t("Download started.")}</p>}
       {archive && (
         <div role="status" className="text-sm text-fg2">
           <p>
@@ -197,14 +192,13 @@ function ExportZip() {
               )}
             </p>
           )}
-          {downloadState === "started" && <p>{t("Download started.")}</p>}
         </div>
       )}
-      {archive && (downloadState === "ready" || saving) && (
+      {archive && (
         <>
           {archive.server_guidance && <GuidanceText guidance={archive.server_guidance} />}
           <div>
-            <Button icon={Download} busy={saving} onClick={() => void save()}>
+            <Button icon={Download} onClick={save}>
               {t("Download ZIP")}
             </Button>
           </div>
@@ -217,7 +211,7 @@ function ExportZip() {
 function ImportZip({ workspace }: { workspace: string }) {
   const input = useRef<HTMLInputElement>(null);
   const call = useCall();
-  const send = useSendFile();
+  const { upload } = useInstanceTransferFiles();
   const { busy, error, setError, attempt } = useTransferRequest<"preview" | "apply">();
   const [file, setFile] = useState<{ id: string; name: string; preview: InstancePreview }>();
   const [keys, setKeys] = useState<string[]>([]);
@@ -236,7 +230,7 @@ function ImportZip({ workspace }: { workspace: string }) {
         setError({ message: t("Choose a Chausar ZIP file up to 8 MiB.") });
         return;
       }
-      const id = await send(zip, () => {});
+      const id = await upload(zip, signal);
       if (signal.aborted) return;
       const preview = await call("transfer.instance_preview", { file_id: id }, signal);
       if (!signal.aborted) setFile({ id, name: zip.name, preview });
@@ -250,13 +244,17 @@ function ImportZip({ workspace }: { workspace: string }) {
     void attempt("apply", async (signal) => {
       const { id, preview } = file;
       setFile(undefined);
-      const added = await call("transfer.instance_apply", {
-        file_id: id,
-        seen: preview.seen,
-        keys,
-        include_settings: includeSettings,
-        ...(canImportGuidance && includeGuidance && { include_guidance: true }),
-      });
+      const added = await call(
+        "transfer.instance_apply",
+        {
+          file_id: id,
+          seen: preview.seen,
+          keys,
+          include_settings: includeSettings,
+          ...(canImportGuidance && includeGuidance && { include_guidance: true }),
+        },
+        signal,
+      );
       if (!signal.aborted) setResult(added);
     });
   }

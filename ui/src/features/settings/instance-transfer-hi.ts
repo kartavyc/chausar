@@ -1,6 +1,8 @@
 export const instanceTransferHi = {
   "Transfer agents between servers": "सर्वरों के बीच एजेंट कॉपी करें",
   "Server · {name}": "सर्वर · {name}",
+  "Use the workspace menu to choose the server and the workspace where agents will be added.":
+    "कार्यक्षेत्र मेनू में सर्वर और वह कार्यक्षेत्र चुनें जिसमें एजेंट जोड़े जाएँगे।",
   "Export from this server": "इस सर्वर से निर्यात करें",
   "The ZIP includes custom agents from all active workspaces and their assigned text skills. Archived agents stay behind.":
     "ZIP में सभी सक्रिय कार्यक्षेत्रों के कस्टम एजेंट और उन्हें सौंपे गए टेक्स्ट कौशल शामिल हैं। संग्रह में रखे एजेंट यहीं रहते हैं।",
@@ -22,6 +24,8 @@ export const instanceTransferHi = {
     "इस सर्वर पर निर्देश या जवाब देने की शैली पहले से तय है। यहाँ का पाठ नहीं बदलेगा।",
   "Prepare ZIP": "ZIP तैयार करें",
   "The download failed. Prepare a new ZIP and try again.": "डाउनलोड नहीं हुआ। नई ZIP तैयार करें और फिर कोशिश करें।",
+  "Downloading ZIP…": "ZIP डाउनलोड हो रही है…",
+  "The ZIP could not be uploaded. Choose it again.": "ZIP अपलोड नहीं हुई। उसे फिर से चुनें।",
   "{agents} agents · {skills} skills · {size}": "{agents} एजेंट · {skills} कौशल · {size}",
   "Settings in the ZIP": "ZIP में सेटिंग",
   "Download started.": "डाउनलोड शुरू हो गया।",
