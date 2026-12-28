@@ -5,15 +5,29 @@ use crate::engine::store::{self, Mode, Source};
 use crate::machines::RunState;
 use chausar_kernel::check_in::RoutineThreads;
 use chausar_kernel::rusqlite::{Connection, params};
-use chausar_kernel::{ById, Code, Ctx, Effect, Error, Op, Result, Setup, base, hold};
+use chausar_kernel::{ById, Code, Ctx, Effect, Error, HOUR, Op, Result, Setup, base, hold};
 use chausar_server::transfer::instance::InstanceAgents;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+/// A linked app other than Telegram, named in the saved destination so that agreeing to one app
+/// never stands for another.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutineReplyApp {
+    Slack,
+    Whatsapp,
+}
+
+/// The saved destination. The name and the absent `app` are kept from when Telegram was the only
+/// one, so routines saved then read and hash exactly as they did.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RoutineTelegram {
+    /// Left out for Telegram.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<RoutineReplyApp>,
     pub thread_id: String,
     /// Inbox's fingerprint of the workspace, conversation, recipient and sending account.
     pub route: String,
@@ -38,7 +52,7 @@ fn owner(ctx: &Ctx) -> Result<()> {
 }
 
 fn unavailable() -> Error {
-    Error::conflict("Check the linked Telegram account and choose an open direct conversation again.")
+    Error::conflict("Check the linked messaging account and choose an open direct conversation again.")
 }
 
 fn withheld() -> Error {
@@ -57,8 +71,29 @@ fn active(ctx: &Ctx, db: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// The app a one-to-one chat belongs to, judged from the address that will really be written to.
+/// Groups, Slack channels and threads, and apps Inbox cannot send through are never offered.
+fn direct(channel: &str, address: &str) -> Option<Option<RoutineReplyApp>> {
+    let all = |s: &str, ok: fn(&u8) -> bool| !s.is_empty() && s.bytes().all(|b| ok(&b));
+    match channel {
+        "telegram" if address.parse::<i64>().is_ok_and(|n| n > 0) => Some(None),
+        "slack"
+            if address
+                .strip_prefix('D')
+                .is_some_and(|s| all(s, |b| b.is_ascii_uppercase() || b.is_ascii_digit())) =>
+        {
+            Some(Some(RoutineReplyApp::Slack))
+        }
+        "whatsapp" if address.strip_prefix('+').is_some_and(|s| all(s, u8::is_ascii_digit)) => {
+            Some(Some(RoutineReplyApp::Whatsapp))
+        }
+        _ => None,
+    }
+}
+
 // Keep contact details out of routine bodies, run inputs and history.
-async fn target(ctx: &Ctx, id: &str) -> Result<RoutineReplyTarget> {
+// Also returns when they last wrote, which changes too often to be part of a reviewed target.
+async fn target(ctx: &Ctx, id: &str) -> Result<(RoutineReplyTarget, i64)> {
     owner(ctx)?;
     ctx.read(|db| active(ctx, db))?;
     let ws = ctx.workspace()?;
@@ -66,14 +101,14 @@ async fn target(ctx: &Ctx, id: &str) -> Result<RoutineReplyTarget> {
     let t = &view["thread"];
     let person = &view["person"];
     let recipient = view["reply_to"].as_str().ok_or_else(unavailable)?;
+    let channel = t["channel"].as_str().ok_or_else(unavailable)?;
+    let app = direct(channel, recipient).ok_or_else(unavailable)?;
+    let last_inbound = t["last_inbound_at"].as_i64().ok_or_else(unavailable)?;
     if t["workspace_id"] != ws
         || t["id"] != id
-        || t["channel"] != "telegram"
         || t["group_chat"] != false
         || !matches!(t["state"].as_str(), Some("open" | "waiting"))
-        || !t["last_inbound_at"].is_i64()
         || t["external_thread"] != recipient
-        || !recipient.parse::<i64>().is_ok_and(|n| n > 0)
         || !person["id"].is_string()
         || person["id"] != t["person_id"]
         || !person["opted_out_at"].is_null()
@@ -90,7 +125,7 @@ async fn target(ctx: &Ctx, id: &str) -> Result<RoutineReplyTarget> {
     let row = ctx.call("connections.get", json!({"id":connection_id})).await?;
     if row["workspace_id"] != ws
         || row["id"] != connection_id
-        || row["connector"] != "telegram"
+        || row["connector"] != channel
         || row["state"] != "ready"
         || row["orphaned"] != false
         || !row["belongs_to"].is_null()
@@ -100,14 +135,15 @@ async fn target(ctx: &Ctx, id: &str) -> Result<RoutineReplyTarget> {
     let account = &row["account"];
     let account_id = account["id"].as_str().filter(|s| !s.is_empty()).ok_or_else(unavailable)?;
     let route = view["route"].as_str().filter(|s| !s.is_empty()).ok_or_else(unavailable)?;
-    Ok(RoutineReplyTarget {
-        destination: RoutineTelegram { thread_id: id.into(), route: route.into() },
+    let target = RoutineReplyTarget {
+        destination: RoutineTelegram { app, thread_id: id.into(), route: route.into() },
         connection_id: connection_id.into(),
         account_id: account_id.into(),
         handle: account["handle"].as_str().map(String::from),
         recipient: recipient.into(),
         name: person["name"].as_str().map(String::from),
-    })
+    };
+    Ok((target, last_inbound))
 }
 
 pub(super) fn authorise(ctx: &Ctx, db: &Connection, i: &RoutineSave) -> Result<()> {
@@ -136,7 +172,7 @@ pub(super) async fn validate(ctx: &Ctx, i: &RoutineSave, hands: &[crate::hands::
     if !hands.is_empty() || !eligible(&i.body) {
         return Err(Error::invalid("Choose a scheduled agent outside a chat to share a final reply."));
     }
-    if target(ctx, &saved.thread_id).await?.destination != *saved {
+    if target(ctx, &saved.thread_id).await?.0.destination != *saved {
         return Err(unavailable());
     }
     Ok(())
@@ -231,9 +267,23 @@ async fn review(ctx: &Ctx, request: RoutineReplyRequest) -> Result<RoutineReplyR
     {
         return Err(withheld());
     }
-    let target = target(ctx, &saved.thread_id).await?;
+    let (target, last_inbound) = target(ctx, &saved.thread_id).await?;
     if target.destination != saved {
         return Err(unavailable());
+    }
+    // Inbox enforces this again as it sends. Saying so here keeps a draft from being left behind.
+    if saved.app == Some(RoutineReplyApp::Whatsapp) && ctx.k.now() - last_inbound >= 24 * HOUR {
+        return Err(Error::new(
+            Code::NotAllowedNow,
+            "WhatsApp only allows a free message within 24 hours of their last message.",
+        ));
+    }
+    // Slack reads <...> as links and mentions, so it would not show the words the owner agreed to.
+    if saved.app == Some(RoutineReplyApp::Slack) && text.split('<').skip(1).any(|part| part.contains('>')) {
+        return Err(Error::conflict(
+            "Slack would show part of this reply differently from what you reviewed.",
+        )
+        .recovery("Copy it from History and check it before sending."));
     }
     Ok(RoutineReplyReview { request, target, text: text.trim().into() })
 }
@@ -283,7 +333,7 @@ async fn send(ctx: Ctx, i: RoutineReplyReview) -> Result<RoutineReplyDelivery> {
 
 pub(super) fn register(s: &mut Setup) {
     s.ops.add(
-        Op::read("routines.reply_target", "Check a Telegram destination").ui_only().owner_only(),
+        Op::read("routines.reply_target", "Check a reply destination").ui_only().owner_only(),
         |c: Ctx, i: ById| async move { target(&c, &i.id).await },
     );
     s.ops.add(

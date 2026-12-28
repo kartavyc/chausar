@@ -9,14 +9,28 @@ use common::{Bench, World};
 use serde_json::{Value, json};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering::SeqCst},
+    atomic::{AtomicBool, AtomicI64, Ordering::SeqCst},
 };
+
+/// Conversations by id: channel, stored address, the address a reply would reach, account row.
+fn chat(id: &str) -> (&'static str, &'static str, &'static str, &'static str) {
+    match id {
+        "slack" => ("slack", "D0SYNTH", "D0SYNTH", "slack-app"),
+        "slack-thread" => ("slack", "D0SYNTH:17.5", "D0SYNTH", "slack-app"),
+        "slack-channel" => ("slack", "C0SYNTH", "C0SYNTH", "slack-app"),
+        "whatsapp" => ("whatsapp", "+10000000000", "+10000000000", "wa-line"),
+        "whatsapp-device" => ("whatsapp_device", "+10000000000", "+10000000000", "wa-line"),
+        _ => ("telegram", "42", "42", "bot"),
+    }
+}
 
 #[derive(Default)]
 struct Fixture {
     world: Arc<World>,
     replaced: Arc<AtomicBool>,
     unknown: Arc<AtomicBool>,
+    /// When the other person last wrote.
+    inbound: Arc<AtomicI64>,
 }
 
 impl Module for Fixture {
@@ -63,20 +77,26 @@ impl Module for Fixture {
             }
         });
         let replaced = self.replaced.clone();
+        let inbound = self.inbound.clone();
         s.ops.add(Op::read("inbox.thread","Read the destination"),move |c:Ctx, i:ById| {
             let changed = replaced.load(SeqCst);
+            let at = inbound.load(SeqCst);
             async move {
-                Ok(json!({"thread":{"workspace_id":c.workspace()?,"id":i.id,"channel":"telegram","group_chat":i.id=="group",
-                    "state":"open","person_id":"person","connection_id":"bot","external_thread":"42","last_inbound_at":42},
+                let (channel, address, reply_to, connection) = chat(&i.id);
+                Ok(json!({"thread":{"workspace_id":c.workspace()?,"id":i.id,"channel":channel,"group_chat":i.id=="group",
+                    "state":"open","person_id":"person","connection_id":connection,"external_thread":address,"last_inbound_at":at},
                     "person":{"id":"person","asked_forgotten":false},"messages":[{"text":"private chat history"}],
-                    "reply_to":"42","route":if changed {"replacement"} else {"reviewed"}}))
+                    "reply_to":reply_to,"route":if changed {"replacement"} else {"reviewed"}}))
             }
         });
         let replaced = self.replaced.clone();
         s.ops.add(Op::read("connections.get","Read the linked account"),move |c:Ctx, i:ById| {
             let changed = replaced.load(SeqCst);
-            async move { Ok(json!({"id":i.id,"workspace_id":c.workspace()?,"connector":"telegram","state":"ready",
-                "orphaned":false,"account":{"id":if changed {"another"} else {"original"},"handle":"@garden"}})) }
+            async move {
+                let connector = match i.id.as_str() { "slack-app" => "slack", "wa-line" => "whatsapp", _ => "telegram" };
+                Ok(json!({"id":i.id,"workspace_id":c.workspace()?,"connector":connector,"state":"ready",
+                    "orphaned":false,"account":{"id":if changed {"another"} else {"original"},"handle":"@garden"}}))
+            }
         });
         let w = self.world.clone();
         let unknown = self.unknown.clone();
@@ -109,14 +129,21 @@ impl Module for Fixture {
 }
 
 async fn setup() -> (Bench, Arc<AtomicBool>, Arc<AtomicBool>) {
-    let fixture = Fixture::default();
+    with(Fixture::default()).await
+}
+
+async fn with(fixture: Fixture) -> (Bench, Arc<AtomicBool>, Arc<AtomicBool>) {
     let (w, replaced, unknown) = (fixture.world.clone(), fixture.replaced.clone(), fixture.unknown.clone());
     let k = testkit::kernel(vec![Box::new(Workflows), Box::new(fixture)]).await;
     (Bench { k, w }, replaced, unknown)
 }
 
 async fn body(b: &Bench) -> Value {
-    let target = b.op("routines.reply_target", json!({"id":"direct"})).await;
+    body_for(b, "direct").await
+}
+
+async fn body_for(b: &Bench, chat: &str) -> Value {
+    let target = b.op("routines.reply_target", json!({"id":chat})).await;
     assert!(!target.to_string().contains("history"));
     json!({"title":"Seedlings","schedule":{"every":"1h"},"do":{"prompt":"Count the plants"},
         "telegram_reply":target["destination"]})
@@ -232,4 +259,65 @@ async fn an_unknown_result_never_redispatches() {
         );
     }
     assert_eq!(b.w.done().len(), 1);
+}
+
+#[tokio::test]
+async fn each_app_is_chosen_by_name_and_sends_through_its_own_account_once() {
+    let (b, _, _) = setup().await;
+    let telegram = body(&b).await["telegram_reply"].clone();
+    assert!(telegram.get("app").is_none(), "a Telegram routine keeps its old shape");
+    for (chat, app, connection) in [("slack", "slack", "slack-app"), ("whatsapp", "whatsapp", "wa-line")] {
+        let fixture = Fixture::default();
+        fixture.inbound.store(testkit::START, SeqCst);
+        let (b, _, _) = with(fixture).await;
+        let mut saved = body_for(&b, chat).await;
+        saved["title"] = json!(chat);
+        assert_eq!(saved["telegram_reply"]["app"], app);
+        // Agreeing to Telegram, or to no named app, never stands for this one.
+        for wrong in [Value::Null, json!(if app == "slack" { "whatsapp" } else { "slack" })] {
+            let mut other = saved.clone();
+            other["telegram_reply"]["app"] = wrong;
+            assert!(b.owner().call("routines.save", other).await.is_err(), "{chat}");
+        }
+        let request = occur(&b, saved, json!({"text":"Six plants"}), false).await;
+        let review = b.op("routines.review_reply", request.clone()).await;
+        assert!(b.w.done().is_empty());
+        for _ in 0..2 {
+            assert_eq!(b.op("routines.send_reply", review.clone()).await["state"], "sent");
+        }
+        let sent = b.w.done();
+        assert_eq!(sent.len(), 1, "{chat}");
+        let sent: Value = serde_json::from_str(&sent[0]).unwrap();
+        assert_eq!(sent["thread_id"], chat);
+        assert_eq!(sent["from"], json!({"connection_id":connection,"account_id":"original"}));
+        assert_eq!(sent["key"], format!("routine-reply:{}", request["run_id"].as_str().unwrap()));
+    }
+}
+
+#[tokio::test]
+async fn shared_places_and_apps_that_cannot_send_are_never_offered() {
+    let (b, _, _) = setup().await;
+    for id in ["slack-thread", "slack-channel", "whatsapp-device"] {
+        assert!(b.owner().call("routines.reply_target", json!({"id":id})).await.is_err(), "{id}");
+    }
+}
+
+#[tokio::test]
+async fn a_closed_whatsapp_window_and_slack_markup_stop_before_anything_is_drafted() {
+    let fixture = Fixture::default();
+    let inbound = fixture.inbound.clone();
+    let (b, _, _) = with(fixture).await;
+    inbound.store(b.k.now(), SeqCst);
+    let request = occur(&b, body_for(&b, "whatsapp").await, json!({"text":"Six plants"}), false).await;
+    let review = b.op("routines.review_reply", request.clone()).await;
+    inbound.store(b.k.now() - 24 * HOUR, SeqCst);
+    for (op, input) in [("routines.review_reply", request), ("routines.send_reply", review)] {
+        assert_eq!(b.owner().call(op, input).await.unwrap_err().code, Code::NotAllowedNow);
+    }
+    let mut saved = body_for(&b, "slack").await;
+    saved["title"] = json!("Links");
+    let request = occur(&b, saved, json!({"text":"<https://example.invalid|the plan>"}), false).await;
+    let refused = b.owner().call("routines.review_reply", request).await.unwrap_err();
+    assert!(refused.message.starts_with("Slack would show"), "{}", refused.message);
+    assert!(b.w.done().is_empty());
 }

@@ -9,35 +9,44 @@ import { prefs } from "@/kit/prefs";
 import { Document, dispatch } from "./fake-dom";
 
 const engine = vi.hoisted(() => ({ call: vi.fn(), owner: true, route: "pinned" }));
+/** id, address, name, group chat */
+const chats: Record<string, [string, string, string, boolean?][]> = {
+  telegram: [
+    ["direct", "42", "Nila"],
+    ["group", "-4", "Group", true],
+  ],
+  slack: [
+    ["dm", "D0SYNTH", "Asha"],
+    ["dm-thread", "D0SYNTH:17.5", "Thread"],
+    ["room", "C0SYNTH", "Channel"],
+  ],
+  whatsapp: [["phone", "+10000000000", "Ravi"]],
+};
+const targets: Record<string, { thread_id: string; app?: "slack" | "whatsapp" }> = {
+  direct: { thread_id: "direct" },
+  dm: { thread_id: "dm", app: "slack" },
+  phone: { thread_id: "phone", app: "whatsapp" },
+};
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useCall: () => engine.call,
   useHasAll: () => true,
   useStatus: () => ({ state: "online" }),
   useWorkspace: () => ({ id: "ws" }),
-  useOp: (op: string) => ({
+  useOp: (op: string, input: { channel?: string; id?: string }) => ({
     data:
       op === "people.me"
         ? { host_owner: engine.owner }
         : op === "inbox.threads"
-          ? [
-              {
-                id: "direct",
-                connection_id: "bot",
-                external_thread: "42",
-                last_inbound_at: 5,
-                person_name: "Nila",
-              },
-              {
-                id: "group",
-                connection_id: "bot",
-                external_thread: "-4",
-                last_inbound_at: 5,
-                group_chat: true,
-                person_name: "Group",
-              },
-            ]
-          : { ...review.target, destination: { thread_id: "direct", route: engine.route } },
+          ? (chats[input.channel!] ?? []).map(([id, external_thread, person_name, group_chat]) => ({
+              id,
+              external_thread,
+              person_name,
+              group_chat,
+              connection_id: "bot",
+              last_inbound_at: 5,
+            }))
+          : { ...review.target, destination: { ...targets[input.id!], route: engine.route } },
   }),
 }));
 vi.mock("@/shell/router", async (original) => ({
@@ -157,7 +166,7 @@ it("defaults off and selects only a direct conversation, with the bot and recipi
   const s = mount();
   await s.render(<Picker />);
   expect(s.host.textContent).not.toContain("Nila");
-  await s.click("Review final replies for Telegram");
+  await s.click("Review final replies for a linked app");
   expect(s.host.textContent).not.toContain("Group");
   await s.click("Nila · 42");
   expect(s.host.textContent).toContain("@garden");
@@ -230,3 +239,47 @@ it.each([
     await s.close();
   },
 );
+
+it("clears the choice when the app changes and offers only that app's direct chats", async () => {
+  const s = mount();
+  await s.render(<Picker saved={routine} />);
+  expect(s.host.textContent).toContain("Nila · 42");
+  await s.click("Slack");
+  const output = () => s.host.find((n) => n.tagName === "OUTPUT")[0]?.textContent;
+  expect(output()).toBe("");
+  expect(s.host.textContent).toContain("Choose a linked Slack conversation");
+  expect(s.host.textContent).not.toContain("Nila");
+  expect(s.host.textContent).not.toContain("Thread ·");
+  expect(s.host.textContent).not.toContain("Channel ·");
+  await s.click("Asha · D0SYNTH");
+  expect(output()).toBe("pinned");
+  expect(s.host.textContent).toContain("Slack recipient");
+  await s.click("WhatsApp");
+  expect(output()).toBe("");
+  expect(s.host.textContent).toContain("within 24 hours");
+  await s.close();
+});
+
+it.each([
+  ["slack", "Slack"],
+  ["whatsapp", "WhatsApp"],
+] as const)("names %s at every step of the review, in English and Hindi", async (app, name) => {
+  const saved = { ...routine, telegram_reply: { ...destination, app } };
+  const reviewed = { ...review, target: { ...review.target, destination: saved.telegram_reply } };
+  for (const [language, open, send, sent] of [
+    ["en", `Review ${name} reply`, `Send to ${name}`, `Sent to ${name}`],
+    ["hi", `${name} पर भेजने से पहले जवाब देखें`, `${name} पर भेजें`, `${name} पर भेज दिया गया`],
+  ] as const) {
+    prefs.set((p) => ({ ...p, language }));
+    engine.call.mockReset();
+    engine.call.mockResolvedValueOnce(reviewed).mockResolvedValueOnce({ state: "sent", message_id: "m" });
+    const s = mount();
+    await s.render(<RoutineReply r={saved} runId="run" />);
+    await s.click(open);
+    expect(s.host.textContent).not.toContain("Telegram");
+    await s.click(send);
+    expect(engine.call).toHaveBeenLastCalledWith("routines.send_reply", reviewed);
+    expect(s.host.textContent).toContain(sent);
+    await s.close();
+  }
+});

@@ -1,5 +1,11 @@
 import { useState } from "react";
-import type { RoutineLog, RoutineReplyReview, RoutineReplyTarget, RoutineRow } from "@/contracts";
+import type {
+  RoutineLog,
+  RoutineReplyReview,
+  RoutineReplyTarget,
+  RoutineRow,
+  RoutineTelegram,
+} from "@/contracts";
 import { asError, type EngineError, useCall, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Facts, Field, Select, Switch } from "@/kit";
@@ -7,6 +13,15 @@ import { canOpen, openPanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
 
 const topics = ["inbox", "inbox_threads", "connections"];
+/** Apps Inbox can send a one-to-one reply through. The engine checks the address again. */
+const apps = {
+  telegram: { name: "Telegram", direct: () => true },
+  slack: { name: "Slack", direct: (address: string) => /^D[A-Z0-9]+$/.test(address) },
+  whatsapp: { name: "WhatsApp", direct: (address: string) => /^\+\d+$/.test(address) },
+};
+type App = keyof typeof apps;
+const appOf = (destination: (RoutineTelegram & { app?: App | null }) | null | undefined): App =>
+  destination?.app ?? "telegram";
 function useAvailable() {
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const supported = useHasAll([
@@ -20,12 +35,13 @@ function useAvailable() {
 }
 
 function Address({ target }: { target: RoutineReplyTarget }) {
+  const app = apps[appOf(target.destination)].name;
   return (
     <Facts
       rows={[
         [t("From"), [target.handle, target.account_id].filter(Boolean).join(" · ")],
         [
-          t("Telegram recipient"),
+          t("{app} recipient", { app }),
           <>
             <bdi>{target.name}</bdi>
             {target.name && " · "}
@@ -42,25 +58,49 @@ export function useRoutineReply(r: RoutineRow | undefined, eligible: boolean) {
   const [enabled, enable] = useState(!!r?.telegram_reply);
   const [id, choose] = useState(r?.telegram_reply?.thread_id ?? "");
   const [original, preserve] = useState(r?.telegram_reply);
+  const [app, pick] = useState<App>(appOf(r?.telegram_reply));
+  const { name, direct } = apps[app];
   const picking = available && eligible && enabled;
-  const list = useOp("inbox.threads", { channel: "telegram", limit: 500 }, { enabled: picking, topics });
+  const list = useOp("inbox.threads", { channel: app, limit: 500 }, { enabled: picking, topics });
   const choices = (picking ? (list.data ?? []) : []).filter(
     (x) =>
-      x.state !== "closed" && !x.group_chat && x.connection_id && x.last_inbound_at != null && !x.opted_out,
+      x.state !== "closed" &&
+      !x.group_chat &&
+      x.connection_id &&
+      x.last_inbound_at != null &&
+      !x.opted_out &&
+      direct(x.external_thread),
   );
   const address = useOp("routines.reply_target", { id }, { enabled: picking && !!id, topics });
-  const current = !address.error && address.data?.destination?.thread_id === id ? address.data : undefined;
+  const current =
+    !address.error && address.data?.destination?.thread_id === id && appOf(address.data.destination) === app
+      ? address.data
+      : undefined;
   const stale = original && current && original.route !== current.destination.route;
   const ready = picking && current && !stale && !address.isFetching;
   const problem =
-    enabled && !ready ? t("Choose a linked Telegram conversation or turn off sharing.") : undefined;
+    enabled && !ready
+      ? t("Choose a linked {app} conversation or turn off sharing.", { app: name })
+      : undefined;
   const field = available && (eligible || enabled) && (
     <div className="space-y-2">
-      <Switch checked={enabled} onChange={enable} label={t("Review final replies for Telegram")} />
+      <Switch checked={enabled} onChange={enable} label={t("Review final replies for a linked app")} />
       {picking && (
         <>
+          <Field label={t("Messaging app")}>
+            <Select
+              value={app}
+              onChange={(value) => {
+                // A choice made for one app never carries over to another.
+                pick(value as App);
+                choose("");
+                preserve(undefined);
+              }}
+              options={Object.entries(apps).map(([value, x]) => ({ value, label: x.name }))}
+            />
+          </Field>
           <Field
-            label={t("Direct Telegram conversation")}
+            label={t("Direct {app} conversation", { app: name })}
             hint={t("After each run, review the final reply in History. Nothing is sent until you confirm.")}
           >
             <Select
@@ -86,7 +126,14 @@ export function useRoutineReply(r: RoutineRow | undefined, eligible: boolean) {
           ) : (
             list.data &&
             !choices.length &&
-            !id && <p role="status">{t("Connect Telegram and open a direct message in Inbox first.")}</p>
+            !id && (
+              <p role="status">
+                {t("Connect {app} and open a direct message in Inbox first.", { app: name })}
+              </p>
+            )
+          )}
+          {app === "whatsapp" && (
+            <p>{t("WhatsApp accepts this reply only within 24 hours of their last message.")}</p>
           )}
           {address.error && id && <ErrorNote error={address.error} />}
           {current && <Address target={current} />}
@@ -128,6 +175,7 @@ function Review({ r, runId }: { r: RoutineRow; runId: string }) {
   const [error, fail] = useState<EngineError>();
   const [busy, wait] = useState(false);
   const [outcome, setOutcome] = useState<string>();
+  const app = apps[appOf(r.telegram_reply)].name;
   const receipt = error?.get("receipt_id");
   const uncertain = error?.code === "uncertain";
   async function submit() {
@@ -137,7 +185,7 @@ function Review({ r, runId }: { r: RoutineRow; runId: string }) {
     try {
       if (review) {
         const sent = await call("routines.send_reply", review);
-        setOutcome(sent.state === "queued" ? t("Queued in Inbox") : t("Sent to Telegram"));
+        setOutcome(sent.state === "queued" ? t("Queued in Inbox") : t("Sent to {app}", { app }));
         show(undefined);
       } else {
         show(await call("routines.review_reply", { run_id: runId, expected: r.revision }));
@@ -153,13 +201,13 @@ function Review({ r, runId }: { r: RoutineRow; runId: string }) {
     <>
       {!outcome && !uncertain && !review && (
         <Button size="sm" busy={busy} onClick={() => void submit()}>
-          {t("Review Telegram reply")}
+          {t("Review {app} reply", { app })}
         </Button>
       )}
       {review && (
         <Dialog
           open
-          title={t("Send this final reply to Telegram?")}
+          title={t("Send this final reply to {app}?", { app })}
           onOpenChange={(open) => {
             if (!open && !busy) show(undefined);
           }}
@@ -170,7 +218,7 @@ function Review({ r, runId }: { r: RoutineRow; runId: string }) {
                 {t("Cancel")}
               </Button>
               <Button kind="primary" busy={busy} onClick={() => void submit()}>
-                {t("Send to Telegram")}
+                {t("Send to {app}", { app })}
               </Button>
             </>
           }

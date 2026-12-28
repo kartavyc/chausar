@@ -32,11 +32,14 @@ export const hi: Words = {
     "यह नियमित काम रुक गया है। AI सेटिंग में फिर से साइन इन करें, फिर नियमित काम दोबारा चालू करें।",
   "This routine paused after 5 failures for the same reason. Check the account and model in AI settings, then resume the routine.":
     "एक ही वजह से 5 बार विफल होने पर यह नियमित काम रुक गया है। AI सेटिंग में खाता और मॉडल जाँचें, फिर नियमित काम दोबारा चालू करें।",
-  "Check a Telegram destination": "Telegram पर पाने वाले की जाँच करें",
+  "Check a reply destination": "जवाब पाने वाले की जाँच करें",
+  "Slack would show part of this reply differently from what you reviewed.":
+    "Slack इस जवाब का कुछ हिस्सा आपके देखे हुए से अलग दिखाएगा।",
+  "Copy it from History and check it before sending.": "इसे इतिहास से कॉपी करें और भेजने से पहले जाँच लें।",
   "Review a final routine reply": "नियमित काम का अंतिम जवाब देखें",
   "Send one reviewed routine reply": "समीक्षा के बाद नियमित काम का एक जवाब भेजें",
-  "Check the linked Telegram account and choose an open direct conversation again.":
-    "जुड़े हुए Telegram खाते की जाँच करें और कोई खुली निजी चैट फिर से चुनें।",
+  "Check the linked messaging account and choose an open direct conversation again.":
+    "जुड़े हुए संदेश खाते की जाँच करें और कोई खुली निजी चैट फिर से चुनें।",
   "This run has no final reply available to share.": "इस बार साझा करने के लिए कोई अंतिम जवाब उपलब्ध नहीं है।",
   "Open an active workspace to share a reply.": "जवाब साझा करने के लिए कोई चालू कार्यस्थल खोलें।",
   "Choose a scheduled agent outside a chat to share a final reply.":

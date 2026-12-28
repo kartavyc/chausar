@@ -1,21 +1,23 @@
 export const hi = {
-  "Review final replies for Telegram": "Telegram पर भेजने के लिए अंतिम जवाबों की समीक्षा करें",
-  "Choose a linked Telegram conversation or turn off sharing.": "जुड़ी हुई Telegram चैट चुनें या साझा करना बंद करें।",
-  "Direct Telegram conversation": "Telegram की निजी चैट",
+  "Review final replies for a linked app": "जुड़े हुए ऐप पर भेजने के लिए अंतिम जवाबों की समीक्षा करें",
+  "Messaging app": "संदेश भेजने वाला ऐप",
+  "Choose a linked {app} conversation or turn off sharing.": "जुड़ी हुई {app} चैट चुनें या साझा करना बंद करें।",
+  "Direct {app} conversation": "{app} की निजी चैट",
   "After each run, review the final reply in History. Nothing is sent until you confirm.":
     "हर बार काम पूरा होने के बाद इतिहास में अंतिम जवाब देखें। आपकी पुष्टि के बाद ही जवाब भेजा जाएगा।",
-  "Telegram recipient": "Telegram पर पाने वाला",
-  "Connect Telegram and open a direct message in Inbox first.":
-    "पहले Telegram जोड़ें और इनबॉक्स में कोई निजी संदेश खोलें।",
+  "{app} recipient": "{app} पर पाने वाला",
+  "Connect {app} and open a direct message in Inbox first.": "पहले {app} जोड़ें और इनबॉक्स में कोई निजी संदेश खोलें।",
+  "WhatsApp accepts this reply only within 24 hours of their last message.":
+    "WhatsApp यह जवाब सामने वाले के आख़िरी संदेश के 24 घंटे के भीतर ही लेता है।",
   "The account or recipient changed. Clear the selection and choose again.":
     "खाता या पाने वाला बदल गया है। चयन हटाकर फिर से चुनें।",
-  "Review Telegram reply": "Telegram पर भेजने से पहले जवाब देखें",
-  "Send this final reply to Telegram?": "यह अंतिम जवाब Telegram पर भेजें?",
+  "Review {app} reply": "{app} पर भेजने से पहले जवाब देखें",
+  "Send this final reply to {app}?": "यह अंतिम जवाब {app} पर भेजें?",
   "Check the recipient. Cancel if the reply contains private details.":
     "पाने वाले की जाँच करें। अगर जवाब में निजी जानकारी है तो रद्द करें।",
-  "Send to Telegram": "Telegram पर भेजें",
+  "Send to {app}": "{app} पर भेजें",
   "Queued in Inbox": "इनबॉक्स में भेजने की कतार में है",
-  "Sent to Telegram": "Telegram पर भेज दिया गया",
+  "Sent to {app}": "{app} पर भेज दिया गया",
   "Check in Inbox": "इनबॉक्स में देखें",
   "Calendar subscription": "कैलेंडर की सदस्यता",
   "Anyone with this link on this computer can see routine names and times in {workspace} for the next 30 days. Keep Chausar running for updates.":
