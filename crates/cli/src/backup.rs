@@ -1,11 +1,10 @@
 //! Backups, restore and recovery from a damaged database.
 //!
-//! A backup is a folder `<home>/backups/chausar-<ms>/` holding a consistent copy of the database
-//! (`VACUUM INTO`, safe while the engine runs), a copy of the files the database names (`data/`,
-//! listed in `files.list`, see `files`) and `manifest.json` with sizes, SHA-256 digests, the
-//! schema it was made with and the key check value. Secrets inside stay sealed; the key itself is
-//! never copied (see docs/operations.md, "Backup and recovery"). It is made as `<name>.partial`
-//! and renamed only when whole, so a backup stopped part way never looks like one.
+//! A backup is a folder `<home>/backups/chausar-<ms>/` holding a consistent copy of the database,
+//! a copy of the files it names (`data/`, listed in `files.list`) and `manifest.json` with sizes,
+//! SHA-256 digests, the schema and the key check value. Secrets inside stay sealed. Local browser
+//! sign-ins and the engine key stay on the engine (see docs/operations.md, "Backup and recovery").
+//! The backup is made as `<name>.partial` and renamed when whole.
 //!
 //! Restore checks every digest and SQLite's own integrity check before touching anything, needs
 //! the engine stopped, and moves the current database and files aside to `<home>/replaced/`
@@ -13,6 +12,8 @@
 
 #[cfg(test)]
 mod account_tests;
+#[cfg(test)]
+mod browser_signin_tests;
 mod files;
 pub use files::NoRoom;
 
@@ -139,7 +140,7 @@ fn make(
             k.db().backup_to(&target).map_err(|e| anyhow!("{e} {}", e.detail.clone().unwrap_or_default()))
         }
         None => open_ro(&home.join(DB))
-            .and_then(|c| c.execute("VACUUM INTO ?", [target.to_string_lossy()]).map(|_| ()))
+            .and_then(|c| chausar_kernel::db::snapshot_to(&c, &target))
             .map_err(anyhow::Error::from),
     };
     made.map_err(|e| {
@@ -306,7 +307,7 @@ fn restore_until(home: &Path, dir: &Path, until: u8) -> anyhow::Result<PathBuf> 
         )));
     }
     carry_over(home, &tmp).map_err(undo)?;
-    clear_account_credentials(&tmp).map_err(undo)?;
+    clear_restored_credentials(&tmp).map_err(undo)?;
     if let Some(f) = &m.files {
         files::stage(dir, f, &staging).map_err(undo)?;
     }
@@ -351,15 +352,42 @@ fn restore_until(home: &Path, dir: &Path, until: u8) -> anyhow::Result<PathBuf> 
     if until == 6 {
         return Ok(kept);
     }
+    clear_replaced_browser_signins(&kept.join(DB))?;
     finish(home);
     std::fs::remove_file(home.join(RESTORING))?;
     Ok(kept)
 }
 
-fn clear_account_credentials(path: &Path) -> anyhow::Result<()> {
+fn clear_restored_credentials(path: &Path) -> anyhow::Result<()> {
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     chausar_server::clear_restored_account_credentials(&mut db)
-        .context("could not clear account credentials from the restored database")
+        .context("could not clear account credentials from the restored database")?;
+    clear_browser_signins(&db).context("could not clear browser sign-ins from the restored database")
+}
+
+fn clear_browser_signins(db: &Connection) -> rusqlite::Result<()> {
+    if chausar_kernel::vault::clear_browser_saved_signins(db)? > 0 {
+        // These are offline copies. Rebuild to clear earlier freed pages and fold away the WAL.
+        db.execute_batch("PRAGMA journal_mode=DELETE; VACUUM;")?;
+    }
+    Ok(())
+}
+
+fn clear_replaced_browser_signins(path: &Path) -> anyhow::Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let result = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .and_then(|db| clear_browser_signins(&db));
+    match result {
+        // A restore can replace a damaged file. Keep it available for database recovery.
+        Err(rusqlite::Error::SqliteFailure(e, _))
+            if matches!(e.code, rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) =>
+        {
+            Ok(())
+        }
+        result => result.context("could not clear browser sign-ins from the replaced database"),
+    }
 }
 
 fn finish(home: &Path) {
@@ -555,7 +583,8 @@ pub fn recover(home: &Path) -> anyhow::Result<Option<bool>> {
         tracing::warn!(from = %j.from.display(), "a restore was stopped part way; the data is as it was before it");
     } else {
         // An earlier engine may have installed the copy before it knew to clear credentials.
-        clear_account_credentials(&home.join(DB))?;
+        clear_restored_credentials(&home.join(DB))?;
+        clear_replaced_browser_signins(&j.kept.join(DB))?;
         finish(home);
         tracing::info!(from = %j.from.display(), "a restore stopped at its last step was finished");
     }

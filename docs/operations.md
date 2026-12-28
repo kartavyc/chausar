@@ -62,7 +62,8 @@ Not in a backup, on purpose:
 - The engine key (`engine.key`, or the Keychain item) and `owner.token`. Keep the key safe
   separately; without it, saved passwords in a backup have to be entered again.
 - Sign-ins: `programs/` (Chausar's own Codex folder and other programs' accounts) and `browser/`
-  (the browser's profiles). Sign in again after moving to a new computer.
+  (the browser's profiles), plus saved browser sign-ins from the engine vault. Sign in again after moving
+  to a new computer or restoring a backup.
 - Downloaded tools (`content/tools`: ffmpeg and the whisper model). They are fetched again when needed.
 - Working and temporary folders, logs, and folders you linked from elsewhere on this computer
   (Files > Linked): those stay where they are and are not copied.
@@ -102,7 +103,8 @@ chausar start
 ```
 
 What was there before (the database and the file folders) moves to `<home>/replaced/<ms>/` and is
-never deleted. The step is written down first: if the computer stops part way, the next start
+kept for recovery. Chausar clears saved browser sign-ins from the database it replaces when it can
+read that database. The step is written down first. If the computer stops part way, the next start
 finishes it or puts everything back as it was.
 
 A backup made before files were part of backups brings back the database only; the app and the

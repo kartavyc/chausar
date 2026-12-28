@@ -19,6 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::broadcast;
 
+mod snapshot;
+pub use snapshot::snapshot_to;
+
 /// One forward-only schema step. Never edit one that has shipped: add another.
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
@@ -186,7 +189,7 @@ impl Db {
         let existing: i64 = w.query_row("SELECT count(*) FROM schema_migrations", [], |r| r.get(0))?;
         if !todo.is_empty() && existing > 0 {
             let copy = self.inner.path.with_extension(format!("before-{}.sqlite", self.inner.clock.now()));
-            w.execute("VACUUM INTO ?", [copy.to_string_lossy()])?;
+            snapshot_to(&w, &copy)?;
         }
         for m in &todo {
             let tx = w.transaction()?;
@@ -313,18 +316,12 @@ impl Db {
     pub fn last_seq(&self) -> Result<i64> {
         self.read(|c| Ok(c.query_row("SELECT coalesce(max(seq),0) FROM events", [], |r| r.get(0))?))
     }
-    /// Consistent copy of the whole database, safe while running.
+    /// Consistent copy of the database with local browser sign-ins excluded, safe while running.
     pub fn backup_to(&self, path: &Path) -> Result<()> {
         if path.exists() {
             return Err(Error::conflict("A backup with that name already exists."));
         }
-        self.read(|c| {
-            c.execute_batch("PRAGMA query_only=OFF;")?;
-            let r = c.execute("VACUUM INTO ?", [path.to_string_lossy()]);
-            c.execute_batch("PRAGMA query_only=ON;")?;
-            r?;
-            Ok(())
-        })
+        self.read(|c| Ok(snapshot_to(c, path)?))
     }
     /// Rebuild the database file so pages freed earlier (which still hold old rows) are gone.
     /// Takes time in proportion to the database's size and holds the writer meanwhile.
@@ -453,6 +450,29 @@ mod tests {
     fn count(p: &Path) -> i64 {
         Connection::open(p).unwrap().query_row("SELECT count(*) FROM t", [], |r| r.get(0)).unwrap()
     }
+
+    #[test]
+    fn the_pre_migration_snapshot_has_no_browser_signins() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("state.sqlite"), Clock::manual(42)).unwrap();
+        db.migrate(&[Migration {
+            module: "fixture",
+            version: 1,
+            sql: "CREATE TABLE secrets(name TEXT PRIMARY KEY, sealed BLOB, updated_at INT);
+                  INSERT INTO secrets VALUES ('browser-saved-signin:00:01:fixture', X'01', 1);
+                  INSERT INTO secrets VALUES ('provider:fixture:key', X'02', 1);",
+        }])
+        .unwrap();
+        db.migrate(&[Migration { module: "fixture", version: 2, sql: "CREATE TABLE t(x);" }]).unwrap();
+        let names = |c: &Connection| -> Result<Vec<String>> {
+            let mut q = c.prepare("SELECT name FROM secrets ORDER BY name")?;
+            Ok(q.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+        };
+        assert_eq!(db.read(names).unwrap().len(), 2);
+        let copy = Connection::open(dir.path().join("state.before-42.sqlite")).unwrap();
+        assert_eq!(names(&copy).unwrap(), ["provider:fixture:key"]);
+    }
+
     /// Somebody still holds the database when the engine has stopped, and an older file is put in its
     /// place: the old one's last pages must not be written over it when that somebody lets go.
     #[test]

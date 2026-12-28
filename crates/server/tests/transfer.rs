@@ -53,6 +53,45 @@ fn policy(id: &str, ws: &Value) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn browser_signins_stay_off_workspace_exports_moves_and_imports() {
+    use chausar_kernel::Secret;
+
+    let origin = engine().await;
+    let ws = testkit::first_workspace(&origin);
+    let name = format!("browser-saved-signin:{}:70726f66696c65:fixture", hex::encode(&ws));
+    let sealed_fixture = Secret::new("synthetic-transfer-fixture");
+    origin.db().write(|tx| origin.vault().put(tx, &name, &sealed_fixture)).unwrap();
+    let destination = engine().await;
+    let path = origin.home().root();
+    for (label, ticket) in [("export", None), ("move", Some("fixture-ticket"))] {
+        let file = path.join(format!("{label}.chausar"));
+        let packed = pack::export(&origin, &ws, ticket, &file).unwrap();
+        assert!(!packed.rows.contains_key("secrets"));
+        let bytes = std::fs::read(&file).unwrap();
+        assert!(!bytes.windows(name.len()).any(|window| window == name.as_bytes()));
+        let forged = path.join(format!("forged-{label}.chausar"));
+        pack::rewrite(&file, &forged, |_, rows| {
+            rows.insert(
+                "secrets".into(),
+                (
+                    vec!["name".into(), "sealed".into(), "updated_at".into()],
+                    vec![vec![json!(name), json!({"$b64":"AA=="}), json!(1)]],
+                ),
+            );
+        })
+        .unwrap();
+        assert_eq!(bring(&destination, &forged).await.unwrap_err().code, Code::InvalidInput);
+        if ticket.is_none() {
+            assert_eq!(bring(&destination, &file).await.unwrap()["workspace_id"], ws);
+        }
+        assert!(destination.vault().get(&name).unwrap().is_none());
+    }
+    assert!(origin.vault().get(&name).unwrap().is_some());
+    origin.shutdown().await;
+    destination.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_file_brings_in_its_own_workspace_and_nothing_more() {
     let theirs = engine().await;
     let w = testkit::owner(&theirs)

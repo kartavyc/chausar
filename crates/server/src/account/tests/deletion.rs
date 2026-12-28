@@ -5,6 +5,7 @@ const REVIEW: &str = "account.review_deletion";
 const SEND: &str = "account.request_deletion_code";
 const DELETE: &str = "account.delete";
 const ALIAS: &str = "reader+two@example.test";
+const BROWSER_SIGNIN: &str = "browser-saved-signin:776f726b:70726f66696c65:fixture";
 
 async fn login(c: &Ctx, inbox: &Inbox) -> Value {
     c.call(VERIFY, challenge(c, inbox).await).await.unwrap()
@@ -36,7 +37,11 @@ async fn deleting_on_a_paired_owner_ends_all_and_only_this_identity_and_its_pend
     let waiting = paired(&host.k, "waiting");
     let workspaces = host.call("workspaces.list", json!({})).await.unwrap();
     let token = Secret::new(Uuid::new_v4().to_string());
-    host.write(|tx| host.k.vault().put(tx, "billing:fictional:token", &token)).unwrap();
+    host.write(|tx| {
+        host.k.vault().put(tx, "billing:fictional:token", &token)?;
+        host.k.vault().put(tx, BROWSER_SIGNIN, &token)
+    })
+    .unwrap();
     let original = login(&host, &inbox).await;
     let scope = || host.read(|db| super::super::desktop_scope(db, host.k.now())).unwrap();
     let installed = scope();
@@ -70,6 +75,7 @@ async fn deleting_on_a_paired_owner_ends_all_and_only_this_identity_and_its_pend
     assert_eq!(host.call("workspaces.list", json!({})).await.unwrap(), workspaces);
     assert_eq!(count(&host, "SELECT count(*) FROM devices WHERE revoked_at IS NULL"), 4);
     assert!(host.k.vault().get("billing:fictional:token").unwrap().unwrap().expose() == token.expose());
+    assert!(host.k.vault().get(BROWSER_SIGNIN).unwrap().is_none());
     assert!(host.k.vault().get(super::super::SERVICE).unwrap().is_some());
     host.k.clock().advance(MINUTE);
     assert_eq!(host.call(REQUEST, request(EMAIL)).await.unwrap_err().code, Code::RateLimited);
@@ -78,6 +84,24 @@ async fn deleting_on_a_paired_owner_ends_all_and_only_this_identity_and_its_pend
     assert_ne!(original["account_id"], fresh["account_id"]);
     assert!(phone.call(DELETE, delete).await.is_err());
     assert_eq!(phone.call(STATUS, json!({})).await.unwrap()["session"], fresh);
+    host.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn deleting_a_paired_only_email_account_preserves_host_browser_signins() {
+    let (host, inbox) = start().await;
+    let phone = phone(&host.k);
+    let saved = Secret::new(Uuid::new_v4().to_string());
+    host.write(|tx| host.k.vault().put(tx, BROWSER_SIGNIN, &saved)).unwrap();
+    login(&host, &inbox).await;
+    host.k.clock().advance(MINUTE);
+    phone.call(VERIFY, challenge_for(&phone, &inbox, ALIAS).await).await.unwrap();
+    let review = phone.call(REVIEW, json!({})).await.unwrap();
+    phone.call(DELETE, deletion(&phone, &inbox, &review).await).await.unwrap();
+    assert!(host.k.vault().get(BROWSER_SIGNIN).unwrap().is_some());
+    let review = host.call(REVIEW, json!({})).await.unwrap();
+    host.call(DELETE, deletion(&host, &inbox, &review).await).await.unwrap();
+    assert!(host.k.vault().get(BROWSER_SIGNIN).unwrap().is_none());
     host.k.shutdown().await;
 }
 

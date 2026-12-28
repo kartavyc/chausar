@@ -2,7 +2,7 @@
 //! login, not authority to delete it. The code proves fresh access to its mailbox.
 use super::{changed, codes, device};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
-use chausar_kernel::{Code, Ctx, DONE, Done, Effect, Error, Facts, Op, Result, Secret, Setup};
+use chausar_kernel::{Code, Ctx, DONE, Done, Effect, Error, Facts, Op, Result, Secret, Setup, vault};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -95,30 +95,38 @@ fn delete(c: &Ctx, input: DeleteEmailAccount) -> Result<Done> {
         return Err(Error::invalid("Confirm that you want to delete this email account permanently."));
     }
     let code = Secret::new(input.code);
-    let deleted = c.write(|tx| {
-        let account = current(c, tx, tx.now, &input.review)?;
-        let purpose = codes::Purpose::Delete(&account.review);
-        if !codes::matches(c, tx, &input.request_id, &account.email, &code, purpose)? {
-            return Ok(false);
-        }
-        // Verification, revocation and erasure serialize with both reservation
-        // and redemption. A delivery already in flight cannot reopen a missing row.
-        codes::erase(c, tx, &account.email)?;
-        if let Some(erase) = c.k.ext::<crate::devices::page_reader::EraseAccountReader>() {
-            (erase.0)(tx, &account.account_id)?;
-        }
-        let host_changed = tx.execute(
-            "DELETE FROM account_sessions WHERE account_id=? AND device='host'",
-            [&account.account_id],
-        )? > 0;
-        tx.execute("DELETE FROM account_sessions WHERE account_id=?", [&account.account_id])?;
-        if tx.execute("DELETE FROM email_accounts WHERE id=?", [&account.account_id])? != 1 {
-            return Err(stale());
-        }
-        changed(tx, host_changed)?;
-        Ok(true)
-    })?;
-    deleted.then_some(DONE).ok_or_else(codes::invalid)
+    let cleared_browser_signins = c
+        .write(|tx| {
+            let account = current(c, tx, tx.now, &input.review)?;
+            let purpose = codes::Purpose::Delete(&account.review);
+            if !codes::matches(c, tx, &input.request_id, &account.email, &code, purpose)? {
+                return Ok(None);
+            }
+            // Verification, revocation and erasure serialize with both reservation
+            // and redemption. A delivery already in flight cannot reopen a missing row.
+            codes::erase(c, tx, &account.email)?;
+            if let Some(erase) = c.k.ext::<crate::devices::page_reader::EraseAccountReader>() {
+                (erase.0)(tx, &account.account_id)?;
+            }
+            let host_changed = tx.execute(
+                "DELETE FROM account_sessions WHERE account_id=? AND device='host'",
+                [&account.account_id],
+            )? > 0;
+            // Saved browser sign-ins belong to the host owner, across workspaces.
+            let clear = host_changed || c.is_host_owner();
+            let cleared = if clear { vault::clear_browser_saved_signins(tx)? } else { 0 };
+            tx.execute("DELETE FROM account_sessions WHERE account_id=?", [&account.account_id])?;
+            if tx.execute("DELETE FROM email_accounts WHERE id=?", [&account.account_id])? != 1 {
+                return Err(stale());
+            }
+            changed(tx, host_changed)?;
+            Ok(Some(cleared))
+        })?
+        .ok_or_else(codes::invalid)?;
+    if cleared_browser_signins > 0 && !matches!(c.k.db().checkpoint(), Ok(true)) {
+        tracing::warn!("the browser sign-in erasure will reach the database at the next checkpoint");
+    }
+    Ok(DONE)
 }
 
 pub(super) fn register(s: &mut Setup) {

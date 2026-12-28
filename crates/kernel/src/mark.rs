@@ -33,6 +33,7 @@
 //! within the second before the next mark when nothing left in between.
 
 use crate::db::Tx;
+use crate::vault::{BROWSER_SAVED_SIGNIN_PREFIX, browser_saved_signin_glob, clear_browser_saved_signins};
 use crate::{Kernel, Ms, Result, hold};
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -44,6 +45,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+
+#[cfg(test)]
+mod browser_signin_tests;
 
 /// The name of the line of history this data is on. Every put back starts a new line, so a copy
 /// from any earlier line, older or newer than another, is told apart by its name, not its number.
@@ -264,9 +268,14 @@ fn now_mark(c: &Connection, at: Ms) -> Result<Mark> {
             continue;
         }
         let cols = columns(c, t)?;
-        let mut q = c.prepare(&format!("SELECT * FROM \"{t}\""))?;
+        let (filter, args) = if *t == "secrets" {
+            (" WHERE name NOT GLOB ?", vec![browser_saved_signin_glob()])
+        } else {
+            ("", vec![])
+        };
+        let mut q = c.prepare(&format!("SELECT * FROM \"{t}\"{filter}"))?;
         let rows = q
-            .query_map([], |r| {
+            .query_map(rusqlite::params_from_iter(args), |r| {
                 (0..cols.len())
                     .map(|i| Ok((cols[i].clone(), sql_json(r.get_ref(i)?))))
                     .collect::<rusqlite::Result<Vec<_>>>()
@@ -420,6 +429,7 @@ fn put_back(
     elsewhere: bool,
 ) -> Result<()> {
     k.db().write(|tx| {
+        clear_browser_saved_signins(tx)?;
         let data_from: Option<Ms> = tx.query_row("SELECT max(at) FROM events", [], |r| r.get(0))?;
         let mut carried = BTreeMap::new();
         let mut not_put_back = vec![];
@@ -608,6 +618,15 @@ fn table(tx: &Tx, t: &str, rows: &[Row], only_grows: bool) -> Result<(usize, usi
     let (mut n, mut misfit) = (0, 0);
     let mut marked = std::collections::BTreeSet::new();
     for row in rows {
+        // A mark from an earlier build may still contain host-only sign-ins.
+        if t == "secrets"
+            && row.iter().any(|(col, value)| {
+                col == "name"
+                    && value["t"].as_str().is_some_and(|v| v.starts_with(BROWSER_SAVED_SIGNIN_PREFIX))
+            })
+        {
+            continue;
+        }
         let row: Vec<&(String, Value)> = row.iter().filter(|(c, _)| have.contains(c)).collect();
         if row.is_empty() {
             continue;
