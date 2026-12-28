@@ -28,6 +28,7 @@ import { revealFindText, useFindHighlights } from "./find-highlights";
 import { useForwardMessage } from "./forward-message";
 import { useChatBackdrop } from "./backdrop";
 import { recordSection } from "./record-markdown";
+import { AgentMailPlacement } from "./agent-mail";
 
 const sameSender = (a: Message, b: Message) =>
   a.sender.kind === b.sender.kind &&
@@ -256,7 +257,7 @@ export function TranscriptView({
         {older.error && (
           <ErrorNote className="mx-6 my-3" error={older.error} onRetry={() => void loadOlder()} />
         )}
-        <div className="relative w-full" style={{ height: v.getTotalSize() }}>
+        <AgentMailPlacement className="relative w-full" style={{ height: v.getTotalSize() }}>
           {items.map((item) => {
             const m = messages[item.index];
             if (!m) return null;
@@ -335,7 +336,7 @@ export function TranscriptView({
               </div>
             );
           })}
-        </div>
+        </AgentMailPlacement>
         <div ref={end} className="h-px" aria-hidden />
         {foot}
       </div>

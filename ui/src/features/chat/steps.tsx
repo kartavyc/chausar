@@ -24,6 +24,7 @@ import { type ProviderReply, isProviderHelper } from "./provider-help-source";
 import { commandStep, helperStep, privateStep, recentTools, toolName } from "./tool-names";
 import { readOutput } from "./outside";
 import { activityWindow, settledRunDuration } from "./tool-progress";
+import { AgentMail } from "./agent-mail";
 
 export type Step = ToolPart | Extract<Part, { type: "thinking" }>;
 const toneOf: Record<ToolPart["state"], Tone> = {
@@ -148,7 +149,16 @@ export function ToolActivity({
     },
   );
   const elapsed = !run.error && mayReadRun ? settledRunDuration(message, run.data) : undefined;
-  return <StepList steps={tools} expanded={expanded} activity={{ live, elapsed }} />;
+  return (
+    <>
+      <StepList steps={tools} expanded={expanded} activity={{ live, elapsed }} />
+      {message.sender.kind === "agent" &&
+        message.run_id &&
+        tools.some((step) => step.name === "inbox.send") && (
+          <AgentMail run={message.run_id} message={message.id} />
+        )}
+    </>
+  );
 }
 
 function StepList({

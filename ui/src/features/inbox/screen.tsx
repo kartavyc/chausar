@@ -51,6 +51,7 @@ import { PhoneMediaEntry } from "./phone-media";
 import { InboxSettings } from "./settings";
 import { MailControls } from "./mail-controls";
 import { MailAttachments } from "./mail-attachments";
+import { AgentMailState, QueuedAgentMail, isAgentMail } from "./agent-mail";
 
 export const TOPICS = [
   "inbox",
@@ -385,6 +386,7 @@ function Conversation({
   const mayClose = useMay("inbox.close");
   const mayReopen = useMay("inbox.reopen");
   const mayWrite = useMay("inbox.send");
+  const mayDiscard = useMay("inbox.discard");
   const owner = useOwner() === true;
   const unread = view.data?.messages.some((m) => m.direction === "in") && view.data.thread.unread > 0;
   // Opening a conversation clears Chausar's unread badge. It does not change IMAP flags.
@@ -459,6 +461,9 @@ function Conversation({
                   m={m}
                   linked={linked}
                   teams={v.thread.channel === "teams"}
+                  refreshAgentMail={
+                    mayDiscard && !view.error && isAgentMail(v.thread.channel, m) ? view.refetch : undefined
+                  }
                   attachments={
                     owner &&
                     v.thread.channel === "mail" &&
@@ -543,6 +548,7 @@ function Bubble({
   attachments,
   sentCheck,
   mailControls,
+  refreshAgentMail,
   linked,
   teams,
 }: {
@@ -550,12 +556,14 @@ function Bubble({
   attachments?: React.ReactNode;
   sentCheck?: React.ReactNode;
   mailControls?: React.ReactNode;
+  refreshAgentMail?: () => Promise<unknown>;
   linked?: Map<string, string>;
   teams?: boolean;
 }) {
   const meta = m.meta as { reply_to_message_id?: string; reply_basis?: string } | null;
   const previous = meta?.reply_to_message_id && linked?.get(meta.reply_to_message_id);
   const out = m.direction === "out";
+  const queuedAgentMail = refreshAgentMail && m.delivery === "queued";
   return (
     <li className={out ? "self-end max-w-[80%]" : "self-start max-w-[80%]"}>
       <div className={out ? "rounded-lg bg-accent-soft px-3 py-2" : "rounded-lg bg-inner px-3 py-2"}>
@@ -581,9 +589,22 @@ function Bubble({
       <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-mute wrap-anywhere">
         <Time at={m.sent_at} />
         {linked && out && m.author === "linked_device" && <span>{t("Sent from the linked account")}</span>}
-        {out && m.delivery && <StateLabel state={m.delivery} />}
+        {out &&
+          m.delivery &&
+          (refreshAgentMail ? (
+            <span
+              role="status"
+              className={queuedAgentMail && m.scheduled_for != null ? "sr-only" : undefined}
+            >
+              <AgentMailState state={m.delivery} />
+            </span>
+          ) : (
+            <StateLabel state={m.delivery} />
+          ))}
         {!sentCheck && m.error && <span className="text-fail">{said(m.error)}</span>}
-        {m.delivery === "queued" && m.scheduled_for != null && <Time at={m.scheduled_for} />}
+        {m.delivery === "queued" && !queuedAgentMail && m.scheduled_for != null && (
+          <Time at={m.scheduled_for} />
+        )}
         {!sentCheck && m.delivery === "uncertain" && (
           <span>
             {teams
@@ -599,6 +620,9 @@ function Bubble({
           </Button>
         )}
       </p>
+      {queuedAgentMail && (
+        <QueuedAgentMail id={m.id} scheduledFor={m.scheduled_for} refresh={refreshAgentMail} />
+      )}
       {sentCheck}
       {mailControls}
     </li>
