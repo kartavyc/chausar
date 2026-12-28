@@ -120,6 +120,7 @@ pub(crate) fn register(s: &mut Setup) {
     super::chat_follow_ups::register(s);
     super::chat_jobs::register(s);
     super::people::register(s);
+    super::review::register(s);
     super::routing::register(s);
     super::scratchpad::register(s);
     super::set_aside::register(s);

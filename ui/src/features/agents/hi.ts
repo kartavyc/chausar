@@ -173,6 +173,11 @@ export const hi = {
   "Review for {name}": "{name} के लिए जाँचें",
   "Review recipients": "किसे भेजना है, जाँचें",
   "Check-ins": "नियमित जाँच",
+  "Review stale open tasks": "काफ़ी समय से खुले कामों की समीक्षा करें",
+  "Review stale open tasks daily": "काफ़ी समय से खुले कामों की रोज़ समीक्षा करें",
+  "{name}’s daily task review": "{name} की रोज़ की कार्य समीक्षा",
+  "Review open Work tasks assigned to this agent after 12 hours without changes. Private notes stay out. The check skips a run if the agent is busy and uses AI only when there is work to review. The agent has no tools for this review.":
+    "इस एजेंट को सौंपे गए खुले कामों में 12 घंटे तक कोई बदलाव न होने पर उनकी समीक्षा करें। निजी नोट शामिल नहीं होते। एजेंट के व्यस्त होने पर उस बार की जाँच छोड़ दी जाती है। समीक्षा के लिए काम मिलने पर ही AI का इस्तेमाल होता है। इस समीक्षा के लिए एजेंट के पास कोई टूल नहीं होता।",
   "Add check-in": "जाँच जोड़ें",
   "Ask {name} to look for work that needs attention, even when you’re away.":
     "आपकी गैरमौजूदगी में भी {name} पता लगा सकता है कि किस काम पर ध्यान देना है।",

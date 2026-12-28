@@ -61,6 +61,12 @@ pub struct ValidateCheckIn(pub fn(&Kernel, &Connection, &str, &CheckInChoice) ->
 /// Workflows identifies the actual routine run and verifies the work still matches.
 pub struct ResolveCheckIn(pub fn(&Connection, &str, &Actor, crate::Ms) -> Result<Option<CheckInModel>>);
 
+/// The preliminary check returns only readiness. The agent reads the work at dispatch.
+pub const TASK_REVIEW_CHECK: &str = "tasks.check_in_ready";
+
+/// Workflows confirms that this occurrence still belongs to an opted-in task review.
+pub struct ResolveTaskReview(pub fn(&Connection, &str, &Actor, crate::Ms) -> Result<Option<String>>);
+
 /// Agents owns the dedicated chat for a routine occurrence. The workflow
 /// supplies its workspace and run ID. Settle returns true while work remains.
 pub struct RoutineThreads {

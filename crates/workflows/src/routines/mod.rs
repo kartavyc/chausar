@@ -15,6 +15,7 @@ pub(crate) mod mcp_events;
 pub(crate) mod page;
 mod reply;
 pub(crate) mod script;
+pub(crate) mod task_review;
 mod tick;
 pub(crate) mod timezone;
 mod watch;
@@ -31,6 +32,7 @@ pub fn register(s: &mut chausar_kernel::Setup) {
     s.provide(std::sync::Arc::new(chausar_kernel::mcp_events::ResolveWatch(mcp_events::resolve)));
     s.job("routines.cutoff", deadline::CutoffJob);
     s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveCheckIn(ai::resolve)));
+    s.provide(std::sync::Arc::new(chausar_kernel::check_in::ResolveTaskReview(task_review::resolve)));
     s.provide(std::sync::Arc::new(ai::SCHEDULED));
     s.provide(std::sync::Arc::new(chausar_kernel::kernel::CopyCheckIns(copy::paused)));
     s.provide(std::sync::Arc::new(watch::WATCH));
@@ -209,6 +211,12 @@ const DOORS: [&str; 3] = ["tools.", "objects.act", "insights.act"];
 impl RoutineCheck {
     /// What is read first, in words. Nothing when a script is given only the time.
     fn read_line(&self) -> Option<String> {
+        if task_review::is_check(Some(self)) {
+            return Some(chausar_kernel::shown::Shown::new(
+                "It first looks",
+                "It looks for stale open tasks only when the agent is free to give a reply without tools.",
+            ).text);
+        }
         if self.script.is_some() && !self.reads() {
             return None;
         }
@@ -406,6 +414,7 @@ pub async fn hands_after(ctx: &Ctx, i: &RoutineSave) -> Result<Hands> {
 /// Everything that can be wrong with a routine, found before it is saved.
 pub async fn check(ctx: &Ctx, i: &RoutineSave, hands: &[Hand]) -> Result<()> {
     i.body.validate_file_watch()?;
+    task_review::validate(&i.body)?;
     reply::validate(ctx, i, hands).await?;
     if i.title.trim().is_empty() {
         return Err(Error::invalid("Give the routine a name."));

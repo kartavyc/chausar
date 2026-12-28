@@ -1,7 +1,7 @@
 import { CalendarClock, Pause, Plus } from "lucide-react";
 import { useState } from "react";
 import type { CheckInChoice, RoutineRow, WorkflowSchedule } from "@/contracts";
-import { type Agent, type Provider, useAction, useOp, useWorkspace } from "@/engine";
+import { type Agent, type Provider, useAction, useOp, useOperations, useWorkspace } from "@/engine";
 import { works } from "@/features/ai/ask";
 import { useProviders } from "@/features/ai/use-providers";
 import {
@@ -24,6 +24,7 @@ import {
   Section,
   Segmented,
   StateLabel,
+  Switch,
   Textarea,
   Waiting,
   full,
@@ -32,6 +33,7 @@ import { useAsleep } from "@/shell/asleep";
 import { openPanel } from "@/shell/panel";
 import { Link } from "@/shell/router";
 import { agentName } from "./names";
+import { isTaskReview, taskReviewCheck, taskReviewHint, taskReviewOp } from "./task-review";
 import { autonomy } from "./words";
 
 /** The routines list is the source of truth. Never replace an existing routine or its review
@@ -45,6 +47,7 @@ export function CheckIns({ a }: { a: Agent }) {
   const providerId = a.provider_id || choices.data?.default?.provider_id;
   const available = list.some((p) => (providerId ? p.id === providerId : p.default) && works(p));
   const canChoose = useCheckInAi();
+  const operations = useOperations();
   const ready = !asleep && (available || (canChoose && list.some(eligible))) && a.state === "active";
   const rows = q.data?.filter(
     (r) =>
@@ -108,6 +111,9 @@ export function CheckIns({ a }: { a: Agent }) {
           list={list}
           canFollow={available}
           canChoose={canChoose}
+          offerTaskReview={
+            operations.data?.has(taskReviewOp) === true && !rows?.some((r) => isTaskReview(r.check))
+          }
           onClose={() => setAdding(false)}
         />
       )}
@@ -128,7 +134,9 @@ function CheckIn({ r }: { r: RoutineRow }) {
             <strong className="min-w-0 break-words">{r.title}</strong>
             <StateLabel state={r.state} words={states} />
           </div>
-          <p className="mt-1 line-clamp-2 text-sm text-fg2">{"prompt" in r.do && r.do.prompt}</p>
+          <p className="mt-1 line-clamp-2 text-sm text-fg2">
+            {isTaskReview(r.check) ? t("Review stale open tasks") : "prompt" in r.do && r.do.prompt}
+          </p>
           <p className="mt-1 text-sm text-mute">
             {whenOf(r)} · {timeZone}
           </p>
@@ -189,15 +197,18 @@ function NewCheckIn({
   list,
   canFollow,
   canChoose,
+  offerTaskReview,
   onClose,
 }: {
   a: Agent;
   list: Provider[];
   canFollow: boolean;
   canChoose: boolean;
+  offerTaskReview: boolean;
   onClose: () => void;
 }) {
   const [choice, choose] = useState<CheckInChoice | null>(null);
+  const [review, setTaskReview] = useState(false);
   const ws = useWorkspace();
   const name = agentName(a);
   const [brief, setBrief] = useState(
@@ -206,14 +217,15 @@ function NewCheckIn({
     ),
   );
   const [parts, setParts] = useState(() => partsOf({ cron: "0 9 * * 1-5" }));
-  const schedule: WorkflowSchedule = scheduleOf(parts);
+  const schedule: WorkflowSchedule = scheduleOf(review ? { ...parts, mode: "day" } : parts);
   const preview = useOp("routines.schedule_preview", schedule);
   const next = preview.data?.next[0];
   const save = useAction("routines.save", { quiet: true, onSuccess: () => onClose() });
   const valid =
     (choice ? canChoose && supports(list, choice) : canFollow) &&
-    Boolean(brief.trim() && parts.time && next && !preview.error && !preview.isFetching);
-  const title = t("{name} check-in", { name });
+    (!review || offerTaskReview) &&
+    Boolean((review || brief.trim()) && parts.time && next && !preview.error && !preview.isFetching);
+  const title = review ? t("{name}’s daily task review", { name }) : t("{name} check-in", { name });
   return (
     <Dialog
       open
@@ -234,7 +246,12 @@ function NewCheckIn({
               if (!valid || save.isPending) return;
               save.mutate({
                 title,
-                do: { prompt: brief.trim(), agent_id: a.id, ...(choice && { choice }) },
+                do: {
+                  prompt: review ? t("Review stale open tasks") : brief.trim(),
+                  agent_id: a.id,
+                  ...(choice && { choice }),
+                },
+                ...(review && { check: taskReviewCheck(a.id) }),
                 schedule,
                 catch_up: "skip",
                 quiet: true,
@@ -248,20 +265,32 @@ function NewCheckIn({
       }
     >
       <div className="space-y-4">
-        <Field label={t("What should {name} check?", { name })}>
-          <Textarea value={brief} rows={5} onChange={(e) => setBrief(e.target.value)} />
-        </Field>
+        {(offerTaskReview || review) && (
+          <Switch
+            checked={review}
+            onChange={setTaskReview}
+            label={t("Review stale open tasks daily")}
+            hint={review ? taskReviewHint() : undefined}
+          />
+        )}
+        {!review && (
+          <Field label={t("What should {name} check?", { name })}>
+            <Textarea value={brief} rows={5} onChange={(e) => setBrief(e.target.value)} />
+          </Field>
+        )}
         {canChoose && <CheckInPicker list={list} choice={choice} onChange={choose} canFollow={canFollow} />}
         <div className="flex flex-wrap items-end gap-3">
-          <Segmented
-            label={t("Repeat")}
-            value={parts.mode}
-            options={[
-              { value: "weekdays", label: t("On weekdays") },
-              { value: "day", label: t("Every day") },
-            ]}
-            onChange={(mode) => setParts({ ...parts, mode })}
-          />
+          {!review && (
+            <Segmented
+              label={t("Repeat")}
+              value={parts.mode}
+              options={[
+                { value: "weekdays", label: t("On weekdays") },
+                { value: "day", label: t("Every day") },
+              ]}
+              onChange={(mode) => setParts({ ...parts, mode })}
+            />
+          )}
           <Field label={t("Time")}>
             <Input
               type="time"
@@ -285,10 +314,12 @@ function NewCheckIn({
           <p>
             {t("See results in this agent’s Work tab and the routine history. Missed checks are skipped.")}
           </p>
-          <p>
-            {t("Each check uses your AI account and this agent’s usual permissions.")}{" "}
-            {t(autonomy[a.autonomy ?? "prepare"].about)}
-          </p>
+          {!review && (
+            <p>
+              {t("Each check uses your AI account and this agent’s usual permissions.")}{" "}
+              {t(autonomy[a.autonomy ?? "prepare"].about)}
+            </p>
+          )}
         </div>
         {save.error && <ErrorNote error={save.error} />}
       </div>

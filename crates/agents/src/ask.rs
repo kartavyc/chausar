@@ -100,14 +100,15 @@ impl Drop for Guard {
 // The first input keeps a compact binding for keyed requests. Old requests
 // without a binding cannot be proved equal. Background vs waiting only changes
 // how the caller reads the result. Tool order and JSON key order are immaterial.
-fn binding(c: &Ctx, agent: &str, request: &Ask, tools: &Option<Vec<String>>) -> Result<String> {
+fn binding(c: &Ctx, agent: &str, request: &Ask, tools: &Option<Vec<String>>, review: bool) -> Result<String> {
     let mut value = serde_json::to_value(request)?;
     value["background"] = Value::Null;
     value["tools"] = json!(tools);
     value["agent_id"] = json!(agent);
     let mut bound = json!([c.workspace()?, c.actor, c.is_paired(), value]);
     bound.sort_all_objects();
-    Ok(format!("ask-v1:{}", hex::encode(Sha256::digest(serde_json::to_vec(&bound)?))))
+    let prefix = if review { crate::task::review::BINDING } else { "ask-v1:" };
+    Ok(format!("{prefix}{}", hex::encode(Sha256::digest(serde_json::to_vec(&bound)?))))
 }
 
 pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
@@ -153,8 +154,14 @@ pub async fn ask(c: &Ctx, i: Ask) -> Result<Answer> {
                 lead
             }
         };
+        let review = crate::task::review::target(c, tx)?;
+        if let Some(agent) = &review
+            && (*agent != a.id || i.conversation_id.is_some() || !keyed || tools.as_deref() != Some(&[]))
+        {
+            return Err(chausar_kernel::people::nothing_here());
+        }
         let fingerprint = if let Some(k) = &i.key {
-            let fingerprint = binding(c, &a.id, &i, &tools)?;
+            let fingerprint = binding(c, &a.id, &i, &tools, review.is_some())?;
             let old: Option<(String, Option<String>)> = tx
                 .query_row(
                     "SELECT id, (SELECT ref FROM run_inputs WHERE run_id=runs.id ORDER BY id LIMIT 1)

@@ -4,6 +4,8 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check whether open tasks need a daily review": "जाँचें कि खुले कामों की रोज़ की समीक्षा की ज़रूरत है या नहीं",
+  "This check-in changed before it could start.": "शुरू होने से पहले इस नियमित जाँच में बदलाव हो गया।",
   "Allow a connected tool for one agent": "एक एजेंट को जुड़े टूल की अनुमति दें",
   "Only the owner can manage skill teaching sessions.": "सिर्फ़ मालिक स्किल सिखाने के सत्र संभाल सकता है।",
   "This teaching session has ended.": "सिखाने का यह सत्र खत्म हो गया है।",

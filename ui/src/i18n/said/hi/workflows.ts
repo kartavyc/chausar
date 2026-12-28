@@ -2,6 +2,11 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Set up task review as a quiet daily check-in for one agent.":
+    "एक एजेंट के लिए रोज़ की ऐसी कार्य समीक्षा तय करें जो ज़रूरत होने पर ही सूचना दे।",
+  "This agent already has a daily task review.": "इस एजेंट के लिए रोज़ की कार्य समीक्षा पहले से तय है।",
+  "It looks for stale open tasks only when the agent is free to give a reply without tools.":
+    "यह काफ़ी समय से खुले काम तभी ढूँढती है जब एजेंट बिना टूल के जवाब देने के लिए खाली हो।",
   "This routine paused. Sign in again in AI settings, then resume the routine.":
     "यह नियमित काम रुक गया है। AI सेटिंग में फिर से साइन इन करें, फिर नियमित काम दोबारा चालू करें।",
   "This routine paused after 5 failures for the same reason. Check the account and model in AI settings, then resume the routine.":

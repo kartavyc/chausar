@@ -52,6 +52,7 @@ pub(crate) fn shown(pick: &CheckInChoice) -> Shown {
 pub(crate) fn authorise(ctx: &Ctx, db: &Connection, i: &RoutineSave) -> Result<()> {
     super::deadline::authorise(ctx, db, i)?;
     super::reply::authorise(ctx, db, i)?;
+    super::task_review::authorise(ctx, db, i)?;
     // An install may execute under the owner's actor with a playbook's input.
     if hands::is_owner(&ctx.actor)
         && ctx.approval().is_none()
@@ -70,6 +71,10 @@ pub(crate) fn authorise(ctx: &Ctx, db: &Connection, i: &RoutineSave) -> Result<(
 }
 
 pub(crate) fn validate(ctx: &Ctx, db: &Connection, body: &RoutineBody) -> Result<()> {
+    super::task_review::validate(body)?;
+    if super::task_review::is_check(body.check.as_ref()) {
+        super::deadline::owner(ctx)?;
+    }
     if body.file_watch().is_some() {
         super::deadline::owner(ctx)?;
         super::file_watch::access(db, ctx.workspace()?, body, None)?;

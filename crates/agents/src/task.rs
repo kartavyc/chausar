@@ -28,6 +28,7 @@ pub(crate) mod handoff_files;
 mod ops;
 mod people;
 pub(crate) mod recovery;
+pub(crate) mod review;
 mod routing;
 mod scratchpad;
 pub(crate) mod set_aside;
