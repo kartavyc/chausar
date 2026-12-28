@@ -2969,6 +2969,10 @@
       "crate": "agents"
     },
     {
+      "text": "Chausar closed this tab after an hour without use.",
+      "crate": "browser"
+    },
+    {
       "text": "Chausar could not capture a picture on the computer running it.",
       "crate": "computer"
     },
@@ -3735,6 +3739,10 @@
     {
       "text": "Check what the tool did, then add a note explaining what still needs to be done before continuing.",
       "crate": "agents"
+    },
+    {
+      "text": "Check what was already done before you try again. Chausar continued this once and stopped.",
+      "crate": "providers"
     },
     {
       "text": "Check when a follow-up can go out",
@@ -10425,7 +10433,7 @@
       "crate": "computer"
     },
     {
-      "text": "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. If it is already on, turn it off and on again: new versions of Chausar need it again.",
+      "text": "On the Mac running Chausar, open System Settings, then Privacy & Security, then Accessibility, and turn on Chausar. On macOS 27, look for System & App Protection Override. If Chausar is already on, turn it off and on again after an update.",
       "crate": "computer"
     },
     {
@@ -11242,7 +11250,7 @@
     },
     {
       "text": "Only the owner can {what}.",
-      "crate": "agents"
+      "crate": "careers"
     },
     {
       "text": "Only the owner decides commercial terms.",
@@ -11575,6 +11583,10 @@
     {
       "text": "Open the agent's work to see how far it got, then continue the run.",
       "crate": "workflows"
+    },
+    {
+      "text": "Open the agent’s page, choose What it may do, and check Tools.",
+      "crate": "agents"
     },
     {
       "text": "Open the customer",
@@ -18641,6 +18653,14 @@
       "crate": "computer"
     },
     {
+      "text": "The computer running Chausar has no X11 display. If it is a server without a desktop, connect to Chausar on a computer that has the app you need. If it has a desktop, choose an X11 session when signing in there.",
+      "crate": "computer"
+    },
+    {
+      "text": "The computer running Chausar uses Wayland. On that computer’s sign-in screen, choose an X11 or Xorg session and reopen Chausar.",
+      "crate": "computer"
+    },
+    {
       "text": "The connection needs repair.",
       "crate": "market"
     },
@@ -19138,14 +19158,6 @@
     },
     {
       "text": "The local sandbox runtime could not complete the operation.",
-      "crate": "computer"
-    },
-    {
-      "text": "The machine running Chausar has no X11 display. To control apps, run Chausar on a computer with a supported desktop session.",
-      "crate": "computer"
-    },
-    {
-      "text": "The machine running Chausar uses Wayland. Run Chausar in an X11 desktop session for supported Linux controls.",
       "crate": "computer"
     },
     {
@@ -21250,6 +21262,10 @@
     },
     {
       "text": "This agent’s skills changed. Check them and try again.",
+      "crate": "agents"
+    },
+    {
+      "text": "This agent’s tools do not allow it to check computer control.",
       "crate": "agents"
     },
     {
@@ -23753,6 +23769,10 @@
       "crate": "computer"
     },
     {
+      "text": "Wait for the replies to finish or stop them before deleting this message.",
+      "crate": "agents"
+    },
+    {
       "text": "Wait for their answer. It is on their page, and in their to-dos once they have given it.",
       "crate": "careers"
     },
@@ -24289,7 +24309,7 @@
       "crate": "computer"
     },
     {
-      "text": "Windows does not ask for these permissions. Apps run as administrator cannot be controlled.",
+      "text": "Windows blocks control of apps opened with administrator access. If the app can run with your usual access, ask the person at that computer to open it that way.",
       "crate": "computer"
     },
     {
@@ -24659,6 +24679,10 @@
     {
       "text": "You are not going back.",
       "crate": "careers"
+    },
+    {
+      "text": "You can delete only your own messages.",
+      "crate": "agents"
     },
     {
       "text": "You can edit your own messages. Reply to correct an agent.",
