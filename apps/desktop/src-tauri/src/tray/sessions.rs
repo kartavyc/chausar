@@ -70,7 +70,7 @@ fn workspace_id(id: &str) -> bool {
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn menu_name(name: &str) -> String {
+pub(super) fn menu_name(name: &str) -> String {
     let plain: String = name
         .chars()
         .filter_map(|c| {

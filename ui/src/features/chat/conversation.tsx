@@ -15,6 +15,7 @@ import { agentName } from "@/features/agents/names";
 import { LookOnly } from "@/shell/look-only";
 import { useConversationAccess, useMay } from "@/shell/role";
 import { useAsleep } from "@/shell/asleep";
+import { useRecentAgentFocus } from "@/shell/desktop-recent-agents";
 import { ChatModel } from "./chat-model";
 import { sendDraft } from "./send";
 import { useChannelRouting } from "./channel-routing";
@@ -81,6 +82,7 @@ export function ConversationView({
   const pendingReply = useRef<string | null>(null);
   const view = useRef<TranscriptHandle>(null);
   const composer = useRef<ComposerHandle>(null);
+  useRecentAgentFocus(c, composer, ask && !beside && !docked);
   const teamComposer = useRef<TeamPostHandle>(null);
   const routing = useChannelRouting(c, () => view.current?.toEnd());
   const here = c.agent_ids.flatMap((id) => byId.get(id) ?? []);

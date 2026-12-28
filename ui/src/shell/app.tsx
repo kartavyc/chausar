@@ -41,6 +41,7 @@ import { CommandKey, useCommands } from "./commands";
 import { placeIn } from "./desktop";
 import { DesktopBadge } from "./desktop-badge";
 import { useDesktopMenu } from "./desktop-menu";
+import { useDesktopRecentAgents } from "./desktop-recent-agents";
 import { DeviceSignOut } from "./sign-out";
 import { ConnectScreen } from "./connect";
 import { Opening, ReturnHome } from "./opening";
@@ -158,7 +159,7 @@ function WorkspaceDesk({
         <>
           <JoinedNotices />
           <DirectDrafts key={workspace.id}>
-            <MeetingHost>{shared ? <Desk /> : <Shell />}</MeetingHost>
+            <MeetingHost>{shared ? <Desk shared /> : <Shell />}</MeetingHost>
           </DirectDrafts>
         </>
       )}
@@ -202,12 +203,13 @@ function Shell() {
   );
 }
 
-function Desk() {
+function Desk({ shared = false }: { shared?: boolean }) {
   const narrow = useNarrow();
   const { sidebar, sidebarWidth } = useStore(prefs);
   const navOpen = useStore(ui, (v) => v.nav);
   const commands = useCommands();
   useDesktopMenu(commands);
+  useDesktopRecentAgents(shared);
   const areas = useAreas();
   const listKey = () => !document.hidden && !document.querySelector("[data-shortcut-recording]");
   useShortcut("j", () => stepRow(1), true, listKey);

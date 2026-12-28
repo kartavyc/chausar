@@ -107,6 +107,7 @@ fn window<'a>(
         .on_page_load(|window, page| {
             if page.event() == tauri::webview::PageLoadEvent::Started {
                 badge::clear(window.app_handle(), window.label());
+                tray::recent::clear(window.app_handle(), window.label());
                 if window.label() == "main" {
                     joined_notices::clear(window.app_handle());
                 }
@@ -623,6 +624,8 @@ pub fn run() {
             screen::open_privacy,
             screen_key::screen_shortcut,
             screen_key::take_screen_selection,
+            tray::recent::tray_recent_scope,
+            tray::recent::tray_recent_report,
             secure_key::enter_connection_key,
             local_picker::choose_channel_folder,
             voice_model::choose_voice_model,
@@ -648,6 +651,7 @@ pub fn run() {
             let screen =
                 MenuItem::with_id(app, "ask-screen", "Ask about screen…", screen::available(), None::<&str>)?;
             let sessions = tray::install(app.handle(), screen.clone())?;
+            let recent = tray::recent::install(app.handle())?;
             let new = MenuItem::with_id(app, "new", "New window", true, None::<&str>)?;
             let compact = MenuItem::with_id(app, "compact", "Agent dock", true, Some(SHORTCUT))?;
             #[cfg(desktop)]
@@ -678,6 +682,7 @@ pub fn run() {
                     &open,
                     &new,
                     &screen,
+                    &recent,
                     &compact,
                     &sep()?,
                     &login,
@@ -721,7 +726,7 @@ pub fn run() {
                         }
                     }
                     id => {
-                        if !tray::open_session(app, id) {
+                        if !tray::open_session(app, id) && !tray::recent::open(app, id) {
                             #[cfg(target_os = "macos")]
                             selection_reader::menu_event(app, id);
                         }
@@ -764,8 +769,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            WindowEvent::Focused(true) => tray::recent::focused(window.app_handle(), window.label()),
             WindowEvent::Destroyed => {
                 badge::clear(window.app_handle(), window.label());
+                tray::recent::clear(window.app_handle(), window.label());
                 if dock::is_dock(window.label()) {
                     window.state::<chat_drop::Drops>().closed(window.label());
                 }

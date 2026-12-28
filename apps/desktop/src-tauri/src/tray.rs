@@ -3,6 +3,7 @@
 //! Needs you: three tiles and one open place. On the Mac it is a template image, so the
 //! arrangement alone carries the state.
 
+pub(crate) mod recent;
 mod sessions;
 
 use crate::engine::{Conn, Engine};
@@ -137,6 +138,7 @@ pub fn language(window: &WebviewWindow, hindi: bool) {
 }
 
 fn set_language(app: &AppHandle, hindi: bool) {
+    recent::language(app, hindi);
     let Some(menu) = app.try_state::<ComputerMenu>() else { return };
     let mut state = menu.state.lock().unwrap_or_else(|e| e.into_inner());
     if state.hindi == hindi {
@@ -297,6 +299,7 @@ pub fn run(app: AppHandle) {
     let mut checked = std::time::Instant::now();
     loop {
         expire(&app);
+        recent::expire(&app);
         if checked.elapsed() > Duration::from_secs(10) {
             reduced = reduced_motion();
             checked = std::time::Instant::now();
