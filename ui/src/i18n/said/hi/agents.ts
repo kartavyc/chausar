@@ -4,6 +4,7 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  Note: "ध्यान दें",
   "Only the owner on this computer can change who manages other agents.":
     "सिर्फ़ इस कंप्यूटर पर मालिक तय कर सकते हैं कि दूसरे एजेंट कौन सँभालेगा।",
   "This agent cannot manage other agents.": "यह एजेंट दूसरे एजेंट नहीं सँभाल सकता।",
