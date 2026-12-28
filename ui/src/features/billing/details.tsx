@@ -109,6 +109,9 @@ export function Details(props: Props) {
                   <div className="min-w-0">
                     <p>
                       <bdi>{plan.name}</bdi>
+                      {plan.commercial_service && (
+                        <span className="ml-2 text-fg2">{t("Optional commercial service")}</span>
+                      )}
                       {plan.id === view.current_plan && (
                         <span className="ml-2 text-accent-text">{t("Current plan")}</span>
                       )}

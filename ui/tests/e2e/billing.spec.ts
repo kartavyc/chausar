@@ -6,7 +6,8 @@ import { listenLocal } from "./loopback";
 import { caller } from "./seed";
 
 // A read-only provider. Only the engine contacts it, never a browser or payment service.
-async function provider(fresh: Stage, live: boolean) {
+async function provider(fresh: Stage, live: boolean, commercial = false) {
+  let reads = 0;
   const token = randomUUID();
   const snapshot = "/v1/billing/snapshot";
   const longPoll = snapshot + "?after=1&wait=15";
@@ -26,6 +27,7 @@ async function provider(fresh: Stage, live: boolean) {
       waiting.resolve();
       await release.promise;
     }
+    reads++;
     res.writeHead(200, { "content-type": "application/json" }).end(
       JSON.stringify({
         account: "fixture-account",
@@ -33,12 +35,24 @@ async function provider(fresh: Stage, live: boolean) {
         revision: 1,
         as_of: Date.now(),
         live,
-        subscription: "active",
-        plans: [],
+        subscription: commercial ? "none" : "active",
+        plans: commercial
+          ? [
+              {
+                id: "support",
+                name: "Workshop support",
+                commercial_service: true,
+                price: { minor: 1800, currency: "INR" },
+                interval: "month",
+              },
+            ]
+          : [],
         transactions: [],
         usage: [],
         server_credits: 42,
-        actions: [{ kind: "manage", path: "/review/account" }],
+        actions: commercial
+          ? [{ kind: "checkout", plan: "support", path: "/review/support" }]
+          : [{ kind: "manage", path: "/review/account" }],
       }),
     );
   });
@@ -49,6 +63,7 @@ async function provider(fresh: Stage, live: boolean) {
     const { id } = (await fresh.call("billing.connection")) as BillingConnection;
     return {
       id,
+      reads: () => reads,
       hold() {
         hold = true;
       },
@@ -222,3 +237,37 @@ for (const change of ["revocation", "demotion and promotion"]) {
     }
   });
 }
+
+test("regular use offers a service plan once and contacts billing only after the owner follows the link", async ({
+  fresh,
+  page,
+}) => {
+  const b = await provider(fresh, false, true);
+  try {
+    const ws = await fresh.workspace("Service plan review");
+    await fresh.open(page, "/settings/ai", ws);
+    const key = "chausar.plan-notice." + b.id;
+    await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), key)).toMatch(/,1$/);
+    await page.evaluate(
+      (k) => localStorage.setItem(k, [Math.floor(Date.now() / 86400000) - 1, 13].join(",")),
+      key,
+    );
+    await page.reload();
+    const hint = page.getByRole("complementary", { name: "Optional service plans" });
+    await expect(hint).toBeVisible();
+    expect(b.reads()).toBe(1);
+    await hint.getByRole("link", { name: "Check commercial service plans" }).click();
+    await expect(page.getByText("Optional commercial service", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Review plan", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Open provider · Review plan" })).toHaveAttribute(
+      "href",
+      /\/review\/support\?/,
+    );
+    await page.goto(fresh.url + "/settings/ai");
+    await expect(page.getByRole("link", { name: "Plans and credits" })).toBeVisible();
+    await expect(hint).toHaveCount(0);
+    expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe("seen");
+  } finally {
+    b.close();
+  }
+});

@@ -1,4 +1,9 @@
 export const hi = {
+  "Optional service plans": "वैकल्पिक सेवा प्लान",
+  "You can keep using Chausar without a paid service plan.":
+    "आप बिना कोई सेवा प्लान खरीदे Chausar का इस्तेमाल जारी रख सकते हैं।",
+  "Check commercial service plans": "व्यावसायिक सेवा के प्लान देखें",
+  "Optional commercial service": "वैकल्पिक व्यावसायिक सेवा",
   "Change sleep settings": "स्लीप की सेटिंग बदलें",
   "Check plans and storage with the provider": "प्रदाता से प्लान और स्टोरेज की जानकारी लें",
   "Check this order with the provider before making another change.":

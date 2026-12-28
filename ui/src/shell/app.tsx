@@ -4,6 +4,7 @@ import { DirectDrafts } from "@/features/chat/direct-drafts";
 import { ComputerFrame } from "@/features/agents/computer-rail";
 import { useWorkspaceResult } from "@/features/agents/open-computer";
 import { DesktopPages } from "@/features/dashboards/desktop-pages";
+import { PlanNotice } from "@/features/billing/plan-notice";
 import { JoinedNotices } from "@/features/home/joined-notices";
 import { Menu as MenuIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -259,6 +260,7 @@ function Desk({ shared = false }: { shared?: boolean }) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Offline />
           <Asleep />
+          {!shared && !narrow && online && path !== "/settings/billing" && <PlanNotice />}
           <div className="flex min-h-0 flex-1 has-[>[data-panel-maximized]]:[&>main]:hidden">
             {result && (!result.valid || !online) ? (
               <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
