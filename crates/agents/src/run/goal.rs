@@ -88,6 +88,9 @@ pub fn set(c: &Ctx, i: RunGoal) -> Result<Run> {
         };
         flow::set_json(tx, &id, "goal_by", &by)?;
         flow::set_json(tx, &id, "goal", &goal)?;
+        if !by_agent {
+            crate::queue::owner_origin::save_instruction(tx, c, &id, None)?;
+        }
         get(tx, &id)
     })
 }

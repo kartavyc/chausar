@@ -3,15 +3,15 @@
 mod common;
 
 use chausar_agents::Agents;
-use chausar_kernel::{Actor, Clock, Ctx, Home, testkit};
+use chausar_kernel::{Actor, Clock, Ctx, Home, Role, testkit};
 use chausar_providers::{
     backend::{Found, Health},
     manage::{ProviderKind, Providers},
     runtime::Runtime,
-    testkit::{Account, PROVIDER, Scripted, Step, data},
+    testkit::{Account, PROVIDER, Scripted, Step, answer, call, data},
 };
 use common::{Desk, Fixture, World, id, text};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -281,5 +281,142 @@ async fn an_old_owner_queue_row_without_origin_cannot_inherit_host_folder_access
     let run = d.brain.last().unwrap().run_id;
     assert_eq!(d.run(&run).await["state"], "working");
     denied(&agent_ctx(&d, &agent, &run), &folder).await;
+    d.k.shutdown().await;
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Instruction {
+    Resume,
+    Clarification,
+    PlanAnswer,
+}
+
+impl Instruction {
+    async fn waiting(self, d: &Desk, chat: &str, agent: &str) -> (String, &'static str, Value) {
+        let step = match self {
+            Self::Resume => call("runs.wait", json!({"what":"the next direction","minutes":5})),
+            Self::Clarification => call("messages.ask", json!({"question":"Which workshop draft?"})),
+            Self::PlanAnswer => {
+                d.plan_first(agent, true).await;
+                call("runs.plan", json!({"steps":[{"text":"Review the draft","state":"active"}]}))
+            }
+        };
+        d.brain.then([step, answer("Waiting for direction.")]);
+        let run = text(&d.say(chat, "Begin the workshop review").await, "run_id");
+        d.until(&run, "waiting").await;
+        let words = "Include the workshop brief";
+        let (op, input) = match self {
+            Self::Resume => ("runs.resume", json!({"id":run,"note":words})),
+            Self::Clarification | Self::PlanAnswer => {
+                let page = d.ok("messages.list", json!({"conversation_id":chat})).await;
+                let messages = page["messages"].as_array().or(page.as_array()).unwrap();
+                let question = messages
+                    .iter()
+                    .flat_map(|m| m["parts"].as_array().into_iter().flatten())
+                    .find(|part| part["type"] == "question")
+                    .unwrap();
+                ("messages.answer", json!({"id":question["id"],"answer":words}))
+            }
+        };
+        (run, op, input)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn paired_owner_resumptions_and_answers_keep_their_authority_across_recovery() {
+    for instruction in [Instruction::Resume, Instruction::Clarification, Instruction::PlanAnswer] {
+        let d = desk().await;
+        let agent = d.agent("Asha").await;
+        let (chat, folder, _project) = share(&d, &[&agent]).await;
+        let (run, op, input) = instruction.waiting(&d, &chat, &agent).await;
+        let seen = d.brain.seen().len();
+        d.brain.then([Step::Hang]);
+        paired(&d).call(op, input).await.unwrap();
+        d.turns(seen + 1).await;
+        assert!(d.heard().contains("Include the workshop brief"), "{instruction:?}");
+        let c = agent_ctx(&d, &agent, &run);
+        allowed(&c, &folder).await;
+        authority(&d, "member", false);
+        assert_eq!(d.run(&run).await["state"], "working");
+        denied(&c, &folder).await;
+
+        authority(&d, "owner", true);
+        let home = testkit::power_cut(&d.k).home(&d.k).await;
+        d.brain.then([Step::Hang]);
+        let Desk { clock, brain, world, .. } = d;
+        let d = open(home, clock, brain, world).await;
+        d.turns(seen + 2).await;
+        assert_eq!(d.brain.last().unwrap().run_id, run);
+        assert_eq!(d.run(&run).await["state"], "working");
+        denied(&agent_ctx(&d, &agent, &run), &folder).await;
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_member_who_resumed_or_answered_stays_on_the_run() {
+    for instruction in [Instruction::Resume, Instruction::Clarification] {
+        let d = desk().await;
+        let agent = d.agent("Asha").await;
+        let (chat, folder, _project) = share(&d, &[&agent]).await;
+        let (run, op, input) = instruction.waiting(&d, &chat, &agent).await;
+        authority(&d, "member", false);
+        let member = paired(&d).with_actor(Actor::Person { device_id: DEVICE.into(), role: Role::Member });
+        let seen = d.brain.seen().len();
+        d.brain.then([Step::Hang]);
+        member.call(op, input).await.unwrap();
+        d.turns(seen + 1).await;
+        let people: String =
+            d.k.db()
+                .read(|db| Ok(db.query_row("SELECT people FROM runs WHERE id=?", [&run], |r| r.get(0))?))
+                .unwrap();
+        assert_eq!(serde_json::from_str::<Vec<String>>(&people).unwrap(), [DEVICE]);
+        let c = agent_ctx(&d, &agent, &run);
+        allowed(&c, &folder).await;
+        authority(&d, "viewer", false);
+        denied(&c, &folder).await;
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn legacy_resumptions_and_answers_need_a_fresh_folder_request() {
+    for instruction in [Instruction::Resume, Instruction::Clarification, Instruction::PlanAnswer] {
+        let d = desk().await;
+        let agent = d.agent("Asha").await;
+        let (chat, folder, _project) = share(&d, &[&agent]).await;
+        let (run, op, input) = instruction.waiting(&d, &chat, &agent).await;
+        let seen = d.brain.seen().len();
+        d.brain.then([Step::Hang]);
+        d.ok(op, input).await;
+        d.turns(seen + 1).await;
+        let c = agent_ctx(&d, &agent, &run);
+        allowed(&c, &folder).await;
+        d.k.db()
+            .write(|tx| {
+                assert_eq!(tx.execute("DELETE FROM channel_instruction_origins WHERE run_id=?", [&run])?, 1);
+                Ok(())
+            })
+            .unwrap();
+        denied(&c, &folder).await;
+        d.k.shutdown().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_goal_keeps_its_origin_even_after_the_host_replaces_it() {
+    let d = desk().await;
+    let agent = d.agent("Asha").await;
+    let (chat, folder, _project) = share(&d, &[&agent]).await;
+    let seen = d.brain.seen().len();
+    d.brain.then([Step::Hang]);
+    let run = text(&d.say(&chat, "Begin the workshop review").await, "run_id");
+    d.turns(seen + 1).await;
+    paired(&d).call("runs.goal", json!({"id":run,"outcome":"Review the workshop brief"})).await.unwrap();
+    d.ok("runs.goal", json!({"id":run,"outcome":"Summarise the workshop review"})).await;
+    let c = agent_ctx(&d, &agent, &run);
+    allowed(&c, &folder).await;
+    authority(&d, "owner", true);
+    denied(&c, &folder).await;
     d.k.shutdown().await;
 }

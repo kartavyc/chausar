@@ -539,7 +539,7 @@ pub(crate) fn register(s: &mut Setup) {
                 {
                     crate::ask::incoming::admit(&c.k, tx, &ws, &before.agent_id, &before.actor)?;
                 }
-                flow::resume(tx, &ws, &c.actor, i)
+                flow::resume(tx, &ws, &c, i)
             })?;
             live::signal(&c.k, &run, None);
             Ok(run)

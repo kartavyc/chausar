@@ -10,7 +10,7 @@ use crate::mark::{inline, word};
 use chausar_kernel::approval::{self, Approval, ApprovalEvent, ApprovalMachine, ApprovalState};
 use chausar_kernel::clock::{MINUTE, SECOND};
 use chausar_kernel::{
-    Event, JobCtx, JobHandler, Kernel, Ms, NewJob, Outcome, Result, Setup, Subscriber, Tx, enum_col,
+    Ctx, Event, JobCtx, JobHandler, Kernel, Ms, NewJob, Outcome, Result, Setup, Subscriber, Tx, enum_col,
     enum_str, new_id,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -109,6 +109,17 @@ pub fn on(tx: &Tx, run: &Run, kind: WaitKind, key: &str, title: &str, until: Opt
 
 /// Add something to what a run knows. Kicks it if it was waiting for news. False if it has ended.
 pub fn tell(tx: &Tx, run_id: &str, kind: &str, reference: Option<&str>, text: &str) -> Result<bool> {
+    tell_from(tx, run_id, kind, reference, text, None)
+}
+
+pub(crate) fn tell_from(
+    tx: &Tx,
+    run_id: &str,
+    kind: &str,
+    reference: Option<&str>,
+    text: &str,
+    from: Option<&Ctx>,
+) -> Result<bool> {
     let state: Option<String> = tx
         .query_row(&format!("SELECT state FROM runs WHERE id=? AND state IN {OPEN}"), [run_id], |r| r.get(0))
         .optional()?;
@@ -117,6 +128,9 @@ pub fn tell(tx: &Tx, run_id: &str, kind: &str, reference: Option<&str>, text: &s
         "INSERT INTO run_inputs(run_id,kind,ref,text,at) VALUES(?,?,?,?,?)",
         params![run_id, kind, reference, text, tx.now],
     )?;
+    if let Some(c) = from {
+        crate::queue::owner_origin::save_instruction(tx, c, run_id, Some(tx.last_insert_rowid()))?;
+    }
     if (state == RunState::Waiting.as_str() || state == RunState::Blocked.as_str()) && ready(tx, run_id)? {
         flow::kick(tx, run_id)?;
     }
@@ -153,12 +167,22 @@ pub fn ready(c: &Connection, run_id: &str) -> Result<bool> {
 
 /// `key` happened. Every run waiting for it hears `text` and continues.
 pub fn met(tx: &Tx, key: &str, input_kind: &str, text: &str) -> Result<usize> {
+    met_from(tx, key, input_kind, text, None)
+}
+
+pub(crate) fn met_from(
+    tx: &Tx,
+    key: &str,
+    input_kind: &str,
+    text: &str,
+    from: Option<&Ctx>,
+) -> Result<usize> {
     let mut q = tx.prepare_cached("SELECT id, run_id FROM run_waits WHERE key=? AND state='open'")?;
     let rows: Vec<(String, String)> =
         q.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (id, run) in &rows {
         tx.advance::<WaitMachine>(id, WaitEvent::Meet, None)?;
-        tell(tx, run, input_kind, Some(key), text)?;
+        tell_from(tx, run, input_kind, Some(key), text, from)?;
     }
     Ok(rows.len())
 }

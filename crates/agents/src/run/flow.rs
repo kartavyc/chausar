@@ -11,7 +11,9 @@ use crate::mark::{self, untrusted};
 use crate::only;
 use crate::queue::openai;
 use crate::types::*;
-use chausar_kernel::{Actor, Autonomy, Code, Error, MINUTE, NewEvent, NewJob, Result, Tx, enum_str, new_id};
+use chausar_kernel::{
+    Actor, Autonomy, Code, Ctx, Error, MINUTE, NewEvent, NewJob, Result, Tx, enum_str, new_id,
+};
 use chausar_providers::Choice;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -401,7 +403,7 @@ pub fn resume_agent(tx: &Tx, agent: &str) -> Result<()> {
 }
 
 /// Continue a run the owner wants to go on.
-pub fn resume(tx: &Tx, ws: &str, actor: &Actor, i: RunResume) -> Result<Run> {
+pub fn resume(tx: &Tx, ws: &str, c: &Ctx, i: RunResume) -> Result<Run> {
     let run = in_workspace(tx, ws, &i.id)?;
     if run.side_approval.is_some() {
         return Err(Error::conflict("A background side run needs a new request before it can run again."));
@@ -427,7 +429,7 @@ pub fn resume(tx: &Tx, ws: &str, actor: &Actor, i: RunResume) -> Result<Run> {
         set_json(tx, &run.id, "budget", &b.or(&run.budget))?;
     }
     let note = i.note.filter(|n| !n.trim().is_empty());
-    let text = match (&note, Sender::of(actor)) {
+    let text = match (&note, Sender::of(&c.actor)) {
         (Some(n), Sender::Owner) => format!("The owner asked you to continue: {n}"),
         (None, Sender::Owner) => "The owner asked you to continue.".into(),
         (Some(n), who) => format!("You were asked to continue. {}", mark::said(tx, &who, n)),
@@ -437,12 +439,13 @@ pub fn resume(tx: &Tx, ws: &str, actor: &Actor, i: RunResume) -> Result<Run> {
         "INSERT INTO run_inputs(run_id,kind,ref,text,at) VALUES(?,?,NULL,?,?)",
         params![run.id, kind::MESSAGE, text, tx.now],
     )?;
+    crate::queue::owner_origin::save_instruction(tx, c, &run.id, Some(tx.last_insert_rowid()))?;
     if over_limit(tx, &get(tx, &run.id)?)?.is_some() {
         return Err(Error::invalid("Say how much more it may use.")
             .recovery("Set a higher limit for turns, time, tokens or money."));
     }
     tx.execute("UPDATE runs SET error=NULL, stuck=NULL, ended_at=NULL, failures=0, checks=0, resumes=0, tried='[]' WHERE id=?", [&run.id])?;
-    hand::join(tx, &run, actor)?;
+    hand::join(tx, &run, &c.actor)?;
     waits::drop_all(tx, &run.id, &[WaitKind::Provider, WaitKind::Owner, WaitKind::Time])?;
     if event == RunEvent::Retry {
         tx.advance::<RunMachine>(&run.id, event, note.as_deref())?;

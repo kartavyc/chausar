@@ -1,20 +1,18 @@
 //! The owner role is shared by the host and paired owners. Keep that distinction
 //! with the instruction, separately from the sender shown in the transcript.
 
-use chausar_kernel::{Actor, Ctx, Result, Tx};
+use chausar_kernel::{Actor, Ctx, Result, Role, Tx};
 use rusqlite::{OptionalExtension, params};
 
 pub(crate) const MIGRATION: &str = include_str!("owner_origin.sql");
+pub(crate) const INSTRUCTIONS_MIGRATION: &str = include_str!("channel_instruction_origins.sql");
+
+fn owner_is_authenticated(c: &Ctx) -> bool {
+    c.actor == Actor::Owner && (!c.is_paired() || c.authenticated_device().is_some())
+}
 
 pub(super) fn authenticated(c: &Ctx) -> Option<Vec<String>> {
-    if c.actor != Actor::Owner {
-        return None;
-    }
-    match c.authenticated_device() {
-        Some(id) => Some(vec![id.to_owned()]),
-        None if !c.is_paired() => Some(vec![]),
-        None => None,
-    }
+    owner_is_authenticated(c).then(|| c.authenticated_device().into_iter().map(str::to_owned).collect())
 }
 
 pub(super) fn include(devices: &mut Option<Vec<String>>, c: &Ctx) {
@@ -76,6 +74,23 @@ pub(crate) fn device_is_current(tx: &Tx, id: &str) -> Result<bool> {
         .exists([id])?)
 }
 
+/// Save the authenticated origin with a non-message instruction in the same
+/// transaction. Goal edits have no input row and stay with the run itself.
+pub(crate) fn save_instruction(tx: &Tx, c: &Ctx, run: &str, input: Option<i64>) -> Result<()> {
+    let (role, device) = match &c.actor {
+        Actor::Owner if owner_is_authenticated(c) => ("owner", c.authenticated_device()),
+        Actor::Person { device_id, role: Role::Member } => ("member", Some(device_id.as_str())),
+        _ => ("unknown", None),
+    };
+    tx.execute(
+        "INSERT INTO channel_instruction_origins(run_id,input_id,role,device_id)
+         SELECT r.id,?2,?3,?4 FROM runs r JOIN conversations c ON c.id=r.conversation_id
+         WHERE r.id=?1 AND r.kind='chat' AND c.kind='group'",
+        params![run, input, role, device],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn inputs_are_current(tx: &Tx, run: &crate::run::Run) -> Result<bool> {
     let mut q = tx.prepare_cached(
         "SELECT o.devices FROM run_inputs i LEFT JOIN messages m
@@ -95,6 +110,34 @@ pub(crate) fn inputs_are_current(tx: &Tx, run: &crate::run::Run) -> Result<bool>
             if !device_is_current(tx, &device)? {
                 return Ok(false);
             }
+        }
+    }
+
+    // A resume without a message reference and a question answer in news
+    // both used to lose their origin. An empty result for those rows is not
+    // evidence that the host was the author.
+    let mut q = tx.prepare_cached(
+        "SELECT role,device_id FROM channel_instruction_origins WHERE run_id=?1
+         UNION ALL
+         SELECT 'unknown',NULL FROM run_inputs i WHERE i.run_id=?1
+           AND ((i.kind='message' AND i.ref IS NULL) OR (i.kind='news' AND i.ref GLOB 'question:*'))
+           AND NOT EXISTS (SELECT 1 FROM channel_instruction_origins o WHERE o.input_id=i.id AND o.run_id=i.run_id)
+         UNION ALL
+         SELECT 'unknown',NULL FROM runs r WHERE r.id=?1 AND r.goal IS NOT NULL
+           AND coalesce(r.goal_by->>'$.by.kind','owner') IN ('owner','person')
+           AND NOT EXISTS (SELECT 1 FROM channel_instruction_origins o WHERE o.run_id=r.id AND o.input_id IS NULL)",
+    )?;
+    let origins =
+        q.query_map([&run.id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?;
+    for origin in origins {
+        let current = match origin? {
+            (role, None) if role == "owner" => true,
+            (role, Some(device)) if role == "owner" => device_is_current(tx, &device)?,
+            (role, Some(device)) if role == "member" => tx.member_can_write(&device, &run.workspace_id)?,
+            _ => false,
+        };
+        if !current {
+            return Ok(false);
         }
     }
     Ok(true)

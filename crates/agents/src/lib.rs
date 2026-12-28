@@ -131,6 +131,7 @@ impl Module for Agents {
             Migration { module: "agents", version: 31, sql: include_str!("run/channel_alerts.sql") },
             Migration { module: "agents", version: 32, sql: include_str!("conversation/folders.sql") },
             Migration { module: "agents", version: 33, sql: queue::owner_origin::MIGRATION },
+            Migration { module: "agents", version: 34, sql: queue::owner_origin::INSTRUCTIONS_MIGRATION },
         ]
     }
     fn forget(&self, tx: &Tx, f: &Forget) -> Result<Option<Vec<Kept>>> {

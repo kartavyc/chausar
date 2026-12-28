@@ -343,7 +343,7 @@ pub fn answer(c: &Ctx, i: &MessageAnswer) -> Result<()> {
         } else {
             format!("The owner wants changes to your plan:\n{}\nShow a new plan with runs.plan and end your turn. Nothing that changes anything works until they say yes.", crate::mark::note("the owner", &brief(&said, 600)))
         };
-        waits::met(tx, &key, kind::NEWS, &text)?;
+        waits::met_from(tx, &key, kind::NEWS, &text, Some(c))?;
         Ok(Ok((q, part)))
     })??;
     live::signal_part(&c.k, &ws, &q.conversation, &q.message, q.index, &part);

@@ -323,6 +323,9 @@ fn answer(c: &Ctx, i: MessageAnswer, teammate: bool) -> Result<()> {
             }
             redact::text(&answer)
         } else {
+            if matches!(c.actor, Actor::Person { .. }) {
+                hand::join(tx, &q.child, &c.actor)?;
+            }
             answer.clone()
         };
         let Part::Question { text, answer: slot, answered_by, .. } = &mut q.part else { unreachable!() };
@@ -338,7 +341,7 @@ fn answer(c: &Ctx, i: MessageAnswer, teammate: bool) -> Result<()> {
         tx.advance::<WaitMachine>(&q.wait, WaitEvent::Meet, None)?;
         let key = format!("question:{}", i.id);
         withdraw(tx, &q.child.id, &key)?;
-        waits::tell(tx, &q.child.id, kind::NEWS, Some(&key), &news)?;
+        waits::tell_from(tx, &q.child.id, kind::NEWS, Some(&key), &news, (!teammate).then_some(c))?;
         tx.emit(NewEvent::new(
             ws,
             "messages",
