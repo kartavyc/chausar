@@ -19266,6 +19266,15 @@ export type Yes = {
   quote?: string | null;
 };
 
+export const fixedApprovalTools: ReadonlySet<string> = new Set([
+  "agents.propose_profile",
+  "computer.sandbox_create",
+  "messages.request_side_work",
+  "money.recurring_save",
+  "money.recurring_step",
+  "objects.customer_edit",
+  "playbooks.erase_departing_client",
+]);
 export interface Ops {
   /** Set up email sign-in (admin) */
   "account.configure": { input: ConfigureEmail; output: Done };

@@ -1,4 +1,4 @@
-import type { Approval, Facts } from "@/contracts";
+import { fixedApprovalTools, type Approval, type Facts } from "@/contracts";
 import { language, t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 
@@ -78,7 +78,7 @@ export type Always = {
  */
 export function alwaysFor(a: Pick<Approval, "tool" | "effect">, f: Facts, person: string | null): Always {
   // Each of these is looked at on its own, every time. "Always" would hand over the whole list.
-  if (a.effect === "admin" || a.effect === "delete" || aboutSideWork(a.tool)) return { tool: false };
+  if (a.effect === "admin" || a.effect === "delete" || fixedApprovalTools.has(a.tool)) return { tool: false };
   // These operations require the owner's answer on every call, even with a standing rule.
   if (
     [

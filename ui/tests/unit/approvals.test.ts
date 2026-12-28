@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Facts } from "@/contracts";
+import { fixedApprovalTools, type Facts } from "@/contracts";
 import { READ_MS, answerOf, firstOnScreen, onScreen, readYet } from "@/features/approvals/answer";
 import {
   addresses,
@@ -176,5 +176,23 @@ describe("limited permission for ordinary workspace drafts", () => {
     ]) {
       expect(alwaysFor({ tool, effect: "write" }, asha, "Client")).toEqual({ tool: false });
     }
+  });
+});
+
+describe("one-time approval choices", () => {
+  it("uses the engine's exact-review operations even when a recipient is known", () => {
+    for (const tool of [
+      "objects.customer_edit",
+      "money.recurring_save",
+      "money.recurring_step",
+      "agents.propose_profile",
+      "computer.sandbox_create",
+      "messages.request_side_work",
+      "playbooks.erase_departing_client",
+    ]) {
+      expect(fixedApprovalTools.has(tool), tool).toBe(true);
+      expect(alwaysFor({ tool, effect: "write" }, asha, "Asha Traders")).toEqual({ tool: false });
+    }
+    expect(fixedApprovalTools.has("files.write")).toBe(false);
   });
 });

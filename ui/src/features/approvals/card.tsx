@@ -1,3 +1,4 @@
+import { fixedApprovalTools } from "@/contracts";
 /**
  * One thing only the person can decide. Says what will happen, shows exactly what would go out,
  * and is answered where it stands: yes, no with a reason, or yes from now on within limits.
@@ -184,6 +185,7 @@ export function ApprovalCard({
   const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
   const sideWork = aboutSideWork(a.tool);
   const profile = aboutProfile(a.tool);
+  const fixed = fixedApprovalTools.has(a.tool);
   const check = unsure(a);
   const changed = changedAfterYes(a);
   const receipt = useOp("receipts.get", { id: check ?? "" }, { enabled: Boolean(check) });
@@ -262,10 +264,7 @@ export function ApprovalCard({
             setMode("ask");
           },
         }
-      : !email &&
-        !sideWork &&
-        !profile &&
-        canEdit(was) && { label: t("Edit first"), onSelect: () => setMode("edit") },
+      : !email && !fixed && canEdit(was) && { label: t("Edit first"), onSelect: () => setMode("edit") },
     (may.same || may.tool) && "separator",
     filesThisHour && {
       label: t("Allow for one hour"),
@@ -471,7 +470,7 @@ export function ApprovalCard({
             >
               {yesLabel(now)}
             </Button>
-            {email && mode !== "edit" && canEdit(was) && (
+            {email && !fixed && mode !== "edit" && canEdit(was) && (
               <Button onClick={() => setMode("edit")}>{t("Edit first")}</Button>
             )}
             <Button disabled={answer.isPending} onClick={() => reply(false)}>
