@@ -210,6 +210,10 @@ export const hi = {
   "Stop now": "अभी रोकें",
   "Allow again": "फिर से अनुमति दें",
   "Hand back": "वापस सौंपें",
+  "Review hand back with a reaction": "वापस देने की समीक्षा करें",
+  "Review handing back control": "नियंत्रण वापस देने की समीक्षा करें",
+  "Hand control of the computer back to the agent in {workspace}.":
+    "{workspace} में एजेंट को कंप्यूटर का नियंत्रण वापस दें।",
   "To stop at once from any app, press": "किसी भी ऐप से तुरंत रोकने के लिए दबाएँ",
   "The stop shortcut needs the accessibility permission.": "रोकने के शॉर्टकट के लिए ऐक्सेसिबिलिटी अनुमति चाहिए।",
   Permissions: "अनुमतियाँ",

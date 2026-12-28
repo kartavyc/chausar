@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Hand, OctagonX, ShieldCheck, RefreshCw } from "lucide-react";
-import { useAction, useCurrentServer, useHas, useWorkspace } from "@/engine";
+import { useAction, useCurrentServer, useHas, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { agentName, cleanName, cleanText } from "@/features/agents/names";
 import { useAgents } from "@/features/agents/use-agents";
@@ -9,6 +9,7 @@ import { useAccess, useOpenApps } from "./access";
 import { ComputerHost, useComputerSessions } from "./session";
 import { WindowSharing } from "./view";
 import { WindowHandoff } from "./handoff";
+import { HandBackReaction } from "./hand-back-reaction";
 import { StopShortcut } from "./shortcut";
 import { RemoteMachines } from "./remote-machines";
 import { useNarrow } from "@/shell/layout";
@@ -68,6 +69,7 @@ function LocalSettings() {
   const narrow = useNarrow();
   const server = useCurrentServer();
   const status = useAccess();
+  const online = useStatus().state === "online" && !status.isError;
   const { byId } = useAgents();
   const refresh = { onError: () => void status.refetch() };
   const ws = useWorkspace();
@@ -137,6 +139,15 @@ function LocalSettings() {
                   >
                     {t("Hand back")}
                   </Button>
+                )}
+                {s.state === "person" && s.agent_id && !s.shared && !elsewhere && (
+                  <HandBackReaction
+                    key={JSON.stringify([server.id, ws.id, s.agent_id, s.revision])}
+                    workspace={ws.name}
+                    note={s.reason}
+                    disabled={!online || back.isPending}
+                    onConfirm={() => back.mutate({ expected_revision: s.revision }, refresh)}
+                  />
                 )}
               </div>
               {s.state === "person" && back.error && <ErrorNote className="mt-2" error={back.error} />}
