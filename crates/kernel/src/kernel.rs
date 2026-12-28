@@ -577,6 +577,7 @@ impl Kernel {
             .and_then(|v| v.downcast_ref())
             .copied();
         db.migrate(&migrations)?;
+        db.track_browser_signins(opts.home.root())?;
         let (signals, _) = broadcast::channel(8192);
         let k = Kernel(Arc::new(Inner {
             vault: Vault::new(db.clone(), opts.sealer),

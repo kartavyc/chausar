@@ -1,8 +1,8 @@
 //! SQLite in WAL mode: one writer, pooled readers, namespaced migrations, and an event log written
 //! in the same transaction as the change it describes.
 //!
-//! Calls are synchronous on purpose. Local reads and writes take microseconds; keep a transaction
-//! free of network or file work and never hold one across an `.await` (the types prevent it).
+//! Calls are synchronous on purpose. Keep transaction bodies free of network or file work and
+//! never hold one across an `.await` (the types prevent it).
 
 use crate::clock::{Clock, Ms};
 use crate::error::{Code, Error, Result};
@@ -41,6 +41,7 @@ pub struct Db {
     pub(crate) member_write: Option<MemberWrite>,
     pub(crate) agent_scope: Option<AgentScopeFn>,
     pub(crate) chat_readers: Option<crate::kernel::ChatReaders>,
+    browser_signin_home: Option<PathBuf>,
     inner: Arc<Inner>,
 }
 /// Wakes remembered; thousands pass only while many jobs end at once.
@@ -131,6 +132,7 @@ impl Db {
             member_write: None,
             agent_scope: None,
             chat_readers: None,
+            browser_signin_home: None,
             inner: Arc::new(Inner {
                 path: path.to_path_buf(),
                 writer: Mutex::new(open(path)?),
@@ -144,6 +146,13 @@ impl Db {
         };
         Ok(db)
     }
+
+    pub(crate) fn track_browser_signins(&mut self, home: &Path) -> Result<()> {
+        crate::mark::browser_signins::track(&lock(&self.inner.writer))?;
+        self.browser_signin_home = Some(home.to_path_buf());
+        Ok(())
+    }
+
     pub fn observe_commits(&self) -> Result<CommitObserver> {
         let conn = Connection::open_with_flags(self.path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
@@ -257,6 +266,7 @@ impl Db {
             return Err(closing());
         }
         let sql = w.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let changes = sql.total_changes();
         let tx = Tx {
             choices: self.choices,
             media: self.media,
@@ -270,6 +280,12 @@ impl Db {
             woken: RefCell::default(),
         };
         let out = f(&tx)?;
+        if let Some(home) = &self.browser_signin_home
+            && sql.total_changes() != changes
+        {
+            // An acknowledged erasure must survive a database-only rollback.
+            crate::mark::browser_signins::before_commit(&tx, home)?;
+        }
         let (events, woken) = (tx.events.into_inner(), tx.woken.into_inner());
         sql.commit()?;
         // Before the next write can begin, so that no job lies down to sleep without seeing it.

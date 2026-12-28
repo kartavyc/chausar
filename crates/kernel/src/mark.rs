@@ -46,6 +46,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+pub(crate) mod browser_signins;
+
 #[cfg(test)]
 mod browser_signin_tests;
 
@@ -374,6 +376,7 @@ pub(crate) fn check(k: &Kernel, fresh: bool) -> Result<()> {
         })?;
     }
     if fresh {
+        browser_signins::check(k)?;
         return write(k);
     }
     let root = k.home().root().to_path_buf();
@@ -416,6 +419,7 @@ pub(crate) fn check(k: &Kernel, fresh: bool) -> Result<()> {
             "this data was put back from a copy; every workspace is asleep until the owner looks"
         );
     }
+    browser_signins::check(k)?;
     write(k)
 }
 

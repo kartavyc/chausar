@@ -918,6 +918,7 @@ pub(crate) fn register(s: &mut Setup) {
     o.add(Op::read("settings.get", "Read a setting").ui_only(), |c: Ctx, i: SettingKey| async move {
         if i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY
+            || i.key == crate::mark::browser_signins::GENERATION
             || i.key.starts_with("account:")
             || (i.key.starts_with("chausar.follow-ups.") && !matches!(c.actor, Actor::Owner))
         {
@@ -937,6 +938,7 @@ pub(crate) fn register(s: &mut Setup) {
     o.add(Op::write("settings.set", "Change a setting").ui_only(), |c: Ctx, i: Setting| async move {
         if i.key.starts_with(crate::check_in::SIGN_IN_EXPIRY_PREFIX)
             || i.key == crate::review::BUDGET_KEY
+            || i.key == crate::mark::browser_signins::GENERATION
             || i.key.starts_with("account:")
             || i.key.starts_with("chausar.follow-ups.")
         {
