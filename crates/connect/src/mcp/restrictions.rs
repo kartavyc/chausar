@@ -2,12 +2,14 @@
 //! only when it was installed through a stored owner offer, never by its label
 //! or caller-supplied origin. This also covers legacy imports and API bridges.
 
-use super::{Hub, McpServer, get, list};
+use super::{Hub, McpServer, dispatch, get, list};
 use chausar_kernel::db::Db;
 use chausar_kernel::rusqlite::{Connection, params};
 use chausar_kernel::{Code, Ctx, Error, Event, Kernel, Result, Subscriber};
 use rmcp::transport::Transport;
 use serde_json::Value;
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
 pub(super) fn restricted(db: &Connection, workspace: &str) -> Result<bool> {
     // Connect also runs by itself, without the server module or saved teams.
@@ -73,6 +75,10 @@ impl Live {
             if offered { Ok(()) } else { Err(denied()) }
         })
     }
+
+    pub(super) fn check_send(&self, handoff: Option<&dispatch::Handoff>) -> Result<()> {
+        handoff.map_or_else(|| self.check(), dispatch::Handoff::check)
+    }
 }
 
 pub(super) struct StopRestricted;
@@ -95,11 +101,11 @@ impl Subscriber for StopRestricted {
     }
 }
 
-pub(super) struct Stdio(rmcp::transport::TokioChildProcess, Live);
+pub(super) struct Stdio(rmcp::transport::TokioChildProcess, Live, Arc<Mutex<()>>);
 
 impl Stdio {
     pub(super) fn new(transport: rmcp::transport::TokioChildProcess, live: Live) -> Self {
-        Self(transport, live)
+        Self(transport, live, Arc::new(Mutex::new(())))
     }
 }
 
@@ -111,9 +117,13 @@ impl Transport<rmcp::RoleClient> for Stdio {
         item: rmcp::model::ClientJsonRpcMessage,
     ) -> impl Future<Output = std::io::Result<()>> + Send + 'static {
         let live = self.1.clone();
+        let writer = self.2.clone();
+        let handoff = dispatch::handoff(&item).cloned();
         let send = self.0.send(item);
         async move {
-            live.check().map_err(std::io::Error::other)?;
+            // The SDK can schedule several writes. Check after earlier messages flush.
+            let _writer = writer.lock().await;
+            live.check_send(handoff.as_ref()).map_err(std::io::Error::other)?;
             send.await
         }
     }

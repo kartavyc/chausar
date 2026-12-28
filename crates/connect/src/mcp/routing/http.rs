@@ -1,5 +1,5 @@
 use super::{PREFIX, Parameters};
-use crate::mcp::{CALL_TIMEOUT, Client, McpServer, McpTool, Transport, get, restrictions::Live};
+use crate::mcp::{CALL_TIMEOUT, Client, McpServer, McpTool, Transport, dispatch, get, restrictions::Live};
 use chausar_kernel::{Ctx, Effect, db::Db};
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{
@@ -60,23 +60,23 @@ pub(in crate::mcp) async fn call(
     t: &McpTool,
     request: CallToolRequestParams,
     parameters: Option<&Parameters<'_>>,
+    pending: &dispatch::Pending,
 ) -> Result<CallToolResult, ServiceError> {
-    let Some(parameters) = parameters.filter(|p| !p.values.is_empty()) else {
-        return client.peer().call_tool(request).await;
-    };
-    let invocation = Invocation {
-        db: ctx.k.db().clone(),
-        workspace: s.workspace_id.clone(),
-        server_id: s.id.clone(),
-        uri: parameters.url.to_owned(),
-        tool: t.tool.clone(),
-        access: t.access_id.clone(),
-        definition: t.definition.clone(),
-        effect: t.effect,
-        headers: parameters.headers().collect(),
-    };
     let mut request = CallToolRequest::new(request);
-    request.extensions.insert(invocation);
+    pending.attach(&mut request);
+    if let Some(parameters) = parameters.filter(|p| !p.values.is_empty()) {
+        request.extensions.insert(Invocation {
+            db: ctx.k.db().clone(),
+            workspace: s.workspace_id.clone(),
+            server_id: s.id.clone(),
+            uri: parameters.url.to_owned(),
+            tool: t.tool.clone(),
+            access: t.access_id.clone(),
+            definition: t.definition.clone(),
+            effect: t.effect,
+            headers: parameters.headers().collect(),
+        });
+    }
     let handle = client
         .peer()
         .send_cancellable_request(
@@ -206,7 +206,9 @@ impl StreamableHttpClient for HttpClient {
             }
             headers.extend(routing.headers.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
-        self.check()?;
+        self.live
+            .check_send(dispatch::handoff(&message))
+            .map_err(|err| StreamableHttpError::UnexpectedServerResponse(err.message.into()))?;
         self.http.post_message_with_response_limits(uri, message, session, auth, headers, limits).await
     }
 

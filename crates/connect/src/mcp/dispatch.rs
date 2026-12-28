@@ -1,0 +1,140 @@
+//! Authorization travels with one request to the transport that can send it.
+
+use super::{McpServer, McpTool, get};
+use chausar_kernel::approval::{self, ApprovalState};
+use chausar_kernel::policy::{self, Autonomy, Question, Rule};
+use chausar_kernel::{Actor, Code, Ctx, Error, Facts, Result};
+use rmcp::model::{CallToolRequest, ClientJsonRpcMessage, ClientRequest};
+use std::sync::{Arc, Mutex};
+
+enum State {
+    Waiting,
+    Rejected(Error),
+    HandedOff,
+    Stopped,
+}
+
+#[derive(Clone)]
+pub(super) struct Handoff {
+    ctx: Ctx,
+    state: Arc<Mutex<State>>,
+}
+
+pub(super) struct Pending(Handoff);
+
+impl Pending {
+    pub(super) fn new(ctx: &Ctx, server: &McpServer, tool: &McpTool) -> Self {
+        let (workspace, server) = (server.workspace_id.clone(), server.id.clone());
+        let (name, definition, effect, access) =
+            (tool.tool.clone(), tool.definition.clone(), tool.effect, tool.access_id.clone());
+        let facts = Facts { connector: Some("mcp".into()), object_id: access, ..Default::default() };
+        let author = ctx.clone();
+        let ctx = ctx.clone().with_write_check(move |db| {
+            let current = get(db, &workspace, &server)?;
+            current.ensure_enabled()?;
+            if !current.available()
+                || !current.tools.iter().any(|t| {
+                    t.tool == name
+                        && t.definition == definition
+                        && t.effect == effect
+                        && t.access_id == facts.object_id
+                })
+            {
+                return Err(Error::not_found("tool", &name));
+            }
+            if !matches!(author.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
+                return Ok(());
+            }
+            let mut authors = author.hands(db)?;
+            let approved = if let Some(id) = author.approval() {
+                let req = approval::get(db, id)?;
+                if req.state != ApprovalState::Approved || req.tool != name {
+                    return Err(denied());
+                }
+                for agent in req.agents {
+                    if !authors.contains(&agent) {
+                        authors.push(agent);
+                    }
+                }
+                true
+            } else {
+                false
+            };
+            let timezone: String =
+                db.query_row("SELECT timezone FROM workspaces WHERE id=?", [&workspace], |r| r.get(0))?;
+            let q = Question {
+                workspace_id: &workspace,
+                agent_id: author.actor.agent_id(),
+                workflow_id: author.actor.workflow_id(),
+                authors: &authors,
+                tool: &name,
+                usual: effect,
+                effect,
+                facts: &facts,
+                autonomy: if approved { Autonomy::Suggest } else { author.autonomy()? },
+                timezone: &timezone,
+            };
+            // An ordinary decision already counted the allowance. An explicit yes still yields to a denial.
+            let decision = policy::recheck(db, author.k.now(), &q)?;
+            if decision.rule == Rule::Allow || approved && decision.rule == Rule::Ask {
+                Ok(())
+            } else {
+                Err(Error::new(Code::Denied, decision.because))
+            }
+        });
+        Self(Handoff { ctx, state: Arc::new(Mutex::new(State::Waiting)) })
+    }
+
+    pub(super) fn attach(&self, request: &mut CallToolRequest) {
+        request.extensions.insert(self.0.clone());
+    }
+
+    pub(super) fn rejection(&self) -> Option<Error> {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        match &*state {
+            State::Rejected(error) => Some(error.clone()),
+            State::Waiting => {
+                *state = State::Stopped;
+                None
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let _ = self.rejection();
+    }
+}
+
+/// The request may have waited in the SDK after the receipt and catalogue checks.
+pub(super) fn handoff(message: &ClientJsonRpcMessage) -> Option<&Handoff> {
+    let ClientJsonRpcMessage::Request(request) = message else { return None };
+    let ClientRequest::CallToolRequest(tool) = &request.request else { return None };
+    tool.extensions.get::<Handoff>()
+}
+
+impl Handoff {
+    pub(super) fn check(&self) -> Result<()> {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if !matches!(*state, State::Waiting) {
+            return Err(denied());
+        }
+        let result = if self.ctx.cancel.is_cancelled() {
+            Err(Error::new(Code::Cancelled, "Stopped."))
+        } else {
+            // Includes the caller's current tool scope and any revocation of its approval.
+            self.ctx.before_acting()
+        };
+        *state = match &result {
+            Ok(()) => State::HandedOff,
+            Err(error) => State::Rejected(error.clone()),
+        };
+        result
+    }
+}
+
+fn denied() -> Error {
+    Error::new(Code::Denied, "This piece of work may not use that tool.")
+}
