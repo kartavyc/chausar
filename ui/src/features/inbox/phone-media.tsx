@@ -1,15 +1,8 @@
 import { AudioLines } from "lucide-react";
 import { useNarrow } from "@/shell/layout";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  type EngineError,
-  type OpName,
-  asError,
-  useCall,
-  useOp,
-  useOperations,
-  useWorkspace,
-} from "@/engine";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import type { PhoneMediaCall, PhoneMediaReview, PhoneMediaTurn, Phrase } from "@/contracts";
+import { EngineError, asError, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, IconButton, Load } from "@/kit";
 import { useOwner } from "@/shell/role";
@@ -22,23 +15,26 @@ const ops = {
   stop: "phone.media_stop",
 } as const;
 
-type Call = { transport: "loopback"; line_id: string; call_id: string };
-type Review = { call: Call; from: string; to: string; duration_ms: number; exchanges: number };
-type Phrase = "ask_about_repair" | "offer_repair_time" | "accept_repair_time" | "confirm_repair_time";
-type Exchange = { sequence: number; caller: Phrase; assistant: Phrase; active: boolean };
 type Stage =
   | { state: "idle" | "stopped" | "stopping" }
-  | { state: "review"; review: Review }
-  | { state: "active"; review: Review; deadline: number; transcript: Exchange[] }
-  | { state: "complete"; transcript: Exchange[] };
+  | { state: "review"; review: PhoneMediaReview }
+  | { state: "starting"; review: PhoneMediaReview; deadline: number }
+  | { state: "active"; review: PhoneMediaReview; deadline: number; transcript: PhoneMediaTurn[] }
+  | { state: "complete"; transcript: PhoneMediaTurn[] };
+
+type Request = { controller: AbortController; stop?: { closeAfter: boolean } };
 
 export function PhoneMediaEntry() {
-  const narrow = useNarrow();
-  const [open, setOpen] = useState(false);
   const { id } = useWorkspace();
   const owner = useOwner();
-  const { data } = useOperations();
-  if (!owner || !Object.values(ops).every((op) => data?.has(op))) return null;
+  const supported = useHasAll(Object.values(ops));
+  return owner && supported ? <PhoneMediaControl key={id} /> : null;
+}
+
+function PhoneMediaControl() {
+  const narrow = useNarrow();
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   return (
     <>
       {narrow ? (
@@ -46,50 +42,53 @@ export function PhoneMediaEntry() {
       ) : (
         <Button onClick={() => setOpen(true)}>{t("Two-way call test")}</Button>
       )}
-      {open && <PhoneMediaDialog key={id} close={() => setOpen(false)} />}
+      {open && <PhoneMediaDialog close={close} />}
     </>
   );
 }
 
 function PhoneMediaDialog({ close }: { close: () => void }) {
-  const available = useOp(ops.available as OpName, {});
+  const available = useOp(ops.available, {});
   const call = useCall();
-  // These operations are typed locally until the shared contracts are regenerated.
-  const invoke = useCallback(
-    <T,>(op: (typeof ops)[keyof typeof ops], input: object, signal?: AbortSignal) =>
-      call(op as OpName, input as never, signal) as Promise<T>,
-    [call],
-  );
-  const bound = useRef<Call | null>(null);
-  const work = useRef<AbortController | null>(null);
+  const bound = useRef<PhoneMediaCall | null>(null);
+  const work = useRef<Request | null>(null);
   const [stage, setStage] = useState<Stage>({ state: "idle" });
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState<EngineError>();
 
-  useEffect(
+  const discard = useCallback(
+    (target: PhoneMediaCall) => void call(ops.stop, target).catch(() => {}),
+    [call],
+  );
+  useLayoutEffect(
     () => () => {
-      work.current?.abort();
+      work.current?.controller.abort();
       work.current = null;
-      if (bound.current) void invoke(ops.stop, bound.current).catch(() => {});
+      if (bound.current) discard(bound.current);
       bound.current = null;
     },
-    [invoke],
+    [discard],
   );
 
-  async function run<T>(op: (typeof ops)[keyof typeof ops], input: object, accept: (result: T) => void) {
+  async function run<T>(
+    request: (signal: AbortSignal) => Promise<T>,
+    accept: (result: T) => void,
+    discardResult?: (result: T) => void,
+  ) {
     if (work.current) return;
-    const controller = new AbortController();
-    work.current = controller;
+    const pending = { controller: new AbortController() };
+    work.current = pending;
     setBusy(true);
     setError(undefined);
     try {
-      const result = await invoke<T>(op, input, controller.signal);
-      if (work.current === controller) accept(result);
+      const result = await request(pending.controller.signal);
+      if (work.current === pending) accept(result);
+      else discardResult?.(result);
     } catch (reason) {
-      if (work.current === controller) setError(asError(reason));
+      if (work.current === pending) setError(asError(reason));
     } finally {
-      if (work.current === controller) {
+      if (work.current === pending) {
         work.current = null;
         setBusy(false);
       }
@@ -98,22 +97,27 @@ function PhoneMediaDialog({ close }: { close: () => void }) {
 
   const stop = useCallback(
     async (closeAfter = false) => {
-      work.current?.abort();
+      if (work.current?.stop) {
+        if (closeAfter) work.current.stop.closeAfter = true;
+        return;
+      }
+      work.current?.controller.abort();
+      work.current = null;
       const target = bound.current;
       if (!target) {
         if (closeAfter) close();
         return;
       }
-      const controller = new AbortController();
-      work.current = controller;
+      const pending = { controller: new AbortController(), stop: { closeAfter } };
+      work.current = pending;
       setBusy(true);
       setConsent(false);
       setError(undefined);
       setStage({ state: "stopping" });
       try {
-        await invoke(ops.stop, target, controller.signal);
+        await call(ops.stop, target, pending.controller.signal);
       } catch (reason) {
-        if (work.current !== controller) return;
+        if (work.current !== pending) return;
         const failure = asError(reason);
         // A stale call key means this dialog's grant is already gone.
         if (failure.code !== "conflict") {
@@ -123,50 +127,84 @@ function PhoneMediaDialog({ close }: { close: () => void }) {
           return;
         }
       }
-      if (work.current !== controller) return;
+      if (work.current !== pending) return;
       work.current = null;
       bound.current = null;
       setBusy(false);
       setStage({ state: "stopped" });
-      if (closeAfter) close();
+      if (pending.stop.closeAfter) close();
     },
-    [close, invoke],
+    [call, close],
   );
 
-  const deadline = stage.state === "active" ? stage.deadline : null;
-  useEffect(() => {
+  const deadline = stage.state === "starting" || stage.state === "active" ? stage.deadline : null;
+  useLayoutEffect(() => {
     if (deadline === null) return;
     const timer = setTimeout(() => void stop(), Math.max(0, deadline - performance.now()));
     return () => clearTimeout(timer);
   }, [deadline, stop]);
 
   function reviewCall() {
-    setConsent(false);
-    setStage({ state: "idle" });
-    void run<Review>(ops.review, { transport: "loopback" }, (review) => {
-      bound.current = review.call;
-      setStage({ state: "review", review });
-    });
+    void run(
+      async () => {
+        setConsent(false);
+        setStage({ state: "idle" });
+        // Only the reply has the call ID. Keep listening so a closed dialog can release its review.
+        const review = await call(ops.review, { transport: "loopback" });
+        if (review.call.transport !== "loopback") {
+          throw new EngineError({
+            code: "unavailable",
+            message: t("Two-way phone audio is unavailable on this engine."),
+          });
+        }
+        return review;
+      },
+      (review) => {
+        bound.current = review.call;
+        setStage({ state: "review", review });
+      },
+      (review) => discard(review.call),
+    );
   }
 
-  function startCall(review: Review, approvedAt: number) {
+  function startCall(review: PhoneMediaReview, approvedAt: number) {
+    if (!consent) return;
     const deadline = approvedAt + review.duration_ms;
-    void run(ops.start, { call: review.call, consent }, () => {
-      setStage({ state: "active", review, deadline, transcript: [] });
-    });
+    void run(
+      (signal) => {
+        setStage({ state: "starting", review, deadline });
+        return call(ops.start, { call: review.call, consent }, signal);
+      },
+      () => {
+        if (performance.now() >= deadline) void stop();
+        else setStage({ state: "active", review, deadline, transcript: [] });
+      },
+    );
   }
 
   function nextExchange(active: Extract<Stage, { state: "active" }>) {
+    if (error) return;
+    if (performance.now() >= active.deadline) {
+      void stop();
+      return;
+    }
     const sequence = active.transcript.length + 1;
-    void run<Exchange>(ops.turn, { call: active.review.call, sequence }, (exchange) => {
-      const transcript = [...active.transcript, exchange];
-      if (exchange.active) {
-        setStage({ ...active, transcript });
-      } else {
-        bound.current = null;
-        setStage({ state: "complete", transcript });
-      }
-    });
+    void run(
+      (signal) => call(ops.turn, { call: active.review.call, sequence }, signal),
+      (exchange) => {
+        if (performance.now() >= active.deadline) {
+          void stop();
+          return;
+        }
+        const transcript = [...active.transcript, exchange];
+        if (exchange.active) {
+          setStage({ ...active, transcript });
+        } else {
+          bound.current = null;
+          setStage({ state: "complete", transcript });
+        }
+      },
+    );
   }
 
   return (
@@ -195,7 +233,7 @@ function PhoneMediaDialog({ close }: { close: () => void }) {
                   {t("Review test call")}
                 </Button>
               )}
-              {stage.state === "review" && (
+              {(stage.state === "review" || stage.state === "starting") && (
                 <>
                   <p className="nums">
                     {t("From {from} to {to}", { from: stage.review.from, to: stage.review.to })}
@@ -214,13 +252,13 @@ function PhoneMediaDialog({ close }: { close: () => void }) {
                   <Checkbox
                     checked={consent}
                     onChange={setConsent}
-                    disabled={busy}
+                    disabled={stage.state === "starting"}
                     label={t("I agree to two-way test audio and a private transcript for this call.")}
                   />
                   <div className="flex flex-wrap gap-2">
                     <Button
                       kind="primary"
-                      disabled={!consent}
+                      disabled={!consent || stage.state === "starting"}
                       busy={busy}
                       onClick={() => startCall(stage.review, performance.now())}
                     >
@@ -232,11 +270,13 @@ function PhoneMediaDialog({ close }: { close: () => void }) {
               )}
               {stage.state === "active" && (
                 <>
-                  <p className="font-semibold" role="status">
-                    {t("Test call active")}
-                  </p>
+                  {!error && (
+                    <p className="font-semibold" role="status">
+                      {t("Test call active")}
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-2">
-                    <Button busy={busy} onClick={() => nextExchange(stage)}>
+                    <Button busy={busy} disabled={!!error} onClick={() => nextExchange(stage)}>
                       {t("Exchange audio")}
                     </Button>
                     <Button kind="danger" onClick={() => void stop()}>
@@ -246,23 +286,25 @@ function PhoneMediaDialog({ close }: { close: () => void }) {
                 </>
               )}
               {stage.state === "complete" && <p role="status">{t("Test call ended")}</p>}
-              {(stage.state === "active" || stage.state === "complete") && stage.transcript.length > 0 && (
-                <section aria-label={t("Private test transcript")}>
-                  <h3 className="font-medium">{t("Private test transcript")}</h3>
-                  <ol className="space-y-2" aria-live="polite">
-                    {stage.transcript.map(({ sequence, caller, assistant }) => (
-                      <li key={sequence}>
-                        <p>
-                          {t("Test caller")} · {phrase(caller)}
-                        </p>
-                        <p>
-                          {t("Test assistant")} · {phrase(assistant)}
-                        </p>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-              )}
+              {!error &&
+                (stage.state === "active" || stage.state === "complete") &&
+                stage.transcript.length > 0 && (
+                  <section aria-label={t("Private test transcript")}>
+                    <h3 className="font-medium">{t("Private test transcript")}</h3>
+                    <ol className="space-y-2" aria-live="polite">
+                      {stage.transcript.map(({ sequence, caller, assistant }) => (
+                        <li key={sequence}>
+                          <p>
+                            {t("Test caller")} · {phrase(caller)}
+                          </p>
+                          <p>
+                            {t("Test assistant")} · {phrase(assistant)}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
             </div>
           ) : (
             <p>{t("Two-way phone audio is unavailable on this engine.")}</p>

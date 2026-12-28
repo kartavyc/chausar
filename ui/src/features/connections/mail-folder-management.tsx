@@ -1,7 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import type { Connection, OpName } from "@/contracts";
-import { asError, useCall, useOperations } from "@/engine";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { Connection, FolderChoice, FolderResult, Input as OperationInput } from "@/contracts";
+import { asError, type EngineError, useCall, useHasAll, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, Facts, Field, Input, Select } from "@/kit";
@@ -13,88 +12,145 @@ const ops = {
   apply: "connections.mail_folder_change",
 } as const;
 
-type Change =
-  { kind: "create"; parent: string | null; name: string } | { kind: "rename"; folder: string; name: string };
-type Folder = { id: string; path: string[]; can_create_inside: boolean; can_rename: boolean };
-type Review = { source: string | null; destination: string; seen: string };
-type Done = { source: string | null; destination: string; receipt_id: string };
+type Change = OperationInput<typeof ops.review>["change"];
+type Request = keyof typeof ops;
+type Pending = { request: Request; controller: AbortController };
 const ROOT = "";
-const label = (f: Folder) => f.path.join(" / ");
 
 export function MailFolderManager({ account }: { account: Connection }) {
-  const { data } = useOperations();
-  const supported = Object.values(ops).every((op) => data?.has(op));
+  const supported = useHasAll(Object.values(ops));
+  const workspace = useWorkspace().id;
+  const accountId = account.account?.id;
+  if (!supported || !accountId || account.workspace_id !== workspace) return null;
+  return (
+    <FolderControl
+      key={JSON.stringify([workspace, account.id, accountId, account.updated_at])}
+      target={{ connection_id: account.id, account_id: accountId }}
+      account={account}
+    />
+  );
+}
+
+function FolderControl({
+  target,
+  account,
+}: {
+  target: OperationInput<typeof ops.catalog>;
+  account: Connection;
+}) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
-  if (!supported || !account.account?.id) return null;
   return (
     <>
       <Button size="sm" ref={opener} onClick={() => setOpen(true)}>
         {t("Manage mailbox folders")}
       </Button>
-      {open && <Manage account={account} opener={opener} close={() => setOpen(false)} />}
+      {open && <Manage target={target} account={account} opener={opener} close={() => setOpen(false)} />}
     </>
   );
 }
 
 function Manage({
+  target,
   account,
   opener,
   close,
 }: {
+  target: OperationInput<typeof ops.catalog>;
   account: Connection;
   opener: React.RefObject<HTMLButtonElement | null>;
   close: () => void;
 }) {
   const call = useCall();
-  const target = { connection_id: account.id, account_id: account.account!.id };
-  // These calls are typed here until the shared engine contract is regenerated.
-  const send = <T,>(op: (typeof ops)[keyof typeof ops], input: object) =>
-    call(op as OpName, { ...target, ...input } as never) as Promise<T>;
   const [kind, setKind] = useState<Change["kind"]>("create");
   const [folder, setFolder] = useState(ROOT);
   const [name, setName] = useState("");
-  const [review, setReview] = useState<{ change: Change; review: Review; key: string }>();
-  const [confirmed, setConfirmed] = useState<Done>();
-  const submit = useRef(false);
-  const list = useMutation({ mutationFn: () => send<Folder[]>(ops.catalog, {}) });
-  const check = useMutation({
-    mutationFn: (change: Change) => send<Review>(ops.review, { change }),
-    onSuccess: (review, change) => setReview({ change, review, key: crypto.randomUUID() }),
-  });
-  const apply = useMutation({
-    mutationFn: (input: NonNullable<typeof review>) => send<Done>(ops.apply, input),
-    onSuccess: (done) => {
-      setName("");
-      setFolder(ROOT);
-      setConfirmed(done);
-      list.mutate();
+  const [catalog, setCatalog] = useState<FolderChoice[]>();
+  const [review, setReview] = useState<OperationInput<typeof ops.apply>>();
+  const [confirmed, setConfirmed] = useState<FolderResult>();
+  const [pending, setPending] = useState<Request>();
+  const [error, setError] = useState<EngineError>();
+  const active = useRef<Pending>(undefined);
+  useLayoutEffect(
+    () => () => {
+      active.current?.controller.abort();
+      active.current = undefined;
     },
-    onSettled: () => {
-      setReview(undefined);
-      submit.current = false;
-    },
-  });
-  const busy = list.isPending || check.isPending || apply.isPending;
-  const choices = (list.data ?? [])
+    [call],
+  );
+
+  const busy = pending !== undefined;
+  const choices = (catalog ?? [])
     .filter((f) => (kind === "create" ? f.can_create_inside : f.can_rename))
-    .map((f) => ({ value: f.id, label: label(f) }));
+    .map((f) => ({ value: f.id, label: f.path.join(" / ") }));
   const validFolder = !folder && kind === "create" ? true : choices.some((choice) => choice.value === folder);
-  const canReview = !!list.data && !list.isError && !!name.trim() && validFolder;
-  const failure = apply.error ?? check.error ?? list.error;
-  const error = failure && asError(failure);
+  const canReview = !!catalog && !!name.trim() && validFolder;
   const receipt = error?.get("receipt_id") ?? confirmed?.receipt_id;
   const address = account.account?.email ?? account.label;
 
+  async function run(request: Request, perform: (signal: AbortSignal, pending: Pending) => Promise<void>) {
+    if (active.current) return;
+    const controller = new AbortController();
+    const pending = { request, controller };
+    active.current = pending;
+    setPending(request);
+    setError(undefined);
+    try {
+      await perform(controller.signal, pending);
+    } catch (reason) {
+      if (controller.signal.aborted) return;
+      const failure = asError(reason);
+      if (pending.request === "apply" || failure.code === "conflict") {
+        setCatalog(undefined);
+        setFolder(ROOT);
+      }
+      setError(failure);
+    } finally {
+      if (active.current === pending) {
+        active.current = undefined;
+        setPending(undefined);
+        if (request === "apply") setReview(undefined);
+      }
+    }
+  }
+
+  async function loadFolders(signal: AbortSignal) {
+    setCatalog(undefined);
+    const next = await call(ops.catalog, target, signal);
+    if (!signal.aborted) setCatalog(next);
+  }
+
   function requestReview() {
-    if (!canReview || busy) return;
-    apply.reset();
-    setConfirmed(undefined);
-    check.mutate(
+    if (!canReview) return;
+    const change: Change =
       kind === "rename"
         ? { kind, folder, name: name.trim() }
-        : { kind, parent: folder || null, name: name.trim() },
-    );
+        : { kind, parent: folder || null, name: name.trim() };
+    void run("review", async (signal) => {
+      setConfirmed(undefined);
+      const reviewed = await call(ops.review, { ...target, change }, signal);
+      if (!signal.aborted) setReview({ ...target, change, review: reviewed, key: crypto.randomUUID() });
+    });
+  }
+
+  function applyReview() {
+    if (!review) return;
+    void run("apply", async (signal, pending) => {
+      const done = await call(ops.apply, review, signal);
+      if (signal.aborted) return;
+      setName("");
+      setFolder(ROOT);
+      setReview(undefined);
+      setConfirmed(done);
+      pending.request = "catalog";
+      setPending("catalog");
+      await loadFolders(signal);
+    });
+  }
+
+  function dismiss() {
+    if (active.current?.request === "apply") return;
+    close();
   }
 
   return (
@@ -103,29 +159,24 @@ function Manage({
       title={t("Manage mailbox folders")}
       returnTo={opener}
       onOpenChange={(open) => {
-        if (!open && !apply.isPending) close();
+        if (!open) dismiss();
       }}
       actions={
         <>
-          <Button disabled={apply.isPending} onClick={review ? () => setReview(undefined) : close}>
+          <Button
+            disabled={pending === "apply"}
+            onClick={review ? () => active.current?.request !== "apply" && setReview(undefined) : dismiss}
+          >
             {review ? t("Back") : t("Close")}
           </Button>
           {review ? (
-            <Button
-              kind="primary"
-              busy={apply.isPending}
-              onClick={() => {
-                if (submit.current) return;
-                submit.current = true;
-                apply.mutate(review);
-              }}
-            >
+            <Button kind="primary" busy={pending === "apply"} onClick={applyReview}>
               {review.change.kind === "create" ? t("Create folder") : t("Rename folder")}
             </Button>
           ) : (
             <Button
               kind="primary"
-              busy={check.isPending}
+              busy={pending === "review"}
               disabled={busy || !canReview}
               onClick={requestReview}
             >
@@ -154,10 +205,10 @@ function Manage({
           <p>{t("This changes the folder on the mail server for this account.")}</p>
         ) : (
           <>
-            <Button size="sm" disabled={busy} onClick={() => list.mutate()}>
-              {list.data ? t("Refresh folders") : t("Load folders")}
+            <Button size="sm" disabled={busy} onClick={() => void run("catalog", loadFolders)}>
+              {catalog ? t("Refresh folders") : t("Load folders")}
             </Button>
-            {list.data && (
+            {catalog && (
               <>
                 <Field label={t("Folder change")}>
                   <Select

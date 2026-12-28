@@ -1,7 +1,7 @@
 import { Download } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { InboxMessage } from "@/contracts";
-import { asError, type OpName, useCall, useOperations, useWorkspace } from "@/engine";
+import type { AttachmentMessage, DownloadedMailAttachment, InboxMessage, MailAttachment } from "@/contracts";
+import { asError, useCall, useHasAll, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button } from "@/kit";
@@ -10,10 +10,7 @@ const listOp = "inbox.mail_attachments";
 const downloadOp = "inbox.download_mail_attachment";
 const maxBytes = 4 * 1024 * 1024;
 
-type Choice = { section: string; reference: string; name: string; available: boolean };
-type Downloaded = Omit<Choice, "available"> & { base64: string };
-
-export function mailAttachmentBlob(pick: Choice, result: Downloaded): Blob {
+export function mailAttachmentBlob(pick: MailAttachment, result: DownloadedMailAttachment): Blob {
   if (
     result.section !== pick.section ||
     result.reference !== pick.reference ||
@@ -33,9 +30,9 @@ export function AttachmentChoices({
   busy,
   choose,
 }: {
-  choices: Choice[];
+  choices: MailAttachment[];
   busy?: string;
-  choose: (choice: Choice) => void;
+  choose: (choice: MailAttachment) => void;
 }) {
   return (
     <ul aria-label={t("Downloadable email attachments")} className="flex flex-col gap-1">
@@ -68,13 +65,42 @@ export function MailAttachments({
   message,
 }: {
   threadId: string;
-  message: Pick<InboxMessage, "id" | "meta" | "attachments">;
+  message: Pick<InboxMessage, "id" | "meta" | "attachments" | "external_id">;
 }) {
-  const { data } = useOperations();
+  const supported = useHasAll([listOp, downloadOp]);
   const ws = useWorkspace().id;
+  const meta = message.meta;
+  if (
+    !supported ||
+    !message.attachments.length ||
+    !meta ||
+    typeof meta !== "object" ||
+    !("approval_mailbox" in meta) ||
+    typeof meta.approval_mailbox !== "string" ||
+    !("message_id" in meta) ||
+    typeof meta.message_id !== "string"
+  )
+    return null;
+
+  return (
+    <MailAttachmentLookup
+      key={JSON.stringify([
+        ws,
+        threadId,
+        message.id,
+        message.external_id,
+        meta.approval_mailbox,
+        meta.message_id,
+      ])}
+      target={{ thread_id: threadId, message_id: message.id }}
+    />
+  );
+}
+
+function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
   const call = useCall();
   const action = useRef<AbortController | undefined>(undefined);
-  const [choices, setChoices] = useState<Choice[]>();
+  const [choices, setChoices] = useState<MailAttachment[]>();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   useLayoutEffect(
@@ -82,21 +108,10 @@ export function MailAttachments({
       action.current?.abort();
       action.current = undefined;
     },
-    [ws, call, threadId, message.id],
+    [call],
   );
 
-  const meta = message.meta as { approval_mailbox?: unknown; message_id?: unknown } | null;
-  if (
-    !message.attachments.length ||
-    typeof meta?.approval_mailbox !== "string" ||
-    typeof meta.message_id !== "string" ||
-    !data?.has(listOp as OpName) ||
-    !data.has(downloadOp as OpName)
-  )
-    return null;
-
-  const target = { thread_id: threadId, message_id: message.id };
-  const act = async (pick?: Choice) => {
+  const act = async (pick?: MailAttachment) => {
     if (action.current) return;
     const request = new AbortController();
     action.current = request;
@@ -105,13 +120,12 @@ export function MailAttachments({
     try {
       if (!pick) {
         setChoices(undefined);
-        // The registered operation types land with the shared contract refresh.
-        const listed = (await call(listOp as OpName, target as never, request.signal)) as Choice[];
+        const listed = await call(listOp, target, request.signal);
         if (!request.signal.aborted) setChoices(listed);
         return;
       }
       const input = { ...target, section: pick.section, reference: pick.reference };
-      const file = (await call(downloadOp as OpName, input as never, request.signal)) as Downloaded;
+      const file = await call(downloadOp, input, request.signal);
       if (request.signal.aborted) return;
       const url = URL.createObjectURL(mailAttachmentBlob(pick, file));
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
@@ -119,6 +133,7 @@ export function MailAttachments({
     } catch (err) {
       if (!request.signal.aborted) {
         const failure = asError(err);
+        if (failure.code === "conflict") setChoices(undefined);
         setError([said(failure.message), said(failure.recovery)].filter(Boolean).join(" "));
       }
     } finally {

@@ -6,12 +6,7 @@ const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("@/engine", () => ({
   useCall: () => call,
   useWorkspace: () => ({ id: "workspace" }),
-  useOperations: () => ({
-    data: new Map([
-      ["inbox.mail_attachments", {}],
-      ["inbox.download_mail_attachment", {}],
-    ]),
-  }),
+  useHasAll: () => true,
 }));
 
 const first = { section: "2", name: "plan.pdf", reference: "first", available: true };
