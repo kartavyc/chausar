@@ -261,7 +261,7 @@ pub fn on_event(k: &Kernel, e: &Event) -> Result<()> {
     if private_event(k, e)? {
         return Ok(());
     }
-    on_shared_event(k, &k.shared_event(e)?)
+    on_shared_event(k, k.shared_event(e)?.as_ref())
 }
 
 /// Match shareable events. Loading records and starting runs happens in a job.
