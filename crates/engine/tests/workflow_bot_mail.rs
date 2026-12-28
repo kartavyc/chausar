@@ -290,7 +290,7 @@ async fn poll(c: &Ctx, expected: &[&str]) {
             "SELECT (SELECT count(*) FROM workflow_runs WHERE state='done')>=? AND
              EXISTS(SELECT 1 FROM jobs WHERE kind='workflows.fire' AND state='done' AND json_extract(payload,'$.event.seq')=?)
              AND NOT EXISTS(SELECT 1 FROM jobs WHERE kind='workflows.fire' AND state NOT IN ('done','failed'))",
-            chausar_kernel::rusqlite::params![expected.len(),seq], |r| r.get::<_,bool>(0))?)).unwrap()
+            chausar_kernel::rusqlite::params![expected.len() as i64,seq], |r| r.get::<_,bool>(0))?)).unwrap()
     }).await;
     let runs = c
         .read(|db| {

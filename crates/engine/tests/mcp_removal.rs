@@ -21,7 +21,7 @@ async fn install(ctx: &Ctx, name: &str) -> Value {
     let s = op(
         ctx,
         "mcp.add",
-        json!({"name": name, "transport": {"kind": "http", "url": "https://desk.invalid/mcp"}}),
+        json!({"name": name, "transport": {"kind": "http", "url": "http://127.0.0.1:1/mcp"}}),
     )
     .await;
     ready(ctx, &s);
@@ -49,7 +49,7 @@ fn ready(ctx: &Ctx, server: &Value) {
 
 async fn request(ctx: &Ctx, name: &str, input: Value) -> String {
     let e = ctx.call(name, input).await.unwrap_err();
-    assert_eq!(e.code, Code::ApprovalRequired, "{e:?}");
+    assert_eq!(e.code, Code::ApprovalRequired, "{name}: {e:?}");
     e.data.unwrap()["approval_id"].as_str().unwrap().to_owned()
 }
 
@@ -97,13 +97,13 @@ async fn removal_dismisses_only_the_installation_and_rejects_stale_actions() {
     let outside = request(&k.ctx(actor.actor.clone(), other_ws), TOOL, json!({})).await;
     let pending = request(&actor, TOOL, json!({"text":"Current installation"})).await;
     let legacy = request(&testkit::agent(&k, "agent_second"), TOOL, json!({})).await;
-    let library = request(&actor, "mcp.resources", json!({"id":target["id"]})).await;
     op(
         &owner,
         "permissions.save",
-        json!({"policy":{"title":"Review wrappers","rule":"ask","scope":{"tools":["tools.call"]}}}),
+        json!({"policy":{"title":"Review wrappers","rule":"ask","scope":{"tools":["tools.call","mcp.resources"]}}}),
     )
     .await;
+    let library = request(&actor, "mcp.resources", json!({"id":target["id"]})).await;
     let wrapped = request(&actor, "tools.call", json!({"name":TOOL,"input":{}})).await;
     let queued = request(&actor, TOOL, json!({"text":"Approved and waiting to run"})).await;
     op(&owner, "approvals.answer", json!({"id":queued,"seen":testkit::seen(&queued),"approve":true})).await;
