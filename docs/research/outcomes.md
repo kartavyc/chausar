@@ -14,6 +14,7 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Settings → Member roles | Apply a named role within a linked device’s existing grants and revoke the role in English and Hindi. | device-custom-roles | 2 | |
 | Settings → This device | Revoke one login across tabs. Retry a failed sign-out, archive the last space and forget a login during an outage. Check the other person still has access. | account-access | 5 | |
 | Sidebar → Agent menu | Change read state, pin one row and open a side chat without disturbing the original draft. Check both menu layouts. | sidebar-agent-actions | 4 | |
+| Sidebar → Server shortcuts | Navigate to AI usage, plans and server settings by keyboard in both layouts. Verify that switching computers removes owner controls and going back restores the correct workspace. | sidebar-navigation | 3 | |
 | Side panel → Resize groups | Drag or use the keyboard, cancel a drag and restore separate sizes for two and three groups. | panel-split-heights | 2 | |
 | Side panel → Files and discussions | Browse files and threads beside the active chat. Verify that a viewer only sees permitted discussions. | workspace-list-tabs | 2 | |
 | Sidebar → Your agents | Open the latest chat, filter beyond 200 conversations and switch with an unsent draft and create a workspace from chat. Verify that a paired reader sees only allowed items. | sidebar-agents | 7 | desktop-folders.png filtered-chat-list.png narrow-hindi-drawer.png |
@@ -45,9 +46,11 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Agents → Workspace instructions | Save, review and apply instructions as separate decisions. Keep edits through a stale revision and isolate folders across workspaces. | agent-workspace-rules | 3 | |
 | Chat → Team members | Start with one agent, find a teammate by keyboard, review a removal and recover from roster changes. Keep the saved picture through a reload and verify removal. | channel-roster | 7 | |
 | Chat → Personal alerts | Let a viewer override the default for a team and its discussions without changing another reader’s choice. | channel-alerts | 1 | |
+| Chat → Shared project folders | Review canonical host paths and reject directory swaps, stale results and paired owners. Check cancellation, unavailable drives, roster changes, archiving and the narrow Hindi view. | channel-folders | 9 | |
 | Chat → Review a channel request | Keep human posts private from AI. See why each agent was picked, confirm the recipients and recover the draft on a membership change. | chat-channel-routing | 5 | |
 | Chat → Automatic team routing | Opt in as owner, inspect the lead’s choice and open each assigned task and its reply in English and Hindi. | chat-automatic-routing | 2 | |
 | Chat → Address a teammate | Preserve a selected recipient through composition, saved drafts and retries. Stop when the person loses access. | chat-composer-tokens | 3 | |
+| Chat → Combine instructions and tools | Restore the recipient, skill, file and tool account as one draft. Block stale references and preserve plain chat for restricted agents. | chat-composer-combined | 3 | |
 | Settings → Privacy | Find earlier erasures by keyboard as owner. Check that a viewer cannot list or repair them. | legacy-erasure | 1 | |
 | Work → Set aside quiet tasks | Opt in to a daily check and restore a quiet task in English and Hindi. | task-set-aside | 2 | |
 | Chat → Review a side task | Decline a proposed task, reject an outdated approval and follow the result of an approved request back from a separate transcript. | chat-proposed-side-work | 3 | |
