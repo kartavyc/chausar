@@ -36,6 +36,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "activity_strip",
     "agent_dock",
     "browser_picture",
+    "choose_channel_folder",
     "choose_voice_model",
     "desktop_menu",
     "desktop_organization_sign_in",
@@ -58,7 +59,18 @@ test("each bundled native command remains registered behind the same guard", () 
     "take_notice",
     "take_screen_selection",
   ];
-  const registration = /\.invoke_handler\(permissions::trusted\(tauri::generate_handler!\[([^\]]+)\]\)\)/;
+  // Passkeys capture the window lifetime synchronously before handing async work to Tauri.
+  const passkey = read("src/account_passkey.rs");
+  assert.match(
+    passkey,
+    /if invoke\.message\.command\(\) != "desktop_account_passkey" \{\s*return next\(invoke\);\s*\}\s*invoke_passkey\(invoke\);/,
+  );
+  assert.match(
+    passkey,
+    /if !view\.url\(\)\.is_ok_and\(\|url\| crate::permissions::local\(view\.label\(\), &url\)\) \{\s*resolver\.reject\("local"\);\s*return;/,
+  );
+  const registration =
+    /\.invoke_handler\(account_passkey::invoke_handler\(permissions::trusted\(tauri::generate_handler!\[([^\]]+)\]\)\)\)/;
   const entries = registration.exec(shell)?.[1];
   assert.ok(entries, "Install the local-page check before dispatching application commands");
   assert.deepEqual(

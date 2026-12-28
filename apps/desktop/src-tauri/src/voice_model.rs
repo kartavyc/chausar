@@ -1,18 +1,18 @@
 //! Offline speech setup. Only an explicit native file selection can reach the
 //! local owner's engine. The webview sees a one-use number, never a path.
-use crate::engine::{Conn, Engine};
-use serde_json::{Value, json};
+use crate::engine::Conn;
+use crate::local_picker::{PICKER, call, current, idle};
+use serde_json::json;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{Manager, WebviewWindow};
+use tauri::WebviewWindow;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 type Result<T> = std::result::Result<T, &'static str>;
 const MODEL: &str = "model:whisper-base";
 const TTL: Duration = Duration::from_secs(30);
-static PICKER: Mutex<()> = Mutex::new(());
 static SERIAL: AtomicU32 = AtomicU32::new(1);
 static CHOSEN: Mutex<Option<Choice>> = Mutex::new(None);
 
@@ -32,67 +32,6 @@ impl Choice {
         }
         Ok(())
     }
-}
-
-fn local(url: &str) -> bool {
-    url.strip_prefix("http://127.0.0.1:")
-        .is_some_and(|s| s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u16>().is_ok_and(|p| p != 0))
-}
-
-fn current(window: &WebviewWindow, server: &str) -> Result<Conn> {
-    if !local(server)
-        || !window.url().is_ok_and(|url| crate::permissions::local(window.label(), &url))
-        || !window.is_visible().unwrap_or(false)
-        || !window.is_focused().unwrap_or(false)
-    {
-        return Err("changed");
-    }
-    window.state::<Arc<Engine>>().conn().filter(|conn| conn.url == server).ok_or("changed")
-}
-
-// Use the captured connection only. No proxy, redirect, response text, or
-// filesystem error from a different server can cross this boundary.
-fn call(conn: &Conn, workspace: &str, op: &str, input: Value) -> Result<Value> {
-    if !local(&conn.url)
-        || workspace.is_empty()
-        || !workspace.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        return Err("changed");
-    }
-    let client = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(45)))
-        .max_redirects(0)
-        .proxy(None)
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
-    let mut response = client
-        .post(format!("{}/api/op/{op}", conn.url))
-        .header("authorization", format!("Bearer {}", conn.token))
-        .header("x-chausar-workspace", workspace)
-        .send_json(input)
-        .map_err(|_| "failed")?;
-    if response.status().is_redirection() {
-        return Err("changed");
-    }
-    let body: Value = response.body_mut().read_json().map_err(|_| "failed")?;
-    if response.status().is_success()
-        && let Some(result) = body.get("ok")
-    {
-        return Ok(result.clone());
-    }
-    match body["error"]["code"].as_str() {
-        Some("denied" | "invalid_input") => Err("invalid"),
-        _ => Err("failed"),
-    }
-}
-
-fn idle(conn: &Conn, workspace: &str) -> Result<()> {
-    let sessions = call(conn, workspace, "computer.sessions", json!({}))?;
-    if !sessions["active"].as_array().is_some_and(Vec::is_empty) {
-        return Err("busy");
-    }
-    Ok(())
 }
 
 // Opening the native sheet never imports anything. A still-mounted setup
@@ -205,22 +144,6 @@ mod tests {
             Conn { url: "http://127.0.0.1:1234".into(), ..original.clone() },
         ] {
             assert!(choice.check(&changed).is_err());
-        }
-    }
-
-    #[test]
-    fn strict_local_address_only() {
-        assert!(local("http://127.0.0.1:4301"));
-        for bad in [
-            "https://127.0.0.1:1234",
-            "http://127.0.0.1:1234@elsewhere.test",
-            "http://localhost:1234",
-            "http://127.0.0.1:2/",
-            "http://127.0.0.1:0",
-            "http://127.0.0.1:65536",
-            "http://127.0.0.1:+81",
-        ] {
-            assert!(!local(bad));
         }
     }
 

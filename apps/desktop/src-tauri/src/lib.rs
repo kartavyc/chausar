@@ -12,6 +12,7 @@ mod computer;
 mod dock;
 mod element_picker;
 mod engine;
+mod local_picker;
 mod notify;
 mod organization_sign_in;
 mod page_apps;
@@ -535,6 +536,7 @@ pub fn run() {
             screen_key::screen_shortcut,
             screen_key::take_screen_selection,
             secure_key::enter_connection_key,
+            local_picker::choose_channel_folder,
             voice_model::choose_voice_model,
             voice_model::finish_voice_model,
             notify::take_notice,
