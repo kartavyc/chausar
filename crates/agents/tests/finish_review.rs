@@ -1,10 +1,11 @@
 //! Real run and notice reads with a scripted AI. No desktop delivery or external tools.
 mod common;
 
-use chausar_kernel::{Actor, testkit};
+use chausar_kernel::{Actor, MINUTE, testkit};
 use chausar_providers::testkit::{Scripted, Step, answer, call};
 use common::*;
 use serde_json::{Value, json};
+use std::sync::atomic::Ordering;
 
 async fn enable(d: &Desk) -> String {
     let lead = d.lead().await;
@@ -32,7 +33,7 @@ fn failed_change() -> Step {
 }
 
 #[tokio::test]
-async fn incomplete_plan_changes_only_an_existing_notice_and_never_starts_work() {
+async fn incomplete_plan_respects_notice_preferences_and_never_starts_work() {
     let d = Desk::new(Scripted::new([plan("active"), lookup(), answer("A private result.")])).await;
     let lead = id(&d.lead().await);
     d.ok("agents.update", json!({"id":lead,"notify":"everything"})).await;
@@ -52,8 +53,9 @@ async fn incomplete_plan_changes_only_an_existing_notice_and_never_starts_work()
     assert_eq!(d.run(&id(&run)).await, detailed);
     assert_eq!(d.ok("runs.list", json!({})).await[0], run);
     assert_eq!(d.brain.seen().len(), 1);
+    // A review needs attention even when ordinary completion notices are off.
     d.ok("agents.update", json!({"id":lead,"notify":"needs_you"})).await;
-    assert_eq!(notices(&d).await, json!([]));
+    assert_eq!(notices(&d).await, after);
     d.ok("agents.update", json!({"id":lead,"notify":"nothing"})).await;
     assert_eq!(notices(&d).await, json!([]));
     d.ok("agents.update", json!({"id":lead,"notify":"everything"})).await;
@@ -94,6 +96,14 @@ async fn repeated_plain_reply_needs_a_changed_request_and_no_new_artifact() {
     d.brain.then([lookup(), answer(&prose)]);
     let second = ask(&d, &chat, "Show something different").await;
     assert_eq!(second["finish_review"], "repeat_reply");
+    // Adjacency alone is insufficient if an older exchange lost its request link.
+    d.owner()
+        .write(|tx| {
+            tx.execute("UPDATE run_inputs SET ref=NULL WHERE run_id=? AND kind='message'", [id(&first)])?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(d.run(&id(&second)).await.get("finish_review").is_none());
     d.brain.then([lookup(), answer(&prose)]);
     let same = ask(&d, &chat, "Show something different").await;
     assert!(same.get("finish_review").is_none());
@@ -207,4 +217,129 @@ async fn short_replies_and_repeated_non_tool_answers_are_not_warnings() {
         assert!(r.get("finish_review").is_none());
     }
     assert_eq!(d.brain.seen().len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_timer_carries_the_request_and_only_the_current_plan_counts() {
+    for closed in [false, true] {
+        let d = Desk::new(Scripted::new([
+            plan("active"),
+            lookup(),
+            call("runs.wait", json!({"minutes":1,"what":"sample update"})),
+            answer("Waiting."),
+        ]))
+        .await;
+        enable(&d).await;
+        let chat = d.chat().await;
+        let run = text(&d.say(&chat, "Check the sample").await, "run_id");
+        assert!(d.until(&run, "waiting").await.get("finish_review").is_none());
+        if closed {
+            d.brain.then([plan("done"), answer("All checked.")]);
+        } else {
+            d.brain.then([answer("All checked.")]);
+        }
+        d.clock.advance(2 * MINUTE);
+        let result = d.until(&run, "done").await;
+        assert_eq!(result["result"], "All checked.");
+        if closed {
+            assert!(result.get("finish_review").is_none());
+            assert_eq!(notices(&d).await[0]["kind"], "finished");
+        } else {
+            assert_eq!(result["finish_review"], "open_plan");
+            let notice = notices(&d).await;
+            assert_eq!(notice[0]["kind"], "review");
+            assert!(!notice.to_string().contains("private"));
+        }
+        assert_eq!(d.brain.seen().len(), 2);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_direction_does_not_inherit_a_failed_call_or_an_old_plan() {
+    let d = Desk::new(Scripted::new([
+        plan("active"),
+        failed_change(),
+        call("messages.ask", json!({"question":"Which title?"})),
+        answer("Waiting for a title."),
+    ]))
+    .await;
+    enable(&d).await;
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Create a task").await, "run_id");
+    d.until(&run, "waiting").await;
+    d.brain.then([lookup(), answer("There are three.")]);
+    assert_eq!(text(&d.say(&chat, "Skip that. Just count the records.").await, "run_id"), run);
+    let result = d.until(&run, "done").await;
+    assert!(result.get("finish_review").is_none());
+    assert_eq!(notices(&d).await[0]["kind"], "finished");
+    assert_eq!(d.brain.seen().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_approval_is_not_a_failed_attempt() {
+    let d = Desk::new(Scripted::new([call("fixture.send", json!({"to":"sample"})), answer("Asked.")])).await;
+    enable(&d).await;
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Send a sample").await, "run_id");
+    d.until(&run, "waiting").await;
+    let approval = id(&d.ok("approvals.list", json!({})).await[0]);
+    d.brain.then([answer("I did not send it.")]);
+    d.ok("approvals.answer", json!({"id":approval,"seen":testkit::seen(&approval),"approve":false})).await;
+    assert!(d.until(&run, "done").await.get("finish_review").is_none());
+    assert_eq!(d.world.sent.load(Ordering::SeqCst), 0);
+    assert_eq!(d.brain.seen().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_note_cannot_confirm_an_interrupted_change() {
+    let d = Desk::new(Scripted::new([call("fixture.slow_send", json!({"to":"sample"}))])).await;
+    let agent = enable(&d).await;
+    d.ok("agents.update", json!({"id":agent,"autonomy":"autonomous"})).await;
+    let chat = d.chat().await;
+    let run = text(&d.say(&chat, "Send and note it").await, "run_id");
+    testkit::eventually("the fictional send started", || d.world.sent.load(Ordering::SeqCst) == 1).await;
+    assert!(d.run(&run).await.get("finish_review").is_none());
+    d.brain.then([call("fixture.note", json!({"text":"private note"})), answer("Done.")]);
+    let d = d.crash().await;
+    assert_eq!(d.until(&run, "done").await["finish_review"], "action_uncertain");
+    for _ in 0..2 {
+        let notice = notices(&d).await;
+        assert_eq!(notice[0]["kind"], "review");
+        assert!(!notice.to_string().contains("private"));
+        assert_eq!(d.run(&run).await["finish_review"], "action_uncertain");
+    }
+    assert_eq!(d.noted(), 1);
+    assert_eq!(d.world.sent.load(Ordering::SeqCst), 1);
+    assert_eq!(d.brain.seen().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_settled_receipt_beats_the_lost_call_after_interruption() {
+    for happened in [false, true] {
+        let d =
+            Desk::new(Scripted::new([call("fixture.post", json!({"to":"sample","text":"private"}))])).await;
+        let agent = enable(&d).await;
+        d.ok("agents.update", json!({"id":agent,"autonomy":"autonomous"})).await;
+        let chat = d.chat().await;
+        let run = text(&d.say(&chat, "Post a sample").await, "run_id");
+        testkit::eventually("the fictional post started", || d.world.posted.load(Ordering::SeqCst) == 1)
+            .await;
+        d.brain.then([answer("Waiting for confirmation.")]);
+        let d = d.crash().await;
+        let waiting = d.until(&run, "waiting").await;
+        assert!(waiting.get("finish_review").is_none());
+        let receipt = id(&d.ok("receipts.list", json!({})).await[0]);
+        d.brain.then([answer("Checked.")]);
+        d.ok("receipts.settle", json!({"id":receipt,"happened":happened,"attempt":1})).await;
+        let result = d.until(&run, "done").await;
+        if happened {
+            assert!(result.get("finish_review").is_none());
+            assert_eq!(notices(&d).await[0]["kind"], "finished");
+        } else {
+            assert_eq!(result["finish_review"], "action_failed");
+            assert_eq!(notices(&d).await[0]["kind"], "review");
+        }
+        assert_eq!(d.brain.seen().len(), 3);
+        assert_eq!(d.world.posted.load(Ordering::SeqCst), 1);
+    }
 }

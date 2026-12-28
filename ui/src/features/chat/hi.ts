@@ -207,8 +207,8 @@ export const hi = {
   "Some criteria are not met.": "कुछ शर्तें पूरी नहीं हुईं।",
   "A plan step is still marked open.": "योजना का एक चरण अभी भी अधूरा दिख रहा है।",
   "The last change failed.": "आखिरी बदलाव विफल रहा।",
-  "The last change has no confirmed result. Check it before trying again.":
-    "आखिरी बदलाव की पुष्टि नहीं हुई है। दोबारा प्रयास करने से पहले जाँचें।",
+  "Check whether a change went through before trying again.":
+    "दोबारा प्रयास करने से पहले जाँचें कि बदलाव हुआ या नहीं।",
   "A file could not be attached. Check Files for the latest version.":
     "एक फ़ाइल नहीं जोड़ी जा सकी। ताज़ा संस्करण के लिए फ़ाइलें देखें।",
   "The reply repeats the previous answer to a different question.":

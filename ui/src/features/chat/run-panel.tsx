@@ -178,7 +178,7 @@ function FinishReview({ reason }: { reason: NonNullable<Run["finish_review"]> })
   const reasons = {
     open_plan: t("A plan step is still marked open."),
     action_failed: t("The last change failed."),
-    action_uncertain: t("The last change has no confirmed result. Check it before trying again."),
+    action_uncertain: t("Check whether a change went through before trying again."),
     file_missing: t("A file could not be attached. Check Files for the latest version."),
     repeat_reply: t("The reply repeats the previous answer to a different question."),
   };
