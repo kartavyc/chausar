@@ -278,7 +278,12 @@ for (const language of ["en", "hi"] as const)
           await expect(dialog.locator("code, pre").first()).toContainText("opencode auth login");
           await shoot("4-sign-in-command");
           writeFileSync(join(log, "opencode.signed"), "yes"); // what running the command does
-          await connectIfAsked();
+          await dialog.getByRole("button", { name: words ? "Connect" : "जोड़ें", exact: true }).click();
+          await expect(dialog).toContainText("This is a connection test");
+          await dialog
+            .getByRole("button", { name: words ? "Agree and connect" : "ठीक है, जोड़ें", exact: true })
+            .click();
+          await expect(dialog).toBeHidden({ timeout: 30_000 });
           await expect.poll(async () => (await one("opencode")).state, { timeout: 30_000 }).toBe("ready");
 
           // Gemini CLI is shut in: nothing to agree to, its sign-in place is made by Chausar.
