@@ -1,7 +1,7 @@
 //! Files are drafts until the owner applies a reviewed revision to the existing profile.
 
 use super::{Agent, AgentState, AgentUpdate, agent_dir_parts, in_workspace, update};
-use chausar_kernel::{Actor, Code, Ctx, Effect, Error, NewEvent, Op, Result, Setup};
+use chausar_kernel::{Actor, Code, Ctx, Effect, Error, NewEvent, Op, Result, Setup, base};
 use chausar_providers::workspace_rules::{self as disk, RulesFile};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
@@ -10,12 +10,16 @@ use serde_json::json;
 
 const APPLIED: &str = "workspace_rules_applied";
 
-/// A local generation for the reviewed profile text. Prompt assembly never opens the file.
+/// A local generation for the reviewed profile text and the server-wide guidance: a provider
+/// session begun under older words is not resumed. Prompt assembly never opens the file.
 pub(crate) fn applied_revision(db: &Connection, agent: &str) -> Result<i64> {
     Ok(db.query_row(
-        "SELECT coalesce((SELECT seq FROM events WHERE entity_id=?1 AND topic='agents' AND kind IN (?2,?3)
-         ORDER BY seq DESC LIMIT 1),0)",
-        params![agent, APPLIED, super::instruction_history::RESTORED],
+        "SELECT max(
+           coalesce((SELECT seq FROM events WHERE entity_id=?1 AND topic='agents' AND kind IN (?2,?3)
+             ORDER BY seq DESC LIMIT 1),0),
+           coalesce((SELECT seq FROM events WHERE entity_id=?4 AND topic='settings' AND kind='updated'
+             ORDER BY seq DESC LIMIT 1),0))",
+        params![agent, APPLIED, super::instruction_history::RESTORED, base::SERVER_GUIDANCE],
         |r| r.get(0),
     )?)
 }

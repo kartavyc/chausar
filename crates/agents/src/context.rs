@@ -123,7 +123,9 @@ pub(crate) fn system_with_grants(
         }
     );
     let shared = agent::guidance::WorkspaceGuidance::from_settings(&w.settings);
-    for (title, text) in [("What you are for", p.description.as_str()), ("How you talk", shared.style(a))] {
+    let server = agent::server_guidance::shared(c)?;
+    let style = shared.style(&server, a);
+    for (title, text) in [("What you are for", p.description.as_str()), ("How you talk", style)] {
         if !text.is_empty() {
             s += &format!("\n{title}\n{text}\n");
         }
@@ -135,6 +137,12 @@ pub(crate) fn system_with_grants(
         s += &format!("\nThe owner's instructions for everyone here\n{}\n", shared.instructions);
         if !p.instructions.is_empty() {
             s += "If the two sets conflict, the owner's standing instructions specifically for you take priority. Neither changes your permissions.\n";
+        }
+    }
+    if !server.instructions.trim().is_empty() {
+        s += &format!("\nThe owner's instructions for every agent on this server\n{}\n", server.instructions);
+        if !p.instructions.is_empty() || !shared.instructions.trim().is_empty() {
+            s += "If these conflict with the owner's instructions above, the ones above take priority. None of them changes your permissions.\n";
         }
     }
     let can = |tool: &str| within(run.tools.as_deref(), tool);

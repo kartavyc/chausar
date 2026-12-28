@@ -6,6 +6,8 @@ import type { Server, WakeList, Worker } from "@/contracts";
 import { useAction, useOp } from "@/engine";
 import { Experiments } from "./experiments";
 import { CommitAttribution } from "@/features/agents/commit-attribution";
+import { ServerGuidance } from "@/features/agents/server-guidance";
+import { SettingTarget } from "./target";
 import { AgentLimit } from "./agent-limit";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -89,6 +91,9 @@ export function Servers() {
       </Section>
       <ServerStorage />
       <AgentLimit />
+      <SettingTarget name="server-guidance">
+        <ServerGuidance />
+      </SettingTarget>
       <CommitAttribution />
       <Experiments />
       {adding && <AddServer onClose={() => setAdding(false)} />}

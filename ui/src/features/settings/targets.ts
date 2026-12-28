@@ -253,6 +253,14 @@ export const destinations = [
     needs: ["servers.list", "agents.server_limit", "agents.set_server_limit"],
   },
   {
+    id: "server-guidance",
+    title: "Instructions for every agent on this server",
+    section: "servers",
+    words: "server shared instructions personality style tone all agents सर्वर निर्देश शैली व्यक्तित्व",
+    owner: true,
+    needs: ["servers.list", "agents.server_guidance", "agents.set_server_guidance"],
+  },
+  {
     id: "experiments",
     title: "Background reviews",
     section: "servers",

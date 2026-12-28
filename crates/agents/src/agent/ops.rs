@@ -345,6 +345,7 @@ pub(crate) fn register(s: &mut Setup) {
     super::defaults::register(s);
     super::required_ai::register(s);
     super::guidance::register(s);
+    super::server_guidance::register(s);
     super::instruction_history::register(s);
     super::workspace_rules::register(s);
     super::profile_proposal::register(s);

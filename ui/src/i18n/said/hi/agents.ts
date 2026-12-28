@@ -508,6 +508,8 @@ export const hi: Words = {
   "The AI could not suggest a specialist. Try a template.": "AI विशेषज्ञ नहीं सुझा पाया। टेम्पलेट आज़माएँ।",
   "See shared agent instructions and style": "एजेंटों के साझा निर्देश और शैली देखें",
   "Change shared agent instructions and style": "एजेंटों के साझा निर्देश और शैली बदलें",
+  "See instructions and style for every agent on this server": "इस सर्वर के सभी एजेंटों के लिए निर्देश और शैली देखें",
+  "Change instructions and style for every agent on this server": "इस सर्वर के सभी एजेंटों के लिए निर्देश और शैली बदलें",
   "Only the owner can manage shared agent instructions and style.":
     "सिर्फ़ मालिक एजेंटों के साझा निर्देश और शैली तय कर सकते हैं।",
   "Shared instructions or style changed. Reopen them to check the latest text.":

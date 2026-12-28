@@ -1,5 +1,6 @@
 import { memoryProviderHi } from "./memory-provider-hi";
 import { guidanceHi } from "./guidance-hi";
+import { serverGuidanceHi } from "./server-guidance-hi";
 import { copyHi } from "./copy-hi";
 import { defaultBrowserHi } from "./default-browser-hi";
 import { memoryBudgetHi } from "./memory-budget-hi";
@@ -23,6 +24,7 @@ export const hi = {
   "Change this on the computer running Chausar.": "यह सेटिंग उस कंप्यूटर पर बदलें जहाँ चौसर चल रहा है।",
   ...chatLinkHi,
   ...guidanceHi,
+  ...serverGuidanceHi,
   ...workspaceRulesHi,
   ...requiredAiHi,
   ...defaultBrowserHi,
