@@ -1,16 +1,17 @@
 import type { Agent, Pairing } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 import { caller } from "./seed";
 
 const path = "/settings/servers?show=agent-limit";
 
 test("the desktop owner can lower and reset the cross-workspace limit", async ({ fresh, page }) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good, base_url: fresh.ai.url });
   const ws = await fresh.workspace("Book shop");
   const other = await fresh.workspace("Garden shop");
   await fresh.call("agents.create", { name: "Garden helper" }, other);
   const initial = (await fresh.call("agents.server_limit")) as { agent_count: number };
   await fresh.open(page, path, ws);
-  const editor = page.getByRole("group", { name: "Agents on this server" });
+  const editor = page.getByRole("region", { name: "Agents on this server" });
   const maximum = editor.getByRole("spinbutton", { name: "Maximum agents" });
   const save = editor.getByRole("button", { name: "Save limit" });
   await expect(editor).toContainText(`${initial.agent_count} of 100 agent places in use`);
@@ -40,10 +41,11 @@ test("the desktop owner can lower and reset the cross-workspace limit", async ({
 });
 
 test("Hindi server settings show the limit only to the owner", async ({ fresh, page, browser }) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good, base_url: fresh.ai.url });
   const ws = await fresh.workspace("पुस्तक की दुकान");
   await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
   await fresh.open(page, path, ws);
-  const editor = page.getByRole("group", { name: "इस सर्वर पर एजेंट" });
+  const editor = page.getByRole("region", { name: "इस सर्वर पर एजेंट" });
   await expect(editor.getByRole("spinbutton", { name: "एजेंटों की अधिकतम संख्या" })).toHaveValue("100");
 
   const { code } = (await fresh.call("devices.pair_start", {
