@@ -101,6 +101,7 @@ test("a narrow Hindi chat reopens the private branch from the source message", a
   page,
 }) => {
   await page.setViewportSize({ width: 420, height: 840 });
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
   const ws = await app.workspace("Paper workshop");
   const main = (await app.call("conversations.create", { title: "Paper order" }, ws)) as Conversation;
   const source = "Check the paper size";

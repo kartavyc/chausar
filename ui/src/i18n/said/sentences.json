@@ -24645,10 +24645,6 @@
       "crate": "providers"
     },
     {
-      "text": "background_service",
-      "crate": "providers"
-    },
-    {
       "text": "brought over from the old service",
       "crate": "careers"
     },
@@ -24663,10 +24659,6 @@
     {
       "text": "closing a message",
       "crate": "browser"
-    },
-    {
-      "text": "confinement_unavailable",
-      "crate": "providers"
     },
     {
       "text": "copied from {path}",
