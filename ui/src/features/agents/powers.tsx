@@ -30,6 +30,7 @@ import { DefaultBrowser } from "./default-browser";
 import { Grant } from "@/features/permissions/grant";
 import { useOwner } from "@/shell/role";
 import { SkillProposals, SkillWindow } from "./skills";
+import { SkillTeaching } from "./skill-teaching";
 import { activeSkill, hasSkill, skillMode, useSkillAccess } from "./skill-access";
 import { kinds } from "@/features/permissions/lines";
 import { agentName } from "./names";
@@ -279,6 +280,7 @@ function Skills({ a }: { a: Agent }) {
   const [reading, setReading] = useState<string | null>(null);
   return (
     <Section title={t("Skills")}>
+      <SkillTeaching agent={a} />
       <SkillProposals by={a.id} className="mb-4" />
       <Load
         query={list}

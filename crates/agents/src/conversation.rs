@@ -468,7 +468,10 @@ fn reset_context(c: &Ctx, id: &str) -> Result<()> {
 }
 
 pub fn create(tx: &Tx, ws: &str, i: ConversationCreate) -> Result<Conversation> {
-    if i.origin.as_deref().is_some_and(crate::queue::openai::private) {
+    if i.origin
+        .as_deref()
+        .is_some_and(|origin| crate::queue::openai::private(origin) || crate::skill::session::tagged(origin))
+    {
         return Err(Error::invalid("Choose a different conversation origin."));
     }
     let mut agents = i.agent_ids;
@@ -520,6 +523,9 @@ fn branch(
     human: bool,
 ) -> Result<Conversation> {
     let old = in_workspace(tx, ws, &i.id)?;
+    if crate::skill::session::tagged(&old.origin) {
+        return Err(Error::invalid("Manage this teaching session from the agent's skills."));
+    }
     let upto = match &i.message_id {
         Some(m) => {
             let m = message::get(tx, m)?;
@@ -657,6 +663,11 @@ pub fn title_from(tx: &Tx, id: &str, text: &str) -> Result<()> {
 }
 /// Writing in an archived conversation brings it back.
 pub fn reopen(tx: &Tx, c: &Conversation) -> Result<()> {
+    crate::skill::session::check_chat(
+        &c.origin,
+        c.state == ConversationState::Archived,
+        tx.actor() == "owner",
+    )?;
     if c.state == ConversationState::Archived {
         if c.channel_id.is_some() {
             return Err(Error::conflict("Restore the team chat and discussion before writing."));
@@ -672,6 +683,9 @@ fn set(c: &Ctx, id: &str, e: ConversationEvent) -> Result<Conversation> {
     let ws = c.workspace()?.to_string();
     c.write(|tx| {
         let chat = in_workspace(tx, &ws, id)?;
+        if crate::skill::session::tagged(&chat.origin) {
+            return Err(Error::invalid("Manage this teaching session from the agent's skills."));
+        }
         if chat.channel_state == Some(ConversationState::Archived) {
             return Err(Error::conflict("Restore the team chat and discussion before writing."));
         }
@@ -798,7 +812,8 @@ pub(crate) fn register(s: &mut Setup) {
             c.write(|tx| {
                 let old = in_workspace(tx, &ws, &i.id)?;
                 if (i.agent_ids.as_ref().is_some_and(|ids| ids != &old.agent_ids) || i.about.is_some())
-                    && crate::queue::openai::private_chat(tx, &i.id)?
+                    && (crate::skill::session::tagged(&old.origin)
+                        || crate::queue::openai::private_chat(tx, &i.id)?)
                 {
                     return Err(chausar_kernel::people::nothing_here());
                 }

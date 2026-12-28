@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 mod lesson;
 mod ops;
+pub(crate) mod session;
 pub(crate) mod teach;
 pub(crate) use ops::register;
 pub use ops::{SkillAccept, SkillMd, SkillRead, SkillReject, SkillRollback, SkillSwitch, SkillText};
@@ -165,14 +166,14 @@ fn list(c: &Connection, ws: &str) -> Result<Vec<Skill>> {
     let ids: Vec<String> = q.query_map([ws], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     ids.iter().map(|id| get(c, ws, id)).collect()
 }
-/// Whether this agent may follow a skill. One that names none may follow any, but what a playbook
-/// brought are its author's words: they are for the agents that name it, which are the playbook's
-/// own, and for those the owner gives it to. Otherwise they would reach an agent that may do more.
+/// Playbook and teaching-session skills require an explicit selection.
 pub(crate) fn given(a: &Agent, s: &Skill) -> bool {
     a.workspace_id == s.workspace_id
         && !crate::agent::no_skills(&a.profile.skills)
         && (a.profile.skills.contains(&s.id)
-            || a.profile.skills.is_empty() && !s.origin.trim().starts_with("playbook:"))
+            || a.profile.skills.is_empty()
+                && !s.origin.trim().starts_with("playbook:")
+                && !session::tagged(&s.origin))
 }
 /// Skills an agent is told about.
 pub fn offered(c: &Connection, a: &Agent) -> Result<Vec<Skill>> {
@@ -329,6 +330,9 @@ pub fn save(tx: &Tx, ws: &str, mut i: SkillSave, accept: bool) -> Result<Skill> 
             "That skill name already exists. Choose another name or review the existing skill.",
         ));
     }
+    if !accept && let Some((id, origin)) = &old {
+        session::protect_pending(tx, ws, id, origin)?;
+    }
     // What a playbook brings never takes the place of a skill that is not its own: it would change
     // what the owner's agents follow, and taking the playbook away would take the owner's skill
     // along. It gets a name beside it (safety finding 83).
@@ -389,6 +393,7 @@ fn put_to_use(tx: &Tx, ws: &str, id: &str, version: &str, e: VersionEvent) -> Re
     if s.state != SkillState::Active {
         tx.advance::<SkillMachine>(id, SkillEvent::Accept, None)?;
     }
+    session::decision(tx, ws, &s)?;
     Ok(())
 }
 

@@ -396,6 +396,7 @@ function Versions({ s, owner }: { s: Skill; owner: boolean }) {
   const [reading, setReading] = useState<number | null>(null);
   const back = useAction("skills.rollback", { onSuccess: () => toast(t("Saved")) });
   const old = (all.data ?? []).filter((v) => v.state !== "proposed");
+  const canRestore = owner && (!!s.current || !s.origin.trim().startsWith("skill-teaching:"));
   if (!old.length) return null;
   const shown = old.find((v) => v.version === reading);
   return (
@@ -410,7 +411,7 @@ function Versions({ s, owner }: { s: Skill; owner: boolean }) {
             meta={<StateLabel state={v.state} words={versionWords} />}
             onOpen={() => setReading(reading === v.version ? null : v.version)}
             actions={
-              owner && v.state !== "current" ? (
+              canRestore && v.state !== "current" ? (
                 <Button
                   size="sm"
                   busy={back.isPending}

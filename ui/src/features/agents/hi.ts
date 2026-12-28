@@ -181,11 +181,26 @@ export const hi = {
   "Add another tool before removing the last one. To allow all tools, choose Every tool.":
     "आखिरी टूल हटाने से पहले दूसरा जोड़ें। सभी टूल की अनुमति के लिए हर टूल चुनें।",
   "Use the default skills for {name}?": "{name} को डिफ़ॉल्ट स्किल दें?",
-  "This gives access to all current and future workspace skills except those from playbooks. It replaces the selection, including any playbook skills.":
-    "इससे प्लेबुक की स्किल छोड़कर वर्कस्पेस की अभी की और आगे आने वाली सभी स्किल मिलेंगी। यह पिछले चुनाव की जगह लेगा, जिसमें प्लेबुक की चुनी हुई स्किल भी शामिल हैं।",
+  "This replaces your selection with the workspace default. Skills from playbooks and teaching sessions require an explicit selection.":
+    "इससे आपके चुनाव की जगह वर्कस्पेस की डिफ़ॉल्ट स्किल आ जाएँगी। प्लेबुक और सिखाने के सत्रों की स्किल अलग से चुननी होंगी।",
   "Use default skills": "डिफ़ॉल्ट स्किल इस्तेमाल करें",
-  "All current and future workspace skills except those from playbooks. Changing one switches to a fixed list.":
-    "प्लेबुक को छोड़कर वर्कस्पेस की अभी की और आगे आने वाली सभी स्किल। कोई भी बदलाव करने पर एक तय सूची बन जाएगी।",
+  "Uses the workspace default. Skills from playbooks and teaching sessions require an explicit selection.":
+    "वर्कस्पेस की डिफ़ॉल्ट स्किल इस्तेमाल होती हैं। प्लेबुक और सिखाने के सत्रों की स्किल अलग से चुननी होंगी।",
+  "Learn a skill": "स्किल सीखें",
+  "Teach {name} a skill": "{name} को स्किल सिखाएँ",
+  "Resume teaching": "सिखाना जारी रखें",
+  "Cancel this teaching session?": "सिखाने का यह सत्र रद्द करें?",
+  "This stops the lesson and turns down any proposal still waiting for review.":
+    "इससे सिखाना बंद हो जाएगा और समीक्षा का इंतज़ार कर रहा प्रस्ताव नामंज़ूर हो जाएगा।",
+  "Cancel lesson": "सत्र रद्द करें",
+  "Describe the steps and checks in chat. Keep private details out of this workspace chat.":
+    "चैट में काम के चरण और ज़रूरी जाँचें बताएँ। इस वर्कस्पेस चैट में निजी जानकारी न लिखें।",
+  "Ask for a proposal": "प्रस्ताव माँगें",
+  "Propose a new skill from the steps and checks we discussed. Ask me first if anything essential is missing.":
+    "हमने जिन चरणों और जाँचों पर बात की है, उनसे एक नई स्किल सुझाएँ। अगर कोई ज़रूरी जानकारी कम है, तो पहले मुझसे पूछें।",
+  "Review skill proposal": "स्किल का प्रस्ताव जाँचें",
+  "Continue later": "बाद में जारी रखें",
+  "This teaching session has ended.": "सिखाने का यह सत्र खत्म हो गया है।",
   "No skills are available to this agent.": "इस एजेंट को कोई स्किल नहीं मिली है।",
   "Who can use this skill?": "यह स्किल कौन इस्तेमाल कर सकता है?",
   "Changing a default switches that agent to a fixed list. Its tools stay the same.":

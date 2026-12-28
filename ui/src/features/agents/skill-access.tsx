@@ -13,8 +13,12 @@ import { Face, useAgents } from "./use-agents";
 const NONE = "@none";
 export const activeSkill = (s: Skill) => s.state === "active" && !!s.current;
 export function hasSkill(a: Agent, s: Skill) {
+  const origin = s.origin.trim();
   return (
-    activeSkill(s) && (a.skills?.length ? a.skills.includes(s.id) : !s.origin.trim().startsWith("playbook:"))
+    activeSkill(s) &&
+    (a.skills?.length
+      ? a.skills.includes(s.id)
+      : !origin.startsWith("playbook:") && !origin.startsWith("skill-teaching:"))
   );
 }
 
@@ -70,7 +74,7 @@ export function useSkillAccess() {
       await confirm({
         title: t("Use the default skills for {name}?", { name: agentName(a) }),
         about: t(
-          "This gives access to all current and future workspace skills except those from playbooks. It replaces the selection, including any playbook skills.",
+          "This replaces your selection with the workspace default. Skills from playbooks and teaching sessions require an explicit selection.",
         ),
         action: t("Use default skills"),
       })
@@ -83,7 +87,7 @@ export function useSkillAccess() {
 export function skillMode(a: Agent) {
   if (!a.skills?.length)
     return t(
-      "All current and future workspace skills except those from playbooks. Changing one switches to a fixed list.",
+      "Uses the workspace default. Skills from playbooks and teaching sessions require an explicit selection.",
     );
   if (a.skills.includes(NONE)) return t("No skills are available to this agent.");
   return t("Only the skills marked here.");

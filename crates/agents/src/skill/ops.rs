@@ -1,12 +1,14 @@
 //! What can be asked of skills.
 
 use super::{
-    SkillEvent, SkillFile, SkillMachine, SkillSave, SkillState, SkillVersionMachine, VersionEvent,
+    Skill, SkillEvent, SkillFile, SkillMachine, SkillSave, SkillState, SkillVersionMachine, VersionEvent,
     VersionState, get, list, put_to_use, save, versions,
 };
 use crate::run;
 use crate::skill_md;
-use chausar_kernel::{Actor, ById, Code, Ctx, DONE, Effect, Error, NewEvent, Op, Setup, json_col};
+use chausar_kernel::{
+    Actor, ById, Code, Ctx, DONE, Effect, Error, NewEvent, Op, Result, Setup, Tx, json_col,
+};
 use rusqlite::params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -60,8 +62,18 @@ pub struct SkillMd {
     pub files: Vec<SkillFile>,
 }
 
+pub(super) fn reject_proposal(tx: &Tx, s: &Skill, reason: Option<&str>) -> Result<()> {
+    let v = s.proposed.as_ref().ok_or_else(|| Error::new(Code::NotAllowedNow, "Nothing is waiting here."))?;
+    tx.advance::<SkillVersionMachine>(&v.id, VersionEvent::Reject, reason)?;
+    if s.current.is_none() && s.state == SkillState::Draft {
+        tx.advance::<SkillMachine>(&s.id, SkillEvent::TurnOff, Some("Turned down"))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn register(s: &mut Setup) {
     super::lesson::register(s);
+    super::session::register(s);
     super::teach::register(s);
     s.machine::<SkillMachine>();
     s.machine::<SkillVersionMachine>();
@@ -80,6 +92,7 @@ pub(crate) fn register(s: &mut Setup) {
             let owner = matches!(c.actor, Actor::Owner) && !package || ours;
             i.runs = c.actor.run_id().filter(|_| c.actor.agent_id().is_some()).map(str::to_string).into_iter().collect();
             c.write(|tx| {
+                super::session::check_proposal(tx, &ws, &c.actor, &mut i)?;
                 let mut saved = save(tx, &ws, i, owner)?;
                 if let Some(id) = c.actor.agent_id() {
                     let a = crate::agent::in_workspace(tx, &ws, id)?;
@@ -207,12 +220,8 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let s = get(tx, &ws, &i.id)?;
-                let v =
-                    s.proposed.ok_or_else(|| Error::new(Code::NotAllowedNow, "Nothing is waiting here."))?;
-                tx.advance::<SkillVersionMachine>(&v.id, VersionEvent::Reject, i.reason.as_deref())?;
-                if s.current.is_none() && s.state == SkillState::Draft {
-                    tx.advance::<SkillMachine>(&s.id, SkillEvent::TurnOff, Some("Turned down"))?;
-                }
+                reject_proposal(tx, &s, i.reason.as_deref())?;
+                super::session::decision(tx, &ws, &s)?;
                 get(tx, &ws, &s.id)
             })
         },
@@ -223,6 +232,9 @@ pub(crate) fn register(s: &mut Setup) {
             let ws = c.workspace()?.to_string();
             c.write(|tx| {
                 let s = get(tx, &ws, &i.id)?;
+                if super::session::tagged(&s.origin) && s.current.is_none() {
+                    return Err(Error::invalid("Accept a version first."));
+                }
                 let v = versions(tx, &s.id)?
                     .into_iter()
                     .find(|v| v.version == i.version)

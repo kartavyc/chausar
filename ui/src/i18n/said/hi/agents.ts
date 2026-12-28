@@ -4,6 +4,19 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can manage skill teaching sessions.": "सिर्फ़ मालिक स्किल सिखाने के सत्र संभाल सकता है।",
+  "This teaching session has ended.": "सिखाने का यह सत्र खत्म हो गया है।",
+  "Choose a different skill origin.": "स्किल का कोई दूसरा स्रोत चुनें।",
+  "This teaching session already has a proposal.": "सिखाने के इस सत्र में पहले से एक प्रस्ताव है।",
+  "Propose one new skill with a short name and plain steps. Leave out private details.":
+    "छोटे नाम और सीधे चरणों वाली एक नई स्किल सुझाएँ। निजी जानकारी शामिल न करें।",
+  "Review the teaching proposal before changing this skill.": "स्किल बदलने से पहले सत्र का प्रस्ताव जाँचें।",
+  "Choose an active agent for this lesson.": "इस सत्र के लिए चालू एजेंट चुनें।",
+  "Manage this teaching session from the agent's skills.": "यह सत्र एजेंट की स्किल की सूची से संभालें।",
+  "Find an unfinished skill lesson": "स्किल सिखाने का अधूरा सत्र ढूँढें",
+  "Start a skill teaching session": "स्किल सिखाने का सत्र शुरू करें",
+  "Cancel a skill teaching session": "स्किल सिखाने का सत्र रद्द करें",
+  "That teaching session no longer exists.": "सिखाने का वह सत्र अब मौजूद नहीं है।",
   "Review an agent’s memory search": "एजेंट की यादों की खोज की जाँच करें",
   "Set an agent’s memory search": "एजेंट के लिए यादों की खोज तय करें",
   "The memory search or its access changed. Review it again.": "यादों की खोज या उसकी पहुँच बदल गई है। फिर से जाँचें।",

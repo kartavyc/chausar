@@ -103,8 +103,13 @@ pub fn may_spawn(c: &Connection, parent: &Run) -> Result<()> {
     Ok(())
 }
 
-pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
+pub fn start(tx: &Tx, ws: &str, mut n: NewRun) -> Result<String> {
     conversation::channel::check_destination(tx, ws, &n.conversation_id, &n.agent_id)?;
+    let teaching = crate::skill::session::limits(tx, ws, &n)?;
+    if teaching {
+        n.tools = only::narrow(n.tools, Some(&[crate::skill::session::TOOL.into()]));
+        n = n.input(kind::NEWS, None, crate::skill::session::INSTRUCTIONS);
+    }
     let model_chat = openai::private_chat(tx, &n.conversation_id)?;
     if model_chat && !openai::accepts_run(tx, ws, &n.conversation_id, &n.agent_id, n.kind, &n.actor)? {
         return Err(chausar_kernel::people::nothing_here());
@@ -150,13 +155,16 @@ pub fn start(tx: &Tx, ws: &str, n: NewRun) -> Result<String> {
     if let Some(p) = &parent {
         hands = hand::both(hands, &hand::of_run(tx, &p.agent_id, &p.id)?);
     }
-    let mcp_blocked = hand.mcp_blocked
+    let mcp_blocked = teaching
+        || hand.mcp_blocked
         || match &parent {
             Some(p) => crate::queue::request::restricted(tx, &p.id)?,
             None => false,
         };
-    let computer_blocked =
-        model_chat || hand.computer_blocked || parent.as_ref().is_some_and(|p| p.computer_blocked);
+    let computer_blocked = teaching
+        || model_chat
+        || hand.computer_blocked
+        || parent.as_ref().is_some_and(|p| p.computer_blocked);
     let goal_by = n.goal.as_ref().map(|_| GoalBy { by: hand.by, first: None });
     // Never mix a chat's provider with a model or thinking level from a different profile.
     // New task attempts reuse their work chat's choice. Explicit selections and
@@ -486,6 +494,7 @@ pub fn resume_agent(tx: &Tx, agent: &str) -> Result<()> {
 /// Continue a run the owner wants to go on.
 pub fn resume(tx: &Tx, ws: &str, c: &Ctx, i: RunResume) -> Result<Run> {
     let run = in_workspace(tx, ws, &i.id)?;
+    crate::skill::session::resume(tx, &run, c.actor == Actor::Owner)?;
     if run.side_approval.is_some() {
         return Err(Error::conflict("A background side run needs a new request before it can run again."));
     }
