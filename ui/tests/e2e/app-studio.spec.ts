@@ -348,6 +348,7 @@ test("a project keeps its AI after reload and refuses a conversation copied from
 }) => {
   fresh.ai.models = ["small-test-1", "gpt-5-fixture"];
   await fresh.call("providers.connect", { id: "openai", key: KEYS.good });
+  fresh.ai.asked = [];
   const ws = await fresh.workspace("Lake Designs");
   const chat = page.getByRole("radio", { name: "Chat", exact: true });
   const choose = page.getByRole("button", { name: /AI for this chat$/ });
