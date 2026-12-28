@@ -186,7 +186,7 @@ test("Hindi notes stay open while a real save is waiting for its reply", async (
   try {
     await app.open(page, "/work/notes", ws);
     const notes = await openNotes(page, page, "निजी नोट");
-    const field = notes.getByRole("textbox", { name: "नोट का पाठ", exact: true });
+    const field = notes.getByRole("textbox", { name: "नोट में क्या लिखें", exact: true });
     const submit = notes.getByRole("button", { name: "नोट सहेजें", exact: true });
     const value = "नमूने की जाँच करें।";
     await field.fill(value);
