@@ -200,6 +200,8 @@ async fn task_stream_and_reply_require_the_original_local_grant() {
     let foreign = bot(&desk.ctx(other), "Fictional peer").await;
     let (member, device) = desk.pair(&ws, "member").await;
     let (_, peer) = desk.pair(&ws, "member").await;
+    // Issue two independent workspace grants to the same device before revoking just one.
+    c.call("devices.set_workspaces", json!({"id":device,"workspaces":[ws,other]})).await.unwrap();
     let (key, key_id) = issue(&desk, &device, &ws, &[&agent]).await;
     let (sibling, _) = issue(&desk, &device, &ws, &[&agent]).await;
     let (another, _) = issue(&desk, &peer, &ws, &[&agent]).await;

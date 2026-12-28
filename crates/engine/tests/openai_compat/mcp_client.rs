@@ -26,8 +26,9 @@ async fn issue(desk: &Desk, member: &str, ws: &str, ids: &[&str]) -> (String, St
             }),
         )
         .await;
-    assert_eq!(r.headers()["cache-control"], "no-store");
+    let cache = r.headers().get("cache-control").cloned();
     let r = good(r).await;
+    assert_eq!(cache.as_ref().map(|v| v.as_bytes()), Some(b"no-store".as_slice()));
     (r["ok"]["key"].as_str().unwrap().to_owned(), r["ok"]["id"].as_str().unwrap().to_owned())
 }
 
