@@ -5,10 +5,6 @@
       "crate": "agents"
     },
     {
-      "text": "\"Delete an agent\" took too long.",
-      "crate": "agents"
-    },
-    {
       "text": "\"{as_}\" needs a field to add up.",
       "crate": "business"
     },
@@ -18018,6 +18014,10 @@
     },
     {
       "text": "The agent settings were saved. A program is still stopping.",
+      "crate": "agents"
+    },
+    {
+      "text": "The agent was deleted. Some work is still stopping.",
       "crate": "agents"
     },
     {

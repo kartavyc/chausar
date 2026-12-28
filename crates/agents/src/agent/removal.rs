@@ -138,8 +138,7 @@ async fn remove(c: &Ctx, i: RemoveAgent) -> Result<Done> {
             .await
             .map_err(|e| Error::internal(e.to_string()))?
             .map_err(|_| {
-                let title = "Delete an agent";
-                Error::new(Code::Timeout, format!("\"{title}\" took too long."))
+                Error::new(Code::Timeout, "The agent was deleted. Some work is still stopping.")
                     .recovery("Open the interrupted run to review what happened.")
             })?;
     }
