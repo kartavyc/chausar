@@ -2745,6 +2745,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Change or remove that choice under Agents first.",
+      "crate": "agents"
+    },
+    {
       "text": "Change part of a project",
       "crate": "content"
     },
@@ -3777,6 +3781,10 @@
       "crate": "outreach"
     },
     {
+      "text": "Check whether the selected AI accepts voice messages",
+      "crate": "agents"
+    },
+    {
       "text": "Check whether this profile card was confirmed",
       "crate": "careers"
     },
@@ -4237,6 +4245,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose an AI account and one of its models.",
+      "crate": "agents"
+    },
+    {
       "text": "Choose an AI in an open chat.",
       "crate": "agents"
     },
@@ -4483,6 +4495,10 @@
     {
       "text": "Choose no updates, one or three a day.",
       "crate": "business"
+    },
+    {
+      "text": "Choose one AI for every agent",
+      "crate": "agents"
     },
     {
       "text": "Choose one agent and a valid scope for this email rule.",
@@ -10965,6 +10981,10 @@
       "crate": "browser"
     },
     {
+      "text": "Only the owner can choose one AI for every agent.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can choose the usual AI.",
       "crate": "providers"
     },
@@ -15037,6 +15057,10 @@
       "crate": "agents"
     },
     {
+      "text": "See the AI every agent must use",
+      "crate": "agents"
+    },
+    {
       "text": "See the assigned remote computer",
       "crate": "computer"
     },
@@ -15223,6 +15247,10 @@
     {
       "text": "Send a recording to OpenAI to be written down",
       "crate": "content"
+    },
+    {
+      "text": "Send a recording with its transcript for this reply",
+      "crate": "agents"
     },
     {
       "text": "Send a reviewed reply as you.",
@@ -18133,6 +18161,10 @@
       "crate": "agents"
     },
     {
+      "text": "The AI for every agent changed in another window.",
+      "crate": "agents"
+    },
+    {
       "text": "The AI for this chat changed in another window.",
       "crate": "agents"
     },
@@ -19570,6 +19602,10 @@
     },
     {
       "text": "The owner changed which agents this person can use.",
+      "crate": "agents"
+    },
+    {
+      "text": "The owner chose one AI for every agent in this workspace.",
       "crate": "agents"
     },
     {

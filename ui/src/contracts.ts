@@ -348,6 +348,8 @@ export type Agent = {
   finish_check?: boolean;
   /** The owner's choice waiting for work already in progress to finish. */
   next_ai?: Choice | null;
+  /** The AI the owner chose for every agent here. It is used instead of this agent's own choice, a chat's or a routine's, and nothing backs it up. */
+  required_ai?: Choice | null;
   /** The effective backup while the primary is out of quota. Shown to the owner. */
   fallback_ai?: Choice | null;
   /** Owner review from agents.get. Changes to chat activity do not invalidate it. */
@@ -2111,6 +2113,8 @@ export type Capabilities = {
   tools?: boolean;
   images?: boolean;
   files?: boolean;
+  /** Explicit support for a WAV beside a chat transcript, on this model and protocol. */
+  audio?: boolean;
   reasoning?: boolean;
   /** Can accept more input while a turn is running. */
   steer?: boolean;
@@ -9366,6 +9370,8 @@ export type MessageSend = {
   text?: string;
   /** Text reviewed by the person in the browser side panel. Always treated as outside data. */
   page_excerpt?: string | null;
+  /** One live tab explicitly selected by the owner for the named agent in this chat. */
+  browser_tab?: string | null;
   /** File ids. */
   files?: string[];
   /** Revisions in the same order as files. Older callers bind the current ones on send. */
@@ -14104,6 +14110,18 @@ export type RequestedTool = {
   effect: Effect;
 };
 
+export type RequireAi = {
+  /** The choice shown when the owner opened the setting. */
+  previous?: Choice | null;
+  /** A connected account and one of its listed models. None removes the rule. */
+  choice?: Choice | null;
+};
+
+export type RequiredAi = {
+  /** None lets each agent, chat and routine use its own AI. */
+  choice?: Choice | null;
+};
+
 export type ResizeIn = {
   id: string;
   cols: number;
@@ -18723,6 +18741,28 @@ export type Visit = {
   at: number;
 };
 
+export type VoiceDestination = {
+  agent_id: string;
+  conversation_id?: string | null;
+  /** The reviewed selection for a new chat. Existing chats always use their saved choice. */
+  choice?: Choice | null;
+};
+
+export type VoiceMessage = {
+  conversation_id: string;
+  text: string;
+  recipient: VoiceRecipient;
+  audio: string;
+};
+
+export type VoiceRecipient = {
+  agent_id: string;
+  provider_id: string;
+  provider_name: string;
+  client_id: string;
+  model: string;
+};
+
 export type VoiceSetup = {
   listen?: Listen | null;
   /** The owner read that their voice is sent to OpenAI and paid per minute, and agrees. */
@@ -20423,6 +20463,10 @@ export interface Ops {
   "agents.remove": { input: RemoveAgent; output: Done };
   /** Review what deleting an agent does (read) */
   "agents.remove_preview": { input: ById; output: AgentRemovalReview };
+  /** Choose one AI for every agent (admin) */
+  "agents.require_ai": { input: RequireAi; output: RequiredAi };
+  /** See the AI every agent must use (read) */
+  "agents.required_ai": { input: Empty; output: RequiredAi };
   /** Bring back an agent (admin) */
   "agents.restore": { input: ById; output: Agent };
   /** Resume an agent (admin) */
@@ -22925,6 +22969,8 @@ export interface Ops {
   "voice.answer_call": { input: ById; output: IncomingCall | null };
   /** Cancel an in-app call request (write) */
   "voice.cancel_call": { input: ById; output: boolean };
+  /** Check whether the selected AI accepts voice messages (read) */
+  "voice.chat_target": { input: VoiceDestination; output: VoiceRecipient | null };
   /** Allow or turn off incoming agent calls (admin) */
   "voice.configure_incoming_calls": { input: IncomingCallSetting; output: IncomingCallSetting };
   /** Decline an incoming agent call (write) */
@@ -22951,6 +22997,8 @@ export interface Ops {
   "voice.recordings_remove": { input: RemoveRecordings; output: unknown };
   /** Request an in-app voice call (send) */
   "voice.request_call": { input: CallRequest; output: CallTicket };
+  /** Send a recording with its transcript for this reply (write) */
+  "voice.send_message": { input: VoiceMessage; output: MessageSent };
   /** Choose how speech is written down (write) */
   "voice.setup": { input: VoiceSetup; output: VoiceStatus };
   /** Whether speaking to Chausar is ready (read) */
