@@ -1,0 +1,6 @@
+routines:
+  - id: review-weekly-introductions
+    title: Review incoming site repair introductions
+    schedule: {weekly: tuesday, at: "10:00"}
+    do: {workflow: find-site-inquiries}
+    why: Find locally recorded permissioned inquiries and put exact replies in the owner's review queue.

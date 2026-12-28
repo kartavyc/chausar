@@ -1,0 +1,91 @@
+types:
+  - name: sw_intro
+    title: Website audit introduction
+    plural: Website audit introductions
+    icon: inbox
+    description: An opt-in site inquiry or a designer referral awaiting a permission check.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Trading name, kind: text, required: true}
+      - {name: email, title: Authorized private reply address, kind: email, required: true, sensitive: true}
+      - {name: origin_kind, title: How permission was obtained, kind: select, options: [inquiry, referral], required: true}
+      - {name: permission_ref, title: Dated permission for a first reply, kind: text, sensitive: true}
+      - {name: site_root, title: Root of the supplied site, kind: url, required: true}
+      - {name: trigger_note, title: Why they are seeking help now, kind: text}
+    states:
+      states:
+        - {name: new, explain: Waiting for a permissioned reply.}
+        - {name: queued, explain: An engagement exists and the exact reply has been prepared., final: true}
+        - {name: withdrawn, explain: The supplied contact withdrew permission., final: true}
+      transitions:
+        - {from: new, event: queue, to: queued, by: [system, owner]}
+        - {from: new, event: withdraw, to: withdrawn, by: [owner]}
+  - name: sw_site
+    title: Search health engagement
+    plural: Search health engagements
+    icon: globe
+    description: The approved domain, access, protected areas and release responsibility for a website project.
+    title_field: business_name
+    fields:
+      - {name: business_name, title: Trading name, kind: text, required: true}
+      - {name: introduction, title: First permissioned introduction, kind: relation, to: sw_intro}
+      - {name: email, title: Authorized private reply address, kind: email, required: true, sensitive: true}
+      - {name: origin_kind, title: How permission was obtained, kind: select, options: [inquiry, referral]}
+      - {name: site_root, title: Exact HTTPS origin, kind: url, required: true}
+      - {name: trigger_note, title: Buying moment, kind: text}
+      - {name: platform, title: Platform and edit limits, kind: text}
+      - {name: request_risk, title: Request screening, kind: select, options: [ordinary, purchased_links, doorway_pages, hidden_text, rank_promise, disputed_site]}
+      - {name: authority_ref, title: Written scope with private handoff route, kind: text, sensitive: true}
+      - {name: operator_label, title: Responsible release operator, kind: text}
+      - {name: customer, title: Billing organization, kind: relation, to: organisation}
+    states:
+      states:
+        - {name: inquiry, explain: First contact and initial fit questions.}
+        - {name: scoped, explain: Waiting for authority and the accepted quote.}
+        - {name: active, explain: The owner accepted scoped work and identified a release operator.}
+        - {name: closed, explain: "Declined, revoked or complete.", final: true}
+      transitions:
+        - {from: inquiry, event: scope, to: scoped, by: [owner]}
+        - {from: scoped, event: activate, to: active, by: [owner], guard: "fields.request_risk == 'ordinary' and not empty(fields.authority_ref) and not empty(fields.operator_label) and not empty(fields.customer) and not empty(fields.platform)"}
+        - {from: inquiry, event: close, to: closed, by: [owner]}
+        - {from: scoped, event: close, to: closed, by: [owner]}
+        - {from: active, event: close, to: closed, by: [owner]}
+  - name: sw_batch
+    title: Website release batch
+    plural: Website release batches
+    icon: layers
+    description: A bounded release and its per-URL baseline, approved plan, independent retest and private handoff.
+    title_field: label
+    fields:
+      - {name: label, title: Release batch label, kind: text, required: true}
+      - {name: site, title: Scoped site, kind: relation, to: sw_site, required: true}
+      - {name: customer, title: Billing organization from approved scope, kind: relation, to: organisation}
+      - {name: quote_ref, title: Accepted written batch quote reference, kind: text, sensitive: true}
+      - {name: rollback_ref, title: Restorable pre-release backup and rollback drill reference, kind: text, sensitive: true}
+      - {name: scope_urls, title: Exact agreed URL manifest and page purpose, kind: json}
+      - {name: baseline_capture, title: Baseline evidence bundle by URL, kind: json, sensitive: true}
+      - {name: approved_plan, title: Frozen exact change packet and baseline, kind: json, sensitive: true}
+      - {name: packet_artifact, title: Approved packet file ID and exact revision, kind: json, sensitive: true}
+      - {name: release_ref, title: Dated operator release and smoke-test receipt, kind: text, sensitive: true}
+      - {name: released_at, title: Release time in UTC, kind: datetime}
+      - {name: repeat_capture, title: Independent after evidence bundle by URL, kind: json, sensitive: true}
+      - {name: verification, title: Reviewed outcome and scope snapshot, kind: json, sensitive: true}
+      - {name: handoff_artifact, title: Reviewed report file ID and exact revision, kind: json, sensitive: true}
+      - {name: pages_reviewed, title: Pages independently retested, kind: integer}
+      - {name: changes_verified, title: Exact edits verified, kind: integer}
+      - {name: changes_open, title: Open approved edits, kind: integer}
+      - {name: delivery_ref, title: Actual private handoff receipt or acknowledgement, kind: text, sensitive: true}
+    states:
+      states:
+        - {name: collecting, explain: The authorized URL manifest and baseline are awaiting an exact decision.}
+        - {name: approved, explain: The owner approved the exact packet for the responsible operator.}
+        - {name: verified, explain: The owner reviewed the exact private handoff with after evidence and any open changes.}
+        - {name: delivered, explain: The owner recorded actual handoff of the reviewed artifact., final: true}
+        - {name: abandoned, explain: The batch was abandoned or replaced without recording handoff., final: true}
+      transitions:
+        - {from: collecting, event: approve, to: approved, by: [system, owner], guard: "not empty(fields.approved_plan) and not empty(fields.packet_artifact) and not empty(fields.customer)"}
+        - {from: approved, event: verify, to: verified, by: [system, owner], guard: "not empty(fields.verification) and not empty(fields.handoff_artifact) and not empty(fields.release_ref)"}
+        - {from: verified, event: deliver, to: delivered, by: [owner], guard: "not empty(fields.delivery_ref) and not empty(fields.handoff_artifact) and not empty(fields.verification)"}
+        - {from: collecting, event: abandon, to: abandoned, by: [owner]}
+        - {from: approved, event: abandon, to: abandoned, by: [owner]}
+        - {from: verified, event: abandon, to: abandoned, by: [owner]}

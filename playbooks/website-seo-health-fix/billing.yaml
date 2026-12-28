@@ -1,0 +1,19 @@
+due_days: due_days
+tax_treatment: tax_treatment
+tax_rate: tax_rate
+service_code: service_code
+reverse_charge: reverse_charge
+invoices:
+  - id: accepted-batch
+    title: Verified and privately delivered website batch
+    every: once
+    for: {type: sw_batch, bill_to: customer, if: "state == 'delivered' and fields.changes_open == 0 and not empty(fields.delivery_ref) and not empty(fields.quote_ref) and not empty(fields.verification)"}
+    components: [repair]
+    message: invoice-handoff
+    approval: true
+terms: Review one earned fee after the month of private handoff closes. Confirm the exact accepted quote before approving issue and use the issued document's due date.
+late:
+  - Compare the payment record and the issued due date before contacting the customer by their agreed route.
+  - Keep collection on hold during a scope or verification dispute.
+disputes: Reconcile the accepted quote with verified field edits and the private receipt. Correct an earned fee through the booking and issue process in Money.
+tax: Confirm the applicable treatment and service code with your accountant before issue.

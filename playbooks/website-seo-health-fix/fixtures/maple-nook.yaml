@@ -1,0 +1,58 @@
+note: All websites, evidence references and people are synthetic offline examples.
+records:
+  - ref: first
+    type: sw_intro
+    state: new
+    fields:
+      business_name: "Maple Nook Workshop"
+      email: "owner@maplenook.example"
+      origin_kind: "inquiry"
+      site_root: "https://maplenook.example/"
+      trigger_note: "Lamp repair page did not appear after the rebuild."
+      permission_ref: "MN direct request 2026-12-16"
+  - ref: repeat-intro
+    type: sw_intro
+    state: new
+    fields:
+      business_name: "Maple Nook Workshop"
+      email: "owner@maplenook.example"
+      origin_kind: "inquiry"
+      site_root: "https://maplenook.example/"
+      trigger_note: "Lamp repair page did not appear after the rebuild."
+      permission_ref: "MN direct request 2026-12-16"
+  - ref: maple
+    type: sw_site
+    state: scoped
+    fields:
+      business_name: "Maple Nook approved engagement"
+      email: "release@maplenook.example"
+      site_root: "https://maplenook.example/"
+      trigger_note: "The lamp repair route disappeared after the rebuild."
+      platform: "WordPress with developer release control"
+      request_risk: "ordinary"
+      authority_ref: "MN Scope A"
+      operator_label: "Maple Nook site maintainer"
+  - ref: batch
+    type: sw_batch
+    state: collecting
+    fields:
+      label: "Maple Nook December rebuild"
+      site: "maple"
+      quote_ref: "MN Quote A"
+      rollback_ref: "MN Restore A"
+      scope_urls:
+        - {"url": "https://maplenook.example/", "intent": "Visitors looking for the studio and its services.", "goal": "index", "title": "Maple Nook Workshop", "description": "Lamp and lighting restoration in Pune.", "h1": "Maple Nook Workshop", "copy_ref": "MN Copy 01"}
+        - {"url": "https://maplenook.example/lamp-repair", "intent": "Visitors who want a quote to repair a table lamp.", "goal": "index", "title": "Table lamp repairs in Pune | Maple Nook", "description": "Bring your table lamp for a wiring and switch assessment in Pune.", "h1": "Table lamp repairs", "copy_ref": "MN Copy 02"}
+        - {"url": "https://maplenook.example/repair", "intent": "Visitors following a bookmark from before the rebuild.", "goal": "redirect", "target": "https://maplenook.example/lamp-repair"}
+        - {"url": "https://maplenook.example/privacy", "intent": "The privacy notice remains under the owner’s separate content control.", "goal": "protected"}
+      baseline_capture:
+        captured_at: "2026-12-16T03:00:00Z"
+        crawl_method: "MN rendered production crawl v1"
+        robots_ref: "MN Robots B"
+        sitemap_ref: "MN Sitemap B"
+        pages:
+          - {"url": "https://maplenook.example/", "response_ref": "MN HTTP B01", "source_ref": "MN SRC B01", "excerpt": "<title>Maple Nook Workshop</title> <h1>Maple Nook Workshop</h1>", "status": 200, "redirects": [], "canonical": ["https://maplenook.example/"], "robots_allowed": true, "meta_noindex": false, "header_noindex": false, "in_sitemap": true, "title": "Maple Nook Workshop", "description": "Lamp and lighting restoration in Pune.", "h1": "Maple Nook Workshop"}
+          - {"url": "https://maplenook.example/lamp-repair", "response_ref": "MN HTTP B02", "source_ref": "MN SRC B02", "excerpt": "<title>Maple Nook Workshop</title> <meta name=\"robots\" content=\"noindex\"> <link rel=\"canonical\" href=\"https://maplenook.example/\"> <h1>Services</h1>", "status": 200, "redirects": [], "canonical": ["https://maplenook.example/"], "robots_allowed": true, "meta_noindex": true, "header_noindex": false, "in_sitemap": false, "title": "Maple Nook Workshop", "description": "", "h1": "Services", "lab": {"ref": "MN Lab B02", "method": "Mobile cold Chrome 131 Lighthouse 12 MN1", "lcp_ms": [3210, 3090, 3350]}}
+          - {"url": "https://maplenook.example/repair", "response_ref": "MN HTTP B03", "source_ref": "MN SRC B03", "excerpt": "HTTP/1.1 404 Not Found; old sitemap lists /repair", "status": 404, "redirects": [], "canonical": [], "robots_allowed": true, "meta_noindex": false, "header_noindex": false, "in_sitemap": true, "title": "", "description": "", "h1": ""}
+          - {"url": "https://maplenook.example/privacy", "response_ref": "MN HTTP B04", "source_ref": "MN SRC B04", "excerpt": "<title>Privacy notice</title> <h1>Privacy notice</h1>", "status": 200, "redirects": [], "canonical": ["https://maplenook.example/privacy"], "robots_allowed": true, "meta_noindex": false, "header_noindex": false, "in_sitemap": false, "title": "Privacy notice", "description": "", "h1": "Privacy notice"}
+        search: {"ref": "MN Search B", "property": "https://maplenook.example/", "definition": "Owner checked URL Inspection indexed status", "observed_at": "2026-12-16T03:00:00Z", "urls": ["https://maplenook.example/", "https://maplenook.example/lamp-repair"], "indexed": 1}

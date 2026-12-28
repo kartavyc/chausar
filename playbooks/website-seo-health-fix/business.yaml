@@ -1,0 +1,69 @@
+customer:
+  who: Owners of small business websites that need a search health check with specific fixes applied by an authorized operator.
+  size: A site with roughly five to fifty public pages. The first engagement covers a named group of priority URLs and any legacy routes that affect them.
+  where: Start with local service businesses and the website studios that serve them.
+  buyer: The site owner or marketing lead who can authorize technical and copy changes and name a release operator.
+  signals:
+    - A site rebuild or URL move was followed by fewer enquiries or an indexing alert.
+    - A priority service page is missing from the sitemap, shares a generic title, or looks slow in repeatable mobile lab runs.
+  not_for:
+    - Owners who cannot authorize the work or appoint someone with the required platform access.
+    - Buyers seeking purchased backlinks, doorway pages, hidden text, copied content or promised search placement.
+problem:
+  statement: A crawl report alone leaves the owner to decide which URL or template to change, preserve a backup and prove the change worked.
+  cost: The owner and developer spend time reopening the same defects or restoring avoidable regressions after a release.
+  alternatives:
+    - Buy a standalone audit, then separately commission and check the work. The vendor and marketplace listings in the sources illustrate that split.
+    - Run a crawler and mobile lab tool in-house and reconcile their findings with a developer.
+outcome:
+  statement: A versioned change packet ties each exact edit to one URL and baseline capture. A private handoff reconciles the approved edits to independent after evidence and records any measured search or lab change.
+  measured_by: [pages_checked, changes_verified, changes_open, handoffs]
+offer:
+  name: Website search health check with fixes
+  summary: Agree a batch, prioritize evidence-backed changes, coordinate the authorized release and verify the resulting pages.
+  deliverables:
+    - {what: Prioritized URL-by-URL change packet with exact current and proposed values and a rollback reference., by: [review-change-plan]}
+    - {what: Private before-and-after handoff with per-page results and separately labelled coverage and measurements., by: [verify-site-release]}
+  includes:
+    - {what: An ordered edit and retest checklist for indexability, redirect paths, canonicals, sitemap membership and factual page metadata., by: [review-change-plan, verify-site-release]}
+  excludes:
+    - Whole-site certification from a scoped sample, outreach for links, ranking commitments, theme rewrites, legal copy review and access to shared owner passwords.
+  cycle: One accepted website batch and an agreed follow-up capture around day 30. Use a separate scope for new page groups.
+  pilot: Quote a handful of priority URLs plus legacy routes. Start with one reversible batch and expand only after the operator can repeat the capture and release process.
+pricing:
+  model: One fixed fee per accepted and fully verified batch after private handoff. Agree a new written scope for a partial or expanded engagement.
+  components:
+    - {id: repair, label: Website SEO audit and fix handoff, kind: fixed, price: batch_fee, when: After private handoff with all approved changes verified.}
+  guidance:
+    - Price by route count, platform access and release risk. The audit-only benchmark excludes application, rollback and verification labor.
+    - For a new platform, time a single low-risk edit and its repeat capture before quoting the full batch.
+economics:
+  assumptions:
+    - {id: pages, label: URLs in a pilot, value: 4, unit: count, source: estimate, note: Replace with the distinct URL count in the accepted batch.}
+    - {id: mins_url, label: Audit and retest minutes per URL, value: 25, unit: minutes, source: estimate, note: Log baseline and repeat time by URL for the first three batches.}
+    - {id: release_mins, label: "Scoping, release review and handoff minutes", value: 80, unit: minutes, source: estimate, note: "Log review, rollback preparation and handoff separately."}
+    - {id: time_rate, label: Desk labor value per hour, value: 900, unit: rupees per hour, source: estimate, note: Replace with owner time value or loaded wages.}
+    - {id: tools_cost, label: Tool allocation per batch, value: 250, unit: rupees, source: estimate, note: Use actual subscriptions and compute apportioned across the batches that used them.}
+  formulas:
+    - {id: minutes, label: Total desk minutes, expr: a.pages * a.mins_url + a.release_mins, unit: minutes}
+    - {id: cost, label: Direct batch cost, expr: f.minutes / 60 * a.time_rate + a.tools_cost, unit: rupees}
+    - {id: margin, label: Contribution before tax, expr: params.batch_fee - f.cost, unit: rupees}
+  sensitivity:
+    - Reprice before acceptance if release and rollback require developer time or if a rendered route needs separate inspection.
+limits:
+  - id: scope-and-access
+    kind: privacy
+    rule: Only the named operator with role-based access may apply the exact approved edits. Keep credential material and unrelated customer records out of evidence.
+    handling: Require dated authority and a backup reference before review. Reconfirm scope and old values before deployment, and retain private redacted captures.
+    sources: [market-implementation, google-features]
+    enforced_by: [authorized_scope, inspect_release]
+  - id: evidence-boundary
+    kind: ethics
+    rule: Report page results, lab observations and separately sourced indexing observations. Search eligibility and a lab measurement alone cannot establish placement, traffic or causality.
+    handling: Verify exact values, label unavailable observations and compare measurements only with matched methods and populations.
+    sources: [lighthouse, google-features]
+    enforced_by: [honest_handoff, inspect_release]
+check_before_relying:
+  - The supplied research did not establish a fix-inclusive market price. Confirm the market references and measure acceptance across three written quotes.
+  - Confirm platform permissions, capture limits and any search-console quotas before the site operator uses those services.
+  - The research cites secondary material for privacy-law timing. The owner must check applicable retention and data obligations independently and confirm tax treatment with their accountant.

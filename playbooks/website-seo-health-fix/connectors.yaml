@@ -1,0 +1,7 @@
+connectors:
+  - id: mail
+    title: Desk mailbox
+    why: Prepare one exact reply to a permissioned inquiry or introduction.
+    tools: []
+    optional: true
+    manual: Keep the introduction routine paused when the desk mailbox is unavailable and use the agreed private channel for the reviewed reply.

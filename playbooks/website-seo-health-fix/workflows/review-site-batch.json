@@ -1,0 +1,838 @@
+{
+  "id": "review-site-batch",
+  "title": "Review a website release batch",
+  "main": true,
+  "summary": "Approve an exact baseline packet, or retest the recorded release and review its exact client handoff.",
+  "definition": {
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "trigger",
+        "title": "Run a review for one release batch",
+        "config": {
+          "on": "manual"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": "batch",
+        "kind": "tool",
+        "title": "Read the selected batch",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ trigger.batch_id }}"
+          }
+        },
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      {
+        "id": "reviewable",
+        "kind": "condition",
+        "title": "Does the selected batch still need a review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.batch.output.type }}",
+              "op": "eq",
+              "to": "sw_batch"
+            },
+            {
+              "value": "{{ nodes.batch.output.state }}",
+              "op": "in",
+              "to": [
+                "collecting",
+                "approved"
+              ]
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      {
+        "id": "site",
+        "kind": "tool",
+        "title": "Read the linked website authorization",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.batch.output.fields.site }}"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope",
+        "kind": "tool",
+        "title": "Check owner authorization",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.site.output.id }}",
+            "check": "authorized_scope"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 0
+        }
+      },
+      {
+        "id": "scope_pass",
+        "kind": "condition",
+        "title": "May this site go through review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.scope.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 0
+        }
+      },
+      {
+        "id": "evaluate",
+        "kind": "code",
+        "title": "Validate source ownership, exact edits and comparable results",
+        "config": {
+          "code": "const {batch, site, scopePass, now} = input;\nconst f = batch.fields;\nconst s = site.fields;\nconst stop = message => ({ok: false, message});\nconst text = (value, limit = 240) => typeof value === 'string' && value === value.trim() &&\n  value.length > 0 && value.length <= limit && !/[\\u0000-\\u001f\\u007f]/u.test(value);\nconst ref = value => text(value, 120) && /^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/u.test(value);\nconst origin = typeof s.site_root === 'string' ? s.site_root.replace(/\\/$/u, '') : '';\nconst safeUrl = url => text(url, 350) && url.startsWith(origin + '/') &&\n  /^\\/[A-Za-z0-9._~/%-]*$/u.test(url.slice(origin.length)) &&\n  !url.slice(origin.length).includes('//') && !/\\/(?:\\.{1,2})(?:\\/|$)/u.test(url.slice(origin.length)) &&\n  !/%(?:2e|2f|5c)/iu.test(url);\nconst stamp = value => typeof value === 'string' && /^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$/u.test(value) &&\n  Number.isFinite(Date.parse(value)) && new Date(value).toISOString().replace('.000Z', 'Z') === value;\nconst md = value => String(value).replace(/[&<>\\[\\]()`*_#!|\\\\]/gu, char =>\n  ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[char] || '\\\\' + char);\nconst display = value => Array.isArray(value) ? (value.length ? value.join(' → ') : '(absent)') :\n  typeof value === 'boolean' ? (value ? 'yes' : 'no') : (value === '' ? '(absent)' : String(value));\nconst released = typeof f.released_at === 'number' ? f.released_at : Date.parse(f.released_at);\nconst methodPattern = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,119}$/u;\nconst key = value => value.normalize('NFC').toLowerCase();\nconst ordered = value => JSON.stringify(value, (_, item) =>\n  item && typeof item === 'object' && !Array.isArray(item)\n    ? Object.fromEntries(Object.keys(item).sort().map(name => [name, item[name]])) : item);\nconst exact = (a, b) => ordered(a) === ordered(b);\nconst planPhase = batch.state === 'collecting';\nif (batch.type !== 'sw_batch' || batch.archived || site.type !== 'sw_site' || site.archived ||\n    !['collecting', 'approved'].includes(batch.state) || scopePass !== true ||\n    !/^https:\\/\\/[a-z0-9.-]+\\.[a-z]{2,}$/u.test(origin) || !ref(f.quote_ref) || !ref(f.rollback_ref)) {\n  return stop('Use an active authorized HTTPS site, accepted quote and tested rollback reference.');\n}\n\nconst manifest = f.scope_urls;\nif (!Array.isArray(manifest) || !manifest.length || manifest.length > 50 ||\n    JSON.stringify(manifest).length > 35000) {\n  return stop('Provide a manifest for one to fifty named URLs. Split larger scopes before collection.');\n}\nconst goals = new Map(), titles = new Set(), descriptions = new Set();\nfor (const row of manifest) {\n  if (!row || !safeUrl(row.url) || goals.has(row.url) || !text(row.intent) ||\n      !['index', 'exclude', 'redirect', 'protected'].includes(row.goal)) {\n    return stop('Every manifest row needs a distinct same-origin URL, its purpose and an approved page goal.');\n  }\n  if (row.goal === 'index') {\n    if (!text(row.title, 120) || !text(row.description, 240) || !text(row.h1, 160) || !ref(row.copy_ref) ||\n        titles.has(key(row.title)) || descriptions.has(key(row.description))) {\n      return stop('Each indexable page needs unique intended title and description, an H1 and a factual copy approval reference.');\n    }\n    titles.add(key(row.title));\n    descriptions.add(key(row.description));\n  }\n  goals.set(row.url, row);\n}\nfor (const row of manifest) {\n  if (row.goal === 'redirect' && (row.url === row.target || goals.get(row.target)?.goal !== 'index')) {\n    return stop('Every legacy redirect needs a different approved indexable destination in the manifest.');\n  }\n}\n\nfunction readCapture(bundle, label, occupiedRefs) {\n  const claim = value => {\n    if (!ref(value) || occupiedRefs.has(key(value))) return false;\n    occupiedRefs.add(key(value));\n    return true;\n  };\n  if (!bundle || !stamp(bundle.captured_at) || Date.parse(bundle.captured_at) > Date.parse(now) ||\n      !ref(bundle.crawl_method) || !claim(bundle.robots_ref) || !claim(bundle.sitemap_ref) ||\n      !Array.isArray(bundle.pages) || bundle.pages.length > 50 || JSON.stringify(bundle).length > 150000) {\n    return {error: label + ' needs an in-range UTC capture, method, separate robots and sitemap evidence, and at most fifty page rows.'};\n  }\n  const rows = new Map();\n  for (const page of bundle.pages) {\n    if (!page || !goals.has(page.url) || rows.has(page.url)) {\n      return {error: label + ' contains an unscoped or duplicate URL. Resolve the row before review.'};\n    }\n    if (!claim(page.source_ref) || !claim(page.response_ref) || !text(page.excerpt, 800) ||\n        !Number.isInteger(page.status) || page.status < 100 || page.status > 599 ||\n        !Array.isArray(page.redirects) || page.redirects.length > 5 || page.redirects.some(url => !safeUrl(url)) ||\n        !Array.isArray(page.canonical) || page.canonical.length > 5 ||\n        page.canonical.some(url => !text(url, 350)) ||\n        ['robots_allowed', 'meta_noindex', 'header_noindex', 'in_sitemap'].some(field => typeof page[field] !== 'boolean') ||\n        ['title', 'description', 'h1'].some(field => page[field] !== '' && !text(page[field], 350))) {\n      return {error: label + ' needs distinct response and source references and complete page observations for ' + page.url + '.'};\n    }\n    if (page.lab && (!claim(page.lab.ref) || !methodPattern.test(page.lab.method ?? '') ||\n        !Array.isArray(page.lab.lcp_ms) || page.lab.lcp_ms.length !== 3 ||\n        page.lab.lcp_ms.some(ms => !Number.isInteger(ms) || ms < 1 || ms > 120000))) {\n      return {error: label + ' needs three positive mobile LCP runs and an evidence reference for ' + page.url + '.'};\n    }\n    rows.set(page.url, page);\n  }\n  if (rows.size !== goals.size) {\n    return {error: label + ' is missing ' + [...goals.keys()].filter(url => !rows.has(url)).join(', ') + '.'};\n  }\n  const gsc = bundle.search;\n  if (gsc && (!claim(gsc.ref) || !ref(gsc.definition) || !text(gsc.property) ||\n      !stamp(gsc.observed_at) || Date.parse(gsc.observed_at) > Date.parse(bundle.captured_at) ||\n      !Array.isArray(gsc.urls) || !gsc.urls.length || new Set(gsc.urls).size !== gsc.urls.length ||\n      gsc.urls.some(url => goals.get(url)?.goal !== 'index') ||\n      !Number.isInteger(gsc.indexed) || gsc.indexed < 0 || gsc.indexed > gsc.urls.length)) {\n    return {error: label + ' search coverage needs one dated, deduplicated indexed count from zero to the listed URL count.'};\n  }\n  return {rows};\n}\n\nconst refs = new Set();\nconst baseline = f.baseline_capture;\nconst before = readCapture(baseline, 'Baseline', refs);\nif (before.error) return stop(before.error);\nconst changes = [];\nfunction add(page, priority, field, desired, why) {\n  if (!exact(page[field], desired)) {\n    changes.push({url: page.url, priority, field, before: page[field], after: desired, why});\n  }\n}\nfor (const row of manifest) {\n  const page = before.rows.get(row.url);\n  if (row.goal === 'index') {\n    add(page, 1, 'status', 200, 'Make the priority page return a direct successful response.');\n    add(page, 1, 'redirects', [], 'Serve the agreed priority URL directly.');\n    add(page, 1, 'robots_allowed', true, 'Allow crawlers to fetch the priority route.');\n    add(page, 1, 'meta_noindex', false, 'Clear the page-level indexing directive for this route.');\n    add(page, 1, 'header_noindex', false, 'Clear the response-header indexing directive for this route.');\n    add(page, 2, 'canonical', [row.url], 'Declare the exact agreed URL as its sole canonical.');\n    add(page, 2, 'in_sitemap', true, 'List the intended canonical URL in the sitemap inventory.');\n    add(page, 3, 'title', row.title, 'Use the agreed factual search title for the page purpose.');\n    add(page, 3, 'description', row.description, 'Summarize the service in the approved wording.');\n    add(page, 3, 'h1', row.h1, 'Use the approved visible page heading.');\n  }\n  if (row.goal === 'exclude') {\n    if (page.status !== 200 || !page.robots_allowed || page.redirects.length) {\n      return stop('Resolve the response and crawl access for ' + row.url + ' before reviewing an exclusion directive.');\n    }\n    if (!page.header_noindex) add(page, 1, 'meta_noindex', true, 'Preserve the agreed exclusion on a crawlable route.');\n    add(page, 2, 'in_sitemap', false, 'Keep the excluded utility URL outside the sitemap.');\n  }\n  if (row.goal === 'redirect') {\n    add(page, 1, 'status', 301, 'Use the approved permanent route mapping.');\n    add(page, 1, 'redirects', [row.target], 'Reach the verified destination in one hop.');\n    add(page, 2, 'in_sitemap', false, 'Use the approved destination in the sitemap.');\n  }\n}\nchanges.sort((a, b) => a.priority - b.priority);\nif (!changes.length) return stop('The captured batch needs no changes against its agreed goals. Review the observations and agree any new work separately.');\n\nconst scope = {site: site.id, root: origin, authority: s.authority_ref, operator: s.operator_label,\n  customer: s.customer, platform: s.platform, quote: f.quote_ref, rollback: f.rollback_ref, manifest, baseline, changes};\nconst scopeText = 'Approved origin ' + md(origin) + ' · Operator ' + md(s.operator_label) +\n  ' · Accepted quote ' + md(f.quote_ref) + ' · Restore point ' + md(f.rollback_ref);\nconst summary = changes.map((item, index) => {\n  const page = before.rows.get(item.url);\n  return (index + 1) + '. P' + item.priority + ' ' + md(item.url) + ' · ' + md(item.field) + ' · “' +\n    md(display(item.before)) + '” → “' + md(display(item.after)) + '” · ' + item.why +\n    ' Evidence ' + md(page.source_ref) + ' / ' + md(page.response_ref) +\n    (item.priority === 3 ? ' · Copy review ' + md(goals.get(item.url).copy_ref) : '') + '.';\n}).join('\\n');\nfunction evidenceLines(rows) {\n  return [...rows.values()].map(page =>\n    '- ' + md(page.url) + ' · ' + md(page.source_ref) + ' / ' + md(page.response_ref) +\n    ' · HTTP ' + page.status + (page.redirects.length ? ' → ' + md(page.redirects.join(' → ')) : '') +\n    ' · Source excerpt: “' + md(page.excerpt) + '”.').join('\\n');\n}\nconst common = {ok: true, scope: scopeText, url_count: manifest.length, planned: changes.length};\nif (planPhase) {\n  return {...common, phase: 'plan', snapshot: scope, name: 'change-packet.md',\n    baseline_at: baseline.captured_at, changes: summary, evidence: evidenceLines(before.rows),\n    method: md(baseline.crawl_method), robots: md(baseline.robots_ref), sitemap: md(baseline.sitemap_ref)};\n}\n\nif (!exact(f.approved_plan, scope) || f.customer !== s.customer) {\n  return stop('The baseline, scope, quote, rollback point or operator differed from the approved packet. Stop and review a fresh batch.');\n}\nconst repeat = f.repeat_capture;\nif (!ref(f.release_ref) || !Number.isFinite(released) || released <= Date.parse(baseline.captured_at) ||\n    !repeat || repeat.crawl_method !== baseline.crawl_method || Date.parse(repeat.captured_at) <= released) {\n  return stop('Provide the operator receipt and a later independent capture made with the same crawl method.');\n}\nconst after = readCapture(repeat, 'Repeat', refs);\nif (after.error) return stop(after.error);\n\nconst tests = new Map(changes.map(change => [change.url + '|' + change.field, change]));\nfunction regressed(url, field, a, b) {\n  return !tests.has(url + '|' + field) && !exact(a[field], b[field]);\n}\nconst safetyFields = ['status', 'redirects', 'robots_allowed', 'meta_noindex', 'header_noindex', 'canonical', 'in_sitemap'];\nfor (const row of manifest) {\n  const a = before.rows.get(row.url), b = after.rows.get(row.url);\n  const watched = [...safetyFields, 'title', 'description', 'h1'];\n  const broken = (row.goal === 'index' && (b.status >= 500 || b.redirects.includes(b.url) ||\n    new Set(b.redirects).size !== b.redirects.length)) ||\n    (row.goal === 'redirect' && b.redirects.length &&\n      (b.redirects.includes(b.url) || new Set(b.redirects).size !== b.redirects.length)) ||\n    (row.goal === 'exclude' && (!b.robots_allowed || !(b.meta_noindex || b.header_noindex))) ||\n    watched.some(field => regressed(row.url, field, a, b));\n  if (broken) return stop('Pause handoff and ask the operator to investigate or restore the backup. Unexpected release behavior on ' + row.url + '.');\n}\n\nlet verified = 0;\nconst grouped = new Map(manifest.map(row => [row.url, []]));\nfor (const change of changes) {\n  const actual = after.rows.get(change.url)[change.field];\n  const matches = exact(actual, change.after);\n  if (matches) verified++;\n  grouped.get(change.url).push('- P' + change.priority + ' ' + md(change.field) + ' · **' +\n    (matches ? 'Verified' : 'Open') + '**. Before “' + md(display(change.before)) +\n    '”. Approved “' + md(display(change.after)) + '”. Observed “' + md(display(actual)) + '”.');\n}\nconst pages = manifest.map(row => {\n  const a = before.rows.get(row.url), b = after.rows.get(row.url);\n  return '### ' + md(row.url) + '\\n\\n' + md(row.intent) + '\\n\\n' +\n    'Baseline ' + md(a.source_ref) + ' / ' + md(a.response_ref) + ' · “' + md(a.excerpt) + '”\\n\\n' +\n    'Repeat ' + md(b.source_ref) + ' / ' + md(b.response_ref) + ' · “' + md(b.excerpt) + '”\\n\\n' +\n    (grouped.get(row.url).join('\\n') || 'No approved field edits for this route.');\n}).join('\\n\\n');\nconst median = runs => [...runs].sort((a, b) => a - b)[1];\nlet matched_lab = 0;\nconst lab = manifest.filter(row => row.goal === 'index').map(row => {\n  const a = before.rows.get(row.url).lab, b = after.rows.get(row.url).lab;\n  if (!a || !b || a.method !== b.method) return '- ' + md(row.url) +\n    ' · Comparison unavailable. Matching mobile method and three runs in both captures are required.';\n  matched_lab++;\n  const delta = median(b.lcp_ms) - median(a.lcp_ms);\n  return '- ' + md(row.url) + ' · Median LCP ' + median(a.lcp_ms) + ' ms → ' + median(b.lcp_ms) +\n    ' ms (' + (delta > 0 ? '+' : '') + delta + ' ms). Refs ' + md(a.ref) + ' / ' + md(b.ref) +\n    ' · Method ' + md(a.method) + '.';\n}).join('\\n') || 'No intended index routes in this batch.';\n\nconst a = baseline.search, b = repeat.search;\nlet search = 'Comparison unavailable. Supply dated exports for the same property, definition and exact URL population.';\nlet comparable_search = false;\nconst exactProperty = property => [origin, origin + '/', 'sc-domain:' + origin.slice(8)].includes(property);\nif (a && b && exactProperty(a.property) && a.property === b.property && a.definition === b.definition &&\n    exact([...a.urls].sort(), [...b.urls].sort()) && Date.parse(a.observed_at) > Date.parse(baseline.captured_at) - 86400000 &&\n    Date.parse(b.observed_at) > released && Date.parse(b.observed_at) > Date.parse(a.observed_at)) {\n  comparable_search = true;\n  const delta = b.indexed - a.indexed;\n  search = 'Indexed in the supplied population: ' + a.indexed + '/' + a.urls.length + ' → ' +\n    b.indexed + '/' + b.urls.length + ' (' + (delta > 0 ? '+' : '') + delta + (Math.abs(delta) === 1 ? ' URL). ' : ' URLs). ') +\n    'Dates ' + a.observed_at + ' / ' + b.observed_at + ' · Refs ' + md(a.ref) + ' / ' + md(b.ref) +\n    ' · Property ' + md(a.property) + ' · Definition ' + md(a.definition) +\n    '. Population ' + a.urls.map(md).join(', ') + '.';\n}\nconst open = changes.length - verified;\nreturn {...common, phase: 'repeat', name: 'verified-handoff.md', verified, open, matched_lab, comparable_search,\n  baseline_at: baseline.captured_at, repeat_at: repeat.captured_at, released_at: new Date(released).toISOString().replace('.000Z', 'Z'),\n  release_ref: md(f.release_ref), method: md(baseline.crawl_method), robots: md(baseline.robots_ref) + ' / ' + md(repeat.robots_ref),\n  sitemap: md(baseline.sitemap_ref) + ' / ' + md(repeat.sitemap_ref), pages, lab, search,\n  snapshot: {approved: scope, release_ref: f.release_ref, released, repeat, verified, open, matched_lab, comparable_search}};",
+          "input": {
+            "batch": "{{ nodes.batch.output }}",
+            "site": "{{ nodes.site.output }}",
+            "scopePass": "{{ nodes.scope.output.pass }}",
+            "now": "{{ now }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 175
+        }
+      },
+      {
+        "id": "usable",
+        "kind": "condition",
+        "title": "Is the evidence sufficient?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.evaluate.output.result.ok }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 175
+        }
+      },
+      {
+        "id": "fix",
+        "kind": "human",
+        "title": "Resolve the blocked evidence",
+        "config": {
+          "question": "{{ nodes.evaluate.output.result.message }}",
+          "details": "",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the batch"
+            }
+          ]
+        },
+        "position": {
+          "x": 560,
+          "y": 175
+        }
+      },
+      {
+        "id": "is_plan",
+        "kind": "condition",
+        "title": "Is this the baseline plan?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.evaluate.output.result.phase }}",
+              "op": "eq",
+              "to": "plan"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 175
+        }
+      },
+      {
+        "id": "packet",
+        "kind": "tool",
+        "title": "Render the exact private packet",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "change-packet",
+            "with": {
+              "result": "{{ nodes.evaluate.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 175
+        }
+      },
+      {
+        "id": "report",
+        "kind": "tool",
+        "title": "Render the exact private report",
+        "config": {
+          "tool": "playbooks.render",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "message": "verified-handoff",
+            "with": {
+              "result": "{{ nodes.evaluate.output.result }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 175
+        }
+      },
+      {
+        "id": "honesty",
+        "kind": "tool",
+        "title": "Check the handoff coverage and outcome wording",
+        "config": {
+          "tool": "playbooks.run_check",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "check": "honest_handoff",
+            "text": "{{ nodes.report.output.body }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 350
+        }
+      },
+      {
+        "id": "words_pass",
+        "kind": "condition",
+        "title": "Can the handoff go to its owner review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.honesty.output.pass }}",
+              "op": "is_true"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 350
+        }
+      },
+      {
+        "id": "write_plan",
+        "kind": "tool",
+        "title": "Save the complete private packet for review",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Website-health/{{ nodes.batch.output.id }}-v{{ nodes.batch.output.version }}/{{ nodes.evaluate.output.result.name }}",
+            "text": "{{ nodes.packet.output.body }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 350
+        }
+      },
+      {
+        "id": "review_plan",
+        "kind": "human",
+        "title": "Review the complete packet before deciding",
+        "config": {
+          "question": "Open the full private file in Files. Confirm the page evidence, exact old and proposed values, release operator and restore point.",
+          "details": "File {{ nodes.write_plan.output.path }} · revision {{ nodes.write_plan.output.version }} · SHA-256 {{ nodes.write_plan.output.sha256 }}",
+          "choices": [
+            {
+              "id": "accept",
+              "label": "Approve this exact revision"
+            },
+            {
+              "id": "hold",
+              "label": "Keep it private and pending"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 350
+        }
+      },
+      {
+        "id": "plan_site_now",
+        "kind": "tool",
+        "title": "Check the authorization again after owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.site.output.id }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 350
+        }
+      },
+      {
+        "id": "plan_same_site",
+        "kind": "condition",
+        "title": "Is the authorization unchanged after review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.plan_site_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.site.output.version }}"
+            },
+            {
+              "value": "{{ nodes.plan_site_now.output.state }}",
+              "op": "eq",
+              "to": "active"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 350
+        }
+      },
+      {
+        "id": "plan_file_now",
+        "kind": "tool",
+        "title": "Read the current private file metadata",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "id": "{{ nodes.write_plan.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 525
+        }
+      },
+      {
+        "id": "plan_same_file",
+        "kind": "condition",
+        "title": "Is this still the exact reviewed file revision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.plan_file_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.write_plan.output.version }}"
+            },
+            {
+              "value": "{{ nodes.plan_file_now.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.write_plan.output.sha256 }}"
+            },
+            {
+              "value": "{{ nodes.plan_file_now.output.path }}",
+              "op": "eq",
+              "to": "{{ nodes.write_plan.output.path }}"
+            },
+            {
+              "value": "{{ nodes.plan_file_now.output.state }}",
+              "op": "eq",
+              "to": "live"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 525
+        }
+      },
+      {
+        "id": "save_plan",
+        "kind": "tool",
+        "title": "Save the reviewed batch and exact file revision",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "approved_plan": "{{ nodes.evaluate.output.result.snapshot }}",
+              "customer": "{{ nodes.site.output.fields.customer }}",
+              "packet_artifact": "{{ nodes.write_plan.output }}"
+            }
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 525
+        }
+      },
+      {
+        "id": "move_plan",
+        "kind": "tool",
+        "title": "Record the reviewed lifecycle stage",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "approve"
+          }
+        },
+        "position": {
+          "x": 840,
+          "y": 525
+        }
+      },
+      {
+        "id": "write_report",
+        "kind": "tool",
+        "title": "Save the complete private report for review",
+        "config": {
+          "tool": "files.write",
+          "input": {
+            "path": "Website-health/{{ nodes.batch.output.id }}-v{{ nodes.batch.output.version }}/{{ nodes.evaluate.output.result.name }}",
+            "text": "{{ nodes.report.output.body }}"
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 525
+        }
+      },
+      {
+        "id": "review_report",
+        "kind": "human",
+        "title": "Review the complete report before deciding",
+        "config": {
+          "question": "Open the full private file in Files. Confirm the release receipt, exact page checks, open edits and authorized private handoff route.",
+          "details": "File {{ nodes.write_report.output.path }} · revision {{ nodes.write_report.output.version }} · SHA-256 {{ nodes.write_report.output.sha256 }}",
+          "choices": [
+            {
+              "id": "accept",
+              "label": "Approve this exact revision"
+            },
+            {
+              "id": "hold",
+              "label": "Keep it private and pending"
+            }
+          ]
+        },
+        "position": {
+          "x": 1400,
+          "y": 525
+        }
+      },
+      {
+        "id": "report_site_now",
+        "kind": "tool",
+        "title": "Check the authorization again after owner review",
+        "config": {
+          "tool": "objects.get",
+          "input": {
+            "id": "{{ nodes.site.output.id }}"
+          }
+        },
+        "position": {
+          "x": 0,
+          "y": 700
+        }
+      },
+      {
+        "id": "report_same_site",
+        "kind": "condition",
+        "title": "Is the authorization unchanged after review?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.report_site_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.site.output.version }}"
+            },
+            {
+              "value": "{{ nodes.report_site_now.output.state }}",
+              "op": "eq",
+              "to": "active"
+            }
+          ]
+        },
+        "position": {
+          "x": 280,
+          "y": 700
+        }
+      },
+      {
+        "id": "report_file_now",
+        "kind": "tool",
+        "title": "Read the current private file metadata",
+        "config": {
+          "tool": "files.get",
+          "input": {
+            "id": "{{ nodes.write_report.output.id }}"
+          }
+        },
+        "position": {
+          "x": 560,
+          "y": 700
+        }
+      },
+      {
+        "id": "report_same_file",
+        "kind": "condition",
+        "title": "Is this still the exact reviewed file revision?",
+        "config": {
+          "rules": [
+            {
+              "value": "{{ nodes.report_file_now.output.version }}",
+              "op": "eq",
+              "to": "{{ nodes.write_report.output.version }}"
+            },
+            {
+              "value": "{{ nodes.report_file_now.output.sha256 }}",
+              "op": "eq",
+              "to": "{{ nodes.write_report.output.sha256 }}"
+            },
+            {
+              "value": "{{ nodes.report_file_now.output.path }}",
+              "op": "eq",
+              "to": "{{ nodes.write_report.output.path }}"
+            },
+            {
+              "value": "{{ nodes.report_file_now.output.state }}",
+              "op": "eq",
+              "to": "live"
+            }
+          ]
+        },
+        "position": {
+          "x": 840,
+          "y": 700
+        }
+      },
+      {
+        "id": "save_report",
+        "kind": "tool",
+        "title": "Save the reviewed batch and exact file revision",
+        "config": {
+          "tool": "objects.update",
+          "input": {
+            "id": "{{ nodes.batch.output.id }}",
+            "version": "{{ nodes.batch.output.version }}",
+            "fields": {
+              "verification": "{{ nodes.evaluate.output.result.snapshot }}",
+              "pages_reviewed": "{{ nodes.evaluate.output.result.url_count }}",
+              "changes_verified": "{{ nodes.evaluate.output.result.verified }}",
+              "changes_open": "{{ nodes.evaluate.output.result.open }}",
+              "handoff_artifact": "{{ nodes.write_report.output }}"
+            }
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 700
+        }
+      },
+      {
+        "id": "move_report",
+        "kind": "tool",
+        "title": "Record the reviewed lifecycle stage",
+        "config": {
+          "tool": "playbooks.move",
+          "input": {
+            "installation": "{{ settings.playbook }}",
+            "record": "{{ nodes.batch.output.id }}",
+            "event": "verify"
+          }
+        },
+        "position": {
+          "x": 1400,
+          "y": 700
+        }
+      },
+      {
+        "id": "stale",
+        "kind": "human",
+        "title": "The authorization or review file changed",
+        "config": {
+          "question": "Recheck the current engagement and file. Run a fresh review to approve the exact version.",
+          "details": "",
+          "choices": [
+            {
+              "id": "noted",
+              "label": "Return to the engagement"
+            }
+          ]
+        },
+        "position": {
+          "x": 0,
+          "y": 875
+        }
+      },
+      {
+        "id": "hold",
+        "kind": "end",
+        "title": "Stop before recording a change packet or handoff",
+        "config": {},
+        "position": {
+          "x": 280,
+          "y": 875
+        }
+      },
+      {
+        "id": "done",
+        "kind": "end",
+        "title": "The exact approved document is available for private handoff",
+        "config": {},
+        "position": {
+          "x": 560,
+          "y": 875
+        }
+      },
+      {
+        "id": "already",
+        "kind": "end",
+        "title": "There is no pending review for this record",
+        "config": {},
+        "position": {
+          "x": 840,
+          "y": 875
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "write_plan",
+        "to": "review_plan"
+      },
+      {
+        "from": "review_plan",
+        "to": "plan_site_now",
+        "port": "accept"
+      },
+      {
+        "from": "review_plan",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "plan_site_now",
+        "to": "plan_same_site"
+      },
+      {
+        "from": "plan_same_site",
+        "to": "plan_file_now",
+        "port": "yes"
+      },
+      {
+        "from": "plan_same_site",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "plan_file_now",
+        "to": "plan_same_file"
+      },
+      {
+        "from": "plan_same_file",
+        "to": "save_plan",
+        "port": "yes"
+      },
+      {
+        "from": "plan_same_file",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "save_plan",
+        "to": "move_plan"
+      },
+      {
+        "from": "move_plan",
+        "to": "done"
+      },
+      {
+        "from": "write_report",
+        "to": "review_report"
+      },
+      {
+        "from": "review_report",
+        "to": "report_site_now",
+        "port": "accept"
+      },
+      {
+        "from": "review_report",
+        "to": "hold",
+        "port": "hold"
+      },
+      {
+        "from": "report_site_now",
+        "to": "report_same_site"
+      },
+      {
+        "from": "report_same_site",
+        "to": "report_file_now",
+        "port": "yes"
+      },
+      {
+        "from": "report_same_site",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "report_file_now",
+        "to": "report_same_file"
+      },
+      {
+        "from": "report_same_file",
+        "to": "save_report",
+        "port": "yes"
+      },
+      {
+        "from": "report_same_file",
+        "to": "stale",
+        "port": "no"
+      },
+      {
+        "from": "save_report",
+        "to": "move_report"
+      },
+      {
+        "from": "move_report",
+        "to": "done"
+      },
+      {
+        "from": "start",
+        "to": "batch"
+      },
+      {
+        "from": "batch",
+        "to": "reviewable"
+      },
+      {
+        "from": "reviewable",
+        "to": "site",
+        "port": "yes"
+      },
+      {
+        "from": "reviewable",
+        "to": "already",
+        "port": "no"
+      },
+      {
+        "from": "site",
+        "to": "scope"
+      },
+      {
+        "from": "scope",
+        "to": "scope_pass"
+      },
+      {
+        "from": "scope_pass",
+        "to": "evaluate",
+        "port": "yes"
+      },
+      {
+        "from": "scope_pass",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "evaluate",
+        "to": "usable"
+      },
+      {
+        "from": "usable",
+        "to": "is_plan",
+        "port": "yes"
+      },
+      {
+        "from": "usable",
+        "to": "fix",
+        "port": "no"
+      },
+      {
+        "from": "fix",
+        "to": "hold",
+        "port": "noted"
+      },
+      {
+        "from": "is_plan",
+        "to": "packet",
+        "port": "yes"
+      },
+      {
+        "from": "is_plan",
+        "to": "report",
+        "port": "no"
+      },
+      {
+        "from": "packet",
+        "to": "write_plan"
+      },
+      {
+        "from": "report",
+        "to": "honesty"
+      },
+      {
+        "from": "honesty",
+        "to": "words_pass"
+      },
+      {
+        "from": "words_pass",
+        "to": "write_report",
+        "port": "yes"
+      },
+      {
+        "from": "words_pass",
+        "to": "hold",
+        "port": "no"
+      },
+      {
+        "from": "stale",
+        "to": "hold",
+        "port": "noted"
+      }
+    ],
+    "inputs": [
+      {
+        "id": "batch_id",
+        "label": "Release batch record ID",
+        "kind": "text",
+        "required": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+format: 1
+id: website-seo-health-fix
+version: 0.1.0
+title: Website search health check with fixes
+summary: Review exact technical and content changes by URL, verify what the site operator released and prepare a private measured handoff.
+category: marketing
+publisher: {name: Chausar, id: chausar}
+licence: CC-BY-4.0
+languages: [en]
+currency: INR
+requires: {engine: ">=0.1", modules: [business, agents, workflows, outreach, dashboards, files]}
+parameters:
+  - {id: desk_name, kind: text, question: Who signs private notes about the site?, sample: Juniper Website Desk, shareable: false}
+  - {id: desk_mailbox, kind: connection, question: Which mailbox can prepare the first permissioned reply?, sample: con_desk, shareable: false}
+  - {id: batch_fee, kind: money, question: What fixed fee is written on this installation's standard batch quote?, sample: "6800"}
+  - {id: due_days, kind: integer, question: How many days may the customer take to pay the issued invoice?, default: 7}
+  - {id: tax_treatment, kind: select, question: Which GST treatment did your accountant confirm?, options: [none, igst, cgst_sgst], default: none}
+  - {id: tax_rate, kind: percent, question: What GST rate applies if relevant?, required: false, sample: "18"}
+  - {id: service_code, kind: text, question: Which service code has your accountant confirmed?, required: false, sample: "998399"}
+  - {id: reverse_charge, kind: boolean, question: Did your accountant confirm reverse charge?, default: false}
+permissions:
+  - id: first-reply-review
+    title: Approve each first reply
+    why: The site owner must have asked for the contact, and the desk owner sees the exact text and recipient.
+    rule: ask
+    tools: [outreach.start]
+  - id: invoice-review
+    title: Require review before issuing a batch invoice
+    why: The owner checks the earned fee and confirms it matches the accepted written scope.
+    rule: ask
+    tools: [money.invoice_issue]
+sources:
+  - {id: google-features, title: AI features and your website, publisher: Google Search Central, url: "https://developers.google.com/search/docs/appearance/ai-features", review_by: "2027-06-30", supports: The research cites ordinary search fundamentals and consistency between structured data and visible content.}
+  - {id: lighthouse, title: Lighthouse, publisher: GoogleChrome, url: "https://github.com/GoogleChrome/lighthouse", review_by: "2027-06-30", supports: The research identifies this Apache-2.0 tool for reproducible mobile lab observations.}
+  - {id: market-implementation, title: Technical SEO audit and fixes, publisher: Upwork Project Catalog, url: "https://www.upwork.com/services/product/marketing-technical-seo-audit-fixes-for-better-website-performance-1884548290818145463", review_by: "2027-06-30", supports: The supplied research uses this marketplace listing as evidence that audit and implementation are distinct work.}
+  - {id: audit-market, title: SEO audit services, publisher: Gaurav Tiwari, url: "https://gauravtiwari.org/services/seo-audit-services/", review_by: "2027-06-30", supports: "The supplied research records a fixed INR 25,000 audit-only vendor quote with GST included in December 2026. Reconfirm before quoting against it."}
+changes:
+  - "0.1.0: exact URL scope, prioritized review, release retest and private measured handoff."

@@ -1,0 +1,31 @@
+metrics:
+  - {id: pages_checked, title: Pages independently retested, definition: URL rows with repeat evidence in owner-reviewed batches., query: {type: sw_batch, where: [{field: state, op: in, value: [verified, delivered]}], measures: [{fn: sum, field: pages_reviewed, as: total}]}, unit: count, good: up}
+  - {id: changes_verified, title: Verified exact edits, definition: "Approved field changes with a matching independent after value.", query: {type: sw_batch, where: [{field: state, op: in, value: [verified, delivered]}], measures: [{fn: sum, field: changes_verified, as: total}]}, unit: count, good: up}
+  - {id: changes_open, title: Open approved edits in reviewed batches, definition: "Approved field changes whose repeat value still differs.", query: {type: sw_batch, where: [{field: state, op: in, value: [verified, delivered]}], measures: [{fn: sum, field: changes_open, as: total}]}, unit: count, good: down}
+  - {id: handoffs, title: Receipted private handoffs, definition: Batches the owner marked handed over against the reviewed artifact., query: {type: sw_batch, where: [{field: state, op: eq, value: delivered}], measures: [{fn: count, as: count}]}, unit: count, good: up}
+dashboards:
+  - id: search-health-desk
+    title: Website release and verification
+    pages:
+      - id: release-results
+        title: Retest and handoff
+        widgets:
+          - {id: pages, kind: stat, title: Pages retested, metric: pages_checked, layout: {x: 0, y: 0, w: 3, h: 2}}
+          - {id: verified, kind: stat, title: Verified edits, metric: changes_verified, layout: {x: 3, y: 0, w: 3, h: 2}}
+          - {id: open, kind: stat, title: Open edits, metric: changes_open, layout: {x: 6, y: 0, w: 3, h: 2}}
+          - {id: handed, kind: stat, title: Private handoffs, metric: handoffs, layout: {x: 9, y: 0, w: 3, h: 2}}
+improvement:
+  - id: compare-retests
+    cadence: monthly
+    reads: [pages_checked, changes_verified, changes_open, handoffs]
+    question: Which platform or capture issue repeatedly leaves approved edits open?
+    who: owner
+    may_change:
+      - Improve the capture checklist or agree a narrower scope and operator responsibility before future releases.
+  - id: time-the-service
+    cadence: quarterly
+    reads: [pages_checked, handoffs]
+    question: How much time do staging, restoration planning and review consume per route and platform?
+    who: owner
+    may_change:
+      - Replace sample effort and tool allocation with actual batch times and receipts before setting the next price.

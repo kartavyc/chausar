@@ -1,0 +1,72 @@
+channels:
+  - id: owner-inquiry
+    title: Site owners asking after a rebuild
+    why: A rebuild gives an identifiable list of old and new pages and a release owner.
+    steps:
+      - In an owner-run clinic or reply to an incoming request, use the fictional report to show the format and ask the buyer to name the affected URL.
+      - Record the supplied hostname, buying signal, reply address and date of the one-reply permission on a website audit introduction.
+    limits:
+      - Use only the address supplied for the inquiry. Close on withdrawal, and send no follow-up to silence.
+    messages: [first-reply, scope-quote]
+  - id: designer-referral
+    title: Introductions from small website studios
+    why: A studio can provide old-to-new route mappings and retain release control for its client.
+    steps:
+      - Ask the studio to obtain the site owner's permission before it shares a contact, and log the permission and exact site.
+      - In the intake review, check which editor and hosting controls the studio can actually use.
+    limits:
+      - Prepare one reply per website and supplied address. Share only fictional examples across clients.
+    messages: [first-reply]
+research:
+  - {id: exact-origin, step: Confirm the HTTPS origin and whether a rebuild changed hostnames., source: The site owner or authorized designer's intake notes., fills: [sw_intro.site_root, sw_site.site_root], rule: Ask the client to resolve conflicting origins before quoting.}
+  - {id: purchase-trigger, step: Record the affected landing page and when the buyer first noticed it., source: The permissioned inquiry and redacted owner notes., fills: [sw_intro.trigger_note, sw_site.trigger_note], rule: Keep suspected traffic loss separate from a verified baseline.}
+  - {id: opt-in, step: Confirm the name and supplied reply address and preserve the date and origin of consent., source: Owner inquiry or documented designer introduction., fills: [sw_intro.business_name, sw_intro.email, sw_intro.origin_kind, sw_intro.permission_ref], rule: Hold the introduction when the address or date is unclear.}
+qualification:
+  type: sw_site
+  rules:
+    - {id: exact-site, when: "not empty(fields.site_root)", points: 2, reason: Confirm the affected site origin.}
+    - {id: real-trigger, when: "not empty(fields.trigger_note)", points: 2, reason: The buyer can name a symptom or launch.}
+    - {id: credible-release, when: "not empty(fields.platform) and not empty(fields.operator_label)", points: 2, reason: The affected controls have a named release operator.}
+  disqualify:
+    - {id: prohibited-work, when: "in(fields.request_risk, ['purchased_links', 'doorway_pages', 'hidden_text', 'rank_promise', 'disputed_site'])", reason: Decline the requested result or site until an ordinary authorized scope is established.}
+  tiers:
+    - {id: fit, min: 6, action: "Quote a named and reversible page batch."}
+    - {id: scope-needed, min: 0, action: "Ask the owner to name the affected pages, platform and responsible operator."}
+process:
+  - id: first-contact
+    state: sw_site.inquiry
+    goal: Respond once and understand the site’s buying trigger.
+    actions: [Confirm the introduction's permission and review the first reply.]
+    owner: owner
+    messages: [first-reply]
+    exit: Scope after the buyer identifies the site and affected pages. Close on a prohibited request or opt-out.
+  - id: agree-release
+    state: sw_site.scoped
+    goal: Agree the exact boundary, accepted quote, authorized operator and private route.
+    actions: [Review the batch quote and map out edits the platform actually allows.]
+    owner: owner
+    messages: [scope-quote]
+    exit: Activate after written authority, platform, named operator and billing organization are recorded.
+  - id: complete-release
+    state: sw_site.active
+    goal: Release and verify one accepted batch.
+    actions: [Review the exact packet and verify the actual operator handoff.]
+    owner: owner
+    messages: [change-packet, verified-handoff]
+    exit: Continue on another separately agreed batch or close the engagement.
+onboarding:
+  type: sw_site
+  message: scope-quote
+  form:
+    - {field: site_root, label: What is the affected HTTPS site?, sample: "https://maplenook.example/", missing: Please supply the exact website origin.}
+    - {field: trigger_note, label: Which page changed and when?, sample: "The repairs page started receiving fewer visits after our rebuild.", missing: Please identify the page and what changed.}
+    - {field: platform, label: Which platform and edits are available?, sample: "WordPress with client developer managing routes.", missing: Please confirm the platform and the edits your operator can make.}
+    - {field: operator_label, label: Who can release an edit and restore it?, sample: Client web maintainer, missing: Please name the person or team with role-based write access.}
+    - {field: authority_ref, label: Where are the authorized URLs and private handoff agreed?, sample: "MN Scope A", missing: Please provide a reference to the dated written agreement., sensitive: true}
+  required:
+    - {id: backup-and-acceptance, what: "Accepted quote, protected routes, exact page purpose, who approves copy, and a tested restoration procedure.", why: A template edit can alter more than the page listed., how: Document these in the batch and the agreed URL manifest before requesting review., until: Keep the batch in collecting.}
+    - {id: comparable-capture, what: "Agreed response, crawl and mobile evidence methods, plus read access to optional Search Console captures.", why: A repeat observation must use the same URL population and comparable conditions., how: The authorized collector records method and source IDs with the captures., until: Hold edits when required crawl evidence is absent and leave optional measures unavailable.}
+retention:
+  - {id: thirty-day-recheck, type: sw_batch, when: "state == 'delivered'", every: once, action: "Agree a follow-up around day 30 to retest the same priority URLs and append a new dated capture under the same method."}
+upsell:
+  - {id: additional-templates, type: sw_batch, when: "state == 'delivered' and fields.changes_open == 0", every: once, action: "If the client requests another template group, scope new URLs and operator time and quote a separate batch."}

@@ -1,0 +1,117 @@
+steps:
+  - id: collect-introduction
+    title: Read the permissioned intake queue
+    owner: owner
+    consumes: [sw_intro.permission_ref, sw_intro.email]
+    produces: []
+    workflow: find-site-inquiries#review
+    approval: true
+    how: Reconcile the contact and site with the dated request. Review the recipient and exact first reply before permitting it to leave.
+    if_fails: Leave the introduction in the queue without sending. If consent was withdrawn after preparation, clear its permission reference and stop pending outreach.
+  - id: freeze-scope
+    title: Agree the release boundary and restore point
+    owner: owner
+    consumes: [sw_site.site_root]
+    produces: [sw_site.platform, sw_site.request_risk, sw_site.authority_ref, sw_site.operator_label, sw_site.customer, sw_batch.label, sw_batch.site, sw_batch.quote_ref, sw_batch.rollback_ref, sw_batch.scope_urls]
+    checks: [authorized_scope, inspect_release]
+    approval: true
+    how: Confirm domain authority and private delivery route, agree the exact URL manifest with protected routes and intended indexability, and verify the restoration procedure and billing scope before activation.
+    if_fails: Keep the engagement scoped. Decline a disputed domain, prohibited request or platform where the authorized operator cannot control the agreed edits.
+  - id: capture-baseline
+    title: Reconcile source and response evidence for each exact URL
+    owner: crawl-reviewer
+    consumes: [sw_batch.scope_urls, sw_site.platform]
+    produces: [sw_batch.baseline_capture]
+    workflow: review-site-batch#evaluate
+    how: Record UTC, crawl method, robots and sitemap references, then pair the source and response captures for each URL. Copy an observed excerpt, route status and chain, index directives, canonical declarations, sitemap membership and metadata. Add optional lab and Search Console references using the same definitions requested for retest.
+    if_fails: Ask the operator for the missing row or a better rendered capture. Keep the original evidence separate and withhold the exact draft until the required rows reconcile.
+  - id: review-change-plan
+    title: Approve the prioritized exact change packet
+    owner: owner
+    consumes: [sw_batch.baseline_capture, sw_batch.scope_urls, sw_batch.rollback_ref]
+    produces: [sw_batch.approved_plan, sw_batch.packet_artifact]
+    workflow: review-site-batch#review_plan
+    checks: [authorized_scope, inspect_release]
+    approval: true
+    how: Read source and response for every old and proposed value. Ask the copy reviewer to compare page intent and business evidence. Review P1 response and index directives first, P2 canonical and sitemap next and P3 metadata and headings last. Release the resulting private packet only to the confirmed operator.
+    if_fails: Choose hold when any value, restore point or authority is absent or disputed. If the approval becomes stale, abandon the batch and collect a fresh baseline.
+  - id: release-site-batch
+    title: Apply the reviewed site changes and check critical paths
+    owner: client
+    consumes: [sw_batch.approved_plan, sw_batch.rollback_ref]
+    produces: [sw_batch.release_ref, sw_batch.released_at]
+    checks: [inspect_release]
+    approval: true
+    how: Compare exact pre-release values with the packet. Stage or apply each approved group, smoke-test priority pages and protected routes on mobile, check the old URL destinations and inspect the crawl directives. Record release time, operator, receipt and smoke-test evidence.
+    if_fails: Stop on stale values, unintended directives, a broken path, unsupported settings or an unauthorized edit. Revert the affected group to the restored baseline and record the incident before rescoping.
+  - id: verify-site-release
+    title: Re-run the capture and review the measured handoff
+    owner: owner
+    consumes: [sw_batch.approved_plan, sw_batch.release_ref]
+    produces: [sw_batch.repeat_capture, sw_batch.verification, sw_batch.handoff_artifact, sw_batch.pages_reviewed, sw_batch.changes_verified, sw_batch.changes_open]
+    workflow: review-site-batch#review_report
+    checks: [honest_handoff, inspect_release]
+    approval: true
+    how: Re-run the agreed method on every listed route using independent source and response references. Record exact matches and open items. Confirm URL population and definition for Search Console and compare three lab runs per URL only under the same mobile protocol.
+    if_fails: Stop on a critical new regression and ask the operator to restore or correct it. Keep other open edits assigned and review the partial wording before any handoff.
+  - id: record-handoff
+    title: Transfer the exact reviewed handoff privately
+    owner: owner
+    consumes: [sw_batch.verification, sw_site.authority_ref]
+    produces: [sw_batch.delivery_ref]
+    checks: [inspect_release]
+    approval: true
+    how: Open the packet_artifact and handoff_artifact revisions recorded on the batch and compare the file hashes and contents to the approved versions. Share it and the matching approved packet through the authorized private route. Save a dated receipt and move the batch to delivered.
+    if_fails: Leave the batch verified and follow the owner's approved private route when it is available. If the content or access changed, review the packet or handoff again before transferring anything.
+  - id: review-earned-fee
+    title: Check the earned fixed fee against the quote
+    owner: owner
+    consumes: [sw_batch.delivery_ref, sw_batch.quote_ref, sw_batch.changes_open]
+    produces: []
+    workflow: bill-site-batch#review
+    approval: true
+    how: Check private handoff completion and the absence of open approved edits. Once the handoff month closes, inspect the draft against the accepted fee and tax before approving issue in Money.
+    if_fails: Keep the fee pending when the release was partial, the receipt is missing or the accepted quote differs. Resolve a scope or fee dispute with the client first.
+checks:
+  - id: authorized_scope
+    title: Site scope is active and its authorized operator is named
+    applies_to: sw_site
+    kind: rule
+    severity: block
+    rule: "state == 'active' and fields.request_risk == 'ordinary' and not empty(fields.authority_ref) and not empty(fields.operator_label) and not empty(fields.customer) and not empty(fields.platform)"
+    fail: Confirm the site authority, platform, release operator, scope and billing organization before review.
+  - id: honest_handoff
+    title: Handoff states measurement coverage and placement limits
+    applies_to: message
+    kind: rule
+    severity: block
+    rule: "contains(text, 'Coverage:') and contains(text, 'cannot establish search placement') and not any_of(lower(text), ['rank guarantee', 'top 3 ranking', 'number one ranking', '100% guaranteed'])"
+    fail: Include the observed coverage and attribution limit and remove promised outcomes.
+  - id: inspect_release
+    title: Review per-page evidence and release readiness
+    applies_to: sw_batch
+    kind: judge
+    severity: warn
+    rubric:
+      - Confirm each finding links to the specific source excerpt, response and scope. Compare robots rules, page directives and canonical values with the owner-supplied captures.
+      - Verify protected pages and the exact restore point. Compare wording to the written business source and confirm the authorized operator can apply each setting.
+      - Read exact approved and observed values. For measured changes confirm dates, coverage and methods, and check the authorized recipient before private delivery.
+    fail: Leave the batch in its current review state and resolve the mismatched page, claim or recipient.
+evidence:
+  - {id: source-and-response, kind: file, what: "Paired source excerpts and HTTP captures by URL, with shared crawl method, robots and sitemap snapshots.", proves: "Which route, directive and content values were seen before and after.", required_for: [capture-baseline, review-change-plan, verify-site-release]}
+  - {id: authority-and-rollback, kind: record, what: "Written scope, restore point, exact approved packet, operator release and durable private handoff reference.", proves: "What was authorized, what the operator applied and which artifact was handed back.", required_for: [freeze-scope, release-site-batch, record-handoff]}
+  - {id: measurement-sources, kind: file, what: "Dated mobile lab runs and owner-supplied Search Console observations if available.", proves: "Which sample and method support any reported changes.", required_for: [verify-site-release]}
+exceptions:
+  - {id: unreadable-or-large, when: "A route needs rendering or login, or the crawl exceeds the agreed manifest.", handled_by: owner, action: "Ask the authorized collector for the matching rendered evidence or agree a smaller bounded batch. Treat missing coverage as a stop for required evidence."}
+  - {id: stale-approval, when: "The live baseline, owner authority or release scope differs from the approved packet.", handled_by: owner, action: "Stop the affected work, preserve the earlier packet and re-collect exact values before issuing a new version."}
+  - {id: release-regression, when: "A priority route fails, a redirect loops or a protected route changes unexpectedly.", handled_by: owner, action: "Pause the release, restore the affected group if required, verify critical paths and record the incident and fresh evidence."}
+  - {id: platform-limit, when: A locked builder or theme prevents an approved edit., handled_by: owner, action: "Keep that edit open, ask the authorized developer to assess the setting, and get separate consent for any scope change."}
+  - {id: comparison-gap, when: "The lab method, property or URL population differs or an export is unavailable.", handled_by: crawl-reviewer, action: "Keep comparison unavailable and ask the operator for matched evidence. Report the exact field checks independently."}
+  - {id: placement-complaint, when: The buyer asks why placement or enquiries did not improve., handled_by: owner, action: "Review affected URLs, dates and the comparable observations together, then agree whether a later check would answer the remaining question."}
+  - {id: revoked-route, when: The owner withdraws authority or the private recipient no longer matches the agreement., handled_by: owner, action: "Close the engagement, clear the original introduction permission and cancel any queued reply. Preserve the private evidence under the agreed retention terms."}
+first_delivery:
+  - Log a permissioned inquiry and review the exact reply and proposed website batch.
+  - Agree the URL manifest, protected routes, operator, backup and private delivery route and pair the original captures by URL.
+  - Review the entire exact plan before releasing it and ask the operator for the release receipt and smoke-test evidence.
+  - Compare independent repeat evidence to the precise plan and show verified and open results before private handoff.
+  - Record the actual handoff and confirm the earned fee against the accepted quote in Money.
