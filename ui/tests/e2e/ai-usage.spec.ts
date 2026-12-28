@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { expect, KEYS, test } from "./fixtures";
-import type { Agent } from "../../src/contracts";
+import type { Agent, Ops } from "../../src/contracts";
 
 for (const width of [1280, 390]) {
   test("AI usage scopes actual costs, dates, model and CSV " + width, async ({ fresh: app, page }, info) => {
@@ -72,3 +72,67 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole("button", { name: "Download CSV" })).toHaveCount(0);
   });
 }
+
+test("model-only workflow steps have their own usage after restart while agent steps stay with the agent", async ({
+  fresh: app,
+  page,
+}) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good });
+  const ws = await app.workspace("Studio usage");
+  const call = <Op extends keyof Ops>(op: Op, input: Ops[Op]["input"]) =>
+    app.call(op, input, ws) as Promise<Ops[Op]["output"]>;
+  const agent = (await call("agents.list", {}))[0]!;
+  const saved = await call("workflows.save", {
+    title: "Draft and review",
+    definition: {
+      nodes: [
+        { id: "start", kind: "trigger", config: { on: "manual" } },
+        {
+          id: "draft",
+          kind: "model",
+          config: { agent_id: agent.id, prompt: "Draft one line about red paper." },
+        },
+        {
+          id: "review",
+          kind: "agent",
+          config: { agent_id: agent.id, prompt: "Review one line about red paper." },
+        },
+        { id: "finish", kind: "end", config: { result: "Done" } },
+      ],
+      edges: [
+        { from: "start", to: "draft" },
+        { from: "draft", to: "review" },
+        { from: "review", to: "finish" },
+      ],
+    },
+  });
+  await call("workflows.publish", { id: saved.id, version: saved.version, hash: saved.hash });
+  const run = await call("workflows.run", { id: saved.id, input: {} });
+  await expect
+    .poll(() => call("workflows.run_get", { id: run.id }), { timeout: 15000 })
+    .toMatchObject({ state: "done" });
+  await app.restart();
+  const span = { from: Date.now() - 3600000, to: Date.now() + 60000, workspace_id: ws };
+  const rows = await call("usage.summary", { ...span, by: "agent" });
+  const counted = { turns: 1, runs: 1, tokens_in: 20, tokens_out: 10 };
+  expect(rows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ key: "@workflow-model", ...counted }),
+      expect.objectContaining({ key: agent.id, ...counted }),
+    ]),
+  );
+  expect(await call("usage.summary", { ...span, by: "day", agent_id: "@workflow-model" })).toMatchObject([
+    counted,
+  ]);
+  await app.open(page, "/settings/usage", ws);
+  await page.getByRole("radio", { name: "Agent", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Filter by " + agent.name, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Filter by Workflow model steps" }).click();
+  await expect(page.getByRole("button", { name: "Remove filter for Workflow model steps" })).toBeVisible();
+  const waiting = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download CSV" }).click();
+  const csv = readFileSync(await (await waiting).path(), "utf8");
+  expect(csv).toContain("Workflow model steps");
+  expect(csv).toContain(",1,1,20,0,10,");
+  expect(csv).not.toContain("@workflow-model");
+});
