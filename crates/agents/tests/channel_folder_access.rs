@@ -136,7 +136,7 @@ async fn filesystem_reads_are_bounded_and_skip_links_hidden_names_private_files_
     symlink(&outside, root.join("shortcut")).unwrap();
     symlink(root.join("brief.txt"), root.join("read-link.txt")).unwrap();
     fs::hard_link(outside.join("secret.txt"), root.join("hard-link.txt")).unwrap();
-    rustix::fs::mkfifoat(rustix::fs::CWD, root.join("pipe"), rustix::fs::Mode::RUSR).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(root.join("pipe")).status().unwrap().success());
     let agent = d.agent("Asha").await;
     let main = channel(&d, &agent, "Workshop").await;
     let folder = id(&share(&d, &main, &[&root]).await["folders"][0]);
@@ -176,6 +176,33 @@ async fn filesystem_reads_are_bounded_and_skip_links_hidden_names_private_files_
     let page = c.call(LIST, json!({"folder_id":folder})).await.unwrap();
     assert_eq!(page["entries"].as_array().unwrap().len(), 48);
     assert_eq!(page["truncated"], true);
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_volume_does_not_disable_other_project_folders() {
+    let d = desk().await;
+    let project = Scratch::new();
+    let root = project.folder("Drafts");
+    let gone = project.folder("Removable");
+    fs::write(root.join("brief.txt"), CANARY).unwrap();
+    let agent = d.agent("Asha").await;
+    let main = channel(&d, &agent, "Workshop").await;
+    let grant = share(&d, &main, &[&root, &gone]).await;
+    let folder =
+        |name: &str| id(grant["folders"].as_array().unwrap().iter().find(|f| f["name"] == name).unwrap());
+    let (_, c) = active(&d, &main, &agent).await;
+    fs::remove_dir(&gone).unwrap();
+    let visible = c.call(DISCOVER, json!({})).await.unwrap();
+    assert_eq!(visible["folders"], json!([{"id":folder("Drafts"),"name":"Drafts"}]));
+    let item = |name: &str| json!({"folder_id":folder(name),"path":"brief.txt"});
+    assert_eq!(c.call(READ, item("Drafts")).await.unwrap()["text"], CANARY);
+    assert_eq!(
+        c.call(LIST, json!({"folder_id":folder("Drafts")})).await.unwrap()["entries"][0]["name"],
+        "brief.txt"
+    );
+    denied(&c, READ, item("Removable"), &["Removable"]).await;
+    denied(&c, LIST, json!({"folder_id":folder("Removable")}), &["Removable"]).await;
     d.k.shutdown().await;
 }
 

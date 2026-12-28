@@ -8,7 +8,21 @@ use chausar_kernel::{Code, Home};
 use chausar_providers::testkit::{Scripted, Step, answer, call, fail};
 use common::{Desk, id, inside, text};
 use serde_json::{Value, json};
-use std::fs;
+use std::{fs, sync::Arc};
+
+async fn project_desk(brain: Arc<Scripted>, prior: Option<Desk>) -> Desk {
+    use chausar_kernel::{Clock, testkit};
+    let (home, clock, world) = if let Some(d) = prior {
+        (testkit::power_cut(&d.k).home(&d.k).await, d.clock, d.world)
+    } else {
+        (temp_home(), Clock::manual(testkit::START), Arc::new(common::World::default()))
+    };
+    let mut all = common::modules(&brain, &world);
+    all.push(Box::new(chausar_files::FilesModule::default()));
+    let k = testkit::open(home.clone(), clock.clone(), all);
+    k.start().await.unwrap();
+    Desk { k, home, clock, brain, world }
+}
 
 const DISCOVER: &str = "conversations.project_folders";
 const LIST: &str = "conversations.list_project_folder";
@@ -117,7 +131,7 @@ fn assert_no_bound_session(d: &Desk, channel: &str) {
 #[tokio::test(flavor = "multi_thread")]
 async fn project_results_and_paths_stay_in_the_current_model_turn() {
     let brain = Scripted::replying(|_| vec![answer("Acknowledged.")]);
-    let d = Desk::new(brain.clone()).await;
+    let d = project_desk(brain.clone(), None).await;
     let p = Project::new(&d).await;
     brain.then([
         call(DISCOVER, json!({})),
@@ -173,7 +187,7 @@ async fn project_results_and_paths_stay_in_the_current_model_turn() {
 #[tokio::test(flavor = "multi_thread")]
 async fn project_read_ask_and_deny_never_save_an_approval_or_its_arguments() {
     let brain = Scripted::replying(|_| vec![answer("Acknowledged.")]);
-    let d = Desk::new(brain.clone()).await;
+    let d = project_desk(brain.clone(), None).await;
     let p = Project::new(&d).await;
     for (rule, expected) in [("ask", Code::NotAllowedNow), ("deny", Code::Denied)] {
         let policy = d
@@ -212,7 +226,7 @@ async fn project_read_ask_and_deny_never_save_an_approval_or_its_arguments() {
 #[tokio::test(flavor = "multi_thread")]
 async fn restarting_after_a_project_read_uses_current_data_without_resuming_private_session() {
     let brain = Scripted::replying(|_| vec![answer("Acknowledged.")]);
-    let d = Desk::new(brain.clone()).await;
+    let d = project_desk(brain.clone(), None).await;
     let p = Project::new(&d).await;
     brain.then([call(READ, p.input()), Step::Hang]);
     let run = text(&d.say(&p.channel, "Read the current project sample.").await, "run_id");
@@ -226,7 +240,7 @@ async fn restarting_after_a_project_read_uses_current_data_without_resuming_priv
     let current = "sample after restart";
     fs::write(p.disk.root().join("sample-root-canary").join(FILE), current).unwrap();
     brain.then([call(READ, p.input()), answer("I checked the current sample.")]);
-    let d = d.crash().await;
+    let d = project_desk(brain.clone(), Some(d)).await;
     d.until(&run, "done").await;
     let seen = brain.last().unwrap();
     assert!(seen.session.is_none());
@@ -239,7 +253,7 @@ async fn restarting_after_a_project_read_uses_current_data_without_resuming_priv
 #[tokio::test(flavor = "multi_thread")]
 async fn errors_from_a_provider_after_project_access_do_not_keep_its_tool_exchange() {
     let brain = Scripted::replying(|_| vec![answer("Acknowledged.")]);
-    let d = Desk::new(brain.clone()).await;
+    let d = project_desk(brain.clone(), None).await;
     let p = Project::new(&d).await;
     brain.then([call(READ, p.input()), fail(Code::InvalidInput, CONTENT)]);
     let run = text(&d.say(&p.channel, "Read the project.").await, "run_id");

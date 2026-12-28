@@ -1,5 +1,5 @@
 use super::{recorded_roots, roots};
-use chausar_kernel::{Actor, Autonomy, Clock, Code, Ctx, Home, Kernel, Module, Role, testkit};
+use chausar_kernel::{Actor, Autonomy, Clock, Code, Ctx, Home, Module, Role, testkit};
 use chausar_providers::testkit::Scripted;
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
@@ -70,6 +70,7 @@ async fn only_the_direct_host_owner_can_see_or_change_grants() {
             Actor::Workflow {
                 workflow_id: "workflow_fixture".into(),
                 run_id: "run_fixture".into(),
+                step: None,
                 reach: None,
             },
             Some(ws),

@@ -25,14 +25,14 @@ fn visible(name: &str) -> bool {
         || name.len() > 240
         || name.starts_with('.')
         || name != name.trim()
-        || name.contains(['/', '\\', ':', '"'])
+        || name.contains(['/', '\\', ':'])
         || name
             .chars()
             .any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
     {
         return false;
     }
-    let name = name.to_ascii_lowercase();
+    let name = name.to_uppercase().to_lowercase();
     !matches!(
         name.as_str(),
         "private"
@@ -132,6 +132,19 @@ fn visible_stat(stat: &Stat) -> bool {
     stat.st_flags & UF_HIDDEN == 0
 }
 
+#[cfg(target_os = "macos")]
+fn check_name(file: &File, root: &Root, relative: &str) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+
+    // A case-insensitive volume can resolve alternate spellings. Require the spelling
+    // from the directory entry and reject an ancestor renamed away during the walk.
+    let actual = fs::getpath(file).map_err(|_| unavailable())?;
+    if actual.as_bytes() != root.path.join(relative).as_os_str().as_bytes() {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
 fn entry_kind(stat: &Stat, dev: u64) -> Option<Kind> {
     if i128::from(stat.st_dev) != i128::from(dev) || !visible_stat(stat) {
         return None;
@@ -153,12 +166,15 @@ fn directory(root: &Root, path: &str) -> Result<File> {
         dir = open_beneath(&dir, path, DIRECTORY)?;
     }
     #[cfg(target_os = "macos")]
-    for part in path.split('/') {
-        dir = open_beneath(&dir, part, DIRECTORY)?;
-        let stat = fs::fstat(&dir).map_err(|_| unavailable())?;
-        if !matches!(entry_kind(&stat, root.dev), Some(Kind::Directory)) {
-            return Err(unavailable());
+    {
+        for part in path.split('/') {
+            dir = open_beneath(&dir, part, DIRECTORY)?;
+            let stat = fs::fstat(&dir).map_err(|_| unavailable())?;
+            if !matches!(entry_kind(&stat, root.dev), Some(Kind::Directory)) {
+                return Err(unavailable());
+            }
         }
+        check_name(&dir, root, path)?;
     }
     Ok(dir)
 }
@@ -229,6 +245,8 @@ fn small_file(root: &Root, path: &str) -> Result<(File, Metadata)> {
     {
         return Err(unavailable());
     }
+    #[cfg(target_os = "macos")]
+    check_name(&file, root, path)?;
     Ok((file, meta))
 }
 

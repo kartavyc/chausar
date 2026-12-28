@@ -116,14 +116,24 @@ fn grant(c: &Ctx, tool: Option<&str>, final_policy: bool) -> Result<Grant> {
     .map_err(|_| unavailable())
 }
 
-fn check_disk_grant(c: &Ctx, prior: &Grant) -> Result<()> {
+// Do not let a disconnected volume disable the other shared folders. Planned
+// and delivered reads must still refer to the original, unchanged grant.
+fn disk_grant(c: &Ctx, prior: &Grant) -> Result<Grant> {
     let ws = c.workspace().map_err(|_| unavailable())?;
     c.read(|db| {
         let tx = db.unchecked_transaction()?;
-        if !prior.same_roots(&roots(&tx, ws, &prior.channel)?) {
-            return Err(unavailable());
+        let visible = roots(&tx, ws, &prior.channel)?;
+        for root in &visible {
+            let saved = prior.root(&root.id)?;
+            if root.path != saved.path
+                || root.dev != saved.dev
+                || root.ino != saved.ino
+                || root.name != saved.name
+            {
+                return Err(unavailable());
+            }
         }
-        Ok(())
+        Ok(Grant { channel: prior.channel.clone(), turn: prior.turn, roots: visible })
     })
     .map_err(|_| unavailable())
 }
@@ -181,9 +191,11 @@ async fn with_grant<T: Send + 'static>(
     let disk_ctx = c.clone();
     let (prior, output) = tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        check_disk_grant(&disk_ctx, &prior)?;
-        let output = work(&prior)?;
-        check_disk_grant(&disk_ctx, &prior)?;
+        let visible = disk_grant(&disk_ctx, &prior)?;
+        let output = work(&visible)?;
+        if !visible.matches(&disk_grant(&disk_ctx, &prior)?) {
+            return Err(unavailable());
+        }
         Ok::<_, chausar_kernel::Error>((prior, output))
     })
     .await
