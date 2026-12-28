@@ -106,15 +106,22 @@ for (const role of ["member", "owner"] as const) {
 
     if (!invitation.url) throw new Error("The engine did not return an invitation link.");
     await page.goto(invitation.url);
-    const paired = page.waitForResponse((response) => response.url() === `${app.url}/api/pair`);
+    // The app navigates immediately after pairing. Keep the local API response
+    // available for denial checks even after the initial document is gone.
+    let token: string | undefined;
+    await page.route(`${app.url}/api/pair`, async (route) => {
+      const response = await route.fetch();
+      const { ok } = (await response.json()) as { ok?: { token: string } };
+      token = ok?.token;
+      await route.fulfill({ response });
+    });
     await page.getByRole("button", { name: "Join server", exact: true }).click();
-    const { ok } = (await (await paired).json()) as { ok?: { token: string } };
-    if (!ok?.token) throw new Error("The test device did not pair with the local engine.");
+    await expect.poll(() => Boolean(token)).toBe(true);
     const call = (op: string, input = {}) =>
       fetch(`${app.url}/api/op/${op}`, {
         method: "POST",
         headers: {
-          authorization: `Bearer ${ok.token}`,
+          authorization: `Bearer ${token}`,
           "content-type": "application/json",
           "x-chausar-workspace": workspace,
         },
