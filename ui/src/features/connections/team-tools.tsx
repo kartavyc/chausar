@@ -35,7 +35,7 @@ export function TeamTools() {
                 key={policy.id}
                 title={policy.title}
                 sub={
-                  policy.selected === null
+                  policy.selected == null
                     ? t("All offered tools allowed")
                     : t("{n} tool choices", { n: policy.selected.length })
                 }
@@ -77,7 +77,7 @@ function EditTeamTools({
 }) {
   const client = useQueryClient();
   const [chosen, setChosen] = useState(() => initialTeamChoices(policy));
-  const [reset, setReset] = useState(policy.selected === null);
+  const [reset, setReset] = useState(policy.selected == null);
   const save = useAction("mcp.set_team_tools", {
     quiet: true,
     onSuccess: () => {
