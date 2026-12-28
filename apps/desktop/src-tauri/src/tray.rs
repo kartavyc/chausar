@@ -51,8 +51,10 @@ impl Snapshot {
 #[derive(Default)]
 struct MenuState {
     snapshot: Option<Snapshot>,
+    last_checked: Option<Instant>,
     generation: u64,
     hindi: bool,
+    dirty: bool,
 }
 
 struct ComputerMenu {
@@ -66,7 +68,7 @@ fn text(hindi: bool, en: &'static str, hi: &'static str) -> &'static str {
 }
 
 pub fn install(app: &AppHandle, ask: MenuItem<Wry>) -> tauri::Result<Submenu<Wry>> {
-    let list = Submenu::with_id(app, "tray-computer", "Computer Use sessions unavailable", false)?;
+    let list = Submenu::with_id(app, "tray-computer", "Computer use sessions unavailable", false)?;
     app.manage(ComputerMenu { list: list.clone(), ask, state: Mutex::default() });
     Ok(list)
 }
@@ -74,17 +76,22 @@ pub fn install(app: &AppHandle, ask: MenuItem<Wry>) -> tauri::Result<Submenu<Wry
 impl ComputerMenu {
     fn heading(&self, state: &MenuState) {
         let title = match state.snapshot.as_ref() {
-            None => text(state.hindi, "Computer Use sessions unavailable", "कंप्यूटर उपयोग के सत्र उपलब्ध नहीं हैं"),
+            None => text(state.hindi, "Computer use sessions unavailable", "कंप्यूटर उपयोग के सत्र उपलब्ध नहीं हैं"),
             Some(s) if s.reading.sessions.is_empty() => {
-                text(state.hindi, "No active Computer Use sessions", "कंप्यूटर उपयोग का कोई सक्रिय सत्र नहीं है")
+                text(state.hindi, "No active computer use sessions", "कंप्यूटर उपयोग का कोई सक्रिय सत्र नहीं है")
             }
-            Some(_) => text(state.hindi, "Computer Use sessions", "कंप्यूटर उपयोग के सत्र"),
+            Some(_) => text(state.hindi, "Computer use sessions", "कंप्यूटर उपयोग के सत्र"),
         };
         let _ = self.list.set_text(title);
     }
 
-    fn replace(&self, app: &AppHandle, next: Option<Snapshot>) -> tauri::Result<()> {
+    fn replace(&self, app: &AppHandle, next: Option<Snapshot>, checked: Instant) -> tauri::Result<()> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // A poll already in flight cannot bring back rows after a newer check cleared them.
+        if state.last_checked.is_some_and(|latest| checked < latest) {
+            return Ok(());
+        }
+        state.last_checked = Some(checked);
         let same = match (&state.snapshot, &next) {
             (None, None) => true,
             (Some(before), Some(after)) => {
@@ -92,11 +99,12 @@ impl ComputerMenu {
             }
             _ => false,
         };
-        if same {
+        if same && !state.dirty {
             state.snapshot = next;
             return Ok(());
         }
         state.snapshot = None;
+        state.dirty = true;
         state.generation = state.generation.wrapping_add(1);
         self.list.set_enabled(false)?;
         self.heading(&state);
@@ -112,15 +120,16 @@ impl ComputerMenu {
             self.list.set_enabled(!snapshot.reading.sessions.is_empty())?;
         }
         state.snapshot = next;
+        state.dirty = false;
         self.heading(&state);
         Ok(())
     }
 
-    fn selected(&self, id: &str) -> Option<(Arc<Conn>, u64, Session)> {
+    fn selected(&self, app: &AppHandle, id: &str) -> Option<(Arc<Conn>, u64, Session)> {
         let (generation, index) = id.strip_prefix(SESSION_ITEM)?.split_once('-')?;
         let state = self.state.lock().ok()?;
         let snapshot = state.snapshot.as_ref()?;
-        if generation.parse::<u64>().ok()? != state.generation || snapshot.checked.elapsed() >= MAX_AGE {
+        if generation.parse::<u64>().ok()? != state.generation || !snapshot.current(app) {
             return None;
         }
         let session = snapshot.reading.sessions.get(index.parse::<usize>().ok()?)?.clone();
@@ -170,7 +179,7 @@ pub fn observe(app: &AppHandle, connection: Option<Arc<Conn>>, status: Option<&V
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         let next = next.filter(|s| s.current(&a));
-        let _ = a.state::<ComputerMenu>().replace(&a, next);
+        let _ = a.state::<ComputerMenu>().replace(&a, next, checked);
     });
 }
 
@@ -184,7 +193,7 @@ fn expire(app: &AppHandle) {
         let _ = app.run_on_main_thread(move || {
             let menu = a.state::<ComputerMenu>();
             if expired(&a, &menu) {
-                let _ = menu.replace(&a, None);
+                let _ = menu.replace(&a, None, Instant::now());
             }
         });
     }
@@ -194,34 +203,41 @@ pub fn open_session(app: &AppHandle, id: &str) -> bool {
     if !id.starts_with(SESSION_ITEM) {
         return false;
     }
-    let Some((connection, starts, session)) = app.state::<ComputerMenu>().selected(id) else { return true };
+    let Some((connection, starts, session)) = app.state::<ComputerMenu>().selected(app, id) else {
+        return true;
+    };
     let id = id.to_owned();
     let app = app.clone();
     std::thread::spawn(move || {
+        let checked = Instant::now();
         let engine = app.state::<Arc<Engine>>();
         let valid = engine.while_connected(&connection, || ()).is_some()
             && engine
                 .call("computer.sessions", json!({}))
                 .and_then(|status| reading(&engine, &connection, &status))
                 .is_some_and(|current| current.contains(starts, &session));
+        let finished = Instant::now();
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
             let menu = a.state::<ComputerMenu>();
-            if menu.selected(&id).is_none() {
+            if menu.selected(&a, &id).is_none() {
                 return;
             }
-            if valid && open(&a, &connection, json!({"workspace": session.workspace})) {
+            if valid
+                && checked.elapsed() < MAX_AGE
+                && open(&a, &connection, json!({"workspace": session.workspace}))
+            {
                 return;
             }
-            let _ = menu.replace(&a, None);
+            let _ = menu.replace(&a, None, finished);
             let hindi = menu.state.lock().unwrap_or_else(|e| e.into_inner()).hindi;
             a.dialog()
                 .message(text(
                     hindi,
-                    "That session is no longer available. Open the tray again to check current sessions.",
-                    "वह सत्र अब उपलब्ध नहीं है। मौजूदा सत्र देखने के लिए ट्रे फिर से खोलें।",
+                    "Could not open this session. Open the tray again to check current sessions.",
+                    "यह सत्र नहीं खुल सका। मौजूदा सत्र देखने के लिए ट्रे फिर से खोलें।",
                 ))
-                .title(text(hindi, "Computer Use", "कंप्यूटर उपयोग"))
+                .title(text(hindi, "Computer use", "कंप्यूटर उपयोग"))
                 .kind(MessageDialogKind::Info)
                 .show(|_| {});
         });
