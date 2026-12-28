@@ -1190,12 +1190,7 @@ impl Ctx {
         use std::sync::atomic::Ordering;
         let needs_yes = self.yes.is_some() && !self.held.load(Ordering::Relaxed);
         let write = |tx: &crate::db::Tx| {
-            if let Some(door) = &self.person_door {
-                door.check_current(self, tx)?;
-            }
-            if let Some(check) = &self.write_check {
-                check(tx)?;
-            }
+            self.check_write_access(tx)?;
             if needs_yes {
                 self.hold_to_yes(tx)?;
             }
@@ -1208,12 +1203,43 @@ impl Ctx {
         out
     }
 
+    fn check_write_access(&self, db: &Connection) -> Result<()> {
+        if let Some(door) = &self.person_door {
+            door.check_current(self, db)?;
+        }
+        if let Some(check) = &self.write_check {
+            check(db)?;
+        }
+        Ok(())
+    }
+
+    /// Permission to act can change even after the first write spent an approval.
+    /// Check each new action, leaving settlement of an existing receipt independent.
+    pub(crate) fn check_action(&self, db: &Connection) -> Result<()> {
+        self.check_write_access(db)?;
+        if let Some(id) = self.approval() {
+            approval::check_revoked(db, id)?;
+        }
+        if !matches!(self.actor, Actor::Owner | Actor::Person { .. })
+            && let Some(ws) = self.workspace.as_deref()
+            && crate::hold::is_held(db, ws)?
+        {
+            return Err(crate::hold::asleep(ws));
+        }
+        Ok(())
+    }
+
     /// Right before an act outside Chausar's own data that is not [`Ctx::external`] (a click on a
     /// page, a key in a window, a command): every record the owner's yes was tied to is as it was,
     /// or nothing is done. After it, what the act changes no longer counts against the yes.
     pub fn before_acting(&self) -> Result<()> {
         if self.yes.is_some() {
-            self.k.db().write_as(&self.actor.to_string(), |tx| self.hold_first(tx))?;
+            self.k.db().write_as(&self.actor.to_string(), |tx| {
+                self.check_action(tx)?;
+                self.hold_first(tx)
+            })?;
+        } else {
+            self.read(|db| self.check_action(db))?;
         }
         self.acting();
         Ok(())
@@ -1238,6 +1264,7 @@ impl Ctx {
     /// its own. Nothing to check outside a yes.
     pub fn hold_to_yes(&self, tx: &crate::db::Tx) -> Result<()> {
         let Some(id) = &self.yes else { return Ok(()) };
+        approval::check_revoked(tx, id)?;
         let Ok(a) = crate::approval::get(tx, id) else { return Ok(()) };
         crate::shown::hold(&self.k, tx, &a.workspace_id, &a.facts)
     }
@@ -1448,7 +1475,7 @@ impl Ctx {
         if door.is_some() {
             run.person_door = door.clone();
         }
-        let out = run.dispatch(&spec, source, input).await;
+        let out = run.dispatch(&spec, source, input, false).await;
         let out = match door {
             Some(door) => crate::people::answer(&run, name, &door, out),
             None => out,
@@ -1713,7 +1740,7 @@ impl Ctx {
         crate::saved_signins::check_indirect(name, &input)?;
         self.awake()?;
         let (spec, source) = self.resolve(name).await?;
-        self.dispatch(&spec, source, input).await
+        self.dispatch(&spec, source, input, true).await
     }
 
     async fn dispatch(
@@ -1721,11 +1748,15 @@ impl Ctx {
         spec: &ToolSpec,
         source: Option<Arc<dyn ToolSource>>,
         input: Value,
+        approved_call: bool,
     ) -> Result<Value> {
         // Asked again at the last moment, for every way here: an approved call comes straight to
         // this, and looking things up for an ordinary one can take a while.
         self.may_change(spec, &source, &input).await?;
         let work = async {
+            if approved_call {
+                approval::begin_dispatch(self, spec)?;
+            }
             match source {
                 Some(s) => s.call(self, &spec.name, input).await,
                 None => {

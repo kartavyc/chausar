@@ -7,7 +7,7 @@ use crate::error::{Code, Error, Result};
 use crate::event::NewEvent;
 use crate::job::{JobCtx, JobHandler, NewJob, Outcome};
 use crate::kernel::{Actor, Ctx, Kernel};
-use crate::op::{Effect, Facts};
+use crate::op::{Effect, Facts, ToolSpec};
 use crate::policy::{self, Decision, Limits, PolicyInput, Question, Rule, Scope};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -18,6 +18,9 @@ use std::fs::{File, TryLockError};
 use tokio_util::sync::CancellationToken;
 
 pub mod native;
+
+pub const TOOL_DISPATCHED: &str = "tool_approval_dispatched";
+pub const TOOL_REVOKED_WHILE_RUNNING: &str = "tool_approval_revoked_while_running";
 
 crate::machine! {
     /// A question only the owner can answer.
@@ -542,6 +545,44 @@ async fn run_approved(ctx: &Ctx, req: &Approval) -> Result<Value> {
     ctx.call_unchecked(&req.tool, req.input.clone()).await
 }
 
+fn was_revoked(c: &Connection, id: &str) -> Result<bool> {
+    Ok(c.query_row(
+        "SELECT EXISTS (
+            SELECT 1 FROM approvals a JOIN events e ON e.workspace_id=a.workspace_id AND e.entity_id=a.id
+            WHERE a.id=? AND e.topic='approvals' AND e.kind=?
+        )",
+        params![id, TOOL_REVOKED_WHILE_RUNNING],
+        |r| r.get(0),
+    )?)
+}
+
+fn revoked() -> Error {
+    Error::new(Code::Denied, "This piece of work may not use that tool.")
+}
+
+pub(crate) fn check_revoked(c: &Connection, id: &str) -> Result<()> {
+    if was_revoked(c, id)? {
+        return Err(revoked());
+    }
+    Ok(())
+}
+
+/// Cross the dispatch boundary in the same database writer that takes back tool grants.
+pub(crate) fn begin_dispatch(ctx: &Ctx, spec: &ToolSpec) -> Result<()> {
+    let Some(id) = ctx.approval() else { return Ok(()) };
+    ctx.k.db().write_as(&ctx.actor.to_string(), |tx| {
+        let req = get(tx, id)?;
+        if req.state != ApprovalState::Approved || req.tool != spec.name {
+            return Err(revoked());
+        }
+        check_revoked(tx, id)?;
+        if matches!(req.actor, Actor::Agent { .. }) {
+            tx.emit(NewEvent::new(&req.workspace_id, "approvals", TOOL_DISPATCHED, id, json!({})))?;
+        }
+        Ok(())
+    })
+}
+
 /// Whether the owner's yes to an earlier call answers for this one too, and if so, uses it up.
 pub(crate) fn still_covers(
     tx: &Tx,
@@ -552,7 +593,7 @@ pub(crate) fn still_covers(
     now: &Facts,
 ) -> Result<bool> {
     let Ok(req) = get(tx, id) else { return Ok(false) };
-    let given = matches!(req.state, ApprovalState::Approved | ApprovalState::Done);
+    let given = matches!(req.state, ApprovalState::Approved | ApprovalState::Done) && !was_revoked(tx, id)?;
     // Tied to people, or else to the very same record: setting it up and doing it may name different
     // records (the conversation, the message), but never different people.
     let someone = now.everyone().next().is_some();
@@ -624,6 +665,13 @@ async fn finish(k: &Kernel, req: Approval, recovery: Option<&RecoverCommittedApp
             (Some(recovery), Ok(result)) => Ok((recovery.1)(tx, &get(tx, &req.id)?)?.unwrap_or(result)),
             // Leave the approval available for startup to check its proof or recheck the request.
             (Some(_), Err(e)) if k.stopping().is_cancelled() => return Err(e),
+            // Shutdown can cut off the reply after the action began. Recovery keeps this
+            // revoked approval uncertain rather than claiming that cancellation stopped it.
+            (_, Err(e))
+                if e.code == Code::Cancelled && k.stopping().is_cancelled() && was_revoked(tx, &req.id)? =>
+            {
+                return Err(e);
+            }
             (_, out) => out,
         };
         complete(tx, &req.id, &out)

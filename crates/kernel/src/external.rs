@@ -166,14 +166,8 @@ impl Ctx {
         Fut: Future<Output = Dispatch>,
     {
         let ws = self.workspace_opt();
-        // Nothing reaches outside from a held workspace unless a person does it (`hold`).
-        if let Some(w) = ws.as_deref()
-            && !matches!(self.actor, crate::Actor::Owner | crate::Actor::Person { .. })
-            && self.read(|c| crate::hold::is_held(c, w))?
-        {
-            return Err(crate::hold::asleep(w));
-        }
         let prepared = self.k.db().write_as(&self.actor.to_string(), |tx| {
+            self.check_action(tx)?;
             let old = tx
                 .query_row("SELECT * FROM receipts WHERE coalesce(workspace_id,'')=coalesce(?,'') AND key=?", params![ws, key], load)
                 .optional()?;
@@ -219,7 +213,9 @@ impl Ctx {
             .await
             .map_err(|e| Error::internal(e.to_string()))
             .and_then(|r| r);
-        if let Err(e) = marked {
+        // The recovery mark can take time. If permission changed while it was
+        // being written, the callback has not run and we can prove a failure.
+        if let Err(e) = marked.and_then(|()| self.read(|db| self.check_action(db))) {
             self.k.db().write_as(&self.actor.to_string(), |tx| {
                 tx.advance::<ReceiptMachine>(&id, ReceiptEvent::Fail, Some(&e.message))
             })?;

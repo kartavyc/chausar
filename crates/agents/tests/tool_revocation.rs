@@ -3,7 +3,7 @@
 mod common;
 
 use chausar_agents::Agents;
-use chausar_kernel::{Clock, Code, Ctx, Effect, Error, Module, Op, Result, Setup, testkit};
+use chausar_kernel::{Clock, Code, Ctx, Effect, Error, Facts, Module, Op, Result, Setup, testkit};
 use chausar_providers::ProviderHub;
 use chausar_providers::runtime::{
     Capabilities, Ended, ModelInfo, OwnAct, OwnKind, Permit, Runtime, ToolHost, TurnEvent, TurnRequest,
@@ -77,6 +77,7 @@ struct Pause {
 
 struct TestModule {
     hub: Arc<ProviderHub>,
+    world: Arc<World>,
     ready: Pause,
     reading: Pause,
 }
@@ -100,6 +101,27 @@ impl Module for TestModule {
             }),
             |_: Ctx, _: Value| async { Err::<Value, _>(Error::internal("The removed tool dispatched.")) },
         );
+        let ready = self.ready.clone();
+        let world = self.world.clone();
+        s.ops.add(
+            Op::new(Effect::Send, "fixture.held_approval", "Send a sample").facts_in(move |ctx, _| {
+                let ready = ready.clone();
+                async move {
+                    if ctx.approval().is_some() {
+                        ready.entered.notify_one();
+                        ready.release.notified().await;
+                    }
+                    Facts::default()
+                }
+            }),
+            move |_: Ctx, _: Value| {
+                let world = world.clone();
+                async move {
+                    world.sent.fetch_add(1, SeqCst);
+                    Ok(json!({ "sample": true }))
+                }
+            },
+        );
         let reading = self.reading.clone();
         s.ops.add(Op::read("fixture.held_read", "Read a sample"), move |_: Ctx, _: Value| {
             let reading = reading.clone();
@@ -122,7 +144,12 @@ async fn desk(native: bool) -> (Desk, mpsc::UnboundedReceiver<Running>, Pause, P
         home.clone(),
         clock.clone(),
         vec![
-            Box::new(TestModule { hub: Arc::new(hub), ready: ready.clone(), reading: reading.clone() }),
+            Box::new(TestModule {
+                hub: Arc::new(hub),
+                world: world.clone(),
+                ready: ready.clone(),
+                reading: reading.clone(),
+            }),
             Box::new(Fixture(world.clone())),
             Box::new(Agents),
         ],
@@ -164,6 +191,17 @@ async fn search(host: &dyn ToolHost, name: &str) -> bool {
 
 async fn denied(host: &dyn ToolHost, name: &str, input: Value) {
     assert_eq!(host.call(name, input).await.unwrap_err().code, Code::Denied);
+}
+
+fn approval_job_is(d: &Desk, id: &Value, state: &str) -> bool {
+    let key = format!("approved:{}", id.as_str().unwrap());
+    d.k.db()
+        .read(|db| {
+            Ok(db
+                .prepare_cached("SELECT 1 FROM jobs WHERE dedupe=? AND state=?")?
+                .exists(rusqlite::params![key, state])?)
+        })
+        .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -286,17 +324,85 @@ async fn revoked_requests_cannot_be_approved_queued_or_created_from_a_held_prefl
             Ok(())
         })
         .unwrap();
-    testkit::eventually("stale approval job leaves the queue", || {
-        d.k.db()
-            .read(|db| {
-                Ok(db.prepare("SELECT 1 FROM jobs WHERE dedupe=? AND state='done'")?.exists([&key])?)
-            })
-            .unwrap()
-    })
-    .await;
+    testkit::eventually("stale approval job leaves the queue", || approval_job_is(&d, &queued, "done")).await;
     assert_eq!(d.world.sent.load(SeqCst), 0);
     turn.release.send(()).unwrap();
     d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claimed_approval_held_in_validation_cannot_dispatch_after_revocation() {
+    let (d, mut turns, validation, _) = desk(false).await;
+    let agent = agent(&d, json!(["fixture.find", "fixture.held_approval"]), "suggest").await;
+    let run = start(&d, &agent).await;
+    let turn = running(&mut turns, &run).await;
+    let approval = turn.tools.call("fixture.held_approval", json!({})).await.unwrap()["approval_id"].clone();
+    let answer = json!({"id":approval,"seen":testkit::seen(&approval),"approve":true});
+    assert_eq!(d.ok("approvals.answer", answer).await["state"], "approved");
+    timeout(DEADLINE, validation.entered.notified()).await.unwrap();
+    assert!(approval_job_is(&d, &approval, "running"));
+
+    d.ok("agents.update", json!({"id":agent,"tools":["fixture.find"]})).await;
+    let failed = d.ok("approvals.get", json!({"id":approval})).await;
+    assert_eq!(failed["state"], "failed");
+    assert_eq!(failed["result"]["code"], "denied");
+    d.ok("agents.update", json!({"id":agent,"tools":["fixture.find","fixture.held_approval"]})).await;
+    validation.release.notify_one();
+
+    testkit::eventually("revoked approval job finishes", || approval_job_is(&d, &approval, "done")).await;
+    assert_eq!(d.world.sent.load(SeqCst), 0);
+    assert_eq!(d.ok("approvals.get", json!({"id":approval})).await["result"], failed["result"]);
+    turn.release.send(()).unwrap();
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_revoked_approval_with_work_in_flight_keeps_its_outcome_and_never_replays() {
+    for interrupted in [false, true] {
+        let (d, mut turns, _, _) = desk(false).await;
+        let agent = agent(&d, json!(["fixture.find", "fixture.post"]), "suggest").await;
+        let run = start(&d, &agent).await;
+        let turn = running(&mut turns, &run).await;
+        let approval = turn
+            .tools
+            .call("fixture.post", json!({"to":"Sample reader","text":"Sample"}))
+            .await
+            .unwrap()["approval_id"]
+            .clone();
+        let answer = json!({"id":approval,"seen":testkit::seen(&approval),"approve":true});
+        assert_eq!(d.ok("approvals.answer", answer).await["state"], "approved");
+        testkit::eventually("sample receipt starts sending", || d.world.posted.load(SeqCst) == 1).await;
+        let receipt = d.ok("receipts.list", json!({})).await[0]["id"].clone();
+
+        d.ok("agents.update", json!({"id":agent,"tools":["fixture.find"]})).await;
+        assert_eq!(d.ok("approvals.get", json!({"id":approval})).await["state"], "approved");
+        assert_eq!(d.ok("receipts.get", json!({"id":receipt})).await["state"], "sending");
+        d.ok("agents.update", json!({"id":agent,"tools":["fixture.find","fixture.post"]})).await;
+        turn.release.send(()).unwrap();
+
+        let d = if interrupted {
+            d.crash().await
+        } else {
+            d.world.answers.store(true, SeqCst);
+            d
+        };
+        testkit::eventually("begun approval leaves the queue", || approval_job_is(&d, &approval, "done"))
+            .await;
+        let finished = d.ok("approvals.get", json!({"id":approval})).await;
+        let receipt = d.ok("receipts.get", json!({"id":receipt})).await;
+        if interrupted {
+            assert_eq!(finished["state"], "failed");
+            assert_eq!(finished["result"]["code"], "uncertain");
+            assert_eq!(receipt["state"], "uncertain");
+        } else {
+            assert_eq!(finished["state"], "done");
+            assert_eq!(finished["result"]["answer"]["reference"], "ref-1");
+            assert_eq!(receipt["state"], "confirmed");
+        }
+        assert_eq!(receipt["attempts"], 1);
+        assert_eq!(d.world.posted.load(SeqCst), 1);
+        d.k.shutdown().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
