@@ -26,6 +26,7 @@ import {
 import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
 import { useMay, useOwner } from "@/shell/role";
+import { fileWatchMissingNote, isFileWatch } from "./file-watch";
 import { Link } from "@/shell/router";
 import { CheckInSummary } from "./check-in-ai";
 import { EditRoutine } from "./edit";
@@ -107,6 +108,13 @@ function Recovery({ text, className = "" }: { text: string; className?: string }
   );
 }
 
+function failureNote(note?: string | null) {
+  const prefix = "Looking first did not work.";
+  if (!note?.startsWith(`${prefix} `)) return said(note);
+  const reason = note.slice(prefix.length + 1);
+  return `${t("Looking first did not work.")} ${fileWatchMissingNote(reason) ?? said(reason)}`;
+}
+
 function Detail({
   r,
   onEdit,
@@ -121,6 +129,7 @@ function Detail({
   const names = useNames();
   const event = eventWatch(r.check);
   const script = r.check?.script;
+  const watchesFiles = isFileWatch(r.check);
   const request = useRef<{ id: string; revision: string; key: string } | null>(null);
   const run = useAction("routines.run_now", {
     onSuccess: () => {
@@ -192,10 +201,10 @@ function Detail({
       )}
       {r.last?.outcome === "failed" && (
         <div className="rounded-md border border-line p-3">
-          {script && !r.last.run_id && (
+          {(script || watchesFiles) && !r.last.run_id && (
             <p className="mb-1 font-medium">{t("The check failed before the routine started.")}</p>
           )}
-          <p className="wrap-anywhere">{said(r.last.note) ?? t("It did not work last time.")}</p>
+          <p className="wrap-anywhere">{failureNote(r.last.note) ?? t("It did not work last time.")}</p>
           {r.last.recovery && <Recovery text={r.last.recovery} className="mt-1 text-fg2" />}
           {r.last.run_id ? (
             <Link
@@ -205,7 +214,10 @@ function Detail({
               {t("Review the failed run")}
             </Link>
           ) : (
-            !script && <p className="mt-1 text-fg2">{t("Check the first step before starting a new run.")}</p>
+            !script &&
+            !watchesFiles && (
+              <p className="mt-1 text-fg2">{t("Check the first step before starting a new run.")}</p>
+            )
           )}
         </div>
       )}
@@ -311,7 +323,11 @@ function Detail({
           [t("Next"), r.next_at && full(r.next_at)],
           [
             t("Looks first"),
-            script ? t("Check script") : r.check && t("Yes, and only goes on if there is something"),
+            script
+              ? t("Check script")
+              : watchesFiles
+                ? t("Files or folders")
+                : r.check && t("Yes, and only goes on if there is something"),
           ],
           [
             t("Reports in"),
@@ -366,7 +382,7 @@ function Detail({
                       {x.outcome === "skipped"
                         ? t("An earlier run was still open.")
                         : x.outcome === "failed"
-                          ? said(x.note)
+                          ? failureNote(x.note)
                           : x.note}
                       {x.handoffs?.map((step) => (
                         <span className="block" key={JSON.stringify([step.run_id, step.node_id, step.iter])}>

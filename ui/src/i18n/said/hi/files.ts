@@ -2,6 +2,19 @@ import type { Words } from "../../said-match";
 
 /** What the files crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check an agent’s files for changes": "एजेंट की फ़ाइलों में बदलाव देखें",
+  "File checks need a Mac or Linux host.": "फ़ाइलों की जाँच के लिए Mac या Linux पर चलने वाला होस्ट चाहिए।",
+  "Choose a different check or run Chausar on a Mac or Linux computer.":
+    "कोई दूसरी जाँच चुनें या Chausar को Mac या Linux कंप्यूटर पर चलाएँ।",
+  "The agent’s working folder is unavailable.": "एजेंट का कार्यस्थल फ़ोल्डर उपलब्ध नहीं है।",
+  "Check the agent and its folder, then resume the routine.": "एजेंट और उसका फ़ोल्डर जाँचें, फिर नियमित काम शुरू करें।",
+  "Choose between 1 and 20 files or folders.": "1 से 20 फ़ाइलें या फ़ोल्डर चुनें।",
+  "Use different relative paths inside the agent’s folder.": "एजेंट के फ़ोल्डर के अंदर के अलग-अलग पथ डालें।",
+  "This folder is too large to check. Choose a smaller folder.":
+    "यह फ़ोल्डर जाँचने के लिए बहुत बड़ा है। कोई छोटा फ़ोल्डर चुनें।",
+  "Missing files or folders: {names}.": "ये फ़ाइलें या फ़ोल्डर नहीं मिले। {names}",
+  "Restore the missing paths or edit the routine, then resume it.":
+    "गुम फ़ाइलें या फ़ोल्डर वापस लाएँ या नियमित काम में उनके पथ बदलें, फिर काम दोबारा शुरू करें।",
   "Draft, not to be sent": "मसौदा, भेजने के लिए नहीं",
   "This may contain an older draft preview. Chausar could not verify that the whole file was generated for this buyer. Review the file and its earlier versions in Files.":
     "इसमें पुराना मसौदा पूर्वावलोकन हो सकता है। चौसर पुष्टि नहीं कर पाया कि पूरी फ़ाइल इसी खरीदार के लिए बनाई गई थी। फ़ाइलें में इसे और इसके पुराने संस्करण देखें।",

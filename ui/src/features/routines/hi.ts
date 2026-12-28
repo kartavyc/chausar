@@ -33,6 +33,24 @@ export const hi = {
   "This routine or agent is unavailable for access.": "इस नियमित काम या एजेंट के लिए पहुँच उपलब्ध नहीं है।",
   "Choose an event and fill in its arguments.": "कोई घटना चुनें और उसके तर्क भरें।",
   "Choose a repeating schedule for MCP events.": "MCP घटनाओं के लिए दोहराया जाने वाला समय चुनें।",
+  "Files or folders": "फ़ाइलें या फ़ोल्डर",
+  "Looking first did not work.": "शुरुआती जाँच में समस्या आई।",
+  "Missing files or folders: {names}.": "ये फ़ाइलें या फ़ोल्डर नहीं मिले। {names}",
+  "Paths to watch": "नज़र रखने के लिए पथ",
+  "Enter one file or folder path per line, starting inside the agent’s workspace folder.":
+    "हर पंक्ति में एक फ़ाइल या फ़ोल्डर का पथ डालें। पथ एजेंट के कार्यस्थल फ़ोल्डर के अंदर से शुरू करें।",
+  "The first scheduled check records what is there. Later checks start the routine when something changes.":
+    "पहली तय जाँच मौजूदा फ़ाइलों और फ़ोल्डरों की स्थिति दर्ज करती है। बाद की जाँच में बदलाव मिलने पर नियमित काम शुरू होता है।",
+  "Choose between 1 and 20 files or folders.": "1 से 20 फ़ाइलें या फ़ोल्डर चुनें।",
+  "Use paths inside the agent’s folder, with / between folders.":
+    "एजेंट के फ़ोल्डर के अंदर के पथ डालें और फ़ोल्डरों के नाम / से अलग करें।",
+  "Enter each path once.": "हर पथ सिर्फ़ एक बार डालें।",
+  "Choose an active agent with a workspace folder.": "कार्यस्थल फ़ोल्डर वाला कोई सक्रिय एजेंट चुनें।",
+  "Choose an agent action to watch files or folders.":
+    "फ़ाइलों या फ़ोल्डरों पर नज़र रखने के लिए एजेंट से काम करवाने का विकल्प चुनें।",
+  "Choose a repeating schedule to watch files or folders.":
+    "फ़ाइलों या फ़ोल्डरों पर नज़र रखने के लिए दोहराई जाने वाली समय-सारणी चुनें।",
+  "File checks are unavailable to you on this server.": "इस सर्वर पर आपके लिए फ़ाइलों की जाँच उपलब्ध नहीं है।",
   "Save paused": "बंद रखकर सहेजें",
   "MCP events": "MCP घटनाएँ",
   "The routine checks for events at the scheduled times.": "नियमित काम तय समय पर घटनाओं की जाँच करता है।",

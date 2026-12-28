@@ -2,7 +2,6 @@
 import { useRef, useState } from "react";
 import type {
   CatchUp,
-  OnlyIf,
   Routine,
   RoutineAction,
   RoutineCheck,
@@ -10,19 +9,25 @@ import type {
   RoutineRow,
   WorkflowSchedule,
 } from "@/contracts";
-import { asError, type EngineError, useAction, useHas, useOp, useWorkspace } from "@/engine";
-import { ScheduleEditor, scheduleProblem, tomorrowMorning } from "@/features/workflows/schedule";
-import { ToolInput, ToolPick } from "@/features/workflows/tool-setup";
+import { asError, type EngineError, useAction, useHas, useOp, useOperations, useWorkspace } from "@/engine";
 import { useNames } from "@/features/workflows/names";
+import { ScheduleEditor, scheduleProblem, tomorrowMorning } from "@/features/workflows/schedule";
 import { t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Field, Input, Segmented, Select, Switch, Textarea } from "@/kit";
 import { useOwner } from "@/shell/role";
-import { deadlineValue, localDeadline } from "./deadline";
-import { CheckDates, pointer } from "./check-dates";
 import { CheckInPicker, supports, useCheckInAi } from "./check-in-ai";
-
-import { emptyWatch, eventWatch, McpEventPicker, useEventDiscovery } from "./mcp-event";
-import { isCheckFile, ScriptPicker } from "./script-picker";
+import { deadlineValue, localDeadline } from "./deadline";
+import {
+  fileWatchMissingNote,
+  fileWatchOp,
+  fileWatchPathProblem,
+  fileWatchPaths,
+  fileWatchText,
+  isFileWatch,
+} from "./file-watch";
+import { Look, checkType } from "./look";
+import { eventWatch } from "./mcp-event";
+import { isCheckFile } from "./script-picker";
 import { useCanReviewScript } from "./script-review";
 
 type What = "ask" | "workflow" | "op";
@@ -78,6 +83,8 @@ export function EditRoutine({
   const multipleTimes = (schedule.crons?.length ?? 0) > 1;
   const [act, setAct] = useState<RoutineAction>(r?.do ?? followUp ?? assignment?.task ?? { prompt: "" });
   const [check, setCheck] = useState<RoutineCheck | null>(r?.check ?? null);
+  const [watchText, setWatchText] = useState(() => fileWatchText(r?.check));
+  const watchesFiles = isFileWatch(check);
   const event = eventWatch(check);
   const script = check?.script;
   const pauseForScript = !!script && (check !== r?.check || r?.state === "finished");
@@ -88,6 +95,27 @@ export function EditRoutine({
   const save = useAction("routines.save", { quiet: true, onSuccess: (x) => onSaved(x.id, x) });
   const what = whatOf(act);
   const owner = useOwner();
+  const operations = useOperations();
+  const canWatchFiles = !!owner && !operations.error && !!operations.data?.has(fileWatchOp);
+  const blockedFileWatch = !canWatchFiles && (watchesFiles || isFileWatch(r?.check));
+  const watchAction = "prompt" in act && !act.conversation_id ? act : undefined;
+  const watchAgents = names.team.filter(
+    (agent) => agent.state === "active" && /^Agents\/[^/\\]+$/.test(agent.dir ?? ""),
+  );
+  const watchAgent = watchAgents.find((agent) => agent.id === watchAction?.agent_id);
+  const watchPaths = watchesFiles ? fileWatchPaths(watchText) : [];
+  const pathProblem = watchesFiles ? fileWatchPathProblem(watchPaths) : undefined;
+  const agentProblem =
+    watchesFiles && !watchAgent ? t("Choose an active agent with a workspace folder.") : undefined;
+  const cadenceProblem =
+    watchesFiles && schedule.at != null
+      ? t("Choose a repeating schedule to watch files or folders.")
+      : undefined;
+  const actionProblem =
+    watchesFiles && !watchAction ? t("Choose an agent action to watch files or folders.") : undefined;
+  const watchProblem = blockedFileWatch
+    ? t("File checks are unavailable to you on this server.")
+    : (actionProblem ?? cadenceProblem ?? agentProblem ?? pathProblem);
   const canUseScript = useCanReviewScript(owner);
   const canChoose = useCheckInAi();
   const recurring = "prompt" in act && !act.conversation_id && !schedule.at;
@@ -121,11 +149,12 @@ export function EditRoutine({
                 ? t("Say what to do.")
                 : "workflow_id" in act && !act.workflow_id
                   ? t("Choose a workflow.")
-                  : check && !event && !script && !check.op && !typeOf(check)
+                  : check && !event && !script && !check.op && !checkType(check)
                     ? t("Choose what to look at first.")
                     : undefined;
   const missing =
     missingScript ??
+    watchProblem ??
     missingRoutine ??
     problem ??
     (schedulePreview.error?.code === "invalid_input"
@@ -142,17 +171,28 @@ export function EditRoutine({
         : "");
   const [checking, setChecking] = useState(false);
   const [failure, setFailure] = useState<EngineError>();
+  const missingPathsNote = failure?.code === "not_found" ? fileWatchMissingNote(failure.message) : undefined;
   const pending = useRef(false);
   const busy = checking || save.isPending;
   const go = async () => {
     if (missing || busy || pending.current) return;
     pending.current = true;
     try {
+      setFailure(undefined);
       if (assignment) {
-        setFailure(undefined);
         setChecking(true);
         await assignment.verify();
       }
+      const savedCheck =
+        watchesFiles && watchAgent
+          ? {
+              op: fileWatchOp,
+              input: { agent_id: watchAgent.id, paths: watchPaths },
+              only_if: "changed" as const,
+            }
+          : script && check !== r?.check
+            ? { ...check, script: { path: script.path.trim() } }
+            : check;
       await save.mutateAsync({
         id: r?.id,
         expected: r?.revision,
@@ -161,7 +201,7 @@ export function EditRoutine({
         schedule,
         ends_at,
         do: act,
-        check: script && check !== r?.check ? { ...check, script: { path: script.path.trim() } } : check,
+        check: savedCheck,
         quiet,
         catch_up: late,
         only_if_new: assignment ? true : undefined,
@@ -244,7 +284,7 @@ export function EditRoutine({
                 onChange={(choice) => setAct({ ...act, choice })}
               />
             )}
-            {!assignment && names.team.length > 1 && (
+            {!assignment && !watchesFiles && names.team.length > 1 && (
               <Field label={t("Who")}>
                 <Select
                   value={act.agent_id ?? "lead"}
@@ -274,6 +314,7 @@ export function EditRoutine({
         )}
         <div className="space-y-2">
           <ScheduleEditor value={preview} onChange={setSchedule} allowMultiple preview={schedulePreview} />
+          {cadenceProblem && <p className="text-sm text-fail">{cadenceProblem}</p>}
           <p className="text-sm text-fg2">
             {t("Scheduled in {zone}", { zone: schedule.timezone ?? ws.timezone })}
             {multipleTimes && (
@@ -325,14 +366,50 @@ export function EditRoutine({
         {r?.state === "finished" && r.ends_at != null && (
           <p className="text-sm text-fg2">{t("To restart, choose a later deadline or remove it.")}</p>
         )}
-        {(!r?.check?.script || owner) && (
-          <Look
-            schedule={preview}
-            check={check}
-            onChange={setCheck}
-            names={names}
-            canUseScript={canUseScript}
-          />
+        {blockedFileWatch ? (
+          <p className="text-sm text-fg2">{watchProblem}</p>
+        ) : (
+          (!r?.check?.script || owner) && (
+            <Look
+              schedule={preview}
+              check={check}
+              onChange={setCheck}
+              names={names}
+              canUseScript={canUseScript}
+              offerFileWatch={canWatchFiles && !!watchAction}
+              fileWatchFields={
+                watchesFiles && (
+                  <>
+                    {actionProblem && <p className="text-sm text-fail">{actionProblem}</p>}
+                    {watchAction && !assignment && (
+                      <Field label={t("Who")} error={agentProblem}>
+                        <Select
+                          value={watchAgent?.id ?? ""}
+                          placeholder={t("Choose an agent")}
+                          onChange={(agent_id) => setAct({ ...watchAction, agent_id })}
+                          options={watchAgents.map((agent) => ({ value: agent.id, label: agent.name }))}
+                        />
+                      </Field>
+                    )}
+                    <Field
+                      label={t("Paths to watch")}
+                      hint={t(
+                        "Enter one file or folder path per line, starting inside the agent’s workspace folder.",
+                      )}
+                      error={watchText.trim() ? pathProblem : undefined}
+                    >
+                      <Textarea
+                        value={watchText}
+                        onChange={(e) => setWatchText(e.target.value)}
+                        placeholder={"Reports/summary.md\nIncoming"}
+                        spellCheck={false}
+                      />
+                    </Field>
+                  </>
+                )
+              }
+            />
+          )
         )}
         {"prompt" in act && (
           <Switch
@@ -354,145 +431,11 @@ export function EditRoutine({
         <Field label={t("Name")} optional>
           <Input value={title} placeholder={named} onChange={(e) => setTitle(e.target.value)} />
         </Field>
-        {failure && <ErrorNote error={failure} />}
+        {failure && (
+          <ErrorNote error={{ message: missingPathsNote ?? failure.message, recovery: failure.recovery }} />
+        )}
         <button type="submit" hidden />
       </form>
     </Dialog>
-  );
-}
-
-const typeOf = (c: RoutineCheck) => (c.query as { type?: string } | null | undefined)?.type;
-
-/** Looking first costs nothing: it is done by the engine, and an agent is only woken when it finds something. */
-function Look({
-  schedule,
-  check,
-  onChange,
-  names,
-  canUseScript,
-}: {
-  schedule: RoutinePreview;
-  check: RoutineCheck | null;
-  onChange: (c: RoutineCheck | null) => void;
-  names: ReturnType<typeof useNames>;
-  canUseScript: boolean;
-}) {
-  const types = useOp("objects.types", {});
-  const op = check?.op ?? "";
-  const tool = useOp("workflows.tool", { name: op }, { enabled: Boolean(op) });
-  const event = eventWatch(check);
-  const script = check?.script;
-  const canDiscover = useEventDiscovery();
-  const owner = useOwner();
-  const other = !!check && !event && !script && !check.query;
-  return (
-    <div className="flex flex-col gap-3">
-      <Switch
-        checked={check !== null}
-        onChange={(on) => onChange(on ? { query: { type: "" }, only_if: "changed" } : null)}
-        label={t("Look first, and only go on if there is something")}
-        hint={
-          script
-            ? t("The script decides whether the routine starts at each scheduled time.")
-            : event
-              ? t("The routine checks for events at the scheduled times.")
-              : t("Looking is free. No AI is used unless it finds something.")
-        }
-      />
-      {check && (
-        <div className="flex flex-col gap-3 border-l border-line pl-4">
-          <Field label={t("Look at")}>
-            <Select
-              value={script ? ":script" : event ? "mcp_event" : other ? "other" : (typeOf(check) ?? "")}
-              placeholder={t("Choose")}
-              onChange={(v) =>
-                onChange(
-                  v === "mcp_event"
-                    ? { mcp_event: emptyWatch(), only_if: "changed" }
-                    : v === ":script"
-                      ? { script: { path: "" }, only_if: "changed" }
-                      : v === "other"
-                        ? { op: "", input: {}, only_if: check.only_if }
-                        : { query: { type: v }, only_if: check.only_if },
-                )
-              }
-              options={[
-                ...(types.data ?? []).map((x) => ({ value: x.name, label: x.plural || x.title })),
-                { value: "other", label: t("Something else") },
-                ...((canDiscover && owner) || event ? [{ value: "mcp_event", label: t("MCP events") }] : []),
-                ...(canUseScript || script ? [{ value: ":script", label: t("Check script") }] : []),
-              ]}
-            />
-          </Field>
-          {script && (
-            <ScriptPicker path={script.path} onChange={(path) => onChange({ ...check, script: { path } })} />
-          )}
-          {event && (
-            <McpEventPicker
-              watch={event}
-              change={(mcp_event) => onChange({ mcp_event, only_if: "changed" })}
-            />
-          )}
-          {other && (
-            <>
-              <ToolPick
-                tools={(names.palette?.tools ?? []).filter(
-                  (x) => x.effect === "read" || x.effect === "fetch",
-                )}
-                value={names.tool(op) ?? op}
-                onPick={(x) => onChange({ op: x.name, input: {}, only_if: check.only_if })}
-              />
-              {tool.data?.fields
-                .filter(
-                  (f) =>
-                    (f.required || check.input?.[f.name] !== undefined || /list|group/.test(f.type)) &&
-                    !check.relative_dates?.includes(pointer(f.name)),
-                )
-                .map((f) =>
-                  check.relative_dates?.some((path) => path.startsWith(pointer(f.name) + "/")) ? (
-                    <div key={f.name} className="space-y-1">
-                      <p className="font-medium">{f.label}</p>
-                      <pre className="text-sm whitespace-pre-wrap wrap-anywhere">
-                        {JSON.stringify(check.input?.[f.name], null, 2)}
-                      </pre>
-                    </div>
-                  ) : (
-                    <ToolInput
-                      key={`${op}.${f.name}`}
-                      field={f}
-                      value={check.input?.[f.name]}
-                      onChange={(v) => onChange({ ...check, input: { ...check.input, [f.name]: v } })}
-                    />
-                  ),
-                )}
-            </>
-          )}
-          {!event && !script && (
-            <>
-              <CheckDates
-                check={check}
-                schedule={schedule}
-                fields={tool.data?.fields ?? []}
-                type={types.data?.find((x) => x.name === typeOf(check))}
-                onChange={onChange}
-              />
-              <Field label={t("Go on if")}>
-                <Select<OnlyIf>
-                  value={check.only_if ?? "changed"}
-                  onChange={(only_if) => onChange({ ...check, only_if })}
-                  options={[
-                    { value: "changed", label: t("It is different from last time") },
-                    { value: "not_empty", label: t("There is anything at all") },
-                    ...(check.where?.length
-                      ? [{ value: "matches" as const, label: t("It matches what was set up") }]
-                      : []),
-                  ]}
-                />
-              </Field>
-            </>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
