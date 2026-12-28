@@ -371,7 +371,7 @@ pub(crate) async fn inspect(k: &Kernel, h: &Hub, t: &LiveTab, control: &mut Opti
         })?;
         *control = None;
         t.control_changed();
-        t.refs.lock().unwrap_or_else(|p| p.into_inner()).invalidate();
+        t.protect();
         t.changes.lock().unwrap_or_else(|p| p.into_inner()).clear();
         if row.state != TabState::Person {
             t.person.store(false, Ordering::SeqCst);

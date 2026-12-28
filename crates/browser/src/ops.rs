@@ -621,6 +621,20 @@ fn checked_tab(c: &Ctx, tab: &str) -> Result<Tab> {
     Ok(t)
 }
 
+// A paired owner can normally observe the workspace, including every signal.
+// Only the direct host owner may view or interact with a requested handoff.
+fn private_owner(c: &Ctx) -> Result<()> {
+    if c.is_host_owner()
+        && !c.is_local_script()
+        && c.model_request().is_none()
+        && c.desktop_question().is_none()
+        && c.approval().is_none()
+    {
+        return Ok(());
+    }
+    Err(Error::new(Code::Denied, "Only the owner on the computer hosting Chausar can use private tabs."))
+}
+
 fn owner_turn(t: &Tab) -> Error {
     Error::new(Code::NotAllowedNow, "The owner has this tab now. Wait until they hand it back.")
         .recovery("Carry on with something else; you will be told when the tab is handed back.")
@@ -635,7 +649,7 @@ pub(crate) fn check_turn(c: &Ctx, tab: &str) -> Result<Tab> {
         TabState::Closed => {
             return Err(hub::expiry::closed_error(&t));
         }
-        TabState::Asked if !is_owner(c) => return Err(owner_turn(&t)),
+        _ if t.private_entry() => return Err(owner_turn(&t)),
         _ => {}
     }
     Ok(t)
@@ -650,7 +664,7 @@ async fn confirmation(c: &Ctx, tab: &str) -> Option<(String, String)> {
     let t = live_for_details(c, tab)?;
     crate::checkout::check(c, &t).await.ok()?;
     check_turn(c, tab).ok()?;
-    let d = lock(&t.dialog).clone()?;
+    let d = t.public_dialog()?;
     (d.kind == "confirm" || d.kind == "prompt").then(|| (site(&t.address()), d.message))
 }
 
@@ -672,7 +686,10 @@ async fn ask_person(c: &Ctx, tab: &str, reason: &str) -> Result<()> {
     } else {
         reason
     };
-    let live = hub(c)?.live(tab);
+    let h = hub(c)?;
+    let profile = checked_tab(c, tab)?.profile_id;
+    let _session = h.profile_session(&profile).await;
+    let live = h.live(tab);
     let _guard = match &live {
         Some(t) => Some(t.control.lock().await),
         None => None,
@@ -696,7 +713,9 @@ async fn ask_person(c: &Ctx, tab: &str, reason: &str) -> Result<()> {
     })?;
     if asked {
         if let Some(t) = &live {
+            t.protect();
             t.control_changed();
+            let _ = t.cdp.call(Some(&t.session), "Page.stopScreencast", json!({})).await;
         }
         c.k.signal(Some(&ws), tab, "person_needed", json!({"reason": reason}));
     }
@@ -756,6 +775,9 @@ fn record(c: &Ctx, t: &LiveTab, op: &str, input: Value, url: &str) -> Result<()>
     let ws = c.workspace()?.to_string();
     let actor = c.actor.to_string();
     c.write(|tx| {
+        if t.protected() {
+            return Ok(());
+        }
         tx.execute(
             "INSERT INTO browser_steps(tab_id,workspace_id,action,url,actor,at) VALUES(?,?,?,?,?,?)",
             params![t.id, ws, json!({"op": op, "input": input}).to_string(), url, actor, tx.now],
@@ -1023,7 +1045,7 @@ async fn judge(t: &LiveTab, a: &Action, el: Option<&hub::NodeRef>) -> Result<(Ve
             (Verdict::Effect { effect: Effect::Act, why: "browsing".into() }, label_of(&e))
         }
         Action::Dialog { accept: true, .. } => {
-            let d = lock(&t.dialog).clone();
+            let d = t.public_dialog();
             match d {
                 Some(d) if d.kind == "confirm" || d.kind == "beforeunload" || d.kind == "prompt" => {
                     let e = classify::Element {
@@ -1146,7 +1168,8 @@ async fn consequential_facts(c: Ctx, v: Value, verb: &'static str, effect: Effec
     }
     let live = async {
         let i: ConsequentialIn = serde_json::from_value(v.clone()).ok()?;
-        let (_, t) = drive(&c, &i.tab).await.ok()?;
+        let (row, t) = drive(&c, &i.tab).await.ok()?;
+        let view = DispatchView::new(&t, row.state);
         let el = aimed(&c, &t, &i.action).await.ok().flatten();
         let out = leaving(&t, el.as_ref()).await;
         let action = serde_json::to_string(&i.action).unwrap_or_default();
@@ -1158,6 +1181,7 @@ async fn consequential_facts(c: Ctx, v: Value, verb: &'static str, effect: Effec
         let money = matches!(classify::words(&name, false), Some((Effect::Spend, _)))
             || page::all_text(&t).await.is_some_and(|p| crate::gate::speaks_of_money(&p));
         crate::checkout::check(&c, &t).await.ok()?;
+        view.recheck(&c, &t).ok()?;
         Some((ctl, content_hash(&[&out, &action, &digest]), look, money))
     };
     // Only Chausar's own words head the question: what the caller says is shown apart (15).
@@ -1492,7 +1516,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         && (original.state == TabState::Agent || (original.state == TabState::Person && is_owner(c)))
         && t.watching.load(Ordering::SeqCst) > 0)
         .then(|| t.view_generation.load(Ordering::SeqCst));
-    if let Some(d) = lock(&t.dialog).clone()
+    if let Some(d) = t.public_dialog()
         && !matches!(a, Action::Dialog { .. })
     {
         return Err(Error::new(
@@ -1522,7 +1546,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         // The page's own "Place this order?" in a signed-in browser is a question of its own (rule 7).
         if let Action::Dialog { accept: true, .. } = a
             && at >= Standing::Filled
-            && let Some(d) = lock(&t.dialog).clone().filter(|d| d.kind == "confirm" || d.kind == "prompt")
+            && let Some(d) = t.public_dialog().filter(|d| d.kind == "confirm" || d.kind == "prompt")
             && matches!(&verdict, Verdict::Effect { effect, .. } if *effect < Effect::Send)
         {
             verdict = Verdict::Effect {
@@ -1539,6 +1563,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                 .recovery("Carry on with something else until they are done."));
         }
     }
+    view.recheck(c, &t)?;
     // Name elements by role and name now: acting may change the page and its refs.
     let kept = serde_json::to_value(portable(&t, a))?;
     let reason = match &verdict {
@@ -1567,6 +1592,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         input["why"] = json!(reason);
         // The owner sees the control on the page, marked.
         let preview = marked_picture(&t, a, el.as_ref()).await.map(|png| (new_id("preview"), png));
+        view.recheck(c, &t)?;
         if let Some((reference, _)) = &preview {
             input["picture_file"] = json!(reference);
         }
@@ -1597,6 +1623,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
             let (name, host) = ctl
                 .as_ref()
                 .map_or((label.trim().to_string(), site(&url)), |c| (c.name.clone(), c.host.clone()));
+            view.recheck(c, &t)?;
             let want = want_label.split_whitespace().collect::<Vec<_>>().join(" ");
             if want != name || want_site != host {
                 return Err(Error::new(Code::Conflict, "The page has changed since this was asked for.")
@@ -1626,6 +1653,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         };
         // A yes is to this press: never answered with the receipt of an older one (rule 7).
         let key = format!("{}:{}", send_key(&t, a, el.as_ref(), &url).await, c.approval().unwrap_or("none"));
+        view.recheck(c, &t)?;
         let press_id = c.approval().map_or_else(|| new_id("press"), str::to_string);
         let press_what = format!("Pressed \"{}\"", label.chars().take(80).collect::<String>());
         let summary = format!("Press \"{}\" on {}", label.chars().take(80).collect::<String>(), site(&url));
@@ -1775,7 +1803,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
             return Ok(dispatched);
         };
         let (u, title) = page::location(&t).await.unwrap_or_default();
-        let dialog = lock(&t.dialog).clone();
+        let dialog = t.public_dialog();
         // The page asks first: nothing has been sent yet, and its own box is a question of its own.
         let note = dialog.as_ref().filter(|d| d.kind != "alert").map(|d| {
             format!(
@@ -1859,7 +1887,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                 tokio::time::timeout(Duration::from_secs(1), picture(c, &t, Some((view, generation)))).await;
         }
         (d.url, d.title) = page::location(&t).await.unwrap_or_default();
-        d.dialog = lock(&t.dialog).clone();
+        d.dialog = t.public_dialog();
         d.opened = c.read(|db| {
             let mut q = db.prepare("SELECT id FROM browser_tabs WHERE opener=?")?;
             let mut opened = vec![];
@@ -2060,7 +2088,7 @@ async fn take_snapshot(c: &Ctx, i: SnapshotIn) -> Result<SnapshotOut> {
         remember_links(c, &t, view).await;
         view.recheck(c, &t)?;
     }
-    let dialog = lock(&t.dialog).clone();
+    let dialog = t.public_dialog();
     let (snapshot_id, changes) = {
         let mut refs = lock(&t.refs);
         if state == row.state
@@ -2137,7 +2165,8 @@ async fn screencast(t: &LiveTab, person: bool) -> Result<()> {
 /// request must never show a previous session in a new view of the same tab.
 async fn picture(c: &Ctx, t: &Arc<LiveTab>, after_scroll: Option<(DispatchView, usize)>) {
     let current = || {
-        c.workspace().is_ok_and(|ws| ws == t.workspace_id)
+        !t.protected()
+            && c.workspace().is_ok_and(|ws| ws == t.workspace_id)
             && match after_scroll {
                 Some((view, generation)) => {
                     t.watching.load(Ordering::SeqCst) > 0
@@ -2336,8 +2365,8 @@ pub fn register(s: &mut Setup) {
                 }
                 if let Some(l) = h.live(&t.id) {
                     t.live = true;
-                    if is_owner(&c) || !crate::checkout::tracking(&l) {
-                        t.dialog = lock(&l.dialog).clone();
+                    if !t.private_entry() && (is_owner(&c) || !crate::checkout::tracking(&l)) {
+                        t.dialog = l.public_dialog();
                     }
                 }
                 crate::sites::on_tab(&c, t);
@@ -2442,7 +2471,7 @@ pub fn register(s: &mut Setup) {
             hub::refresh(&c.k, c.workspace()?, &t).await;
             remember_links(&c, &t, view).await;
             let (u, title) = page::location(&t).await?;
-            let mut d = Done { url: u, title, dialog: lock(&t.dialog).clone(), ..Default::default() };
+            let mut d = Done { url: u, title, dialog: t.public_dialog(), ..Default::default() };
             if !is_owner(&c) {
                 held_note(&mut d, &gate, &t, None, &url, from);
                 lock(&t.tried).clear();
@@ -2510,8 +2539,11 @@ pub fn register(s: &mut Setup) {
         }
         let t = checked_tab(&c, &i.tab)?;
         if t.state != TabState::Closed {
-            if t.state == TabState::Asked && !is_owner(&c) {
-                return Err(owner_turn(&t));
+            if t.private_entry() {
+                if !is_owner(&c) {
+                    return Err(owner_turn(&t));
+                }
+                private_owner(&c)?;
             }
             c.write(|tx| {
                 crate::profiles::may_drive_in(&c, tx, &t)?;
@@ -2569,7 +2601,7 @@ pub fn register(s: &mut Setup) {
                 let (url, _) = page::location(&t).await.unwrap_or_default();
                 crate::checkout::check(&c, &t).await?;
                 view.recheck(&c, &t)?;
-                return Ok(json!({"ok": false, "url": url, "dialog": lock(&t.dialog).clone()}));
+                return Ok(json!({"ok": false, "url": url, "dialog": t.public_dialog()}));
             }
             let (url, _) = page::location(&t).await.unwrap_or_default();
             let need_text = i.text.is_some() || i.gone.is_some();
@@ -2581,7 +2613,7 @@ pub fn register(s: &mut Setup) {
                 return Ok(json!({"ok": true, "url": url, "waited_ms": start.elapsed().as_millis() as u64}));
             }
             if lock(&t.dialog).is_some() {
-                return Ok(json!({"ok": false, "url": url, "dialog": lock(&t.dialog).clone()}));
+                return Ok(json!({"ok": false, "url": url, "dialog": t.public_dialog()}));
             }
             if start.elapsed() > limit {
                 return Err(Error::new(Code::Timeout, "The page did not get there in time.").recovery("Take a snapshot to see what it shows."));
@@ -2702,6 +2734,9 @@ pub fn register(s: &mut Setup) {
     o.add(
         Op::new(Effect::Act, "browser.select_tab", "Select a browser tab").ui_only(),
         |c: Ctx, i: HandoffTabIn| async move {
+            if checked_tab(&c, &i.tab)?.private_entry() {
+                private_owner(&c)?;
+            }
             if i.handoff.is_some() {
                 let h = hub(&c)?;
                 let t = h.live(&i.tab).ok_or_else(handoff::changed)?;
@@ -2741,7 +2776,13 @@ pub fn register(s: &mut Setup) {
     });
     o.add(Op::write("browser.take", "Take over a tab").ui_only(), |c: Ctx, i: HandoffTabIn| async move {
         let ws = c.workspace()?.to_string();
-        check_turn(&c, &i.tab)?;
+        let row = checked_tab(&c, &i.tab)?;
+        if row.state == TabState::Closed {
+            return Err(hub::expiry::closed_error(&row));
+        }
+        if row.private_entry() {
+            private_owner(&c)?;
+        }
         let h = hub(&c)?;
         let t = if i.handoff.is_some() {
             h.live(&i.tab).ok_or_else(handoff::changed)?
@@ -2749,12 +2790,17 @@ pub fn register(s: &mut Setup) {
             h.ensure(&c, &i.tab).await?
         };
         let mut control = t.control.lock().await;
-        if i.handoff.is_some() && !h.live(&i.tab).is_some_and(|live| Arc::ptr_eq(&live, &t)) {
+        if !h.live(&i.tab).is_some_and(|live| Arc::ptr_eq(&live, &t)) {
             return Err(handoff::changed());
         }
         handoff::require(&c, &i.tab, i.handoff.as_ref(), TabState::Asked)?;
         if crate::checkout::tracking(&t) {
             crate::checkout::inspect(&c.k, &h, &t, &mut control).await?;
+        }
+        if checked_tab(&c, &i.tab)?.private_entry() {
+            private_owner(&c)?;
+            t.protect();
+            h.gate(&c.k, &ws, &t.profile_id)?.shut(&h.family(&t));
         }
         c.write(|tx| {
             handoff::require_in(&c, tx, &i.tab, i.handoff.as_ref(), TabState::Asked)?;
@@ -2777,8 +2823,10 @@ pub fn register(s: &mut Setup) {
         // Where an agent changed the page, the owner first sees what it changed (E7); not at a site
         // they set for work.
         crate::foreground::review_changes(&c, &t)?;
-        screencast(&t, true).await?;
-        picture(&c, &t, None).await;
+        if !t.protected() {
+            screencast(&t, true).await?;
+            picture(&c, &t, None).await;
+        }
         c.k.signal(Some(&ws), &i.tab, "control", json!({"by": "person"}));
         hub::load(&c.k, &ws, &i.tab)
     });
@@ -2806,7 +2854,9 @@ pub fn register(s: &mut Setup) {
         Op::write("browser.changes_seen", "Say what an agent changed on a page is right").ui_only(),
         |c: Ctx, i: TabIn| async move {
             let ws = c.workspace()?.to_string();
-            hub::load(&c.k, &ws, &i.tab)?;
+            if hub::load(&c.k, &ws, &i.tab)?.private_entry() {
+                private_owner(&c)?;
+            }
             if let Some(t) = hub(&c)?.live(&i.tab) {
                 hub(&c)?.gate(&c.k, &ws, &t.profile_id)?.seen(&t.id);
                 lock(&t.changes).clear();
@@ -2822,7 +2872,7 @@ pub fn register(s: &mut Setup) {
         }
         let profile = checked_tab(&c, &i.tab)?.profile_id;
         let h = hub(&c)?;
-        // Keep checkout replacement and its durable hand-back together. Take the profile
+        // Keep private target replacement and its durable hand-back together. Take the profile
         // lock before tab control. Reset never waits on tab control or attachment.
         let session = h.profile_session(&profile).await;
         let live = h.live(&i.tab);
@@ -2838,6 +2888,9 @@ pub fn register(s: &mut Setup) {
         }
         handoff::require(&c, &i.tab, i.handoff.as_ref(), TabState::Person)?;
         let row = checked_tab(&c, &i.tab)?;
+        if row.private_entry() {
+            private_owner(&c)?;
+        }
         if let (Some(t), Some(guard)) = (&live, &mut control)
             && crate::checkout::tracking(t)
             && row.state == TabState::Person
@@ -2850,23 +2903,29 @@ pub fn register(s: &mut Setup) {
         let row = checked_tab(&c, &i.tab)?;
         let checkout = row.checkout.is_some();
         handoff::require(&c, &i.tab, i.handoff.as_ref(), TabState::Person)?;
-        let fresh = if checkout {
-            if !i.clear_checkout || row.state != TabState::Person || i.note.is_some() {
-                return Err(crate::checkout::unavailable());
+        if checkout && (!i.clear_checkout || row.state != TabState::Person || i.note.is_some()) {
+            return Err(crate::checkout::unavailable());
+        }
+        if !checkout && i.clear_checkout {
+            return Err(crate::reader::unavailable());
+        }
+        let private = row.private_entry();
+        let fresh = if private {
+            private_owner(&c)?;
+            if i.note.is_some() {
+                return Err(handoff::changed());
             }
             if let Some(t) = &live {
                 h.gate(&c.k, &ws, &t.profile_id)?.shut(&h.family(t));
                 h.discard_checkout(t).await?;
             }
             session.checkout_blank(&c.k, &ws, &i.tab).await?
-        } else if i.clear_checkout {
-            return Err(crate::reader::unavailable());
         } else {
             None
         };
         c.write(|tx| {
             handoff::require_in(&c, tx, &i.tab, i.handoff.as_ref(), TabState::Person)?;
-            if checkout {
+            if private {
                 tx.execute("UPDATE browser_tabs SET reason=NULL, url='about:blank', title='', opener=NULL WHERE id=?", [&i.tab])?;
             } else {
                 tx.execute("UPDATE browser_tabs SET reason=NULL WHERE id=?", [&i.tab])?;
@@ -2877,6 +2936,7 @@ pub fn register(s: &mut Setup) {
         })?;
         if let Some(t) = fresh {
             crate::checkout::clear(&t);
+            t.release_blank();
         }
         drop(session);
         if let Some(t) = h.live(&i.tab) {
@@ -2900,11 +2960,41 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: WatchIn| async move {
             let ws = c.workspace()?.to_string();
             let row = hub::load(&c.k, &ws, &i.tab)?;
-            // Several views may watch one tab (the Browser screen and a side panel).
+            // A private live view is pulled one frame at a time by the host. It
+            // never joins the workspace screencast, even with watchers already open.
             if i.on {
-                let t = hub(&c)?.ensure(&c, &i.tab).await?;
+                let h = hub(&c)?;
+                if row.private_entry() {
+                    private_owner(&c)?;
+                    // A stopped session cannot be restarted by a polling viewer.
+                    let t = h.live(&i.tab).ok_or_else(handoff::changed)?;
+                    let _control = t.control.lock().await;
+                    let current = || {
+                        t.protected()
+                            && h.live(&i.tab).is_some_and(|live| Arc::ptr_eq(&live, &t))
+                            && checked_tab(&c, &i.tab)
+                                .is_ok_and(|now| now.state == row.state && now.private_entry())
+                    };
+                    if !current() {
+                        return Err(handoff::changed());
+                    }
+                    let frame =
+                        tokio::time::timeout(Duration::from_secs(2), t.view_picture()).await.ok().flatten();
+                    if !current() {
+                        return Err(handoff::changed());
+                    }
+                    return Ok(json!({"tab":i.tab,"watching":false,"private_frame":frame}));
+                }
+                let t = h.ensure(&c, &i.tab).await?;
+                if t.protected() || checked_tab(&c, &i.tab)?.private_entry() {
+                    return Err(handoff::changed());
+                }
                 t.view_generation.fetch_add(1, Ordering::SeqCst);
                 screencast(&t, row.state == TabState::Person).await?;
+                if t.protected() {
+                    let _ = t.cdp.call(Some(&t.session), "Page.stopScreencast", json!({})).await;
+                    return Err(handoff::changed());
+                }
                 t.watching.fetch_add(1, Ordering::SeqCst);
                 // The first visible frame must already accept a foreground press.
                 picture(&c, &t, None).await;
@@ -2930,9 +3020,16 @@ pub fn register(s: &mut Setup) {
                 return Err(Error::new(Code::NotAllowedNow, "Take over the tab first.")
                     .recovery("Press Take over, then use the page."));
             }
-            let t = hub(&c)?.ensure(&c, &i.tab).await?;
+            let h = hub(&c)?;
+            let t = if row.private_entry() {
+                private_owner(&c)?;
+                h.live(&i.tab).ok_or_else(handoff::changed)?
+            } else {
+                h.ensure(&c, &i.tab).await?
+            };
             let mut control = t.control.lock().await;
-            if hub::load(&c.k, &ws, &i.tab)?.state != TabState::Person {
+            let row = hub::load(&c.k, &ws, &i.tab)?;
+            if row.state != TabState::Person || !h.live(&i.tab).is_some_and(|live| Arc::ptr_eq(&live, &t)) {
                 return Err(Error::new(Code::NotAllowedNow, "Take over the tab first."));
             }
             if crate::checkout::tracking(&t) {
@@ -2941,8 +3038,11 @@ pub fn register(s: &mut Setup) {
                     return Err(crate::reader::unavailable());
                 }
             }
-            if crate::checkout::private(&t) && i.document.is_none() {
-                return Err(crate::reader::unavailable());
+            if row.private_entry() || t.protected() {
+                private_owner(&c)?;
+                if i.document.is_none() {
+                    return Err(crate::reader::unavailable());
+                }
             }
             crate::foreground::input(&c, &t, i.document.as_deref(), &i.events).await?;
             Ok(json!({"ok": true}))

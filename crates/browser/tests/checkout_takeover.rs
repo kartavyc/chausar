@@ -135,16 +135,16 @@ async fn checkout_verification_stays_with_the_owner_until_the_page_is_discarded(
 
     let mut signals = k.signals();
     me.call("browser.take", json!({"tab":id})).await.unwrap();
-    let document = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let s = signals.recv().await.unwrap();
-            if s.kind == "frame" && id.as_str() == Some(s.channel.as_str()) {
-                break s.data["document"].clone();
-            }
-        }
+    let document = until(async || {
+        let reply = me.call("browser.watch", json!({"tab":id,"on":true})).await.unwrap();
+        let doc = &reply["private_frame"]["document"];
+        doc.is_string().then(|| doc.clone())
     })
-    .await
-    .expect("the owner live view");
+    .await;
+    assert!(
+        !std::iter::from_fn(|| signals.try_recv().ok())
+            .any(|s| s.kind == "frame" && id.as_str() == Some(s.channel.as_str()))
+    );
     assert!(
         me.call("browser.foreground", json!({"tab":id,"document":document,"release":true})).await.is_err()
     );

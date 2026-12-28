@@ -21,6 +21,7 @@ const engine = {
   },
 };
 let shown: Tab;
+let hostOwner = true;
 vi.mock("@/engine", () => ({
   useCall: () => call,
   useHas: () => true,
@@ -29,7 +30,7 @@ vi.mock("@/engine", () => ({
   useEngine: () => engine,
   useStatus: () => status,
   useCurrentServer: () => ({ id: "local" }),
-  useOp: () => ({ data: shown }),
+  useOp: (op: string) => ({ data: op === "people.me" ? { ...shown, host_owner: hostOwner } : shown }),
   useAction: (op: string) => ({
     mutate: (input: unknown) => void call(op, input),
     mutateAsync: (input: unknown) => call(op, input),
@@ -89,6 +90,7 @@ const tab = { id: "one", url: origin, agent_id: "agent" } as Tab;
 const device = { getCurrentPosition: vi.fn() };
 const roots = new Set<ReturnType<typeof createRoot>>();
 beforeEach(() => {
+  hostOwner = true;
   call.mockReset();
   device.getCurrentPosition.mockReset();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -479,9 +481,9 @@ async function live(state: "person" | "agent", clickToFocus = true) {
   page.body.appendChild(elsewhere);
   const root = createRoot(host as unknown as HTMLElement);
   roots.add(root);
-  const showTab = (id: string, state: "person" | "agent") =>
+  const showTab = (id: string, state: "person" | "agent" | "asked", reason?: string) =>
     act(async () => {
-      shown = { ...shown, id, state };
+      shown = { ...shown, id, state, reason };
       root.render(<LiveTab key={id} id={id} />);
     });
   await showTab(tab.id, state);
@@ -513,7 +515,7 @@ async function live(state: "person" | "agent", clickToFocus = true) {
   }
   call.mockClear();
   const button = (label: string) => one((e) => e.tagName === "BUTTON" && e.textContent === label);
-  return { page, elsewhere, image, surface, fire, key, sent, button, showTab };
+  return { page, host, elsewhere, image, surface, fire, key, sent, button, showTab };
 }
 
 it("pauses on the first deliberate scroll without forwarding passive pointer motion", async () => {
@@ -615,3 +617,64 @@ it.each(["person", "agent"] as const)(
     expect(sent()).toEqual([]);
   },
 );
+
+it("keeps a requested takeover off the shared stream and uses only the host reply for input", async () => {
+  const { page, host, image, fire, button, showTab } = await live("agent", false);
+  await fire("click", button("Start private entry"));
+  expect(call).toHaveBeenCalledWith("browser.ask_person", { tab: "one", reason: "Private entry" });
+  call.mockImplementation(async (op) =>
+    op === "browser.watch"
+      ? { watching: false, private_frame: { ...picture("host"), origin: "https://sample.invalid" } }
+      : {},
+  );
+  await showTab("one", "asked", "Review this page");
+  expect(button("Take over")).toBeDefined();
+  expect(image()).toBeDefined();
+  await fire("mousedown", image(), { button: 0, buttons: 1, detail: 1, clientX: 5, clientY: 5 });
+  expect(call.mock.calls.filter(([op]) => op === "browser.input" || op === "browser.foreground")).toEqual([]);
+  await showTab("one", "person", "Review this page");
+  expect(host.textContent).toContain("https://sample.invalid");
+  expect(host.textContent).toContain("returns a blank tab");
+  expect(host.find((e) => e.tagName === "INPUT")).toEqual([]);
+  expect(button("Clear page and hand back")).toBeDefined();
+  await signal("frame", picture("broadcast"));
+  await fire("mousedown", image(), { button: 0, buttons: 1, detail: 1, clientX: 5, clientY: 5 });
+  expect(call).toHaveBeenCalledWith(
+    "browser.input",
+    expect.objectContaining({ tab: "one", document: "host" }),
+    { workspace: "sample" },
+  );
+  await act(() => {
+    page.hidden = true;
+    page.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(image()).toBeUndefined();
+  await act(() => {
+    page.hidden = false;
+    page.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(image()).toBeDefined();
+  await fire("click", button("Clear page and hand back"));
+  expect(call).toHaveBeenCalledWith("browser.hand_back", { tab: "one" });
+  await showTab("one", "agent");
+  expect(image()).toBeUndefined();
+  await signal("frame", picture("returned"));
+  expect(image()).toBeDefined();
+});
+
+it("removes the private page on a device change and ignores an outstanding reply", async () => {
+  const { host, image, showTab, button } = await live("agent", false);
+  const pending = Promise.withResolvers<unknown>();
+  call.mockImplementation(async (op, input) => (op === "browser.watch" && input.on ? pending.promise : {}));
+  await showTab("one", "person", "");
+  expect(image()).toBeUndefined();
+  hostOwner = false;
+  await showTab("one", "person", "");
+  await act(async () => {
+    pending.resolve({ watching: false, private_frame: picture("late") });
+  });
+  await signal("frame", picture("broadcast"));
+  expect(host.textContent).toContain("Continue on the computer hosting Chausar");
+  expect(image()).toBeUndefined();
+  expect(button("Clear page and hand back")).toBeUndefined();
+});

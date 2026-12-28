@@ -1,12 +1,12 @@
 import { ArrowLeft, ArrowRight, Globe, Hand, RotateCw } from "lucide-react";
 import { useRef, useState } from "react";
 import type { CheckoutReview, Tab } from "@/contracts";
-import { useAction, useOp, useStatus, useCurrentServer, useWorkspace } from "@/engine";
+import { useAction, useEngine, useOp, useStatus, useCurrentServer, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, IconButton, Input, Load, money, StateLabel, type StateWords, Status, toast } from "@/kit";
 import { useForeground } from "./foreground";
 import { LocationRequest } from "./location";
-import { useLiveFrame } from "./stream";
+import { privateEntry, useLiveFrame } from "./stream";
 import { Surface } from "./surface";
 import { tabSite } from "./words";
 import { ProfileLabel, useTabProfiles } from "./profile-label";
@@ -30,29 +30,49 @@ const words: StateWords = {
 /** A tab as it looks right now, with the controls to drive it yourself. */
 export function LiveTab({ id, compact }: { id: string; compact?: boolean }) {
   const tab = useOp("browser.tab", { tab: id }, { topics: ["browser_tabs", "browser_profiles"] });
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const status = useStatus();
   const ws = useWorkspace();
   const server = useCurrentServer();
   return (
     <Load query={tab}>
-      {(x) => (
-        <Live
-          key={JSON.stringify([server.id, ws.id, x.id, x.profile_id, x.state, status.state])}
-          tab={x}
-          compact={compact}
-        />
-      )}
+      {(x) =>
+        privateEntry(x) && (me.error || !me.data?.host_owner) ? (
+          <div role="status" className="p-4 text-sm">
+            {t("Continue on the computer hosting Chausar. This page is private.")}
+          </div>
+        ) : (
+          <Live
+            key={JSON.stringify([
+              server.id,
+              ws.id,
+              x.id,
+              x.profile_id,
+              x.state,
+              privateEntry(x),
+              status.state,
+            ])}
+            tab={x}
+            hostOwner={!!me.data?.host_owner && !me.error}
+            compact={compact}
+          />
+        )
+      }
     </Load>
   );
 }
 
-function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
+function Live({ tab, compact, hostOwner }: { tab: Tab; compact?: boolean; hostOwner: boolean }) {
   const { frame, failed, retry, pause } = useLiveFrame(tab);
+  const engine = useEngine();
+  const workspace = useWorkspace().id;
+  const personal = privateEntry(tab);
   const profiles = useTabProfiles();
   const profile = profiles.get(tab.profile_id);
   const label = profiles.label(tab.profile_id);
   const [editingProfile, edit] = useState(false);
   const take = useAction("browser.take");
+  const request = useAction("browser.ask_person");
   const back = useAction("browser.hand_back", { onSuccess: () => toast(t("Handed back to the agent")) });
   const input = useAction("browser.input", { quiet: true });
   const navigate = useAction("browser.navigate");
@@ -73,14 +93,20 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
       return;
     }
     const packet = { tab: tab.id, document: frame?.document, events };
-    if (!checkout && kind && teaching.active) teaching.note(kind, input.mutateAsync(packet));
+    if (personal) {
+      // Keep private events out of mutation history and teaching.
+      if (frame?.document)
+        void engine
+          .call("browser.input", packet, { workspace })
+          .catch(() => toast(t("The page could not take your input. Check the tab and try again.")));
+    } else if (kind && teaching.active) teaching.note(kind, input.mutateAsync(packet));
     else input.mutate(packet);
   };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {!checkout && teaching.notice}
-      {!checkout && (
+      {!personal && teaching.notice}
+      {!personal && (
         <Bar
           tab={tab}
           compact={compact}
@@ -103,7 +129,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
           <ProfileLabel id={tab.profile_id} label={label} shared={profiles.shared === tab.profile_id} />
         </button>
         {editingProfile && profile && <EditProfile profile={profile} close={() => edit(false)} />}
-        {live && !checkout && profile && !profiles.query.error && (
+        {live && !personal && profile && !profiles.query.error && (
           <SiteReset tab={tab} profile={profile} label={label} />
         )}
         {foreground.active ? (
@@ -117,7 +143,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
           <span className="min-w-0 truncate text-sm text-fg2">{tab.reason}</span>
         )}
         <span className="flex-1" />
-        {live && !checkout && (
+        {live && !personal && (
           <>
             {mine && teaching.controls}
             <ReaderButton tab={tab.id} compact={compact} pause={pause} />
@@ -126,16 +152,25 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
             <AskPage image={img} ready={!!frame} compact={compact} />
           </>
         )}
+        {tab.state === "agent" && hostOwner && !foreground.active && (
+          <Button
+            size="sm"
+            busy={request.isPending}
+            onClick={() => request.mutate({ tab: tab.id, reason: t("Private entry") })}
+          >
+            {t("Start private entry")}
+          </Button>
+        )}
         {live &&
           (mine ? (
             <Button
               kind="primary"
               icon={Hand}
-              disabled={!checkout && teaching.active}
+              disabled={!personal && teaching.active}
               busy={back.isPending}
               onClick={() => back.mutate({ tab: tab.id, ...(checkout && { clear_checkout: true }) })}
             >
-              {checkout ? t("Clear page and hand back") : t("Hand back")}
+              {personal ? t("Clear page and hand back") : t("Hand back")}
             </Button>
           ) : (
             <Button
@@ -148,8 +183,25 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
             </Button>
           ))}
       </div>
+      {live && personal && (
+        <section className="space-y-1 border-b border-line bg-inner px-3 py-2 text-sm">
+          <p className="font-medium">{t("Private entry")}</p>
+          {frame?.origin && (
+            <bdi className="block break-all font-mono" dir="ltr">
+              {frame.origin}
+            </bdi>
+          )}
+          <p>
+            {t(
+              "Only the owner on this computer can see the live page. Page inspection, recording and shared pictures are paused.",
+            )}
+          </p>
+          {!checkout && <p>{t("Handing back closes this page and returns a blank tab to the agent.")}</p>}
+          {mine && !checkout && <AgentChanged tab={tab.id} />}
+        </section>
+      )}
       {live && checkout && <CheckoutNotice review={checkout} mine={mine} />}
-      {live && !checkout && (
+      {live && !personal && (
         <>
           {frame?.document && <LocationRequest tab={tab} documentId={frame.document} />}
           <SiteLine tab={tab} />
@@ -157,7 +209,7 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
           <Held profile={tab.profile_id} site={tab.site} />
         </>
       )}
-      {!checkout && tab.dialog && (
+      {!personal && tab.dialog && (
         <div className="flex flex-wrap items-center gap-2 border-b border-line bg-inner px-3 py-2 text-sm">
           <span className="min-w-0 flex-1">
             {t("The page asks: {message}", { message: tab.dialog.message })}
@@ -178,7 +230,11 @@ function Live({ tab, compact }: { tab: Tab; compact?: boolean }) {
             checkout
               ? t("Checkout verification")
               : t("Live view of {title}", {
-                  title: compact ? tabSite(tab) || t("Browser") : tab.title || tab.url,
+                  title: personal
+                    ? t("Private entry")
+                    : compact
+                      ? tabSite(tab) || t("Browser")
+                      : tab.title || tab.url,
                 })
           }
           mine={mine}

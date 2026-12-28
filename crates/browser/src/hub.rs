@@ -126,6 +126,8 @@ pub struct LiveTab {
     pub refs: Mutex<Refs>,
     pub(crate) snapshot_capture: tokio::sync::Mutex<()>,
     view_document: Mutex<view::ViewDocument>,
+    // Mirrors the durable handoff for the event pump. Never release the old target.
+    suppress_capture: AtomicBool,
     view_capture: tokio::sync::Mutex<()>,
     pub(crate) location: Mutex<crate::location::Location>,
     pub(crate) control: tokio::sync::Mutex<Option<crate::foreground::Lease>>,
@@ -483,8 +485,9 @@ impl Hub {
         }
         let checkout =
             opener.as_deref().and_then(|id| self.live(id)).as_deref().and_then(crate::checkout::inherited);
+        let row = load(k, ws, id);
         let checkout = if checkout.is_none()
-            && load(k, ws, id).is_ok_and(|row| row.reason.as_deref() == Some(crate::checkout::REASON))
+            && row.as_ref().is_ok_and(|row| row.reason.as_deref() == Some(crate::checkout::REASON))
         {
             Some(crate::checkout::Checkout::Private(None))
         } else {
@@ -501,6 +504,7 @@ impl Hub {
             refs: Mutex::default(),
             snapshot_capture: tokio::sync::Mutex::default(),
             view_document: Mutex::default(),
+            suppress_capture: AtomicBool::new(row.is_err() || row.is_ok_and(|row| row.private_entry())),
             view_capture: tokio::sync::Mutex::default(),
             location: Default::default(),
             control: Default::default(),
@@ -825,7 +829,7 @@ async fn handle(
                 if !url.is_empty() {
                     *lock(&t.url) = url.into();
                 }
-                if !crate::checkout::tracking(&t) {
+                if !t.protected() && !crate::checkout::tracking(&t) {
                     remember(k, ws, &t.id, url, title)?;
                 }
             }
@@ -856,6 +860,11 @@ async fn handle(
             }
             let Some(parent) = tab_by_target(hub, cdp, opener) else { return Ok(()) };
             if parent.workspace_id != ws || parent.profile_id != profile {
+                return Ok(());
+            }
+            // A new target must not escape a private handoff as an agent-driven tab.
+            if parent.protected() {
+                let _ = cdp.call(None, "Target.closeTarget", json!({"targetId":target})).await;
                 return Ok(());
             }
             // A popup or a link opened in a new tab: it becomes a tab of its own, for the same driver.
@@ -1017,9 +1026,17 @@ async fn handle(
                 } else {
                     view::navigated(k, hub, &t, json!({"url":url}));
                 }
-                if !crate::checkout::tracking(&t) && (url.starts_with("http") || url.starts_with("file")) {
+                if !t.protected()
+                    && !crate::checkout::tracking(&t)
+                    && (url.starts_with("http") || url.starts_with("file"))
+                {
                     k.db().write(|tx| {
-                        tx.execute("INSERT INTO browser_history(tab_id,workspace_id,url,title,at) VALUES(?,?,?,'',?)", params![t.id, ws, url, tx.now])?;
+                        tx.execute(
+                            "INSERT INTO browser_history(tab_id,workspace_id,url,title,at)
+                            SELECT id,workspace_id,?3,'',?4 FROM browser_tabs WHERE id=?1 AND workspace_id=?2
+                              AND (state='agent' OR (state='person' AND reason IS NULL))",
+                            params![t.id, ws, url, tx.now],
+                        )?;
                         Ok(())
                     })?;
                 }
@@ -1033,7 +1050,9 @@ async fn handle(
                     kind: p["type"].as_str().unwrap_or("alert").into(),
                     message: p["message"].as_str().unwrap_or("").into(),
                 };
-                k.signal(Some(ws), &t.id, "dialog", json!(d));
+                if !t.protected() && !crate::checkout::tracking(&t) {
+                    k.signal(Some(ws), &t.id, "dialog", json!(d));
+                }
                 *lock(&t.dialog) = Some(d);
                 lock(&t.refs).delivered = None;
             }
@@ -1099,7 +1118,7 @@ async fn handle(
             let tab = p["frameId"]
                 .as_str()
                 .and_then(|f| lock(&hub.tabs).values().find(|t| t.has_frame(f)).cloned());
-            if tab.as_ref().is_some_and(|t| crate::checkout::private(t)) {
+            if tab.as_ref().is_some_and(|t| t.protected()) {
                 let _ = cdp.call(None, "Browser.cancelDownload", json!({"guid":guid})).await;
                 return Ok(());
             }
@@ -1206,7 +1225,9 @@ pub fn load(k: &Kernel, ws: &str, id: &str) -> Result<crate::model::Tab> {
         && let Some(l) = h.live(id)
     {
         t.live = true;
-        t.dialog = lock(&l.dialog).clone();
+        if !t.private_entry() {
+            t.dialog = l.public_dialog();
+        }
     }
     if t.reason.as_deref() == Some(crate::checkout::REASON) && t.state != crate::model::TabState::Closed {
         let live = Hub::of(k).ok().and_then(|h| h.live(id));
@@ -1219,7 +1240,8 @@ pub fn load(k: &Kernel, ws: &str, id: &str) -> Result<crate::model::Tab> {
 fn remember(k: &Kernel, ws: &str, tab: &str, url: &str, title: &str) -> Result<()> {
     k.db().write(|tx| {
         let n = tx.execute(
-            "UPDATE browser_tabs SET url=?1, title=?2, updated_at=?3 WHERE id=?4 AND (url!=?1 OR title!=?2)",
+            "UPDATE browser_tabs SET url=?1, title=?2, updated_at=?3 WHERE id=?4 AND (url!=?1 OR title!=?2)
+             AND (state='agent' OR (state='person' AND reason IS NULL))",
             params![url, title, tx.now, tab],
         )?;
         if n > 0 {
@@ -1232,8 +1254,10 @@ fn remember(k: &Kernel, ws: &str, tab: &str, url: &str, title: &str) -> Result<(
 /// Read the address and title from the browser after a page settles. The change event can arrive
 /// before a new tab is known here, and then nothing else would bring the title in.
 pub async fn refresh(k: &Kernel, ws: &str, t: &LiveTab) {
-    if !crate::checkout::tracking(t)
+    if !t.protected()
+        && !crate::checkout::tracking(t)
         && let Ok((url, title)) = crate::page::location(t).await
+        && !t.protected()
         && !crate::checkout::tracking(t)
     {
         let _ = remember(k, ws, &t.id, &url, &title);

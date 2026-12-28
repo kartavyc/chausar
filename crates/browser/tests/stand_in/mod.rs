@@ -217,10 +217,12 @@ impl W {
     }
     pub async fn clicks(&self, tab: &Value, x: i32, y: i32) {
         let m = |kind: &str| json!({"kind": "mouse", "type": kind, "x": x, "y": y, "button": "left", "clicks": 1});
-        self.me
-            .call("browser.input", json!({"tab": tab, "events": [m("mousePressed"), m("mouseReleased")]}))
-            .await
-            .unwrap();
+        let mut input = json!({"tab": tab, "events": [m("mousePressed"), m("mouseReleased")]});
+        if self.tab(tab).await["reason"].is_string() {
+            let reply = self.me.call("browser.watch", json!({"tab":tab,"on":true})).await.unwrap();
+            input["document"] = reply["private_frame"]["document"].clone();
+        }
+        self.me.call("browser.input", input).await.unwrap();
     }
     /// The owner signs in by hand: takes the tab, clicks, closes it.
     pub async fn signs_in(&self, host: &str) {

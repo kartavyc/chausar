@@ -2,7 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import type { Tab } from "@/contracts";
 import { useEngine, useStatus, useWorkspace } from "@/engine";
 
-export type Frame = { document?: string; data: string; width: number; height: number };
+export function privateEntry(tab: Tab) {
+  return tab.state === "asked" || (tab.state === "person" && (tab.reason != null || !!tab.checkout));
+}
+
+export type Frame = { document?: string; origin?: string; data: string; width: number; height: number };
 
 /** A still page may offer just one image. Connect the listener first. Only one watch may
  * be outstanding for this view, including while an earlier request is completing. */
@@ -15,6 +19,7 @@ export function useLiveFrame(tab: Tab) {
   const [frame, show] = useState<Frame | null>(null);
   const [failed, fail] = useState(false);
   const id = tab.id;
+  const personal = privateEntry(tab);
   const pause = useCallback((stop: boolean) => {
     setPaused(stop);
     if (stop) {
@@ -31,6 +36,70 @@ export function useLiveFrame(tab: Tab) {
     let received = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const current = () => active && engine.getStatus() === status;
+    // Requested handoffs never use workspace signals. Only the direct owner
+    // receives an image, in the reply to this single outstanding request.
+    if (personal) {
+      let misses = 0;
+      let epoch = 0;
+      let busy = false;
+      const pull = async () => {
+        if (!current() || document.hidden || busy) return;
+        busy = true;
+        const started = epoch;
+        try {
+          const result = (await engine.call("browser.watch", { tab: id, on: true }, { workspace })) as {
+            watching?: boolean;
+            private_frame?: Frame | null;
+          };
+          if (result.watching) {
+            // Hand-back won the race. Balance the ordinary watch we just started.
+            if (engine.getStatus() === status)
+              void engine.call("browser.watch", { tab: id, on: false }, { workspace }).catch(() => {});
+            if (current()) {
+              show(null);
+              fail(true);
+            }
+            return;
+          }
+          if (!current() || started !== epoch) return;
+          const next = result.private_frame;
+          if (next?.document && next.data) {
+            show(next);
+            misses = 0;
+          } else {
+            show(null);
+            if (++misses >= 15) {
+              fail(true);
+              return;
+            }
+          }
+          timer = setTimeout(() => void pull(), 150);
+        } catch {
+          if (current() && started === epoch) {
+            show(null);
+            fail(true);
+          }
+        } finally {
+          busy = false;
+          if (current() && started !== epoch && !document.hidden) void pull();
+        }
+      };
+      const visibility = () => {
+        epoch++;
+        clearTimeout(timer);
+        show(null);
+        fail(false);
+        misses = 0;
+        if (!document.hidden) void pull();
+      };
+      document.addEventListener("visibilitychange", visibility);
+      void pull();
+      return () => {
+        active = false;
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", visibility);
+      };
+    }
     const stop = () => {
       if (!watching) return;
       watching = false;
@@ -87,7 +156,7 @@ export function useLiveFrame(tab: Tab) {
       off();
       stop();
     };
-  }, [id, tab.state, status, workspace, engine, attempt, paused]);
+  }, [id, tab.state, status, workspace, engine, attempt, paused, personal]);
   return {
     pause,
     frame: !paused && status.state === "online" && tab.state !== "closed" ? frame : null,

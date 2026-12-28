@@ -229,30 +229,25 @@ async fn sign_in_and_checks_go_to_the_person() {
     let e = agent.call("browser.snapshot", json!({"tab": tab})).await.unwrap_err();
     assert_eq!(e.code, Code::NotAllowedNow);
 
-    // The owner takes over, types in the live view, and hands back.
+    // A requested takeover returns the picture directly to the owner.
     owner.call("browser.take", json!({"tab": tab})).await.unwrap();
     let mut sig = k.signals();
-    owner.call("browser.watch", json!({"tab": tab, "on": true})).await.unwrap();
+    let frame = owner.call("browser.watch", json!({"tab":tab,"on":true})).await.unwrap();
+    let frame = &frame["private_frame"];
+    assert!(frame["data"].as_str().unwrap().len() > 1000);
     owner
         .call(
             "browser.input",
-            json!({"tab": tab, "events": [{"kind": "mouse", "type": "mouseMoved", "x": 10, "y": 10}]}),
+            json!({
+                "tab": tab, "document": frame["document"],
+                "events": [{"kind": "mouse", "type": "mouseMoved", "x": 10, "y": 10}]
+            }),
         )
         .await
         .unwrap();
-    let frame = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            let s = sig.recv().await.unwrap();
-            if s.channel == tab && s.kind == "frame" {
-                return s.data.clone();
-            }
-        }
-    })
-    .await
-    .expect("live frames arrive");
-    assert!(frame["data"].as_str().unwrap().len() > 1000);
-    owner.call("browser.hand_back", json!({"tab": tab, "note": "signed in"})).await.unwrap();
-    owner.call("browser.watch", json!({"tab": tab, "on": false})).await.unwrap();
+    assert!(!std::iter::from_fn(|| sig.try_recv().ok()).any(|s| s.channel == tab && s.kind == "frame"));
+    let returned = owner.call("browser.hand_back", json!({"tab": tab})).await.unwrap();
+    assert_eq!(returned["url"], "about:blank");
     // Two views on a still page: both start cleanly and get a picture at once, without any input.
     let mut sig = k.signals();
     owner.call("browser.watch", json!({"tab": tab, "on": true})).await.unwrap();

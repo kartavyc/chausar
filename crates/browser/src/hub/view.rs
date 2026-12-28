@@ -17,10 +17,35 @@ impl Default for ViewDocument {
 }
 
 impl LiveTab {
+    pub(crate) fn protected(&self) -> bool {
+        self.suppress_capture.load(Ordering::SeqCst) || crate::checkout::private(self)
+    }
+
+    pub(crate) fn public_dialog(&self) -> Option<Dialog> {
+        let dialog = lock(&self.dialog).clone();
+        dialog.filter(|_| !self.protected())
+    }
+
+    pub(crate) fn protect(&self) {
+        self.suppress_capture.store(true, Ordering::SeqCst);
+        *lock(&self.view_document) = ViewDocument::default();
+        lock(&self.refs).invalidate();
+        crate::location::clear(self);
+    }
+
+    // Only a newly created blank target can be released. Outstanding captures
+    // and queued casts from the old session stay suppressed forever.
+    pub(crate) fn release_blank(&self) {
+        self.suppress_capture.store(false, Ordering::SeqCst);
+    }
+
     // A screencast JPEG can already be in flight at navigation. Chrome gives us a
     // capture timestamp but no loader. Accept it only after establishing the new
     // document with a still, and never relabel an older image with the new ID.
     pub(super) fn screencast_document(&self, metadata: &Value) -> Option<String> {
+        if self.protected() {
+            return None;
+        }
         let at = metadata["timestamp"].as_f64()? * 1000.;
         let doc = lock(&self.view_document);
         (doc.source.is_some() && at.floor() > doc.since as f64).then(|| doc.id.clone())
@@ -54,8 +79,15 @@ impl LiveTab {
         if doc.source.is_none() {
             doc.since = wall();
         }
+        let mut frame = json!({"data":data,"width":VIEW_W,"height":VIEW_H,"document":doc.id});
+        if self.protected()
+            && let Ok(url) = url::Url::parse(&before.2)
+            && matches!(url.scheme(), "http" | "https")
+        {
+            frame["origin"] = json!(url.origin().ascii_serialization());
+        }
         doc.source = Some(before);
-        Some(json!({"data":data,"width":VIEW_W,"height":VIEW_H,"document":doc.id}))
+        Some(frame)
     }
 
     pub(crate) async fn matches_view(&self, id: &str) -> bool {
@@ -72,6 +104,9 @@ pub(super) fn navigated(k: &Kernel, hub: &Arc<Hub>, t: &Arc<LiveTab>, data: Valu
     *lock(&t.view_document) = ViewDocument::default();
     crate::location::clear(t);
     lock(&t.refs).invalidate();
+    if t.protected() {
+        return;
+    }
     k.signal(Some(&t.workspace_id), &t.id, "navigated", data);
     // A same-document navigation may have no more paints. Do not hold up
     // processing navigation events while Chrome captures the replacement.
@@ -82,8 +117,12 @@ pub(super) fn navigated(k: &Kernel, hub: &Arc<Hub>, t: &Arc<LiveTab>, data: Valu
             let Ok(_capture) = t.view_capture.try_lock() else { return };
             loop {
                 let id = lock(&t.view_document).id.clone();
+                if t.protected() {
+                    return;
+                }
                 let picture = t.view_picture().await;
-                if t.watching.load(Ordering::SeqCst) == 0
+                if t.protected()
+                    || t.watching.load(Ordering::SeqCst) == 0
                     || !hub.live(&t.id).is_some_and(|live| Arc::ptr_eq(&t, &live))
                 {
                     return;

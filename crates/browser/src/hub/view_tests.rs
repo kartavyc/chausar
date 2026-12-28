@@ -8,6 +8,8 @@ const URL: &str = "http://127.0.0.1:8000/form";
 #[derive(Default)]
 struct Form {
     loader: AtomicUsize,
+    refuse_close: AtomicBool,
+    calls: Mutex<Vec<String>>,
     capturing: Notify,
     finish: Notify,
     replace_on_press: AtomicBool,
@@ -21,8 +23,10 @@ struct Form {
 #[async_trait::async_trait]
 impl Cdp for Form {
     async fn call(&self, _: Option<&str>, method: &str, params: Value) -> Result<Value> {
+        lock(&self.calls).push(method.to_owned());
         let loader = self.loader.load(Ordering::SeqCst);
         match method {
+            "Target.closeTarget" => return Ok(json!({"success":!self.refuse_close.load(Ordering::SeqCst)})),
             "Target.attachToTarget" => return Ok(json!({"sessionId":"session"})),
             "Page.getFrameTree" => {
                 return Ok(json!({"frameTree":{"frame":{
@@ -299,4 +303,158 @@ async fn annotation_blocks_takeover_during_capture_and_rechecks_access_before_sa
     let files: i64 =
         k.db().read(|db| Ok(db.query_row("SELECT count(*) FROM files", [], |r| r.get(0))?)).unwrap();
     assert_eq!(files, 0);
+}
+
+#[tokio::test]
+async fn requested_entry_is_local_even_for_an_existing_viewer_and_discards_the_target() {
+    let (k, page, t, public_doc) = watched().await;
+    let h = Hub::of(&k).unwrap();
+    h.forbid_launch.store(true, Ordering::SeqCst);
+    let owner = testkit::owner(&k);
+    let remote = testkit::owner(&k).with_remote_origin(true);
+    let paired = testkit::owner(&k).with_paired(true);
+    let script = testkit::owner(&k).with_local_script();
+    let agent = testkit::agent(&k, "sample");
+    owner.call("browser.profile_agents", json!({"id":t.profile_id,"agents":["sample"]})).await.unwrap();
+    let tab = json!({"tab":"one"});
+    let watch = json!({"tab":"one","on":true});
+    let mut signals = k.signals();
+    // No keyword or login detection is needed to protect the request.
+    agent.call("browser.ask_person", json!({"tab":"one","reason":"Check this page"})).await.unwrap();
+    assert!(t.protected());
+    assert!(remote.call("browser.watch", watch.clone()).await.is_err());
+    let preview = owner.call("browser.watch", watch.clone()).await.unwrap();
+    assert!(preview["private_frame"]["document"].is_string());
+    assert!(remote.call("browser.take", tab.clone()).await.is_err());
+    owner.call("browser.take", tab.clone()).await.unwrap();
+    lock(&page.calls).clear();
+    for viewer in [&remote, &paired, &script] {
+        assert!(viewer.call("browser.watch", watch.clone()).await.is_err());
+        assert!(viewer.call("browser.hand_back", tab.clone()).await.is_err());
+    }
+    for viewer in [&owner, &remote, &agent] {
+        for op in [
+            "browser.read",
+            "browser.reader",
+            "browser.snapshot",
+            "browser.screenshot",
+            "browser.wait",
+            "browser.elements",
+            "browser.reload",
+            "browser.back",
+        ] {
+            assert!(viewer.call(op, tab.clone()).await.is_err(), "{op}");
+        }
+    }
+    assert!(
+        owner.call("browser.annotate", json!({"tab":"one","note":"Sample","rect":[1,1,2,2]})).await.is_err()
+    );
+    assert!(lock(&page.calls).is_empty());
+    let reply = owner.call("browser.watch", watch.clone()).await.unwrap();
+    assert_eq!(reply["watching"], false);
+    assert_eq!(reply["private_frame"]["data"], "picture");
+    assert_eq!(reply["private_frame"]["origin"], "http://127.0.0.1:8000");
+    let doc = &reply["private_frame"]["document"];
+    assert_ne!(doc, &public_doc);
+    assert_ne!(doc, &preview["private_frame"]["document"]);
+    let input = |document: &Value| json!({"tab":"one","document":document,"events":[mouse("mousePressed")]});
+    assert!(remote.call("browser.input", input(doc)).await.is_err());
+    assert!(owner.call("browser.input", input(&public_doc)).await.is_err());
+    assert!(owner.call("browser.input", input(&Value::Null)).await.is_err());
+    owner.call("browser.input", input(doc)).await.unwrap();
+    assert_eq!(lock(&page.input).len(), 1);
+    let mut pending = HashMap::new();
+    let url = "https://sample.invalid/private-fixture-marker";
+    for (method, params) in [
+        (
+            "Page.screencastFrame",
+            json!({"sessionId":2,"data":"private-fixture-marker","metadata":{"timestamp":wall()/1000+1}}),
+        ),
+        ("Page.frameNavigated", json!({"frame":{"id":"target","url":url}})),
+        ("Page.navigatedWithinDocument", json!({"frameId":"target","url":url})),
+        (
+            "Target.targetInfoChanged",
+            json!({"targetInfo":{"targetId":"target","title":"private-fixture-marker","url":url}}),
+        ),
+        ("Page.javascriptDialogOpening", json!({"type":"alert","message":"private-fixture-marker"})),
+        (
+            "Target.targetCreated",
+            json!({"targetInfo":{"type":"page","targetId":"popup","openerId":"target","url":url}}),
+        ),
+        ("Browser.downloadWillBegin", json!({"guid":"download","frameId":"target","url":url})),
+    ] {
+        let ev = CdpEvent { method: method.into(), params, session: Some(t.session.clone()) };
+        handle(&k, &h, &t.profile_id, &t.workspace_id, &t.cdp, std::path::Path::new("."), &mut pending, ev)
+            .await
+            .unwrap();
+    }
+    assert!(pending.is_empty());
+    assert!(owner.call("browser.input", input(doc)).await.is_err());
+    assert_eq!(lock(&page.input).len(), 1);
+    assert_eq!(lock(&page.calls).iter().filter(|m| m.as_str() == "Page.captureScreenshot").count(), 1);
+    while let Ok(s) = signals.try_recv() {
+        assert!(!matches!(s.kind.as_str(), "frame" | "navigated" | "dialog" | "popup"));
+        assert!(!s.data.to_string().contains("private-fixture-marker"));
+    }
+    for op in ["browser.history", "browser.steps", "browser.recordings", "browser.downloads"] {
+        assert_eq!(owner.call(op, tab.clone()).await.unwrap(), json!([]), "{op}");
+    }
+    for op in ["browser.tabs", "browser.tab"] {
+        let out = remote.call(op, tab.clone()).await.unwrap();
+        assert!(!out.to_string().contains("private-fixture-marker"));
+    }
+    k.db()
+        .read(|db| {
+            assert_eq!(
+                db.query_row(
+                    "SELECT count(*) FROM events WHERE data LIKE '%private-fixture-marker%'",
+                    [],
+                    |r| r.get::<_, i64>(0)
+                )?,
+                0
+            );
+            Ok(())
+        })
+        .unwrap();
+
+    page.refuse_close.store(true, Ordering::SeqCst);
+    assert!(owner.call("browser.hand_back", tab.clone()).await.is_err());
+    assert!(h.live("one").unwrap().protected());
+    assert!(agent.call("browser.tab", tab.clone()).await.is_err());
+    page.refuse_close.store(false, Ordering::SeqCst);
+    let returned = owner.call("browser.hand_back", tab.clone()).await.unwrap();
+    assert_eq!(returned["state"], "agent");
+    assert_eq!(returned["url"], "about:blank");
+    assert!(t.protected());
+    assert!(h.live("one").is_none());
+    assert_eq!(agent.call("browser.tab", tab).await.unwrap()["url"], "about:blank");
+}
+
+#[tokio::test]
+async fn a_restored_request_stays_protected_and_rejects_a_pending_capture() {
+    let (k, page, tab, _) = watched().await;
+    let owner = testkit::owner(&k);
+    let capture = owner.call("browser.screenshot", json!({"tab":"one","save_as":"sample.png"}));
+    tokio::pin!(capture);
+    tokio::select! {
+        r = &mut capture => panic!("capture ended before handoff: {r:?}"),
+        () = page.capturing.notified() => {}
+    }
+    owner.call("browser.ask_person", json!({"tab":"one","reason":""})).await.unwrap();
+    owner.call("browser.take", json!({"tab":"one"})).await.unwrap();
+    page.finish.notify_one();
+    assert!(capture.await.is_err());
+    let h = Hub::of(&k).unwrap();
+    lock(&h.tabs).remove("one");
+    let restored =
+        h.attach(&k, &tab.workspace_id, &tab.profile_id, "one", "target", None, false, page).await.unwrap();
+    assert!(restored.protected());
+    assert!(owner.call("browser.snapshot", json!({"tab":"one"})).await.is_err());
+    assert!(
+        testkit::owner(&k)
+            .with_remote_origin(true)
+            .call("browser.watch", json!({"tab":"one","on":true}))
+            .await
+            .is_err()
+    );
 }

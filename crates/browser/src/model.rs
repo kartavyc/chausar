@@ -61,6 +61,14 @@ pub struct Tab {
     pub created_at: Ms,
     pub updated_at: Ms,
 }
+impl Tab {
+    /// All requested takeovers are private. A reason is supplied even for an empty
+    /// request and survives Take. Never classify an agent's free text by keywords.
+    pub(crate) fn private_entry(&self) -> bool {
+        self.state == TabState::Asked || (self.state == TabState::Person && self.reason.is_some())
+    }
+}
+
 pub(crate) fn load_tab(r: &rusqlite::Row) -> rusqlite::Result<Tab> {
     Ok(Tab {
         id: r.get("id")?,

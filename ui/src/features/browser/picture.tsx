@@ -8,7 +8,7 @@ import { prefs } from "@/kit/prefs";
 import { store, useStore } from "@/kit/store";
 import { useLocalMacOwner } from "@/shell/desktop-menu";
 import { openPanel } from "@/shell/panel";
-import { useLiveFrame } from "./stream";
+import { privateEntry, useLiveFrame } from "./stream";
 
 type Change =
   | { kind: "start"; hindi: boolean }
@@ -79,6 +79,7 @@ export function PictureButton({ tab, ready }: { tab: Tab; ready: boolean }) {
         !fresh?.live ||
         fresh.id !== tab.id ||
         fresh.state === "closed" ||
+        privateEntry(fresh) ||
         fresh.profile_id !== tab.profile_id ||
         me.role !== "owner" ||
         me.device_id
@@ -179,6 +180,7 @@ function Session({ view }: { view: View }) {
     tab.data?.id === view.tab &&
     tab.data.profile_id === view.profile &&
     !!tab.data.live &&
+    !privateEntry(tab.data) &&
     tab.data.state !== "closed";
   const [started, setStarted] = useState(false);
   const { session } = view;

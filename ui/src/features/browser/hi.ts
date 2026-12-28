@@ -8,6 +8,14 @@ export const hi = {
   ...savedSigninsHi,
   ...contactProfilesHi,
   ...recentUseHi,
+  "Private entry": "निजी जानकारी भरें",
+  "Continue on the computer hosting Chausar. This page is private.":
+    "जिस कंप्यूटर पर चौसर चल रहा है, वहीं आगे बढ़ें। यह पेज निजी है।",
+  "Start private entry": "निजी जानकारी भरना शुरू करें",
+  "Only the owner on this computer can see the live page. Page inspection, recording and shared pictures are paused.":
+    "लाइव पेज सिर्फ़ इस कंप्यूटर पर मालिक को दिखता है। पेज की जाँच, रिकॉर्डिंग और तस्वीरें साझा करना रुका हुआ है।",
+  "Handing back closes this page and returns a blank tab to the agent.":
+    "टैब वापस सौंपने पर यह पेज बंद होगा और एजेंट को खाली टैब मिलेगा।",
   "Checkout verification": "भुगतान का सत्यापन",
   "Reviewed merchant {name}": "समीक्षा में दिखा व्यापारी {name}",
   "Reviewed checkout site {site}": "समीक्षा में दिखी भुगतान साइट {site}",
