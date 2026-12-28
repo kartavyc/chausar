@@ -4,6 +4,22 @@ import { paletteHi } from "./palette-hi";
 import { clientKeysHi } from "./client-keys-hi";
 import { legacyErasureHi } from "./legacy-erasure-hi";
 export const hi = {
+  "Show agent steps": "एजेंट के चरण दिखाएँ",
+  "Expand the steps and tool calls in agent replies by default.":
+    "एजेंट के जवाबों में चरणों और टूल कॉल की सूची अपने आप खोलें।",
+  "Compact message actions": "संदेश की कार्रवाइयाँ मेनू में रखें",
+  "Put actions such as Copy and Reply in the message menu.":
+    "कॉपी करने और जवाब देने जैसी कार्रवाइयाँ संदेश के मेनू में रखें।",
+  "Open external chat links in": "चैट के बाहरी लिंक कहाँ खोलें",
+  "These choices apply to this login on this device.": "ये विकल्प इस डिवाइस पर इसी लॉगिन के लिए लागू होते हैं।",
+  "Saving chat choices is unavailable for this login.":
+    "इस लॉगिन के लिए चैट के विकल्प सहेजने की सुविधा उपलब्ध नहीं है।",
+  "Could not save this choice on this device.": "इस डिवाइस पर यह विकल्प सहेजा नहीं जा सका।",
+  "A Chausar private tab starts without saved sign-ins.": "Chausar का निजी टैब बिना सहेजे गए साइन-इन के खुलता है।",
+  "Chausar private tabs require the desktop app on the host computer with private browsing available.":
+    "Chausar के निजी टैब के लिए होस्ट कंप्यूटर पर डेस्कटॉप ऐप और निजी ब्राउज़िंग की सुविधा चाहिए।",
+  "Default browser": "डिफ़ॉल्ट ब्राउज़र",
+  "Chausar private tab": "Chausar का निजी टैब",
   ...legacyErasureHi,
   ...clientKeysHi,
   "Choose a computer, then reopen Settings.": "कोई कंप्यूटर चुनें, फिर सेटिंग्स दोबारा खोलें।",

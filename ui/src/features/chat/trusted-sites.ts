@@ -8,9 +8,8 @@ const changes = new EventTarget();
 
 // Some owner logins are indistinguishable in people.me. Partition by the current
 // credential without putting that credential in a preference or a query key.
-export async function chatLinkScope(
+export async function chatLoginKey(
   { url, token }: Pick<Server, "url" | "token">,
-  workspace: string,
   shell?: Window["__CHAUSAR__"],
 ) {
   const desktopLoopback =
@@ -30,11 +29,24 @@ export async function chatLinkScope(
       : "chausar.chat-link-login.v1\0" + token,
   );
   const hash = await crypto.subtle.digest("SHA-256", input);
-  const login = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return {
+    server: desktopOwner ? "desktop" : url,
+    login: Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+    desktopLoopback,
+  };
+}
+
+export async function chatLinkScope(
+  server: Pick<Server, "url" | "token">,
+  workspace: string,
+  shell?: Window["__CHAUSAR__"],
+) {
+  const key = await chatLoginKey(server, shell);
+  if (!key) return null;
   // The old desktop loopback keys cannot tell a shell-managed home from a
   // saved connection to that address. Never reopen a link using those grants.
-  const prefix = desktopLoopback ? "chausar.chat-link-trust.v2." : "chausar.chat-link-trust.v1.";
-  return prefix + JSON.stringify([desktopOwner ? "desktop" : url, workspace, login]) + ".";
+  const prefix = key.desktopLoopback ? "chausar.chat-link-trust.v2." : "chausar.chat-link-trust.v1.";
+  return prefix + JSON.stringify([key.server, workspace, key.login]) + ".";
 }
 
 export function useChatLinkScope() {

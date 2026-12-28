@@ -31,6 +31,12 @@ import { elementPickerHi } from "./element-picker-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  "Open in default browser": "डिफ़ॉल्ट ब्राउज़र में खोलें",
+  "Open in Chausar private tab": "Chausar के निजी टैब में खोलें",
+  "A Chausar private tab starts without saved sign-ins. Review each link before opening it there.":
+    "Chausar का निजी टैब बिना सहेजे गए साइन-इन के खुलता है। वहाँ खोलने से पहले हर लिंक जाँचें।",
+  "Chausar private tabs are unavailable here. You can open this link in the default browser.":
+    "यहाँ Chausar के निजी टैब उपलब्ध नहीं हैं। आप यह लिंक डिफ़ॉल्ट ब्राउज़र में खोल सकते हैं।",
   "Other chats": "अन्य चैट",
   ...memoryServiceHi,
   ...elementPickerHi,

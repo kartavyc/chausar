@@ -60,7 +60,15 @@ export function summary(steps: Step[]): string {
     : t("{a} and {b}", both);
 }
 
-export function Steps({ steps, source }: { steps: Step[]; source?: (step: ToolPart) => ProviderReply }) {
+export function Steps({
+  steps,
+  source,
+  expanded,
+}: {
+  steps: Step[];
+  source?: (step: ToolPart) => ProviderReply;
+  expanded: boolean;
+}) {
   const groups: (Step[] | ToolPart)[] = [];
   for (const step of steps) {
     const last = groups.at(-1);
@@ -71,7 +79,7 @@ export function Steps({ steps, source }: { steps: Step[]; source?: (step: ToolPa
   return groups.map((group, i) =>
     Array.isArray(group) ? (
       <div key={i}>
-        <StepList steps={group} />
+        <StepList steps={group} expanded={expanded} />
         {group
           .filter((s) => s.type === "tool" && s.state === "done" && s.name === "routines.webhook_draft")
           .map((s, n) => {
@@ -98,8 +106,9 @@ export function Steps({ steps, source }: { steps: Step[]; source?: (step: ToolPa
     ),
   );
 }
-function StepList({ steps }: { steps: Step[] }) {
-  const [open, setOpen] = useState(false);
+function StepList({ steps, expanded }: { steps: Step[]; expanded: boolean }) {
+  const [override, setOpen] = useState<boolean>();
+  const open = override ?? expanded;
   const tools = steps.filter((s) => s.type === "tool");
   const named = useStore(prefs, (p) => p.showToolNames === true);
   const hint = named ? recentTools(tools) : null;

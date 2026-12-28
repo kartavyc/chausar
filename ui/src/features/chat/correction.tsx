@@ -1,5 +1,5 @@
 import { BookOpenCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { type RefObject, useMemo, useState } from "react";
 import type { Conversation, LessonHint, LessonTarget, Skill } from "@/contracts";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
 import { SkillWindow } from "@/features/agents/skills";
@@ -42,27 +42,37 @@ export function Teach({
   hint,
   conversation,
   access,
+  open,
+  setOpen,
+  compact,
+  returnTo,
 }: {
   hint: LessonHint;
   conversation: string;
   access?: string[];
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  compact: boolean;
+  returnTo: RefObject<HTMLButtonElement | null>;
 }) {
-  const [open, setOpen] = useState(false);
   const [view, setView] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   return (
     <>
-      <IconButton
-        size="sm"
-        icon={BookOpenCheck}
-        label={t("Teach a correction")}
-        onClick={() => setOpen(true)}
-      />
+      {!compact && (
+        <IconButton
+          size="sm"
+          icon={BookOpenCheck}
+          label={t("Teach a correction")}
+          onClick={() => setOpen(true)}
+        />
+      )}
       {open && (
         <Correction
           conversation={conversation}
           hint={hint}
           access={access ?? []}
+          returnTo={compact ? returnTo : undefined}
           close={() => setOpen(false)}
           done={(id) => {
             setOpen(false);
@@ -110,12 +120,14 @@ function Correction({
   close,
   done,
   access,
+  returnTo,
 }: {
   hint: LessonHint;
   conversation: string;
   close: () => void;
   done: (id: string) => void;
   access: string[];
+  returnTo?: RefObject<HTMLButtonElement | null>;
 }) {
   const skills = useOp("skills.list", {}, { topics: ["skills", "skill_versions"] });
   const save = useAction("skills.teach", { quiet: true, onSuccess: (s) => done(s.id) });
@@ -144,6 +156,7 @@ function Correction({
       open
       title={t("Teach a correction")}
       width="md"
+      returnTo={returnTo}
       onOpenChange={(v) => {
         if (!v && !save.isPending) close();
       }}

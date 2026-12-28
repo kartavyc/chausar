@@ -61,6 +61,24 @@ export const destinations = [
     words: "chat conversation order recent unread pinned चैट क्रम अपठित",
   },
   {
+    id: "show-agent-steps",
+    title: "Show agent steps",
+    section: "this-device",
+    words: "agent activity thinking progress tool calls एजेंट चरण टूल",
+  },
+  {
+    id: "compact-message-actions",
+    title: "Compact message actions",
+    section: "this-device",
+    words: "message buttons toolbar menu copy reply संदेश कॉपी जवाब मेनू",
+  },
+  {
+    id: "chat-link-target",
+    title: "Open external chat links in",
+    section: "this-device",
+    words: "link browser default private tab destination लिंक ब्राउज़र निजी",
+  },
+  {
     id: "notices",
     title: "Notices",
     section: "this-device",

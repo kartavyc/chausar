@@ -3,7 +3,15 @@ import { SuggestedSkill, Teach } from "./correction";
 import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
 import { useEditTool } from "./edit-tool";
-import { ChevronRight, Copy, FileInput, MessageSquareReply, MoreHorizontal, ImagePlus } from "lucide-react";
+import {
+  BookOpenCheck,
+  ChevronRight,
+  Copy,
+  FileInput,
+  MessageSquareReply,
+  MoreHorizontal,
+  ImagePlus,
+} from "lucide-react";
 import { type ReactNode, lazy, memo, Suspense, useMemo, useRef, useState } from "react";
 import { type Agent, type Message, type Part, useAction, useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
@@ -36,6 +44,7 @@ import { replySource } from "./record";
 import type { useChatBackdrop } from "./backdrop";
 import type { useForwardMessage } from "./forward-message";
 import { copyMessage, useMessageMenu, useMessageMenuGesture } from "./message-menu";
+import { useChatPreference } from "./chat-preferences";
 
 import { replyWords } from "@/features/content/reply-words";
 
@@ -72,7 +81,10 @@ export type MessageProps = {
 export const MessageRow = memo(function MessageRow(p: MessageProps) {
   const { message: m, store, agent, from, first, again, quoted, found } = p;
   const parts = useParts(store, m.id);
+  const compact = useChatPreference("actions").value === "compact";
+  const showSteps = useChatPreference("showSteps").value === "expanded";
   const [editing, setEditing] = useState(false);
+  const [teaching, setTeaching] = useState(false);
   const [post, makePost] = useState<false | true | PosterLink>(false);
   const owner = useOwner();
   const designs = useHasAll([
@@ -105,6 +117,10 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
     owner && !imported && m.sender.kind === "agent" && m.state === "complete" && !agent?.hidden
       ? p.lesson
       : undefined;
+  const menuItems =
+    compact && lesson
+      ? [{ label: t("Teach a correction"), icon: BookOpenCheck, onSelect: () => setTeaching(true) }, ...items]
+      : items;
   const writing = m.state === "writing";
   const source = replySource(m);
   // What it did before it was cut off stays in sight. Only the words that were said again are folded.
@@ -136,6 +152,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
         <Parts
           messageId={m.id}
           requestingChat={m.sender.kind === "agent" && !imported ? m.conversation_id : undefined}
+          showSteps={showSteps && m.sender.kind === "agent" && !imported}
           authored={mine && human && m.state === "complete" ? m : undefined}
           visual={m.sender.kind === "agent" && m.state === "complete" && !imported}
           parts={firstTry ? parts.slice(0, -1) : parts}
@@ -143,14 +160,14 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
       </PosterOrigin>
     );
   return (
-    <ContextMenu items={writing || editing ? [] : items} allowOpen={allowOpen}>
+    <ContextMenu items={writing || editing ? [] : menuItems} allowOpen={allowOpen}>
       <article
         {...gesture}
         id={m.id}
         data-find-match={p.findMatch}
         aria-label={mine ? t("You said") : t("{name} said", { name })}
         className={cx(
-          "group/msg relative mx-auto w-full max-w-[47rem] px-6 narrow:px-4",
+          "relative mx-auto w-full max-w-[47rem] px-6 narrow:px-4",
           // The touch menu offers Select text so a hold can open it from the message body.
           !writing && !editing && "touch:select-none",
           first ? "pt-5" : "pt-1.5",
@@ -233,17 +250,31 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
         {m.reactions.length > 0 && <Reactions message={m} mine={mine} self={p.self} canChat={p.canChat} />}
         {!writing && !editing && (
           <Bar mine={mine} edited={m.edited_at} id={m.id}>
-            <CopyMessage text={textOf(parts)} />
-            {lesson && <Teach hint={lesson} conversation={m.conversation_id} access={agent?.skills} />}
-            {composePost && (
-              <IconButton size="sm" icon={ImagePlus} label={t("Use in a post")} onClick={composePost} />
+            {!compact && (
+              <>
+                <CopyMessage text={textOf(parts)} />
+                {composePost && (
+                  <IconButton size="sm" icon={ImagePlus} label={t("Use in a post")} onClick={composePost} />
+                )}
+                {replies && (
+                  <IconButton
+                    size="sm"
+                    icon={MessageSquareReply}
+                    label={t("Reply to this")}
+                    onClick={() => p.onReply?.(m)}
+                  />
+                )}
+              </>
             )}
-            {replies && (
-              <IconButton
-                size="sm"
-                icon={MessageSquareReply}
-                label={t("Reply to this")}
-                onClick={() => p.onReply?.(m)}
+            {lesson && (
+              <Teach
+                hint={lesson}
+                conversation={m.conversation_id}
+                access={agent?.skills}
+                open={teaching}
+                setOpen={setTeaching}
+                compact={compact}
+                returnTo={menuButton}
               />
             )}
             <Menu
@@ -256,7 +287,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
                   plainTip
                 />
               }
-              items={items}
+              items={menuItems}
             />
           </Bar>
         )}
@@ -291,7 +322,6 @@ function FirstTry({ text, finding }: { text: Part; finding: boolean }) {
   );
 }
 
-/** Sits in the gap under the message, so nothing moves when it appears. */
 function Bar({
   mine,
   edited,
@@ -311,9 +341,7 @@ function Bar({
       )}
     >
       {edited && <Edits id={id} />}
-      <div className="flex items-center opacity-0 focus-within:opacity-100 group-hover/msg:opacity-100 has-data-[state=open]:opacity-100 touch:opacity-100">
-        {children}
-      </div>
+      <div className="flex items-center">{children}</div>
     </div>
   );
 }
@@ -353,7 +381,9 @@ function Edits({ id }: { id: string }) {
 }
 
 function CopyMessage({ text }: { text: string }) {
-  return <IconButton size="sm" icon={Copy} label={t("Copy")} onClick={() => void copyMessage(text)} />;
+  return text.trim() ? (
+    <IconButton size="sm" icon={Copy} label={t("Copy")} onClick={() => void copyMessage(text)} />
+  ) : null;
 }
 function Quoted({ m, onGoTo }: { m: Message; onGoTo: (id: string) => void }) {
   return (

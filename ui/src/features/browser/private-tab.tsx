@@ -1,5 +1,13 @@
 import { ArrowLeft, ArrowRight, LockKeyhole, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
-import { type KeyboardEvent, type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import type { PrivateAction, PrivateFrame, PrivateOpen, PrivateTab } from "@/contracts";
 import {
   asError,
@@ -18,7 +26,7 @@ import { useOwner } from "@/shell/role";
 
 // Do not put the URL, control input, pictures or tab handle in query, mutation,
 // navigation or browser storage. A new connection must never resume the tab.
-export function usePrivateTab(close: () => void) {
+export function usePrivateTab(close: () => void, allowed = true) {
   const leave = useEffectEvent(close);
   const host = window.__CHAUSAR__;
   const server = useCurrentServer();
@@ -32,7 +40,7 @@ export function usePrivateTab(close: () => void) {
     "browser.private_act",
     "browser.private_close",
   ]);
-  const canOffer = owner && local && compatible && ws.state === "active";
+  const canOffer = allowed && owner && local && compatible && ws.state === "active";
   const info = useOp("browser.status", {}, { enabled: !!canOffer });
   const status = useStatus();
   const engine = useEngine();
@@ -106,10 +114,12 @@ export function PrivateViewer({
   tab,
   network,
   close,
+  returnTo,
 }: {
   tab: PrivateTab;
   network: boolean;
   close: () => void;
+  returnTo?: RefObject<HTMLElement | null>;
 }) {
   const call = useCall();
   const [frame, show] = useState<PrivateFrame | null>(null);
@@ -214,6 +224,7 @@ export function PrivateViewer({
       open
       title={t("Private tab")}
       width="lg"
+      returnTo={returnTo}
       about={
         <span className="flex items-center gap-1.5 text-sm">
           <LockKeyhole size={14} aria-hidden />

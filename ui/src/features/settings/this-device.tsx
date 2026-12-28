@@ -13,6 +13,7 @@ import { Notices } from "./notices";
 import { BriefingSettings } from "./briefing";
 import { DesktopPages } from "@/features/dashboards/desktop-pages";
 import { ChatOrderSetting } from "./chat-order";
+import { ChatPreferences } from "./chat-preferences";
 
 /** Kept on this device only: how it looks, how writing works, whether it may interrupt. */
 export function ThisDevice() {
@@ -101,7 +102,10 @@ export function ThisDevice() {
         </SettingTarget>
       </Section>
       <Section title={t("Chat")}>
-        <ChatOrderSetting />
+        <div className="flex flex-col gap-4">
+          <ChatOrderSetting />
+          <ChatPreferences />
+        </div>
       </Section>
       <SettingTarget className="mb-10" name="notices">
         <Section title={t("Notices")}>

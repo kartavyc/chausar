@@ -113,12 +113,14 @@ export function Parts({
   messageId,
   authored,
   requestingChat,
+  showSteps = false,
 }: {
   parts: Part[];
   visual?: boolean;
   messageId?: string;
   authored?: Message;
   requestingChat?: string;
+  showSteps?: boolean;
 }) {
   const rendered = blocksOf(parts).map((b, i) => {
     const part = b.kind === "one" ? b.part : null;
@@ -148,6 +150,7 @@ export function Parts({
       <Fragment key={i}>
         <Steps
           steps={b.steps}
+          expanded={showSteps}
           source={
             messageId && requestingChat
               ? (step) => ({ chat: requestingChat, message: messageId, index: parts.indexOf(step) })
