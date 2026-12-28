@@ -39,7 +39,7 @@ mod updates;
 mod voice_model;
 
 use deep_link::{PageRequest, app_path, page_request};
-use engine::{Conn, Engine, Problem};
+use engine::{Conn, Engine, Problem, local_engines};
 use serde_json::{Value, json};
 use startup::{Milestone, Startup};
 use std::collections::HashSet;
@@ -451,6 +451,7 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
     loop {
         #[cfg(target_os = "macos")]
         awake::mac::poll(&app);
+        local_engines::reap(&app);
         let connection = if recovery.paused() { Ok(None) } else { e.ensure() };
         match connection {
             Ok(Some(c)) => {
@@ -589,6 +590,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .register_uri_scheme_protocol("chausar-page", page_apps::protocol)
         .manage(shared)
+        .manage(local_engines::Children::default())
         .manage(startup)
         .manage(LaunchLink::default())
         .manage(page_apps::Windows::default())
@@ -615,6 +617,7 @@ pub fn run() {
             dock::agent_dock,
             element_picker::pick_element,
             engine,
+            local_engines::local_engines,
             screen::select_screen,
             screen::screen_access,
             screen::open_privacy,
@@ -851,12 +854,15 @@ pub fn run() {
             RunEvent::Reopen { .. } => show_main(app),
             #[cfg(target_os = "macos")]
             RunEvent::ExitRequested { code: Some(_), .. } => recovery::stop(app),
-            #[cfg(target_os = "macos")]
             RunEvent::Exit => {
-                quit_guard::close();
-                recovery::stop(app);
-                selection_reader::close();
-                awake::mac::close(app);
+                app.state::<local_engines::Children>().shutdown();
+                #[cfg(target_os = "macos")]
+                {
+                    quit_guard::close();
+                    recovery::stop(app);
+                    selection_reader::close();
+                    awake::mac::close(app);
+                }
             }
             _ => {
                 let _ = app;

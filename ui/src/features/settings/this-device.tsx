@@ -11,6 +11,7 @@ import { useReducedMotion } from "@/kit/startup-motion";
 import { servers } from "@/engine/servers";
 import { DeviceMedia } from "./device-media";
 import { DeviceAccess } from "./device-access";
+import { LocalEngines } from "./local-engines";
 import { DeviceConnection } from "./device-connection";
 import { DesktopUpdates } from "./desktop-updates";
 import { Notices } from "./notices";
@@ -142,6 +143,7 @@ export function ThisDevice() {
       </SettingTarget>
       <Awake />
       <DeviceConnection />
+      <LocalEngines />
       <SettingTarget className="mb-10" name="access">
         <DeviceAccess />
       </SettingTarget>

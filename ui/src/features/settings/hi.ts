@@ -12,7 +12,9 @@ import { clientKeysHi } from "./client-keys-hi";
 import { legacyErasureHi } from "./legacy-erasure-hi";
 import { instanceTransferHi } from "./instance-transfer-hi";
 import { serverProvisioningHi } from "./server-provisioning-hi";
+import { localEnginesHi } from "./local-engines-hi";
 export const hi = {
+  ...localEnginesHi,
   ...googleAppsHi,
   ...aiRecipientsHi,
   ...serverProvisioningHi,

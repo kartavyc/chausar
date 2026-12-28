@@ -3,6 +3,8 @@
 //! windows close and even after the app quits (if the person chooses). A supervisor restarts it if
 //! it dies and replaces it when its version differs from the bundled one.
 
+pub(crate) mod local_engines;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -86,8 +88,11 @@ impl Engine {
         }
     }
     fn cmd(&self) -> Command {
+        self.cmd_for(&self.home)
+    }
+    fn cmd_for(&self, home: &Path) -> Command {
         let mut c = crate::rendering::external(&self.bin);
-        c.arg("--home").arg(&self.home);
+        c.arg("--home").arg(home);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
         c
