@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { UsageChoice } from "@/features/privacy/controls";
 import { SpecialistPicker } from "@/features/specialists/picker";
 import { Example } from "./example";
@@ -34,14 +34,23 @@ export function useFirstStart(): boolean | undefined {
   const localSetup = useLocalSetupAvailable();
   const { attempt } = useLocalSetup();
   const choosingOpenCode = useChoosingOpenCode();
+  const choosing = (localSetup && !!attempt) || choosingOpenCode;
+  const answered = list.some((p) => hasAnswered(p) && !asking[p.id]);
+  // A new device can join a server that already has a working program. Remember
+  // that here too, so checking or disconnecting the last program keeps Settings open.
+  useEffect(() => {
+    if (role === undefined || !may || !has || started || choosing || query.error || !query.data || !answered)
+      return;
+    prefs.set((p) => (p.lookedAround.includes(url) ? p : { ...p, lookedAround: [...p.lookedAround, url] }));
+  }, [role, may, has, started, choosing, query.error, query.data, answered, url]);
   if (role === undefined) return undefined;
   if (!may) return false;
   if (!has || started) return false;
   // The provider list can already show a reply while the usual model is being confirmed.
-  if ((localSetup && attempt) || choosingOpenCode) return true;
+  if (choosing) return true;
   if (query.error) return false;
   if (!query.data) return undefined;
-  return !list.some((p) => hasAnswered(p) && !asking[p.id]);
+  return !answered;
 }
 
 export function First() {

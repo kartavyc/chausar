@@ -703,8 +703,10 @@ for (const language of ["en", "hi"] as const)
         });
 
         // Simulating `opencode auth logout opencode-go` drops the Go model after another review without a new test prompt.
+        await expect(models).toBeHidden();
         await page.goto(`${app.url}/settings/ai`);
         await expect(row.getByRole("switch")).not.toBeChecked();
+        await expect(page.getByRole("combobox").filter({ hasText: addedModel })).toBeVisible();
         rmSync(goKey);
         await row.getByRole("button", { name: english ? /Choose a model/ : /मॉडल चुनें/ }).click();
         await goSection.locator("summary").click();

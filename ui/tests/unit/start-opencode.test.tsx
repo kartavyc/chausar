@@ -147,6 +147,16 @@ const group = (title: string) =>
   container.find((el) => el.tagName === "FIELDSET" && el.textContent.startsWith(title))[0];
 const tick = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
 
+it("keeps Settings available when a previously answered program disconnects on a new device", async () => {
+  session.list = [answered];
+  await render();
+  expect(container.textContent).toBe("Home");
+  session.list = [installed];
+  await render();
+  expect(container.textContent).toBe("Home");
+  expect(prefs.get().lookedAround).toEqual(["http://127.0.0.1:43119"]);
+});
+
 it("reviews OpenCode program access before discovery and lists free and other advertised models separately", async () => {
   await render();
   expect(button("Check OpenCode models")).toBeDefined();
