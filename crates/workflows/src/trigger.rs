@@ -2,7 +2,7 @@
 
 use crate::compare;
 use crate::def::{CatchUp, Definition, TriggerConfig, WhenBusy};
-use crate::engine::jobs::{event_fields, event_value};
+use crate::engine::jobs::{event_fields, event_value, private_event};
 use crate::engine::store::{self, Cause, Mode, Options, Source};
 use crate::engine::{data::iso, start};
 use crate::graph::Plan;
@@ -256,8 +256,16 @@ pub fn fire(
 
 // ---- events -------------------------------------------------------------------------------------
 
-/// Cheap checks here, in order of arrival; loading records and starting runs happens in a job.
+/// Admit an event for trigger matching.
 pub fn on_event(k: &Kernel, e: &Event) -> Result<()> {
+    if private_event(k, e)? {
+        return Ok(());
+    }
+    on_shared_event(k, &k.shared_event(e)?)
+}
+
+/// Match shareable events. Loading records and starting runs happens in a job.
+pub(crate) fn on_shared_event(k: &Kernel, e: &Event) -> Result<()> {
     let Some(ws) = &e.workspace_id else { return Ok(()) };
     // Imported rows have a single batch trigger. Don't query or decode the same list of
     // triggers for each individual row of a large import.
@@ -276,12 +284,6 @@ pub fn on_event(k: &Kernel, e: &Event) -> Result<()> {
         )?;
         Ok(q.query_map([&e.topic, ws], load)?.collect::<rusqlite::Result<_>>()?)
     })?;
-    if !all.is_empty()
-        && let Some(work) = k.ext::<chausar_server::ModelClientWork>()
-        && (work.owns_event)(k, e)?
-    {
-        return Ok(());
-    }
     for t in all {
         // What a workflow does must not set the same workflow off again.
         if e.actor == format!("workflow:{}", t.workflow_id) || !fits(&t.config, e, k.now()) {
@@ -321,9 +323,6 @@ fn skip_automatic_work(e: &Event) -> bool {
     // A settled notification only refreshes history. It must not turn a
     // stopped or failed routine into another request for automatic work.
     (e.topic == "routines" && e.kind == "settled")
-        // These messages are for readers only, even for rules that match every message.
-        || (e.topic == "messages"
-            && (e.data["team_post"] == true || e.data["side_result"] == true || e.data["reader_update"] == true))
         || (e.topic == "inbox"
             && e.kind == "received"
             && matches!(e.data["channel"].as_str(), Some("gmail" | "mail" | "outlook"))
@@ -426,12 +425,13 @@ struct FireJob;
 impl JobHandler for FireJob {
     async fn run(&self, job: JobCtx) -> Result<Outcome> {
         let f: Fire = job.payload()?;
-        let Some(t) = job.read(|c| get(c, &f.id))? else { return Outcome::done() };
-        let house = job.k.ctx(Actor::system("workflows"), Some(&t.workspace_id));
         let e = &f.event;
-        if skip_automatic_work(e) {
+        // A stored job can outlive the records or privacy checks from when it was queued.
+        if private_event(&job.k, e)? || skip_automatic_work(e) {
             return Outcome::done();
         }
+        let Some(t) = job.read(|c| get(c, &f.id))? else { return Outcome::done() };
+        let house = job.k.ctx(Actor::system("workflows"), Some(&t.workspace_id));
         let (source, input) = match &t.config {
             TriggerConfig::Object { filter, change, .. } if e.kind == "imported" => {
                 match batch(&house, e, change, filter, job.k.now()).await? {

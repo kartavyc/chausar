@@ -221,14 +221,37 @@ pub fn event_fields(e: &Event) -> Value {
     Value::Object(v)
 }
 
+/// Reader-only events cannot be copied into shared workflow jobs or results.
+pub(crate) fn private_event(k: &Kernel, e: &Event) -> Result<bool> {
+    if e.topic == "chat_follow_ups"
+        || (e.topic == "conversations"
+            && e.kind == "deleted"
+            && (e.data["model_client"] == true || e.data["side_reader"].is_string()))
+        || (e.topic == "messages"
+            && (e.data["team_post"] == true
+                || e.data["side_result"] == true
+                || e.data["reader_update"] == true))
+    {
+        return Ok(true);
+    }
+    let Some(work) = k.ext::<chausar_server::ModelClientWork>() else { return Ok(false) };
+    if (work.owns_event)(k, e)? {
+        return Ok(true);
+    }
+    if !matches!(e.topic.as_str(), "messages" | "runs" | "usage") || e.data["conversation_id"].is_string() {
+        return Ok(false);
+    }
+    // Replayed state changes can outlive their records. Reader access can resolve the chat
+    // from the creation event. The shared workflow audience has no personal reader grant.
+    let audience =
+        Actor::Workflow { workflow_id: String::new(), run_id: String::new(), step: None, reach: None };
+    k.db().read(|c| Ok(!k.reader_can_see(c, &audience, &e.entity_id)?))
+}
+
 struct Listener;
 #[async_trait::async_trait]
 impl Subscriber for Listener {
     async fn on_event(&self, k: &Kernel, e: &Event) -> Result<()> {
-        // Personal review decisions are available only in the person's follow-ups.
-        if e.topic == "chat_follow_ups" {
-            return Ok(());
-        }
         if cfg!(debug_assertions) {
             let new = crate::events::surprises(e);
             if !new.is_empty() {
@@ -264,9 +287,12 @@ impl Subscriber for Listener {
             }
             _ => {}
         }
+        if private_event(k, e)? {
+            return Ok(());
+        }
         let shared = k.shared_event(e)?;
         awaited(k, &shared)?;
-        crate::trigger::on_event(k, &shared)
+        crate::trigger::on_shared_event(k, &shared)
     }
 }
 /// Steps waiting for something to happen.
