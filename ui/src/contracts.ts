@@ -1740,6 +1740,15 @@ export type BookingStatus = {
   last?: BookingObservation | null;
 };
 
+export type BotMailMailbox = {
+  connection_id: string;
+  account_id: string;
+};
+
+export type BotMailStatus = {
+  available: boolean;
+};
+
 export type Brand = {
   id: string;
   version: number;
@@ -22295,6 +22304,8 @@ export interface Ops {
   "inbox.agent_mail": { input: ById; output: AgentMailCard[] };
   /** Assign a conversation (write) */
   "inbox.assign": { input: Assign; output: Thread };
+  /** Check sender verification for agent mail (read) */
+  "inbox.bot_mail_status": { input: BotMailMailbox; output: BotMailStatus };
   /** Check the original Gmail Sent folder (fetch) */
   "inbox.check_gmail": { input: CheckSent; output: InboxMessage };
   /** Check whether an unclear message was sent (fetch) */

@@ -3421,6 +3421,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check sender verification for agent mail",
+      "crate": "connect"
+    },
+    {
       "text": "Check that Chausar is running there (chausar status on that computer) and that its address or tunnel still works, then check again.",
       "crate": "server"
     },
@@ -3789,6 +3793,10 @@
       "crate": "browser"
     },
     {
+      "text": "Check the skill and its publisher in Marketplace before trying again.",
+      "crate": "market"
+    },
+    {
       "text": "Check the source files, then try again.",
       "crate": "content"
     },
@@ -4131,6 +4139,14 @@
     {
       "text": "Choose a mailbox that is not a client's, or the one that belongs to the client this is about.",
       "crate": "outreach"
+    },
+    {
+      "text": "Choose a mailbox with independent sender verification or remove the agent address.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Choose a mailbox, enter the exact agent address and give a sender address or @domain.",
+      "crate": "workflows"
     },
     {
       "text": "Choose a main team chat to clear.",
@@ -5299,6 +5315,10 @@
     {
       "text": "Connect this browser securely to Chausar to save private notes.",
       "crate": "server"
+    },
+    {
+      "text": "Connect this start to one active agent step and choose its agent.",
+      "crate": "workflows"
     },
     {
       "text": "Connect to the internet, then try again.",
@@ -9721,6 +9741,10 @@
       "crate": "social"
     },
     {
+      "text": "Mail to this address needs one named agent.",
+      "crate": "workflows"
+    },
+    {
       "text": "Make a browser profile",
       "crate": "browser"
     },
@@ -11253,6 +11277,10 @@
       "crate": "connect"
     },
     {
+      "text": "Only the owner can check sender verification.",
+      "crate": "connect"
+    },
+    {
       "text": "Only the owner can choose IMAP folders.",
       "crate": "connect"
     },
@@ -11511,6 +11539,10 @@
     {
       "text": "Only the owner can review tool questions.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner can route mail to an agent.",
+      "crate": "workflows"
     },
     {
       "text": "Only the owner can run a part of a workflow for real.",
@@ -12354,6 +12386,10 @@
     },
     {
       "text": "Pause it in Routines, then read it and switch it on yourself.",
+      "crate": "workflows"
+    },
+    {
+      "text": "Pause the other workflow or choose a different address.",
       "crate": "workflows"
     },
     {
@@ -14431,6 +14467,10 @@
     {
       "text": "Review the existing payments and link the receipt for this transfer, or set the line aside.",
       "crate": "business"
+    },
+    {
+      "text": "Review the installed agent in Marketplace.",
+      "crate": "market"
     },
     {
       "text": "Review the latest times before moving the schedules.",
@@ -19673,6 +19713,10 @@
       "crate": "careers"
     },
     {
+      "text": "The installed skill no longer matches this template.",
+      "crate": "market"
+    },
+    {
       "text": "The interview or its calendar changed. Check the interview before trying again.",
       "crate": "careers"
     },
@@ -21881,6 +21925,10 @@
       "crate": "connect"
     },
     {
+      "text": "This address already starts another workflow on this mailbox.",
+      "crate": "workflows"
+    },
+    {
       "text": "This agent already handles the conversation.",
       "crate": "connect"
     },
@@ -21905,8 +21953,16 @@
       "crate": "workflows"
     },
     {
+      "text": "This agent email rule is incomplete.",
+      "crate": "workflows"
+    },
+    {
       "text": "This agent has reached its hourly limit for local scripts.",
       "crate": "server"
+    },
+    {
+      "text": "This agent is no longer available.",
+      "crate": "market"
     },
     {
       "text": "This agent is not paused, so there is nothing to resume.",
@@ -22607,6 +22663,10 @@
     {
       "text": "This mail server cannot move emails safely.",
       "crate": "connect"
+    },
+    {
+      "text": "This mailbox cannot verify senders for agent mail.",
+      "crate": "workflows"
     },
     {
       "text": "This mailbox or folder changed. Open a new folder review.",
