@@ -2930,8 +2930,12 @@ export type Choice3 = {
 /** The owner's default and what to use when it fails. */
 export type Choices = {
   default?: Choice | null;
-  /** Tried in this order when the default fails. Empty means: do not switch. */
+  /** Saved order before any opt-in quota comparison. Empty means no shared backups. */
   fallback: Choice[];
+  /** A preference for the saved shared list only. Absent on older engines. */
+  quota_order?: boolean | null;
+  /** Returned to the host owner for edits to that preference. */
+  quota_revision?: string | null;
 };
 
 export type Choices2 = {
@@ -5574,6 +5578,9 @@ export type Fallback = {
   previous?: Choice[] | null;
   /** With previous, the backup_revision for each new or changed pick, in order. */
   reviewed?: string[] | null;
+  /** Change only the ordering preference of the exact saved shared list. */
+  quota_order?: boolean | null;
+  quota_revision?: string | null;
 };
 
 /** One answer the owner approved. */
