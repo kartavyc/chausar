@@ -67,7 +67,17 @@ test("provider helpers show only reported progress and never expose prompts, eve
   await page.reload();
   await expect(helper).toHaveCount(1);
   await expect(helper).toContainText("2 tool calls");
-  await page.getByRole("button", { name: "Read press notes", exact: true }).click();
-  await page.getByRole("button", { name: "Read press notes", exact: true }).last().click();
-  await expect(page.getByText("press.md", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: /^Read press notes 1 tool call/ }).click();
+  const activity = page.getByRole("list", { name: "Tool activity" });
+  await expect(activity.getByRole("listitem")).toHaveCount(1);
+  await expect(activity).toContainText("Read press notes");
+  await expect(activity).toContainText("Done");
+  await expect(page.locator("body")).not.toContainText("press.md");
+  await page.getByRole("button", { name: /^Last reply · / }).click();
+  // The fixture adds transcript parts only. They must not become recorded engine calls.
+  const run = page.getByRole("tabpanel", { name: "How this was made" });
+  await expect(run.getByRole("link", { name: "Open reply" })).toBeVisible();
+  await expect(run.getByRole("list", { name: "Recorded calls" })).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("private prompt words");
+  await expect(page.locator("body")).not.toContainText("press.md");
 });
