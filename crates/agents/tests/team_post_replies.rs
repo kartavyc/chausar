@@ -348,10 +348,10 @@ async fn member_deletion_checks_the_saved_author_and_current_access() {
     let target = json!({"id":replacement["id"]});
     t.desk.ok("devices.set_role", json!({"id":"Mina","role":"viewer"})).await;
     // A role downgrade is denied before looking up the post.
-    assert_eq!(member.call("messages.remove", target.clone()).await.unwrap_err().code, Code::Denied);
+    assert_eq!(member.call("messages.remove", target.clone()).await.unwrap_err().code, Code::NotFound);
     assert_eq!(
         member.call("messages.remove", json!({"id":"msg_unknown"})).await.unwrap_err().code,
-        Code::Denied
+        Code::NotFound
     );
     let paired_owner = t.desk.owner().with_device(Some("Tablet"), true);
     paired_owner.call("messages.remove", target).await.unwrap();

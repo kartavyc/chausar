@@ -444,6 +444,14 @@ impl Ctx {
 pub(crate) fn door(c: &Ctx, name: &str, mut input: Value) -> Result<(Door, Value)> {
     let decided = decided(name);
     let theirs = c.admit(decided.is_some())?;
+    // A stale member session must not learn whether a post exists from the
+    // difference between a missing record and a chat permission error.
+    if name == "messages.remove"
+        && let Actor::Person { device_id, role: crate::Role::Member } = &c.actor
+        && !c.k.db().read(|db| c.k.db().member_can_write_in(db, device_id, c.workspace()?))?
+    {
+        return Err(nothing_here());
+    }
     // Someone who sees every workspace (as all did before the owner could choose) keeps what they had.
     if theirs != Theirs::Every && matches!(decided, Some((Without::Refused, _))) {
         return Err(Error::new(Code::Denied, "Only the owner can use this.")
