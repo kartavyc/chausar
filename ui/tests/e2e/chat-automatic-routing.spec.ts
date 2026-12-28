@@ -93,10 +93,16 @@ for (const [locale, copy] of Object.entries(copies)) {
     await expect(assignment).toBeVisible();
     await expect(assignment.getByText("Asha: Poster design", { exact: true })).toBeVisible();
     await expect(assignment.getByText("Ravi: Audience research", { exact: true })).toBeVisible();
-    await expect(articles.filter({ has: page.getByText(copy.design, { exact: true }) }).last()).toBeVisible();
-    await expect(
-      articles.filter({ has: page.getByText(copy.research, { exact: true }) }).last(),
-    ).toBeVisible();
+    for (const [name, result] of [
+      ["Asha", copy.design],
+      ["Ravi", copy.research],
+    ] as const) {
+      const article = page.getByRole("article", {
+        name: locale === "hi" ? name + " ने कहा" : name + " said",
+        exact: true,
+      });
+      await expect(article.getByText(result, { exact: true })).toBeVisible();
+    }
 
     const runs = async () => (await app.call("runs.list", { conversation_id: id }, workspace)) as Run[];
     await expect.poll(async () => (await runs()).filter((run) => run.state === "done").length).toBe(2);
@@ -107,11 +113,17 @@ for (const [locale, copy] of Object.entries(copies)) {
       expect(run.parent_run_id).toBeNull();
       expect(run.root_run_id).toBe(run.id);
       const task = (await app.call("tasks.get", { id: run.task_id }, workspace)) as Task;
+      const result = run.agent_id === design.id ? copy.design : copy.research;
       expect(task).toMatchObject({
         agent_id: run.agent_id,
-        result: run.agent_id === design.id ? copy.design : copy.research,
+        result,
         state: "done",
       });
+      const card = assignment
+        .getByRole("region", { name: task.title, exact: true })
+        .filter({ has: page.getByText(result, { exact: true }) });
+      await card.getByRole("button", { name: locale === "hi" ? "खोलें" : "Open", exact: true }).click();
+      await expect(page.locator("[data-panel-body]").getByText(result, { exact: true })).toBeVisible();
     }
     expect(app.ai.asked).toHaveLength(3);
   });
