@@ -102,7 +102,13 @@ for (const happened of [true, false])
       expect(run!.waiting).toMatchObject([{ kind: "owner", key: `receipt:${receipt!.id}:1` }]);
       expect(refused).toHaveLength(2);
       for (const said of refused)
-        expect(JSON.stringify(said)).toContain("nobody knows yet whether it happened");
+        expect(said).toMatchObject({
+          error: {
+            code: "uncertain",
+            message: expect.stringContaining("We can't confirm whether this happened"),
+            recovery: expect.stringContaining("Do not do it again or another way."),
+          },
+        });
       expect(hits).toEqual(["card-27"]);
 
       // It is still open after another crash, and asked about once.
