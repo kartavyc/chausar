@@ -1,3 +1,6 @@
+#[path = "http_tasks.rs"]
+mod http_tasks;
+
 use super::*;
 use reqwest::RequestBuilder;
 

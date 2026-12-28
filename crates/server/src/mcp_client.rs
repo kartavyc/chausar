@@ -31,6 +31,7 @@ pub fn mcp_run_current(tx: &Tx, client: &str, ws: &str, agent: &str) -> Result<b
 pub(crate) fn routes(k: Kernel) -> Router {
     Router::new()
         .route(PATH, post(protocol::handle))
+        .merge(tasks::http::routes())
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .layer(axum::middleware::map_response(|mut r: Response| async move {
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

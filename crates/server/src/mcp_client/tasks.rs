@@ -1,3 +1,5 @@
+pub(super) mod http;
+
 use super::{MCP_REQUEST_PREFIX, McpTaskWork};
 use crate::devices::{
     connections::{self, ConnectionGuard},
@@ -50,8 +52,23 @@ struct Submitted {
 #[derive(Deserialize)]
 struct Run {
     id: String,
+    workspace_id: String,
+    conversation_id: String,
+    actor: Actor,
+    agent_id: String,
+    turn: u32,
+    created_at: i64,
+    updated_at: i64,
+    waiting: Vec<Value>,
     state: String,
     result: Option<String>,
+}
+
+fn task_agent(k: &Kernel, db: &Connection, key: &Credential, id: &str) -> Result<String> {
+    let work = k.ext::<McpTaskWork>().ok_or_else(unavailable)?;
+    let agent = (work.agent)(db, &key.workspace_id, &key.id, id)?.ok_or_else(unavailable)?;
+    check_agent(k, db, key, &agent)?;
+    Ok(agent)
 }
 
 impl Client {
@@ -127,21 +144,23 @@ impl Client {
         Ok(json!({"run_id":sent.run_id}))
     }
 
+    async fn run(&self, id: &str) -> Result<Run> {
+        let agent = self.k.db().read(|db| task_agent(&self.k, db, &self.key, id))?;
+        let ctx = self.ctx();
+        let run: Run = self.call(&ctx, "runs.get", json!({"id":id})).await?;
+        if run.id != id
+            || run.actor != ctx.actor
+            || run.workspace_id != self.key.workspace_id
+            || run.agent_id != agent
+            || self.k.db().read(|db| task_agent(&self.k, db, &self.key, id))? != agent
+        {
+            return Err(unavailable());
+        }
+        Ok(run)
+    }
+
     pub(super) async fn get(&self, run_id: String) -> Result<Value> {
-        let work = self.k.ext::<McpTaskWork>().ok_or_else(unavailable)?;
-        let check = || {
-            self.k.db().read(|db| {
-                if !self.key.current(db)? {
-                    return Err(auth());
-                }
-                let agent = (work.agent)(db, &self.key.workspace_id, &self.key.id, &run_id)?
-                    .ok_or_else(unavailable)?;
-                check_agent(&self.k, db, &self.key, &agent)
-            })
-        };
-        check()?;
-        let mut run: Run = self.call(&self.ctx(), "runs.get", json!({"id":run_id})).await?;
-        check()?;
+        let mut run = self.run(&run_id).await?;
         if run.state != "done" {
             run.result = None;
         }
