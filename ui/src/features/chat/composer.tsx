@@ -935,7 +935,7 @@ export function Composer({
         )}
         {compact && (
           <p id={compactHint} role="status" className="px-3 py-1 text-sm text-fg2">
-            {compactError ?? t("Shorten chat history now or before the next reply. This can use AI credits.")}
+            {compactError ?? t("Shorten chat history when this chat is idle. This can use AI credits.")}
           </p>
         )}
         {side && replying && (

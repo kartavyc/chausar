@@ -2975,6 +2975,12 @@ export type CommentIn = {
   text: string;
 };
 
+export type Compact = {
+  id: string;
+  /** Run a standalone command as soon as the current reply finishes. */
+  when_idle?: boolean;
+};
+
 export type Compacted = {
   /** What happens, in words. */
   note: string;
@@ -21371,7 +21377,7 @@ export interface Ops {
   /** Review clearing a team channel (read) */
   "conversations.clear_preview": { input: ById; output: ChannelClearPreview };
   /** Make room in a long conversation (write) */
-  "conversations.compact": { input: ById; output: Compacted };
+  "conversations.compact": { input: Compact; output: Compacted };
   /** Shorten a conversation now (write) */
   "conversations.compact_now": { input: ById; output: Done };
   /** How full a conversation is (read) */
