@@ -1,5 +1,7 @@
-//! A single, owner-initiated search. No chat, instructions or agent identifier
+//! Owner-defined searches. No chat, instructions or agent identifier
 //! is sent to an outside memory service. Nothing is imported by this call.
+mod provider;
+
 use super::*;
 use chausar_kernel::Actor;
 
@@ -87,6 +89,7 @@ async fn lookup(ctx: Ctx, i: MemoryLookup) -> Result<Value> {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    s.provide(Arc::new(chausar_kernel::tool_choice::MemoryProviders(Arc::new(provider::Providers))));
     s.ops.add(
         Op::new(Effect::Fetch, "mcp.memory_search", "Search an outside memory service").ui_only(),
         lookup,

@@ -268,7 +268,8 @@ pub fn undelivered(c: &Connection, run: &str) -> Result<Vec<Told>> {
 
 pub struct Assembled {
     pub(crate) history_mark: i64,
-    pub(crate) channel_memory: bool,
+    pub(crate) transient_memory: bool,
+    pub(crate) memory_chars: usize,
     pub(crate) shared_memory_only: bool,
     pub(crate) workspace_rules_revision: i64,
     pub input: Vec<Input>,
@@ -619,9 +620,9 @@ pub(crate) fn assemble_turn(
     } else {
         vec![]
     };
-    if !recalled.is_empty() {
-        blocks.extend(crate::memory::told(c, &recalled));
-    }
+    let local = crate::memory::told(c, &recalled);
+    let memory_chars = local.iter().map(|s| s.chars().count() + 2).sum();
+    blocks.extend(local);
 
     if packet.is_none() {
         // What others said meanwhile.
@@ -733,7 +734,8 @@ pub(crate) fn assemble_turn(
     let memories = recalled.into_iter().map(|m| m.id).collect();
     Ok(Assembled {
         history_mark: crate::forget::mark(c)?,
-        channel_memory: !facts.is_empty(),
+        transient_memory: !facts.is_empty(),
+        memory_chars,
         shared_memory_only: !private_memory,
         workspace_rules_revision: agent::workspace_rules::applied_revision(c, &a.id)?,
         input: vec![Input::Text { text: blocks.join("\n\n") }],

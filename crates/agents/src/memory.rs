@@ -15,6 +15,7 @@ use serde_json::json;
 
 mod budget;
 mod ops;
+pub(crate) mod provider;
 pub(crate) mod service;
 #[cfg(test)]
 mod tests;

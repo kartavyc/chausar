@@ -4,6 +4,13 @@ import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Review an agent’s memory search": "एजेंट की यादों की खोज की जाँच करें",
+  "Set an agent’s memory search": "एजेंट के लिए यादों की खोज तय करें",
+  "The memory search or its access changed. Review it again.": "यादों की खोज या उसकी पहुँच बदल गई है। फिर से जाँचें।",
+  "Only the owner on this computer can set up memory searches.":
+    "सिर्फ़ इस कंप्यूटर पर मालिक ही यादों की खोज तय कर सकते हैं।",
+  "Check the search words and bank or user ID. Leave out secrets.":
+    "खोज के शब्द और बैंक या उपयोगकर्ता ID जाँचें। गोपनीय जानकारी न डालें।",
   "The server did not accept the sign-in.": "सर्वर ने साइन इन नहीं माना।",
   "Read a workspace scratchpad": "कार्यस्थान का नोटपैड पढ़ें",
   "Save a workspace scratchpad": "कार्यस्थान का नोटपैड सहेजें",

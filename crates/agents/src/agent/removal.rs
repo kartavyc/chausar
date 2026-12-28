@@ -127,6 +127,7 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
             crate::conversation::remove(tx, &id)?;
         }
         crate::memory::service::clear_agent(tx, ws, &a.id)?;
+        crate::memory::provider::remove(tx, ws, &a.id)?;
         tx.execute(
             "DELETE FROM conversation_agents WHERE agent_id=?
              AND conversation_id IN (SELECT id FROM conversations WHERE workspace_id=?)",

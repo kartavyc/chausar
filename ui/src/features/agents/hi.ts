@@ -1,3 +1,4 @@
+import { memoryProviderHi } from "./memory-provider-hi";
 import { guidanceHi } from "./guidance-hi";
 import { copyHi } from "./copy-hi";
 import { defaultBrowserHi } from "./default-browser-hi";
@@ -21,6 +22,7 @@ export const hi = {
   ...copyHi,
   ...briefPlanHi,
   ...memoryBudgetHi,
+  ...memoryProviderHi,
   ...actionHi,
   ...profileHi,
   ...preferencesHi,

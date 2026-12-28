@@ -29,6 +29,7 @@ import { canOpen, openPanel } from "@/shell/panel";
 import { useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { BringNotes } from "./bring-notes";
+import { MemoryProvider } from "./memory-provider";
 import { SavedNotes } from "./memory-budget";
 import { agentName } from "./names";
 import { useAgents } from "./use-agents";
@@ -114,6 +115,7 @@ export function Knows({ agent }: { agent: Agent }) {
           {(list) => <Memories list={list} />}
         </Load>
       </SavedNotes>
+      <MemoryProvider agent={agent} />
       <p className="mt-6 text-fg2">
         {t("What every agent here knows is in one place.")}{" "}
         <TextLink onClick={() => go("/agents/known")}>{t("See what they all know")}</TextLink>

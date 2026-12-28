@@ -8,6 +8,7 @@ use crate::agent::{self, Agent};
 use crate::compact;
 use crate::context::{self, Assembled, Session};
 use crate::conversation;
+use crate::memory::provider;
 use crate::message::{self, MessageEvent};
 use crate::plan::{self, free::Free};
 use crate::session;
@@ -93,6 +94,7 @@ struct Opened {
     agent: Agent,
     session: Session,
     told: Assembled,
+    search: Option<provider::MemoryProviderSetting>,
     prompt_guard: Option<PromptGuard>,
     voice: Option<chausar_providers::VoiceAttachment>,
 }
@@ -276,9 +278,19 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             Ok(opened)
         })?
     };
-    let Some(Opened { run, agent: a, session: s, told, prompt_guard, voice }) = opened else { return Ok(()) };
+    let Some(Opened { run, agent: a, session: s, mut told, search, mut prompt_guard, voice }) = opened else {
+        return Ok(());
+    };
     live::signal(k, &run, None);
     let mut input = told.input.clone();
+    if !answer_only
+        && !scoped
+        && let Some(grant) = search
+        && let Some(notes) = provider::recall(&ctx, grant, told.memory_chars, &mut prompt_guard).await
+    {
+        input.insert(0, notes);
+        told.transient_memory = true;
+    }
     let mut teammate_receipt = false;
     if !scoped {
         input.extend(context::attachments(&ctx, &told.files).await);
@@ -612,7 +624,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if k.stopping().is_cancelled() {
         if let Some(id) = result.as_ref().ok().and_then(|e| e.session.as_deref()) {
             k.db().write(|tx| {
-                if told.channel_memory
+                if told.transient_memory
                     || t.private_project(tx)?
                     || conversation::history_changed_since(tx, &t.run.conversation_id, told.history_mark)?
                 {
@@ -703,7 +715,10 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     let now = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
     let private_memory = crate::memory::allows_private(tx, run)?;
     let facts = conversation::channel_memory::recall(tx, run)?;
-    let s = if now.id.is_some() && (!facts.is_empty() || !private_memory && !now.shared_memory_only) {
+    let search = provider::prepare(ctx, tx, run);
+    let s = if now.id.is_some()
+        && (search.is_some() || !facts.is_empty() || !private_memory && !now.shared_memory_only)
+    {
         // This binding may include private results from before the scope changed
         // or from a turn that ran before we began tracking its memory scope.
         session::drop_all(tx, &run.conversation_id, Some(&a.id), Some(&r.provider_id))?;
@@ -758,7 +773,7 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         tx.execute("UPDATE run_inputs SET turn=? WHERE id=?", params![run.turn, i.id])?;
     }
     crate::memory::used(tx, &run, &told.memories)?;
-    Ok(Some(Opened { run, agent: a, session: s, told, prompt_guard, voice }))
+    Ok(Some(Opened { run, agent: a, session: s, told, search, prompt_guard, voice }))
 }
 fn deliver(tx: &Tx, run: &Run, ids: &[i64]) -> Result<()> {
     for id in ids {
@@ -818,7 +833,7 @@ impl Turn<'_> {
             };
             if let Some(s) = session
                 && (run.as_ref().is_none_or(|r| r.turn != self.run.turn)
-                    || told.channel_memory
+                    || told.transient_memory
                     || self.private_project(tx)?
                     || conversation::history_changed_since(tx, &self.run.conversation_id, told.history_mark)?)
             {
@@ -840,7 +855,7 @@ impl Turn<'_> {
     ) -> Result<()> {
         // A later requester may have joined since these facts were reviewed.
         // Never resume a provider copy that could bypass the audience check.
-        if told.channel_memory || self.supervised_excerpt || self.private_project(tx)? {
+        if told.transient_memory || self.supervised_excerpt || self.private_project(tx)? {
             return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));
         }
         let chat = &self.run.conversation_id;
