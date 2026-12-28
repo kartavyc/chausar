@@ -407,9 +407,9 @@
       },
       {
         "id": "OB-workspace-001",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/sidebar-navigation.spec.ts",
-        "note": "Wide and compact sidebar checks cover usage, server settings, plans and credits in English and Hindi. Changing to a member login hides owner shortcuts. Back restores the right computer. Price and credit information requires a configured billing provider. The complete route set still needs a combined check."
+        "note": "All 14 destinations map to 13 pages. Credits and pricing share Plans and credits. English and Hindi keyboard checks cover both sidebar layouts, back navigation, workspace switching and restricted logins. Live billing requires a provider."
       },
       {
         "id": "OB-workspace-002",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-sent.spec.ts",
-        "note": "Direct Gmail sync shows pauses and gaps. Gmail, IMAP and Outlook owners can check uncertain mail on the original account. Missing or ambiguous evidence keeps the result unknown. Live mailbox management and every IMAP dialect are unverified."
+        "file": "ui/tests/e2e/inbox-mail-organization.spec.ts",
+        "note": "An owner can review the original account and message, change server read status independently of the Inbox badge and move mail to a chosen folder. Local IMAP checks cover two accounts, missing acknowledgments, stale reviews and a paired viewer. Live mailbox coverage and all server dialects are unverified."
       },
       {
         "id": "OB-communications-009",
@@ -1248,8 +1248,8 @@
       {
         "id": "OB-workflows-001",
         "status": "partial",
-        "file": "crates/workflows/tests/tool_inputs.rs",
-        "note": "Five local checks cover statically known nested tool fields, lists, expressions and missing or null values. Unknown values remain subject to runtime checks. In-place repair of fields in the visual editor is still being checked."
+        "file": "ui/tests/e2e/workflow-typed-tool-input.spec.ts",
+        "note": "The editor jumps to invalid nested tool inputs. Users can insert prior step references and edit a group or list without discarding siblings. Five engine tests cover known types and expressions. Exact autosave, version limits and conflict behavior still require comparison."
       },
       {
         "id": "OB-workflows-002",
@@ -1367,9 +1367,9 @@
       },
       {
         "id": "OB-files-001",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/chat-file-previews.spec.ts",
-        "note": "Open Files and results in a conversation. Preview images, video with speed controls, PDF text, Markdown, code and inert HTML. Downloads keep the original filename and revision. Scanned PDFs and layout previews remain unavailable. Complex Markdown falls back to plain text."
+        "note": "On Mac, preview reviewed PDF pages and scans as inert images, with text where available. Desktop checks also cover video speed, images, Markdown, code, inert HTML, original names and rejection of stale or cross-workspace copies. Other engines use PDF text and download. Complex Markdown may display as text."
       },
       {
         "id": "OB-files-002",
