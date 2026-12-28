@@ -2125,6 +2125,14 @@
       "crate": "plans"
     },
     {
+      "text": "Ask the server owner to raise the email account limit.",
+      "crate": "server"
+    },
+    {
+      "text": "Ask the server owner to raise the workspace limit.",
+      "crate": "kernel"
+    },
+    {
       "text": "Ask the team to verify a candidate's payment",
       "crate": "careers"
     },
@@ -6657,6 +6665,10 @@
       "crate": "connect"
     },
     {
+      "text": "Enter valid provisioning settings.",
+      "crate": "kernel"
+    },
+    {
       "text": "Erase a candidate's personal data",
       "crate": "careers"
     },
@@ -10039,6 +10051,10 @@
     {
       "text": "Manage Codex copies on this Mac",
       "crate": "providers"
+    },
+    {
+      "text": "Manage provisioning settings on the host computer.",
+      "crate": "kernel"
     },
     {
       "text": "Manage saved browser sign-ins in the desktop app on this computer.",
@@ -23049,6 +23065,10 @@
       "crate": "agents"
     },
     {
+      "text": "This message is being edited. Wait for the edit to finish before removing it.",
+      "crate": "agents"
+    },
+    {
       "text": "This message is not waiting for approval.",
       "crate": "outreach"
     },
@@ -23486,6 +23506,14 @@
     },
     {
       "text": "This server has reached its agent limit.",
+      "crate": "kernel"
+    },
+    {
+      "text": "This server has reached its email account limit.",
+      "crate": "server"
+    },
+    {
+      "text": "This server has reached its workspace limit.",
       "crate": "kernel"
     },
     {
@@ -24787,6 +24815,10 @@
     {
       "text": "Use your personal Open ID instead of the bot's Open ID.",
       "crate": "connect"
+    },
+    {
+      "text": "Use zero or more accounts and at least one workspace, or leave the limits unset.",
+      "crate": "kernel"
     },
     {
       "text": "Uses the AI you connected.",
