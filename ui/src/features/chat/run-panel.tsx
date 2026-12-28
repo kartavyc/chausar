@@ -33,6 +33,7 @@ import type { PanelProps } from "@/shell/feature";
 import { usePanelNotes } from "@/shell/panel-tabs";
 import { Panel } from "@/shell/panel";
 import { useAgents } from "@/features/agents/use-agents";
+import { TaskCard } from "../t3-code/card";
 import { RunDelegation, RunDelivery, RunStatusHistory, RunWaits } from "./run-record";
 import { privateStep, toolCounts, toolName } from "./tool-names";
 import { told } from "./steps";
@@ -386,6 +387,7 @@ function Call({ c, named }: { c: RunCall; named: boolean }) {
       meta={<Time at={c.created_at} clock />}
       onOpen={details ? () => setOpen(!open) : undefined}
     >
+      {owner && <TaskCard call={c} />}
       {details && open && (
         <div className="flex flex-col gap-2 pb-3 pl-10">
           <ToolResult result={result} />

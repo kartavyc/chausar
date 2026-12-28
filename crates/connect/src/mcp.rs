@@ -27,6 +27,7 @@ mod result;
 pub(crate) mod routing;
 pub(crate) mod selection;
 mod sessions;
+mod t3;
 mod team_tools;
 
 use chausar_kernel::db::{enum_col, json_col};
@@ -1146,6 +1147,7 @@ pub fn tool_specs(ctx: &Ctx, _hub: &Hub) -> Result<Vec<ToolSpec>> {
             s.tools.retain(|t| t.tool == pin.tool);
         }
     }
+    let owner = ctx.is_host_owner();
     Ok(servers
         .into_iter()
         .filter(McpServer::available)
@@ -1160,9 +1162,9 @@ pub fn tool_specs(ctx: &Ctx, _hub: &Hub) -> Result<Vec<ToolSpec>> {
                 ),
                 effect: t.effect,
                 agent: true,
-                input_schema: t.input_schema,
-                output_schema: None,
                 idempotent: matches!(t.effect, Effect::Read | Effect::Fetch),
+                input_schema: t3::input_schema(t, owner),
+                output_schema: None,
                 // The kernel also times startup and discovery before the tool call.
                 timeout_secs: (START_TIMEOUT + REMOTE_TIMEOUT + progress::CEILING).as_secs(),
             })
@@ -1206,11 +1208,15 @@ async fn call_bound(
     if let Some(search) = search {
         search.check(s, t)?;
     }
-    let args = match input {
+    let mut args = match input {
         Value::Object(m) => m,
         Value::Null => Default::default(),
         _ => return Err(Error::invalid("Give the tool's input as named values.")),
     };
+    let pin = t3::take(name, &mut args);
+    if let Some(pin) = &pin {
+        t3::check(ctx.is_host_owner(), s, t, pin)?;
+    }
     let parameters = routing::parameters(s, &t.input_schema, Some(&args))?;
     let agreed = ctx.agreed()?;
     let mcp_approval = agreed.as_ref().filter(|a| a.connector.as_deref() == Some("mcp"));
@@ -1264,6 +1270,9 @@ async fn call_bound(
         {
             return Err(crate::mcp_place::program_changed());
         }
+        if let Some(pin) = &pin {
+            t3::check(ctx.is_host_owner(), &current, current_tool, pin)?;
+        }
         let schema = result::schema(current_tool)?;
         restrictions::Live::new(ctx, &current).check()?;
         let request = CallToolRequestParams::new(t.name.clone()).with_arguments(args.clone());
@@ -1289,7 +1298,13 @@ async fn call_bound(
             // The peer's protocol error and decoder diagnostics can contain its raw payload.
             Err(_) => return Err(Error::unavailable(format!("{} had a problem.", s.title))),
         };
-        result::accept(ctx, &s.title, r, schema.as_ref(), search.is_none()).await
+        let images = search.is_none() && pin.is_none();
+        let mut answer = result::accept(ctx, &s.title, r, schema.as_ref(), images).await?;
+        if pin.is_some() {
+            t3::project(&mut answer);
+        }
+        t3::record(&current, current_tool, &mut answer);
+        Ok(answer)
     };
     if t.effect.leaves_chausar() {
         let key = crate::tools::action_key(name, &Value::Object(args.clone()));

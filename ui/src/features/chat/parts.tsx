@@ -45,6 +45,7 @@ import { RoutineCard } from "./routine-card";
 import { SideResult, isSideResult } from "./side-result";
 import { Plan, type Step, Steps, ToolActivity } from "./steps";
 import { activityTools, isActivityTool } from "./tool-progress";
+import { ChatTasks } from "../t3-code/card";
 import { ToolTable } from "./tool-table";
 import { PaidOrder } from "./paid-media";
 import { useWho } from "@/features/agents/use-agents";
@@ -232,7 +233,12 @@ export function Parts({
       />
     );
   });
-  return <MarkdownWebLinks value={renderChatWebLink}>{rendered}</MarkdownWebLinks>;
+  return (
+    <MarkdownWebLinks value={renderChatWebLink}>
+      {rendered}
+      {visual && activityMessage && <ChatTasks message={activityMessage} />}
+    </MarkdownWebLinks>
+  );
 }
 
 function One({
