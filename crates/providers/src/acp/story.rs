@@ -23,6 +23,8 @@ pub enum Verdict {
     Ask(OwnAct),
     /// The reason, for the owner.
     No(String),
+    /// Permission was refused without exposing a private call.
+    NoPrivate,
 }
 
 #[derive(Default)]
@@ -45,6 +47,7 @@ pub struct Story {
     items: u64,
     tools: HashMap<String, Value>,
     pending_identity: Vec<String>,
+    /// Private IDs and whether each reported an action forbidden in held mode.
     private_calls: HashMap<String, bool>,
     helpers: Observations,
     held_actions: HashSet<(String, String)>,
@@ -133,7 +136,7 @@ impl Story {
         // A late or unknown child must not supply text to the main answer.
         // Keep ordinary provider tools with their own nested steps unchanged.
         if let Some(parent) = u["parentToolCallId"].as_str().filter(|p| !p.is_empty())
-            && (self.helpers.has(parent) || !self.tools.contains_key(parent))
+            && (self.helpers.has(parent) || !self.open_tool(parent))
         {
             return self.child(parent, u).into_iter().collect();
         }
@@ -184,8 +187,15 @@ impl Story {
         }
     }
 
+    fn open_tool(&self, id: &str) -> bool {
+        self.tools.get(id).is_some_and(|tool| {
+            !(tool["title"].is_null() && tool["name"].is_null())
+                && !matches!(tool["status"].as_str(), Some("completed" | "failed"))
+        })
+    }
+
     /// An update may be the first message with a name, including a failed completion.
-    pub(super) fn private_tool(&mut self, call: &Value) -> Option<TurnEvent> {
+    fn private_tool(&mut self, call: &Value) -> Option<TurnEvent> {
         let id = call["toolCallId"].as_str().unwrap_or_default();
         let name = private_tools::name(call)?;
         if self.private_calls.contains_key(id) {
@@ -201,7 +211,7 @@ impl Story {
         })
     }
 
-    pub(super) fn is_private_tool(&self, u: &Value) -> bool {
+    fn is_private_tool(&self, u: &Value) -> bool {
         u["toolCallId"].as_str().is_some_and(|id| self.private_calls.contains_key(id))
             || private_tools::name(u).is_some()
     }
@@ -225,10 +235,17 @@ impl Story {
         }
         let Some(call) = u["toolCallId"].as_str().filter(|id| !id.is_empty()) else { return vec![] };
         let known = self.tools.contains_key(call);
+        let orphan = !known && u["sessionUpdate"] == "tool_call_update" && u["title"].is_null();
         // Updates carry only what changed.
         let all = self.tools.entry(call.into()).or_insert_with(|| json!({}));
+        let finished = matches!(all["status"].as_str(), Some("completed" | "failed"));
         if let (Some(all), Some(new)) = (all.as_object_mut(), u.as_object()) {
-            all.extend(new.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())));
+            let late_start = finished && u["sessionUpdate"] == "tool_call";
+            all.extend(
+                new.iter()
+                    .filter(|(k, v)| !v.is_null() && !(late_start && *k == "status"))
+                    .map(|(k, v)| (k.clone(), v.clone())),
+            );
         }
         let all = all.clone();
         if self.is_private_tool(&all) {
@@ -237,7 +254,6 @@ impl Story {
         let helper = self.helpers.has(call) || (!known && self.is_helper(&all));
         let mut out = vec![];
         if !known && !helper {
-            let orphan = u["sessionUpdate"] == "tool_call_update" && u["title"].is_null();
             let read = matches!(all["kind"].as_str(), None | Some("read" | "search" | "fetch" | "other"));
             // A generic read can acquire its MCP identity on a later update. Hold its title,
             // input and result until all the updates in this turn have been seen.
@@ -245,7 +261,7 @@ impl Story {
                 self.pending_identity.push(call.into());
             }
         }
-        if !known {
+        if !known && !orphan {
             out.extend(self.release(false));
         }
         if self.pending_identity.iter().any(|id| id == call) {
@@ -371,21 +387,31 @@ impl Story {
         self.open.as_ref().map(|(_, t)| t.trim().to_string()).unwrap_or_default()
     }
 
+    fn permission_details(&self, update: &Value) -> Value {
+        let id = update["toolCallId"].as_str().unwrap_or_default();
+        let mut all = self.tools.get(id).filter(|_| self.open_tool(id)).cloned().unwrap_or_else(|| json!({}));
+        if let (Some(all), Some(new)) = (all.as_object_mut(), update.as_object()) {
+            all.extend(new.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())));
+        }
+        all
+    }
+
+    pub(super) fn private_permission(&mut self, update: &Value) -> Option<TurnEvent> {
+        self.private_tool(&self.permission_details(update))
+    }
+
     /// Whether the program may do what it asks about. Looking inside the work folder needs nobody;
     /// changing, deleting, commands and anything unknown are the owner's to decide, judged by
     /// whether our confinement holds the program (`confined`), not by what it says it will do.
     /// Whatever names a place outside the work folder is refused, whoever would answer.
     pub fn allows(&self, call: &Value) -> Verdict {
-        let mut all = self.tools.get(&s(&call["toolCallId"])).cloned().unwrap_or_else(|| json!({}));
-        if let (Some(all), Some(new)) = (all.as_object_mut(), call.as_object()) {
-            all.extend(new.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| (k.clone(), v.clone())));
-        }
+        let all = self.permission_details(call);
         if self.own(&all).is_some() {
             return Verdict::Yes; // Chausar decides about its own tools when they are called.
         }
         if self.is_private_tool(&all) || private_tools::unresolved_wrapper(&all) {
             // Never expose a private permission request as a native action or an owner notice.
-            return Verdict::No(String::new());
+            return Verdict::NoPrivate;
         }
         let title = s(&all["title"]);
         let kind = all["kind"].as_str().unwrap_or_default();

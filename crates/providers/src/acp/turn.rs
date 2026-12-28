@@ -241,7 +241,7 @@ impl Acp {
             Incoming::Ask { id, method, params } if method == "session/request_permission" => {
                 let call = &params["toolCall"];
                 if req.cancel.is_cancelled() {
-                    if let Some(e) = story.private_tool(call) {
+                    if let Some(e) = story.private_permission(call) {
                         let _ = events.send(e).await;
                     }
                     peer.reply(id, cancelled()).await;
@@ -249,17 +249,16 @@ impl Acp {
                 }
                 let options = params["options"].clone();
                 let verdict = story.allows(call);
-                if let Some(e) = story.private_tool(call) {
+                if let Some(e) = story.private_permission(call) {
                     let _ = events.send(e).await;
                 }
                 match verdict {
                     Verdict::Yes => peer.reply(id, choose(&options, true)).await,
                     Verdict::No(text) => {
                         peer.reply(id, choose(&options, false)).await;
-                        if !text.is_empty() {
-                            let _ = events.send(TurnEvent::Notice { text }).await;
-                        }
+                        let _ = events.send(TurnEvent::Notice { text }).await;
                     }
+                    Verdict::NoPrivate => peer.reply(id, choose(&options, false)).await,
                     Verdict::Ask(act) => return Some(Ask { id, options, act }),
                 }
                 None

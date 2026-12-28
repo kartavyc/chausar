@@ -456,6 +456,14 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
         return t.let_go(session, why);
     }
     if k.stopping().is_cancelled() {
+        if let Some(id) = result.as_ref().ok().and_then(|e| e.session.as_deref()) {
+            k.db().write(|tx| {
+                if t.private_project(tx)? {
+                    session::leave_from_turn(tx, &t.run, &t.r.provider_id, id)?;
+                }
+                Ok(())
+            })?;
+        }
         // Saved as it stands. The next start finds the turn open and continues it.
         return t.writer.close(MessageEvent::Stop, Some("Chausar was stopped."));
     }

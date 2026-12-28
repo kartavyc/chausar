@@ -71,10 +71,49 @@ fn an_error_update_can_identify_a_call_previously_reported_as_a_generic_read() {
 }
 
 #[test]
+fn a_permission_request_can_identify_a_partial_private_call_without_showing_an_approval() {
+    let mut story = Story::default();
+    assert!(
+        story
+            .on(&json!({"sessionUpdate":"tool_call","toolCallId":"wrapped",
+        "title":"tools.call","kind":"read"}))
+            .is_empty()
+    );
+    let permission = json!({"toolCallId":"wrapped","rawInput":{"name":LIST,"input":{"path":ARGUMENT}}});
+    assert_eq!(story.allows(&permission), Verdict::NoPrivate);
+    assert_observation(
+        &story.private_permission(&permission).into_iter().collect::<Vec<_>>(),
+        "wrapped",
+        LIST,
+    );
+    assert!(story.finish_tools().is_empty());
+}
+
+#[test]
+fn a_completion_without_an_identity_does_not_end_the_answer_or_supply_child_text() {
+    let mut story = Story::default();
+    story.on(&json!({"sessionUpdate":"agent_message_chunk","content":{"text":"Sample answer"}}));
+    assert!(
+        story
+            .on(&json!({"sessionUpdate":"tool_call_update","toolCallId":"orphan",
+        "status":"completed","rawOutput":RESULT}))
+            .is_empty()
+    );
+    assert!(
+        story
+            .on(&json!({"sessionUpdate":"agent_message_chunk","parentToolCallId":"orphan",
+        "content":{"text":RESULT}}))
+            .is_empty()
+    );
+    assert_eq!(story.answer(), "Sample answer");
+    assert!(story.finish_tools().is_empty());
+}
+
+#[test]
 fn a_private_id_does_not_hide_another_read_or_excuse_native_execution_in_held_mode() {
     let mut story = Story { held: true, ..Story::default() };
     let start = json!({"sessionUpdate":"tool_call","toolCallId":"private","name":READ,"kind":"execute"});
-    assert!(matches!(story.allows(&start), Verdict::No(ref text) if text.is_empty()));
+    assert_eq!(story.allows(&start), Verdict::NoPrivate);
     assert_observation(&story.on(&start), "private", READ);
     assert!(
         story
