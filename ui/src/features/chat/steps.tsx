@@ -1,15 +1,29 @@
 /** What an agent did, as one line a person can read, with every step and its data on demand. */
 import { ChevronRight, Circle, CircleDot } from "lucide-react";
-import { useState } from "react";
-import { type Part, type PlanStep, type ToolPart, useOperations } from "@/engine";
+import { useId, useState } from "react";
+import { type Message, type Part, type PlanStep, type ToolPart, useOp, useOperations } from "@/engine";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
 import { go } from "@/shell/router";
-import { Button, Code, prefs, useStore, Markdown, Progress, Spinner, StateIcon, type Tone, cx } from "@/kit";
+import { useMay } from "@/shell/role";
+import {
+  Button,
+  Code,
+  prefs,
+  useStore,
+  Markdown,
+  Progress,
+  Spinner,
+  StateIcon,
+  type Tone,
+  cx,
+  duration,
+} from "@/kit";
 import { ProviderHelp } from "./provider-help";
 import { type ProviderReply, isProviderHelper } from "./provider-help-source";
 import { commandStep, helperStep, privateStep, recentTools, toolName } from "./tool-names";
 import { readOutput } from "./outside";
+import { activityWindow, settledRunDuration } from "./tool-progress";
 
 export type Step = ToolPart | Extract<Part, { type: "thinking" }>;
 const toneOf: Record<ToolPart["state"], Tone> = {
@@ -64,10 +78,12 @@ export function Steps({
   steps,
   source,
   expanded,
+  separateTools = false,
 }: {
   steps: Step[];
   source?: (step: ToolPart) => ProviderReply;
   expanded: boolean;
+  separateTools?: boolean;
 }) {
   const groups: (Step[] | ToolPart)[] = [];
   for (const step of steps) {
@@ -79,7 +95,13 @@ export function Steps({
   return groups.map((group, i) =>
     Array.isArray(group) ? (
       <div key={i}>
-        <StepList steps={group} expanded={expanded} />
+        {separateTools ? (
+          group.some((step) => step.type === "thinking") && (
+            <StepList steps={group.filter((step) => step.type === "thinking")} expanded={expanded} />
+          )
+        ) : (
+          <StepList steps={group} expanded={expanded} />
+        )}
         {group
           .filter((s) => s.type === "tool" && s.state === "done" && s.name === "routines.webhook_draft")
           .map((s, n) => {
@@ -106,22 +128,59 @@ export function Steps({
     ),
   );
 }
-function StepList({ steps, expanded }: { steps: Step[]; expanded: boolean }) {
-  const [override, setOpen] = useState<boolean>();
-  const open = override ?? expanded;
+
+export function ToolActivity({
+  message,
+  tools,
+  expanded,
+}: {
+  message: Message;
+  tools: ToolPart[];
+  expanded: boolean;
+}) {
+  const live = message.state === "writing";
+  const mayReadRun = useMay("runs.get");
+  const run = useOp(
+    "runs.get",
+    { id: message.run_id ?? "" },
+    {
+      enabled: !!message.run_id && !live && mayReadRun,
+    },
+  );
+  const elapsed = !run.error && mayReadRun ? settledRunDuration(message, run.data) : undefined;
+  return <StepList steps={tools} expanded={expanded} activity={{ live, elapsed }} />;
+}
+
+function StepList({
+  steps,
+  expanded,
+  activity,
+}: {
+  steps: Step[];
+  expanded: boolean;
+  activity?: { live: boolean; elapsed?: number };
+}) {
+  const live = activity?.live ?? false;
+  const [override, setOverride] = useState<{ live: boolean; open: boolean }>();
+  if (override && override.live !== live) setOverride(undefined);
+  const open = (override?.live === live ? override.open : undefined) ?? (live || expanded);
+  const details = useId();
   const tools = steps.filter((s) => s.type === "tool");
+  const { earlier, shown } = activityWindow(tools, live);
   const named = useStore(prefs, (p) => p.showToolNames === true);
-  const hint = named ? recentTools(tools) : null;
+  const hint = named ? recentTools(shown) : null;
   const busy = tools.some((s) => s.state === "running");
   const waiting = tools.some((s) => s.state === "waiting");
   const failed = tools.filter((s) => s.state === "failed").length;
+  const elapsed = activity?.elapsed;
   return (
     <div className="my-1.5">
       <button
         type="button"
+        aria-controls={details}
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="-ml-1.5 flex max-w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-fg2 hover:bg-hover hover:text-fg"
+        onClick={() => setOverride({ live, open: !open })}
+        className="-ml-1.5 flex max-w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-fg2 hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
       >
         <span className="grid size-4 shrink-0 place-items-center">
           {busy ? (
@@ -137,7 +196,17 @@ function StepList({ steps, expanded }: { steps: Step[]; expanded: boolean }) {
           )}
         </span>
         <span className="min-w-0">
-          <span className="block truncate">{summary(steps)}</span>
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="min-w-0 truncate">{summary(live ? shown : steps)}</span>
+            {activity && (
+              <span className="shrink-0 text-xs text-mute">
+                {live && <span className="sr-only">{t("Working")} · </span>}
+                {tn(tools.length, "1 tool call", "{n} tool calls")}
+                {elapsed !== undefined &&
+                  ` · ${elapsed < 1000 ? t("{n} ms", { n: elapsed }) : duration(elapsed)}`}
+              </span>
+            )}
+          </span>
           {hint && !open && (
             <code dir="ltr" title={hint.name} className="block truncate text-xs text-fg2">
               {hint.name}
@@ -151,19 +220,26 @@ function StepList({ steps, expanded }: { steps: Step[]; expanded: boolean }) {
           </span>
         )}
       </button>
-      {open && (
-        <ol className="anim-rise mb-2 ml-2 mt-1 border-l border-line pl-4">
-          {steps.map((s, i) =>
-            s.type === "thinking" ? (
-              <li key={i} className="py-1 text-sm text-fg2">
-                <Markdown text={s.text} />
-              </li>
-            ) : (
-              <ToolStep key={s.call} step={s} named={named} />
-            ),
-          )}
-        </ol>
-      )}
+      <div id={details} hidden={!open}>
+        {open && (
+          <div className="anim-rise mb-2 ml-2 mt-1 border-l border-line pl-4">
+            {earlier > 0 && (
+              <p className="text-xs text-mute">{tn(earlier, "1 earlier step", "{n} earlier steps")}</p>
+            )}
+            <ol start={earlier + 1} aria-label={activity ? t("Tool activity") : undefined}>
+              {(live ? shown : steps).map((s, i) =>
+                s.type === "thinking" ? (
+                  <li key={i} className="py-1 text-sm text-fg2">
+                    <Markdown text={s.text} />
+                  </li>
+                ) : (
+                  <ToolStep key={s.call} step={s} named={named} />
+                ),
+              )}
+            </ol>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

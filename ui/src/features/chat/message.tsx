@@ -171,6 +171,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
           messageId={m.id}
           requestingChat={m.sender.kind === "agent" && !imported ? m.conversation_id : undefined}
           showSteps={showSteps && m.sender.kind === "agent" && !imported}
+          activityMessage={m.sender.kind === "agent" && !imported && m.run_id ? m : undefined}
           authored={mine && human && m.state === "complete" ? m : undefined}
           visual={m.sender.kind === "agent" && m.state === "complete" && !imported}
           parts={firstTry ? parts.slice(0, -1) : parts}

@@ -41,7 +41,8 @@ import { Attached, drawn } from "./attached";
 import { cardWords } from "./card-words";
 import { RoutineCard } from "./routine-card";
 import { SideResult, isSideResult } from "./side-result";
-import { Plan, type Step, Steps } from "./steps";
+import { Plan, type Step, Steps, ToolActivity } from "./steps";
+import { activityTools, isActivityTool } from "./tool-progress";
 import { ToolTable } from "./tool-table";
 import { PaidOrder } from "./paid-media";
 import { useWho } from "@/features/agents/use-agents";
@@ -115,6 +116,7 @@ export function Parts({
   authored,
   requestingChat,
   showSteps = false,
+  activityMessage,
 }: {
   parts: Part[];
   visual?: boolean;
@@ -122,8 +124,16 @@ export function Parts({
   authored?: Message;
   requestingChat?: string;
   showSteps?: boolean;
+  activityMessage?: Message;
 }) {
-  const rendered = blocksOf(parts).map((b, i) => {
+  const blocks = blocksOf(parts);
+  const activity = activityMessage
+    ? activityTools(blocks.flatMap((block) => (block.kind === "steps" ? block.steps : [])))
+    : [];
+  const firstActivity = activity.length
+    ? blocks.findIndex((block) => block.kind === "steps" && block.steps.some(isActivityTool))
+    : -1;
+  const rendered = blocks.map((b, i) => {
     const part = b.kind === "one" ? b.part : null;
     if (part?.type === "room_digest") {
       return messageId ? <RoomDigest key={i} id={messageId} part={part} /> : null;
@@ -149,9 +159,13 @@ export function Parts({
     }
     return b.kind === "steps" ? (
       <Fragment key={i}>
+        {i === firstActivity && activityMessage && (
+          <ToolActivity message={activityMessage} tools={activity} expanded={showSteps} />
+        )}
         <Steps
           steps={b.steps}
           expanded={showSteps}
+          separateTools={firstActivity >= 0}
           source={
             messageId && requestingChat
               ? (step) => ({ chat: requestingChat, message: messageId, index: parts.indexOf(step) })
