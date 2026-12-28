@@ -417,7 +417,7 @@ async fn work_being_checked_is_checked_again_without_them() {
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_learned_from_words_that_are_gone() {
     let d = Desk::new(Scripted::replying(|s| {
-        let learns = s.output_schema.as_ref().is_some_and(|o| o["properties"]["memories"].is_object());
+        let learns = s.system.contains("You look back at finished work");
         if !learns {
             return vec![answer("Riya Quartermaine has the lease.")];
         }
@@ -445,6 +445,17 @@ async fn nothing_is_learned_from_words_that_are_gone() {
     };
     eventually("it to look again", || !learned().is_empty()).await;
     assert_eq!(learned(), "Leases go out on Mondays");
+    let reviews: Vec<_> = d
+        .brain
+        .seen()
+        .into_iter()
+        .filter(|s| s.system.contains("You look back at finished work"))
+        .map(|s| s.text())
+        .collect();
+    assert_eq!(reviews.len(), 2);
+    assert!(!hers(&reviews[0]).is_empty());
+    assert!(hers(&reviews[1]).is_empty());
+    assert!(reviews[1].contains("lease on Monday"));
     assert_eq!(found(&d), Vec::<String>::new());
 }
 

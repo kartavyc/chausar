@@ -219,11 +219,21 @@ impl JobHandler for Learn {
             }
         } else {
             let Some(review) = &request.review else { return Outcome::done() };
+            // Forgetting replaces text in place. The row IDs in the batch key do
+            // not change. Distinguish a newly scrubbed conversation from the
+            // confirmed review we just discarded, without authorizing a repeat
+            // for unchanged text or changing existing unredacted receipt keys.
+            let mut receipt_key = format!("background-learn:{id}:{key}");
+            if talk.iter().any(|line| line.contains(chausar_kernel::forget::GONE)) {
+                use sha2::{Digest, Sha256};
+                let version = Sha256::digest(serde_json::to_vec(&talk)?);
+                receipt_key.push_str(&format!(":scrubbed:{}", hex::encode(version)));
+            }
             let mut answer = None;
             let receipt = job
                 .external(
                     "agents.learn",
-                    &format!("background-learn:{id}:{key}"),
+                    &receipt_key,
                     "Review a chat for learning",
                     json!({"conversation_id":id}),
                     || async {

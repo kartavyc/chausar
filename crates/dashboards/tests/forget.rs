@@ -86,7 +86,10 @@ async fn forgetting_removes_a_person_from_every_table() {
         json!({"id": id, "fields": {"city": "Nashik", "notes": "Prefers calls on 98123 98123 after six".to_string()}}),
     )
     .await;
-    ok(&bot, "objects.create", json!({"type": "note", "fields": {"title": format!("Call with {NAME}"), "body": format!("Write to {EMAIL}"), "about": [id]}})).await;
+    // Linking a note changes the customer as well. Only the owner can do that directly.
+    let note = json!({"type": "note", "fields": {"title": format!("Call with {NAME}"), "body": format!("Write to {EMAIL}"), "about": [id]}});
+    assert_eq!(bot.call("objects.create", note.clone()).await.unwrap_err().code, Code::Denied);
+    ok(&me, "objects.create", note).await;
     let opp = ok(
         &me,
         "objects.create",
