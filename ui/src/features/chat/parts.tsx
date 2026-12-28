@@ -1,7 +1,7 @@
 import { historyLabel } from "./history-label";
 /** One message's content, part by part. Everything unusual is a component of ours, never markup. */
 import { ArrowUpRight, File as FileIcon, FileImage, FileSpreadsheet, FileText } from "lucide-react";
-import { Fragment, type FormEvent, useState } from "react";
+import { Fragment, type FormEvent, useId, useState } from "react";
 import {
   type CardKind,
   type FilePart,
@@ -22,6 +22,7 @@ import {
   Button,
   Checkbox,
   ErrorNote,
+  FileMarkdown,
   Input,
   Markdown,
   bytes,
@@ -271,7 +272,7 @@ function One({
       // A card that names nothing is left out, not allowed to take the conversation down with it.
       return typeof p.id === "string" && p.id ? <Card kind={p.kind} id={p.id} /> : null;
     case "question":
-      return <Question part={p} />;
+      return <Question key={p.id} part={p} />;
     case "note":
       return <p className="my-2 border-l-2 border-line-strong pl-3 text-fg2">{said(p.text)}</p>;
     case "paid_media":
@@ -345,6 +346,14 @@ function Question({ part: q }: { part: QuestionPart }) {
   const answer = useAction("messages.answer");
   // A plan is put by the engine itself, and only the owner's yes starts the work.
   const plan = q.id.startsWith("pln");
+  const heading = useId();
+  // Review this question's snapshot, even if the live plan has since changed.
+  const planLines = plan
+    ? q.text
+        .split("\n")
+        .slice(1)
+        .filter((line) => /^\d+\. /.test(line))
+    : [];
   const owner = useOwner();
   const may = useMay("messages.answer") && (!plan || owner === true);
   const [picked, setPicked] = useState<string[]>([]);
@@ -358,6 +367,8 @@ function Question({ part: q }: { part: QuestionPart }) {
   const done = q.answer ?? (answer.isSuccess ? answer.variables.answer : null);
   return (
     <div
+      role={plan ? "region" : undefined}
+      aria-labelledby={plan ? heading : undefined}
       className={cx(
         "my-3 rounded-lg border bg-surface p-4",
         done === null && !q.gone ? "border-line-strong" : "border-line",
@@ -365,16 +376,20 @@ function Question({ part: q }: { part: QuestionPart }) {
     >
       {plan ? (
         <>
-          <p className="font-semibold">{t("Start with this plan?")}</p>
-          <ol className="mt-1 text-fg2">
-            {q.text
-              .split("\n")
-              .slice(1)
-              .filter((l) => /^\d+\. /.test(l))
-              .map((l) => (
-                <li key={l}>{l}</li>
-              ))}
+          <p id={heading} className="font-semibold">
+            {t("Start with this plan?")}
+          </p>
+          <ol className="my-2 list-decimal space-y-1.5 ps-5 text-fg2 marker:text-mute">
+            {planLines.map((line) => (
+              <li key={line}>
+                <FileMarkdown text={line.replace(/^\d+\. /, "")} />
+              </li>
+            ))}
           </ol>
+          <details className="text-sm text-fg2">
+            <summary className="w-fit cursor-pointer">{t("Show source")}</summary>
+            <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{planLines.join("\n")}</p>
+          </details>
           <p className="mt-1 text-sm text-mute">
             {t("After your yes it may do anything it is allowed to do, not only these steps.")}
           </p>

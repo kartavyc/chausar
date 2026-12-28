@@ -307,13 +307,14 @@ function Result({ output }: { output: unknown }) {
 /** The agent's own list of what it will do: how far it is in one line, the steps below. */
 export function Plan({ steps }: { steps: PlanStep[] }) {
   const done = steps.filter((s) => s.state === "done").length;
-  const now = steps.find((s) => s.state === "active");
+  const active = steps.findIndex((s) => s.state === "active");
+  const now = steps[active];
   const [open, setOpen] = useState(steps.length <= 8);
   const words =
     done === steps.length
       ? t("All {n} steps done", { n: done })
       : now
-        ? t("Step {n} of {all}", { n: done + 1, all: steps.length })
+        ? t("Step {n} of {all}", { n: active + 1, all: steps.length })
         : t("{done} of {all} steps done", { done, all: steps.length });
   return (
     <div className="my-3 max-w-xl">

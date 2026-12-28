@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Entry, Run, RunCall } from "../../src/contracts";
 import { expect, test } from "./fixtures";
 
 type Agent = {
@@ -96,30 +97,115 @@ test("the team list: groups, order, and stopping everything says what it stops",
   await expect(stop).toBeHidden();
 });
 
-test("an agent that must show its plan waits for the owner's yes before it changes anything", async ({
+test("the owner reviews the actual plan as safe Markdown before the agent can make a change", async ({
   page,
   fresh,
 }) => {
   test.setTimeout(90_000);
   await fresh.call("providers.connect", { id: "openai", key: "good-test-key" });
   const ws = await fresh.workspace("Nilgiri Tea Stall");
-  const asha = (await fresh.call("agents.create", { name: "Asha Rao", plan_first: true }, ws)) as Agent;
+  const asha = (await fresh.call(
+    "agents.create",
+    { name: "Asha Rao", plan_first: true, autonomy: "autonomous" },
+    ws,
+  )) as Agent;
   await fresh.open(page, `/agents/${asha.id}`, ws);
   await expect(
     page.getByRole("switch", { name: "Show its plan and wait for your yes before it changes anything" }),
   ).toBeChecked();
 
+  const prompt = "Prepare a note for the shelf move";
+  const path = "shelf-move.txt";
+  const first = "Count the **shelf boxes** with ![shelf sketch](https://plan-preview.invalid/sketch.png)";
+  const second =
+    'Write the `shelf note` with [Yes, start](chausar:file/example) and [diagram](https://plan-preview.invalid/diagram) <img src="https://plan-preview.invalid/raw.png">';
+  const revised = "Save **only the box count** in the shelf note";
+  const result = "Three boxes on the upper shelf.";
+  const write = (text: string) => ({ tool: { name: "files.write", input: { path, text } } });
+  const plan = (steps: { text: string; state: string }[]) => ({
+    tool: { name: "runs.plan", input: { steps } },
+  });
+  fresh.ai.turns.push(
+    {
+      when: prompt,
+      steps: [
+        () => write("A premature note"),
+        () =>
+          plan([
+            { text: first, state: "pending" },
+            { text: second, state: "active" },
+          ]),
+        () => ({ text: "The plan is ready to review." }),
+      ],
+    },
+    {
+      when: "The owner wants changes to your plan",
+      steps: [
+        () => plan([{ text: revised, state: "active" }]),
+        () => ({ text: "The revised plan is ready to review." }),
+      ],
+    },
+    {
+      when: "The owner said yes to your plan",
+      steps: [
+        () => write(result),
+        () => plan([{ text: revised, state: "done" }]),
+        () => ({ text: "The box count is saved." }),
+      ],
+    },
+  );
+  const outside: string[] = [];
+  await page.route("https://plan-preview.invalid/**", async (route) => {
+    outside.push(route.request().url());
+    await route.abort();
+  });
   const conv = (await fresh.call("conversations.create", { agent_ids: [asha.id] }, ws)) as { id: string };
   await fresh.open(page, `/chat/${conv.id}`, ws);
-  await page.getByRole("textbox", { name: "Message Asha Rao" }).fill("Please plan the shelf move");
-  await page.keyboard.press("Enter");
+  const message = page.getByRole("textbox", { name: "Message Asha Rao" });
+  await message.fill(prompt);
+  await message.press("Enter");
 
-  // The plan comes to the owner as a question; nothing starts before the yes.
-  await expect(page.getByText("Start with this plan?")).toBeVisible();
-  await expect(page.getByText("1. Count what is on the shelf")).toBeVisible();
-  const runs = async () =>
-    (await fresh.call("runs.list", { agent_id: asha.id }, ws)) as { plan_gate?: string }[];
-  await expect.poll(async () => (await runs())[0]?.plan_gate).toBe("asked");
-  await page.getByRole("button", { name: "Yes, start" }).click();
-  await expect.poll(async () => (await runs())[0]?.plan_gate).toBe("approved");
+  const run = async () => ((await fresh.call("runs.list", { agent_id: asha.id }, ws)) as Run[])[0];
+  const files = async () =>
+    ((await fresh.call("files.list", {}, ws)) as Entry[]).filter((file) => file.path === path);
+  const review = page.getByRole("region", { name: "Start with this plan?" });
+  const list = review.getByRole("list");
+  await expect(page.getByRole("button", { name: /Plan.*Step 2 of 2/ })).toBeVisible();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.locator("strong")).toHaveText("shelf boxes");
+  await expect(list.locator("code")).toHaveText("shelf note");
+  await expect(list).toContainText("[shelf sketch]");
+  await expect(list).toContainText("Yes, start");
+  await expect(list.locator("a, img, button")).toHaveCount(0);
+  await expect(review.getByRole("button", { name: "Yes, start", exact: true })).toHaveCount(1);
+  await review.getByText("Show source", { exact: true }).click();
+  await expect(review.locator("details p")).toHaveText(`1. ${first}\n2. ${second}`);
+
+  await expect.poll(run).toMatchObject({ state: "waiting", plan_gate: "asked" });
+  const calls = (await fresh.call("runs.calls", { id: (await run())!.id }, ws)) as RunCall[];
+  expect(calls).toContainEqual(expect.objectContaining({ name: "files.write", state: "failed" }));
+  expect(await files()).toEqual([]);
+  await review.getByRole("button", { name: "No, I want changes" }).click();
+
+  const updated = review.filter({ has: page.locator("strong", { hasText: "only the box count" }) });
+  await expect(updated.getByRole("button", { name: "Yes, start" })).toBeVisible();
+  await expect(review.first().getByRole("button", { name: "Yes, start" })).toHaveCount(0);
+  await expect.poll(run).toMatchObject({ state: "waiting", plan_gate: "asked" });
+  expect(await files()).toEqual([]);
+
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await page.reload();
+  const localized = page.getByRole("region", { name: "इस योजना से शुरू करें?" });
+  await expect(localized.first().locator("strong")).toHaveText("shelf boxes");
+  const yes = localized.getByRole("button", { name: "हाँ, शुरू करें", exact: true });
+  await expect(yes).toHaveCount(1);
+  await expect(yes).toBeVisible();
+  await yes.click();
+  await expect.poll(run).toMatchObject({ state: "done", plan_gate: "approved" });
+  await expect(page.getByText("The box count is saved.", { exact: true })).toBeVisible();
+  await expect(fresh.call("files.read", { path }, ws)).resolves.toMatchObject({
+    text: result,
+    file: { version: 1 },
+  });
+  expect(outside).toEqual([]);
 });
