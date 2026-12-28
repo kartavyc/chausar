@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
-import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
-import { useAction, useHas, useWorkspace } from "@/engine";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { asError, useAction, useCall, useHas, useWorkspace } from "@/engine";
 import { readCountsChanged } from "@/engine/read-counts";
+import { toastError } from "@/kit";
 import { useMay } from "@/shell/role";
 import type { Transcript } from "./live";
 
@@ -63,16 +64,47 @@ export function useKeepPlace(
  * through the exact message visible in a focused window, even if more arrive in flight. */
 export function useReadThrough(id: string, newest: string | undefined, end: Box, box: Box) {
   const can = useMay("conversations.read");
+  const available = useHas("conversations.read");
   const { id: ws } = useWorkspace();
   const client = useQueryClient();
-  const { mutate } = useAction("conversations.read", {
+  const call = useCall();
+  const { mutateAsync } = useAction("conversations.read", {
     quiet: true,
     onSuccess: () => readCountsChanged(client, ws),
   });
+  const advancing = useRef(new Set<Promise<void>>());
+  const marking = useRef(false);
+  const held = useRef<string | undefined>(undefined);
+  const [heldFor, setHeldFor] = useState<string>();
+  const markUnread = useCallback(
+    async (message_id: string) => {
+      if (marking.current) return;
+      marking.current = true;
+      try {
+        // A read already in flight must finish before the person's explicit choice.
+        await Promise.all(advancing.current);
+        await call("conversations.read", { id, message_id, unread: true });
+        held.current = id;
+        setHeldFor(id);
+        readCountsChanged(client, ws);
+      } catch (error) {
+        toastError(asError(error));
+      } finally {
+        marking.current = false;
+      }
+    },
+    [call, client, id, ws],
+  );
+  const resume = useCallback(() => {
+    if (!marking.current) {
+      held.current = undefined;
+      setHeldFor(undefined);
+    }
+  }, []);
   useEffect(() => {
     const root = box.current;
     const target = end.current;
-    if (!newest || !can || !target || !root) return;
+    if (heldFor === id || !newest || !can || !target || !root) return;
     let timer = 0;
     let sent = false;
     const check = () => {
@@ -83,20 +115,22 @@ export function useReadThrough(id: string, newest: string | undefined, end: Box,
         const frame = root.getBoundingClientRect();
         if (
           !sent &&
+          !marking.current &&
+          held.current !== id &&
           bottom > frame.top &&
           bottom <= frame.bottom + 1 &&
           document.hasFocus() &&
           document.visibilityState === "visible"
         ) {
           sent = true;
-          mutate(
-            { id, message_id: newest, advance_only: true },
-            {
-              onError: () => {
-                sent = false;
-              },
+          const read = mutateAsync({ id, message_id: newest, advance_only: true }).then(
+            () => {},
+            () => {
+              sent = false;
             },
           );
+          advancing.current.add(read);
+          void read.finally(() => advancing.current.delete(read));
         }
       }, 150);
     };
@@ -110,7 +144,8 @@ export function useReadThrough(id: string, newest: string | undefined, end: Box,
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [can, id, newest, end, box, mutate]);
+  }, [heldFor, can, id, newest, end, box, mutateAsync]);
+  return { markUnread: can && available ? markUnread : undefined, resume };
 }
 
 // Only the foreground chat route counts. History, decisions and previews may

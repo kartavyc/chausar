@@ -123,7 +123,12 @@ export function TranscriptView({
   );
   const mayAdvance =
     !hold && !!data.reader && newest && newest.state !== "writing" && latest.data?.[0]?.id === newest.id;
-  useReadThrough(conversation.id, conversation.unread && mayAdvance ? newest.id : undefined, end, box);
+  const { markUnread, resume } = useReadThrough(
+    conversation.id,
+    conversation.unread && mayAdvance ? newest.id : undefined,
+    end,
+    box,
+  );
 
   const goTo = useCallback(
     async (id: string, findSignal?: AbortSignal) => {
@@ -178,7 +183,8 @@ export function TranscriptView({
   const latestMessage = useCallback(() => {
     dismiss();
     v.scrollToEnd();
-  }, [dismiss, v]);
+    resume();
+  }, [dismiss, resume, v]);
   useImperativeHandle(ref, () => ({ goTo, toEnd: latestMessage }), [goTo, latestMessage]);
 
   const items = v.getVirtualItems();
@@ -280,6 +286,7 @@ export function TranscriptView({
                     again={again.has(m.id)}
                     quoted={m.reply_to ? messages[index.get(m.reply_to) ?? -1] : undefined}
                     onReply={onReply}
+                    onMarkUnread={markUnread}
                     onFollow={onFollow}
                     onGoTo={(id) => void goTo(id)}
                     found={found === m.id}
@@ -303,6 +310,7 @@ export function TranscriptView({
           onClick={() => {
             dismiss();
             v.scrollToEnd({ behavior: "smooth" });
+            resume();
           }}
         >
           {t("Latest")}

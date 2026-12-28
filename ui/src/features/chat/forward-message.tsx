@@ -3,7 +3,7 @@ import type { Conversation, Message } from "@/contracts";
 import { asError, useCall, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
-import { Button, Dialog, ErrorNote, Field, Select, Waiting, bytes, toast } from "@/kit";
+import { Button, Dialog, ErrorNote, Field, Select, Waiting, bytes, preserveMovedFocus, toast } from "@/kit";
 import { Picture } from "@/kit/view";
 import { useMay } from "@/shell/role";
 import type { ForwardReview } from "@/contracts";
@@ -155,6 +155,7 @@ function ForwardMessage({
         if (!open && !pending.current) close();
       }}
       returnTo={{ current: source.opener }}
+      onCloseAutoFocus={preserveMovedFocus}
       actions={
         <>
           <Button disabled={busy} onClick={close}>

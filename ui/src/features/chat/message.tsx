@@ -3,29 +3,8 @@ import { SuggestedSkill, Teach } from "./correction";
 import { ChatMeeting } from "./meetings";
 import { ChatConnections } from "./connect";
 import { useEditTool } from "./edit-tool";
-import {
-  CalendarClock,
-  ChevronRight,
-  Copy,
-  FileInput,
-  Forward,
-  GitBranch,
-  Image,
-  ImageOff,
-  Info,
-  MessageSquareReply,
-  MoreHorizontal,
-  Pencil,
-  Pin,
-  PinOff,
-  ImagePlus,
-  SendHorizontal,
-  SmilePlus,
-  Trash2,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
-import { type ReactNode, use, lazy, memo, Suspense, useMemo, useRef, useState } from "react";
+import { ChevronRight, Copy, FileInput, MessageSquareReply, MoreHorizontal, ImagePlus } from "lucide-react";
+import { type ReactNode, lazy, memo, Suspense, useMemo, useRef, useState } from "react";
 import { type Agent, type Message, type Part, useAction, useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
 import {
@@ -35,19 +14,14 @@ import {
   Dialog,
   IconButton,
   Menu,
-  type MenuItem,
   Status,
   Textarea,
   Time,
   Tip,
   Waiting,
-  confirm,
   cx,
-  toast,
 } from "@/kit";
 import { Logo } from "@/kit/logo";
-import { openPanel } from "@/shell/panel";
-import { go } from "@/shell/router";
 import { ReplyTint } from "@/features/agents/reply-tint";
 import { agentName, cleanName } from "@/features/agents/names";
 import { Face, identityColour, useAgents, usePeople } from "@/features/agents/use-agents";
@@ -57,20 +31,15 @@ import { isSideResult } from "./side-result";
 import { PosterOrigin } from "./visual-reply";
 import type { PosterLink } from "./business-data";
 import { MessageSources } from "./sources";
-import { canSpeak, useSpeaking } from "./voice";
-import { MessageReader } from "./reader";
-import { readingSpeed } from "./voice-input";
-import { useVoiceChoice } from "./voice-choices";
-import { useCan, useMay, useOwner } from "@/shell/role";
+import { useMay, useOwner } from "@/shell/role";
 import { replySource } from "./record";
-import { type useChatBackdrop, backdropImages } from "./backdrop";
-import { type useForwardMessage, canForward } from "./forward-message";
+import type { useChatBackdrop } from "./backdrop";
+import type { useForwardMessage } from "./forward-message";
+import { copyMessage, useMessageMenu, useMessageMenuGesture } from "./message-menu";
 
 import { replyWords } from "@/features/content/reply-words";
 
 const MakePost = lazy(() => import("@/features/content/from-reply"));
-
-const QUICK = ["👍", "❤️", "🎉", "👀", "🙏"];
 
 export type MessageProps = {
   canChat: boolean;
@@ -93,6 +62,7 @@ export type MessageProps = {
   onBackdrop?: ReturnType<typeof useChatBackdrop>["set"];
   onClearBackdrop?: () => void;
   onReply?: (m: Message) => void;
+  onMarkUnread?: (id: string) => void;
   onFollow?: (prompt: string) => void;
   onGoTo: (id: string) => void;
   found?: boolean;
@@ -114,11 +84,12 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
   const allowPost = useMemo(() => owner && designs && Boolean(replyWords(m)), [owner, designs, m]);
   const composePost = allowPost ? () => makePost(true) : undefined;
   const menuButton = useRef<HTMLButtonElement>(null);
-  const items = useMessageMenu(p, menuButton, () => setEditing(true), composePost);
   const teamPost = parts.some((p) => p.type === "team_post");
   const readerUpdate = parts.some((p) => p.type === "automated_update");
   const replies =
     useMay("messages.send") && !teamPost && !readerUpdate && !parts.some(isSideResult) && !!p.onReply;
+  const { items, dialog } = useMessageMenu(p, menuButton, replies, () => setEditing(true), composePost);
+  const { allowOpen, ...gesture } = useMessageMenuGesture();
   const mine = p.mine;
   const imported = parts.some((part) => part.type === "imported_turn");
   const name = imported ? t("Imported conversation") : agent ? agentName(agent) : (from ?? "Chausar");
@@ -172,13 +143,16 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
       </PosterOrigin>
     );
   return (
-    <ContextMenu items={items}>
+    <ContextMenu items={writing || editing ? [] : items} allowOpen={allowOpen}>
       <article
+        {...gesture}
         id={m.id}
         data-find-match={p.findMatch}
         aria-label={mine ? t("You said") : t("{name} said", { name })}
         className={cx(
           "group/msg relative mx-auto w-full max-w-[47rem] px-6 narrow:px-4",
+          // The touch menu offers Select text so a hold can open it from the message body.
+          !writing && !editing && "touch:select-none",
           first ? "pt-5" : "pt-1.5",
           found && "anim-found",
           p.findMatch === "active" && "rounded-md ring-2 ring-inset ring-accent",
@@ -286,6 +260,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
             />
           </Bar>
         )}
+        {dialog}
         {post && (post === true ? allowPost : owner && designs) && (
           <Suspense fallback={<Waiting />}>
             <MakePost message={m} poster={post === true ? undefined : post} onClose={() => makePost(false)} />
@@ -378,14 +353,7 @@ function Edits({ id }: { id: string }) {
 }
 
 function CopyMessage({ text }: { text: string }) {
-  return (
-    <IconButton
-      size="sm"
-      icon={Copy}
-      label={t("Copy")}
-      onClick={() => void navigator.clipboard.writeText(text).then(() => toast(t("Copied")))}
-    />
-  );
+  return <IconButton size="sm" icon={Copy} label={t("Copy")} onClick={() => void copyMessage(text)} />;
 }
 function Quoted({ m, onGoTo }: { m: Message; onGoTo: (id: string) => void }) {
   return (
@@ -494,136 +462,4 @@ function EditMessage({ message: m, onClose }: { message: Message; onClose: () =>
       </div>
     </div>
   );
-}
-
-function useMessageMenu(
-  {
-    message: m,
-    store,
-    onFollow,
-    onShare,
-    onForward,
-    onBackdrop,
-    onClearBackdrop,
-    agent,
-    mine,
-    canChat,
-  }: MessageProps,
-  menuButton: React.RefObject<HTMLButtonElement | null>,
-  onEdit: () => void,
-  onPost?: () => void,
-): MenuItem[] {
-  const react = useAction("messages.react");
-  const pin = useAction("messages.pin");
-  const remove = useAction("messages.remove");
-  const branch = useAction("conversations.branch", { onSuccess: (c) => go(`/chat/${c.id}`) });
-  // Only what this device may do: a viewer looks, and deleting for good is the owner's.
-  const can = useCan();
-  const reader = use(MessageReader);
-  const reading = useSpeaking() === m.id && reader?.state.get().id === m.id;
-  const voices = useVoiceChoice();
-  const text = () => textOf(store.partsOf(m.id));
-  const images = onBackdrop ? backdropImages(m) : [];
-  return [
-    canChat &&
-      can("messages.react") && {
-        label: t("React"),
-        icon: SmilePlus,
-        items: QUICK.map((emoji) => ({
-          label: emoji,
-          onSelect: () => react.mutate({ id: m.id, emoji }),
-        })),
-      },
-    canChat &&
-      can("messages.pin") && {
-        label: m.pinned ? t("Unpin") : t("Pin"),
-        icon: m.pinned ? PinOff : Pin,
-        onSelect: () => pin.mutate({ id: m.id, pinned: !m.pinned }),
-      },
-    canSpeak &&
-      reader && {
-        label: reading ? t("Stop reading") : t("Read aloud"),
-        icon: reading ? VolumeX : Volume2,
-        onSelect: () =>
-          reading
-            ? reader.stop()
-            : reader.start(
-                m.id,
-                text(),
-                readingSpeed(),
-                m.sender.kind === "agent" ? voices.local(m.sender.agent_id) : undefined,
-              ),
-      },
-    canChat &&
-      onShare &&
-      m.state === "complete" &&
-      m.sender.kind !== "chausar" &&
-      (m.sender.kind !== "agent" || (agent?.state === "active" && !agent.hidden)) &&
-      !m.parts.some((p) => p.type === "imported_turn" || p.type === "automated_update") && {
-        label: t("Send to teammate"),
-        icon: SendHorizontal,
-        onSelect: () => onShare(text().slice(0, 240)),
-      },
-    canChat &&
-      onForward &&
-      canForward(m) && {
-        label: t("Forward to channel"),
-        icon: Forward,
-        onSelect: () => onForward(m, menuButton.current),
-      },
-    onBackdrop &&
-      images.length > 0 && {
-        label: t("Use as chat backdrop"),
-        icon: Image,
-        ...(images.length === 1
-          ? { onSelect: () => void onBackdrop(m, images[0]!) }
-          : {
-              items: images.map((image) => ({
-                label: image.name,
-                onSelect: () => void onBackdrop(m, image),
-              })),
-            }),
-      },
-    onClearBackdrop && { label: t("Clear chat backdrop"), icon: ImageOff, onSelect: onClearBackdrop },
-    onPost && { label: t("Use in a post"), icon: ImagePlus, onSelect: onPost },
-    mine &&
-      canChat &&
-      can("messages.edit") &&
-      !m.parts.some((p) => p.type === "team_post") && { label: t("Edit"), icon: Pencil, onSelect: onEdit },
-    "separator",
-    mine &&
-      m.state === "complete" &&
-      onFollow !== undefined &&
-      m.parts.every((part) => part.type === "text") &&
-      Boolean(text().trim()) &&
-      can("routines.save") && {
-        label: t("Schedule a follow-up"),
-        icon: CalendarClock,
-        onSelect: () => onFollow(text()),
-      },
-    canChat &&
-      can("conversations.branch") && {
-        label: t("Continue separately from here"),
-        icon: GitBranch,
-        onSelect: () => branch.mutate({ id: m.conversation_id, message_id: m.id }),
-      },
-    Boolean(m.run_id) && {
-      label: t("How this was made"),
-      icon: Info,
-      onSelect: () => openPanel("run", m.run_id ?? ""),
-    },
-    "separator",
-    can("messages.remove") && {
-      label: t("Delete"),
-      icon: Trash2,
-      danger: true,
-      onSelect: () =>
-        void confirm({
-          title: t("Delete this message?"),
-          about: t("It goes for good. What was done because of it stays done."),
-          action: t("Delete"),
-          danger: true,
-        }).then((yes) => yes && remove.mutate({ id: m.id })),
-    },
-  ];
 }

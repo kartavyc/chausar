@@ -1,6 +1,6 @@
 import { Check, ChevronRight, type LucideIcon } from "lucide-react";
 import { ContextMenu as C, DropdownMenu as M } from "radix-ui";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { cx } from "./cx";
 import { Keys } from "./keys";
 import { panelLook } from "./overlay";
@@ -108,6 +108,18 @@ function Items({ items, with: X }: { items: MenuItem[]; with: Parts }) {
   });
 }
 
+/** An overlay that closes after another has taken focus must leave the new focus intact. */
+export function preserveMovedFocus(event: Event) {
+  const active = document.activeElement;
+  if (
+    active &&
+    active !== document.body &&
+    active !== document.documentElement &&
+    !(event.currentTarget as HTMLElement).contains(active)
+  )
+    event.preventDefault();
+}
+
 export function Menu({
   trigger,
   items,
@@ -131,18 +143,7 @@ export function Menu({
       <M.Portal>
         <M.Content
           aria-label={label}
-          onCloseAutoFocus={(event) => {
-            // Restoration runs after unmount. A command can already have moved
-            // focus to a new menu, a split tab or a form. Leave that focus intact.
-            const active = document.activeElement;
-            if (
-              active &&
-              active !== document.body &&
-              active !== document.documentElement &&
-              !(event.currentTarget as HTMLElement).contains(active)
-            )
-              event.preventDefault();
-          }}
+          onCloseAutoFocus={preserveMovedFocus}
           align={align}
           side={side}
           sideOffset={4}
@@ -157,13 +158,36 @@ export function Menu({
 }
 
 /** Right click, or press and hold on touch. Always offer the same actions somewhere visible too. */
-export function ContextMenu({ items, children }: { items: MenuItem[]; children: ReactNode }) {
+export function ContextMenu({
+  items,
+  children,
+  allowOpen,
+}: {
+  items: MenuItem[];
+  children: ReactNode;
+  allowOpen?: () => boolean;
+}) {
+  const [open, setOpen] = useState(false);
   if (!items.some(Boolean)) return <Fragment>{children}</Fragment>;
   return (
-    <C.Root modal={false}>
+    <C.Root
+      modal={false}
+      open={allowOpen ? open : undefined}
+      onOpenChange={
+        allowOpen
+          ? (next) => {
+              if (!next || allowOpen()) setOpen(next);
+            }
+          : undefined
+      }
+    >
       <C.Trigger asChild>{children}</C.Trigger>
       <C.Portal>
-        <C.Content className={look} collisionPadding={8}>
+        <C.Content
+          className={look}
+          collisionPadding={8}
+          onCloseAutoFocus={allowOpen ? preserveMovedFocus : undefined}
+        >
           <Items items={items} with={C as unknown as Parts} />
         </C.Content>
       </C.Portal>
