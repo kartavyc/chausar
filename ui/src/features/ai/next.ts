@@ -16,6 +16,13 @@ export function nextFor(p: Provider): Next | null {
   // Found but never chosen: choosing it is the whole step, and the engine checks it then.
   // A service that was switched off lost its key then, so it starts with the key again.
   if (!p.connected && p.state === "off") return p.kind === "api" ? "key" : "use";
+  if (
+    p.kind === "program" &&
+    !p.connected &&
+    p.before_connect &&
+    ["test", "choose_model", "allow_hosts", "check_again"].includes(p.fix?.kind ?? "")
+  )
+    return "use";
   switch (p.fix?.kind) {
     case "enter_key":
       return "key";

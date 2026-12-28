@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { NoticeLine, NoticesNow } from "../../src/contracts";
+import type { NoticeLine, NoticesNow, Provider } from "../../src/contracts";
 import { startEngine } from "./engine";
 
 const ui = process.env.CHAUSAR_UI ?? new URL("../../dist", import.meta.url).pathname;
@@ -400,7 +400,10 @@ test("a Hindi desktop sign-in warning opens the matching AI and rejects a stale 
         id: string;
       }
     ).id;
-    await app.call("providers.connect", { id: "hermes", agreed: true }, ws);
+    const providers = (await app.call("providers.list", {}, ws)) as Provider[];
+    const warning = providers.find((provider) => provider.id === "hermes")?.before_connect;
+    expect(warning).toBeTruthy();
+    await app.call("providers.connect", { id: "hermes", agreed: true, reviewed_access: warning }, ws);
     await app.call("providers.allow_work", { id: "hermes", allowed: true }, ws);
     await app.call("providers.set_default", { id: "hermes" }, ws);
     const routine = (await app.call(

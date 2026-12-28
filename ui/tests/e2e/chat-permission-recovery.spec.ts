@@ -76,11 +76,28 @@ for (const language of ["en", "hi"] as const) {
         kind: "business",
         language,
       });
-      const provider = await call(
-        "providers.add",
-        { name: "Sample ACP", command: executable, agreed: true },
-        ws,
-      );
+      const input = { name: "Sample ACP", command: executable };
+      const response = await fetch(`${engine.url}/api/op/providers.add`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${engine.token}`,
+          "content-type": "application/json",
+          "x-chausar-workspace": ws,
+        },
+        body: JSON.stringify(input),
+      });
+      const refusal = (await response.json()) as {
+        ok?: Output<"providers.add">;
+        error?: { code: string; data?: { need?: string; before_connect?: string } };
+      };
+      let provider = refusal.ok;
+      if (!provider) {
+        expect(refusal.error).toMatchObject({ code: "not_allowed_now", data: { need: "agreement" } });
+        const warning = refusal.error?.data?.before_connect;
+        expect(warning).toBeTruthy();
+        const agreed = { ...input, agreed: true, reviewed_access: warning };
+        provider = await call("providers.add", agreed, ws);
+      }
       expect(provider).toMatchObject({ connected: true, state: "ready" });
       await call("providers.allow_work", { id: provider.id, allowed: true }, ws);
       const lead = (await call("agents.list", {}, ws)).find((agent) => agent.lead)!;

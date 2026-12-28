@@ -222,6 +222,11 @@ export const hi = {
   "Allow addresses": "पतों की इजाज़त दें",
   "Before you connect {name}": "{name} जोड़ने से पहले",
   "Agree and connect": "ठीक है, जोड़ें",
+  "The program changed. Review its access again.": "प्रोग्राम बदल गया है। उसकी पहुँच की फिर से समीक्षा करें।",
+  "Before you sign in to {name}": "{name} में साइन इन करने से पहले",
+  "Agree and sign in": "सहमति दें और साइन इन करें",
+  "Signing in may start the program. Review its access again when you connect.":
+    "साइन इन करने पर प्रोग्राम शुरू हो सकता है। जोड़ते समय उसकी पहुँच की फिर से समीक्षा करें।",
   "Let {name} reach more addresses": "{name} को और पतों तक जाने दें",
   "{name} tried to reach these and Chausar stopped it. Allow them only if they belong to {name}.":
     "{name} इन पतों तक जाना चाहता था और Chausar ने रोक दिया। इजाज़त तभी दें जब ये {name} के अपने पते हों।",

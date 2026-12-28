@@ -1,12 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
+import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Agent, Provider } from "@/contracts";
 import { EngineError } from "@/engine";
 import { Powers } from "@/features/agents/powers";
+import { AddOwn } from "@/features/ai/add-own";
+import { ProviderRow } from "@/features/ai/provider-row";
 import { First } from "@/features/start/first";
+import { TipProvider } from "@/kit";
 import { prefs } from "@/kit/prefs";
 import { dispatch, Document, type Element } from "./fake-dom";
 
@@ -48,7 +51,18 @@ vi.mock("@/kit", async (original) => ({
   ...(await original<typeof import("@/kit")>()),
   confirm,
   Avatar: () => null,
-  Segmented: () => null,
+  Segmented: ({
+    options,
+    onChange,
+  }: {
+    options: { value: string; label: string }[];
+    onChange: (value: string) => void;
+  }) =>
+    options.map(({ value, label }) => (
+      <button key={value} onClick={() => onChange(value)}>
+        {label}
+      </button>
+    )),
   Dialog: ({ title, about, children, actions }: Record<string, ReactNode>) => (
     <div role="dialog" aria-label={title as string}>
       {about}
@@ -102,7 +116,12 @@ beforeEach(() => {
   const head = doc.createElement("head");
   Object.assign(doc, { head, querySelector: () => null });
   doc.documentElement.insertBefore(head, doc.body);
-  doc.defaultView = Object.assign(new EventTarget(), { document: doc, HTMLIFrameElement: class {} });
+  doc.defaultView = Object.assign(new EventTarget(), {
+    document: doc,
+    HTMLIFrameElement: class {},
+    setTimeout,
+    clearTimeout,
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("document", doc);
   vi.stubGlobal("window", doc.defaultView);
@@ -122,7 +141,13 @@ afterEach(async () => {
 });
 
 const render = (child: ReactNode) =>
-  act(() => root.render(<QueryClientProvider client={new QueryClient()}>{child}</QueryClientProvider>));
+  act(() =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TipProvider>{child}</TipProvider>
+      </QueryClientProvider>,
+    ),
+  );
 
 const button = (name: string) => host.find((el) => el.tagName === "BUTTON" && el.textContent === name)[0];
 const dialog = () => host.find((el) => el.getAttribute("role") === "dialog")[0];
@@ -208,8 +233,8 @@ it.each([
     expect(call.mock.calls.filter(([op]) => op === "providers.connect")).toHaveLength(1);
     await click(action);
     expect(call.mock.calls.filter(([op]) => op === "providers.connect")).toEqual([
-      ["providers.connect", { id: program.id, agreed: true }],
-      ["providers.connect", { id: program.id, agreed: true }],
+      ["providers.connect", { id: program.id, agreed: true, reviewed_access: program.before_connect }],
+      ["providers.connect", { id: program.id, agreed: true, reviewed_access: program.before_connect }],
     ]);
   },
 );
@@ -223,6 +248,165 @@ it("discards an open decision when the fresh disclosure differs", async () => {
   expect(call.mock.calls.map(([op]) => op)).toEqual(["providers.list"]);
   expect(host.textContent).toContain("The program changed. Review its access again.");
   expect(go).not.toHaveBeenCalled();
+});
+
+it("discards a review when the row changes provider while the approval is open", async () => {
+  const row = (p: Provider) => (
+    <ul>
+      <ProviderRow p={p} />
+    </ul>
+  );
+  await render(row(program));
+  await click("Use itSample program");
+  expect(dialog()).toBeDefined();
+  await render(row({ ...program, id: "replacement" }));
+  expect(dialog()).toBeUndefined();
+  expect(call).not.toHaveBeenCalled();
+});
+
+const signInProgram: Provider = {
+  ...program,
+  state: "needs_sign_in",
+  fix: { kind: "sign_in", label: "Sign in", hosts: [] },
+};
+
+it.each([
+  [
+    "en",
+    "Sign in",
+    "Before you sign in to Sample program",
+    "same access to your files as you have",
+    "Agree and sign in",
+    "Cancel",
+    "Try again",
+    "Connect",
+    "Agree and connect",
+  ],
+  [
+    "hi",
+    "साइन इन करें",
+    "Sample program में साइन इन करने से पहले",
+    "फ़ाइलों तक",
+    "सहमति दें और साइन इन करें",
+    "रद्द करें",
+    "फिर से कोशिश करें",
+    "जोड़ें",
+    "ठीक है, जोड़ें",
+  ],
+] as const)(
+  "requires separate reviews for sign-in, retry and connection in the shared row in %s",
+  async (language, signIn, title, warning, agree, cancel, retry, connect, connectAgree) => {
+    prefs.set({ ...initialPrefs, language });
+    call.mockImplementation((op: string) => {
+      if (op === "providers.list") return Promise.resolve([signInProgram]);
+      if (op === "providers.sign_in") {
+        const attempts = call.mock.calls.filter(([name]) => name === op).length;
+        if (attempts === 1)
+          return Promise.reject(new EngineError({ code: "unavailable", message: "Fixture sign-in failed" }));
+        return Promise.resolve({ step: "command", command: "sample-program setup" });
+      }
+      return Promise.resolve({ ...program, connected: true, state: "ready", answered_at: 1 });
+    });
+    await render(
+      <ul>
+        <ProviderRow p={signInProgram} />
+      </ul>,
+    );
+    await click(signIn + program.name);
+    expect(dialog()?.getAttribute("aria-label")).toBe(title);
+    expect(dialog()?.textContent).toContain(warning);
+    await click(cancel);
+    expect(call).not.toHaveBeenCalled();
+
+    await click(signIn + program.name);
+    await click(agree);
+    expect(dialog()?.textContent).toContain("Fixture sign-in failed");
+    await click(retry);
+    expect(dialog()?.getAttribute("aria-label")).toBe(title);
+    expect(call.mock.calls.filter(([op]) => op === "providers.sign_in")).toHaveLength(1);
+    await click(agree);
+    expect(call.mock.calls.filter(([op]) => op === "providers.sign_in").map(([, input]) => input)).toEqual([
+      { id: program.id, way: "browser", reviewed_access: program.before_connect },
+      { id: program.id, way: "browser", reviewed_access: program.before_connect },
+    ]);
+    await click(connect);
+    expect(call.mock.calls.filter(([op]) => op === "providers.connect")).toHaveLength(0);
+    await click(connectAgree);
+    expect(call.mock.calls.filter(([op]) => op === "providers.connect")).toEqual([
+      ["providers.connect", { id: program.id, agreed: true, reviewed_access: program.before_connect }],
+    ]);
+  },
+);
+
+it("signs in without a review when the program has no warning", async () => {
+  call.mockResolvedValue({ step: "done" });
+  await render(
+    <ul>
+      <ProviderRow p={{ ...signInProgram, before_connect: null }} />
+    </ul>,
+  );
+  await click("Sign inSample program");
+  expect(dialog()?.getAttribute("aria-label")).toBe("Sign in to Sample program");
+  expect(call).toHaveBeenCalledExactlyOnceWith(
+    "providers.sign_in",
+    { id: program.id, way: "browser" },
+    expect.any(AbortSignal),
+  );
+});
+
+it("reviews each personal-program submission and never sends the translated warning", async () => {
+  prefs.set({ ...initialPrefs, language: "hi" });
+  const closed = vi.fn();
+  const required = new EngineError({
+    code: "not_allowed_now",
+    message: "Read the program disclosure.",
+    data: { need: "agreement", before_connect: program.before_connect },
+  });
+  const input = { name: program.name, command: "sample-program", args: ["--fixture"] };
+  call
+    .mockRejectedValueOnce(required)
+    .mockRejectedValueOnce(required)
+    .mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Fixture add failed" }))
+    .mockRejectedValueOnce(required)
+    .mockResolvedValueOnce({ ...program, connected: true, state: "ready", answered_at: 1 });
+  await render(<AddOwn onClose={closed} />);
+  await click("प्रोग्राम");
+  const edit = (index: number, value: string) => {
+    const field = host.find((el) => el.tagName === "INPUT")[index]!;
+    const props = Object.entries(field).find(([key]) =>
+      key.startsWith("__reactProps"),
+    )?.[1] as ComponentProps<"input">;
+    return act(() => props.onChange?.({ target: { value } } as never));
+  };
+  const submit = () =>
+    act(async () => void dispatch(host, host.find((el) => el.tagName === "FORM")[0]!, "submit"));
+  await edit(0, input.name);
+  await edit(1, "sample-program --fixture");
+  await submit();
+  const review = () => host.find((el) => el.getAttribute("aria-label") === "Sample program जोड़ने से पहले")[0];
+  expect(review()?.textContent).toContain("आपकी फ़ाइलों तक");
+  expect(call.mock.calls.map(([op, data]) => [op, data])).toEqual([["providers.add", input]]);
+  await act(async () => {
+    const cancel = review()!.find((el) => el.tagName === "BUTTON" && el.textContent === "रद्द करें")[0]!;
+    dispatch(host, cancel, "click", { button: 0 });
+  });
+  expect(closed).not.toHaveBeenCalled();
+  expect(call).toHaveBeenCalledOnce();
+  await submit();
+  await click("ठीक है, जोड़ें");
+  expect(host.textContent).toContain("Fixture add failed");
+  await submit();
+  expect(review()).toBeDefined();
+  await click("ठीक है, जोड़ें");
+  const approved = { ...input, agreed: true, reviewed_access: program.before_connect };
+  expect(call.mock.calls.map(([op, data]) => [op, data])).toEqual([
+    ["providers.add", input],
+    ["providers.add", input],
+    ["providers.add", approved],
+    ["providers.add", input],
+    ["providers.add", approved],
+  ]);
+  expect(closed).toHaveBeenCalledOnce();
 });
 
 it("drops an approved attempt when setup closes before the fresh provider list arrives", async () => {
@@ -244,7 +428,7 @@ it("connects a program that requires no access agreement without sending consent
   await render(<First />);
   await click("Use itSample program");
   expect(confirm).not.toHaveBeenCalled();
-  expect(call).toHaveBeenCalledExactlyOnceWith("providers.connect", { id: program.id, agreed: undefined });
+  expect(call).toHaveBeenCalledExactlyOnceWith("providers.connect", { id: program.id });
   expect(go).toHaveBeenCalledExactlyOnceWith("/");
 });
 

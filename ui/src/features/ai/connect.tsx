@@ -1,28 +1,32 @@
 /** The dialog for a provider that needs something from the person: a key, a sign-in, or an install. */
 import { useMutation } from "@tanstack/react-query";
-import { type FormEvent, useRef, useEffect, useEffectEvent, useState } from "react";
+import { type FormEvent, type RefObject, useRef, useEffect, useEffectEvent, useState } from "react";
 import {
   asError,
   type EngineError,
   type Output,
   type Provider,
   useAction,
+  useCall,
   useCurrentServer,
   useOp,
 } from "@/engine";
 import type { SignIn } from "@/contracts";
 import { t } from "@/i18n";
-import { Button, Code, CopyButton, Dialog, ErrorNote, Field, Input, Select, Spinner, confirm } from "@/kit";
+import { Button, Code, CopyButton, Dialog, ErrorNote, Field, Input, Select, Spinner } from "@/kit";
 import { isModelServer } from "./local-models";
 import { ManualModel, useAccountSetup } from "./accounts";
 import { useAsk, useAsking } from "./ask";
 import { type Next, nextFor } from "./next";
 import { said as engine } from "@/i18n/said";
 import { said } from "./said";
+import { connectionAgreement, useProviderAccess } from "./access-review";
+import { useMayConnectAI } from "./where";
 
 type Props = {
   p: Provider;
   step: Next;
+  opener?: RefObject<HTMLButtonElement | null>;
   /** It was chosen and asked, however that went. */
   onSettled: (p: Provider) => void;
   /** It is there now and can be chosen. */
@@ -32,7 +36,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function ConnectDialog({ p: given, step, onSettled, onFound, onConnect, onClose }: Props) {
+export function ConnectDialog({ p: given, step, opener, onSettled, onFound, onConnect, onClose }: Props) {
   // The provider may finish elsewhere, in a browser or a terminal. The engine says when it has.
   const live = useOp("providers.list", {}).data?.find((x) => x.id === given.id);
   const p = live ?? given;
@@ -42,11 +46,20 @@ export function ConnectDialog({ p: given, step, onSettled, onFound, onConnect, o
   const [before] = useState(() => there(given));
   const ready = step !== "key" && there(p) && !before;
   useEffect(() => {
-    if (ready) done();
-  }, [ready]);
+    if (step !== "sign_in" && ready) done();
+  }, [ready, step]);
   if (step === "key") return <KeyDialog p={p} onSettled={onSettled} onClose={onClose} />;
   if (step === "sign_in")
-    return <SignInDialog p={p} onFound={onFound} onConnect={onConnect} onClose={onClose} />;
+    return (
+      <SignInDialog
+        p={p}
+        opener={opener}
+        ready={ready}
+        onFound={onFound}
+        onConnect={onConnect}
+        onClose={onClose}
+      />
+    );
   if (step === "model") return <ModelDialog p={p} onSettled={onSettled} onClose={onClose} />;
   if (step === "hosts") return <HostsDialog p={p} onSettled={onSettled} onClose={onClose} />;
   return <SetUpDialog p={p} onFound={onFound} onClose={onClose} />;
@@ -54,22 +67,6 @@ export function ConnectDialog({ p: given, step, onSettled, onFound, onConnect, o
 /** Steps the person takes in a dialog here. */
 export const asksFor = (n: Next | null): n is Next =>
   n === "key" || n === "sign_in" || n === "set_up" || n === "model" || n === "hosts";
-
-/**
- * What connecting does outside Chausar, and what Chausar cannot control about it, read before
- * anything of it is started. True only when the person agreed.
- */
-export const agreeTo = (name: string, what: string, note?: string | null) =>
-  confirm({
-    title: t("Before you connect {name}", { name }),
-    about: (
-      <>
-        <span className="block">{said(name, what)}</span>
-        {note && <span className="mt-3 block">{said(name, note)}</span>}
-      </>
-    ),
-    action: t("Agree and connect"),
-  });
 
 type Part = Omit<Props, "step" | "onSettled" | "onConnect">;
 
@@ -87,7 +84,8 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
   const field = useRef<HTMLInputElement>(null);
   const [entered, setEntered] = useState(false);
   const [error, failed] = useState<EngineError>();
-  const [pending, sending] = useState(false);
+  const access = useProviderAccess(p, useMayConnectAI());
+  const pending = access.pending;
   const clear = () => {
     if (field.current) field.current.value = "";
     setEntered(false);
@@ -107,96 +105,107 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
     if (pending || (!own && !key)) return;
     // Never leave the key in query history or the field after submitting.
     clear();
-    sending(true);
     failed(undefined);
     try {
-      onSettled(
-        await talk.connect({
-          id: p.id,
-          key: key || undefined,
-          base_url: moved ? address.trim() : undefined,
-          manual_model:
-            server && (moved || model.trim() !== (p.manual_model ?? "")) ? model.trim() : undefined,
-        }),
+      const connected = await access.attempt(
+        p,
+        "connect",
+        (warning) =>
+          talk.connect({
+            id: p.id,
+            key: key || undefined,
+            base_url: moved ? address.trim() : undefined,
+            manual_model:
+              server && (moved || model.trim() !== (p.manual_model ?? "")) ? model.trim() : undefined,
+            ...connectionAgreement(warning),
+          }),
+        field,
       );
+      if (connected) onSettled(connected);
     } catch (e) {
       failed(asError(e));
-    } finally {
-      sending(false);
     }
   };
   return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t("Connect {name}", { name: p.name })}
-      width="sm"
-      actions={
-        <>
-          <Button onClick={onClose}>{t("Cancel")}</Button>
-          <Button
-            kind="primary"
-            type="submit"
-            form="key"
-            busy={pending}
-            why={!own && !entered && t("Paste the key first")}
+    <>
+      <Dialog
+        open
+        onOpenChange={(o) => !o && onClose()}
+        title={t("Connect {name}", { name: p.name })}
+        width="sm"
+        actions={
+          <>
+            <Button onClick={onClose}>{t("Cancel")}</Button>
+            <Button
+              kind="primary"
+              type="submit"
+              form="key"
+              busy={pending}
+              why={!own && !entered && t("Paste the key first")}
+            >
+              {isModelServer(p)
+                ? t("Connect and list models")
+                : asking
+                  ? t("Asking it one short question")
+                  : t("Connect")}
+            </Button>
+          </>
+        }
+      >
+        <form id="key" onSubmit={submit} className="flex flex-col gap-4">
+          <Field
+            label={t("Key")}
+            optional={own}
+            error={error && `${engine(error.message)} ${engine(error.recovery ?? "")}`}
+            hint={t("Kept encrypted where Chausar runs, and never shown again.")}
           >
-            {isModelServer(p)
-              ? t("Connect and list models")
-              : asking
-                ? t("Asking it one short question")
-                : t("Connect")}
-          </Button>
-        </>
-      }
-    >
-      <form id="key" onSubmit={submit} className="flex flex-col gap-4">
-        <Field
-          label={t("Key")}
-          optional={own}
-          error={error && `${engine(error.message)} ${engine(error.recovery ?? "")}`}
-          hint={t("Kept encrypted where Chausar runs, and never shown again.")}
-        >
-          <Input
-            type="password"
-            autoFocus
-            autoComplete="off"
-            spellCheck={false}
-            ref={field}
-            disabled={pending}
-            onChange={(e) => setEntered(!!e.target.value.trim())}
-          />
-        </Field>
-        {own && (
-          <Field label={t("Address")} optional>
             <Input
-              value={address}
-              placeholder="http://127.0.0.1:11434/v1"
-              disabled={pending}
+              type="password"
+              autoFocus
+              autoComplete="off"
               spellCheck={false}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setModel("");
-                clear();
-              }}
+              ref={field}
+              disabled={pending}
+              onChange={(e) => setEntered(!!e.target.value.trim())}
             />
           </Field>
-        )}
-        {server && <ManualModel value={model} onChange={setModel} disabled={pending} />}
-        {p.custom && p.works_here != null && (
-          <p className="text-sm text-mute">
-            {t(
-              "Changing the key or address limits this connection to this workspace again. One short test may cost money.",
-            )}
-          </p>
-        )}
-        {page && (
-          <a href={page} target="_blank" rel="noreferrer" className="self-start underline underline-offset-3">
-            {t("Get a key from {name}", { name: p.name })}
-          </a>
-        )}
-      </form>
-    </Dialog>
+          {own && (
+            <Field label={t("Address")} optional>
+              <Input
+                value={address}
+                placeholder="http://127.0.0.1:11434/v1"
+                disabled={pending}
+                spellCheck={false}
+                onChange={(e) => {
+                  setAddress(e.target.value);
+                  setModel("");
+                  clear();
+                }}
+              />
+            </Field>
+          )}
+          {server && <ManualModel value={model} onChange={setModel} disabled={pending} />}
+          {p.custom && p.works_here != null && (
+            <p className="text-sm text-mute">
+              {t(
+                "Changing the key or address limits this connection to this workspace again. One short test may cost money.",
+              )}
+            </p>
+          )}
+          {page && (
+            <a
+              href={page}
+              target="_blank"
+              rel="noreferrer"
+              className="self-start underline underline-offset-3"
+            >
+              {t("Get a key from {name}", { name: p.name })}
+            </a>
+          )}
+        </form>
+      </Dialog>
+      {access.dialog}
+    </>
   );
 }
 
@@ -247,11 +256,27 @@ function ModelDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" |
   );
 }
 
-function SignInDialog({ p, onFound, onConnect, onClose }: Part & { onConnect: () => void }) {
+function SignInDialog({
+  p,
+  opener,
+  ready,
+  onFound,
+  onConnect,
+  onClose,
+}: Part & {
+  onConnect: () => void;
+  ready: boolean;
+}) {
   const server = useCurrentServer();
   // In a browser elsewhere, a page that returns to the engine's own computer would go nowhere.
   const here = /^(localhost|127\.|\[::1\])/.test(new URL(server.url).host);
-  const start = useAction("providers.sign_in", { quiet: true });
+  const way = here ? "browser" : "code";
+  const call = useCall();
+  const access = useProviderAccess(p, useMayConnectAI());
+  const [step, setStep] = useState<SignIn>();
+  const [error, setError] = useState<EngineError>();
+  const [opening, setOpening] = useState(false);
+  const mounted = useRef(false);
   const cancel = useAction("providers.sign_in_cancel");
   const check = useAction("providers.detect", {
     onSuccess: (list) => {
@@ -259,19 +284,56 @@ function SignInDialog({ p, onFound, onConnect, onClose }: Part & { onConnect: ()
       if (now) onFound(now);
     },
   });
-  const begin = () => start.mutate({ id: p.id, way: here ? "browser" : "code" });
+  const begin = async () => {
+    try {
+      const result = await access.attempt(
+        p,
+        "sign_in",
+        (warning, signal) => {
+          setOpening(true);
+          setError(undefined);
+          const review = warning ? { reviewed_access: warning } : {};
+          return call("providers.sign_in", { id: p.id, way, ...review }, signal);
+        },
+        opener,
+      );
+      if (result) setStep(result);
+      else if (mounted.current) onClose();
+    } catch (e) {
+      setError(asError(e));
+    } finally {
+      setOpening(false);
+    }
+  };
   const onOpen = useEffectEvent(begin);
-  useEffect(() => onOpen(), []);
-  const step = start.data;
+  useEffect(() => {
+    // Let the dialog mount before it starts. A discarded mount must not start a sign-in.
+    const frame = new AbortController();
+    mounted.current = true;
+    queueMicrotask(() => {
+      if (!frame.signal.aborted) void onOpen();
+    });
+    return () => {
+      mounted.current = false;
+      frame.abort();
+    };
+  }, []);
+  const found = useEffectEvent(() => onFound(p));
+  useEffect(() => {
+    if (step && ready) found();
+  }, [step, ready]);
   const waits = step?.step === "open_url" || step?.step === "code";
   const close = () => {
-    if (waits) cancel.mutate({ id: p.id });
+    if (waits || opening) cancel.mutate({ id: p.id });
     onClose();
   };
+  if (access.dialog) return access.dialog;
+  if (!access.pending && !step && !error) return null;
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && close()}
+      returnTo={opener}
       title={t("Sign in to {name}", { name: p.name })}
       about={t("You sign in with its maker. Chausar never sees your password.")}
       width="sm"
@@ -294,8 +356,8 @@ function SignInDialog({ p, onFound, onConnect, onClose }: Part & { onConnect: ()
         </>
       }
     >
-      {start.error ? (
-        <ErrorNote error={start.error} onRetry={begin} />
+      {error ? (
+        <ErrorNote error={error} onRetry={() => void begin()} />
       ) : step ? (
         <Step step={step} name={p.name} />
       ) : (

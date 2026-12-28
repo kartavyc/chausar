@@ -92,13 +92,17 @@ async function openFirstSetup(page: Page, language: Language) {
         case "providers.detect":
           return send([current]);
         case "providers.connect":
-          if (req.input?.id !== program.id || req.input.agreed !== true)
+          if (
+            req.input.id !== program.id ||
+            req.input.agreed !== true ||
+            req.input.reviewed_access !== current.before_connect
+          )
             return error("not_allowed_now", "The test program requires explicit agreement.");
           if (refuseFirst) {
             refuseFirst = false;
             return error("unavailable", "Fixture connection failed.");
           }
-          current = { ...program, connected: true, state: "unhealthy", before_connect: null };
+          current = { ...program, connected: true, state: "unhealthy" };
           return publish();
         case "providers.allow_work":
           if (!current.connected || req.workspace !== workspace.id)
@@ -156,7 +160,10 @@ for (const language of ["en", "hi"] as const) {
     const review = page.getByRole("dialog", { name: text.title });
     const cancel = review.getByRole("button", { name: text.no, exact: true });
     const agree = review.getByRole("button", { name: text.yes, exact: true });
-    const connect = { op: "providers.connect", input: { id: program.id, agreed: true } };
+    const connect = {
+      op: "providers.connect",
+      input: { id: program.id, agreed: true, reviewed_access: program.before_connect },
+    };
     const decisions = () => writes.map(({ op, input }) => ({ op, input }));
 
     await expect(page.getByRole("region", { name: text.overview })).toContainText(text.defaults);

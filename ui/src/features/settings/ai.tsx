@@ -1,27 +1,17 @@
 import { SettingTarget } from "./target";
 import { AutomaticReview } from "./automatic-review";
 import { Plus, Search, UserRoundPlus } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useRef, useState } from "react";
-import {
-  type EngineError,
-  type Provider,
-  asError,
-  useAction,
-  useCall,
-  useHas,
-  useOp,
-  useWorkspace,
-} from "@/engine";
+import { useState } from "react";
+import { type Provider, useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Link, usePlace } from "@/shell/router";
-import { Button, Dialog, Field, Input, List, Load, Section, Segmented, Spinner, toast } from "@/kit";
+import { Button, List, Load, Section, Spinner } from "@/kit";
 import { CodexCopies } from "@/features/ai/codex-copies";
 import { Backups } from "@/features/ai/backups";
 import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
 import { AccountGuide } from "@/features/ai/account-guide";
 import { works } from "@/features/ai/ask";
-import { agreeTo } from "@/features/ai/connect";
+import { AddOwn } from "@/features/ai/add-own";
 import {
   LocalServerDiscovery,
   type LocalServerAddress,
@@ -30,9 +20,8 @@ import {
 import { ModelPick } from "@/features/ai/model-pick";
 import { ProviderRow } from "@/features/ai/provider-row";
 import { useProviders } from "@/features/ai/use-providers";
-import { AddAccount, ManualModel, ScopeNote, useAccountSetup } from "@/features/ai/accounts";
+import { AddAccount, useAccountSetup } from "@/features/ai/accounts";
 import { useMayConnectAI, useComputer } from "@/features/ai/where";
-import { said } from "@/i18n/said";
 
 /** Which AI Chausar may use, which one it uses, and what that has cost. */
 export function Ai() {
@@ -198,151 +187,5 @@ function Usual({ list, requested }: { list: Provider[]; requested: boolean }) {
         </div>
       </Section>
     </SettingTarget>
-  );
-}
-
-function AddOwn({ onClose, initial }: { onClose: () => void; initial?: LocalServerAddress }) {
-  const setup = useAccountSetup();
-  const [model, setModel] = useState("");
-  const [kind, setKind] = useState<"server" | "program">("server");
-  const [name, setName] = useState(() => (initial ? t("{name} server", { name: initial.name }) : ""));
-  const [where, setWhere] = useState(initial?.base_url ?? "");
-  const keyField = useRef<HTMLInputElement>(null);
-  const clearKey = () => {
-    if (keyField.current) keyField.current.value = "";
-  };
-  const [sending, setSending] = useState(false);
-  const [serverError, setServerError] = useState<EngineError>();
-  const call = useCall();
-  const client = useQueryClient();
-  // It stays in the list either way. Only one that replied is said to work.
-  const saved = (p: Provider) => {
-    if (works(p)) toast(t("{name} answered", { name: p.name }));
-    onClose();
-  };
-  const add = useAction("providers.add", {
-    quiet: true,
-    onSuccess: saved,
-  });
-  const busy = sending || add.isPending;
-  const error = kind === "server" ? serverError : add.error;
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (busy || !name.trim() || !where.trim()) return;
-    if (kind === "server") {
-      const key = keyField.current?.value.trim() || undefined;
-      // Submit directly so the key is absent from React Query mutation history.
-      clearKey();
-      setSending(true);
-      setServerError(undefined);
-      try {
-        const p = await call("providers.add", {
-          name: name.trim(),
-          base_url: where.trim(),
-          key,
-          manual_model: (setup && model.trim()) || undefined,
-        });
-        void client.invalidateQueries({ queryKey: ["providers.list"] });
-        saved(p);
-      } catch (err) {
-        setServerError(asError(err));
-      } finally {
-        setSending(false);
-      }
-      return;
-    }
-    const [command, ...args] = where.trim().split(/\s+/);
-    const input = { name: name.trim(), command, args };
-    add.mutate(input, {
-      // Where Chausar cannot hold the program in, nothing of it starts until this is read and agreed.
-      onError: async (e) => {
-        if (e.get("need") === "agreement" && (await agreeTo(input.name, e.message)))
-          add.mutate({ ...input, agreed: true });
-      },
-    });
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && !busy && onClose()}
-      title={t("Add your own AI")}
-      width="sm"
-      actions={
-        <>
-          <Button disabled={busy} onClick={onClose}>
-            {t("Cancel")}
-          </Button>
-          <Button
-            kind="primary"
-            type="submit"
-            form="own"
-            busy={busy}
-            why={(!name.trim() || !where.trim()) && t("Fill in both first")}
-          >
-            {t("Add and test")}
-          </Button>
-        </>
-      }
-    >
-      <form id="own" onSubmit={submit} className="flex flex-col gap-4">
-        <Segmented
-          className="self-start"
-          label={t("Kind")}
-          value={kind}
-          onChange={(v) => {
-            if (v !== kind && !busy) {
-              clearKey();
-              setKind(v);
-              setWhere("");
-              setModel("");
-              setServerError(undefined);
-              add.reset();
-            }
-          }}
-          options={[
-            { value: "server", label: t("A server") },
-            { value: "program", label: t("A program") },
-          ]}
-        />
-        <Field label={t("Name")}>
-          <Input
-            autoFocus
-            value={name}
-            disabled={busy}
-            maxLength={60}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
-        <Field
-          label={kind === "server" ? t("Address") : t("Command")}
-          hint={
-            kind === "server"
-              ? t("It must speak OpenAI’s Chat Completions.")
-              : t("It must speak the Agent Client Protocol.")
-          }
-          error={error && `${said(error.message)} ${said(error.recovery ?? "")}`}
-        >
-          <Input
-            value={where}
-            spellCheck={false}
-            disabled={busy}
-            placeholder={kind === "server" ? "https://example.com/v1" : "my-agent --acp"}
-            onChange={(e) => {
-              setWhere(e.target.value);
-              setModel("");
-              clearKey();
-              setServerError(undefined);
-            }}
-          />
-        </Field>
-        {kind === "server" && setup && <ManualModel value={model} onChange={setModel} disabled={busy} />}
-        {kind === "server" && (
-          <Field label={t("Key")} optional>
-            <Input type="password" autoComplete="off" spellCheck={false} ref={keyField} disabled={busy} />
-          </Field>
-        )}
-        {kind === "server" && setup && <ScopeNote />}
-      </form>
-    </Dialog>
   );
 }

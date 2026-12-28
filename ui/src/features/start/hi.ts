@@ -55,11 +55,6 @@ export const hi = {
   "The server did not return a model list. Check the server app and try again.":
     "सर्वर ने मॉडल की सूची नहीं दी। सर्वर ऐप जाँचें और फिर कोशिश करें।",
   "Check other AI options": "AI के दूसरे विकल्प जाँचें",
-  "The program changed. Review its access again.": "प्रोग्राम बदल गया है। उसकी पहुँच की फिर से समीक्षा करें।",
-  "Before you sign in to {name}": "{name} में साइन इन करने से पहले",
-  "Agree and sign in": "सहमति दें और साइन इन करें",
-  "Signing in may start the program. Review its access again when you connect.":
-    "साइन इन करने पर प्रोग्राम शुरू हो सकता है। जोड़ते समय उसकी पहुँच की फिर से समीक्षा करें।",
   "What Chausar asks you to approve": "Chausar किन कामों के लिए आपसे मंज़ूरी माँगता है",
   "By default, an agent can look things up and prepare work in Chausar. It asks before sending, publishing, spending money, deleting or changing permissions.":
     "शुरुआत में एजेंट जानकारी खोज सकता है और Chausar में काम तैयार कर सकता है। कुछ भेजने, प्रकाशित करने, पैसे खर्च करने, मिटाने या अनुमतियाँ बदलने से पहले वह आपसे पूछता है।",

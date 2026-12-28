@@ -6,6 +6,7 @@ import { t, tn, locale } from "@/i18n";
 import {
   Avatar,
   Button,
+  ErrorNote,
   IconButton,
   Menu,
   type MenuItem,
@@ -28,7 +29,8 @@ import { CodexCopies } from "./codex-copies";
 import { LocalModels, isModelServer } from "./local-models";
 import { ModelList } from "./model-list";
 import { ProviderPromptCache } from "./prompt-cache";
-import { ConnectDialog, agreeTo, asksFor } from "./connect";
+import { ConnectDialog, asksFor } from "./connect";
+import { connectionAgreement, useProviderAccess } from "./access-review";
 import { type Next, costWords, nextFor, nextWords } from "./next";
 import { useMayConnectAI, useComputer } from "./where";
 import { said } from "./said";
@@ -64,6 +66,7 @@ export function ProviderRow({
 }) {
   const may = useMayConnectAI();
   const row = useRef<HTMLLIElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const renewal = renew && may && p.connected && p.kind === "program";
   const highlighted = renewal || focus;
   useEffect(() => {
@@ -77,6 +80,7 @@ export function ProviderRow({
   const restricted = p.custom && p.kind !== "program" && p.connected && p.works_here === false;
   const server = p.custom && p.kind === "local";
   const [open, setOpen] = useState<Next | null>(null);
+  const [connectionError, setConnectionError] = useState<ReturnType<typeof asError>>();
   const [models, showModels] = useState(false);
   const asking = Boolean(useAsking()[p.id]);
   const talk = useAsk();
@@ -85,13 +89,7 @@ export function ProviderRow({
   const off = useAction("providers.disconnect");
   const remove = useAction("providers.remove");
   const allow = useAction("providers.allow_work");
-  // Read and agreed to in this row: what connecting does outside Chausar. Asked once, before anything starts.
-  const agreed = useRef(false);
-  const agree = async (x: Provider): Promise<boolean> => {
-    if (agreed.current || x.connected || !x.before_connect) return true;
-    agreed.current = await agreeTo(x.name, x.before_connect, x.note);
-    return agreed.current;
-  };
+  const access = useProviderAccess(p, may);
   const settled = (now: Provider) => {
     const next = nextFor(now);
     if (local && (next === "test" || next === "model") && now.models.length) {
@@ -107,29 +105,23 @@ export function ProviderRow({
       setOpen(asksFor(next) ? next : null);
     }
   };
-  const ask = async (f: () => Promise<Provider>) => {
-    try {
-      settled(await f());
-    } catch (e) {
-      toastError(asError(e));
-    }
-  };
   /** Choose it. One that does things outside Chausar is started only after the person agreed. */
   const connect = async (x: Provider) => {
     if (local && x.models.length) {
       select(true);
       return;
     }
-    if (!(await agree(x))) return;
+    setConnectionError(undefined);
     try {
-      settled(await talk.connect({ id: x.id, agreed: agreed.current || undefined }));
+      const now = await access.attempt(
+        x,
+        "connect",
+        (warning) => talk.connect({ id: x.id, ...connectionAgreement(warning) }),
+        opener,
+      );
+      if (now) settled(now);
     } catch (e) {
-      const err = asError(e);
-      // It came to need a yes after the list was read. Ask with the engine's own words.
-      if (err.get("need") !== "agreement") return toastError(err);
-      if (!(await agreeTo(x.name, err.message, x.note))) return;
-      agreed.current = true;
-      await ask(() => talk.connect({ id: x.id, agreed: true }));
+      setConnectionError(asError(e));
     }
   };
   // Signed in, installed or started: now it can be chosen, which is what the person came to do.
@@ -154,11 +146,10 @@ export function ProviderRow({
   };
   const next = renewal ? "sign_in" : nextFor(p);
   const act = async (n: Next) => {
+    setConnectionError(undefined);
     if (local && p.models.length && (n === "test" || n === "model")) return select(true);
     if (n === "use") return connect(p);
     if (n === "check") return detect.mutate({ id: p.id });
-    // Signing in or setting up leads to connecting, so what that does is read first.
-    if (!(await agree(p))) return;
     if (n === "test") void test();
     else setOpen(n);
   };
@@ -286,8 +277,12 @@ export function ProviderRow({
               !asking &&
               !restricted && (
                 <Button
+                  ref={opener}
                   kind={main || renewal ? "primary" : "plain"}
-                  busy={detect.isPending}
+                  busy={detect.isPending || access.pending}
+                  aria-haspopup={
+                    p.before_connect && (next === "use" || next === "sign_in") ? "dialog" : undefined
+                  }
                   onClick={() => void act(next)}
                 >
                   {renewal
@@ -300,7 +295,7 @@ export function ProviderRow({
               )
             )}
             {may && !p.custom && p.id === "codex" && <CodexCopies p={p} />}
-            {may && (p.connected || p.custom) && (
+            {may && !access.pending && (p.connected || p.custom) && (
               <Menu
                 label={t("More for {name}", { name: p.name })}
                 items={menu}
@@ -310,6 +305,7 @@ export function ProviderRow({
           </>
         }
       >
+        {connectionError && <ErrorNote error={connectionError} />}
         {p.connected && <Plan p={p} />}
         {promptCache && <ProviderPromptCache p={p} />}
         {p.connected && p.manual_model && (
@@ -348,10 +344,12 @@ export function ProviderRow({
         />
       )}
       {models && <ModelList key={p.id} p={p} close={() => showModels(false)} />}
-      {open && (
+      {may && open && (
         <ConnectDialog
+          key={p.id}
           p={p}
           step={open}
+          opener={opener}
           onSettled={settled}
           onFound={found}
           onConnect={() => {
@@ -361,6 +359,7 @@ export function ProviderRow({
           onClose={() => setOpen(null)}
         />
       )}
+      {access.dialog}
     </>
   );
 }
