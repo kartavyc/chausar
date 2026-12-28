@@ -2473,6 +2473,10 @@
       "crate": "business"
     },
     {
+      "text": "Change a provider's prompt cache settings",
+      "crate": "providers"
+    },
+    {
       "text": "Change a quantity in your thread cart",
       "crate": "agents"
     },
@@ -10073,6 +10077,10 @@
       "crate": "business"
     },
     {
+      "text": "Only the host owner can change prompt cache settings.",
+      "crate": "providers"
+    },
+    {
       "text": "Only the owner can access automatic review settings.",
       "crate": "kernel"
     },
@@ -11455,6 +11463,10 @@
     {
       "text": "Prompt",
       "crate": "content"
+    },
+    {
+      "text": "Prompt cache settings changed. Review the current setting and try again.",
+      "crate": "providers"
     },
     {
       "text": "Propose how a kind of client file is read",
@@ -19755,6 +19767,10 @@
     {
       "text": "This connection does not support a separate connection check.",
       "crate": "server"
+    },
+    {
+      "text": "This connection does not support that prompt cache setting.",
+      "crate": "providers"
     },
     {
       "text": "This connection is not waiting for a sign-in.",

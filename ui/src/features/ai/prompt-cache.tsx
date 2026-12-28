@@ -2,9 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type Provider, asError, useCall, useCurrentServer, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { ErrorNote, Field, Select } from "@/kit";
-import type { CacheMode, PromptCache } from "./prompt-cache-contract";
+import type { CacheMode, PromptCache } from "@/contracts";
 
-export function ProviderPromptCache({ p }: { p: Provider & { prompt_cache?: PromptCache | null } }) {
+export function ProviderPromptCache({ p }: { p: Provider }) {
   const settings = p.prompt_cache;
   const workspace = useWorkspace();
   const server = useCurrentServer();

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { Provider } from "@/engine";
 import { ProviderPromptCache } from "@/features/ai/prompt-cache";
-import type { PromptCache } from "@/features/ai/prompt-cache-contract";
+import type { PromptCache } from "@/contracts";
 import { prefs } from "@/kit/prefs";
 
 const call = vi.hoisted(() => vi.fn());

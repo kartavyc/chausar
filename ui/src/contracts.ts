@@ -1790,6 +1790,10 @@ export type ByName = {
   name: string;
 };
 
+export type CacheKind = "anthropic_api" | "claude_code" | "automatic" | "unspecified";
+
+export type CacheMode = "default" | "one_hour" | "no_request";
+
 export type Calendar = {
   id: string;
   /** Absent for the built-in local calendar. */
@@ -12242,6 +12246,13 @@ export type ProjectsQuery = {
   limit?: number | null;
 };
 
+export type PromptCache = {
+  kind: CacheKind;
+  mode?: CacheMode | null;
+  /** Present only when the caller can change the setting. Pass back unchanged. */
+  revision?: string | null;
+};
+
 export type Propose = {
   site_id: string;
   texts: TextIn2[];
@@ -12320,6 +12331,7 @@ export type Provider = {
   /** Exact models that can make a single decision under a known price bound. */
   approval_review_models?: string[];
   capabilities?: Capabilities | null;
+  prompt_cache?: PromptCache | null;
   /** How much of the plan is used, where the provider tells. */
   limits: Limit[];
   /** Why it is not ready, or what to expect, in plain words. */
@@ -14661,6 +14673,12 @@ export type SetPortrait = {
   previous: string;
   /** Exactly 96 × 96 RGBA pixels in lowercase hexadecimal. Null removes the picture. */
   rgba?: string | null;
+};
+
+export type SetPromptCache = {
+  id: string;
+  revision: string;
+  mode: CacheMode;
 };
 
 export type SetReminderCalendar = {
@@ -21187,6 +21205,8 @@ export interface Ops {
   "providers.set_fallback": { input: Fallback; output: Choices };
   /** Allow an AI program more addresses (admin) */
   "providers.set_hosts": { input: Hosts; output: Provider };
+  /** Change a provider's prompt cache settings (admin) */
+  "providers.set_prompt_cache": { input: SetPromptCache; output: PromptCache };
   /** Sign in to an AI provider (admin) */
   "providers.sign_in": { input: SignInTo; output: SignIn };
   /** Stop signing in to an AI provider (admin) */
