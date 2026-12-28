@@ -479,6 +479,8 @@ export type AgentDuplicate = {
   expected?: string | null;
   /** Only the owner may select recurring check-ins. Routine ID to reviewed revision. */
   check_ins?: Record<string, string>;
+  /** Owner only. Grant access to the reviewed named profile and use it for new tabs. */
+  grant_browser_profile?: BrowserProfileGrant | null;
 };
 
 export type AgentGuidance = {
@@ -1962,6 +1964,12 @@ export type BrowserExcerptRecipient = {
   agent_name: string;
 };
 
+/** An explicit owner grant for the new agent, bound to the named default seen in review. */
+export type BrowserProfileGrant = {
+  id: string;
+  name: string;
+};
+
 export type BrowserReceipt = {
   step: number;
   id: string;
@@ -3418,8 +3426,10 @@ export type ConnectStep = {
   title: string;
   fields: Field[];
   setup: string[];
-  /** When the same key is already saved for chat under Settings: the words for the offer. Using it needs the owner to choose it (`connections.finish {use_settings_key: true}`). */
+  /** When the same key is already saved for chat under Settings: the words for the offer. Copying it requires the owner to confirm the matching settings_choice. */
   reuse?: string | null;
+  /** Opaque review reference for this key and connection. */
+  settings_choice?: string | null;
 } | {
   step: "open_url";
   connection_id: string;
@@ -3506,6 +3516,8 @@ export type ConnectionFinish = {
   values?: Record<string, string>;
   /** Use the key already saved for this provider under Settings, AI. Only the owner may. */
   use_settings_key?: boolean;
+  /** Required when using a saved key. Return the reference from the reviewed form. */
+  settings_choice?: string | null;
 };
 
 export type ConnectionSettings = {
@@ -10127,7 +10139,7 @@ export type NoticeId = {
 export type NoticeLine = {
   /** What it is about, stable while it is open: the notice is tagged with it. */
   key: string;
-  /** `needs_you`, `assigned`, `briefing`, `enquiries`, `watch`, `agent_help`, `agent_done` or `ai_sign_in`. */
+  /** `needs_you`, `assigned`, `briefing`, `enquiries`, `watch`, `agent_help`, `agent_done`, `routine_failed` or `ai_sign_in`. */
   kind: string;
   title: string;
   body: string;
@@ -10143,6 +10155,8 @@ export type NoticeState = "waiting" | "announced" | "asked" | "sent" | "held" | 
 export type NoticesAsk = {
   /** `en` or `hi`. The workspace's language when left out. */
   language?: string | null;
+  /** The device permits notification previews. Off when omitted. */
+  reply_titles?: boolean;
 };
 
 export type NoticesNow = {
@@ -15328,6 +15342,11 @@ export type RoutineOnPage = {
 
 export type RoutineOutcome = "done" | "failed" | "stopped" | "completed" | "cutoff" | "started" | "nothing_new" | "quiet" | "skipped" | "missed";
 
+export type RoutineOutcomeReport = {
+  /** Why the routine could not finish, in a short sentence. Omit only when there is no update. */
+  reason?: string | null;
+};
+
 /** Exactly one of `cron`, `crons`, `every` and `at`. */
 export type RoutinePreview = {
   /** Five fields: minute, hour, day of month, month, day of week. `0 9 * * 1-5` is 9:00 on weekdays. */
@@ -20193,6 +20212,11 @@ export type WorkNotice = {
   revision: string;
   conversation_id?: string | null;
   at: number;
+  reply_title?: string | null;
+};
+
+export type WorkNoticeAsk = {
+  reply_titles?: boolean;
 };
 
 export type WorkThere = {
@@ -23696,7 +23720,7 @@ export interface Ops {
   /** List what agents are doing (read) */
   "runs.list": { input: RunsList; output: Run[] };
   /** Check for agent work updates (read) */
-  "runs.notices": { input: Empty; output: WorkNotice[] };
+  "runs.notices": { input: WorkNoticeAsk; output: WorkNotice[] };
   /** Read the rest of a long result (read) */
   "runs.output": { input: OutputRead; output: unknown };
   /** Let a program use its own tool (write) */
@@ -23709,6 +23733,8 @@ export interface Ops {
   "runs.resume": { input: RunResume; output: Run };
   /** Look at a routine a chat waits for (read) */
   "runs.routine_card": { input: ById; output: RoutineCard };
+  /** Report a routine outcome (read) */
+  "runs.routine_outcome": { input: RoutineOutcomeReport; output: RoutineOutcomeReport };
   /** What a run's result rests on (read) */
   "runs.sources": { input: SourcesOf; output: Sources };
   /** Tell a working agent something (write) */

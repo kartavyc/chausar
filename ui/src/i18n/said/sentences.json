@@ -2481,6 +2481,10 @@
       "crate": "providers"
     },
     {
+      "text": "Browser access is unavailable for this copy.",
+      "crate": "agents"
+    },
+    {
       "text": "Browser downloads",
       "crate": "browser"
     },
@@ -11581,6 +11585,10 @@
       "crate": "server"
     },
     {
+      "text": "Only the owner can grant browser access when reviewing a copy.",
+      "crate": "agents"
+    },
+    {
       "text": "Only the owner can import a chat.",
       "crate": "agents"
     },
@@ -14305,6 +14313,10 @@
       "crate": "agents"
     },
     {
+      "text": "Report a routine outcome",
+      "crate": "agents"
+    },
+    {
       "text": "Report title",
       "crate": "dashboards"
     },
@@ -15331,6 +15343,10 @@
     {
       "text": "Say what an agent changed on a page is right",
       "crate": "browser"
+    },
+    {
+      "text": "Say what is in the way.",
+      "crate": "agents"
     },
     {
       "text": "Say what it is for in a word or two, such as newsletter or call_recording.",
