@@ -1,5 +1,6 @@
 // Read an existing service description and offer only explicit operations.
-// All configuration stays on disk. The first network request happens in Chausar.
+// All configuration stays on disk. Setup contacts a service only to load a GraphQL
+// schema, in modes 7 and 8, after the owner confirms the address.
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, writeFileSync } from "node:fs";
@@ -52,6 +53,26 @@ function localSchema(path) {
     ),
   );
 }
+async function describe(mode, open) {
+  const path = (
+    await ask(
+      open
+        ? t(
+            "Where is the OpenAPI JSON or YAML file?",
+            "OpenAPI JSON या YAML फ़ाइल का पथ लिखें।",
+          )
+        : mode !== "2"
+          ? t(
+              "Local schema file (SDL or introspection JSON)? Setup will not contact the service.",
+              "स्थानीय स्कीमा फ़ाइल (SDL या इंट्रोस्पेक्शन JSON) का पथ लिखें। सेटअप सेवा से संपर्क नहीं करेगा।",
+            )
+          : "Where is the file with your named queries?",
+    )
+  )
+    .replace(/^(['"])(.*)\1$/, "$2")
+    .replaceAll("\\ ", " ");
+  return localSchema(path);
+}
 async function main() {
   console.log(
     t(
@@ -74,12 +95,12 @@ async function main() {
     );
   const mode = await ask(
     t(
-      "Reads only · 1 OpenAPI, 2 saved GraphQL queries, 3 local GraphQL schema.\nChanges requiring review · 4 OpenAPI JSON writes, 5 local GraphQL mutations, 6 OpenAPI DELETE (may permanently delete data). Choose a number.",
-      "केवल पढ़ने के लिए · 1 OpenAPI, 2 सहेजी हुई GraphQL क्वेरी, 3 स्थानीय GraphQL स्कीमा।\nसमीक्षा वाले बदलावों के लिए · 4 OpenAPI JSON, 5 स्थानीय GraphQL म्यूटेशन, 6 OpenAPI DELETE (डेटा हमेशा के लिए हट सकता है)। नंबर चुनें।",
+      "Reads only · 1 OpenAPI, 2 saved GraphQL queries, 3 local GraphQL schema.\nChanges requiring review · 4 OpenAPI JSON writes, 5 local GraphQL mutations, 6 OpenAPI DELETE (may permanently delete data).\nLoad the GraphQL schema from the service · 7 choose reads, 8 choose mutations requiring review. Choose a number.",
+      "केवल पढ़ने के लिए · 1 OpenAPI, 2 सहेजी हुई GraphQL क्वेरी, 3 स्थानीय GraphQL स्कीमा।\nसमीक्षा वाले बदलावों के लिए · 4 OpenAPI JSON, 5 स्थानीय GraphQL म्यूटेशन, 6 OpenAPI DELETE (डेटा हमेशा के लिए हट सकता है)।\nसेवा से GraphQL स्कीमा लोड करें · 7 रीड क्वेरी चुनें, 8 समीक्षा वाले म्यूटेशन चुनें। नंबर चुनें।",
     ),
   );
-  if (!["1", "2", "3", "4", "5", "6"].includes(mode))
-    throw Error(t("Choose 1 to 6.", "1 से 6 तक चुनें।"));
+  if (!["1", "2", "3", "4", "5", "6", "7", "8"].includes(mode))
+    throw Error(t("Choose 1 to 8.", "1 से 8 तक चुनें।"));
   const open = mode === "1" || mode === "4" || mode === "6";
   const address = await ask(
     open
@@ -105,30 +126,16 @@ async function main() {
         "बिना लॉगिन जानकारी वाला HTTPS पता लिखें।",
       ),
     );
-  const path = (
-    await ask(
-      open
-        ? t(
-            "Where is the OpenAPI JSON or YAML file?",
-            "OpenAPI JSON या YAML फ़ाइल का पथ लिखें।",
-          )
-        : mode !== "2"
-          ? t(
-              "Local schema file (SDL or introspection JSON)? Setup will not contact the service.",
-              "स्थानीय स्कीमा फ़ाइल (SDL या इंट्रोस्पेक्शन JSON) का पथ लिखें। सेटअप सेवा से संपर्क नहीं करेगा।",
-            )
-          : "Where is the file with your named queries?",
-    )
-  )
-    .replace(/^(['"])(.*)\1$/, "$2")
-    .replaceAll("\\ ", " ");
-  const raw = localSchema(path);
+  const raw =
+    mode === "7" || mode === "8"
+      ? await (await import("./introspect.mjs")).confirmSchema(url.href, ask, t)
+      : await describe(mode, open);
   const config = { name };
-  if (mode === "4" || mode === "5" || mode === "6") {
+  if (["4", "5", "6", "8"].includes(mode)) {
     const { chooseChanges } = await import("./write-selection.mjs");
     Object.assign(
       config,
-      await chooseChanges(name, url.href, raw, mode === "5", ask, t, mode === "6"),
+      await chooseChanges(name, url.href, raw, !open, ask, t, mode === "6"),
     );
   } else if (mode === "1") {
     const { openDocument } = await import("./imports.mjs");
@@ -148,7 +155,7 @@ async function main() {
       .map((n) => choices[Number(n) - 1]?.[1].get.operationId);
     if (!allow.every(Boolean)) throw Error("Use only the numbers shown.");
     Object.assign(config, { base: address, spec, allow });
-  } else if (mode === "3") {
+  } else if (mode === "3" || mode === "7") {
     const { chooseQueries } = await import("./discovery.mjs");
     Object.assign(config, {
       endpoint: address,

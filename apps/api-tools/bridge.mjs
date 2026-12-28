@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// A local MCP server for specific, owner-selected API calls. Never discover or
-// follow a remote specification. Pin routing and documents when the owner installs them.
+// A local MCP server for specific, owner-selected API calls. The server never
+// discovers or follows a remote specification. Pin routing and documents when the
+// owner installs them. Setup borrows perform() for one schema load the owner asks for.
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { request as http } from "node:http";
@@ -9,9 +10,15 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-class ReviewError extends Error {}
-function check(ok, reason) {
-  if (!ok) throw new ReviewError(reason);
+// The optional kind lets setup explain a failure in the owner's language.
+class ReviewError extends Error {
+  constructor(reason, kind) {
+    super(reason);
+    this.kind = kind;
+  }
+}
+function check(ok, reason, kind) {
+  if (!ok) throw new ReviewError(reason, kind);
 }
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 const nameOK = (s) =>
@@ -519,7 +526,7 @@ function sendOnce(url, method, headers, body, signal) {
     req.end(body);
   });
 }
-async function perform(tool, args, dispatch) {
+export async function perform(tool, args, dispatch, limit = 1_000_000) {
   check(Buffer.byteLength(JSON.stringify(args)) <= 256000, "Too many arguments.");
   // Only the host adds this field, after checking the bound approval. It
   // must agree with the actual outgoing URL and is never sent to the API.
@@ -537,13 +544,14 @@ async function perform(tool, args, dispatch) {
   if (body) headers["Content-Type"] = "application/json";
   const key = process.env.CHAUSAR_SERVICE_TOKEN;
   if (key) {
-    check(url.protocol === "https:", "Credentials require HTTPS.");
+    check(url.protocol === "https:", "Credentials require HTTPS.", "key");
     const header = process.env.CHAUSAR_SERVICE_HEADER;
     if (header) {
       check(
         /^x-[a-z0-9-]{1,60}$/i.test(header) &&
           !/^x-(forwarded|http-method|method-override|original|rewrite)/i.test(header),
         "Choose a custom key header.",
+        "key",
       );
       headers[header] = key;
     } else headers.Authorization = "Bearer " + key;
@@ -555,14 +563,19 @@ async function perform(tool, args, dispatch) {
     stream = await sendOnce(url, method, headers, body, signal);
   } else {
     const response = await fetch(url, { method, headers, body, redirect: "error", signal });
-    check(response.ok, "Service returned HTTP " + response.status);
+    if (!response.ok) response.body?.cancel().catch(() => {});
+    check(
+      response.ok,
+      "Service returned HTTP " + response.status,
+      [401, 403].includes(response.status) ? "refused" : undefined,
+    );
     stream = response.body;
   }
   const chunks = [];
   let bytes = 0;
   for await (const block of stream) {
     bytes += block.length;
-    check(bytes <= 1_000_000, "Response above 1 MB. Narrow the request.");
+    check(bytes <= limit, `Response above ${limit / 1e6} MB. Narrow the request.`, "size");
     chunks.push(block);
   }
   const raw = Buffer.concat(chunks);
@@ -584,7 +597,11 @@ async function perform(tool, args, dispatch) {
     data = { data: { [tool.info.name]: data.data[tool.info.name] } };
   }
   const text = JSON.stringify(data);
-  check(!key || !text.includes(JSON.stringify(key).slice(1, -1)), "Service returned a credential.");
+  check(
+    !key || !text.includes(JSON.stringify(key).slice(1, -1)),
+    "Service returned a credential.",
+    "echo",
+  );
   return { content: [{ type: "text", text }] };
 }
 async function serve(tools, settingsCurrent) {

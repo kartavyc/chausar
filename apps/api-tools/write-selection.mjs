@@ -117,7 +117,7 @@ export async function chooseChanges(name, address, source, graph, ask, t, delete
   try {
     menu = changes(name, address, source, graph, deletes);
   } catch {
-    throw Error(t("Check the local description and its size.", "स्थानीय विवरण और उसका आकार जाँचें।"));
+    throw Error(t("No changes could be read. Check the service description and its size.", "कोई बदलाव नहीं पढ़ा जा सका। सेवा का विवरण और उसका आकार जाँचें।"));
   }
   const { base, key, options } = menu;
   if (!options.length) throw Error(t("No supported changes found.", "कोई समर्थित बदलाव नहीं मिला।"));
