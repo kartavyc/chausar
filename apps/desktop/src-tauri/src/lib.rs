@@ -22,6 +22,8 @@ mod page_apps;
 mod palettes;
 mod permissions;
 mod picture;
+#[cfg(target_os = "macos")]
+mod quit_guard;
 mod recovery;
 mod rendering;
 mod saved_signins;
@@ -298,6 +300,8 @@ impl QuitPrompt {
 }
 
 fn quit(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    quit_guard::clear();
     if !app.state::<QuitPrompt>().begin() {
         return;
     }
@@ -606,6 +610,8 @@ pub fn run() {
         .setup(|app| {
             app.state::<Startup>().record(Milestone::Setup);
             joined_notices::listen(app.handle());
+            #[cfg(target_os = "macos")]
+            quit_guard::install(app.handle());
             let h = app.handle().clone();
             #[cfg(target_os = "macos")]
             app.manage(awake::mac::Control::new(&app.state::<Arc<Engine>>().home));
@@ -792,6 +798,7 @@ pub fn run() {
             RunEvent::ExitRequested { code: Some(_), .. } => recovery::stop(app),
             #[cfg(target_os = "macos")]
             RunEvent::Exit => {
+                quit_guard::close();
                 recovery::stop(app);
                 selection_reader::close();
                 awake::mac::close(app);

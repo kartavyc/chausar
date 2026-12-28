@@ -1,8 +1,8 @@
 fn main() {
     #[cfg(target_os = "macos")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        let sources = ["src/selection_reader.m", "src/element_picker.m"];
-        for source in sources.iter().copied().chain(["src/selection_access.h"]) {
+        let sources = ["src/selection_reader.m", "src/element_picker.m", "src/quit_guard.m"];
+        for source in sources.iter().copied().chain(["src/selection_access.h", "src/quit_guard.h"]) {
             println!("cargo:rerun-if-changed={source}");
         }
         cc::Build::new().files(sources).flag("-fobjc-arc").flag("-fblocks").compile("selection_reader");

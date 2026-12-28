@@ -28,6 +28,7 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
         }
         if available.desk {
             crate::tray::language(&window, available.hindi);
+            crate::quit_guard::language(available.hindi);
             crate::recovery::language(window.app_handle(), available.hindi);
             crate::activity::mac::language(window.app_handle(), available.hindi);
             crate::selection_reader::language(window.app_handle(), available.hindi);
@@ -321,7 +322,8 @@ pub mod mac {
                         &Native::hide_others(app, None)?,
                         &Native::show_all(app, None)?,
                         &sep()?,
-                        &Item::with_id(app, "mac-quit", "Quit Chausar", true, Some("Cmd+Q"))?,
+                        // The local key monitor handles Command-Q separately from menu selection.
+                        &item("mac-quit", "Quit Chausar")?,
                     ],
                 )?,
                 &Submenu::with_items(
