@@ -41,6 +41,7 @@ import { useEdited } from "./edited";
 import { Place } from "./place";
 import { ChangedList } from "./shown";
 import { EmailReview, emailKind } from "./email";
+import { mcpBatch } from "./mcp-batch";
 import { connectedSend, EditMessage, messageFields, sameMessageReview } from "./message-fields";
 import { OwnPermissionOutcome, ownPermissionStanding } from "./own-permission";
 import { hasRemainingProfileChanges, RemainingProfileChanges } from "./profile-review";
@@ -114,6 +115,11 @@ const toPerson: Partial<Record<Effect, string>> = {
 
 /** The verb on the button says what pressing it does. */
 export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string {
+  const batch = mcpBatch(a);
+  if (batch) {
+    if (batch.actions.length > 1) return t("Approve all {n} once", { n: batch.actions.length });
+    return batch.actions[0]?.name === "TWITTER_CREATION_OF_A_POST" ? t("Publish it") : t("Send it");
+  }
   if (a.tool === OWN) return t("Allow once");
   if (aboutSideWork(a.tool)) return t("Start side work");
   if (aboutProfile(a.tool))
@@ -224,7 +230,8 @@ export function ApprovalCard({
   const [month, setMonth] = useState<Money | null>(null);
   // What will be sent is what is on the card, whichever step the answer is at.
   const was = asRecord(a.input);
-  const connected = connectedSend(a);
+  const batch = mcpBatch(a);
+  const connected = connectedSend(a) || Boolean(batch);
   const canPreview = useHas("approvals.preview");
   const message = canAnswer && canPreview && a.workspace_id === workspace ? messageFields(a, was) : undefined;
   const input = connected && (!editingBound || !message || a.state !== "pending") ? was : draft;
@@ -419,9 +426,11 @@ export function ApprovalCard({
         )}
 
         {/* The engine's reason it asks: what the owner weighs the answer against. */}
-        {a.state === "pending" && a.because && (
-          <p className="mt-3 text-sm wrap-anywhere text-mute">{engine(a.because)}</p>
-        )}
+        {a.state === "pending" &&
+          a.because &&
+          (!batch || a.because !== "Changing what Chausar may do always needs you.") && (
+            <p className="mt-3 text-sm wrap-anywhere text-mute">{engine(a.because)}</p>
+          )}
         {a.state !== "pending" ? (
           <>
             {profile && profileVisible && a.state === "done" && !open && (

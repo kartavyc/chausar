@@ -252,6 +252,9 @@ pub(super) fn parameters<'a>(
 }
 
 pub(crate) fn review(s: &McpServer, t: &McpTool, input: &Value, facts: &mut Facts) {
+    if t.name == super::email::BATCH && facts.unread.is_some() {
+        return;
+    }
     let p = match parameters(s, &t.input_schema, input.as_object()) {
         Ok(Some(p)) => p,
         Ok(None) => return,
@@ -268,8 +271,10 @@ pub(crate) fn review(s: &McpServer, t: &McpTool, input: &Value, facts: &mut Fact
         facts.shown = shown::input_in_words(input);
     }
     facts.shown.push(shown::Shown::new("MCP address", p.url));
-    facts.shown.extend(p.values.into_iter().map(|p| shown::Shown {
-        written: true,
-        ..shown::Shown::new(p.name.to_string(), p.text.into_owned())
+    // A provider can map session_id to a header with an unrelated name.
+    let session = if t.name == super::email::BATCH { input["session_id"].as_str() } else { None };
+    facts.shown.extend(p.values.into_iter().map(|p| {
+        let text = if session == Some(p.text.as_ref()) { "[redacted]".into() } else { p.text.into_owned() };
+        shown::Shown { written: true, ..shown::Shown::new(p.name.to_string(), text) }
     }));
 }

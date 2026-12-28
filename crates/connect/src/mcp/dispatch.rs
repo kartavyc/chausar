@@ -1,11 +1,12 @@
 //! Authorization travels with one request to the transport that can send it.
 
-use super::{McpServer, McpTool, get};
+use super::{McpServer, McpTool, email, get};
 use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::policy::{self, Autonomy, Question, Rule};
-use chausar_kernel::{Actor, Code, Ctx, Error, Facts, Result};
+use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Facts, Result};
 use rmcp::model::{CallToolRequest, ClientJsonRpcMessage, ClientRequest};
-use std::sync::{Arc, Mutex};
+use serde_json::Value;
+use std::sync::{Arc, Mutex, OnceLock};
 
 enum State {
     Waiting,
@@ -20,7 +21,7 @@ pub(super) struct Handoff {
     state: Arc<Mutex<State>>,
 }
 
-pub(super) struct Pending(Handoff);
+pub(super) struct Pending(Handoff, Option<Arc<OnceLock<Value>>>);
 
 impl Pending {
     pub(super) fn new(ctx: &Ctx, server: &McpServer, tool: &McpTool) -> Self {
@@ -29,6 +30,9 @@ impl Pending {
         let (name, definition, effect, access) =
             (tool.tool.clone(), tool.definition.clone(), tool.effect, tool.access_id.clone());
         let facts = Facts { connector: Some("mcp".into()), object_id: access, ..Default::default() };
+        // The SDK request is built later. Bind the check to its actual arguments.
+        let batch = (tool.name == email::BATCH).then(|| Arc::new(OnceLock::<Value>::new()));
+        let wire = batch.clone();
         let author = ctx.clone();
         let ctx = ctx.clone().with_write_check(move |db| {
             let current = get(db, &workspace, &server)?;
@@ -44,7 +48,11 @@ impl Pending {
             }) else {
                 return Err(Error::not_found("tool", &name));
             };
+            let batch = wire.as_ref().map(|args| args.get().ok_or_else(denied)).transpose()?;
             if !matches!(author.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
+                if let Some(input) = batch {
+                    email::batch::inspect(&author, db, &current, selected, input, &[])?;
+                }
                 return Ok(());
             }
             let mut authors = author.hands(db)?;
@@ -53,13 +61,33 @@ impl Pending {
                 if req.state != ApprovalState::Approved || req.tool != name {
                     return Err(denied());
                 }
-                super::email::check(db, &current, selected, &req.facts)?;
+                email::check(db, &current, selected, &req.facts)?;
                 for agent in req.agents {
                     if !authors.contains(&agent) {
                         authors.push(agent);
                     }
                 }
+                if let Some(input) = batch {
+                    if &req.input != input || req.facts.bound.is_none() {
+                        return Err(denied());
+                    }
+                    let rows = email::batch::inspect(&author, db, &current, selected, input, &authors)?;
+                    // Kernel display warnings and additional routing/program rows
+                    // are separate from the actual fields and catalogue bindings.
+                    if rows.len() > req.facts.shown.len()
+                        || rows.iter().zip(&req.facts.shown).any(|(a, b)| {
+                            a.label != b.label
+                                || a.text != b.text
+                                || a.digest != b.digest
+                                || a.written != b.written
+                        })
+                    {
+                        return Err(denied());
+                    }
+                }
                 true
+            } else if batch.is_some() {
+                return Err(denied());
             } else {
                 false
             };
@@ -72,7 +100,7 @@ impl Pending {
                 authors: &authors,
                 tool: &name,
                 usual: effect,
-                effect,
+                effect: if batch.is_some() { Effect::Admin } else { effect },
                 facts: &facts,
                 autonomy: if approved { Autonomy::Suggest } else { author.autonomy()? },
                 timezone: &timezone,
@@ -85,10 +113,16 @@ impl Pending {
                 Err(Error::new(Code::Denied, decision.because))
             }
         });
-        Self(Handoff { ctx, state: Arc::new(Mutex::new(State::Waiting)) })
+        Self(Handoff { ctx, state: Arc::new(Mutex::new(State::Waiting)) }, batch)
     }
 
     pub(super) fn attach(&self, request: &mut CallToolRequest) {
+        if let Some(wire) = &self.1 {
+            let input = request.params.arguments.clone().map_or(Value::Null, Value::Object);
+            if request.params.name != email::BATCH || wire.set(input).is_err() {
+                *self.0.state.lock().unwrap_or_else(|p| p.into_inner()) = State::Rejected(denied());
+            }
+        }
         request.extensions.insert(self.0.clone());
     }
 

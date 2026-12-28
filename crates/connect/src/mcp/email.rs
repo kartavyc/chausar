@@ -1,5 +1,6 @@
-//! Only the review changes. A proposed destination is never a verified
+//! A proposed destination is never a verified
 //! recipient, a sending identity or a reason to grant standing permission.
+pub(super) mod batch;
 mod fields;
 #[cfg(test)]
 mod tests_schema;
@@ -10,7 +11,7 @@ use chausar_kernel::{Ctx, Effect, Error, Facts, Result, address::Address, rusqli
 use serde_json::{Value, json};
 
 const SEND: &str = "GMAIL_SEND_EMAIL";
-const BATCH: &str = "COMPOSIO_MULTI_EXECUTE_TOOL";
+pub(super) const BATCH: &str = "COMPOSIO_MULTI_EXECUTE_TOOL";
 
 fn addresses(v: &Value) -> Option<String> {
     let values = v.as_array().map_or_else(|| std::slice::from_ref(v), Vec::as_slice);
@@ -53,6 +54,20 @@ fn binding(db: &Connection, s: &McpServer, t: &McpTool) -> Result<String> {
 }
 
 pub(crate) fn review(ctx: &Ctx, server: &McpServer, tool: &McpTool, input: &Value, facts: &mut Facts) {
+    if tool.name == BATCH {
+        // A tool that selects other actions needs a fresh owner decision even
+        // with autonomous agents or an allowance for the outer tool.
+        facts.effect = Some(Effect::Admin);
+        match ctx.read(|db| batch::inspect(ctx, db, server, tool, input, &ctx.hands(db)?)) {
+            Ok(lines) => facts.shown = lines,
+            Err(error) => {
+                facts.unread = Some(error);
+                // Never fall back to rendering an unbounded, unrecognized payload.
+                facts.shown = vec![Shown::new("MCP action", BATCH)];
+            }
+        }
+        return;
+    }
     if !server.available()
         || tool.effect != Effect::Send
         || tool.hint.is_some()
@@ -60,9 +75,8 @@ pub(crate) fn review(ctx: &Ctx, server: &McpServer, tool: &McpTool, input: &Valu
     {
         return;
     }
-    let lines = if tool.name == BATCH || (tool.name == SEND && tool.input_schema.get("properties").is_none())
-    {
-        legacy(&server.title, &tool.name, input)
+    let lines = if tool.name == SEND && tool.input_schema.get("properties").is_none() {
+        legacy(&server.title, input)
     } else {
         fields::review(server, tool, input)
     };
@@ -86,37 +100,9 @@ pub(super) fn check(db: &Connection, s: &McpServer, t: &McpTool, agreed: &Facts)
     Ok(())
 }
 
-// Existing single Gmail requests with no declared fields and the one-action
-// Composio envelope are reviewable, but cannot supply an editable schema.
-fn legacy(server: &str, name: &str, input: &Value) -> Option<Vec<Shown>> {
-    let mut extra = Vec::new();
-    let args = match name {
-        SEND => input,
-        BATCH => {
-            let [one] = input["tools"].as_array()?.as_slice() else { return None };
-            if one["tool_slug"] != SEND || one.as_object()?.len() != 2 {
-                return None;
-            }
-            let mut envelope = input.as_object()?.clone();
-            envelope.remove("tools");
-            // Preserve the session and execution options alongside the draft.
-            if envelope.keys().any(|k| {
-                !matches!(
-                    k.as_str(),
-                    "session_id"
-                        | "sync_response_to_workbench"
-                        | "current_step"
-                        | "current_step_metric"
-                        | "thought"
-                )
-            }) {
-                return None;
-            }
-            extra = input_in_words(&Value::Object(envelope));
-            &one["arguments"]
-        }
-        _ => return None,
-    };
+// Existing single Gmail requests with no declared fields are reviewable,
+// but cannot supply an editable schema.
+fn legacy(server: &str, args: &Value) -> Option<Vec<Shown>> {
     let obj = args.as_object()?;
     if obj.keys().any(|k| {
         !matches!(
@@ -160,7 +146,6 @@ fn legacy(server: &str, name: &str, input: &Value) -> Option<Vec<Shown>> {
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     shown.extend(input_in_words(&Value::Object(options)));
-    shown.extend(extra);
     Some(shown)
 }
 
@@ -170,37 +155,24 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn single_tool_and_batch_keep_recipients_separate_and_cannot_claim_a_sender() {
+    fn single_tool_keeps_recipients_separate_and_cannot_claim_a_sender() {
         let a = json!({"recipient_email":"target@example.test","cc":["team@example.test"],"bcc":"private@example.test","subject":"A note","body":"Just text","user_id":"me","is_html":false,"thread_id":"old"});
-        let b = json!({"tools":[{"tool_slug":SEND,"arguments":a}],"current_step":"Send one email"});
-        let plain = legacy("Studio", SEND, &a).unwrap();
-        let batch = legacy("Studio", BATCH, &b).unwrap();
-        for rows in [&plain, &batch] {
-            let read = |key: &str| rows.iter().find(|s| s.label == key).map(|s| s.text.as_str());
-            assert_eq!(read("Server"), Some("Studio"));
-            assert_eq!(read("From"), None);
-            assert_eq!(read("To"), Some("target@example.test"));
-            assert_eq!(read("Cc"), Some("team@example.test"));
-            assert_eq!(read("Bcc"), Some("private@example.test"));
-            assert_eq!(read("Subject"), Some("A note"));
-            assert_eq!(read("Message"), Some("Just text"));
-            assert!(rows.iter().any(|s| s.written && s.text == "old"));
-        }
-        assert!(batch.iter().any(|s| s.written && s.text == "Send one email"));
+        let rows = legacy("Studio", &a).unwrap();
+        let read = |key: &str| rows.iter().find(|s| s.label == key).map(|s| s.text.as_str());
+        assert_eq!(read("Server"), Some("Studio"));
+        assert_eq!(read("From"), None);
+        assert_eq!(read("To"), Some("target@example.test"));
+        assert_eq!(read("Cc"), Some("team@example.test"));
+        assert_eq!(read("Bcc"), Some("private@example.test"));
+        assert_eq!(read("Subject"), Some("A note"));
+        assert_eq!(read("Message"), Some("Just text"));
+        assert!(rows.iter().any(|s| s.written && s.text == "old"));
     }
 
     #[test]
-    fn mixed_batches_ambiguous_addresses_and_unsupported_fields_keep_full_review() {
+    fn ambiguous_addresses_and_unsupported_fields_keep_full_review() {
         let a = json!({"to":"first@example.test","body":"Hello"});
-        let one = json!({"tool_slug":SEND,"arguments":a});
-        assert!(legacy("Studio", SEND, &a).is_some());
-        for bad in [
-            json!({"tools":[one,one]}),
-            json!({"tools":[one],"extra":"something"}),
-            json!({"tools":[{"tool_slug":"OTHER","arguments":a}]}),
-        ] {
-            assert!(legacy("Studio", BATCH, &bad).is_none());
-        }
+        assert!(legacy("Studio", &a).is_some());
         for (k, v) in [
             ("recipient_email", json!("other@example.test")),
             ("from", json!("fake")),
@@ -211,8 +183,7 @@ mod tests {
         ] {
             let mut bad = a.clone();
             bad[k] = v;
-            assert!(legacy("Studio", SEND, &bad).is_none());
+            assert!(legacy("Studio", &bad).is_none());
         }
-        assert!(legacy("Gmail", "other_gmail_send_email", &a).is_none());
     }
 }

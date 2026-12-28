@@ -1,4 +1,14 @@
 export const batchHi = {
+  "Check the account before publishing this post.": "यह पोस्ट प्रकाशित करने से पहले खाता जाँचें।",
+  "Connected tool actions": "जुड़े हुए टूल की कार्रवाइयाँ",
+  "Send email through Gmail": "Gmail से ईमेल भेजें",
+  "Send email through Outlook": "Outlook से ईमेल भेजें",
+  "Send a Slack message": "Slack पर संदेश भेजें",
+  "Publish a post on X": "X पर पोस्ट प्रकाशित करें",
+  "One decision covers all {n} actions. Check the accounts and destinations in each service.":
+    "एक ही फ़ैसला सभी {n} कार्रवाइयों पर लागू होगा। हर सेवा में खाता और गंतव्य जाँचें।",
+  "{number} of {total} · {action}": "{total} में से {number} · {action}",
+  "Approve all {n} once": "सभी {n} को एक बार मंज़ूर करें",
   "{file} changed. The original request is now separate.": "{file} बदल गई है। मूल अनुरोध अब अलग है।",
   "Review separately": "अलग से जाँचें",
   "{name} asked to write {n} text files": "{name} ने {n} टेक्स्ट फ़ाइलों में लिखने को कहा है",

@@ -13,6 +13,7 @@ import { GrantAsked } from "@/features/permissions/grant";
 import { OWN, OwnRequest } from "./own-request";
 import { Readable } from "./readable";
 import { EmailReview } from "./email";
+import { mcpBatch } from "./mcp-batch";
 import { aboutPermission, aboutProfile, everyone } from "./who";
 import { ProfileReview } from "./profile-review";
 
@@ -67,6 +68,8 @@ export function Payload({
   if (own?.program)
     return <OwnRequest act={own} runId={String(record(a.input).run_id ?? "") || undefined} all={all} />;
   if (aboutProfile(a.tool)) return <ProfileReview approval={a} />;
+  // A second raw view would expose the redacted provider session.
+  if (mcpBatch(a)) return <EmailReview approval={a} all={all} />;
   return (
     <div className="flex flex-col gap-2">
       {!isPaidGeneration(a) && price && !a.summary.includes(price) && (

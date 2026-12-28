@@ -3,11 +3,25 @@ import type { Approval, Shown } from "@/contracts";
 import { t } from "@/i18n";
 import { StateIcon } from "@/kit";
 import { ShownItem, ShownList } from "./shown";
+import { McpBatchReview, mcpBatch } from "./mcp-batch";
 
 // Only the engine can supply these labels. A tool's name, a pasted body
 // or a "To" written by an agent never makes a trusted sender.
 export function emailKind(a: Approval) {
   const lines = (a.facts.shown ?? []).filter((s) => !s.written);
+  const batch = mcpBatch(a);
+  if (batch) {
+    if (batch.actions.length !== 1) return;
+    switch (batch.actions[0]?.name) {
+      case "GMAIL_SEND_EMAIL":
+      case "OUTLOOK_SEND_EMAIL":
+        return "connected";
+      case "SLACK_SEND_MESSAGE":
+        return "chat";
+      default:
+        return;
+    }
+  }
   if (a.effect !== "send") return;
   if (
     a.tool.startsWith("mcp.") &&
@@ -39,7 +53,10 @@ const header = (line: Shown) => !line.written && fields.includes(line.label);
 export function EmailReview({ approval, all }: { approval: Approval; all?: boolean }) {
   const kind = emailKind(approval);
   const lines = approval.facts.shown ?? [];
-  if (!kind) return <ShownList shown={lines} all={all} />;
+  if (!kind) {
+    const batch = mcpBatch(approval);
+    return batch ? <McpBatchReview batch={batch} all={all} /> : <ShownList shown={lines} all={all} />;
+  }
   const Icon = kind === "chat" ? MessageSquare : Mail;
   const title =
     kind === "chat"

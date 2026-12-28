@@ -51,6 +51,11 @@ fn bind_source(
     {
         return Err(Error::not_found("tool", name));
     }
+    // The generic tools.call preview cannot bind the nested actions. A direct
+    // request for the batch goes through its own review and permission checks.
+    if wrapped && server.tools.iter().any(|t| t.tool == name && t.name == super::email::BATCH) {
+        return Err(super::email::batch::invalid());
+    }
     Ok(Some(server.id))
 }
 

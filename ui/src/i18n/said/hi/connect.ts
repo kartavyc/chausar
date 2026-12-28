@@ -1115,6 +1115,10 @@ export const hi: Words = {
   Goes: "जाएगा",
   "It could": "यह कर सकता था",
   Server: "सर्वर",
+  "Batch action": "समूह की कार्रवाई",
+  "Chausar cannot check every action in this batch.": "चौसर इस समूह की हर कार्रवाई की जाँच नहीं कर सकता।",
+  "Request smaller batches or use the individual tools.":
+    "कम कार्रवाइयाँ एक साथ माँगें या अलग-अलग टूल का इस्तेमाल करें।",
   "MCP action": "MCP की कार्रवाई",
   "Chat channel": "चैट चैनल",
   "Message fields": "संदेश के फ़ील्ड",
