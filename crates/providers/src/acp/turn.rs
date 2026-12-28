@@ -17,6 +17,14 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 // A restarted program can advertise different capabilities from the saved catalogue.
+// Recheck the live selection after both model and effort changes. An acknowledgement
+// without a uniquely identified, audio-capable current model is enough only for text.
+fn confirms_audio(reply: &Value, hello: &Value, id: &str) -> bool {
+    let listed = models(reply, hello);
+    let mut matching = listed.iter().filter(|m| m.id == id);
+    matching.next().is_some_and(|m| m.is_default && m.capabilities.audio) && matching.next().is_none()
+}
+
 fn voice_block(model: Option<&ModelInfo>, voice: Option<crate::VoiceAttachment>) -> Option<Value> {
     let model = model?;
     let clip = voice.filter(|v| model.capabilities.audio && v.model == model.id)?;
@@ -93,6 +101,7 @@ impl Acp {
         }
         let mut current = found.iter().find(|m| m.is_default).map(|m| m.id.clone());
         let mut options = about["configOptions"].clone();
+        let mut audio_confirmed = true;
         // Some programs acknowledge the change but return their previous (possibly paid)
         // model. Never send a prompt when the reply contradicts an explicit choice.
         let confirm = |reply: &Value| -> Result<()> {
@@ -130,6 +139,7 @@ impl Acp {
                 }
             };
             confirm(&set)?;
+            audio_confirmed = confirms_audio(&set, &live.hello, want);
             if set["configOptions"].is_array() {
                 options = set["configOptions"].clone(); // each model has its own thinking levels
             }
@@ -141,27 +151,45 @@ impl Acp {
         {
             let p = json!({ "sessionId": session, "configId": o["id"], "value": value });
             match Self::call(live, "session/set_config_option", p, QUICK).await {
-                Ok(set) => confirm(&set)?,
-                Err(e) => tracing::debug!(provider = self.about.id, %e, "kept its own thinking level"),
+                Ok(set) => {
+                    confirm(&set)?;
+                    audio_confirmed &=
+                        current.as_deref().is_some_and(|id| confirms_audio(&set, &live.hello, id));
+                }
+                Err(e) => {
+                    audio_confirmed = false;
+                    tracing::debug!(provider = self.about.id, %e, "kept its own thinking level");
+                }
             }
         }
-        Ok(current.and_then(|id| found.into_iter().find(|m| m.id == id)))
+        Ok(current.and_then(|id| {
+            let mut matching = found.into_iter().filter(|m| m.id == id);
+            let mut selected = matching.next()?;
+            selected.capabilities.audio &= audio_confirmed && matching.next().is_none();
+            Some(selected)
+        }))
     }
 
     /// Keep it from using its own tools, as far as it lets us. There is no switch for that in the
     /// protocol, and not every program asks before it acts, so one without such a mode is refused.
-    async fn hold(&self, live: &mut Live, session: &str, about: &Value) -> Result<String> {
-        let Some((option, mode)) = quiet(about) else {
+    async fn hold(&self, live: &mut Live, session: &str, about: &mut Value) -> Result<String> {
+        let Some((config, mode)) = quiet(about) else {
             return Err(fault::no_restraint(&self.about.id, &self.about.name));
         };
-        let (method, params) = match option {
+        let (method, params) = match config {
             Some(o) => {
                 ("session/set_config_option", json!({ "sessionId": session, "configId": o, "value": mode }))
             }
             None => ("session/set_mode", json!({ "sessionId": session, "modeId": mode })),
         };
         match Self::call(live, method, params, QUICK).await {
-            Ok(_) => Ok(mode),
+            Ok(set) => {
+                // A mode change can also replace the session's model catalogue.
+                if option(&set["configOptions"], "model").is_some() {
+                    about["configOptions"] = set["configOptions"].clone();
+                }
+                Ok(mode)
+            }
             Err(CallError::Refused(e)) => {
                 Err(fault::no_restraint(&self.about.id, &self.about.name).detail(fault::scrub(&e.message)))
             }
@@ -411,11 +439,11 @@ impl Acp {
         let cancel = req.cancel.clone();
         let start = async {
             self.initialize(live).await?;
-            let (id, about, knows) = self.session(live, req, attached).await?;
+            let (id, mut about, knows) = self.session(live, req, attached).await?;
             live.watch.session = Some(id.clone());
             let mode = match req.own_tools {
                 true => None,
-                false => Some(self.hold(live, &id, &about).await?),
+                false => Some(self.hold(live, &id, &mut about).await?),
             };
             let model = self.choose(live, &id, &about, req.model.as_deref(), req.effort).await?;
             if let Some(old) = given_up.filter(|_| deletes(&live.hello)) {
@@ -756,4 +784,22 @@ fn voice_requires_a_live_audio_handshake_and_the_reviewed_model() {
     assert_eq!(voice_block(several.last(), clip()), None);
     let muted = live(true, json!([{"value":"sample","inputModalities":["text"]}]));
     assert_eq!(voice_block(muted.first(), clip()), None);
+}
+
+#[test]
+fn voice_requires_a_fresh_confirmed_selection_after_changing_options() {
+    let hello = json!({"agentCapabilities":{"promptCapabilities":{"audio":true}}});
+    let reply = |id: &str, options: Value| {
+        json!({"configOptions":[
+            {"category":"model","currentValue":id,"options":options}
+        ]})
+    };
+    let one = json!([{"value":"sample","inputModalities":["audio"]}]);
+    assert!(confirms_audio(&reply("sample", one.clone()), &hello, "sample"));
+    assert!(!confirms_audio(&reply("backup", one), &hello, "sample"));
+    assert!(!confirms_audio(&json!({}), &hello, "sample"));
+    let muted = json!({"value":"sample","inputModalities":["text"]});
+    assert!(!confirms_audio(&reply("sample", json!([muted])), &hello, "sample"));
+    let duplicate = json!([{"value":"sample","inputModalities":["audio"]}, muted]);
+    assert!(!confirms_audio(&reply("sample", duplicate), &hello, "sample"));
 }

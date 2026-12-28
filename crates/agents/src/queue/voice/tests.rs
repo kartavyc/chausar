@@ -1,15 +1,19 @@
 use super::*;
 use chausar_kernel::{Clock, testkit};
-use chausar_providers::{manage::Providers, runtime::Runtime, testkit::Scripted};
+use chausar_providers::{
+    manage::Providers,
+    runtime::{Capabilities, Ended, ModelInfo, Runtime, Steering, TurnEvent, TurnRequest},
+    testkit::Scripted,
+};
 use serde_json::json;
+use tokio::sync::mpsc;
 
 // No workers, provider calls, microphones or files. A 200 ms WAV of silence.
 fn sample() -> String {
     "UklGRiQZAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAZAAAA".to_owned() + &"A".repeat(8532)
 }
 
-#[tokio::test]
-async fn voice_belongs_to_one_unedited_message_and_one_authorized_model() {
+async fn fixture(brain: Arc<dyn Runtime>) -> (Kernel, String, String, Vec<ModelInfo>) {
     let k = testkit::open(
         testkit::temp_home(),
         Clock::manual(testkit::START),
@@ -18,7 +22,6 @@ async fn voice_belongs_to_one_unedited_message_and_one_authorized_model() {
     let c = testkit::owner(&k);
     let ws = c.workspace().unwrap();
     let hub = k.ext::<ProviderHub>().unwrap();
-    let brain = Scripted::echo();
     let mut models = brain.models().await.unwrap();
     models[0].capabilities.audio = true;
     hub.add("fixture", "Fixture", brain);
@@ -43,6 +46,15 @@ async fn voice_belongs_to_one_unedited_message_and_one_authorized_model() {
             Ok((agent.id, chat.id))
         })
         .unwrap();
+    (k, agent, chat, models)
+}
+
+#[tokio::test]
+async fn voice_belongs_to_one_unedited_message_and_one_authorized_model() {
+    let (k, agent, chat, models) = fixture(Scripted::echo()).await;
+    let c = testkit::owner(&k);
+    let ws = c.workspace().unwrap();
+    let hub = k.ext::<ProviderHub>().unwrap();
     let query = json!({"conversation_id":chat,"agent_id":agent});
     let to = c.call("voice.chat_target", query.clone()).await.unwrap();
     assert_eq!(to["model"], models[0].id);
@@ -126,4 +138,83 @@ async fn voice_belongs_to_one_unedited_message_and_one_authorized_model() {
     .unwrap();
     assert!(c.call("voice.chat_target", query).await.unwrap().is_null());
     assert!(guard().is_err());
+}
+
+// Observe only which turns received an attachment, never the audio.
+struct Listener {
+    brain: Arc<Scripted>,
+    heard: Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl Runtime for Listener {
+    fn capabilities(&self) -> Capabilities {
+        self.brain.capabilities()
+    }
+    async fn models(&self) -> Result<Vec<ModelInfo>> {
+        self.brain.models().await
+    }
+    async fn turn(&self, req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {
+        self.brain.turn(req, events).await
+    }
+    async fn turn_with_voice(
+        &self,
+        req: TurnRequest,
+        events: mpsc::Sender<TurnEvent>,
+        receipts: &mut Option<Steering>,
+        _voice: VoiceAttachment,
+    ) -> Result<Ended> {
+        req.prompt_guard.as_ref().expect("voice must have a dispatch guard")()?;
+        self.heard.lock().unwrap().push(req.run_id.clone());
+        self.brain.turn_tracked(req, events, receipts).await
+    }
+}
+
+#[tokio::test]
+async fn voice_reaches_the_run_with_its_transcript_but_never_after_capability_loss() {
+    let brain = Scripted::echo();
+    brain.can(Capabilities { audio: true, ..brain.capabilities() });
+    let listener = Arc::new(Listener { brain, heard: Mutex::default() });
+    let (k, agent, chat, mut models) = fixture(listener.clone()).await;
+    let c = testkit::owner(&k);
+    let to = c.call("voice.chat_target", json!({"conversation_id":chat,"agent_id":agent})).await.unwrap();
+    let mut expected = Vec::new();
+    for text in ["Only words.", "कल क्या है?", "Capability removed."] {
+        let sent = if text == "Only words." {
+            c.call("messages.send", json!({"conversation_id":chat,"text":text})).await
+        } else {
+            c.call(
+                "voice.send_message",
+                json!({"conversation_id":chat,"text":text,"recipient":to,"audio":sample()}),
+            )
+            .await
+        }
+        .unwrap();
+        let id = sent["run_id"].as_str().unwrap();
+        if text == "कल क्या है?" {
+            expected.push(id.to_owned());
+        }
+        let work = c
+            .write(|tx| {
+                if text == "Capability removed." {
+                    models[0].capabilities.audio = false;
+                    tx.execute(
+                        "UPDATE providers SET models=? WHERE id='fixture'",
+                        [serde_json::to_string(&models)?],
+                    )?;
+                }
+                // Run the actual turn without lending a tool server or starting the scheduler.
+                tx.execute("UPDATE runs SET tools='[]' WHERE id=?", [id])?;
+                tx.advance::<run::RunMachine>(id, run::RunEvent::Start, None)?;
+                run::get(tx, id)
+            })
+            .unwrap();
+        let live = k.ext::<run::live::Live>().unwrap();
+        run::turn::take(&k, &live, work, &k.stopping()).await.unwrap();
+        let seen = listener.brain.last().unwrap();
+        assert_eq!(seen.run_id, id);
+        assert!(seen.text().contains(text));
+        assert!(!format!("{seen:?}").contains("UklGR"));
+        assert_eq!(*listener.heard.lock().unwrap(), expected);
+    }
 }

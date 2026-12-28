@@ -38,29 +38,45 @@ pub(super) enum Mode {
     OneRequest,
 }
 
-fn user_input(
-    wire: &dyn Wire,
-    parts: &[Part],
-    selected: &str,
-    info: Option<&ModelInfo>,
-    voice: Option<crate::VoiceAttachment>,
-) -> Value {
-    let mut user = wire.user(parts);
-    if let Some(voice) = voice
-        && voice.model == selected
-        && parts.iter().any(|p| matches!(p, Part::Text(text) if !text.trim().is_empty()))
-        && info.is_some_and(|model| model.capabilities.audio)
-        && let Some(audio) = wire.voice(&voice.data)
+// Keep audio out of replay history, tool continuations, summaries and retries. Only
+// the first HTTP request may use the recording, even when the gateway rejects a field.
+struct VoiceInput {
+    index: usize,
+    clip: crate::VoiceAttachment,
+}
+
+fn request_body(wire: &dyn Wire, ask: &Ask, voice: &mut Option<VoiceInput>) -> Value {
+    if let Some(VoiceInput { index, clip }) = voice.take()
+        && ask.info.as_ref().is_some_and(|m| m.id == ask.model && m.capabilities.audio)
+        && let Some(audio) = wire.voice(&clip.data)
     {
-        let content = &mut user["content"];
+        let mut first = ask.clone();
+        let content = &mut first.talk[index]["content"];
         if let Some(text) = content.as_str() {
             *content = json!([{"type":"text","text":text}]);
         }
         if let Some(parts) = content.as_array_mut() {
             parts.push(audio);
+            return wire.body(&first);
         }
     }
-    user
+    wire.body(ask)
+}
+
+fn add_user(
+    wire: &dyn Wire,
+    talk: &mut Vec<Value>,
+    parts: &[Part],
+    selected: &str,
+    voice: Option<crate::VoiceAttachment>,
+) -> Option<VoiceInput> {
+    let index = talk.len();
+    talk.push(wire.user(parts));
+    let clip = voice.filter(|v| v.model == selected)?;
+    parts
+        .iter()
+        .any(|p| matches!(p, Part::Text(text) if !text.trim().is_empty()))
+        .then_some(VoiceInput { index, clip })
 }
 
 pub(super) async fn turn(
@@ -101,7 +117,7 @@ pub(super) async fn turn(
         talk.push(wire.past(false, "Continue our conversation."));
     }
     talk.extend(req.history.iter().map(|p| wire.past(p.from_agent, &p.text)));
-    talk.push(user_input(wire, &read(&req.input).await?, &selected, info.as_ref(), voice));
+    let voice = add_user(wire, &mut talk, &read(&req.input).await?, &selected, voice);
     if format.is_none()
         && let Some(s) = &req.output_schema
     {
@@ -139,6 +155,7 @@ pub(super) async fn turn(
         asked: 0,
         model: None,
         mode,
+        voice,
         prompt_guard: req.prompt_guard.take(),
     };
     t.usage.context_window = ask.info.as_ref().and_then(|i| i.context_window);
@@ -317,6 +334,7 @@ pub(super) async fn review(api: &Api, req: TurnRequest, events: mpsc::Sender<Tur
         asked: 1,
         model: None,
         mode: Mode::OneRequest,
+        voice: None,
         prompt_guard: req.prompt_guard,
     };
     let input_limit = review_input_limit(ask.system.len().saturating_add(text.len()));
@@ -388,6 +406,7 @@ struct Turn<'a> {
     asked: usize,
     model: Option<String>,
     mode: Mode,
+    voice: Option<VoiceInput>,
     prompt_guard: Option<PromptGuard>,
 }
 
@@ -440,8 +459,13 @@ impl Turn<'_> {
     /// complete message replaces what was streamed, so nobody sees the same words twice.
     async fn once(&mut self, ask: &Ask, shown: &mut bool) -> Result<Reply, Trouble> {
         let quiet = *shown;
-        let peer = self.api.peer(Some(&ask.model));
-        let request = if self.mode == Mode::OneRequest || self.api.verify_model || self.prompt_guard.is_some()
+        let mut peer = self.api.peer(Some(&ask.model));
+        // A provider can echo a rejected input in an HTTP error or a stream error.
+        peer.private |= self.voice.is_some();
+        let request = if self.mode == Mode::OneRequest
+            || self.api.verify_model
+            || self.prompt_guard.is_some()
+            || self.voice.is_some()
         {
             let url = format!("{}{}", self.api.base, self.wire.path());
             self.api.request(http::one_request_client(self.api.direct()).post(url))?
@@ -449,7 +473,9 @@ impl Turn<'_> {
             self.api.post(self.wire.path())?
         };
         let idle = self.api.idle();
-        let sent = http::send(request, &self.wire.body(ask), self.prompt_guard.as_ref(), idle, peer).await?;
+        let body = request_body(self.wire, ask, &mut self.voice);
+        let sent = http::send(request, &body, self.prompt_guard.as_ref(), idle, peer).await?;
+        drop(body);
         let response = http::check(sent, peer, now()).await?;
         let mut stream = Events::new(response, idle);
         let mut reader = self.wire.reader();

@@ -128,7 +128,7 @@ export function useStartChat() {
       d: Draft,
       agents: string[] = [],
       stay?:
-        | { signal: AbortSignal; opened: (chat: Conversation) => void; voice?: VoiceClip }
+        | { signal: AbortSignal; opened: (chat: Conversation) => void; voice?: () => VoiceClip | undefined }
         | { delivered: (chat: Conversation) => void },
     ) => {
       const ids = Array.from(new Set([...agents, ...d.to]));
@@ -203,8 +203,10 @@ export function useStartChat() {
       // A voice session may have ended while a new room or its AI was being prepared.
       signal?.throwIfAborted();
       try {
-        if (stay && "signal" in stay && stay.voice) {
-          await call("voice.send_message", { conversation_id: c.id, text: d.text, ...stay.voice });
+        // Creating the room and choosing its model may have outlasted the audio opt-in.
+        const voice = stay && "signal" in stay && stay.voice?.();
+        if (voice) {
+          await call("voice.send_message", { conversation_id: c.id, text: d.text, ...voice });
         } else await sendDraft(call, c, d);
       } catch (e) {
         // A lost acknowledgement is not a rejection. Never erase a conversation that could

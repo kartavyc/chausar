@@ -191,7 +191,7 @@ export function useVoiceCall(
     endedAt: number,
     ctl: AbortController,
     addressed?: { id: string; name: string },
-    voice?: VoiceClip,
+    voice?: () => VoiceClip | undefined,
   ) => {
     ctl.signal.throwIfAborted();
     await finish();
@@ -218,8 +218,11 @@ export function useVoiceCall(
             message: t("This agent is unavailable. Close Voice mode and choose another agent."),
           });
       }
-      if (id && voice) {
-        await call("voice.send_message", { conversation_id: id, text: words, ...voice });
+      // Consent can change while playback finishes or the incoming chat is checked.
+      ctl.signal.throwIfAborted();
+      const clip = id && voice?.();
+      if (id && clip) {
+        await call("voice.send_message", { conversation_id: id, text: words, ...clip });
       } else if (id) {
         const incomingAgent = target.incoming?.agentId;
         await call("messages.send", {
@@ -446,7 +449,7 @@ export function useVoiceCall(
               endedAt,
               ctl,
               turnInput.to,
-              permission?.current === recipient ? clip : undefined,
+              clip ? () => (permission?.current === recipient ? clip : undefined) : undefined,
             );
           } catch (err) {
             const uncertain = asError(err).code === "uncertain";

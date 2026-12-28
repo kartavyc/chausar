@@ -4,6 +4,7 @@ export const voiceHi = {
   "The provider may retain audio and charge extra. Only text stays in chat.":
     "प्रदाता आवाज़ सहेज सकता है और अलग से शुल्क ले सकता है। चैट में सिर्फ़ लिखे हुए शब्द रहेंगे।",
   "Voice messages also go to {provider} as audio.": "बोलकर भेजे गए संदेशों की आवाज़ भी {provider} को जाती है।",
+  "Send only transcripts to {model} from now on": "अब से {model} को सिर्फ़ लिखे हुए शब्द भेजें",
   "Long message. Only the transcript will be sent.": "संदेश लंबा है। सिर्फ़ लिखे हुए शब्द भेजे जाएँगे।",
   "Incoming agent calls": "एजेंट से आने वाली कॉल",
   "Allow incoming agent calls": "एजेंट से आने वाली कॉल की अनुमति दें",

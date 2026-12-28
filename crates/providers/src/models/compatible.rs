@@ -9,7 +9,7 @@ use crate::{fault, runtime::ModelInfo};
 use chausar_kernel::Secret;
 use reqwest::Response;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
@@ -47,13 +47,14 @@ fn parse(body: &[u8], key: Option<&Secret>, limit: usize) -> Result<Vec<ModelInf
     }
     let key = key.map(Secret::expose).filter(|key| !key.is_empty());
     let contains_key = |text: &str| key.is_some_and(|key| fault::contains_key(text, key));
-    let mut seen = HashSet::new();
-    Ok(Chat(Flavour::Other)
-        .models(&page)
-        .into_iter()
-        .filter(|m| valid_id(&m.id) && !contains_key(&m.id) && seen.insert(m.id.clone()))
-        .take(limit)
-        .map(|mut m| {
+    // Deduplication must not hide a conflicting audio declaration, even past the display limit.
+    let mut seen = HashMap::<String, usize>::new();
+    let mut out = Vec::<ModelInfo>::new();
+    for mut m in Chat(Flavour::Other).models(&page) {
+        if let Some(&index) = seen.get(&m.id) {
+            out[index].capabilities.audio = false;
+        } else if out.len() < limit && valid_id(&m.id) && !contains_key(&m.id) {
+            seen.insert(m.id.clone(), out.len());
             if m.name.len() > 256
                 || m.name.chars().any(char::is_control)
                 || contains_key(&m.name)
@@ -61,15 +62,28 @@ fn parse(body: &[u8], key: Option<&Secret>, limit: usize) -> Result<Vec<ModelInf
             {
                 m.name.clone_from(&m.id);
             }
-            m
-        })
-        .collect())
+            out.push(m);
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_duplicate_route_never_inherits_audio_from_the_first_listing() {
+        let body = json!({"data":[
+            {"id":"ambiguous","input_modalities":["audio"]},
+            {"id":"clear","input_modalities":["text","audio"]},
+            {"id":"ambiguous","input_modalities":["text"]}
+        ]});
+        let listed = parse(body.to_string().as_bytes(), None, 2).unwrap();
+        assert!(!listed[0].capabilities.audio);
+        assert!(listed[1].capabilities.audio);
+    }
 
     #[test]
     fn accepts_only_a_bounded_catalogue_and_omits_echoed_credentials() {

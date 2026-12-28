@@ -400,7 +400,12 @@ impl Runtime for Acp {
         *receipts = None;
         crate::jail::extra_folders(&mut req, &events).await;
         let seen = Seen::default();
-        self.work(req, events, &seen, false, Some(voice)).await.map_err(|e| self.or_shut_out(e, &seen))
+        self.work(req, events, &seen, false, Some(voice)).await.map_err(|e| {
+            // RPC errors and program stderr can include the rejected prompt.
+            let mut error = self.or_shut_out(e, &seen);
+            error.detail = None;
+            error
+        })
     }
 
     async fn goal_review_turn(&self, mut req: TurnRequest, events: mpsc::Sender<TurnEvent>) -> Result<Ended> {

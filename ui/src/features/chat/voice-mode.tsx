@@ -453,6 +453,15 @@ function Studio({ target: current, close }: { target: VoiceTarget; close: () => 
             ]
               .filter(Boolean)
               .join(" ")}
+            {!ready && sharing.approved && (
+              <button
+                type="button"
+                className="ms-1 rounded text-accent-text underline"
+                onClick={() => sharing.choose(undefined)}
+              >
+                {t("Send only transcripts to {model} from now on", { model: sharing.approved.model })}
+              </button>
+            )}
           </p>
         )}
         <div className="flex flex-wrap items-center justify-center gap-2">

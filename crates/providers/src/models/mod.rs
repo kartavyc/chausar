@@ -362,7 +362,10 @@ impl Api {
         r.timeout(Duration::from_secs(5)).send().await.ok()?.json().await.ok()
     }
     async fn info(&self, model: &str) -> Option<ModelInfo> {
-        self.list(false).await.ok()?.into_iter().find(|m| m.id == model)
+        let mut matches = self.list(false).await.ok()?.into_iter().filter(|m| m.id == model);
+        let mut first = matches.next()?;
+        first.capabilities.audio &= matches.next().is_none();
+        Some(first)
     }
     async fn default_model(&self) -> Result<String> {
         let all = self.list(false).await?;

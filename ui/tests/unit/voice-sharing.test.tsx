@@ -20,7 +20,7 @@ let root: Root;
 let voice: ReturnType<typeof useVoiceCall>;
 let sharing: ReturnType<typeof useVoiceSharing>;
 const call = vi.fn();
-const startChat = vi.fn();
+const created = { id: "created", kind: "direct", agent_ids: ["mira"] };
 const source = { set: vi.fn() };
 const consent: VoiceStatus = {
   listen: "this_computer",
@@ -42,7 +42,8 @@ vi.mock("@/engine", () => ({
 vi.mock("@/features/chat/voice-playback", () => ({
   useVoicePlayback: () => ({ finish: vi.fn(), interrupt: vi.fn(), cancelResume: vi.fn(), cutIn: () => null }),
 }));
-vi.mock("@/features/chat/send", () => ({ useStartChat: () => startChat }));
+vi.mock("@/features/agents/use-agents", () => ({ usePeople: () => ({ mine: () => true }) }));
+vi.mock("@/shell/router", () => ({ go: vi.fn() }));
 vi.mock("@/features/chat/voice-stream", () => ({ liveTurn: vi.fn() }));
 vi.mock("@/features/chat/voice-input", () => ({
   useVoiceInput: () => ({ language: "hi", settings: { hold: false, pause: 900 } }),
@@ -75,7 +76,11 @@ beforeEach(() => {
   current = recipient;
   vi.spyOn(Ear.prototype, "start").mockResolvedValue(undefined);
   vi.spyOn(Ear.prototype, "stop").mockImplementation(() => {});
-  call.mockImplementation(async (op: string) => (op === "messages.list" ? [] : {}));
+  call.mockImplementation(async (op: string) => {
+    if (op === "messages.list") return [];
+    if (op === "conversations.create") return created;
+    return {};
+  });
 });
 
 afterEach(async () => {
@@ -149,11 +154,71 @@ it("keeps the original WAV out of new-chat drafts and discards consent on exit",
   await act(() => root.render(<Call fresh />));
   await begin(true);
   const original = await say("बताओ।");
-  expect(startChat.mock.calls[0]?.[0]).toEqual({ text: "बताओ।", files: [], to: [], choice: undefined });
-  expect(startChat.mock.calls[0]?.[2].voice).toEqual({ recipient, audio: await base64(original) });
+  expect(call).toHaveBeenCalledWith("conversations.create", { agent_ids: ["mira"] });
+  expect(call).toHaveBeenLastCalledWith("voice.send_message", {
+    conversation_id: created.id,
+    text: "बताओ।",
+    recipient,
+    audio: await base64(original),
+  });
+  expect(source.set).not.toHaveBeenCalled();
   await act(() => root.render(null));
   await act(() => root.render(<Call fresh />));
   expect(sharing.approved).toBeUndefined();
+});
+
+it("sends only text if consent is withdrawn while the new room is being created", async () => {
+  await act(() => root.render(<Call fresh />));
+  await begin(true);
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  call.mockImplementation(async (op: string) => {
+    if (op === "conversations.create") {
+      await gate;
+      return created;
+    }
+    return {};
+  });
+  call.mockResolvedValueOnce({ text: "Check tomorrow." });
+  await act(async () => {
+    const ear = vi.mocked(Ear.prototype.start).mock.contexts.at(-1) as Ear;
+    ear.onStart();
+    ear.onUtterance(wav([new Float32Array(4000)]), performance.now());
+    await vi.waitFor(() =>
+      expect(call).toHaveBeenCalledWith("conversations.create", { agent_ids: ["mira"] }),
+    );
+  });
+  await act(() => sharing.choose(undefined));
+  await act(async () => {
+    resume();
+  });
+  expect(call).toHaveBeenLastCalledWith(
+    "messages.send",
+    expect.objectContaining({
+      conversation_id: created.id,
+      text: "Check tomorrow.",
+    }),
+  );
+  expect(call.mock.calls.at(-1)?.[1]).not.toHaveProperty("audio");
+  expect(call.mock.calls.some(([op]) => op === "voice.send_message")).toBe(false);
+});
+
+it("honours withdrawal while a sentence is unfinished and after the next microphone start", async () => {
+  await act(() => root.render(<Call />));
+  await begin(true);
+  await say("Please");
+  await act(() => sharing.choose(undefined));
+  await say("continue.");
+  expect(call).toHaveBeenLastCalledWith(
+    "messages.send",
+    expect.objectContaining({ text: "Please continue." }),
+  );
+  await act(() => voice.mute());
+  await begin();
+  await say("Next question.");
+  expect(call.mock.calls.some(([op]) => op === "voice.send_message")).toBe(false);
 });
 
 it("never attaches a truncated recording for a long multi-part message", async () => {

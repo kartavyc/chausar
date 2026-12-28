@@ -32,11 +32,12 @@ fn payload(wire: &dyn Wire, info: Option<ModelInfo>, share: bool) -> Value {
 fn payload_for(wire: &dyn Wire, info: Option<ModelInfo>, approved: Option<&str>) -> Value {
     let model = info.as_ref().map_or("sample", |m| &m.id).to_owned();
     let clip = approved.and_then(|id| VoiceAttachment::wav(id.into(), audio()));
-    let user = user_input(wire, &[Part::Text("कल क्या है?".into())], &model, info.as_ref(), clip);
-    wire.body(&Ask {
+    let mut talk = vec![];
+    let mut voice = add_user(wire, &mut talk, &[Part::Text("कल क्या है?".into())], &model, clip);
+    let ask = Ask {
         model,
         system: String::new(),
-        talk: vec![user],
+        talk,
         tools: vec![],
         may_call: false,
         effort: None,
@@ -47,7 +48,14 @@ fn payload_for(wire: &dyn Wire, info: Option<ModelInfo>, approved: Option<&str>)
         official: true,
         cache: CacheMode::Default,
         review_output_limit: None,
-    })
+    };
+    let first = request_body(wire, &ask, &mut voice);
+    assert!(voice.is_none());
+    assert!(!format!("{ask:?}").contains("UklGR"));
+    let retry = request_body(wire, &ask, &mut voice);
+    assert!(!retry.to_string().contains("UklGR"));
+    assert!(retry.to_string().contains("कल क्या है?"));
+    first
 }
 
 #[test]
@@ -85,7 +93,7 @@ fn chat_audio_requires_input_support_and_a_compatible_wire() {
     assert_eq!(shared["provider"]["allow_fallbacks"], false);
     let clip = VoiceAttachment::wav("sample".into(), audio());
     let empty = [Part::Text("  ".into())];
-    assert_eq!(user_input(&chat, &empty, "sample", model.as_ref(), clip), chat.user(&empty));
+    assert!(add_user(&chat, &mut vec![], &empty, "sample", clip).is_none());
     let custom = Chat(Flavour::Other);
     let explicit = custom.models(&json!({"data":[{"id":"sample","input_modalities":["audio"]}]})).pop();
     let compatible = payload(&custom, explicit, true);
