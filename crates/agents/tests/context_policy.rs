@@ -2,7 +2,7 @@
 mod common;
 use chausar_kernel::{Actor, Role};
 use chausar_providers::runtime::{Capabilities, Runtime, Usage};
-use chausar_providers::testkit::{Scripted, answer};
+use chausar_providers::testkit::{PROVIDER, Scripted, answer};
 use common::*;
 use serde_json::json;
 
