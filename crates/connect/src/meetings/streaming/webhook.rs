@@ -122,10 +122,11 @@ struct Word {
 #[derive(Deserialize)]
 struct Timestamp {
     relative: f64,
+    absolute: Option<String>,
 }
 
 impl Delivery {
-    fn caption(self) -> Option<Caption> {
+    fn caption(self) -> Option<(Caption, Ms)> {
         let valid = |id: &str| !id.trim().is_empty() && id.len() <= 128;
         let relative = |time: &Timestamp| (0.0..86_400.0).contains(&time.relative);
         let data = self.data;
@@ -136,17 +137,25 @@ impl Delivery {
             || !valid(&data.language_code)
             || data.words.len() > 256
             || data.participant.name.as_ref().is_some_and(|name| name.len() > 512)
-            || data.words.iter().any(|word| {
-                !relative(&word.start_timestamp)
-                    || word
-                        .end_timestamp
-                        .as_ref()
-                        .is_some_and(|end| !relative(end) || end.relative < word.start_timestamp.relative)
-            })
         {
             return None;
         }
         let milliseconds = (data.words.first()?.start_timestamp.relative * 1000.0) as u64;
+        let mut oldest = Ms::MAX;
+        for word in &data.words {
+            if !relative(&word.start_timestamp)
+                || word
+                    .end_timestamp
+                    .as_ref()
+                    .is_some_and(|end| !relative(end) || end.relative < word.start_timestamp.relative)
+            {
+                return None;
+            }
+            let spoken = chrono::DateTime::parse_from_rfc3339(word.start_timestamp.absolute.as_deref()?)
+                .ok()?
+                .timestamp_millis();
+            oldest = oldest.min(spoken);
+        }
         let text = data
             .words
             .iter()
@@ -157,14 +166,21 @@ impl Delivery {
         if text.is_empty() || text.len() > 8 * 1024 {
             return None;
         }
-        Some(Caption {
-            recording: self.recording.id,
-            transcript: self.transcript.id,
-            speaker: data.participant.id,
-            name: data.participant.name.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()),
-            milliseconds,
-            text,
-        })
+        Some((
+            Caption {
+                recording: self.recording.id,
+                transcript: self.transcript.id,
+                speaker: data.participant.id,
+                name: data
+                    .participant
+                    .name
+                    .map(|name| name.trim().to_owned())
+                    .filter(|name| !name.is_empty()),
+                milliseconds,
+                text,
+            },
+            oldest,
+        ))
     }
 }
 
@@ -192,14 +208,16 @@ pub(super) async fn receive(
     }
     let Ok(Event::Transcript(event)) = serde_json::from_slice(&body) else { return StatusCode::BAD_REQUEST };
     let bot = event.bot.id;
-    let Some(caption) = event.caption() else { return StatusCode::BAD_REQUEST };
+    let Some((caption, spoken_at)) = event.caption() else { return StatusCode::BAD_REQUEST };
     let mut buffer = stream.buffer();
     match k.db().read(|db| {
         let Some(r) = join_receipt(db, &id)? else { return Ok(true) };
         let Some(scope) = scope_for(&r, visit, bot) else { return Ok(true) };
         if active(&k, db, &stream, &r, &scope)? {
             let replay = Sha256::digest(signed.id.as_bytes()).into();
-            Ok(buffer.insert(scope, replay, caption, Instant::now()))
+            // The delivery signature can be refreshed on a provider retry. The
+            // authenticated word time travels with the event, even across restarts.
+            Ok(buffer.insert(scope, replay, caption, spoken_at, k.now(), Instant::now()))
         } else {
             buffer.remove(&scope);
             Ok(true)

@@ -182,12 +182,10 @@ async fn status(c: &Ctx, id: &str, s: Session) -> Result<MeetingStatus> {
     let reply_review = (can_leave && matches!(phase, MeetingPhase::InCall | MeetingPhase::Recording))
         .then(|| s.review.clone());
     let captions = if s.live_captions {
-        match (&reply_review, s.live_revoked || !can_leave || phase == MeetingPhase::Denied) {
-            (_, true) => transcript::MeetingCaptions::Unavailable,
-            (Some(review), false) => {
-                streaming::snapshot(c, id, review)?.live.unwrap_or(transcript::MeetingCaptions::Pending)
-            }
-            (None, false) => transcript::MeetingCaptions::Pending,
+        if can_leave {
+            streaming::snapshot(c, id, &s.review, phase)?.live.unwrap_or(transcript::MeetingCaptions::Pending)
+        } else {
+            transcript::MeetingCaptions::Unavailable
         }
     } else {
         transcript::captions(

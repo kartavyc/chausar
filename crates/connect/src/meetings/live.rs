@@ -33,8 +33,8 @@ pub(super) async fn snapshot(c: &Ctx, id: &str, review: &str) -> Result<MeetingT
         return Ok(transcript::empty_live(MeetingCaptions::Unavailable));
     }
     let bot = s.read(c, id).await?;
-    if s.live_captions && matches!(phase(&bot), MeetingPhase::InCall | MeetingPhase::Recording) {
-        return streaming::snapshot(c, id, review);
+    if s.live_captions {
+        return streaming::snapshot(c, id, review, phase(&bot));
     }
     let state = match phase(&bot) {
         MeetingPhase::Recording => transcript::captions(&bot, false),

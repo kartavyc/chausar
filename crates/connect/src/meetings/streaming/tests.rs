@@ -8,6 +8,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use chausar_kernel::{Actor, Migration, Module, testkit};
 use hmac::Mac;
 
+mod invalidation;
+
 const ORIGIN: &str = "https://meetings.example.test";
 const INVITE: &str = "https://us01web.zoom.us/j/123456789?pwd=fictional";
 const WORDS: &str = "Fictional planets arrive on Tuesday.";
@@ -70,7 +72,12 @@ impl Fixture {
                 let who = Identity { id: "us-west-2".into(), ..Default::default() };
                 let row = connection::ready(tx, &row, &who, None)?;
                 tx.execute("DELETE FROM jobs WHERE kind='connect.poll'", [])?;
-                k.vault().put(tx, &connection::secret_name(&row.id, "token"), &Secret::new("synthetic"))?;
+                // An invalid HTTP header makes even an unexpected provider request fail locally.
+                k.vault().put(
+                    tx,
+                    &connection::secret_name(&row.id, "token"),
+                    &Secret::new("synthetic\nfixture"),
+                )?;
                 Ok(row.id)
             })
             .unwrap();
@@ -91,7 +98,8 @@ impl Fixture {
             let binding = recall::binding_in(&self.k, tx, ws, &self.account)?;
             let mut request = json!({"visit":self.visit, "binding":binding, "connection_id":self.account,
                 "region":"us-west-2", "everyone_agreed":true, "confirm_cost":true});
-            stream.configure(&mut request, &mut json!({"recording_config":{"transcript":{}}}));
+            stream.configure(&mut request, &mut json!({"recording_config":{"transcript":{}}}),
+                workspace_revision(tx, ws)?.unwrap());
             reserve(&mut request, tx.now);
             tx.execute("INSERT INTO receipts (id,workspace_id,tool,key,summary,request,state,response,attempts,created_at,updated_at)
                         VALUES (?,?, 'meetings.join', ?, 'Synthetic', ?, 'confirmed', ?, 1, ?, ?)",
@@ -101,10 +109,12 @@ impl Fixture {
     }
 
     fn event(&self, bot: Uuid, words: &str) -> String {
+        let spoken = chrono::DateTime::from_timestamp_millis(self.k.now()).unwrap().to_rfc3339();
         json!({"event":"transcript.data","data":{
             "bot":{"id":bot},"recording":{"id":"recording-fixture"},"transcript":{"id":"transcript-fixture"},
             "realtime_endpoint":{"id":"endpoint-fixture"},"data":{"participant":{"id":12,"name":"Ira","email":"ignored@example.test"},
-            "language_code":"en","words":[{"text":words,"start_timestamp":{"relative":2.75},"end_timestamp":null}]}
+            "language_code":"en","words":[{"text":words,"start_timestamp":{"relative":2.75,"absolute":spoken},
+            "end_timestamp":null}]}
         }}).to_string()
     }
 
@@ -137,7 +147,10 @@ impl Fixture {
     }
 
     fn snapshot(&self) -> Value {
-        serde_json::to_value(snapshot(&self.owner, &self.receipt, &self.review()).unwrap()).unwrap()
+        serde_json::to_value(
+            snapshot(&self.owner, &self.receipt, &self.review(), MeetingPhase::Recording).unwrap(),
+        )
+        .unwrap()
     }
 }
 
@@ -157,7 +170,7 @@ fn configured_streaming_create_is_audio_transcription_with_media_storage_disable
     assert_eq!(body["recording_config"]["retention"]["hours"], 24);
     assert_eq!(body["recording_config"]["transcript"]["provider"], json!({"meeting_captions": {}}));
     let mut request = json!({});
-    config(ORIGIN).unwrap().configure(&mut request, &mut body);
+    config(ORIGIN).unwrap().configure(&mut request, &mut body, 0);
     bind_callback(&request, &mut body, "rct_fixture", "visit-fixture");
     let recording = &body["recording_config"];
     for media in
@@ -253,8 +266,11 @@ async fn signed_captions_are_scoped_deduplicated_and_revoked() {
         }]})
     );
     let other = f.k.ctx(Actor::Owner, Some("another-workspace"));
-    assert!(snapshot(&other, &f.receipt, &f.review()).is_err());
-    assert_eq!(snapshot(&f.owner, &f.receipt, "wrong-review").unwrap().lines.len(), 0);
+    assert!(snapshot(&other, &f.receipt, &f.review(), MeetingPhase::Recording).is_err());
+    assert_eq!(
+        snapshot(&f.owner, &f.receipt, "wrong-review", MeetingPhase::Recording).unwrap().lines.len(),
+        0
+    );
     assert_eq!(
         f.owner.call("meetings.revoke_live_captions", json!({"id":f.receipt})).await.unwrap(),
         json!({"ok":true})
@@ -339,6 +355,7 @@ fn captions_expire_before_replay_ids() {
     let mut buffer = Buffer::default();
     let scope = Scope {
         workspace: "workspace".into(),
+        workspace_revision: 0,
         receipt: "receipt".into(),
         visit: Uuid::new_v4(),
         bot: Uuid::new_v4(),
@@ -351,11 +368,13 @@ fn captions_expire_before_replay_ids() {
         milliseconds: 4000,
         text: "Fictional words".into(),
     };
-    let now = Instant::now();
-    assert!(buffer.insert(scope.clone(), [1; 32], caption(), now));
-    assert_eq!(buffer.snapshot(&scope, now).lines.len(), 1);
-    let after = now + Duration::from_secs(61);
-    assert_eq!(buffer.snapshot(&scope, after).lines.len(), 0);
-    assert!(buffer.insert(scope.clone(), [1; 32], caption(), after));
-    assert_eq!(buffer.snapshot(&scope, after).lines.len(), 0);
+    let now = testkit::START;
+    let tick = Instant::now();
+    assert!(buffer.insert(scope.clone(), [1; 32], caption(), now, now, tick));
+    assert_eq!(buffer.snapshot(&scope, now, tick).lines.len(), 1);
+    let after = tick + Duration::from_secs(60);
+    assert!(buffer.snapshot(&scope, now - 1, after).lines.is_empty());
+    let later = now + 60_000;
+    assert!(buffer.insert(scope.clone(), [1; 32], caption(), later, later, after));
+    assert!(buffer.snapshot(&scope, later, after).lines.is_empty());
 }

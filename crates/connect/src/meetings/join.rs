@@ -43,8 +43,14 @@ fn prepare(c: &Ctx, i: &MeetingRequest, live_captions: bool) -> Result<Plan> {
     let ws = c.workspace()?;
     let stream = c.k.ext::<streaming::Streaming>();
     let link = link::parse(ws, &i.link)?;
-    let ((api, binding), last) =
-        c.read(|db| Ok((recall::account_in(c, db, &i.connection_id)?, previous(db, ws, &link.room)?)))?;
+    let ((api, binding), last, revision) = c.read(|db| {
+        let revision = if live_captions {
+            Some(streaming::workspace_revision(db, ws)?.ok_or_else(changed)?)
+        } else {
+            None
+        };
+        Ok((recall::account_in(c, db, &i.connection_id)?, previous(db, ws, &link.room)?, revision))
+    })?;
     // Across accounts and invitation aliases there is only one receipt key for the next
     // visit. Activity's "done" confirms creation, never departure.
     let (key, attempt) = match &last {
@@ -70,11 +76,11 @@ fn prepare(c: &Ctx, i: &MeetingRequest, live_captions: bool) -> Result<Plan> {
     let mut body = recall::create(&link.url);
     let mut request = json!({"room":link.room,"platform":link.platform,"connection_id":i.connection_id,
         "region":api.region,"binding":binding,"everyone_agreed":true,"confirm_cost":true});
-    if live_captions {
+    if let Some(revision) = revision {
         stream
             .as_ref()
             .ok_or_else(|| Error::unavailable("Live captions are not set up on this server."))?
-            .configure(&mut request, &mut body);
+            .configure(&mut request, &mut body, revision);
     }
     let review = content_hash(&json!([
         "meeting-review-v2",
@@ -200,7 +206,8 @@ async fn dispatch(
                     || r.state != ReceiptState::Sending
                     || r.attempts != plan.attempt
                     || r.request != plan.request
-                    || r.request["streaming"]["until"].as_i64().is_some_and(|until| until <= c.k.now())
+                    || streaming::selected(&r)
+                        && !streaming::current_grant(db, ws, &r.request["streaming"], c.k.now())?
                 {
                     return Err(changed());
                 }

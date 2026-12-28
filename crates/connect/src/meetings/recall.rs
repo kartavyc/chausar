@@ -215,8 +215,15 @@ impl Api {
         let Ok(response) = request.send().await else { return unclear() };
         match response.status().as_u16() {
             200 | 201 if path.is_empty() => {
-                match bounded(response, 2 * 1024 * 1024).await.ok().as_ref().and_then(bot_id) {
-                    Some(bot) => Dispatch::Confirmed(json!({"bot":bot.to_string()})),
+                match bounded(response, 2 * 1024 * 1024).await.ok().and_then(|data| {
+                    let bot = bot_id(&data)?;
+                    let mut saved = json!({"bot":bot.to_string()});
+                    if super::participant::denial_in(&data) {
+                        saved["recording_denied"] = json!(true);
+                    }
+                    Some(saved)
+                }) {
+                    Some(saved) => Dispatch::Confirmed(saved),
                     None => unclear(),
                 }
             }

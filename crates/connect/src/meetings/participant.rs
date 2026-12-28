@@ -38,6 +38,16 @@ pub(super) fn terminal(r: &Receipt) -> Option<MeetingPhase> {
     p.ended().then_some(p)
 }
 
+pub(super) fn recording_denied(r: &Receipt) -> bool {
+    r.response.as_ref().is_some_and(|response| response["recording_denied"] == true)
+}
+
+pub(super) fn denial_in(data: &Value) -> bool {
+    data["status_changes"]
+        .as_array()
+        .is_some_and(|changes| changes.iter().any(|change| change["code"] == "recording_permission_denied"))
+}
+
 pub(super) fn unused(db: &Connection, ws: &str, bot: &Value) -> Result<bool> {
     Ok(db.query_row(
         "SELECT NOT EXISTS(SELECT 1 FROM receipts WHERE workspace_id=? AND tool='meetings.join'
@@ -60,10 +70,13 @@ fn original(c: &Ctx, db: &Connection, r: &Receipt) -> Result<(recall::Api, Strin
     Ok((api, binding))
 }
 
-fn save(tx: &Tx, ws: &str, r: &Receipt, bot: Uuid, observed: MeetingPhase) -> Result<()> {
+fn save(tx: &Tx, ws: &str, r: &Receipt, bot: Uuid, observed: MeetingPhase, denied: bool) -> Result<()> {
     let mut response = json!({"bot":bot.to_string()});
     if observed.ended() {
         response["terminal"] = json!(observed);
+    }
+    if denied || recording_denied(r) {
+        response["recording_denied"] = json!(true);
     }
     tx.execute(
         "UPDATE receipts SET response=?,error=NULL,updated_at=? WHERE id=?",
@@ -99,7 +112,7 @@ fn session_in(c: &Ctx, db: &Connection, r: &Receipt) -> Result<Session> {
         terminal: terminal(r),
         consented: r.request["everyone_agreed"] == true,
         live_captions: streaming::selected(r),
-        live_revoked: r.request["streaming_revoked"] == true,
+        live_revoked: streaming::selected(r) && streaming::revoked(r),
     })
 }
 
@@ -114,31 +127,42 @@ pub(super) fn session_at(c: &Ctx, db: &Connection, ws: &str, id: &str) -> Result
 
 impl Session {
     pub async fn read(&self, c: &Ctx, id: &str) -> Result<Value> {
-        let ws = owner(c)?;
+        owner(c)?;
         let data = self.api.get(self.bot).await?;
-        let observed = phase(&data);
-        c.write(|tx| {
-            let r = receipt(tx, ws, id)?;
-            let current = session_in(c, tx, &r)?;
-            // A known UUID is enough if Recall no longer includes metadata or the URL.
-            // Contradictory evidence must never release this room or revive a finished visit.
-            let marker = &data["metadata"]["chausar_visit"];
-            if current.review != self.review
-                || !data["meeting_url"].is_null() && !link::matches_room(ws, &data["meeting_url"], &r.request)
-                || !marker.is_null() && marker != &r.request["visit"]
-                || current.terminal.is_some_and(|previous| !previous.may_advance_to(observed))
-            {
-                return Err(mismatch());
-            }
-            if observed.ended() && current.terminal != Some(observed) {
-                save(tx, ws, &r, self.bot, observed)?;
-            }
-            Ok(())
-        })?;
-        if self.live_captions && (observed.ended() || observed == MeetingPhase::Denied) {
-            streaming::discard(&c.k, id);
-        }
+        self.observe(c, id, &data)?;
         Ok(data)
+    }
+
+    pub(super) fn observe(&self, c: &Ctx, id: &str, data: &Value) -> Result<()> {
+        let ws = owner(c)?;
+        let observed = phase(data);
+        let denied = self.live_captions && denial_in(data);
+        let write = || {
+            c.write(|tx| {
+                let r = receipt(tx, ws, id)?;
+                let current = session_in(c, tx, &r)?;
+                // A known UUID is enough if Recall no longer includes metadata or the URL.
+                // Contradictory evidence must never release this room or revive a finished visit.
+                let marker = &data["metadata"]["chausar_visit"];
+                if current.review != self.review
+                    || !data["meeting_url"].is_null()
+                        && !link::matches_room(ws, &data["meeting_url"], &r.request)
+                    || !marker.is_null() && marker != &r.request["visit"]
+                    || current.terminal.is_some_and(|previous| !previous.may_advance_to(observed))
+                {
+                    return Err(mismatch());
+                }
+                if observed.ended() && current.terminal != Some(observed) || denied && !recording_denied(&r) {
+                    save(tx, ws, &r, self.bot, observed, denied)?;
+                }
+                Ok(())
+            })
+        };
+        if self.live_captions && (observed.ended() || denied) {
+            streaming::invalidate(&c.k, id, write)
+        } else {
+            write()
+        }
     }
 }
 
@@ -212,7 +236,7 @@ pub(super) async fn reconcile(c: &Ctx, i: MeetingReconcile) -> Result<MeetingVis
         if r.state == ReceiptState::Uncertain {
             external::settle(tx, &i.id, true, None)?;
         }
-        save(tx, ws, &r, bot, phase(&data))?;
+        save(tx, ws, &r, bot, phase(&data), streaming::selected(&r) && denial_in(&data))?;
         visit(&receipt(tx, ws, &i.id)?)
     })
 }
