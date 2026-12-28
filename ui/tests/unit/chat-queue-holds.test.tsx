@@ -1,0 +1,146 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, expect, it, vi } from "vitest";
+import type { Conversation, QueuedMessage, Run, Wait } from "@/contracts";
+import { Queue } from "@/features/chat/queue";
+import { prefs, TipProvider } from "@/kit";
+
+const state = vi.hoisted(() => ({
+  queue: [] as QueuedMessage[],
+  runs: new Map<string, Pick<Run, "id" | "conversation_id" | "kind" | "state" | "waiting">>(),
+  owner: true,
+}));
+vi.mock("@/engine", async (load) => ({
+  ...(await load<typeof import("@/engine")>()),
+  useAction: () => ({}),
+  useCurrentServer: () => ({ id: "local" }),
+  useWorkspace: () => ({ id: "studio" }),
+  useHas: () => false,
+  usePatch: () => vi.fn(),
+  useOp: (op: string, input: { id: string }) => ({
+    data: op === "messages.queue" ? state.queue : state.runs.get(input.id),
+  }),
+}));
+vi.mock("@/features/agents/use-agents", () => ({
+  useWho: () => ({
+    self: state.owner ? "owner" : "member",
+    mine: () => false,
+    actor: () => "Fictional writer",
+    byId: new Map(),
+  }),
+}));
+vi.mock("@/shell/role", () => ({
+  useCan: () => (op: string) => state.owner || op === "runs.get",
+}));
+
+const original = prefs.get();
+afterEach(() => {
+  prefs.set(original);
+  state.queue = [];
+  state.runs.clear();
+  state.owner = true;
+});
+
+const signIn = "The AI for this chat needs sign-in or an updated key.";
+const reconnect = "The AI connection was interrupted. Chausar will try again automatically.";
+
+function render(waits: Wait[] = []) {
+  const chat: Conversation = {
+    id: "proofs",
+    workspace_id: "studio",
+    title: "Proofs",
+    kind: "direct",
+    state: "open",
+    agent_ids: ["lead"],
+    pinned: false,
+    preview: "",
+    unread: 0,
+    queued: state.queue.length,
+    active: waits.length
+      ? [
+          {
+            id: "run",
+            agent_id: "lead",
+            state: "waiting",
+            turn: 1,
+            requested_by: { kind: "owner" },
+            waiting_for: waits.map((w) => w.title),
+          },
+        ]
+      : [],
+    origin: "owner",
+    created_at: 1,
+    updated_at: 1,
+    last_at: 1,
+  };
+  if (waits.length) {
+    state.runs.set("run", {
+      id: "run",
+      conversation_id: chat.id,
+      state: "waiting",
+      kind: "chat",
+      waiting: waits,
+    });
+  }
+  return renderToStaticMarkup(
+    <TipProvider>
+      <Queue chat={chat} enabled messages={[]} />
+    </TipProvider>,
+  );
+}
+
+const wait = (title: string, overrides: Partial<Wait> = {}): Wait => ({
+  id: "hold",
+  kind: "provider",
+  title,
+  key: "provider:selected-fixture",
+  created_at: 1,
+  ...overrides,
+});
+
+it.each([
+  ["en", signIn, reconnect, "Waiting for other work in this channel to finish."],
+  ["hi", "कुंजी अपडेट करें।", "चौसर अपने आप फिर कोशिश करेगा।", "दूसरे काम के पूरा होने का इंतज़ार है।"],
+] as const)("distinguishes the server's holds in %s", (language, signInCopy, reconnectCopy, channelCopy) => {
+  prefs.set({ ...original, language });
+  const auth = render([wait(signIn)]);
+  expect(auth).toContain(signInCopy);
+  expect(auth).toContain('href="/settings/ai?provider=selected-fixture"');
+  expect(auth).not.toContain(reconnectCopy);
+  expect(auth).not.toContain(channelCopy);
+
+  const retry = render([wait(reconnect, { until: 2 })]);
+  expect(retry).toContain(reconnectCopy);
+  expect(retry).not.toContain("/settings/ai");
+  expect(retry).not.toContain(signInCopy);
+
+  state.queue = [
+    {
+      id: "queued",
+      sender: { kind: "person", device_id: "fixture" },
+      conversation_id: "proofs",
+      text: "Check the samples",
+      files: [],
+      skills: [],
+      state: "waiting",
+      reason: "channel_capacity",
+      created_at: 1,
+    },
+  ];
+  const busy = render();
+  expect(busy).toContain(channelCopy);
+  expect(busy).toContain("Fictional writer");
+  expect(busy).toContain("Check the samples");
+  expect(busy).not.toContain("/settings/ai");
+  expect(busy).not.toContain(signInCopy);
+});
+
+it("keeps account details away from members and ignores unrelated or cleared waits", () => {
+  state.owner = false;
+  const member = render([wait(signIn)]);
+  expect(member).toContain("Ask the owner to restore access");
+  expect(member).not.toContain("selected-fixture");
+  expect(member).not.toContain("/settings/ai");
+  expect(render([wait(signIn, { kind: "owner" })])).not.toContain(signIn);
+  expect(render([wait("The AI reached its limit.", { until: 2 })])).toBe("");
+  expect(render()).toBe("");
+});

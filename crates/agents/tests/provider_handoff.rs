@@ -58,6 +58,81 @@ async fn until(owner: &Ctx, sent: &Value, state: RunState) -> Run {
     read()
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_explains_provider_recovery_and_sign_in_without_resending_on_another_account() {
+    const RECONNECT: &str = "The AI connection was interrupted. Chausar will try again automatically.";
+    const SIGN_IN: &str = "The AI for this chat needs sign-in or an updated key.";
+    let cedar = Scripted::echo();
+    let willow = Scripted::new([Step::Fail(
+        chausar_kernel::Error::unavailable("Synthetic provider exited")
+            .data(json!({"provider":"willow","reason":"lost"})),
+    )]);
+    willow
+        .then([Step::Fail(
+            chausar_kernel::Error::new(Code::AuthRequired, "Synthetic sign-in expired")
+                .data(json!({"provider":"willow"})),
+        )])
+        .then([answer("Recovered.")]);
+    let providers = Providers { cedar: cedar.clone(), willow: willow.clone() };
+    let clock = Clock::manual(testkit::START);
+    let owner = providers.open(testkit::temp_home(), clock.clone()).await;
+    let chat = owner.call("conversations.create", json!({"title":"Workshop"})).await.unwrap();
+    let id = &chat["id"];
+    owner
+        .call(
+            "conversations.choose_ai",
+            json!({"id":id,"choice":{"provider_id":"willow","model":"willow-two"}}),
+        )
+        .await
+        .unwrap();
+    owner.call("conversations.pause", json!({"id":id})).await.unwrap();
+    let mut sent =
+        owner.call("messages.send", json!({"conversation_id":id,"text":"Check seating."})).await.unwrap();
+    assert_eq!(sent["delivery"], "queued");
+    let queued = owner.call("messages.queue", json!({"conversation_id":id})).await.unwrap();
+    assert_eq!(queued[0]["id"], sent["message_id"]);
+    assert_eq!(queued[0]["sender"]["kind"], "owner");
+    owner.call("conversations.resume", json!({"id":id})).await.unwrap();
+    let runs = owner.call("runs.list", json!({"conversation_id":id})).await.unwrap();
+    sent["run_id"] = runs[0]["id"].clone();
+    let waiting = until(&owner, &sent, RunState::Waiting).await;
+    assert_eq!(waiting.waiting[0].title, RECONNECT);
+    let owner = providers.restart(owner).await;
+    let snapshot = owner.call("conversations.get", json!({"id":id})).await.unwrap();
+    assert_eq!(snapshot["active"][0]["waiting_for"], json!([RECONNECT]));
+    clock.advance(waiting.waiting[0].until.unwrap() - clock.now() + 1);
+    testkit::eventually("provider sign-in wait", || {
+        owner
+            .read(|db| run::get(db, &waiting.id))
+            .unwrap()
+            .waiting
+            .iter()
+            .any(|w| w.title == SIGN_IN && w.until.is_none() && w.key == "provider:willow")
+    })
+    .await;
+    let snapshot = owner.call("conversations.get", json!({"id":id})).await.unwrap();
+    assert_eq!(snapshot["active"][0]["waiting_for"], json!([SIGN_IN]));
+    assert_eq!(snapshot["active"][0]["requested_by"]["kind"], "owner");
+    assert_eq!(willow.seen().len(), 2);
+    // The provider module uses this same wake after confirming a repaired account.
+    testkit::eventually("selected provider's watcher wakes", || {
+        owner.k.db().write(|tx| tx.wake_jobs("provider:willow")).unwrap() > 0
+    })
+    .await;
+    let done = until(&owner, &sent, RunState::Done).await;
+    assert_eq!(done.result.as_deref(), Some("Recovered."));
+    assert_eq!(done.choice.provider_id.as_deref(), Some("willow"));
+    assert!(cedar.seen().is_empty());
+    assert_eq!(willow.seen().len(), 3);
+    let messages = owner.call("messages.list", json!({"conversation_id":id})).await.unwrap();
+    let asks: Vec<_> =
+        messages.as_array().unwrap().iter().filter(|r| r["parts"][0]["text"] == "Check seating.").collect();
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0]["id"], sent["message_id"]);
+    assert_eq!(asks[0]["sender"]["kind"], "owner");
+    owner.k.shutdown().await;
+}
+
 const DECISION: &str = "Use Moss Hall for the July workshop.";
 const SUMMARY: &str = "The owner chose Moss Hall for the July workshop.";
 const CORRECTION: &str = "Correction, move the workshop to 19 August.";

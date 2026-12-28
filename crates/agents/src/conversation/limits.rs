@@ -36,6 +36,24 @@ pub(crate) fn has_room(db: &Connection, channel: &str) -> Result<bool> {
     )?)
 }
 
+pub(crate) fn other_room_fills_channel(db: &Connection, chat: &Conversation) -> Result<bool> {
+    let Some(channel) = channel(chat) else { return Ok(false) };
+    if chat
+        .active
+        .iter()
+        .any(|r| matches!(r.state, crate::run::RunState::Working | crate::run::RunState::Checking))
+        || has_room(db, channel)?
+    {
+        return Ok(false);
+    }
+    Ok(db
+        .prepare_cached(&format!(
+            "SELECT 1 FROM agent_channel_runs WHERE workspace_id=?1 AND channel_id=?2
+              AND conversation_id<>?3 AND state IN {ACTIVE}"
+        ))?
+        .exists([&chat.workspace_id, channel, &chat.id])?)
+}
+
 // Concurrent turns in different conversations have separate provider sessions. Within a chat,
 // a single agent's session must still be used one turn at a time.
 pub(crate) fn agent_busy(db: &Connection, conversation: &str, agent: &str) -> Result<bool> {

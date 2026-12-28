@@ -1,6 +1,9 @@
 //! What can be asked of a conversation's queue, and sending itself.
 
-use super::{MessageSend, QueueEvent, QueueMachine, QueueState, changed, check_recipient, item, list, send};
+use super::{
+    ConversationState, MessageSend, QueueEvent, QueueMachine, QueueState, changed, check_recipient, item,
+    list, send,
+};
 use crate::conversation;
 use crate::run::flow;
 use crate::types::*;
@@ -153,8 +156,25 @@ pub(crate) fn register(s: &mut Setup) {
     o.add(Op::read("messages.queue", "Messages waiting their turn"), |c: Ctx, i: QueueOf| async move {
         let ws = c.workspace()?.to_string();
         c.read(|db| {
-            conversation::in_workspace(db, &ws, &i.conversation_id)?;
-            Ok(super::request::visible(list(db, &i.conversation_id)?, &c.actor))
+            let chat = conversation::in_workspace(db, &ws, &i.conversation_id)?;
+            let mut rows = super::request::visible(list(db, &chat.id)?, &c.actor);
+            if chat.state == ConversationState::Open
+                && chat.channel_state != Some(ConversationState::Archived)
+                && rows.iter().any(|m| m.state == QueueState::Waiting)
+                && conversation::limits::other_room_fills_channel(db, &chat)?
+            {
+                // Capacity is shared with other rooms. Do not identify their work or readers.
+                for row in &mut rows {
+                    match row.state {
+                        QueueState::Held => break,
+                        QueueState::Waiting if row.reason != super::handoff::LIMIT => {
+                            row.reason = "channel_capacity".into();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Ok(rows)
         })
     });
     o.add(

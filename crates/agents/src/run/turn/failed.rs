@@ -5,10 +5,10 @@ use crate::agent::Agent;
 use crate::message;
 use crate::run::check_in::{self, Mode, Saved};
 use crate::run::waits::{self, WaitKind};
-use crate::run::{Run, RunEvent, RunMachine, RunState, drive, flow, get, live, removed, reopen};
+use crate::run::{Run, RunEvent, RunKind, RunMachine, RunState, drive, flow, get, live, removed, reopen};
 use crate::session;
 use crate::types::*;
-use chausar_kernel::{Code, Error, Kernel, Ms, Result};
+use chausar_kernel::{Actor, Code, Error, Kernel, Ms, Result};
 use chausar_providers::{Choice, ProviderHub, Resolved};
 use rusqlite::params;
 
@@ -150,7 +150,20 @@ pub(super) fn failed(
             flow::set_json(tx, &run.id, "choice", &saved)?;
         }
         let wait = |title: String, until: Option<Ms>| -> Result<Run> {
-            waits::on(tx, &now, WaitKind::Provider, &format!("provider:{waits_for}"), &title, until)?;
+            // The queue can explain these waits using fixed copy, without projecting provider
+            // diagnostics or the account key. Only classify an actual wait after fallback checks.
+            let notice = if now.kind == RunKind::Chat && matches!(now.actor, Actor::Owner | Actor::Person { .. }) {
+                if e.code == Code::AuthRequired && e.data.as_ref().is_some_and(|d| d["provider"].is_string()) {
+                    "The AI for this chat needs sign-in or an updated key."
+                } else if until.is_some() && chausar_providers::codex::recovery::lost(&e) {
+                    "The AI connection was interrupted. Chausar will try again automatically."
+                } else {
+                    &title
+                }
+            } else {
+                &title
+            };
+            waits::on(tx, &now, WaitKind::Provider, &format!("provider:{waits_for}"), notice, until)?;
             tx.advance::<RunMachine>(&run.id, RunEvent::Wait, Some(&title))?;
             flow::next(tx, &run.conversation_id)?;
             get(tx, &run.id)

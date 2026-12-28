@@ -70,6 +70,10 @@ async fn increasing_capacity_releases_linked_work_and_lowering_it_does_not_stop_
     let pending =
         d.ok("messages.send", json!({"conversation_id":posters,"text":"List supplies","to":[c]})).await;
     assert_eq!(pending["delivery"], "queued");
+    let waiting = queue(&d, &posters).await;
+    assert_eq!(waiting[0]["reason"], "channel_capacity");
+    assert_eq!(waiting[0]["sender"]["kind"], "owner");
+    assert!(!waiting.to_string().contains("Prepare the workshop"));
     assert_eq!(d.run(&task_run).await["state"], "queued");
     assert_eq!(d.brain.seen().len(), 1);
     set(&d, &channel, 2, 8).await;
@@ -90,7 +94,9 @@ async fn increasing_capacity_releases_linked_work_and_lowering_it_does_not_stop_
     let d = d.restart().await;
     assert_eq!(d.ok(SETTINGS, json!({"id":channel})).await["active_limit"], 1);
     assert_eq!(d.run(&task_run).await["state"], "working");
-    assert_eq!(queue(&d, &posters).await[0]["id"], pending["message_id"]);
+    let waiting = queue(&d, &posters).await;
+    assert_eq!(waiting[0]["id"], pending["message_id"]);
+    assert_eq!(waiting[0]["reason"], "channel_capacity");
     d.ok("runs.stop", json!({"id":task_run})).await;
     let runs = d.ok("runs.list", json!({"conversation_id":posters})).await;
     assert_eq!(runs.as_array().unwrap().len(), 1);

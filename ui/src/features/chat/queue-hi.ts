@@ -24,6 +24,11 @@ export const steeringHi = {
 
 export const queueHi = {
   ...steeringHi,
+  "Waiting for other work in this channel to finish.": "इस चैनल में चल रहे दूसरे काम के पूरा होने का इंतज़ार है।",
+  "The AI for this chat needs sign-in or an updated key.": "इस चैट के AI के लिए साइन इन करें या उसकी कुंजी अपडेट करें।",
+  "The AI connection was interrupted. Chausar will try again automatically.":
+    "AI से कनेक्शन टूट गया। चौसर अपने आप फिर कोशिश करेगा।",
+  "Ask the owner to restore access to the AI this chat uses.": "मालिक से इस चैट के AI का एक्सेस बहाल करने को कहें।",
   "Copy my edit": "मेरे बदलाव कॉपी करें",
   "Select your words and copy them with your keyboard.": "अपने शब्द चुनें और कीबोर्ड से कॉपी करें।",
   "This message left the queue. Copy your unsaved words before closing.":

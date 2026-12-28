@@ -23,6 +23,7 @@ import {
   useWorkspace,
 } from "@/engine";
 import { type QueueDrafts, useQueueDrafts } from "./queue-drafts";
+import { providerHoldRuns, QueueProviderHold } from "./queue-provider-hold";
 import { AddToReply, queueReplies, steeringReason, type Reply } from "./queue-reply";
 import { QueueTool } from "./queue-tool";
 import { SavedTool } from "./use-tool-choice";
@@ -92,7 +93,8 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
     q.data && !q.error
       ? [...drafts.open].filter(([id, d]) => d.text !== d.seen.text && !list.some((m) => m.id === id))
       : [];
-  if (!list.length && !error && !removed.length) return null;
+  const providerHolds = providerHoldRuns(chat);
+  if (!list.length && !error && !removed.length && !providerHolds.length) return null;
   const movable = list.length > 1 && (owner || list.every((m) => m.sender && who.mine(m.sender)));
   const stopped = list.some((m) => m.state === "after_stop" && m.reason !== "handoff_limit");
   const move = (id: string, to: number) => {
@@ -105,6 +107,9 @@ function QueueView({ scope, chat, messages, enabled }: QueueProps & { scope: str
   };
   return (
     <section aria-label={t("Waiting in line")} className="mb-2">
+      {providerHolds.map(({ id }) => (
+        <QueueProviderHold key={id} id={id} chat={conversation} owner={owner} />
+      ))}
       {error && (
         <ErrorNote
           error={{ message: steeringReason(error.message) ?? error.message, recovery: error.recovery }}
@@ -396,6 +401,11 @@ function Waiting({
           </span>
         )}
         {held && <span className="block truncate text-xs text-wait-strong">{t("Waiting for edits")}</span>}
+        {m.state === "waiting" && m.reason === "channel_capacity" && (
+          <span className="block whitespace-normal text-xs text-wait-strong">
+            {t("Waiting for other work in this channel to finish.")}
+          </span>
+        )}
         {m.requested_tool && (
           <span className="block text-xs text-mute">
             {t("Requested tool")} · <SavedTool request={m.requested_tool} />
