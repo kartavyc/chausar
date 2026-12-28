@@ -1,11 +1,14 @@
 import { workspaceName } from "@/engine/workspace-name";
 import { Join } from "./join";
 import {
+  ChartNoAxesColumn,
   ChevronsUpDown,
   ChevronRight,
+  CreditCard,
   Download,
   Ellipsis,
   ExternalLink,
+  type LucideIcon,
   Pin,
   PinOff,
   Plus,
@@ -14,7 +17,16 @@ import {
   Settings,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { useChosenWorkspace, useCurrentServer, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
+import {
+  type OpName,
+  useChosenWorkspace,
+  useCurrentServer,
+  useHasAll,
+  useOp,
+  useOperations,
+  useStatus,
+  useWorkspace,
+} from "@/engine";
 import { canConnect, usePrivateOnly } from "@/engine/network";
 import { openServer, servers } from "@/engine/servers";
 import { useCommands } from "./commands";
@@ -42,12 +54,18 @@ export function Sidebar({ rail, width }: { rail: boolean; width: number }) {
       className="flex min-h-0 shrink-0 flex-col bg-inner"
       style={{ width: rail ? 52 : width }}
     >
-      <NavContent rail={rail} />
+      <NavContent rail={rail} settingsShortcuts={!!window.__CHAUSAR__} />
     </nav>
   );
 }
 
-export function NavContent({ rail = false }: { rail?: boolean }) {
+export function NavContent({
+  rail = false,
+  settingsShortcuts = false,
+}: {
+  rail?: boolean;
+  settingsShortcuts?: boolean;
+}) {
   const areas = useAreas();
   const commands = useCommands();
   const shortcut = (id: string) => commands.find((c) => c.id === id)?.shortcut;
@@ -90,7 +108,7 @@ export function NavContent({ rail = false }: { rail?: boolean }) {
       </div>
       <div className="shrink-0 border-t border-line px-2 py-2 [@media(max-height:780px)]:py-1.5">
         <Connection rail={rail} />
-        <SettingsLink rail={rail} />
+        <SettingsLinks rail={rail} shortcuts={settingsShortcuts} />
       </div>
     </>
   );
@@ -287,31 +305,50 @@ function NavButton({
   );
 }
 
-function SettingsLink({ rail }: { rail: boolean }) {
+const ownerSettingsLinks = [
+  { to: "/settings/usage", label: "AI usage", icon: ChartNoAxesColumn, needs: "usage.summary" },
+  { to: "/settings/billing", label: "Plans and credits", icon: CreditCard, needs: "billing.connection" },
+  { to: "/settings/servers", label: "Servers", icon: Server, needs: "servers.list" },
+] satisfies { to: string; label: string; icon: LucideIcon; needs: OpName }[];
+
+function SettingsLinks({ rail, shortcuts }: { rail: boolean; shortcuts: boolean }) {
   const { path } = usePlace();
-  const active = path.startsWith("/settings");
-  const link = (
-    <Link
-      to="/settings"
-      aria-current={active ? "page" : undefined}
-      aria-label={rail ? t("Settings") : undefined}
-      className={itemLook(rail, active)}
-    >
-      <Settings
-        size={17}
-        strokeWidth={1.75}
-        aria-hidden
-        className={cx("shrink-0", active ? "text-fg" : "text-mute")}
-      />
-      {!rail && t("Settings")}
-    </Link>
-  );
-  return rail ? (
-    <Tip text={t("Settings")} side="right">
-      {link}
-    </Tip>
-  ) : (
-    link
+  const owner = useOwner();
+  const { data: ops } = useOperations();
+  const visible = shortcuts && owner ? ownerSettingsLinks.filter(({ needs }) => ops?.has(needs)) : [];
+  const current = path.replace(/\/$/, "");
+  const active =
+    visible.find(({ to }) => to === current)?.to ??
+    (current === "/settings" || current.startsWith("/settings/") ? "/settings" : undefined);
+  return [...visible, { to: "/settings", label: "Settings", icon: Settings }].map(
+    ({ to, label, icon: Icon }) => {
+      const here = to === active;
+      const title = t(label);
+      const link = (
+        <Link
+          key={to}
+          to={to}
+          aria-current={here ? "page" : undefined}
+          aria-label={rail ? title : undefined}
+          className={itemLook(rail, here)}
+        >
+          <Icon
+            size={17}
+            strokeWidth={1.75}
+            aria-hidden
+            className={cx("shrink-0", here ? "text-accent-text" : "text-mute")}
+          />
+          {!rail && <span className="truncate">{title}</span>}
+        </Link>
+      );
+      return rail ? (
+        <Tip key={to} text={title} side="right">
+          {link}
+        </Tip>
+      ) : (
+        link
+      );
+    },
   );
 }
 
