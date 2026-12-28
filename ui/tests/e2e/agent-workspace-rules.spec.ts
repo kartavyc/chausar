@@ -254,6 +254,7 @@ test("adding an external folder keeps the instruction editor in the agent’s wo
   page,
   fresh: app,
 }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const workspace = await app.workspace("Workshop");
   const original = "Check the workshop roster.";
   const { agent, path, readProfile } = await managedFile(app, workspace, "CLAUDE.md", original);

@@ -84,7 +84,7 @@ export function FolderReview({ folders, removed, agents }: FolderReviewProps) {
       <section className="space-y-1">
         <h3 className="font-medium">{t("Current channel agents")}</h3>
         {agents.length ? (
-          <ul className="list-disc space-y-1 pl-5">
+          <ul aria-label={t("Current channel agents")} className="list-disc space-y-1 pl-5">
             {agents.map(({ id, name }) => (
               <li key={id} className="wrap-anywhere">
                 {name}
