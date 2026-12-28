@@ -253,6 +253,17 @@ pub fn starts(def: &Definition, cat: Option<&Catalog>) -> Vec<String> {
                 };
                 format!("When a record of type {} {how}", what.to_lowercase())
             }
+            TriggerConfig::Message {
+                bot_address: Some(address),
+                sender: Some(sender),
+                mailbox: Some(account),
+                ..
+            } => {
+                let mailbox = account.connection_id;
+                format!(
+                    "When mail from a verified sender matching {sender} arrives for {address} on {mailbox}"
+                )
+            }
             TriggerConfig::Message { channel: Some(c), .. } => format!("When a message arrives by {c}"),
             TriggerConfig::Message { .. } => "When a message arrives".into(),
             TriggerConfig::Event { topic, event_kind, .. } => {
@@ -395,11 +406,15 @@ pub(super) fn meant(c: &Connection, ws: &str, i: &WorkflowPublish) -> Result<(Wo
     Ok((w, version, hash))
 }
 /// Whether it could go live now: what was looked at, and nothing wrong with it.
-async fn publishable(ctx: &Ctx, i: &WorkflowPublish) -> Result<(u32, String, Vec<Problem>)> {
+async fn publishable(ctx: &Ctx, i: &WorkflowPublish) -> Result<(u32, String, Vec<Problem>, bool)> {
     let ws = ctx.workspace()?.to_string();
     let (w, version, hash) = ctx.read(|c| meant(c, &ws, i))?;
     same(&ctx.actor, i.hash.as_deref(), &hash)?;
     let def = ctx.read(|c| store::definition(c, &hash))?;
+    let bot_mail = def.nodes.iter().any(|n| n.kind == Kind::Trigger && n.config.contains_key("bot_address"));
+    if bot_mail && (!hands::is_owner(&ctx.actor) || ctx.approval().is_some()) {
+        return Err(Error::new(chausar_kernel::Code::Denied, "Only the owner can route mail to an agent."));
+    }
     let problems = validate(&def, &Catalog::load(ctx).await?);
     if let Some(first) = problems.iter().find(|p| p.severity == crate::validate::Severity::Error) {
         let at = first.node.as_ref().and_then(|n| def.node(n)).map(|n| format!("\"{}\": ", n.label()));
@@ -414,24 +429,28 @@ async fn publishable(ctx: &Ctx, i: &WorkflowPublish) -> Result<(u32, String, Vec
         .recovery(first.fix.clone())
         .data(json!({"problems": problems})));
     }
-    Ok((version, hash, problems))
+    Ok((version, hash, problems, bot_mail))
 }
 async fn publish(ctx: Ctx, i: WorkflowPublish) -> Result<WorkflowSaved> {
     let ws = ctx.workspace()?.to_string();
-    let (version, hash, problems) = publishable(&ctx, &i).await?;
+    let (version, hash, problems, bot_mail) = publishable(&ctx, &i).await?;
     let w = ctx.write(|tx| {
         let (now, v, h) = meant(tx, &ws, &i)?;
         if (v, &h) != (version, &hash) {
             return Err(Error::conflict("It was changed while you were publishing.")
                 .recovery("Look at the change, then publish again."));
         }
-        library::publish(
+        let published = library::publish(
             tx,
             &now,
             version,
             hands::agreed(&ctx),
             hands::read_it(&ctx, i.read && i.hash.is_some()),
-        )
+        )?;
+        if bot_mail {
+            trigger::bot_mail::pin(&ctx.k, tx, &published)?;
+        }
+        Ok(published)
     })?;
     Ok(WorkflowSaved { workflow: w, hash, problems })
 }

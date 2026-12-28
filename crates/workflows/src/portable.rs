@@ -4,14 +4,18 @@ use crate::{expr, fixed};
 use chausar_kernel::{Error, Result};
 use serde_json::{Map, Value, json};
 
-// A label ID can exist in another account with a completely different meaning.
-// Even a file made by hand must leave this choice to the receiving workspace.
+// A label can mean something different in another account. The receiving owner
+// must also choose the local address and sender again, even for a hand-written file.
 pub(crate) fn clear_folders(def: &mut Definition) {
     for node in &mut def.nodes {
-        if node.config.get("on").and_then(Value::as_str) == Some("message")
-            && let Some(folder) = node.config.get_mut("folder_id")
-        {
-            *folder = json!("");
+        if node.config.get("on").and_then(Value::as_str) == Some("message") {
+            if let Some(folder) = node.config.get_mut("folder_id") {
+                *folder = json!("");
+            }
+            if node.config.contains_key("bot_address") {
+                node.config.insert("bot_address".into(), json!(""));
+                node.config.insert("sender".into(), json!(""));
+            }
         }
     }
 }

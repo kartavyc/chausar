@@ -2,6 +2,8 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check sender verification for agent mail": "एजेंट के ईमेल के लिए भेजने वाले की पुष्टि की सुविधा जाँचें",
+  "Only the owner can check sender verification.": "सिर्फ़ मालिक भेजने वाले की पुष्टि की सुविधा जाँच सकते हैं।",
   "Check voice note writing": "वॉइस नोट को लिखने की सेटिंग देखें",
   "Choose whether voice notes are written down": "चुनें कि वॉइस नोट को लिखना है या नहीं",
   "Open a voice note": "वॉइस नोट खोलें",

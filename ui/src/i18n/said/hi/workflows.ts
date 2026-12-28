@@ -2,6 +2,23 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Only the owner can route mail to an agent.": "सिर्फ़ मालिक किसी एजेंट को ईमेल भेजने का नियम बना सकते हैं।",
+  "This agent email rule is incomplete.": "एजेंट के ईमेल का यह नियम अधूरा है।",
+  "Choose a mailbox, enter the exact agent address and give a sender address or @domain.":
+    "मेलबॉक्स चुनें, एजेंट का पूरा ईमेल पता लिखें और भेजने वाले का पता या @domain दें।",
+  "Mail to this address needs one named agent.": "इस पते पर आए ईमेल के लिए एक एजेंट चुनना होगा।",
+  "Connect this start to one active agent step and choose its agent.":
+    "इस शुरुआत को एजेंट के एक चालू चरण से जोड़ें और उस चरण का एजेंट चुनें।",
+  "This mailbox cannot verify senders for agent mail.":
+    "इस मेलबॉक्स में एजेंट के लिए आए ईमेल के भेजने वाले की पुष्टि नहीं हो सकती।",
+  "Choose a mailbox with independent sender verification or remove the agent address.":
+    "ऐसा मेलबॉक्स चुनें जो भेजने वाले की अलग से पुष्टि कर सके या एजेंट का पता हटाएँ।",
+  "This address already starts another workflow on this mailbox.":
+    "इस मेलबॉक्स में यह पता पहले से दूसरा वर्कफ़्लो शुरू करता है।",
+  "Pause the other workflow or choose a different address.": "दूसरा वर्कफ़्लो रोकें या कोई और पता चुनें।",
+  "Choose a change check without other conditions.": "बदलाव की जाँच चुनें और बाकी शर्तें हटाएँ।",
+  "Choose the same agent for the file check and its recurring prompt.":
+    "फ़ाइलों की जाँच और दोहराए जाने वाले काम के लिए एक ही एजेंट चुनें।",
   "A check script can only be given what this engine already holds.":
     "जाँच वाली स्क्रिप्ट को सिर्फ़ वही जानकारी दी जा सकती है जो इस इंजन में पहले से है।",
   "Approve a routine's check script": "नियमित काम की जाँच वाली स्क्रिप्ट मंज़ूर करें",

@@ -15,6 +15,13 @@ pub use place::{calling_code, calling_code_of, country, national};
 use crate::{Error, Result};
 use unicode_normalization::UnicodeNormalization;
 
+/// Local inbox checks for an address-bound workflow. The connection fingerprint is
+/// pinned at publication. Both callbacks use the caller's transaction, never the network.
+pub struct BotMail {
+    pub binding: fn(&crate::Kernel, &rusqlite::Connection, &str, &str, &str) -> Result<Option<String>>,
+    pub accepts: fn(&crate::Kernel, &rusqlite::Connection, &crate::Event, &str, &str) -> Result<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Address {
     Email {

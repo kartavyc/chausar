@@ -697,10 +697,28 @@ pub(super) fn ask_input(run: &Run, step: &Step, node: &Node, cfg: &AgentConfig, 
 async fn ask(k: &Kernel, w: &Work, request: Value) -> Result<String> {
     let id = w.step.id.clone();
     let turn = w.step.turn;
+    // agents.ask also accepts names. If the agent was archived after dispatch,
+    // never let another agent whose name matches that ID inherit the mail.
+    let target = (w.run.cause.source == store::Source::Message
+        && w.run.cause.key.as_deref().is_some_and(|key| key.starts_with("mail:"))
+        && w.node.kind == Kind::Agent)
+        .then(|| {
+            let agent = request["agent_id"].as_str().unwrap_or_default().to_owned();
+            (k.ext::<chausar_server::RoutineScriptAgent>(), w.run.workspace_id.clone(), agent)
+        });
     let ctx = k.ctx(w.actor(), Some(&w.run.workspace_id)).with_write_check(move |db| {
         let step = store::step(db, &id)?;
         if step.turn != turn || step.state != StepState::Running {
             return Err(Error::new(Code::Cancelled, "Stopped."));
+        }
+        if let Some((resolver, ws, expected)) = &target {
+            let Some(resolve) = resolver else {
+                return Err(Error::internal("missing agent resolver for mail"));
+            };
+            if expected.is_empty() || (resolve.0)(db, ws, Some(expected))? != *expected {
+                return Err(Error::invalid("The agent chosen here is no longer there.")
+                    .recovery("Choose another agent."));
+            }
         }
         Ok(())
     });

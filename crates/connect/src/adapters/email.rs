@@ -343,6 +343,7 @@ pub(super) fn read_message(
         attachments,
         ours: !ours.is_empty() && from_addr == ours.to_lowercase(),
         meta: json!({
+            "visible_recipients": crate::inbox::bot_mail::visible(&m),
             "message_id": message_id,
             "in_reply_to": in_reply_to,
             "references": refs,

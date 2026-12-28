@@ -17,6 +17,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub(crate) mod bot_mail;
+
 /// A time this recent still counts as on time.
 pub(crate) const ON_TIME: Ms = 5 * MINUTE;
 /// With `each`, at most this many missed times are made up for.
@@ -291,9 +293,13 @@ pub(crate) fn on_shared_event(k: &Kernel, e: &Event) -> Result<()> {
         }
         k.db().write(|tx| {
             tx.enqueue(
-                NewJob::new(ws, "workflows.fire", json!({"id": t.id, "event": e}))
-                    .dedupe(format!("fire:{}:{}", t.id, e.seq))
-                    .attempts(10),
+                NewJob::new(
+                    ws,
+                    "workflows.fire",
+                    json!({"id": t.id, "event": e, "bot_mail":bot_mail::configured(&t)}),
+                )
+                .dedupe(format!("fire:{}:{}", t.id, e.seq))
+                .attempts(10),
             )
         })?;
     }
@@ -405,6 +411,8 @@ fn fits(t: &TriggerConfig, e: &Event, now: Ms) -> bool {
 }
 #[derive(Deserialize)]
 struct Fire {
+    #[serde(default)]
+    bot_mail: bool,
     id: String,
     event: Event,
 }
@@ -431,6 +439,9 @@ impl JobHandler for FireJob {
             return Outcome::done();
         }
         let Some(t) = job.read(|c| get(c, &f.id))? else { return Outcome::done() };
+        if f.bot_mail != bot_mail::configured(&t) {
+            return Outcome::done();
+        }
         let house = job.k.ctx(Actor::system("workflows"), Some(&t.workspace_id));
         let (source, input) = match &t.config {
             TriggerConfig::Object { filter, change, .. } if e.kind == "imported" => {
@@ -495,7 +506,15 @@ impl JobHandler for FireJob {
             {
                 return Ok(None);
             }
-            fire(tx, &t, source, &format!("event:{}", e.seq), input, None, starters)
+            let key = if f.bot_mail {
+                if !bot_mail::accepts(&job.k, tx, &t, e)? {
+                    return Ok(None);
+                }
+                format!("mail:{}", e.data["message_id"].as_str().unwrap_or_default())
+            } else {
+                format!("event:{}", e.seq)
+            };
+            fire(tx, &t, source, &key, input, None, starters)
         })?;
         Ok(Outcome::Done(json!({"run_id": run})))
     }

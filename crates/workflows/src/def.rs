@@ -374,6 +374,10 @@ pub enum TriggerConfig {
         sender: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mailbox: Option<InboxAccountFilter>,
+        /// An exact address or alias on this mailbox. Requires an independently
+        /// authenticated sender and one explicitly chosen agent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bot_address: Option<String>,
         /// Exact provider folder or Gmail label ID within the selected mailbox at arrival.
         /// Omit for all incoming mail. An empty ID needs a new choice after sharing.
         #[serde(default, skip_serializing_if = "Option::is_none")]

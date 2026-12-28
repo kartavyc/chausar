@@ -46,6 +46,9 @@ pub(super) fn settings(c: &mut Check, i: usize) {
                 {
                     c.error(MissingInput, i, "mailbox", e.message, e.recovery.unwrap_or_default());
                 }
+                if let Err(e) = crate::trigger::bot_mail::check(c.plan, i, c.cat.agents.as_ref()) {
+                    c.error(BadSettings, i, "bot_address", e.message, e.recovery.unwrap_or_default());
+                }
                 if let Err(e) = crate::portable::check_folder(&n.config) {
                     c.error(MissingInput, i, "folder_id", e.message, e.recovery.unwrap_or_default());
                 }

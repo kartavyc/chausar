@@ -7,6 +7,7 @@
 //! honoured at once because it only ever makes us do less.
 
 mod assist;
+pub mod bot_mail;
 pub(crate) mod completion;
 pub mod direct_email;
 mod facts;
@@ -336,6 +337,7 @@ pub fn register(s: &mut Setup) {
     s.subscribe("inbox.owner_decisions", &["receipts"], sent::OwnerDecision);
     ops::register(s);
     imported::register(s);
+    bot_mail::register(s);
     pairing::register(s);
     whatsapp::register(s);
     teams::register(s);
