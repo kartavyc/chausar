@@ -1,4 +1,5 @@
 export const hi = {
+  "Cleaning up files that are no longer needed": "जो फ़ाइलें अब ज़रूरी नहीं हैं, उन्हें साफ़ किया जा रहा है",
   "Cleaning up an agent’s temporary folder": "एजेंट का अस्थायी फ़ोल्डर साफ़ हो रहा है",
   Activity: "गतिविधि",
   "Activity is unavailable here": "यहाँ गतिविधि उपलब्ध नहीं है",

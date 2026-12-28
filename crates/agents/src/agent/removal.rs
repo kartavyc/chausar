@@ -4,6 +4,7 @@ use crate::gone::{AgentRemoval, agent_removal};
 use crate::plan::free::Bar;
 use crate::run::flow::agent_removal::fence;
 use crate::run::live::Live;
+use chausar_files::terminals::{Terminals, removal::hold_starts};
 use chausar_kernel::shown::{self, Shown};
 use chausar_kernel::{
     Actor, ById, Code, Ctx, DONE, Done, Effect, Error, Kernel, NewEvent, Op, Result, Setup, Tx,
@@ -123,6 +124,9 @@ fn commit(c: &Ctx, i: &RemoveAgent, bar: &Bar, draining: &mut BTreeSet<String>) 
         // Record the turns using these bindings before fencing closes them or chat deletion removes them.
         release_sessions(&c.k, tx, ws, &a.id, &leased)?;
         fence(&c.k, tx, ws, &plan.runs, &leased)?;
+        if let Ok(terminals) = Terminals::of(&c.k) {
+            terminals.leave_agent(tx, ws, &a.id)?;
+        }
         for id in plan.chats {
             crate::conversation::remove(tx, &id)?;
         }
@@ -160,18 +164,27 @@ async fn remove(c: &Ctx, i: RemoveAgent) -> Result<Done> {
     let mut draining = BTreeSet::new();
     let pending = {
         let _settings = bar.settings();
+        let _starts = hold_starts();
         commit(c, &i, &bar, &mut draining)?;
         bar.interrupt_runs(ws, &draining)
     };
-    if !pending.is_empty() {
-        // Keep admission closed while the worker exits, even if the removal caller disconnects.
-        tokio::spawn(async move { bar.wait(&pending).await })
-            .await
-            .map_err(|e| Error::internal(e.to_string()))?
-            .map_err(|_| {
-                Error::new(Code::Timeout, "The agent was deleted. Some work is still stopping.")
-                    .recovery("Open the interrupted run to review what happened.")
-            })?;
+    let (terminals, ws) = (Terminals::of(&c.k).ok(), ws.to_string());
+    // Keep admission closed while the work exits, even if the removal caller disconnects.
+    let stopped = tokio::spawn(async move {
+        let commands = async {
+            match &terminals {
+                Some(terminals) => terminals.end_agent(&ws, &i.id).await,
+                None => Ok(true),
+            }
+        };
+        let (programs, commands) = tokio::join!(bar.wait(&pending), commands);
+        programs.is_ok() && matches!(commands, Ok(true))
+    })
+    .await
+    .map_err(|e| Error::internal(e.to_string()))?;
+    if !stopped {
+        return Err(Error::new(Code::Timeout, "The agent was deleted. Some work is still stopping.")
+            .recovery("Open the interrupted run to review what happened."));
     }
     Ok(DONE)
 }

@@ -12,6 +12,7 @@ mod flags;
 mod held;
 mod known;
 pub mod reach;
+pub mod removal;
 mod runs;
 mod show;
 mod state;
@@ -106,6 +107,11 @@ struct Session {
     master: Mutex<Box<dyn portable_pty::MasterPty + Send>>,
     killer: Mutex<Box<dyn portable_pty::ChildKiller + Send + Sync>>,
     out: Mutex<Scroll>,
+    /// Its process number, and whether that number may already belong to another program.
+    #[cfg(unix)]
+    leader: Option<rustix::process::Pid>,
+    #[cfg(unix)]
+    reaped: Mutex<bool>,
 }
 #[derive(Default)]
 struct Scroll {
@@ -187,6 +193,7 @@ impl Terminals {
             };
             for id in &ids {
                 tx.advance::<TerminalMachine>(id, TerminalEvent::Lose, Some("engine restarted"))?;
+                crate::cleanup::queue_command(&self.k, tx, id)?;
             }
             Ok(ids.len())
         })
@@ -196,6 +203,7 @@ impl Terminals {
         // The check and the start are one step: two commands cannot both pass it.
         let _one_at_a_time = busy::START.lock().unwrap_or_else(|e| e.into_inner());
         busy::admit(&self.k, &s)?;
+        removal::admit(&self.k, &s)?;
         let pty = native_pty_system();
         let size = PtySize { rows: s.rows.max(2), cols: s.cols.max(10), pixel_width: 0, pixel_height: 0 };
         let pair = pty
@@ -299,10 +307,14 @@ impl Terminals {
             killer: Mutex::new(child.clone_killer()),
             master: Mutex::new(pair.master),
             out: Mutex::default(),
+            #[cfg(unix)]
+            leader: removal::leader(pid),
+            #[cfg(unix)]
+            reaped: Mutex::new(false),
         });
         busy::register(&id, s.places.clone());
         self.live.0.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), session.clone());
-        self.pump(id.clone(), s.ws.clone(), reader, session, log_path, child, private);
+        self.pump(id.clone(), s.ws.clone(), reader, session, log_path, child, private.is_some());
         Ok(t)
     }
 
@@ -315,9 +327,10 @@ impl Terminals {
         session: Arc<Session>,
         log: PathBuf,
         mut child: Box<dyn portable_pty::Child + Send + Sync>,
-        private: Option<PathBuf>,
+        private: bool,
     ) {
         let k = self.k.clone();
+        let ended = session.clone();
         let reading = std::thread::Builder::new().name(format!("pty-{id}")).spawn({
             let (k, id, ws) = (k.clone(), id.clone(), ws.clone());
             move || {
@@ -353,14 +366,14 @@ impl Terminals {
         });
         let live = self.live.clone();
         std::thread::spawn(move || {
-            let status = child.wait();
+            let status = ended.reap(child.as_mut());
             if let Ok(h) = reading {
                 let _ = h.join();
             }
             live.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&id);
             busy::release(&id);
-            if let Some(p) = private {
-                let _ = std::fs::remove_dir_all(p);
+            if private {
+                crate::cleanup::discard_command(&k, &id);
             }
             let code = status.ok().map(|s| s.exit_code() as i32);
             let _ = k.db().write(|tx| {
@@ -370,6 +383,7 @@ impl Terminals {
                 if state == "running" {
                     tx.advance::<TerminalMachine>(&id, TerminalEvent::Exit, None)?;
                 }
+                tx.wake_jobs(&crate::cleanup::command_key(&id))?;
                 Ok(())
             });
             k.signal(Some(&ws), &id, "exit", json!({"code": code}));

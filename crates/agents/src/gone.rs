@@ -273,6 +273,11 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
             out.push(Shown::new("Work stopped", title));
         }
     }
+    // The command line itself. Its title is whatever the agent called it.
+    let commands = chausar_files::terminals::removal::running(db, &a.workspace_id, id)?;
+    for (_, command) in &commands {
+        out.push(Shown::new("Work stopped", command));
+    }
     if private_runs > 0 {
         out.push(Shown::new("Private replies stopped", private_runs.to_string()));
     }
@@ -313,10 +318,11 @@ pub(crate) fn agent_removal(db: &Connection, a: &Agent) -> Result<AgentRemoval> 
     #[cfg(unix)]
     out.push(Shown::new(
         "Temporary folders",
-        "Chausar retries cleanup of its own empty temporary folders. Folders with files are kept.",
+        "Chausar removes private folders its commands used and retries if that fails. Saved command output and other temporary folders with files are kept.",
     ));
     let mut seal = Shown::new("Review", "Chausar checks this list again before deleting the agent.");
-    let revision = hex::encode(Sha256::digest(serde_json::to_vec(&(a, kept_ids, &runs, tasks, &out))?));
+    let revision =
+        hex::encode(Sha256::digest(serde_json::to_vec(&(a, kept_ids, &runs, &commands, tasks, &out))?));
     seal.digest = Some(revision.clone());
     out.push(seal);
     Ok(AgentRemoval { chats, runs: runs.into_iter().map(|(id, _)| id).collect(), shown: out, revision })

@@ -37,6 +37,11 @@ const shown = [
     label: "Stays",
     text: "Its folder of files, linked folders, shared memories, tasks, receipts and activity records.",
   },
+  { label: "Work stopped", text: "npm run dev" },
+  {
+    label: "Temporary folders",
+    text: "Chausar removes private folders its commands used and retries if that fails. Saved command output and other temporary folders with files are kept.",
+  },
 ];
 let host: Element;
 let root: ReturnType<typeof createRoot>;
@@ -111,6 +116,9 @@ it("keeps the submitted review on an interrupted response and shows the review i
   expect(host.textContent).toContain("चैट बनी रहेगी");
   expect(host.textContent).toContain("Shared notes");
   expect(host.textContent).toContain("साझा यादें");
+  expect(host.textContent).toContain("यह काम रुक जाएगा");
+  expect(host.textContent).toContain("npm run dev");
+  expect(host.textContent).toContain("कमांड का सहेजा गया आउटपुट");
   const actions = () => host.find((el) => el.tagName === "BUTTON");
   await act(async () => void dispatch(host, actions().at(-1)!, "click", { button: 0 }));
   await settle();

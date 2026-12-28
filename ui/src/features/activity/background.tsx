@@ -32,6 +32,7 @@ const named: [prefix: string, words: string][] = [
   ["content.analyse", "Looking at a picture or video"],
   ["content", "Pictures and videos"],
   ["files.index", "Reading files so they can be found"],
+  ["files.cleanup", "Cleaning up files that are no longer needed"],
   ["files", "Files"],
   ["business.daily", "The daily look at your business"],
   ["business", "Looking for what needs doing"],
