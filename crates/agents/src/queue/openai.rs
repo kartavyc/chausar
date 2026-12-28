@@ -2,7 +2,7 @@
 
 use super::{Delivery, MessageSend, MessageSent};
 use crate::agent::{self, AgentState};
-use crate::conversation::{self, ConversationKind};
+use crate::conversation::{self, ConversationKind, message_sides};
 use crate::message::{self, NewMessage};
 use crate::run::{self, RunKind, flow, waits::kind};
 use crate::types::{Part, Sender};
@@ -51,6 +51,19 @@ pub(crate) fn accepts_run(
         }
         _ => return Ok(false),
     };
+    if tx
+        .prepare_cached("SELECT 1 FROM conversations WHERE id=? AND origin GLOB ?")?
+        .exists(params![chat, format!("{}*", message_sides::PREFIX)])?
+    {
+        return Ok(tx
+            .prepare_cached(
+                "SELECT 1 FROM conversations c JOIN conversation_agents a ON a.conversation_id=c.id
+             WHERE c.id=?1 AND c.workspace_id=?2 AND c.kind='side' AND c.origin=?3
+             GROUP BY c.id HAVING count(*)=1 AND max(a.agent_id)=?4",
+            )?
+            .exists(params![chat, ws, message_sides::binding(ws, &reader), agent])?
+            && message_sides::anchor(tx, ws, chat)?.is_some());
+    }
     // The same reader and bot own either kind of private transcript. MCP runs
     // additionally require the issuing key on creation and while working.
     let binding = origin(ws, &reader, agent);
@@ -175,6 +188,11 @@ pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result
         let origin = origin(ws, &reader, agent);
         let (origin, existing): (_, Option<String>) = if mcp {
             (format!("{origin}{}", mcp::ORIGIN_SUFFIX), None)
+        } else if let Some(side) = selected.as_ref().filter(|chat| chat.origin.starts_with(message_sides::PREFIX)) {
+            if !accepts_run(tx, ws, &side.id, agent, RunKind::Chat, &c.actor)? {
+                return Err(nothing_here());
+            }
+            (origin, Some(side.id.clone()))
         } else {
             let existing = tx
                 .query_row(

@@ -101,6 +101,7 @@ export function useMessageMenu(
     onClearBackdrop,
     onReply,
     onMarkUnread,
+    onNewMessageSide,
     agent,
     mine,
     canChat,
@@ -226,6 +227,14 @@ export function useMessageMenu(
         icon: GitBranch,
         onSelect: () => branch.mutate({ id: m.conversation_id, message_id: m.id }),
       },
+    onNewMessageSide &&
+      m.state === "complete" &&
+      m.sender.kind !== "chausar" &&
+      !m.parts.some((p) => p.type === "automated_update") && {
+        label: t("Start a private side chat"),
+        icon: GitBranch,
+        onSelect: () => onNewMessageSide(m),
+      },
     Boolean(m.run_id) && {
       label: t("How this was made"),
       icon: Info,
@@ -269,7 +278,7 @@ export function useMessageMenu(
           open
           onOpenChange={(open) => !open && !remove.isPending && setDeleting(false)}
           title={t("Delete this message?")}
-          about={t("It goes for good. What was done because of it stays done.")}
+          about={t("The message and any private side chats started from it will be deleted.")}
           returnTo={menuButton}
           onCloseAutoFocus={preserveMovedFocus}
           width="sm"

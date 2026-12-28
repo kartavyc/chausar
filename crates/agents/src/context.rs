@@ -505,6 +505,11 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         text += &format!(" {l}");
     }
     let mut blocks = vec![text];
+    if conv.origin.starts_with(conversation::message_sides::PREFIX)
+        && let Some(source) = conversation::message_sides::source_context(c, &conv.workspace_id, &conv.id)?
+    {
+        blocks.push(source);
+    }
     let task_recovery = crate::task::recovery::resumed(c, run)?;
     if task_recovery {
         blocks.push("[From Chausar] This task is in reviewed recovery. Follow the review note about what remains. Do not repeat any action that may already have happened.".into());

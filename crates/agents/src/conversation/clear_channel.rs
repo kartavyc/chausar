@@ -158,6 +158,7 @@ pub(super) fn clear(c: &Ctx, id: &str, revision: &str) -> Result<()> {
         }
         // Ending the last reply normally advances the queue in the same transaction.
         tx.execute("DELETE FROM queued_messages WHERE conversation_id=?", [id])?;
+        super::message_sides::remove_for(tx, ws, id, None)?;
         discard_history(tx, &chat, "The conversation was cleared.", true)?;
         erase_transcript(tx, ws, id, json!({"channel_history":true}))
     })

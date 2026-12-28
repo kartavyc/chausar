@@ -22,6 +22,7 @@ pub(crate) mod folders;
 mod import;
 pub(crate) mod limits;
 mod list;
+pub(crate) mod message_sides;
 pub(crate) mod products;
 mod reads;
 pub(crate) mod room_digest;
@@ -384,6 +385,12 @@ pub(crate) fn history_changed_since(db: &Connection, chat: &str, mark: i64) -> R
     Ok(message::image::excluded_since(db, chat, mark)?
         || db
             .prepare_cached(
+                "SELECT 1 FROM events WHERE seq>? AND topic='messages' AND data->>'$.conversation_id'=?
+                 AND (kind='deleted' OR (kind='updated' AND data->>'$.text_edited'=1))",
+            )?
+            .exists(params![mark, chat])?
+        || db
+            .prepare_cached(
                 "SELECT 1 FROM events WHERE seq>? AND entity_id=? AND topic='conversations'
             AND (kind IN ('cleared','deleted','context_reset') OR (kind='updated' AND json_extract(data,'$.audience_changed')=1))",
             )?
@@ -567,13 +574,20 @@ pub fn remove(tx: &Tx, id: &str) -> Result<()> {
     // Forgetting a record also removes its discussions. Manual deletion
     // checks for children separately so a yes can never delete more.
     if v.channel_id.is_none() {
+        message_sides::remove_for(tx, &v.workspace_id, id, None)?;
         for child in channel::children(tx, &v.workspace_id, id)? {
             remove(tx, &child)?;
         }
     }
     discard_history(tx, &v, "The conversation was deleted.", false)?;
     tx.execute("DELETE FROM conversations WHERE id=?", [id])?;
-    let data = if private { json!({"model_client":true}) } else { json!({}) };
+    let data = if v.origin.starts_with(message_sides::PREFIX) {
+        json!({"model_client":true, "side_reader":v.origin})
+    } else if private {
+        json!({"model_client":true})
+    } else {
+        json!({})
+    };
     tx.emit(NewEvent::new(&v.workspace_id, "conversations", "deleted", id, data))?;
     Ok(())
 }
@@ -593,6 +607,7 @@ fn clear_history(c: &Ctx, id: &str) -> Result<()> {
         {
             return Err(Error::invalid("Choose a one-to-one conversation to clear."));
         }
+        message_sides::remove_for(tx, ws, id, None)?;
         discard_history(tx, &v, "The conversation was cleared.", false)?;
         tx.execute("DELETE FROM queued_messages WHERE conversation_id=?", [id])?;
         erase_transcript(tx, ws, id, json!({}))
@@ -703,6 +718,7 @@ pub(crate) fn register(s: &mut Setup) {
     folders::register(s);
     folder_access::register(s);
     import::register(s);
+    message_sides::register(s);
     reads::register(s);
     room_digest::register(s);
     routine::register(s);

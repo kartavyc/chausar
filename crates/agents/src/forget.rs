@@ -210,14 +210,23 @@ fn messages(tx: &Tx, ws: &str, who: &Who, tasks: &BTreeSet<String>) -> Result<BT
         changed.insert(id);
         named.insert(conversation);
     }
+    let mut anchors = vec![];
     for id in &changed {
         crate::memory::service::clear_message(tx, ws, id)?;
         task::chat_follow_ups::forget_message(tx, id)?;
-        let before: i64 = tx.query_row("SELECT updated_at FROM messages WHERE id=?", [id], |r| r.get(0))?;
+        let (parent, seq, before): (String, i64, i64) =
+            tx.query_row("SELECT conversation_id,seq,updated_at FROM messages WHERE id=?", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
         message::index(tx, id)?;
         // Outgoing quotes bind to the source's revision, including a same-tick erasure.
         tx.execute("UPDATE messages SET updated_at=max(updated_at,?1+1) WHERE id=?2", params![before, id])?;
+        anchors.push((parent, seq));
     }
+    for (parent, seq) in anchors {
+        conversation::message_sides::remove_for(tx, ws, &parent, Some(seq))?;
+    }
+    conversation::message_sides::forget_edited_sources(tx, ws, who)?;
     let edits = "message_id IN (SELECT id FROM messages WHERE workspace_id=?1)";
     clear(tx, "message_edits", "id", edits, ws, who, &[("text", As::Text)])?;
     Ok(named)

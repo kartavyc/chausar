@@ -303,7 +303,7 @@ export function ConversationMenu({
         void confirm({
           title: t("Delete this conversation?"),
           about: t(
-            "Every message in it goes for good. Files and finished work stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.",
+            "Every message in it and any private side chats started from its messages go for good. Files and finished work stay. Chausar asks AI providers to delete chat copies. Some providers archive or keep them.",
           ),
           action: t("Delete"),
           danger: true,
@@ -318,7 +318,7 @@ export function ConversationMenu({
           void confirm({
             title: t("Clear this conversation?"),
             about: t(
-              "Chausar will remove the messages, stop replies and ask the memory service to remove its copies.",
+              "Chausar will remove the messages and any private side chats started from them, stop replies and ask the memory service to remove its copies.",
             ),
             action: t("Clear conversation"),
             danger: true,

@@ -9,6 +9,7 @@ import { paidMediaHi } from "./paid-media-hi";
 import { uploadHi } from "./upload-hi";
 import { tabHi } from "./tab-hi";
 import { modelScheduleHi } from "./model-schedule-hi";
+import { messageSideHi } from "./message-side-hi";
 import { sendItemHi } from "./send-item-hi";
 import { dockHi } from "./dock-hi";
 import { editToolHi } from "./edit-tool-hi";
@@ -34,6 +35,7 @@ import { messageQuotesHi } from "./message-quotes-hi";
 import { teammateHi } from "./teammate-hi";
 
 export const hi = {
+  ...messageSideHi,
   "Open in default browser": "डिफ़ॉल्ट ब्राउज़र में खोलें",
   "Open in Chausar private tab": "Chausar के निजी टैब में खोलें",
   "A Chausar private tab starts without saved sign-ins. Review each link before opening it there.":

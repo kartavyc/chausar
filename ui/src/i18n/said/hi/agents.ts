@@ -1,10 +1,13 @@
 import type { Words } from "../../said-match";
 import { agentMessageQuotesHi } from "../agents-message-quotes";
+import { agentMessageSidesHi } from "../agents-message-sides";
 
 /** What the agents crate says to the owner, in Hindi. */
 export const hi: Words = {
   ...agentMessageQuotesHi,
+  ...agentMessageSidesHi,
   "Find agent results": "एजेंट के नतीजे खोजें",
+  "Open an agent result": "एजेंट का नतीजा खोलें",
   "Choose valid dates in order.": "सही तारीखें क्रम से चुनें।",
   "Enter a shorter name to search.": "खोजने के लिए छोटा नाम लिखें।",
   "Refresh the agent results to start again.": "फिर से शुरू करने के लिए एजेंट के नतीजे रीफ़्रेश करें।",

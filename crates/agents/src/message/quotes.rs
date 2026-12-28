@@ -2,8 +2,9 @@
 //! Keeping the pointer instead of copying the words makes source erasure effective.
 use crate::conversation::Conversation;
 use crate::mark::untrusted;
-use crate::types::Part;
-use chausar_kernel::{Actor, Code, Ctx, Error, Ms, Result};
+use crate::run;
+use crate::types::{Part, Sender};
+use chausar_kernel::{Actor, Code, Ctx, Error, Ms, Result, Tx};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -134,6 +135,37 @@ pub(crate) fn references(parts: &[Part]) -> impl Iterator<Item = &MessageQuote> 
         Part::MessageQuote { quote } => Some(quote),
         _ => None,
     })
+}
+
+/// An open turn can see a quote in its request, transcript or provider session.
+/// Include the quoting message itself before deletion removes its references.
+pub(crate) fn readers(db: &Connection, source: &super::Message) -> Result<Vec<run::Run>> {
+    let carries_quote = references(&source.parts).next().is_some()
+        || source.reply_to.is_some() && matches!(source.sender, Sender::Owner | Sender::Person { .. });
+    run::many(
+        db,
+        "workspace_id=?1 AND conversation_id=?2 AND state='working' AND turn_open=1
+         AND (?4 OR EXISTS (
+             SELECT 1 FROM messages m
+             WHERE m.workspace_id=?1 AND m.conversation_id=?2 AND m.sender IN ('owner','person')
+             AND (m.reply_to=?3 OR EXISTS (
+                 SELECT 1 FROM message_parts p WHERE p.message_id=m.id
+                 AND p.body->>'$.type'='message_quote' AND p.body->>'$.quote.message_id'=?3
+             ))
+         ))",
+        params![source.workspace_id, source.conversation_id, source.id, carries_quote],
+    )
+}
+
+/// Fence the readers in the content transaction, before they can publish more.
+pub(crate) fn stop_readers(tx: &Tx, runs: Vec<run::Run>) -> Result<()> {
+    let why = "This work was stopped.";
+    for r in &runs {
+        // Close the checkpoint without allowing the old writer to flush buffered words.
+        run::write::close_broken(tx, &r.id, why)?;
+    }
+    run::flow::stop_all(tx, runs, why, false)?;
+    Ok(())
 }
 
 pub(crate) fn removed_from_queue() -> Error {

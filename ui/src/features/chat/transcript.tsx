@@ -22,6 +22,7 @@ import { useLessonHints } from "./correction";
 import { useSendItem } from "./send-item";
 import { CatchUpBar, useCatchUp } from "./catch-up";
 import { MessageRow } from "./message";
+import { useMessageSideActions } from "./message-side";
 import type { ChatFind } from "./find-here";
 import { revealFindText, useFindHighlights } from "./find-highlights";
 import { useForwardMessage } from "./forward-message";
@@ -67,6 +68,7 @@ export function TranscriptView({
   const { share, dialog } = useSendItem();
   const forward = useForwardMessage(conversation);
   const backdrop = useChatBackdrop(conversation);
+  const messageSides = useMessageSideActions(conversation, canChat);
   const { byId, actor, mine, self } = useWho();
   const shareable =
     (conversation.kind === "group" || conversation.kind === "direct") &&
@@ -298,6 +300,8 @@ export function TranscriptView({
                     from={actor(m.sender)}
                     first={first}
                     canChat={canChat}
+                    sideChats={messageSides.byMessage.get(m.id)}
+                    onNewMessageSide={messageSides.open}
                     again={again.has(m.id)}
                     quoted={m.reply_to ? messages[index.get(m.reply_to) ?? -1] : undefined}
                     onReply={onReply}
@@ -317,6 +321,7 @@ export function TranscriptView({
         {foot}
       </div>
       {dialog}
+      {messageSides.dialog}
       {forward.dialog}
       {away && !failed && (
         <Button

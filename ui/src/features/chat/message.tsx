@@ -45,6 +45,7 @@ import { replySource } from "./record";
 import type { useChatBackdrop } from "./backdrop";
 import type { useForwardMessage } from "./forward-message";
 import { copyMessage, useMessageMenu, useMessageMenuGesture } from "./message-menu";
+import { MessageSideLinks, type SavedMessageSide } from "./message-side";
 import { useChatPreference } from "./chat-preferences";
 import { QuoteMessageAction, SentQuote } from "./message-quotes";
 import { messageQuotes, quoteKey } from "./message-quote-range";
@@ -77,6 +78,8 @@ export type MessageProps = {
   teamReply?: boolean;
   onMarkUnread?: (id: string) => void;
   onFollow?: (prompt: string) => void;
+  sideChats?: SavedMessageSide[];
+  onNewMessageSide?: (message: Message) => void;
   onGoTo: (id: string) => void;
   found?: boolean;
   findMatch?: "active" | "match";
@@ -262,6 +265,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
             </div>
           </div>
         )}
+        {!!p.sideChats?.length && <MessageSideLinks sides={p.sideChats} mine={mine} />}
         {m.reactions.length > 0 && <Reactions message={m} mine={mine} self={p.self} canChat={p.canChat} />}
         {!writing && !editing && (
           <Bar mine={mine} edited={m.edited_at} id={m.id}>

@@ -1,25 +1,29 @@
 use super::origin;
-use crate::{conversation, message};
+use crate::{
+    conversation::{self, message_sides},
+    message,
+};
 use chausar_kernel::{Actor, Kernel, Result, Role};
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// Resolve a chat and its ancestors together. Older branches can still contain copies of a
 /// model-client transcript. A deleted root's marker keeps those copies and its old events closed.
-fn roots(db: &Connection, id: &str) -> Result<Vec<(String, String, Option<String>)>> {
+fn roots(db: &Connection, id: &str) -> Result<Vec<(String, String, Option<String>, bool)>> {
     let mut q = db.prepare_cached(
         "WITH RECURSIVE line(id) AS (
              VALUES(?1)
              UNION SELECT p.value FROM line JOIN conversations c ON c.id=line.id,
                json_each(json_array(c.parent_id, c.channel_id)) p WHERE p.value IS NOT NULL
          )
-         SELECT c.id, c.workspace_id, c.origin FROM line JOIN conversations c ON c.id=line.id
+         SELECT c.id, c.workspace_id, c.origin, 0 FROM line JOIN conversations c ON c.id=line.id
          WHERE c.origin GLOB ?2
          UNION ALL
-         SELECT e.entity_id, e.workspace_id, NULL FROM line JOIN events e ON e.entity_id=line.id
+         SELECT e.entity_id, e.workspace_id, e.data->>'$.side_reader', 1
+         FROM line JOIN events e ON e.entity_id=line.id
          WHERE e.topic='conversations' AND e.kind='deleted' AND e.data->>'$.model_client'=1",
     )?;
     let rows = q.query_map(params![id, format!("{}*", super::MODEL_CHAT_PREFIX)], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -50,9 +54,19 @@ pub(super) fn visible_for(
     chat: &str,
     resolve: impl Fn(&str) -> Result<Option<String>>,
 ) -> Result<bool> {
-    for (id, ws, binding) in roots(db, chat)? {
+    for (id, ws, binding, deleted) in roots(db, chat)? {
         let Some(binding) = binding else { return Ok(false) };
         let Some(reader) = resolve(&ws)? else { return Ok(false) };
+        if binding.starts_with(message_sides::PREFIX) {
+            // A deleting side chat has no seat or anchor left to check.
+            // Keep its event reachable by its original reader for cache invalidation.
+            if binding != message_sides::binding(&ws, &reader)
+                || (!deleted && message_sides::anchor(db, &ws, &id)?.is_none())
+            {
+                return Ok(false);
+            }
+            continue;
+        }
         let agent: Option<String> = db.prepare_cached(
             "SELECT agent_id FROM conversation_agents WHERE conversation_id=? GROUP BY conversation_id HAVING count(*)=1",
         )?.query_row([id], |r| r.get(0)).optional()?;

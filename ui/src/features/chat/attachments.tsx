@@ -55,7 +55,7 @@ function pin(source: DraftStore, key: string, file: StoredFile) {
   }));
 }
 
-export function useAttachments(source: DraftStore, draft: string, scratch: boolean) {
+export function useAttachments(source: DraftStore, draft: string, scratch: boolean, enabled = true) {
   const { files } = useStore(source);
   const { upload } = useFiles();
   const owner = useOwner();
@@ -63,7 +63,7 @@ export function useAttachments(source: DraftStore, draft: string, scratch: boole
   const workspace = useWorkspace();
   const call = useCall();
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
-  const allowed = !!me.data && !me.error && me.data.agents == null;
+  const allowed = enabled && !!me.data && !me.error && me.data.agents == null;
   const audience = useAudiences();
   const [saving, setSaving] = useState(false);
   const here = audience.data?.find((a) => a.workspace_id === workspace.id);

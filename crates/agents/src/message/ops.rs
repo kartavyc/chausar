@@ -170,6 +170,7 @@ pub(crate) fn register(s: &mut Setup) {
                     crate::queue::owner_origin::message_edited(tx, &c, &i.id)?;
                 }
                 if before != text {
+                    let quoted = super::quotes::readers(tx, &m)?;
                     crate::memory::service::clear_message(tx, &ws, &i.id)?;
                     tx.execute(
                         "INSERT INTO message_edits(message_id,text,actor,at) VALUES(?,?,?,?)",
@@ -199,8 +200,9 @@ pub(crate) fn register(s: &mut Setup) {
                         "messages",
                         "updated",
                         &i.id,
-                        json!({"conversation_id": m.conversation_id}),
+                        json!({"conversation_id": m.conversation_id, "text_edited": true}),
                     ))?;
+                    super::quotes::stop_readers(tx, quoted)?;
                 }
                 if i.rerun {
                     crate::queue::answer_again(tx, &ws, &c.actor, &i.id)?;
@@ -287,7 +289,9 @@ pub(crate) fn register(s: &mut Setup) {
                 for root in &roots {
                     crate::run::flow::stop(tx, &root.id, "This work was stopped.", false)?;
                 }
+                let quoted = super::quotes::readers(tx, &m)?;
                 crate::memory::service::clear_message(tx, &ws, &i.id)?;
+                crate::conversation::message_sides::remove_for(tx, &ws, &m.conversation_id, Some(m.seq))?;
                 tx.execute("DELETE FROM messages_fts WHERE rowid=?", [m.seq])?;
                 tx.execute("DELETE FROM messages WHERE id=?", [&i.id])?;
                 if !roots.is_empty() {
@@ -301,6 +305,7 @@ pub(crate) fn register(s: &mut Setup) {
                     &i.id,
                     json!({"conversation_id": m.conversation_id}),
                 ))?;
+                super::quotes::stop_readers(tx, quoted)?;
                 Ok(DONE)
             })
         },

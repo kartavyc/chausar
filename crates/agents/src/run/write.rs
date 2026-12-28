@@ -116,15 +116,23 @@ impl Writer {
     fn put(&self, i: &mut Inner, item: &str, part: Part) -> Result<()> {
         if let Some(s) = i.slots.get_mut(item) {
             self.write(|tx| message::set_part(tx, &s.message, s.index, &part))?;
-            signal_part(&self.k, &self.workspace, &self.conversation, &s.message, s.index, &part);
+            self.signal_part(&s.message, s.index, &part)?;
             (s.part, s.saved) = (part, Instant::now());
             return Ok(());
         }
         let message = self.next_message(i, item)?;
         let index = self.write(|tx| message::append(tx, &message, Some(item), &part))?;
-        signal_part(&self.k, &self.workspace, &self.conversation, &message, index, &part);
+        self.signal_part(&message, index, &part)?;
         i.slots.insert(item.into(), Slot { message, index, part, saved: Instant::now() });
         Ok(())
+    }
+
+    fn signal_part(&self, message: &str, index: u32, part: &Part) -> Result<()> {
+        // The part was committed first. Serialize its live signal with a concurrent turn fence.
+        self.write(|_| {
+            signal_part(&self.k, &self.workspace, &self.conversation, message, index, part);
+            Ok(())
+        })
     }
 
     /// Set the part for an item, adding it the first time.
@@ -212,20 +220,23 @@ impl Writer {
             return self.put(&mut i, item, part);
         }
         let Some(s) = i.slots.get_mut(item) else { return Ok(()) };
-        let mut at = 0;
-        if let Part::Text { text } | Part::Thinking { text } = &mut s.part {
-            at = text.encode_utf16().count();
-            text.push_str(more);
-        }
-        let signal = DeltaSignal { message_id: s.message.clone(), item: item.into(), at, text: more.into() };
-        if let Ok(v) = to_value(signal) {
-            self.k.signal(Some(&self.workspace), &self.conversation, "delta", v);
-        }
-        if s.saved.elapsed() > SAVE_EVERY {
-            self.write(|tx| message::set_part(tx, &s.message, s.index, &s.part))?;
-            s.saved = Instant::now();
-        }
-        Ok(())
+        self.write(|tx| {
+            let mut at = 0;
+            if let Part::Text { text } | Part::Thinking { text } = &mut s.part {
+                at = text.encode_utf16().count();
+                text.push_str(more);
+            }
+            if s.saved.elapsed() > SAVE_EVERY {
+                message::set_part(tx, &s.message, s.index, &s.part)?;
+                s.saved = Instant::now();
+            }
+            let signal =
+                DeltaSignal { message_id: s.message.clone(), item: item.into(), at, text: more.into() };
+            if let Ok(v) = to_value(signal) {
+                self.k.signal(Some(&self.workspace), &self.conversation, "delta", v);
+            }
+            Ok(())
+        })
     }
 
     /// Save everything said so far and close the message.

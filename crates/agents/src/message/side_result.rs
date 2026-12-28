@@ -30,7 +30,10 @@ struct SideResult {
 }
 
 fn destination(db: &Connection, side: &Conversation, parent_id: &str) -> Result<Option<Conversation>> {
-    if side.kind != ConversationKind::Side || side.parent_id.as_deref() != Some(parent_id) {
+    if side.kind != ConversationKind::Side
+        || side.parent_id.as_deref() != Some(parent_id)
+        || side.origin.starts_with(conversation::message_sides::PREFIX)
+    {
         return Ok(None);
     }
     let parent = match conversation::in_workspace(db, &side.workspace_id, parent_id) {

@@ -584,12 +584,14 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             Err(_) if model_chat => (None, "This work was stopped."),
             Err(e) => (None, e.message.as_str()),
         };
-        return t.let_go(session, why);
+        return t.let_go(session, why, &told);
     }
     if k.stopping().is_cancelled() {
         if let Some(id) = result.as_ref().ok().and_then(|e| e.session.as_deref()) {
             k.db().write(|tx| {
-                if t.private_project(tx)? {
+                if t.private_project(tx)?
+                    || conversation::history_changed_since(tx, &t.run.conversation_id, told.history_mark)?
+                {
                     session::leave_from_turn(tx, &t.run, &t.r.provider_id, id)?;
                 }
                 Ok(())
@@ -605,13 +607,13 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     }
     if let Err(e) = t.finish_tool_steps() {
         if e.code == Code::Cancelled {
-            return t.let_go(result.as_ref().ok().and_then(|end| end.session.as_deref()), &e.message);
+            return t.let_go(result.as_ref().ok().and_then(|end| end.session.as_deref()), &e.message, &told);
         }
         return Err(e);
     }
     match result {
         Ok(e) => match t.ended(&hub, &e, &told, &delivered) {
-            Err(x) if x.code == Code::Cancelled => t.let_go(e.session.as_deref(), &x.message),
+            Err(x) if x.code == Code::Cancelled => t.let_go(e.session.as_deref(), &x.message, &told),
             r => r,
         },
         Err(e) => {
@@ -776,7 +778,7 @@ impl Turn<'_> {
 
     /// The run was stopped, or this turn cut off, while the runtime was at work. What it said so far
     /// was kept then or is kept now, and what it cost is counted.
-    fn let_go(&self, session: Option<&str>, why: &str) -> Result<()> {
+    fn let_go(&self, session: Option<&str>, why: &str, told: &Assembled) -> Result<()> {
         self.writer.close(MessageEvent::Stop, Some(why))?;
         self.k.db().write(|tx| {
             let run = match get(tx, &self.run.id) {
@@ -785,7 +787,9 @@ impl Turn<'_> {
                 Err(e) => return Err(e),
             };
             if let Some(s) = session
-                && (run.as_ref().is_none_or(|r| r.turn != self.run.turn) || self.private_project(tx)?)
+                && (run.as_ref().is_none_or(|r| r.turn != self.run.turn)
+                    || self.private_project(tx)?
+                    || conversation::history_changed_since(tx, &self.run.conversation_id, told.history_mark)?)
             {
                 session::leave_from_turn(tx, &self.run, &self.r.provider_id, s)?;
             }

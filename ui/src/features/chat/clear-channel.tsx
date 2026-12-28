@@ -77,7 +77,7 @@ export function ClearChannel({
         cleared
           ? undefined
           : t(
-              "This permanently clears the main chat for everyone who can read it. Replies, the work they started, and queued messages stop. The channel, its members, discussions and saved files stay.",
+              "This permanently clears the main chat and any private side chats started from its messages. Replies, the work they started, and queued messages stop. The channel, its members, discussions and saved files stay.",
             )
       }
       actions={

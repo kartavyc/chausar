@@ -27,6 +27,7 @@ import { openPanel } from "@/shell/panel";
 import { EditRoutine } from "@/features/routines/edit";
 import { ChatHelpers } from "./helpers";
 import { SideChats } from "./side-chats";
+import { isMessageSide, MessageSideSource } from "./message-side";
 import { ChatJobs } from "./jobs";
 import { WorkingLine } from "./working-line";
 import { Audience } from "./audience";
@@ -65,6 +66,7 @@ export function ConversationView({
   const mayWrite = useMay("messages.send");
   const chats = access("chat");
   const writable = mayWrite && chats;
+  const privateSide = isMessageSide(c);
   const writer = useDraftWriter(c.id, writable && c.state !== "archived");
   const writes = writer.owns;
   const mayStop = useMay("runs.stop");
@@ -130,7 +132,7 @@ export function ConversationView({
   };
   const drop = useDrop((files) => dropTarget()?.add(files));
   const zone = useDesktopDrop(dropTarget);
-  const dropHere = writes && (ask || (mode.active && mode.ready));
+  const dropHere = !privateSide && writes && (ask || (mode.active && mode.ready));
   const recent = c.state === "open" && !asleep && !c.active.length && (
     <RecentWork id={c.id} draft={ask ? () => composer.current?.continuation() : undefined} />
   );
@@ -143,6 +145,7 @@ export function ConversationView({
       {...(dropHere ? drop.on : {})}
     >
       {!beside && !docked && c.kind !== "work" && <SideChats chat={c} />}
+      {privateSide && <MessageSideSource chat={c} />}
       <Discussions chat={c} />
       <ThreadCartButton />
       {find?.open && <FindHere find={find} />}
@@ -168,7 +171,11 @@ export function ConversationView({
             }
           >
             <AddQuote
-              value={ask && c.state !== "archived" ? (words) => composer.current?.quote(words) : null}
+              value={
+                ask && !privateSide && c.state !== "archived"
+                  ? (words) => composer.current?.quote(words)
+                  : null
+              }
             >
               <TranscriptView
                 key={data.reader}
@@ -182,7 +189,7 @@ export function ConversationView({
                 teamReply={mode.active}
                 ref={view}
                 onFollow={
-                  c.state === "open" && ask && !asleep
+                  c.state === "open" && ask && !asleep && !privateSide
                     ? (prompt) =>
                         setFollow({
                           prompt,
@@ -293,11 +300,11 @@ export function ConversationView({
             }
             team={here}
             working={working}
-            steers={only?.steer ?? true}
+            steers={!privateSide && (only?.steer ?? true)}
             onStop={canStop ? stopAll : undefined}
             stopping={stopping}
             autoFocus
-            onRoute={asleep || stopping ? undefined : routing.start}
+            onRoute={asleep || stopping || privateSide ? undefined : routing.start}
             onSend={async (d, attempt) => {
               const sent = await sendDraft(call, c, d, {
                 ...attempt,

@@ -45,9 +45,14 @@ fn conversation(c: &Connection, id: &str) -> Result<Item> {
         serde_json::to_vec(&(sessions, copies))?
     };
     let history = hex::encode(Sha256::digest(keys));
+    let mut version = format!("{n}:{}:{}:{settings}:{history}", last.unwrap_or(0), upd.unwrap_or(0));
+    if let Some(sides) = crate::conversation::message_sides::removal_revision(c, id)? {
+        version.push(':');
+        version.push_str(&sides);
+    }
     Ok(Item {
         id: id.into(),
-        version: format!("{n}:{}:{}:{settings}:{history}", last.unwrap_or(0), upd.unwrap_or(0)),
+        version,
         name: if title.trim().is_empty() { "A conversation without a title".into() } else { title },
         detail: format!("{n} messages, everything said in it"),
         ..Default::default()
@@ -199,6 +204,7 @@ pub fn conversation_shown(c: &Ctx, id: &str) -> Result<Vec<Shown>> {
             out.push(Shown::new("Stops with it", format!("{runs} pieces of work going on in it")));
         }
         out.extend(shown::all_of(GONE, &conversation_gone(db, id)?, None)?);
+        out.push(Shown::new("Private side chats", "Deleting this conversation also deletes private side chats started from its messages."));
         let copies = cleanup_targets(db, id, false)?;
         if !copies.is_empty() {
             out.push(Shown::new("Memory service copies", copy_destinations(copies)));
