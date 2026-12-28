@@ -1,7 +1,7 @@
 /** Live tables have no private copy. The engine reads and projects the
  * selected columns again under the viewer's own permissions. */
 import { FolderInput, Pencil, Plus, TableProperties } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type {
   Dashboard,
   FieldDef,
@@ -12,12 +12,13 @@ import type {
   Widget,
 } from "@/contracts";
 import { useOp, useStatus, useWorkspace } from "@/engine";
+import { Board } from "./board";
 import { actions, ReviewCell, type Selection } from "./record-action";
 import { RecordDialog } from "../records/form";
 import { addWords, sayFilter } from "../records/kinds";
 import { Value } from "../records/value";
 import { t, tn } from "@/i18n";
-import { Button, Table, Time, Waiting } from "@/kit";
+import { Button, Segmented, Table, Time, Waiting } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
 import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
@@ -113,12 +114,22 @@ export function Cells({
   );
 }
 
+/** The last change saved here, kept only while this table is on screen. */
+type Changed = { row: RecordRow; field: string; schema: TypeDef["version"]; was: unknown; undone?: boolean };
+
+/** The review offers only the field's own values, so emptiness cannot be put back. */
+const restorable = (field: FieldDef, was: unknown) =>
+  field.kind === "boolean" ? typeof was === "boolean" : !!field.options?.includes(was as string);
+
 export function LiveTable({ w, data, presenting }: { w: Widget; data: unknown; presenting: boolean }) {
   const can = useCan();
   const online = useStatus().state === "online";
   const workspace = useWorkspace().id;
   const [selection, choose] = useState<Selection>();
   const [adding, setAdding] = useState(false);
+  const [layout, setLayout] = useState<"table" | "board">("table");
+  const [changed, setChanged] = useState<Changed>();
+  const back = useRef<HTMLElement | null>(null);
   const q = (w.query as { records?: Query } | undefined)?.records;
   const allowed = online && can("objects.query") && can("objects.type_get") && can("dashboards.data");
   const schema = useOp(
@@ -151,6 +162,23 @@ export function LiveTable({ w, data, presenting }: { w: Widget; data: unknown; p
       ? actions(kind, fields).find((f) => f.key === w.options?.change)
       : undefined;
   const add = editable && !kind.managed && !kind.managed_by && can("objects.create");
+  const columns = action?.kind === "select";
+  const newer = (than: RecordRow) => rows.some((r) => r.id === than.id && r.version > than.version);
+  const last =
+    action &&
+    changed &&
+    changed.field === action.key &&
+    changed.schema === kind.version &&
+    changed.row.workspace_id === workspace &&
+    (changed.undone || !newer(changed.row))
+      ? changed
+      : undefined;
+  const review = (row: RecordRow, to?: string, from: HTMLElement | null = null) => {
+    if (!action) return;
+    back.current = from;
+    setChanged(undefined);
+    choose({ row, field: action, schema: kind.version, to });
+  };
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm text-fg2">
@@ -180,28 +208,98 @@ export function LiveTable({ w, data, presenting }: { w: Widget; data: unknown; p
         )}
       </div>
       {!presenting && <Conditions query={q} kind={kind} />}
-      <Cells
-        kind={kind}
-        rows={rows}
-        fields={fields}
-        editable={editable}
-        action={action}
-        change={action ? (row) => choose({ row, field: action, schema: kind.version }) : undefined}
-      />
+      {columns && (
+        <Segmented
+          label={t("Show records as")}
+          value={layout}
+          onChange={setLayout}
+          options={[
+            { value: "table", label: t("Table") },
+            { value: "board", label: t("Board") },
+          ]}
+        />
+      )}
+      {columns && layout === "board" ? (
+        <Board
+          kind={kind}
+          rows={rows}
+          field={action}
+          details={fields.filter((f) => f !== action)}
+          move={review}
+        />
+      ) : (
+        <Cells
+          kind={kind}
+          rows={rows}
+          fields={fields}
+          editable={editable}
+          action={action}
+          change={action ? (row) => review(row) : undefined}
+        />
+      )}
+      {last && (
+        <div
+          // Saving can move a card or drop it from the list. The keyboard lands here.
+          ref={(el) => {
+            if (el) back.current = el;
+          }}
+          tabIndex={-1}
+          role="status"
+          className="flex flex-wrap items-center gap-2 text-sm text-fg2"
+        >
+          <span className="min-w-0 wrap-anywhere">
+            {last.undone
+              ? t("Change undone")
+              : t("{field} saved for {name}", {
+                  field: action!.title,
+                  name: last.row.title || t("Untitled"),
+                })}
+          </span>
+          {!last.undone && restorable(action!, last.was) && (
+            <Button
+              size="sm"
+              onClick={() =>
+                choose({
+                  row: last.row,
+                  field: action!,
+                  schema: kind.version,
+                  to: String(last.was),
+                  undo: true,
+                })
+              }
+            >
+              {t("Undo")}
+            </Button>
+          )}
+        </div>
+      )}
       {selection && action && (
         <ReviewCell
           selection={selection}
           close={() => choose(undefined)}
+          returnTo={back}
+          saved={(record) =>
+            setChanged({
+              row: record,
+              field: selection.field.key,
+              schema: selection.schema,
+              was: selection.row.fields[selection.field.key],
+              undone: selection.undo,
+            })
+          }
           current={
             selection.field.key === action.key &&
             selection.schema === kind.version &&
-            rows.some(
-              (r) =>
-                r.id === selection.row.id &&
-                r.version === selection.row.version &&
-                r.workspace_id === selection.row.workspace_id &&
-                r.type === selection.row.type,
-            )
+            // A changed record may have left this list. The engine still checks its version.
+            (selection.undo
+              ? selection.row.workspace_id === workspace && !newer(selection.row)
+              : rows.some(
+                  (r) =>
+                    r.id === selection.row.id &&
+                    r.version === selection.row.version &&
+                    r.workspace_id === selection.row.workspace_id &&
+                    r.type === selection.row.type,
+                ))
           }
         />
       )}

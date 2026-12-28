@@ -1,6 +1,6 @@
 /** A configured cell is just an editor for a visible field. No package supplies
  * the operation, button text, record ID or value to write. */
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import type { FieldDef, Object as Row, TypeDef } from "@/contracts";
 import { useAction } from "@/engine";
 import { Button, Dialog, ErrorNote, Field, Select, toast } from "@/kit";
@@ -16,21 +16,29 @@ export type Selection = {
   row: Row;
   field: FieldDef;
   schema: TypeDef["version"];
+  /** A destination already picked on the board. It is still only a proposal. */
+  to?: string;
+  /** Puts back what the last saved change replaced, through the same review. */
+  undo?: boolean;
 };
 
 export function ReviewCell({
   selection,
   current,
   close,
+  saved,
+  returnTo,
 }: {
   selection: Selection;
   current: boolean;
   close: () => void;
+  saved?: (record: Row) => void;
+  returnTo?: RefObject<HTMLElement | null>;
 }) {
   const { row, field } = selection;
   const was = row.fields[field.key];
   const flag = field.kind === "boolean";
-  const [next, choose] = useState(flag ? String(!was) : String(was ?? ""));
+  const [next, choose] = useState(selection.to ?? (flag ? String(!was) : String(was ?? "")));
   const options = flag
     ? [
         { value: "true", label: t("Yes") },
@@ -40,7 +48,8 @@ export function ReviewCell({
   const value = flag ? next === "true" : next;
   const save = useAction("objects.update", {
     quiet: true,
-    onSuccess: () => {
+    onSuccess: (record) => {
+      saved?.(record);
       close();
       toast(t("Record updated"));
     },
@@ -50,6 +59,7 @@ export function ReviewCell({
   return (
     <Dialog
       open
+      returnTo={returnTo}
       title={t("Change {field} for {name}", { field: field.title, name: row.title || t("Untitled") })}
       onOpenChange={(open) => {
         if (!open && !save.isPending) close();

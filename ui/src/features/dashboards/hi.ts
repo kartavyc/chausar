@@ -1,4 +1,5 @@
 import { reportHi } from "./report-hi";
+import { boardHi } from "./board-hi";
 import { historyHi } from "./history-hi";
 import { watchHi } from "./watch-hi";
 import { reviewHi } from "./review-hi";
@@ -108,6 +109,7 @@ export const hi = {
   ...watchHi,
   ...historyHi,
   ...reviewHi,
+  ...boardHi,
   ...yearHi,
   ...arrangeHi,
   "Search for “{term}”": "“{term}” खोजें",
