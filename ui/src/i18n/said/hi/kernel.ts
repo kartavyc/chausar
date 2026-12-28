@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the kernel crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "See approval defaults": "मंज़ूरी की डिफ़ॉल्ट सेटिंग देखें",
+  "Change approval defaults": "मंज़ूरी की डिफ़ॉल्ट सेटिंग बदलें",
+  "Approval defaults changed. Reload them before saving.":
+    "मंज़ूरी की डिफ़ॉल्ट सेटिंग बदल गई है। सहेजने से पहले उसे फिर से लोड करें।",
+  "Choose a valid approval setting for this workspace.": "इस कार्यक्षेत्र के लिए मंज़ूरी की मान्य सेटिंग चुनें।",
+  "The approval setting for this workspace asks first.": "इस कार्यक्षेत्र की सेटिंग के मुताबिक पहले आपकी मंज़ूरी चाहिए।",
   "This server has reached its agent limit.": "इस सर्वर पर एजेंटों की सीमा पूरी हो गई है।",
   "Only the owner can manage the server’s agent limit.": "सर्वर की एजेंट सीमा सिर्फ़ मालिक तय कर सकते हैं।",
   "See the server’s agent limit": "सर्वर की एजेंट सीमा देखें",

@@ -495,6 +495,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.job("kernel.approved_call", approval::ApprovedCall);
     s.job("kernel.approval_expiry", approval::ApprovalExpiry);
     s.job(crate::forget::AGAIN, crate::forget::Again);
+    policy::defaults::register(s);
     let o = &mut s.ops;
 
     o.add(Op::read("workspaces.list", "List workspaces"), |c: Ctx, _: Empty| async move {

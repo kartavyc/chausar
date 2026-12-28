@@ -19,6 +19,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod agent_email;
+pub(crate) mod defaults;
 pub use agent_email::{AgentEmailAccess, AgentEmailGrant};
 
 pub(crate) const NO_PERMISSION: &str = "No standing permission covers this yet.";
@@ -647,6 +648,9 @@ fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, check_quota: bool) -> 
             && p.may_judge(q)
     };
     Ok(match by_level(q.autonomy, q.effect) {
+        Rule::Allow if defaults::asks(c, q.workspace_id, q.effect)? => {
+            say(Rule::Ask, None, "The approval setting for this workspace asks first.".into())
+        }
         Rule::Allow => say(Rule::Allow, None, "Part of its normal work.".into()),
         rule if q.effect == Effect::Admin => {
             say(rule, None, "Changing what Chausar may do always needs you.".into())
