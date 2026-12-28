@@ -235,14 +235,16 @@ export type Actor = {
 export type Add = {
   /** Another named API key on the service's own address. Mutually exclusive with a server or program. */
   service?: AccountService | null;
-  /** Model ID for a Chat Completions server that does not list its own models. */
+  /** Only for a custom server. Defaults to Chat Completions. */
+  protocol?: ServerProtocol | null;
+  /** Model ID for a custom server that does not list its own models. */
   manual_model?: string | null;
-  /** Test this advertised model before saving a Chat Completions server, keeping its full catalogue. */
+  /** Test this advertised model before saving a custom server, keeping its full catalogue. */
   test_model?: string | null;
   /** On the local host, use the tested model if this becomes the only connected AI and no usual AI was chosen. */
   use_as_first_default?: boolean;
   name: string;
-  /** The address of a server that speaks OpenAI's Chat Completions, such as https://example.com/v1. */
+  /** The server API root, including any version prefix, such as https://example.com/v1. */
   base_url?: string | null;
   key?: string | null;
   /** Or a program that speaks the Agent Client Protocol: its name or full path. */
@@ -3140,7 +3142,7 @@ export type Connect = {
   key?: string | null;
   /** Only if it is not at its usual address. */
   base_url?: string | null;
-  /** For a custom Chat Completions server only. An empty string restores discovery. */
+  /** For a custom server only. An empty string restores discovery. */
   manual_model?: string | null;
   /** The owner said yes to `reviewed_access`. Required for a provider with `before_connect`. */
   agreed?: boolean;
@@ -12920,6 +12922,8 @@ export type Provenance2 = {
 export type Provider = {
   /** Extra named key using that service's native protocol and locked address. */
   service?: AccountService | null;
+  /** The request format of a custom server. Existing servers use Chat Completions. */
+  protocol?: ServerProtocol | null;
   /** Owner-entered model instead of server discovery. */
   manual_model?: string | null;
   id: string;
@@ -15506,6 +15510,9 @@ export type ServerLogs = {
   id: string;
   lines?: number | null;
 };
+
+/** Wire format only. Custom servers keep their own address, catalogue and credential policy. */
+export type ServerProtocol = "chat_completions" | "responses" | "messages";
 
 export type ServerState = "answering" | "not_answering" | "other_version" | "refused";
 
