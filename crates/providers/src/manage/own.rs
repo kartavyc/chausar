@@ -23,6 +23,9 @@ pub struct Add {
     /// Test this advertised model before saving a Chat Completions server, keeping its full catalogue.
     #[serde(default)]
     pub test_model: Option<String>,
+    /// On the local host, use the tested model if this becomes the only connected AI and no usual AI was chosen.
+    #[serde(default)]
+    pub use_as_first_default: bool,
     pub name: String,
     /// The address of a server that speaks OpenAI's Chat Completions, such as https://example.com/v1.
     #[serde(default)]
@@ -81,6 +84,14 @@ impl Desk {
             }
             Some(_) => return Err(Error::invalid("Choose a listed model only for a custom server.")),
         };
+        if i.use_as_first_default {
+            if !c.is_host_owner() {
+                return Err(Error::new(Code::Denied, "Only the owner can choose the usual AI."));
+            }
+            if test_model.is_none() {
+                return Err(Error::invalid("Choose a model to test."));
+            }
+        }
         let name = i.service.map_or_else(|| name.to_string(), |s| format!("{} · {name}", s.label()));
         let server = i.args.is_empty() && i.hosts.is_empty();
         let reach = match (i.service, &base_url, &command) {
@@ -120,14 +131,15 @@ impl Desk {
             if store::list(tx)?.iter().any(|p| p.name.to_lowercase() == name.to_lowercase()) {
                 return Err(Error::conflict(
                     "There is already an AI with that name. Choose a different name.",
-                ));
+                )
+                .data(json!({"need":"different_name"})));
             }
             store::ensure(tx, &id, &name, listed.kind, &reach)
         })?;
         self.hub.add_backend(&id, &name, &reach.client_id, backend);
         let connect =
             Connect { id: id.clone(), key: i.key, base_url: None, manual_model: None, agreed: i.agreed };
-        let done = self.connect_with_model(c, connect, test_model).await;
+        let done = self.connect_with_model(c, connect, test_model, i.use_as_first_default).await;
         if done.is_err() {
             self.forget(c, &id).await?; // half added helps nobody
         }

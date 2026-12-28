@@ -6,8 +6,8 @@ use super::store::{self, Provider, ProviderKind, ProviderState, Reach};
 use super::usage::{self, Span, UsageRow};
 use super::{Desk, Look, roster, why};
 use crate::backend::*;
-use crate::fault;
 use crate::models;
+use crate::{fault, hub::Choice};
 use chausar_kernel::{Actor, ById, Code, Ctx, DONE, Done, Effect, Empty, Error, Op, Result, Secret, Setup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -130,7 +130,7 @@ impl Desk {
     }
 
     pub async fn connect(&self, c: &Ctx, i: Connect) -> Result<Provider> {
-        self.connect_with_model(c, i, None).await
+        self.connect_with_model(c, i, None, false).await
     }
 
     pub(super) async fn connect_with_model(
@@ -138,6 +138,7 @@ impl Desk {
         c: &Ctx,
         i: Connect,
         test_model: Option<String>,
+        use_as_first_default: bool,
     ) -> Result<Provider> {
         let p = c.read(|db| store::get(db, &i.id))?;
         let listed = self.listed(&p).ok_or_else(|| Error::not_found("provider", &i.id))?;
@@ -271,11 +272,12 @@ impl Desk {
         if let Some(id) = &test_model
             && (health.found != Found::Proven || !health.models.iter().any(|m| &m.id == id))
         {
-            return Err(Error::conflict("The server's model list changed. Check it and choose again."));
+            return Err(Error::conflict("The server's model list changed. Check it and choose again.")
+                .data(serde_json::json!({"need":"fresh_model_list"})));
         }
-        let proof = if let Some(model) = test_model {
+        let proof = if let Some(model) = &test_model {
             c.read(unchanged)?;
-            Some(Self::probe_selected(c, &workspace, &p.id, model, candidate).await?)
+            Some(Self::probe_selected(c, &workspace, &p.id, model.clone(), candidate).await?)
         } else if manual.is_some() || (p.reach.scoped && p.answered_at.is_some() && replacing) {
             Some(Self::probe(&c.k, &workspace, &p.id, manual.clone(), candidate).await?)
         } else {
@@ -317,6 +319,18 @@ impl Desk {
             if let Some(usage) = &proof {
                 store::outcome(tx, &p.id, Some(&reach.client_id), None)?;
                 super::usage::record(tx, usage)?;
+            }
+            // The first work that wakes on this connection must use the model that answered.
+            // Check the current choice inside the write, including any edits during the probe.
+            if use_as_first_default
+                && let Some(model) = &test_model
+                && store::choices(tx)?.default.is_none()
+                && store::get(tx, &p.id)?.default
+            {
+                store::set_default(
+                    tx,
+                    &Choice { provider_id: Some(p.id.clone()), model: Some(model.clone()), effort: None },
+                )?;
             }
             Ok(())
         })?;

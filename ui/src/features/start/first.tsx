@@ -3,7 +3,8 @@ import { SpecialistPicker } from "@/features/specialists/picker";
 import { Example } from "./example";
 import { WelcomeInvites } from "@/shell/join";
 import { Choices } from "./choices";
-import { LocalModelOffer } from "./local-model";
+import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
+import { useLocalSetup } from "./local-review";
 import { useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
@@ -24,9 +25,14 @@ export function useFirstStart(): boolean | undefined {
   // Connecting an AI is the owner's. Somebody who may not is never held at this page.
   const role = useRole();
   const may = useMay("providers.connect");
+  const localSetup = useLocalSetupAvailable();
+  const { attempt } = useLocalSetup();
   if (role === undefined) return undefined;
   if (!may) return false;
-  if (!has || started || query.error) return false;
+  if (!has || started) return false;
+  // The provider list can already show a reply while the usual model is being confirmed.
+  if (localSetup && attempt) return true;
+  if (query.error) return false;
   if (!query.data) return undefined;
   return !list.some((p) => hasAnswered(p) && !asking[p.id]);
 }

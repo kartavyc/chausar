@@ -37,13 +37,17 @@ export const hi = {
   "Connection name": "कनेक्शन का नाम",
   "The test sends one short message without your chats or files. The server may load the model or send the test online. Check the model’s memory needs and whether it can use tools.":
     "जाँच में एक छोटा संदेश जाता है। आपकी बातचीत या फ़ाइलें उसमें शामिल नहीं होतीं। सर्वर मॉडल को लोड कर सकता है या जाँच का संदेश इंटरनेट पर भेज सकता है। देखें कि मॉडल को कितनी मेमोरी चाहिए और क्या वह औज़ार इस्तेमाल कर सकता है।",
-  "You can choose the usual model in AI settings.":
-    "आम तौर पर इस्तेमाल होने वाला मॉडल आप AI की सेटिंग में चुन सकते हैं।",
+  "If this is your first connection, the tested model becomes your usual AI.":
+    "अगर यह आपका पहला कनेक्शन है, तो जाँचा गया मॉडल आपका डिफ़ॉल्ट AI बन जाएगा।",
+  "Confirming your usual model…": "आपके डिफ़ॉल्ट मॉडल की पुष्टि हो रही है…",
+  "{name} is your usual model": "{name} आपका डिफ़ॉल्ट मॉडल है",
   "Test and connect": "परखें और जोड़ें",
   "Test again": "फिर परखें",
   "Check the addresses again and choose a model from the new list.": "पते फिर जाँचें और नई सूची से मॉडल चुनें।",
   "Chausar could not confirm the connection. Review AI settings before trying again.":
     "Chausar कनेक्शन की पुष्टि नहीं कर सका। दोबारा कोशिश करने से पहले AI की सेटिंग देखें।",
+  "The model answered. Review your usual AI in settings before starting work.":
+    "मॉडल ने जवाब दिया। काम शुरू करने से पहले सेटिंग में अपना डिफ़ॉल्ट AI देखें।",
   "Review AI settings": "AI की सेटिंग देखें",
   "This address requires a key. Use AI settings to connect with a key.":
     "इस पते के लिए कुंजी चाहिए। कुंजी से जुड़ने के लिए AI की सेटिंग खोलें।",

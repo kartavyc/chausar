@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-q
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { LocalServer, ModelInfo, Provider } from "@/contracts";
+import type { Choices, LocalServer, ModelInfo, Provider } from "@/contracts";
 import { EngineError } from "@/engine";
+import { useFirstStart } from "@/features/start/first";
 import { LocalModelOffer } from "@/features/start/local-model";
 import { prefs } from "@/kit/prefs";
 import { Document, type Element, dispatch } from "./fake-dom";
@@ -15,19 +16,24 @@ const session = vi.hoisted(() => ({
   url: "http://127.0.0.1:43119",
   workspace: "fixture-workspace",
   missing: "",
+  list: [] as Provider[],
   call: vi.fn(),
 }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
   useHas: (op: string) => op !== session.missing,
   useStatus: () => ({ state: session.online ? "online" : "connecting" }),
-  useOp: () => ({ data: { host_owner: session.host } }),
+  useOp: (op: string) => ({ data: op === "providers.list" ? session.list : { host_owner: session.host } }),
+  useCall: () => session.call,
   useWorkspace: () => ({ id: session.workspace, name: "Fixture workspace" }),
   useCurrentServer: () => ({ url: session.url }),
   useAction: (op: string, options: { onSuccess?: () => void }) =>
     useMutation({ mutationFn: (input: unknown) => session.call(op, input), onSuccess: options.onSuccess }),
 }));
-vi.mock("@/shell/role", () => ({ useMay: () => session.mayAdd }));
+vi.mock("@/shell/role", () => ({
+  useMay: () => session.mayAdd,
+  useRole: () => (session.online ? "owner" : undefined),
+}));
 
 class SelectDocument extends Document {
   override createElement(tag: string) {
@@ -50,17 +56,18 @@ const model: ModelInfo = {
   is_default: false,
   capabilities: { tools: false, images: false, steer: false, reasoning: false },
 };
+const otherModel = { ...model, id: "fixture-other", name: "Another model", is_default: true };
 const ollama: LocalServer = {
   name: "Ollama",
   base_url: "http://127.0.0.1:11434/v1",
   status: "available",
-  models: [model],
+  models: [otherModel, model],
 };
 const studio: LocalServer = {
   name: "LM Studio",
   base_url: "http://127.0.0.1:1234/v1",
   status: "available",
-  models: [model],
+  models: [otherModel, model],
 };
 const saved: Provider = {
   id: "provider-fixture",
@@ -70,17 +77,20 @@ const saved: Provider = {
   connected: true,
   default: true,
   custom: true,
-  models: [model],
+  models: [otherModel, model],
   limits: [],
   hosts: [],
   answered_at: 1,
   works_here: true,
 };
+const choices: Choices = { default: { provider_id: saved.id, model: model.id }, fallback: [] };
 
 const before = prefs.get();
 let container: Element;
 let root: ReturnType<typeof createRoot>;
 let client: QueryClient;
+let run = 0;
+let storage: Map<string, string>;
 const ready = vi.fn();
 const review = vi.fn();
 
@@ -90,17 +100,26 @@ beforeEach(() => {
     host: true,
     online: true,
     url: "http://127.0.0.1:43119",
-    workspace: "fixture-workspace",
+    workspace: `fixture-workspace-${++run}`,
     missing: "",
+    list: [],
   });
-  session.call.mockReset();
+  session.call.mockReset().mockImplementation((op: string) => {
+    if (op === "providers.choices") return Promise.resolve(choices);
+    throw new Error(`Unexpected operation ${op}`);
+  });
   ready.mockReset();
   review.mockReset();
-  prefs.set({ ...before, language: "en" });
+  prefs.set({ ...before, language: "en", lookedAround: [] });
   const doc = new SelectDocument();
   doc.defaultView = { document: doc, HTMLIFrameElement: class {}, __CHAUSAR__: { url: session.url } };
   vi.stubGlobal("document", doc);
   vi.stubGlobal("window", doc.defaultView);
+  storage = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "fetch",
@@ -119,11 +138,17 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+function Startup() {
+  const needed = useFirstStart();
+  if (needed === undefined) return null;
+  return needed ? <LocalModelOffer onReady={ready} onReview={review} /> : <h1>Home</h1>;
+}
+
 const render = () =>
   act(() =>
     root.render(
       <QueryClientProvider client={client}>
-        <LocalModelOffer onReady={ready} onReview={review} />
+        <Startup />
       </QueryClientProvider>,
     ),
   );
@@ -151,6 +176,7 @@ it.each([
   { url: "http://127.0.0.1:43120" },
   { missing: "providers.find_local_servers" },
   { missing: "providers.add" },
+  { missing: "providers.choices" },
 ])("withholds the check from an ineligible session %j", async (change) => {
   Object.assign(session, change);
   await render();
@@ -160,7 +186,11 @@ it.each([
 
 it("lists existing models on request and tests only the selected address and model on form submit", async () => {
   const test = Promise.withResolvers<Provider>();
-  session.call.mockResolvedValueOnce([ollama, studio]).mockReturnValueOnce(test.promise);
+  const confirm = Promise.withResolvers<Choices>();
+  session.call
+    .mockResolvedValueOnce([ollama, studio])
+    .mockReturnValueOnce(test.promise)
+    .mockReturnValueOnce(confirm.promise);
   await render();
   expect(container.textContent).toContain("without signing in");
   expect(session.call).not.toHaveBeenCalled();
@@ -182,11 +212,23 @@ it("lists existing models on request and tests only the selected address and mod
     name: "LM Studio server",
     base_url: studio.base_url,
     test_model: model.id,
+    use_as_first_default: true,
   });
   expect(ready).not.toHaveBeenCalled();
+  const marker = () => storage.get("chausar.start.local-model-review");
+  expect(marker()).toContain('"outcome":"pending"');
   await act(() => test.resolve(saved));
+  session.list = [saved];
+  await render();
+  await settle();
+  expect(session.call).toHaveBeenLastCalledWith("providers.choices", {});
+  expect(container.textContent).toContain("Confirming your usual model");
+  expect(ready).not.toHaveBeenCalled();
+  await act(() => confirm.resolve(choices));
   await settle();
   expect(ready).toHaveBeenCalledOnce();
+  expect(container.textContent).toBe("Home");
+  expect(marker()).not.toContain(`fixture-workspace-${run}`);
 });
 
 it("recovers from a failed check and explains empty, inaccessible, and invalid lists in Hindi", async () => {
@@ -229,6 +271,7 @@ it("requires a fresh selection after the server catalogue changes and allows an 
       new EngineError({
         code: "conflict",
         message: "The server's model list changed. Check it and choose again.",
+        data: { need: "fresh_model_list" },
       }),
     )
     .mockResolvedValueOnce([studio])
@@ -257,30 +300,115 @@ it("requires a fresh selection after the server catalogue changes and allows an 
   expect(ready).toHaveBeenCalledOnce();
 });
 
-it("requires review for an uncertain test and discards the catalogue on workspace changes", async () => {
-  session.call.mockResolvedValueOnce([studio]);
+it("lets the owner correct a duplicate name without checking the model list again", async () => {
+  session.call
+    .mockResolvedValueOnce([studio])
+    .mockRejectedValueOnce(
+      new EngineError({
+        code: "conflict",
+        message: "There is already an AI with that name. Choose a different name.",
+        data: { need: "different_name" },
+      }),
+    )
+    .mockResolvedValueOnce(saved);
   await render();
   await click("Check local addresses");
   await settle();
   await select(studio);
-  session.workspace = "other-fixture-workspace";
+  await submit();
+  await settle();
+  const input = find("INPUT");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(container.textContent).toContain("Choose a different name.");
+  expect(container.textContent).not.toContain("choose a model from the new list");
+  expect(find("SELECT").getAttribute("disabled")).toBeNull();
+  // React uses keyboard events for input changes when its test document has no native input event.
+  Object.assign(input, { type: "text", attachEvent() {}, detachEvent() {} });
+  await act(() => {
+    dispatch(container, input, "focusin");
+    Object.assign(input, { value: "Fixture studio connection" });
+    dispatch(container, input, "keyup", { key: "n" });
+    dispatch(container, input, "focusout");
+  });
+  await submit();
+  await settle();
+  expect(session.call.mock.calls[2]).toEqual([
+    "providers.add",
+    expect.objectContaining({ name: "Fixture studio connection", test_model: model.id }),
+  ]);
+  expect(session.call.mock.calls.filter(([op]) => op === "providers.find_local_servers")).toHaveLength(1);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { provider_id: "existing-fixture", model: model.id },
+  { provider_id: saved.id, model: otherModel.id },
+  undefined,
+])("keeps first start open when the usual model is unconfirmed %j", async (usual) => {
+  session.call.mockResolvedValueOnce([studio]).mockResolvedValueOnce(saved);
+  if (usual) session.call.mockResolvedValueOnce({ default: usual, fallback: [] });
+  else session.call.mockRejectedValueOnce(new EngineError({ code: "unavailable", message: "Disconnected." }));
   await render();
-  expect(find("SELECT")).toBeUndefined();
-  expect(session.call).toHaveBeenCalledTimes(1);
-  session.call
-    .mockResolvedValueOnce([ollama])
-    .mockRejectedValueOnce(new EngineError({ code: "uncertain", message: "It did not answer in time." }));
   await click("Check local addresses");
   await settle();
-  await select(ollama);
+  await select(studio);
   await submit();
+  session.list = [saved];
+  await render();
   await settle();
-  expect(button("Test and connect").getAttribute("disabled")).not.toBeNull();
+  expect(session.call.mock.calls.map(([op]) => op)).toEqual([
+    "providers.find_local_servers",
+    "providers.add",
+    "providers.choices",
+  ]);
+  expect(ready).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Review your usual AI in settings before starting work.");
+  await click("Review AI settings");
+  expect(review).toHaveBeenCalledOnce();
+});
+
+it("keeps a pending and then uncertain test locked on reconnect for the same engine and workspace", async () => {
+  const pending = Promise.withResolvers<Provider>();
+  session.call.mockResolvedValueOnce([studio]).mockReturnValueOnce(pending.promise);
+  await render();
+  await click("Check local addresses");
+  await settle();
+  await select(studio);
   await submit();
-  expect(session.call).toHaveBeenCalledTimes(3);
+  session.online = false;
+  await render();
+  session.online = true;
+  session.list = [saved];
+  await render();
+  expect(button("Review AI settings")).toBeDefined();
+  expect(button("Check local addresses").getAttribute("disabled")).not.toBeNull();
+  expect(find("SELECT")).toBeUndefined();
+  await act(() =>
+    pending.reject(new EngineError({ code: "uncertain", message: "It did not answer in time." })),
+  );
+  await settle();
+  expect(storage.get("chausar.start.local-model-review")).toContain('"outcome":"connection"');
+  const { workspace, url } = session;
+  session.list = [];
+  session.workspace = `${workspace}-other`;
+  await render();
+  expect(button("Review AI settings")).toBeUndefined();
+  expect(button("Check local addresses").getAttribute("disabled")).toBeNull();
+  session.workspace = workspace;
+  session.url = "http://127.0.0.1:43120";
+  Object.assign(window.__CHAUSAR__!, { url: session.url });
+  await render();
+  expect(button("Review AI settings")).toBeUndefined();
+  expect(button("Check local addresses").getAttribute("disabled")).toBeNull();
+  session.url = url;
+  Object.assign(window.__CHAUSAR__!, { url });
+  await render();
+  expect(button("Check local addresses").getAttribute("disabled")).not.toBeNull();
+  expect(session.call).toHaveBeenCalledTimes(2);
   expect(ready).not.toHaveBeenCalled();
   await click("Review AI settings");
   expect(review).toHaveBeenCalledOnce();
+  expect(button("Check local addresses").getAttribute("disabled")).not.toBeNull();
 });
 
 it("ignores a late successful test after leaving the workspace that requested it", async () => {
@@ -297,7 +425,7 @@ it("ignores a late successful test after leaving the workspace that requested it
   await settle();
   expect(find("SELECT")).toBeUndefined();
   expect(ready).not.toHaveBeenCalled();
-  expect(session.call).toHaveBeenCalledTimes(2);
+  expect(session.call).toHaveBeenCalledTimes(3);
 });
 
 it("asks for review when a reply does not establish that the selected model can be used", async () => {

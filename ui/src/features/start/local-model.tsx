@@ -1,55 +1,63 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { LocalServer } from "@/contracts";
-import { useAction, useCurrentServer, useHas, useWorkspace } from "@/engine";
+import { asError, useAction, useCall, useHas } from "@/engine";
 import { ScopeNote } from "@/features/ai/accounts";
 import { works } from "@/features/ai/ask";
 import { useLocalServerDiscovery } from "@/features/ai/local-server-discovery";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import { Button, ErrorNote, Field, Input, toast } from "@/kit";
 import { useMay } from "@/shell/role";
+import { beginLocalTest, finishLocalTest, useLocalSetup } from "./local-review";
 
 type Next = { onReady: () => void; onReview: () => void };
 
-export function LocalModelOffer(next: Next) {
-  const find = useHas("providers.find_local_servers");
-  const add = useHas("providers.add");
-  return find && add ? <HostOffer {...next} /> : null;
-}
-
-function HostOffer(next: Next) {
+export function useLocalSetupAvailable() {
   const discover = useLocalServerDiscovery();
+  const add = useHas("providers.add");
+  const choices = useHas("providers.choices");
   const mayAdd = useMay("providers.add");
-  const server = useCurrentServer();
-  const workspace = useWorkspace();
-  return discover && mayAdd ? (
-    <LocalModelForm key={JSON.stringify([server.url, workspace.id])} {...next} />
-  ) : null;
+  return discover && add && choices && mayAdd;
 }
 
-function LocalModelForm({ onReady, onReview }: Next) {
+export function LocalModelOffer(next: Next) {
+  const available = useLocalSetupAvailable();
+  const setup = useLocalSetup();
+  return available ? <LocalModelForm key={setup.scope} {...next} {...setup} /> : null;
+}
+
+function LocalModelForm({ onReady, onReview, scope, attempt }: Next & ReturnType<typeof useLocalSetup>) {
   const id = useId();
   const client = useQueryClient();
+  const call = useCall();
   const [selection, select] = useState("");
   const [name, rename] = useState("");
   const inFlight = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const scan = useAction("providers.find_local_servers", { quiet: true });
   const add = useAction("providers.add", {
     quiet: true,
     onSuccess: () => void client.invalidateQueries({ queryKey: ["providers.list"] }),
   });
-  const busy = scan.isPending || add.isPending;
+  const testing = attempt?.outcome === "pending" && (add.isPending || add.isSuccess);
+  const busy = scan.isPending || testing;
   const servers = scan.data ?? [];
   const available = servers.filter((server) => server.status === "available" && server.models.length);
   const options = available.flatMap((server) =>
     server.models.map((model) => ({ server, model, value: JSON.stringify([server.base_url, model.id]) })),
   );
   const chosen = options.find((option) => option.value === selection);
-  const stale = add.error?.code === "conflict" || add.error?.code === "auth_required";
-  const confirmed =
-    add.data && works(add.data) && add.data.models.some((m) => m.id === add.variables?.test_model);
-  const review = (add.isSuccess && !confirmed) || add.error?.code === "uncertain";
-  const locked = add.isSuccess || review;
+  const stale = add.error?.get("need") === "fresh_model_list" || add.error?.code === "auth_required";
+  const duplicate = add.error?.get("need") === "different_name" ? add.error : null;
+  const review = attempt && !testing;
+  const locked = Boolean(attempt) || add.isSuccess;
 
   const search = () => {
     if (inFlight.current || locked) return;
@@ -58,6 +66,46 @@ function LocalModelForm({ onReady, onReview }: Next) {
     rename("");
     add.reset();
     scan.mutate({}, { onSettled: () => (inFlight.current = false) });
+  };
+
+  const test = async () => {
+    if (inFlight.current || stale || duplicate || locked || !chosen || !name.trim()) return;
+    const attemptId = beginLocalTest(scope);
+    if (!attemptId) return;
+    inFlight.current = true;
+    const model = chosen.model.id;
+    const input = {
+      name: name.trim(),
+      base_url: chosen.server.base_url,
+      test_model: model,
+      use_as_first_default: true,
+    };
+    try {
+      const saved = await add.mutateAsync(input);
+      if (!works(saved) || !saved.models.some((entry) => entry.id === model)) {
+        finishLocalTest(scope, attemptId, "connection");
+        return;
+      }
+      const choices = await call("providers.choices", {}).catch(() => undefined);
+      const usual = choices?.default;
+      if (usual?.provider_id !== saved.id || usual.model !== model) {
+        finishLocalTest(scope, attemptId, "usual");
+        return;
+      }
+      if (finishLocalTest(scope, attemptId) && mounted.current) {
+        toast(t("{name} is your usual model", { name: model }));
+        onReady();
+      }
+    } catch (error) {
+      const code = asError(error).code;
+      if (code === "uncertain" || code === "timeout" || code === "cancelled" || code === "internal") {
+        finishLocalTest(scope, attemptId, "connection");
+      } else {
+        finishLocalTest(scope, attemptId);
+      }
+    } finally {
+      inFlight.current = false;
+    }
   };
 
   return (
@@ -75,12 +123,13 @@ function LocalModelForm({ onReady, onReview }: Next) {
           "Checking only reads model lists at the default addresses. Chausar leaves starting the server and downloading models to you.",
         )}
       </p>
-      <Button kind="primary" busy={scan.isPending} disabled={add.isPending || locked} onClick={search}>
+      <Button kind="primary" busy={scan.isPending} disabled={locked} onClick={search}>
         {scan.data || scan.error ? t("Check again") : t("Check local addresses")}
       </Button>
       <div role="status" className="text-sm text-fg2 empty:m-0!">
         {scan.isPending && t("Checking local addresses…")}
         {add.isPending && t("Asking it one short question")}
+        {testing && add.isSuccess && t("Confirming your usual model…")}
         {!busy &&
           scan.isSuccess &&
           !chosen &&
@@ -105,20 +154,7 @@ function LocalModelForm({ onReady, onReview }: Next) {
           className="flex min-w-0 flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (inFlight.current || stale || locked || !chosen || !name.trim()) return;
-            inFlight.current = true;
-            const model = chosen.model.id;
-            add.mutate(
-              { name: name.trim(), base_url: chosen.server.base_url, test_model: model },
-              {
-                onSuccess: (saved) => {
-                  if (!works(saved) || !saved.models.some((entry) => entry.id === model)) return;
-                  toast(t("{name} answered", { name: model }));
-                  onReady();
-                },
-                onSettled: () => (inFlight.current = false),
-              },
-            );
+            void test();
           }}
         >
           <label htmlFor={`${id}-model`} className="font-medium">
@@ -152,12 +188,18 @@ function LocalModelForm({ onReady, onReview }: Next) {
           </select>
           {chosen && (
             <>
-              <Field label={t("Connection name")}>
+              <Field
+                label={t("Connection name")}
+                error={duplicate && <span role="alert">{said(duplicate.message)}</span>}
+              >
                 <Input
                   value={name}
                   maxLength={60}
                   disabled={busy || locked}
-                  onChange={(e) => rename(e.target.value)}
+                  onChange={(e) => {
+                    rename(e.target.value);
+                    if (duplicate) add.reset();
+                  }}
                 />
               </Field>
               <p className="text-sm text-fg2">
@@ -166,20 +208,22 @@ function LocalModelForm({ onReady, onReview }: Next) {
                 )}
               </p>
               <ScopeNote />
-              <p className="text-sm text-fg2">{t("You can choose the usual model in AI settings.")}</p>
+              <p className="text-sm text-fg2">
+                {t("If this is your first connection, the tested model becomes your usual AI.")}
+              </p>
               <Button
                 className="self-start"
                 type="submit"
-                busy={add.isPending}
-                disabled={stale || locked || !name.trim()}
+                busy={testing}
+                disabled={stale || Boolean(duplicate) || locked || !name.trim()}
               >
-                {add.error && !stale && !review ? t("Test again") : t("Test and connect")}
+                {add.error && !stale && !review && !duplicate ? t("Test again") : t("Test and connect")}
               </Button>
             </>
           )}
         </form>
       )}
-      {add.error && <ErrorNote error={add.error} />}
+      {add.error && !duplicate && <ErrorNote error={add.error} />}
       {stale && (
         <p className="text-sm text-fg2">
           {t("Check the addresses again and choose a model from the new list.")}
@@ -187,7 +231,11 @@ function LocalModelForm({ onReady, onReview }: Next) {
       )}
       {review && (
         <div className="space-y-2 text-sm text-fg2" role="alert">
-          <p>{t("Chausar could not confirm the connection. Review AI settings before trying again.")}</p>
+          <p>
+            {attempt.outcome === "usual"
+              ? t("The model answered. Review your usual AI in settings before starting work.")
+              : t("Chausar could not confirm the connection. Review AI settings before trying again.")}
+          </p>
           <Button onClick={onReview}>{t("Review AI settings")}</Button>
         </div>
       )}
