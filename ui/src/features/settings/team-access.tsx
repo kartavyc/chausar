@@ -1,9 +1,11 @@
 import { useState } from "react";
 import type { Device, DeviceTeam, PendingPairing, Workspace } from "@/contracts";
-import { useAction, useHas } from "@/engine";
+import { useAction, useHas, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Time, confirm, useNow } from "@/kit";
+import { useOwner } from "@/shell/role";
 import { ChangeWorkspaces } from "./device-workspaces";
+import { TeamRemoval, type TeamRemovalTarget } from "./team-removal";
 import { sameAccess } from "./team-setup";
 
 export type ExtraDevice = { team: string; personal: string; shared: string; name: string; source: string };
@@ -18,7 +20,13 @@ type Props = {
 /** Names are labels. Never silently infer that an old device with a matching label belongs here. */
 export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) {
   const supported = useHas("devices.confirm_team_device");
+  const owner = useOwner();
+  const workspace = useWorkspace();
+  const { data: operations } = useOperations();
+  const removalSupported =
+    operations?.has("devices.preview_remove_team_member") && operations.has("devices.remove_team_member");
   const [editing, set] = useState<Device>();
+  const [removing, setRemoving] = useState<TeamRemovalTarget>();
   const approve = useAction("devices.confirm_team_device");
   const now = useNow(true);
   if (!supported || !teams.length) return null;
@@ -44,6 +52,13 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
             personal = room(id);
           const readers = devices.filter((d) => !d.revoked_at && d.role !== "owner" && grant(d, id));
           const legacy = readers.filter((d) => d.team_room !== id);
+          const removable =
+            owner &&
+            removalSupported &&
+            shared?.id === workspace.id &&
+            readers.some(
+              (d) => !d.directory_managed && d.team_room === id && d.workspaces?.includes(shared.id),
+            );
           const sponsor = readers.find(
             (d) => d.role === "member" && d.team_room === id && grant(d, team.shared_id),
           );
@@ -61,16 +76,26 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
                   <h4 className="font-semibold">{personal?.name ?? name}</h4>
                   <p className="text-sm text-fg2">{shared?.name}</p>
                 </div>
-                {sponsor && shared && personal && !legacy.length && !waiting.length && (
-                  <Button
-                    size="sm"
-                    onClick={() =>
-                      add({ team: team.id, name, personal: id, shared: team.shared_id, source: sponsor.id })
-                    }
-                  >
-                    {t("Add another device for {name}", { name })}
-                  </Button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {sponsor && shared && personal && !legacy.length && !waiting.length && (
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        add({ team: team.id, name, personal: id, shared: team.shared_id, source: sponsor.id })
+                      }
+                    >
+                      {t("Add another device for {name}", { name })}
+                    </Button>
+                  )}
+                  {removable && (
+                    <Button
+                      size="sm"
+                      onClick={() => setRemoving({ workspace_id: workspace.id, personal_id: id, name })}
+                    >
+                      {t("Review removal of {name} from this workspace", { name })}
+                    </Button>
+                  )}
+                </div>
               </div>
               {!!legacy.length && (
                 <p role="alert" className="text-sm font-medium text-fail">
@@ -142,6 +167,9 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
         }),
       )}
       {editing && <ChangeWorkspaces d={editing} onClose={() => set(undefined)} />}
+      {owner !== false && removalSupported && removing?.workspace_id === workspace.id && (
+        <TeamRemoval target={removing} close={() => setRemoving(undefined)} />
+      )}
     </section>
   );
 }

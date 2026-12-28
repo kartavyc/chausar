@@ -110,6 +110,10 @@ export const hi: Words = {
   "This role's effect on devices changed. Review the removal again.":
     "डिवाइस पर इस भूमिका का असर बदल गया है। इसे हटाने की फिर से समीक्षा करें।",
   "This custom role changed. Review it again.": "यह कस्टम भूमिका बदल गई है। इसकी फिर से समीक्षा करें।",
+  "Team access changed. Review the current devices and invitations.":
+    "टीम की पहुँच बदल गई है। मौजूदा डिवाइस और निमंत्रण की फिर से समीक्षा करें।",
+  "Review removing a teammate": "टीम सदस्य को हटाने की समीक्षा करें",
+  "Remove a teammate from this workspace": "टीम सदस्य को इस कार्यक्षेत्र से हटाएँ",
   "Give the custom role a name of up to 80 characters.": "कस्टम भूमिका को 80 अक्षरों तक का नाम दें।",
   "A custom role in this workspace already has that name.": "इस कार्यक्षेत्र में उस नाम की कस्टम भूमिका पहले से है।",
   "Choose a linked member device for this custom role.": "इस कस्टम भूमिका के लिए सदस्य का कोई जुड़ा डिवाइस चुनें।",

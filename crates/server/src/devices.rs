@@ -21,6 +21,7 @@ pub(crate) mod scim;
 mod sign_out;
 pub(crate) mod task_people;
 pub(crate) mod team_access;
+mod team_removal;
 pub(crate) mod teams;
 
 use crate::guard::RateLimit;
@@ -387,6 +388,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     teams::register(s);
     integration_policy::register(s);
     team_access::register(s);
+    team_removal::register(s, sessions.clone());
     audience::register(s);
     direct::register(s);
     s.provide(Arc::new(chausar_kernel::kernel::ChatReaders(task_people::reader)));

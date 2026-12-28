@@ -47,6 +47,26 @@ export const hi = {
   "This closes the offer to rename {workspace}.": "इससे {workspace} का नाम बदलने का प्रस्ताव बंद हो जाएगा।",
   "Decline offer": "प्रस्ताव ठुकराएँ",
   "Team member device": "टीम सदस्य का डिवाइस",
+  "Review removal of {name} from this workspace": "{name} को इस कार्यक्षेत्र से हटाने की समीक्षा करें",
+  "Remove {name} from this workspace?": "{name} को इस कार्यक्षेत्र से हटाएँ?",
+  "Remove teammate from workspace": "टीम सदस्य को कार्यक्षेत्र से हटाएँ",
+  "Retry reviewed removal": "समीक्षा की गई कार्रवाई फिर से आज़माएँ",
+  "Checking team access…": "टीम की पहुँच जाँची जा रही है…",
+  "{name} was removed from {workspace}.": "{name} को {workspace} से हटा दिया गया।",
+  "Team access changed. Review the current devices and invitations.":
+    "टीम की पहुँच बदल गई है। मौजूदा डिवाइस और निमंत्रण की फिर से समीक्षा करें।",
+  "Chausar did not receive a reply. You can retry this same reviewed removal.":
+    "Chausar को जवाब नहीं मिला। आप समीक्षा की गई वही कार्रवाई फिर से आज़मा सकते हैं।",
+  "Could not check the team removal. Review again to continue.":
+    "टीम सदस्य को हटाने की कार्रवाई की पुष्टि नहीं हो पाई। आगे बढ़ने के लिए फिर से समीक्षा करें।",
+  "All listed devices will lose access to this workspace. Their open connections will close, and they can reconnect to their other workspaces.":
+    "सूची में दिए गए सभी डिवाइस इस कार्यक्षेत्र की पहुँच खो देंगे। उनके खुले कनेक्शन बंद हो जाएँगे और वे अपने दूसरे कार्यक्षेत्रों से फिर जुड़ सकेंगे।",
+  "Confirmed devices losing access": "पुष्टि किए गए डिवाइस जिनकी पहुँच हटेगी",
+  "Unused invitations to cancel": "इस्तेमाल न किए गए निमंत्रण जो रद्द होंगे",
+  "Unnamed invitation": "बिना नाम का निमंत्रण",
+  Expires: "समाप्ति",
+  "No unused invitations for this teammate in this workspace.":
+    "इस कार्यक्षेत्र में इस टीम सदस्य का कोई इस्तेमाल न किया गया निमंत्रण नहीं है।",
   "Verified email account": "सत्यापित ईमेल खाता",
   "Review naming offer": "नाम बदलने के प्रस्ताव की समीक्षा करें",
   "Connect a confirmed team member device before offering naming control.":
