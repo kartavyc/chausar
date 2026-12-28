@@ -4421,6 +4421,10 @@
       "crate": "business"
     },
     {
+      "text": "Choose one agent and a valid scope for this email rule.",
+      "crate": "kernel"
+    },
+    {
       "text": "Choose one agent and share a shorter page excerpt.",
       "crate": "agents"
     },
@@ -5383,6 +5387,10 @@
     {
       "text": "Create a customer or lead",
       "crate": "business"
+    },
+    {
+      "text": "Create a new rule for this email permission.",
+      "crate": "kernel"
     },
     {
       "text": "Create a record",
@@ -11073,6 +11081,10 @@
       "crate": "workflows"
     },
     {
+      "text": "Only the owner can save this email permission.",
+      "crate": "kernel"
+    },
+    {
       "text": "Only the owner can say yes to a plan.",
       "crate": "agents"
     },
@@ -13347,6 +13359,10 @@
     {
       "text": "Remove the recording of tab {v}",
       "crate": "browser"
+    },
+    {
+      "text": "Remove this email permission before replacing it.",
+      "crate": "kernel"
     },
     {
       "text": "Remove this token account and add another to change its sign-in.",
@@ -21099,6 +21115,10 @@
     {
       "text": "This agent’s browser profile is unavailable.",
       "crate": "browser"
+    },
+    {
+      "text": "This agent’s email permission changed. Review the email before sending.",
+      "crate": "kernel"
     },
     {
       "text": "This agent’s memory limit has been reached.",

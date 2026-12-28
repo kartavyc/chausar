@@ -12013,12 +12013,20 @@ export type PolicyInput = {
   enabled?: boolean;
 };
 
+export type PolicyRemove = {
+  id: string;
+  /** Remove only a permission created for this agent's email settings. */
+  agent_email_for?: string | null;
+};
+
 export type PolicySave = {
   /** Leave out to create a new one. */
   id?: string | null;
   policy?: PolicyInput | null;
   /** `playbook:<id>` when a playbook the owner installed brings it. Only the owner's own side may say so; otherwise it is recorded under whoever saved it. */
   origin?: string | null;
+  /** Save a reviewed inbox email rule for one agent. */
+  agent_email?: boolean;
 };
 
 export type PolicySave2 = {
@@ -22235,7 +22243,7 @@ export interface Ops {
   /** List standing permissions (read) */
   "permissions.list": { input: Empty; output: Policy[] };
   /** Remove a standing permission (admin) */
-  "permissions.remove": { input: ById; output: Done };
+  "permissions.remove": { input: PolicyRemove; output: Done };
   /** Save a standing permission (admin) */
   "permissions.save": { input: PolicySave; output: Policy };
   /** Abandon an unverified phone attempt (write) */
