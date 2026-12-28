@@ -101,3 +101,96 @@ test("the owner orders reviewers and an unavailable primary leaves the backup in
   await expect(page.getByText("अपने आप होने वाले कामों की समीक्षा बंद है।")).toBeVisible();
   expect(await app.call("settings.get", setting, ws)).toBeNull();
 });
+
+for (const scenario of ["ask", "exhausted"] as const) {
+  test(`automatic review ${scenario} leaves the folder for the owner to decide`, async ({
+    reviewApp: app,
+    page,
+  }) => {
+    const agentModel = "gpt-4.1";
+    const folder = `fictional-folder-${scenario}`;
+    const prompt = `Request folder for ${scenario}`;
+    const ws = await app.workspace(`Review ${scenario} workshop`);
+    app.ai.models = [reviewModel, backupModel, agentModel];
+    await app.call("providers.detect", { id: reviewProvider }, ws);
+    await app.call(
+      "settings.set",
+      {
+        ...setting,
+        value: {
+          reviewers: [
+            { provider_id: reviewProvider, model: reviewModel },
+            { provider_id: reviewProvider, model: backupModel },
+          ],
+          daily_limit_cents: 100,
+        },
+      },
+      ws,
+    );
+    const chat = (await app.call("conversations.create", { title: "Folder request" }, ws)) as Conversation;
+    await app.call(
+      "agents.update",
+      { id: chat.agent_ids[0], provider_id: reviewProvider, model: agentModel, autonomy: "prepare" },
+      ws,
+    );
+    app.ai.refused = scenario === "exhausted" ? [reviewModel, backupModel] : [];
+    app.ai.asked = [];
+    let reviews = 0;
+    app.ai.turns.push(
+      {
+        when: "folder_create",
+        steps: [() => ({ text: JSON.stringify({ decision: reviews++ === 0 ? "ask" : "allow" }) })],
+      },
+      {
+        when: prompt,
+        steps: [
+          () => ({ tool: { name: "files.mkdir", input: { path: folder } } }),
+          () => ({ text: "Folder request finished." }),
+        ],
+      },
+    );
+    await app.call("messages.send", { conversation_id: chat.id, text: prompt }, ws);
+
+    const decisions = async () =>
+      ((await app.call("permissions.decisions", {}, ws)) as { tool: string; review?: unknown }[]).filter(
+        (decision) => decision.tool === "files.mkdir" && decision.review,
+      );
+    await expect
+      .poll(async () => (await decisions())[0]?.review)
+      .toMatchObject({
+        attempts: scenario === "ask" ? ["ask"] : ["unavailable", "unavailable"],
+        outcome: scenario === "ask" ? "asked" : "exhausted",
+      });
+    const pending = async () =>
+      (await app.call("approvals.list", { state: "pending" }, ws)) as {
+        tool: string;
+        state: string;
+        input: { path?: string };
+      }[];
+    await expect
+      .poll(pending)
+      .toEqual([
+        expect.objectContaining({
+          tool: "files.mkdir",
+          state: "pending",
+          input: expect.objectContaining({ path: folder }),
+        }),
+      ]);
+    const names = (await app.call("files.list", {}, ws)) as { name: string }[];
+    expect(names.map((entry) => entry.name)).not.toContain(folder);
+    const reviewerRequests = (app.ai.asked ?? []).filter((req) =>
+      JSON.stringify(req.input).includes("folder_create"),
+    );
+    expect(reviewerRequests.map((req) => req.model)).toEqual(scenario === "ask" ? [reviewModel] : []);
+    expect(reviews).toBe(scenario === "ask" ? 1 : 0);
+
+    await app.open(page, "/permissions", ws);
+    await expect(
+      page
+        .getByText(
+          scenario === "ask" ? /The model review asked you to decide/i : /No review model.*available/i,
+        )
+        .first(),
+    ).toBeVisible();
+  });
+}
