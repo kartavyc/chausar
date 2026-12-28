@@ -331,7 +331,7 @@ fn link_terms(c: &Ctx, db: &Connection, ws: &str, i: &LinkInput) -> Result<(Stri
 pub(crate) async fn link_shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let i: LinkInput = chausar_kernel::op::parse(v)?;
     let ws = c.workspace()?;
-    c.read(|db| Ok(link_terms(&c, &db.unchecked_transaction()?, ws, &i)?.1))
+    c.read(|db| Ok(link_terms(&c, &*db.unchecked_transaction()?, ws, &i)?.1))
 }
 
 pub(crate) fn link(c: &Ctx, tx: &Tx, ws: &str, i: LinkInput) -> Result<BankLine> {

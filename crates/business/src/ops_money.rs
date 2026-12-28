@@ -758,7 +758,7 @@ pub fn register(st: &mut Setup) {
         ),
         |c: Ctx, i: LineId| async move {
             let ws = c.workspace()?.to_string();
-            c.read(|db| reconcile::suggest(&db.unchecked_transaction()?, &ws, i.line.as_deref()))
+            c.read(|db| reconcile::suggest(&*db.unchecked_transaction()?, &ws, i.line.as_deref()))
         },
     );
     o.add(
