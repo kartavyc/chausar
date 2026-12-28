@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use std::{path::Path, sync::Arc, time::Duration};
 
 const EMAIL: &str = "nisha@rao-family.example";
+const BIND_FEE: &str = "playbooks.job_search_fee_bind";
 
 fn modules() -> Vec<Box<dyn Module>> {
     let mut modules = chausar_engine::modules();
@@ -50,20 +51,108 @@ fn answer(request: &Value, approve: bool) -> Value {
     json!({"id": request["id"], "approve": approve, "seen": request["facts"]["bound"]})
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn erasure_requires_the_last_letter_still_linked_at_approval() {
-    let all: Modules = Arc::new(modules);
-    let (k, home) = scratch_engine(&all).await;
+fn candidates_story(until: &str) -> std::collections::BTreeMap<String, String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks/job-search-service");
     let mut files = load::read_dir(&path).unwrap();
     files.retain(|name, _| !name.starts_with("tests/") || name == "tests/the-story.yaml");
     let story = files.get_mut("tests/the-story.yaml").unwrap();
-    story.truncate(story.find("  # The confirmed send is the evidence for the erasure request.").unwrap());
+    story.truncate(story.find(until).unwrap());
+    files
+}
+
+async fn fee_request(c: &Ctx, state: &str) -> Value {
+    call(c, "approvals.list", json!({"state": state}))
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["tool"] == BIND_FEE)
+        .cloned()
+        .expect("the fee review exists")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn fee_review_rejects_stale_terms_and_an_unrelated_buyer() {
+    let all: Modules = Arc::new(modules);
+    let (k, home) = scratch_engine(&all).await;
+    let files =
+        candidates_story("  # The owner reviews the binding before the workflow opens a billing customer.");
+    let report = check::check(&k, &files, &[]).await;
+    let story = report.scenarios.iter().find(|s| s.id == "the-story").expect("the fee reply ran");
+    assert_eq!((story.failed, story.blocked), (0, 0), "{:?}", report.problems);
+    let owner = testkit::owner(&k);
+    let review = fee_request(&owner, "pending").await;
+    assert_eq!(review["facts"]["amount"], json!({"minor": 300000, "currency": "INR"}));
+    let mut input = review["input"].clone();
+    assert_eq!(owner.call(BIND_FEE, input.clone()).await.unwrap_err().code, Code::Denied);
+    let ws = owner.workspace().unwrap();
+    let actor: Actor = serde_json::from_value(review["actor"].clone()).unwrap();
+    let desk = k.ctx(actor, Some(ws));
+    let record = input["record"].clone();
+    let customer_count = || {
+        owner
+            .read(|db| {
+                Ok(db.query_row(
+        "SELECT count(*) FROM objects WHERE workspace_id=?1 AND type='customer' AND fields ->> '$.email'=?2",
+        [ws, EMAIL], |r| r.get::<_, i64>(0),
+    )?)
+            })
+            .unwrap()
+    };
+    assert_eq!(customer_count(), 0);
+
+    let other = call(
+        &owner,
+        "objects.create",
+        json!({"type": "customer", "fields": {
+            "name":"Morgan Ellis", "email":"morgan@billing.example"
+        }}),
+    )
+    .await;
+    let mut substituted = input.clone();
+    substituted["customer"] = other["id"].clone();
+    assert_eq!(desk.call(BIND_FEE, substituted).await.unwrap_err().code, Code::InvalidInput);
+    call(&owner, "objects.update", json!({"id": record, "fields": {"customer": other["id"]}})).await;
+    let outcome = owner.call("approvals.answer", answer(&review, true)).await.unwrap_err();
+    assert!(matches!(outcome.code, Code::Conflict | Code::NotAllowedNow), "{outcome:?}");
+    let changed = call(&owner, "objects.get", json!({"id": record})).await;
+    assert_eq!(changed["fields"]["customer"], other["id"]);
+    assert!(changed["fields"]["fee_agreed_on"].is_null());
+    assert_eq!(customer_count(), 0);
+    call(&owner, "approvals.answer", answer(&review, false)).await;
+
+    let changed = call(&owner, "objects.update", json!({"id": record, "fields": {"customer": null}})).await;
+    input["version"] = changed["version"].clone();
+    let requested = desk.call(BIND_FEE, input).await.unwrap_err();
+    assert_eq!(requested.code, Code::ApprovalRequired, "{requested:?}");
+    let review = call(&owner, "approvals.get", json!({"id": requested.data.unwrap()["approval_id"]})).await;
+    // Even setting the same words and amount again makes a new decision. The old letter cannot bind it.
+    call(
+        &owner,
+        "careers.terms_set",
+        json!({"term": "price", "value": {"minor": 300000, "currency": "INR"},
+        "sentence": "Our help costs 3,000 rupees once, for as long as you look."}),
+    )
+    .await;
+    let outcome = owner.call("approvals.answer", answer(&review, true)).await.unwrap_err();
+    assert_eq!(outcome.code, Code::Conflict, "{outcome:?}");
+    assert_eq!(customer_count(), 0);
+
+    k.shutdown().await;
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn erasure_requires_the_last_letter_still_linked_at_approval() {
+    let all: Modules = Arc::new(modules);
+    let (k, home) = scratch_engine(&all).await;
+    let files = candidates_story("  # The confirmed send is the evidence for the erasure request.");
     let report = check::check(&k, &files, &[]).await;
     let story = report.scenarios.iter().find(|s| s.id == "the-story").expect("the departure ran");
     assert_eq!((story.failed, story.blocked), (0, 0), "{:?}", report.problems);
 
     let c = testkit::owner(&k);
+    let completed_fee = fee_request(&c, "done").await;
     let flows = call(&c, "workflows.list", json!({})).await;
     let flow = flows["workflows"]
         .as_array()
@@ -86,6 +175,13 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     let step = &desk["fields"]["final_notice_step"];
     assert!(sequence.is_string() && step.is_string(), "{desk}");
     let customer = desk["fields"]["customer"].as_str().expect("the desk billed its customer record");
+    assert_eq!(completed_fee["result"]["customer"], customer);
+    let actor = serde_json::from_value(completed_fee["actor"].clone()).unwrap();
+    let fee_workflow = k.ctx(actor, Some(c.workspace().unwrap()));
+    assert_eq!(
+        fee_workflow.call(BIND_FEE, completed_fee["input"].clone()).await.unwrap_err().code,
+        Code::NotAllowedNow
+    );
     let invoices = call(
         &c,
         "objects.query",
@@ -279,6 +375,10 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     .expect("the fresh approval clears the person's records");
     assert_eq!(call(&c, "careers.candidate", json!({"id": candidate})).await["candidate"]["name"], "Erased");
     assert_eq!(c.call("objects.get", json!({"id": id})).await.unwrap_err().code, Code::NotFound);
+    assert_eq!(
+        fee_workflow.call(BIND_FEE, completed_fee["input"].clone()).await.unwrap_err().code,
+        Code::NotFound
+    );
     assert!(!consent_copy_exists());
     assert!(
         c.read(|db| {

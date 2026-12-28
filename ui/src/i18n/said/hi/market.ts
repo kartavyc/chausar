@@ -2,6 +2,31 @@ import type { Words } from "../../said-match";
 
 /** What the market crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Read the candidate's exact fee letter": "उम्मीदवार को भेजा जाने वाला पूरा शुल्क पत्र पढ़ें",
+  "Record an agreed job search fee": "नौकरी खोज सेवा का सहमत शुल्क दर्ज करें",
+  "The owner reviews the fee reply and the new billing customer together.":
+    "वर्कस्पेस का मालिक शुल्क पर आए जवाब और बिल के लिए नए ग्राहक को साथ में जाँचता है।",
+  "Use the job search workflow to review a candidate's fee reply.":
+    "उम्मीदवार के शुल्क संबंधी जवाब की जाँच के लिए नौकरी खोज वर्कफ़्लो इस्तेमाल करें।",
+  "This candidate needs a direct reply to their current fee letter.":
+    "इस उम्मीदवार से मौजूदा शुल्क पत्र का सीधा जवाब चाहिए।",
+  "Check the candidate file, the agreed price and the original reply before trying again.":
+    "फिर से कोशिश करने से पहले उम्मीदवार की फ़ाइल, तय शुल्क और मूल जवाब जाँचें।",
+  "The candidate file, fee, buyer details or reply changed before the fee was recorded.":
+    "शुल्क दर्ज होने से पहले उम्मीदवार की फ़ाइल, शुल्क, ग्राहक की जानकारी या जवाब बदल गया।",
+  "The price in Job search must match the playbook's service fee.":
+    "नौकरी खोज में तय शुल्क और प्लेबुक में दर्ज सेवा शुल्क एक ही होना चाहिए।",
+  "The invoice must match the buyer, price and tax in the reviewed fee reply.":
+    "बिल में वही ग्राहक, शुल्क और कर होने चाहिए जिनकी जाँच शुल्क के जवाब में हुई थी।",
+  "A billing customer already has this email address.":
+    "बिल के लिए दर्ज किसी ग्राहक का ईमेल पता पहले से यही है।",
+  "Review the existing customer in Money before recording the fee.":
+    "शुल्क दर्ज करने से पहले Money में मौजूदा ग्राहक की जाँच करें।",
+  "New billing customer": "बिल के लिए नया ग्राहक",
+  "Invoice address": "बिल का पता",
+  "Fee before tax": "कर से पहले का शुल्क",
+  "Fee letter": "शुल्क पत्र",
+  "Candidate's reply": "उम्मीदवार का जवाब",
   "The candidate approved exactly this version.": "उम्मीदवार ने इसी संस्करण को मंज़ूरी दी है।",
   "Erase a departing candidate": "सेवा छोड़ रहे उम्मीदवार का डेटा मिटाएँ",
   "The job search desk asks before permanently erasing a candidate.":

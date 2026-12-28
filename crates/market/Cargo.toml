@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true
+chausar-business = { path = "../business" }
 chausar-connect = { path = "../connect" }
 chausar-kernel.workspace = true
 chausar-providers.workspace = true
@@ -43,7 +44,6 @@ rustix = { version = "1", features = ["fs"] }
 [dev-dependencies]
 chausar-agents = { path = "../agents" }
 chausar-engine = { path = "../engine" }
-chausar-business = { path = "../business" }
 chausar-browser = { path = "../browser" }
 chausar-dashboards = { path = "../dashboards" }
 chausar-files = { path = "../files" }

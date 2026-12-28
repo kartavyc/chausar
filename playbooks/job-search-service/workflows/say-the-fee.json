@@ -67,9 +67,9 @@
    {
     "id": "not_decided",
     "kind": "human",
-    "title": "No price has been decided yet",
+    "title": "Check the price and candidate file",
     "config": {
-     "question": "No price has been decided, so {{ nodes.client.output.title }} was told nothing. Decide it under Job search, Terms, with the one sentence that may be used for it, and write the same amount in this playbook's answers. The interview promise, the deadline, the guarantee, the refund and the renewal are undecided too until you set them there.",
+     "question": "Check the price and its exact wording under Job search, Terms, the amount in this playbook and the candidate’s confirmed service address. The fee letter needs all three.",
      "choices": [
       {
        "id": "noted",
@@ -139,20 +139,17 @@
     "kind": "tool",
     "title": "Write the letter: the fee",
     "config": {
-     "tool": "playbooks.render",
+     "tool": "playbooks.job_search_fee_quote",
      "input": {
       "installation": "{{ settings.playbook }}",
-      "record": "{{ trigger.client_id }}",
-      "message": "fee-note",
-      "with": {
-       "said": "{{ nodes.say.output.text }}"
-      }
+      "record": "{{ nodes.client.output.id }}"
      }
     },
     "position": {
      "x": 0,
      "y": 160
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "fee_send",
@@ -177,7 +174,21 @@
       "steps": [
        {
         "subject": "{{ nodes.fee_text.output.subject }}",
-        "text": "{{ nodes.fee_text.output.body }}"
+        "text": "{{ nodes.fee_text.output.body }}",
+        "only_while": [
+         {
+          "id": "{{ nodes.client.output.id }}",
+          "field": "asked",
+          "is": "fee",
+          "after_draft": true
+         },
+         {
+          "id": "{{ nodes.client.output.id }}",
+          "field": "asked_version",
+          "is": "{{ nodes.fee_text.output.version }}",
+          "after_draft": true
+         }
+        ]
        }
       ],
       "approval": "each",
@@ -204,8 +215,12 @@
        "asked": "fee",
        "asked_on": "{{ now | date('%Y-%m-%d') }}",
        "asked_about": "",
-       "fee_words": "{{ nodes.say.output.text }}"
-      }
+       "fee_words": "{{ nodes.fee_text.output.sentence }}",
+       "asked_version": "{{ nodes.fee_text.output.version }}",
+       "asked_sequence": "{{ nodes.fee_send.output.id }}",
+       "asked_message_version": "{{ nodes.fee_send.output.steps.0.fingerprint }}"
+      },
+      "version": "{{ nodes.client.output.version }}"
      }
     },
     "position": {
@@ -272,6 +287,11 @@
     "from": "is_free",
     "to": "wait",
     "port": "no"
+   },
+   {
+    "from": "fee_text",
+    "to": "not_decided",
+    "port": "error"
    }
   ],
   "inputs": [

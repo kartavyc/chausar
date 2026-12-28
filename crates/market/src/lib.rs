@@ -30,6 +30,7 @@ mod desk_mail;
 mod employer_email;
 mod final_notice;
 mod forget_client;
+mod job_search_fee;
 mod legacy_erasure;
 
 use chausar_kernel::{Kernel, Module, Setup};
@@ -80,6 +81,7 @@ impl Module for Market {
         ops::register(s, self.modules.clone());
         live::register(s);
         forget_client::register(s);
+        job_search_fee::register(s);
         legacy_erasure::register(s);
         whose::register(s);
         install::run::register(s);

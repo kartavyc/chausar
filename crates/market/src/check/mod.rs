@@ -14,7 +14,7 @@ use crate::format::*;
 use crate::load;
 use crate::report::{Level, Problem, Report, locate};
 use crate::runtime;
-use chausar_kernel::{Code, Ctx, Kernel};
+use chausar_kernel::{Actor, Code, Ctx, Kernel};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -919,7 +919,32 @@ async fn step_run(k: &Kernel, run: &mut Run<'_>, i: usize, step: &TestStep) {
                 }
             }
             let Some(qid) = found else {
-                return run.fail(i, format!("no run of {workflow} is waiting for a person at {step}"));
+                let requests = match c.call("approvals.list", json!({"state": "pending"})).await {
+                    Ok(v) => v,
+                    Err(e) => return run.fail(i, e.message),
+                };
+                let mut matches = requests.as_array().into_iter().flatten().filter(|r| {
+                    let Ok(Actor::Workflow { workflow_id, step: Some(tag), .. }) =
+                        serde_json::from_value(r["actor"].clone())
+                    else {
+                        return false;
+                    };
+                    workflow_id == wid && tag.split('@').next() == Some(step.as_str())
+                });
+                let (Some(request), None) = (matches.next(), matches.next()) else {
+                    return run
+                        .fail(i, format!("no unique run of {workflow} is waiting for a person at {step}"));
+                };
+                let result =
+                    answer_step_approval(&c, &request["id"], &request["facts"]["bound"], step, choice).await;
+                match result {
+                    Ok(()) => {
+                        settle_runs(k).await;
+                        run.passed += 1;
+                    }
+                    Err(e) => run.fail(i, e),
+                }
+                return;
             };
             match c
                 .call(
@@ -1488,6 +1513,26 @@ pub fn kind_param(k: crate::format::ParamKind) -> String {
     chausar_kernel::enum_str(&k).unwrap_or_default()
 }
 
+async fn answer_step_approval(
+    c: &Ctx,
+    id: &Value,
+    seen: &Value,
+    node: &str,
+    choice: &str,
+) -> Result<(), String> {
+    if !matches!(choice, "approve" | "refuse") {
+        return Err(format!("{node} waits for the owner's yes; its choice must be approve or refuse"));
+    }
+    c.call(
+        "approvals.answer",
+        json!({"id": id, "approve": choice == "approve", "seen": seen,
+        "note": "Scenario test: answered by the playbook check, not by the owner."}),
+    )
+    .await
+    .map(|_| ())
+    .map_err(|e| format!("{node}: {}", e.message))
+}
+
 /// Start a run and follow it until it finishes or waits for something, then let any jobs it set
 /// off settle. Returns the run as workflows.run_get shows it.
 async fn run_workflow(
@@ -1559,21 +1604,10 @@ async fn run_workflow(
                     if !answered.insert(format!("approval:{aid}")) {
                         continue;
                     }
-                    if choice != "approve" && choice != "refuse" {
-                        return Err(format!(
-                            "{node} waits for the owner's yes; its choice must be approve or refuse"
-                        ));
-                    }
                     // The scenario's person reads the request as it stands and answers that.
                     let seen = c.call("approvals.get", json!({"id": aid})).await.ok();
                     let seen = seen.as_ref().map(|a| a["facts"]["bound"].clone()).unwrap_or_default();
-                    c.call(
-                        "approvals.answer",
-                        json!({"id": aid, "approve": choice == "approve", "seen": seen,
-                        "note": "Scenario test: answered by the playbook check, not by the owner."}),
-                    )
-                    .await
-                    .map_err(|e| format!("{node}: {}", e.message))?;
+                    answer_step_approval(&c, &json!(aid), &seen, node, choice).await?;
                     moved = true;
                 }
                 if !moved && answered.len() == qs.as_array().map_or(0, Vec::len) {

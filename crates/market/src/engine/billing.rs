@@ -54,9 +54,39 @@ pub struct BillInput {
 }
 
 /// An amount the owner typed, such as `4000` or `4000.50`, in minor units.
-fn minor(n: Num, currency: &str) -> i64 {
+pub(crate) fn minor(n: Num, currency: &str) -> i64 {
     let e = chausar_kernel::money::exponent(currency);
     (n.round(e).0 * 10i128.pow(e) / crate::expr::SCALE) as i64
+}
+
+fn price_answer(params: &Map<String, Value>, param: &str) -> std::result::Result<Num, String> {
+    match params.get(param).unwrap_or(&Value::Null) {
+        Value::Null => Err(format!("the answer to {param} is missing")),
+        v => runtime::number(v).ok_or_else(|| format!("the answer to {param} ({v}) is not an amount")),
+    }
+}
+
+pub(crate) fn tax_terms(pb: &Playbook, params: &Map<String, Value>) -> Result<Option<(String, i64)>> {
+    let b = &pb.billing;
+    let Some(t) = b.tax_treatment.as_ref().and_then(|p| params.get(p)).and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    if t == "none" || t.is_empty() {
+        return Ok(None);
+    }
+    if !["single", "igst", "cgst_sgst", "zero_rated_lut"].contains(&t) {
+        return Err(Error::invalid(format!(
+            "\"{t}\" is not a way of adding tax. Answer none, single, igst, cgst_sgst or zero_rated_lut."
+        )));
+    }
+    let rate = match b.tax_rate.as_ref() {
+        Some(p) => {
+            price_answer(params, p).map_err(|why| Error::invalid(format!("Tax cannot be added: {why}.")))?
+        }
+        None if t == "zero_rated_lut" => Num::int(0),
+        None => return Err(Error::invalid("Tax is to be added, but no answer gives its rate.")),
+    };
+    Ok(Some((t.to_string(), (rate.0 * 100 / crate::expr::SCALE) as i64)))
 }
 
 /// What one record owes under one rule for one period.
@@ -237,11 +267,7 @@ impl<'a> Run<'a> {
 
     /// The price an answer gives, or why it cannot be read.
     fn price(&self, param: &str) -> std::result::Result<Num, String> {
-        let v = self.params.get(param).cloned().unwrap_or(Value::Null);
-        match &v {
-            Value::Null => Err(format!("the answer to {param} is missing")),
-            v => runtime::number(v).ok_or_else(|| format!("the answer to {param} ({v}) is not an amount")),
-        }
+        price_answer(&self.params, param)
     }
 
     /// Plan one record's bill under one rule. `Ok(None)` when nothing is owed; `Err` is a problem
@@ -408,6 +434,10 @@ impl<'a> Run<'a> {
             .iter()
             .map(|l| l["unit_minor"].as_i64().unwrap_or(0) * l["qty"].as_i64().unwrap_or(0))
             .sum();
+        if pb.manifest.id == "job-search-service" && rule.id == "service" {
+            let price = chausar_kernel::Money { minor: amount, currency: self.currency.clone() };
+            crate::job_search_fee::check_charge(self.c, rid, &customer, &price, &tax)?;
+        }
         let mut notes = match rule.every {
             Every::Month => format!("{} for {}.", rule.title, crate::show::month_name(period)),
             Every::Once => format!("{}.", rule.title),
@@ -458,25 +488,7 @@ impl<'a> Run<'a> {
 
     /// How tax is added, from the owner's answers: `None` when no tax is added.
     fn tax(&self) -> Result<Option<(String, i64)>> {
-        let b = &self.pb.billing;
-        let Some(t) = b.tax_treatment.as_ref().and_then(|p| self.params.get(p)).and_then(Value::as_str)
-        else {
-            return Ok(None);
-        };
-        if t == "none" || t.is_empty() {
-            return Ok(None);
-        }
-        if !["single", "igst", "cgst_sgst", "zero_rated_lut"].contains(&t) {
-            return Err(Error::invalid(format!(
-                "\"{t}\" is not a way of adding tax. Answer none, single, igst, cgst_sgst or zero_rated_lut."
-            )));
-        }
-        let rate = match b.tax_rate.as_ref() {
-            Some(p) => self.price(p).map_err(|why| Error::invalid(format!("Tax cannot be added: {why}.")))?,
-            None if t == "zero_rated_lut" => Num::int(0),
-            None => return Err(Error::invalid("Tax is to be added, but no answer gives its rate.")),
-        };
-        Ok(Some((t.to_string(), (rate.0 * 100 / crate::expr::SCALE) as i64)))
+        tax_terms(self.pb, &self.params)
     }
 
     /// A bill made on an earlier run. Still a draft, it is handed back to be gone on with. Issued, it is

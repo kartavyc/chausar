@@ -357,6 +357,11 @@ Read `workflows.guide` for the rules with every setting; it is what agents and t
 - Health per installation: `working | needs_you | broken` with one next step (`connect`, `sign_in`, `start`, `ai`, `publish`, `open`, `reinstall`). Events, topic `market`.
 - `playbooks.list/get/install {id, answers} -> {installation}`, `playbooks.draft {brief}`, `playbooks.export/import`. Installing creates types, agents, skills, workflows, routines, dashboards and permissions by calling their owners' operations with `origin: "playbook:{id}"`. Everything lands paused until the owner activates.
 
+### Switchkar fee replies
+
+- `playbooks.job_search_fee_quote {installation, record} -> {version, sentence, subject, body}` reads the fee letter for an active candidate in an active Job search installation. The version covers the price decision, candidate, confirmed service address, desk mailbox and exact letter. The workflow saves it with the Outreach step's fingerprint and sequence ID.
+- `playbooks.job_search_fee_bind {installation, record, version, statement, thread, message, address, region} -> {record, customer}` asks the owner to review one fee agreement. The `version` is the candidate file version. The review shows the sent fee letter, whole reply, price and proposed new buyer. The operation verifies the direct reply against the sent message, confirmed receipt, current price, candidate's service address and saved statement. It also checks provider sender authentication when available. The approval covers one candidate file and one new customer. The transaction rechecks the evidence, creates the buyer, records the date and closes the question together. An existing customer with the same address goes to the owner for review. Fees recorded this way can be billed only with the same buyer, price and tax.
+
 ## dashboards
 
 - `dashboards.report_preview {format, body} -> {html}` validates up to 64 KiB of static Markdown or HTML without saving. Use `markdown` or `html`. A restricted renderer rebuilds headings, lists, tables and other text. Scripts, links, forms and remote media are refused.

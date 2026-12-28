@@ -69,6 +69,7 @@ types:
       - {name: last_report, title: Last week reported, kind: text}
       - {name: fee_agreed_on, title: Agreed to the fee on, kind: date}
       - {name: fee_words, title: The fee in the words they agreed to, kind: long_text}
+      - {name: fee_charge, title: Reviewed fee reference, kind: text}
       - {name: customer, title: Billed as, kind: relation, to: customer}
       - {name: address, title: Address for the invoice, kind: long_text, sensitive: true}
       - {name: region, title: State, kind: text, help: "Printed on the invoice. It also decides the tax, when GST is added."}

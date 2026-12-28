@@ -112,16 +112,16 @@ model:
     step: 95
     data: {"address": "14 Lake Road, Jayanagar, Bengaluru 560041", "region": "Karnataka"}
   - when: "- not_now:"
-    step: 97
+    step: 101
     data: {"intent": "question", "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 97
+    step: 101
     data: {"intent": null, "summary": "She is unhappy and asks for her money back.", "asks_to_stop": false}
   - when: "- not_now:"
-    step: 107
+    step: 111
     data: {"intent": "interested", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
   - when: "Say what they mean"
-    step: 107
+    step: 111
     data: {"intent": "leaves", "summary": "She found a job and wants to end the service.", "asks_to_stop": false}
   - when: "- not_now:"
     step: 22
@@ -369,8 +369,23 @@ steps:
   - approve: {"expect": 1}
   - reply:
       from: "nisha@rao-family.example"
+      reply_to_subject: "About our fee"
       text: "Yes, I agree. Please use 14 Lake Road, Jayanagar, Bengaluru 560041, Karnataka."
       expect: "reply"
+  # The owner reviews the binding before the workflow opens a billing customer.
+  - call:
+      op: "objects.query"
+      input: {"type": "customer", "where": [{"field": "email", "op": "eq", "value": "nisha@rao-family.example"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 0}}]}}
+  - answer: {"workflow": "client-replies", "step": "fee_yes", "choice": "approve"}
+  - call:
+      op: "objects.get"
+      input: {"id": "$record:js_client:Nisha Rao"}
+      expect: {"output": {"fields": {"asked": "nothing", "address": "14 Lake Road, Jayanagar, Bengaluru 560041", "region": "Karnataka"}}}
+  - call:
+      op: "objects.query"
+      input: {"type": "customer", "where": [{"field": "email", "op": "eq", "value": "nisha@rao-family.example"}], "measures": [{"fn": "count", "as": "n"}]}
+      expect: {"output": {"groups": [{"measures": {"n": 1}}]}}
   - next_day: {"days": 3}
   # She is unhappy. She is told that a person is reading it, and nothing else.
   - reply:

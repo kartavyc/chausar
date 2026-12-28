@@ -1999,7 +1999,8 @@
     "position": {
      "x": 240,
      "y": 1440
-    }
+    },
+    "on_error": "branch"
    },
    {
     "id": "billing",
@@ -2030,66 +2031,27 @@
     }
    },
    {
-    "id": "customer",
-    "kind": "tool",
-    "title": "Open them as a customer",
-    "config": {
-     "tool": "objects.create",
-     "input": {
-      "type": "customer",
-      "fields": {
-       "name": "{{ nodes.client.output.fields.name }}",
-       "email": "{{ nodes.client.output.fields.email }}",
-       "address": "{{ nodes.billing.output.data.address | default('') }}",
-       "region": "{{ nodes.billing.output.data.region | default('') }}"
-      }
-     }
-    },
-    "position": {
-     "x": 720,
-     "y": 1440
-    }
-   },
-   {
     "id": "fee_yes",
     "kind": "tool",
-    "title": "Keep the day they agreed",
+    "title": "Review the fee reply and new billing customer",
     "config": {
-     "tool": "objects.update",
+     "tool": "playbooks.job_search_fee_bind",
      "input": {
-      "id": "{{ nodes.client.output.id }}",
-      "fields": {
-       "fee_agreed_on": "{{ now | date('%Y-%m-%d') }}",
-       "customer": "{{ nodes.customer.output.id }}",
-       "address": "{{ nodes.billing.output.data.address | default('') }}",
-       "region": "{{ nodes.billing.output.data.region | default('') }}"
-      }
+      "installation": "{{ settings.playbook }}",
+      "record": "{{ nodes.client.output.id }}",
+      "version": "{{ nodes.client.output.version }}",
+      "statement": "{{ nodes.fee_said.output.id }}",
+      "thread": "{{ trigger.data.thread_id }}",
+      "message": "{{ trigger.data.message_id }}",
+      "address": "{{ nodes.billing.output.data.address | default('') }}",
+      "region": "{{ nodes.billing.output.data.region | default('') }}"
      }
     },
     "position": {
      "x": 960,
      "y": 1440
-    }
-   },
-   {
-    "id": "fee_in",
-    "kind": "tool",
-    "title": "Their answer is in",
-    "config": {
-     "tool": "objects.update",
-     "input": {
-      "id": "{{ nodes.client.output.id }}",
-      "fields": {
-       "asked": "nothing",
-       "asked_about": "",
-       "asked_version": ""
-      }
-     }
     },
-    "position": {
-     "x": 1200,
-     "y": 1440
-    }
+    "on_error": "branch"
    },
    {
     "id": "stop",
@@ -2661,22 +2623,6 @@
     "to": "billing"
    },
    {
-    "from": "billing",
-    "to": "customer"
-   },
-   {
-    "from": "customer",
-    "to": "fee_yes"
-   },
-   {
-    "from": "fee_yes",
-    "to": "fee_in"
-   },
-   {
-    "from": "fee_in",
-    "to": "done"
-   },
-   {
     "from": "means",
     "to": "stop",
     "port": "leaves"
@@ -2860,6 +2806,24 @@
    {
     "from": "papers_in",
     "to": "done",
+    "port": "error"
+   },
+   {
+    "from": "billing",
+    "to": "fee_yes"
+   },
+   {
+    "from": "fee_yes",
+    "to": "done"
+   },
+   {
+    "from": "fee_said",
+    "to": "you",
+    "port": "error"
+   },
+   {
+    "from": "fee_yes",
+    "to": "you",
     "port": "error"
    }
   ]
