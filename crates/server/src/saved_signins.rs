@@ -21,6 +21,8 @@ pub(crate) const PATH: &str = "/saved-signins";
 const PROOF: &str = "x-chausar-saved-signins";
 const SESSION: &str = "x-chausar-saved-signins-session";
 const MAX_BODY: usize = 32 * 1024;
+// Allow for JSON escaping in a single 256 KiB file from the native picker.
+const MAX_IMPORT_BODY: usize = 2 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct Grant {
@@ -208,10 +210,13 @@ async fn call(
         return Err(invalid().into());
     }
     let (parts, body) = request.into_parts();
-    let bytes = to_bytes(body, MAX_BODY).await.map_err(|_| invalid())?;
+    let bytes = to_bytes(body, MAX_IMPORT_BODY).await.map_err(|_| invalid())?;
     let admission = Request::from_parts(parts, axum::body::Body::empty());
     admit(&app, Some(grant), &admission)?;
     let Call { op, workspace, input } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    if bytes.len() > MAX_BODY && op != "browser.saved_signins_import" {
+        return Err(invalid().into());
+    }
     let output = app
         .k
         .ctx(Actor::Owner, workspace.as_deref())

@@ -156,6 +156,8 @@ pub(crate) const NAMES: &[&str] = &[
     "browser.saved_signins_contacts_update",
     "browser.saved_signins_contacts_delete",
     "browser.saved_signins_contacts_fill",
+    "browser.saved_signins_prepare_import",
+    "browser.saved_signins_import",
 ];
 
 /// Includes the aliases used by model tool transports.

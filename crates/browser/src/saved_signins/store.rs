@@ -130,11 +130,7 @@ pub(super) fn save(
 ) -> Result<Entry> {
     let origin = canonical_origin(raw_origin)
         .ok_or_else(|| Error::invalid("Enter an exact HTTPS origin, including the port if needed."))?;
-    if username.expose().trim().is_empty()
-        || username.expose().len() > 1024
-        || password.expose().is_empty()
-        || password.expose().len() > 4096
-    {
+    if !valid_details(username, password) {
         return Err(Error::invalid("Enter a username and a password within the allowed lengths."));
     }
     let current = entries(vault, tx, scope)?;
@@ -160,6 +156,26 @@ pub(super) fn save(
             Uuid::new_v4().simple().to_string()
         }
     };
+    insert(vault, tx, scope, id, origin, username, password)
+}
+
+pub(super) fn valid_details(username: &Secret, password: &Secret) -> bool {
+    !username.expose().trim().is_empty()
+        && username.expose().len() <= 1024
+        && !password.expose().is_empty()
+        && password.expose().len() <= 4096
+}
+
+// Called only after checking uniqueness and capacity in this transaction.
+pub(super) fn insert(
+    vault: &Vault,
+    tx: &Tx,
+    scope: &Scope,
+    id: String,
+    origin: String,
+    username: &Secret,
+    password: &Secret,
+) -> Result<Entry> {
     let revision = Uuid::new_v4().simple().to_string();
     let scope = profile_prefix(&scope.workspace, &scope.profile);
     let key = Target { id: &id, revision: &revision }.prefix(&scope);

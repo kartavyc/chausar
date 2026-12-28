@@ -2,6 +2,7 @@
 //! sealed data is for canonical origins. Nothing here reads the credential body.
 
 mod contacts;
+mod import;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -35,6 +36,7 @@ struct Unlock {
     session: Session,
     access: Access,
     until: Instant,
+    import_ticket: Option<String>,
 }
 
 fn deadline(unlock: Option<&Unlock>, session: &Session) -> Option<Instant> {
@@ -180,8 +182,10 @@ fn refresh(
     session: &Session,
 ) -> Result<()> {
     let access = c.saved_signins_access().ok_or_else(denied)?.clone();
-    unlocks
-        .insert((scope, section), Unlock { session: session.clone(), access, until: Instant::now() + IDLE });
+    unlocks.insert(
+        (scope, section),
+        Unlock { session: session.clone(), access, until: Instant::now() + IDLE, import_ticket: None },
+    );
     Ok(())
 }
 
@@ -293,6 +297,7 @@ fn operation(effect: Effect, name: &str, title: &str) -> Op {
 pub(crate) fn register(s: &mut Setup) {
     s.provide(Arc::new(Unlocks::default()));
     contacts::register(s);
+    import::register(s);
     s.ops.add(operation(Effect::Read, "browser.saved_signins_list", "List saved sign-ins"), list);
     s.ops.add(operation(Effect::Write, "browser.saved_signins_unlock", "Unlock saved sign-ins"), unlock);
     s.ops.add(operation(Effect::Write, "browser.saved_signins_lock", "Lock saved sign-ins"), lock);

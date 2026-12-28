@@ -1,3 +1,5 @@
+mod import;
+
 use super::*;
 use crate::BrowserModule;
 use chausar_kernel::vault::BROWSER_SAVED_SIGNIN_PREFIX;
