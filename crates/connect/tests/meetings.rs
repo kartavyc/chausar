@@ -3,6 +3,8 @@
 #[path = "meetings/assist.rs"]
 mod assist;
 mod common;
+#[path = "meetings/live.rs"]
+mod live;
 #[path = "meetings/recovery.rs"]
 mod recovery;
 #[path = "meetings/reply.rs"]
@@ -33,6 +35,7 @@ struct PendingRead {
 #[derive(Clone)]
 struct Script {
     pause: Arc<Mutex<Option<Arc<PendingRead>>>>,
+    pause_captions: Arc<Mutex<Option<Arc<PendingRead>>>>,
     pause_post: Arc<Mutex<Option<Arc<PendingRead>>>>,
     base: String,
     status: Arc<Mutex<Value>>,
@@ -71,6 +74,7 @@ async fn setup_on(k: Kernel) -> (Kernel, Ctx, Script, Value) {
     let mut script = Script {
         base: String::new(),
         pause: Default::default(),
+        pause_captions: Default::default(),
         pause_post: Default::default(),
         status: Default::default(),
         reads: Default::default(),
@@ -107,6 +111,19 @@ async fn setup_on(k: Kernel) -> (Kernel, Ctx, Script, Value) {
                         "words":[{"text":text,"start_timestamp":{"relative":15}}]}));
                 }
                 return (StatusCode::OK, Json(said));
+            }
+            if uri.path() == "/live-captions" {
+                assert!(headers.get("authorization").is_none());
+                let pause = s.pause_captions.lock().unwrap().take();
+                if let Some(p) = pause {
+                    p.started.notify_one();
+                    p.resume.notified().await;
+                }
+                return (StatusCode::OK, Json(json!([
+                    {"participant":{"id":11,"name":"Ira Example"},"words":[{"text":"Chausar, when?","start_timestamp":{"relative":9.5}}]},
+                    {"participant":{"id":12,"name":"Neel Example"},"words":[{"text":"Earlier words.","start_timestamp":{"relative":9.1}}]},
+                    {"participant":{"id":11,"name":"Ira Example"},"words":[{"text":"Chausar, when?","start_timestamp":{"relative":9.5}}]}
+                ])));
             }
             if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some(KEY) {
                 return (StatusCode::UNAUTHORIZED, Json(json!({"message":"secret echoed by provider"})));

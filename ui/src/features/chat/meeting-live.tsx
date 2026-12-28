@@ -1,0 +1,226 @@
+import { useEffect, useId, useState } from "react";
+import type { MeetingCaptions, MeetingTranscript } from "@/contracts";
+import { asError, useCall } from "@/engine";
+import { t } from "@/i18n";
+import { Button, Field, Textarea } from "@/kit";
+import { ReviewAnswer, type AnswerSource } from "./meeting-ai";
+
+const POLL_MS = 10_000;
+type Feed = {
+  state: MeetingCaptions | "checking" | "interrupted" | "closed" | "unsupported";
+  lines: MeetingTranscript["lines"];
+  gap: boolean;
+};
+
+function feedStatus(state: Feed["state"]) {
+  switch (state) {
+    case "checking":
+      return t("Checking for live captions");
+    case "pending":
+      return t(
+        "Recall.ai has no captions ready for this visit. They may become available after the meeting.",
+      );
+    case "unavailable":
+      return t("Recall.ai could not provide captions for this visit.");
+    case "interrupted":
+      return t("The live transcript was interrupted. Checking again shortly.");
+    case "closed":
+      return t("Live captions stopped. Check the participant’s status before starting again.");
+    case "unsupported":
+      return t("This engine does not support the live transcript.");
+    case "ready":
+      return t("Showing the latest available captions");
+  }
+}
+
+/** Kept in the open visit, outside the request cache, with one pending read at a time. */
+export function LiveTranscript({
+  id,
+  participant,
+  watching,
+  watch,
+  use,
+}: {
+  id: string;
+  participant: string;
+  watching: boolean;
+  watch: (yes: boolean) => void;
+  use: (draft: string) => void;
+}) {
+  const title = useId();
+  return (
+    <section className="flex flex-col gap-2 border-t border-line pt-3" aria-labelledby={title}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={title} className="font-semibold">
+          {t("Live transcript")}
+        </h3>
+        <Button size="sm" onClick={() => watch(!watching)}>
+          {watching ? t("Stop viewing") : t("Show live transcript")}
+        </Button>
+      </div>
+      {watching ? (
+        <LiveFeed key={JSON.stringify([id, participant])} id={id} participant={participant} use={use} />
+      ) : (
+        <p className="text-sm text-fg2">
+          {t(
+            "Read available captions from this visit. The live view and its suggestions are cleared when it closes.",
+          )}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function LiveFeed({
+  id,
+  participant,
+  use,
+}: {
+  id: string;
+  participant: string;
+  use: (text: string) => void;
+}) {
+  const call = useCall();
+  const captions = useId();
+  const [feed, show] = useState<Feed>({ state: "checking", lines: [], gap: false });
+  const [copied, paste] = useState("");
+  const [source, choose] = useState<AnswerSource>();
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let request: AbortController;
+    async function read() {
+      request = new AbortController();
+      try {
+        const input = { id, live_review: participant };
+        const result = await call("meetings.transcript", input, request.signal);
+        if (request.signal.aborted) return;
+        // A newer desktop can still connect to an engine that offers only archived captions.
+        const state = "live" in result ? result.live : undefined;
+        if (state !== "ready" && state !== "pending" && state !== "unavailable") {
+          show({ state: "unsupported", lines: [], gap: false });
+          return;
+        }
+        const lines = state === "ready" ? result.lines : [];
+        show((prior) => ({
+          state,
+          lines,
+          gap: prior.gap || result.incomplete || (prior.state === "ready" && state !== "ready"),
+        }));
+        choose((prior) =>
+          prior && "line" in prior && !lines.some((line) => line.ask === prior.line) ? undefined : prior,
+        );
+      } catch (error) {
+        if (request.signal.aborted) return;
+        const { code, data } = asError(error);
+        if (
+          code === "invalid_input" &&
+          data &&
+          typeof data === "object" &&
+          "unknown_fields" in data &&
+          Array.isArray(data.unknown_fields) &&
+          data.unknown_fields.includes("live_review")
+        ) {
+          show({ state: "unsupported", lines: [], gap: false });
+          return;
+        }
+        const closed =
+          code === "conflict" || code === "not_found" || code === "denied" || code === "auth_required";
+        show((prior) => ({ state: closed ? "closed" : "interrupted", lines: [], gap: !closed || prior.gap }));
+        choose(undefined);
+        paste("");
+        if (closed) return;
+      }
+      timer = setTimeout(() => void read(), POLL_MS);
+    }
+    void read();
+    return () => {
+      request.abort();
+      clearTimeout(timer);
+    };
+  }, [call, id, participant]);
+
+  const chat = copied.trim();
+  const addressed = /(?:^|[^\p{L}\p{M}\p{N}])(?:chausar|चौसर)(?=$|[^\p{L}\p{M}\p{N}])/iu.test(chat);
+  const ready = feed.state === "ready" || feed.state === "pending" || feed.state === "unavailable";
+  return (
+    <>
+      <p role="status" className="text-sm text-fg2">
+        {feedStatus(feed.state)}
+        {feed.gap && (
+          <span className="mt-1 block font-medium">{t("Some captions are missing from this view.")}</span>
+        )}
+      </p>
+      {feed.lines.length > 0 && (
+        <ol
+          className="max-h-64 space-y-2 overflow-y-auto rounded-md bg-wash p-3 text-sm"
+          aria-label={t("Speaker captions")}
+          tabIndex={0}
+        >
+          {feed.lines.map((line, index) => (
+            <li key={line.ask ?? index} className="space-y-1 wrap-anywhere">
+              <p className="font-medium">
+                {line.name || t("Speaker {number}", { number: line.participant_id })}
+                {line.seconds != null && (
+                  <span className="ml-2 font-normal text-fg2 tabular-nums">
+                    {Math.floor(line.seconds / 60)}:{String(line.seconds % 60).padStart(2, "0")}
+                  </span>
+                )}
+              </p>
+              <p id={`${captions}-${index}`}>{line.text}</p>
+              {line.ask && (
+                <Button
+                  size="sm"
+                  aria-describedby={`${captions}-${index}`}
+                  aria-pressed={!!source && "line" in source && source.line === line.ask}
+                  onClick={() => line.ask && choose({ line: line.ask })}
+                >
+                  {t("Review a private answer")}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {ready && (
+        <>
+          <Field
+            label={t("Paste a chat message addressed to Chausar")}
+            hint={t("Chausar does not receive incoming meeting chat.")}
+          >
+            <Textarea
+              value={copied}
+              maxLength={2000}
+              maxRows={3}
+              autoComplete="off"
+              onChange={(e) => paste(e.target.value)}
+            />
+          </Field>
+          <Button
+            size="sm"
+            className="self-start"
+            disabled={!addressed}
+            onClick={() => {
+              if (!addressed) return;
+              choose({ pasted: chat });
+              paste("");
+            }}
+          >
+            {t("Use chat message for a private answer")}
+          </Button>
+          {source && (
+            <div className="flex flex-col gap-2 rounded-md border border-line p-3">
+              <h4 className="text-sm font-medium">{t("Private answer draft")}</h4>
+              <p className="text-sm text-fg2 wrap-anywhere">
+                {"pasted" in source
+                  ? source.pasted
+                  : feed.lines.find((line) => line.ask === source.line)?.text}
+              </p>
+              <ReviewAnswer id={id} participant={participant} source={source} use={use} />
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}

@@ -2,6 +2,19 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Find attachments in the original email": "मूल ईमेल में संलग्न फ़ाइलें खोजें",
+  "Download one mail attachment": "ईमेल की एक संलग्न फ़ाइल डाउनलोड करें",
+  "The original email or attachment could not be verified.": "मूल ईमेल या संलग्न फ़ाइल की पुष्टि नहीं हो सकी।",
+  "Check the original mailbox and look up the attachments again.": "मूल मेल खाता जाँचें और संलग्न फ़ाइलें फिर खोजें।",
+  "The mail attachment request took too long.": "ईमेल की संलग्न फ़ाइल का अनुरोध समय पर पूरा नहीं हुआ।",
+  "Only the owner can download mail attachments.": "सिर्फ़ मालिक ईमेल की संलग्न फ़ाइलें डाउनलोड कर सकते हैं।",
+  "The mail account is missing its app password.": "मेल खाते का ऐप पासवर्ड मौजूद नहीं है।",
+  "This mail attachment exceeds the download limit or cannot be decoded.":
+    "यह संलग्न फ़ाइल डाउनलोड की सीमा से बड़ी है या पढ़ी नहीं जा सकती।",
+  "The mail server refused the request.": "मेल सर्वर ने अनुरोध स्वीकार नहीं किया।",
+  "Check the mail server sign-in details.": "मेल सर्वर में साइन इन करने की जानकारी जाँचें।",
+  "Check the participant again before viewing live captions.":
+    "लाइव कैप्शन देखने से पहले प्रतिभागी की स्थिति फिर जाँचें।",
   "This mailbox or folder changed. Open a new folder review.":
     "यह मेल खाता या फ़ोल्डर बदल गया है। फ़ोल्डर की नई समीक्षा खोलें।",
   "Only the owner can manage IMAP folders.": "सिर्फ़ मालिक IMAP फ़ोल्डर संभाल सकते हैं।",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type {
   MeetingAi,
   MeetingAnswer,
@@ -13,7 +13,8 @@ import { language, t } from "@/i18n";
 import { Button, Checkbox, ErrorNote, Field, Textarea } from "@/kit";
 import { useRequest } from "./meeting-request";
 
-type Source = { line: string } | { pasted: string } | { summary: MeetingLanguage };
+export type AnswerSource = { line: string } | { pasted: string };
+type Source = AnswerSource | { summary: MeetingLanguage };
 type Review = MeetingAi & { words: string };
 
 /**
@@ -56,7 +57,7 @@ function useConsent(id: string, source: Source, seen: unknown[]) {
       }
     });
   }
-  return { ...request, ai, agreed: !!ai && agreed, agree, review, spend };
+  return { ...request, ai, agreed: !!ai && agreed, agree, review, spend, context };
 }
 
 function Consent({ consent }: { consent: ReturnType<typeof useConsent> }) {
@@ -107,72 +108,106 @@ export function AnswerDraft({
   transcript?: MeetingTranscript;
   use: (message: string) => void;
 }) {
-  const call = useCall();
   const [line, choose] = useState<string>();
   const [pasted, paste] = useState("");
-  const [draft, setDraft] = useState<MeetingAnswer>();
   const questions = transcript?.lines.filter((l) => l.ask) ?? [];
   const chosen = questions.find((l) => l.ask === line)?.ask;
   const question = pasted.trim();
-  const source = chosen ? { line: chosen } : { pasted: question };
-  const consent = useConsent(id, source, [id, participant, chosen, question, transcript]);
-  function write() {
-    if (!chosen && !question) return;
-    setDraft(undefined);
-    consent.spend(async (ai_review) => {
-      setDraft(await call("meetings.draft_answer", { id, ai_review, confirm_cost: true, ...source }));
-    });
-  }
+  const source = chosen ? { line: chosen } : question ? { pasted: question } : undefined;
   return (
     <section className="flex flex-col gap-2">
       <h3 className="font-semibold">{t("Answer a participant")}</h3>
-      {questions.length ? (
-        <div role="group" aria-label={t("Questions that name Chausar")} className="max-h-48 overflow-auto">
-          {questions.map((l, index) => (
-            <button
-              key={index}
-              type="button"
-              aria-pressed={l.ask === chosen}
-              disabled={consent.busy}
-              className="block w-full rounded-md p-2 text-left wrap-anywhere hover:bg-hover aria-pressed:bg-wash"
-              onClick={() => {
-                choose(l.ask ?? undefined);
-                paste("");
-                setDraft(undefined);
-              }}
+      <ReviewAnswer id={id} participant={participant} source={source} transcript={transcript} use={use}>
+        {(busy) => (
+          <>
+            {questions.length ? (
+              <div
+                role="group"
+                aria-label={t("Questions that name Chausar")}
+                className="max-h-48 overflow-auto"
+              >
+                {questions.map((l, index) => (
+                  <button
+                    key={index}
+                    type="button"
+                    aria-pressed={l.ask === chosen}
+                    disabled={busy}
+                    className="block w-full rounded-md p-2 text-left wrap-anywhere hover:bg-hover aria-pressed:bg-wash"
+                    onClick={() => {
+                      choose(l.ask ?? undefined);
+                      paste("");
+                    }}
+                  >
+                    <span className="block text-sm font-medium text-fg2">
+                      {l.name || t("Speaker {number}", { number: l.participant_id })}
+                    </span>
+                    {l.text}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-fg2">
+                {transcript
+                  ? t("No line in this transcript names Chausar.")
+                  : t("Review the transcript to find questions that name Chausar.")}
+              </p>
+            )}
+            <Field
+              label={t("Or paste a question")}
+              hint={t("Chausar does not read the meeting chat. Copy a chat question here.")}
             >
-              <span className="block text-sm font-medium text-fg2">
-                {l.name || t("Speaker {number}", { number: l.participant_id })}
-              </span>
-              {l.text}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="text-sm text-fg2">
-          {transcript
-            ? t("No line in this transcript names Chausar.")
-            : t("Review the transcript to find questions that name Chausar.")}
-        </p>
-      )}
-      <Field
-        label={t("Or paste a question")}
-        hint={t("Chausar does not read the meeting chat. Copy a chat question here.")}
-      >
-        <Textarea
-          value={pasted}
-          maxLength={2000}
-          maxRows={4}
-          autoComplete="off"
-          disabled={consent.busy}
-          onChange={(e) => {
-            paste(e.target.value);
-            choose(undefined);
-            setDraft(undefined);
-          }}
-        />
-      </Field>
-      {(chosen || question) && (
+              <Textarea
+                value={pasted}
+                maxLength={2000}
+                maxRows={4}
+                autoComplete="off"
+                disabled={busy}
+                onChange={(e) => {
+                  paste(e.target.value);
+                  choose(undefined);
+                }}
+              />
+            </Field>
+          </>
+        )}
+      </ReviewAnswer>
+    </section>
+  );
+}
+
+export function ReviewAnswer({
+  id,
+  participant,
+  source,
+  transcript,
+  use,
+  children,
+}: {
+  id: string;
+  participant: string;
+  source?: AnswerSource;
+  transcript?: MeetingTranscript;
+  use: (message: string) => void;
+  children?: (busy: boolean) => ReactNode;
+}) {
+  const call = useCall();
+  const [result, setResult] = useState<{ answer: MeetingAnswer; context: unknown[] }>();
+  const line = source && "line" in source ? source.line : undefined;
+  const pasted = source && "pasted" in source ? source.pasted : undefined;
+  const consent = useConsent(id, source ?? { pasted: "" }, [id, participant, line, pasted, transcript]);
+  const draft = consent.context === result?.context ? result.answer : undefined;
+  function write() {
+    if (!source) return;
+    setResult(undefined);
+    consent.spend(async (ai_review) => {
+      const answer = await call("meetings.draft_answer", { id, ai_review, confirm_cost: true, ...source });
+      setResult({ answer, context: consent.context });
+    });
+  }
+  return (
+    <>
+      {children?.(consent.busy)}
+      {source && (
         <>
           <Consent consent={consent} />
           {consent.ai && (
@@ -193,7 +228,7 @@ export function AnswerDraft({
           </Button>
         </div>
       )}
-    </section>
+    </>
   );
 }
 

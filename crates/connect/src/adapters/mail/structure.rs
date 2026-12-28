@@ -116,16 +116,35 @@ pub(super) struct Row(Vec<(String, Item)>);
 
 impl Row {
     pub fn get(&self, name: &str) -> Option<&Item> {
-        self.0.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+        self.0.iter().find(|(n, _)| attr(n) == name).map(|(_, v)| v)
     }
     pub fn number(&self, name: &str) -> Option<u64> {
         self.get(name)?.number()
     }
 
     pub fn unique(&self, name: &str) -> Option<&Item> {
-        let mut items = self.0.iter().filter(|(n, _)| n == name).map(|(_, v)| v);
+        let mut items = self.0.iter().filter(|(n, _)| attr(n) == name).map(|(_, v)| v);
         items.next().filter(|_| items.next().is_none())
     }
+
+    pub fn exact(&self, name: &str) -> Option<&Item> {
+        self.qualified(name, name)
+    }
+
+    pub fn partial_from_start(&self, name: &str) -> Option<&Item> {
+        self.qualified(name, &format!("{name}<0>"))
+    }
+
+    fn qualified(&self, name: &str, expected: &str) -> Option<&Item> {
+        let mut items = self.0.iter().filter(|(n, _)| attr(n) == name);
+        let (key, value) = items.next()?;
+        (key == expected && items.next().is_none()).then_some(value)
+    }
+}
+
+fn attr(name: &str) -> &str {
+    // Existing callers treat partial reads as the requested attribute. A download also checks the origin.
+    name.split('<').next().unwrap_or_default()
 }
 
 #[derive(Debug)]
@@ -156,9 +175,7 @@ pub(super) fn answer(data: &[u8]) -> Answer {
     let mut items = list.into_iter();
     while let (Some(name), Some(value)) = (items.next(), items.next()) {
         let Item::Atom(name) = name else { return Answer::Broken };
-        // A partial read is answered as `BODY[1]<0>`.
-        let name = name.split('<').next().unwrap_or_default().to_ascii_uppercase();
-        row.push((name, value));
+        row.push((name.to_ascii_uppercase(), value));
     }
     Answer::Row(Row(row))
 }
@@ -251,30 +268,38 @@ impl Part {
 
     /// Everything that is not the message itself: name, type and size only.
     pub fn files(&self) -> Vec<Attachment> {
+        self.attachment_leaves().into_iter().map(Leaf::metadata).collect()
+    }
+
+    pub fn attachment_leaves(&self) -> Vec<&Leaf> {
         let mut out = vec![];
         self.list_files(true, false, &mut out);
         out
     }
 
-    fn list_files(&self, first: bool, related: bool, out: &mut Vec<Attachment>) {
+    fn list_files<'a>(&'a self, first: bool, related: bool, out: &mut Vec<&'a Leaf>) {
         match self {
             Part::Many { kind, parts } => {
                 for (i, p) in parts.iter().enumerate() {
                     p.list_files(i == 0, kind == "related", out);
                 }
             }
-            Part::One(l) if !l.is_body(first, related) => out.push(Attachment {
-                name: l.name.clone().unwrap_or_else(|| "attachment".into()),
-                mime: l.mime.clone(),
-                size: l.size.unwrap_or(0),
-                reference: None,
-            }),
+            Part::One(l) if !l.is_body(first, related) => out.push(l),
             _ => {}
         }
     }
 }
 
 impl Leaf {
+    pub fn metadata(&self) -> Attachment {
+        Attachment {
+            name: self.name.clone().unwrap_or_else(|| "attachment".into()),
+            mime: self.mime.clone(),
+            size: self.size.unwrap_or(0),
+            reference: None,
+        }
+    }
+
     pub fn is_html(&self) -> bool {
         self.mime == "text/html"
     }
@@ -332,7 +357,7 @@ fn leaf(list: &[Item], path: &str) -> Option<Leaf> {
             .find(|(k, _)| k == "charset")
             .map(|(_, v)| String::from_utf8_lossy(v).trim().to_string())
             .filter(|s| !s.is_empty()),
-        encoding: encoding.word().unwrap_or_else(|| "7bit".into()),
+        encoding: encoding.word().unwrap_or_default(),
         size: size.number(),
         attached: how == "attachment",
         name: file_name(&about, &with),

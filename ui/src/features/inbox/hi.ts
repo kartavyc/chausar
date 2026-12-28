@@ -313,6 +313,15 @@ export const hi = {
   "With {agent}": "{agent} को सौंपा",
   Files: "फ़ाइलें",
   "Attachment · {file}": "संलग्न फ़ाइल · {file}",
+  "The selected attachment could not be verified.": "चुनी गई संलग्न फ़ाइल की पुष्टि नहीं हो सकी।",
+  "Downloadable email attachments": "डाउनलोड के लिए ईमेल की संलग्न फ़ाइलें",
+  "Download {file}, MIME part {part}": "{file} डाउनलोड करें, MIME भाग {part}",
+  "Part {part}": "भाग {part}",
+  "Downloading attachment": "संलग्न फ़ाइल डाउनलोड हो रही है",
+  "Unavailable for download here": "यहाँ डाउनलोड के लिए उपलब्ध नहीं है",
+  "Looking up mail attachments": "ईमेल की संलग्न फ़ाइलें खोजी जा रही हैं",
+  "Look up downloadable attachments": "डाउनलोड के लिए संलग्न फ़ाइलें खोजें",
+  "No downloadable attachments were found.": "डाउनलोड के लिए कोई संलग्न फ़ाइल नहीं मिली।",
   "Some of this email's text may be missing here. Open it in your mailbox to read all of it.":
     "हो सकता है कि इस ईमेल का कुछ हिस्सा यहाँ न दिख रहा हो। पूरा पढ़ने के लिए इसे अपने मेलबॉक्स में खोलें।",
   "This reply was based on an earlier conversation. Read the latest messages before continuing.":

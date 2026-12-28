@@ -1,10 +1,10 @@
 //! Outside words are never persisted. They reach a model only through the owner's explicit
 //! draft request in `assist`.
-use super::recall::Api;
+use super::{live, recall::Api, session};
 use crate::content_hash;
-use chausar_kernel::{Code, Error, Result};
+use chausar_kernel::{Code, Ctx, Error, Result};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 #[derive(Serialize, JsonSchema)]
@@ -72,12 +72,33 @@ pub(super) struct MeetingLine {
     pub text: String,
     /// Set when this line names Chausar. It identifies the line within this visit only.
     pub ask: Option<String>,
+    #[serde(skip)]
+    pub milliseconds: Option<u64>,
 }
 
 #[derive(Serialize, JsonSchema)]
 pub(super) struct MeetingTranscript {
     pub lines: Vec<MeetingLine>,
     pub incomplete: bool,
+    /// Present only when the caller requested a guarded live view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<MeetingCaptions>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub(super) struct MeetingTranscriptRequest {
+    id: String,
+    /// Only return live captions for this verified participant.
+    live_review: Option<String>,
+}
+
+pub(super) async fn review(c: &Ctx, i: MeetingTranscriptRequest) -> Result<MeetingTranscript> {
+    if let Some(review) = i.live_review {
+        return live::snapshot(c, &i.id, &review).await;
+    }
+    let s = session(c, &i.id)?;
+    let data = s.read(c, &i.id).await?;
+    fetch(&s.api, &data, &s.review).await
 }
 
 // Code decides who is addressed: the name as a whole word, in either script.
@@ -118,20 +139,29 @@ pub(super) async fn fetch(api: &Api, bot: &Value, visit: &str) -> Result<Meeting
             let name = speaker["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
             let bytes = name.as_ref().map_or(0, String::len) + text.len();
             if bytes > remaining || lines.len() == 10000 {
-                return Ok(MeetingTranscript { lines, incomplete: true });
+                return Ok(MeetingTranscript { lines, incomplete: true, live: None });
             }
             remaining -= bytes;
             let participant_id = speaker["id"].as_i64().ok_or_else(unreadable)?;
-            let seconds = words[0]["start_timestamp"]["relative"]
+            let milliseconds = words[0]["start_timestamp"]["relative"]
                 .as_f64()
                 .filter(|s| *s >= 0.0 && *s < 86400.0)
-                .map(|s| s as u64);
+                .map(|s| (s * 1000.0) as u64);
+            let seconds = milliseconds.map(|ms| ms / 1000);
             let ask = addressed(name.as_deref(), &text)
                 .then(|| content_hash(&json!([visit, index, position, participant_id, seconds, text])));
-            lines.push(MeetingLine { recording: index + 1, participant_id, name, seconds, text, ask });
+            lines.push(MeetingLine {
+                recording: index + 1,
+                participant_id,
+                name,
+                seconds,
+                text,
+                ask,
+                milliseconds,
+            });
         }
     }
-    Ok(MeetingTranscript { lines, incomplete })
+    Ok(MeetingTranscript { lines, incomplete, live: None })
 }
 
 #[cfg(test)]

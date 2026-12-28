@@ -78,6 +78,7 @@ pub(super) struct Session {
     pub bot: Uuid,
     pub review: String,
     pub terminal: Option<MeetingPhase>,
+    pub consented: bool,
 }
 
 fn session_in(c: &Ctx, db: &Connection, r: &Receipt) -> Result<Session> {
@@ -86,7 +87,7 @@ fn session_in(c: &Ctx, db: &Connection, r: &Receipt) -> Result<Session> {
     })?;
     let (api, binding) = original(c, db, r)?;
     let review = content_hash(&json!([r.id, binding, bot.to_string()]));
-    Ok(Session { api, bot, review, terminal: terminal(r) })
+    Ok(Session { api, bot, review, terminal: terminal(r), consented: r.request["everyone_agreed"] == true })
 }
 
 pub(super) fn session(c: &Ctx, id: &str) -> Result<Session> {

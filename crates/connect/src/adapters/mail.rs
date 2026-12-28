@@ -7,6 +7,7 @@ use super::*;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
+pub(crate) mod attachment;
 pub(crate) mod folder_management;
 pub(crate) mod folders;
 mod inbound;
@@ -245,13 +246,16 @@ fn quote(s: &str) -> String {
 
 impl Imap {
     async fn connect(host: &str, port: u16, plain: bool, user: &str, pass: &str) -> Result<Imap> {
+        if [user, pass].iter().any(|value| value.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n'))) {
+            return Err(Error::invalid("Check the mail server sign-in details."));
+        }
         let io = open(host, port, "IMAP", plain).await?;
         let mut me = Imap { l: Line { s: BufReader::new(io) }, n: 0 };
-        me.l.read("IMAP", false).await?;
+        inbound::greeting(&mut me.l).await?;
         if !plain && !wrapped(port) {
             me = me.encrypted(host).await?;
         }
-        me.cmd(&format!("LOGIN {} {}", quote(user), quote(pass))).await.map_err(|e| {
+        inbound::control(&mut me, &format!("LOGIN {} {}", quote(user), quote(pass))).await.map_err(|e| {
             if e.code == Code::InvalidInput {
                 Error::new(Code::AuthRequired, "The mail server refused the user name or password.")
                     .recovery("Check the app password, then repair the connection.")
@@ -266,10 +270,10 @@ impl Imap {
     /// who hides it or greets as already signed in, ends the connection. What arrived in clear text
     /// before the encryption is thrown away with the old reader.
     async fn encrypted(mut self, host: &str) -> Result<Imap> {
-        let offered = self.cmd("CAPABILITY").await.is_ok_and(|lines| {
+        let offered = inbound::control(&mut self, "CAPABILITY").await.is_ok_and(|(lines, _)| {
             lines.iter().any(|(l, _)| l.to_uppercase().split_whitespace().any(|w| w == "STARTTLS"))
         });
-        if !offered || self.cmd("STARTTLS").await.is_err() {
+        if !offered || inbound::control(&mut self, "STARTTLS").await.is_err() {
             return Err(Error::invalid(
                 "The mail server does not offer encryption on that port, so the password was not sent.",
             )

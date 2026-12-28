@@ -3,6 +3,7 @@
 mod assist;
 pub(crate) mod join;
 pub(crate) mod link;
+mod live;
 mod participant;
 pub(crate) mod recall;
 mod reply;
@@ -224,11 +225,7 @@ pub(super) fn register(s: &mut Setup) {
     );
     s.ops.add(
         Op::new(Effect::Fetch, "meetings.transcript", "Review meeting captions and speakers").ui_only(),
-        |c: Ctx, i: ById| async move {
-            let s = session(&c, &i.id)?;
-            let data = s.read(&c, &i.id).await?;
-            transcript::fetch(&s.api, &data, &s.review).await
-        },
+        |c: Ctx, i: transcript::MeetingTranscriptRequest| async move { transcript::review(&c, i).await },
     );
     s.ops.add(
         Op::new(Effect::Fetch, "meetings.review_ai", "Review which AI would draft from this meeting")

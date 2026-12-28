@@ -44,8 +44,10 @@ import { Attach, FileList, useSelection, selections, type Picked } from "./files
 import { SavedReplies } from "./library";
 import { GmailEntry } from "./gmail";
 import { PhoneEntry } from "./phone";
+import { PhoneMediaEntry } from "./phone-media";
 import { InboxSettings } from "./settings";
 import { MailControls } from "./mail-controls";
+import { MailAttachments } from "./mail-attachments";
 
 export const TOPICS = [
   "inbox",
@@ -134,6 +136,7 @@ export default function InboxScreen() {
       actions={
         <>
           <PhoneEntry />
+          <PhoneMediaEntry />
           <Button onClick={() => setSettings(true)}>{t("Inbox settings")}</Button>
         </>
       }
@@ -448,6 +451,14 @@ function Conversation({
                   m={m}
                   linked={linked}
                   teams={v.thread.channel === "teams"}
+                  attachments={
+                    owner &&
+                    v.thread.channel === "mail" &&
+                    m.direction === "in" &&
+                    m.attachments.length > 0 ? (
+                      <MailAttachments threadId={v.thread.id} message={m} />
+                    ) : undefined
+                  }
                   mailControls={
                     v.thread.channel === "mail" && m.direction === "in" ? (
                       <MailControls
@@ -521,12 +532,14 @@ function Conversation({
 
 function Bubble({
   m,
+  attachments,
   sentCheck,
   mailControls,
   linked,
   teams,
 }: {
   m: InboxMessage;
+  attachments?: React.ReactNode;
   sentCheck?: React.ReactNode;
   mailControls?: React.ReactNode;
   linked?: Map<string, string>;
@@ -554,6 +567,7 @@ function Bubble({
             {t("Attachment · {file}", { file: file.name })}
           </p>
         ))}
+        {attachments}
         <Incomplete m={m} />
       </div>
       <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-mute wrap-anywhere">

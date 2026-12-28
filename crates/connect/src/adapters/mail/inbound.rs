@@ -104,6 +104,52 @@ fn literal(line: &[u8]) -> Option<usize> {
     Some(std::str::from_utf8(digits).ok()?.parse().unwrap_or(usize::MAX))
 }
 
+/// Login and mailbox selection need only short status lines, never literals.
+pub(super) async fn control(m: &mut Imap, command: &str) -> Result<(Lines, String)> {
+    m.n += 1;
+    let tag = format!("a{} ", m.n);
+    m.l.write("IMAP", false, format!("{tag}{command}\r\n").as_bytes()).await?;
+    let mut reader =
+        Reader { l: &mut m.l, left: 64 * 1024, keep: 8192, data: vec![], over: false, tail: vec![] };
+    let mut lines = vec![];
+    loop {
+        reader.take(None).await?;
+        if reader.over || literal(&reader.tail).is_some() {
+            return Err(net("IMAP", false, "an unexpected control reply"));
+        }
+        let line = std::str::from_utf8(&reader.data)
+            .map_err(|_| net("IMAP", false, "an unreadable control reply"))?
+            .trim_end_matches(['\r', '\n']);
+        if status(line, "*", "BYE") {
+            return Err(net("IMAP", false, "closed"));
+        }
+        if let Some(rest) = line.strip_prefix(&tag) {
+            return if rest.split_ascii_whitespace().next().is_some_and(|s| s.eq_ignore_ascii_case("OK")) {
+                Ok((lines, rest.into()))
+            } else {
+                Err(Error::invalid("The mail server refused the request."))
+            };
+        }
+        lines.push((line.to_owned(), None));
+        reader.data.clear();
+    }
+}
+
+fn status(line: &str, prefix: &str, code: &str) -> bool {
+    let mut words = line.split_ascii_whitespace();
+    words.next() == Some(prefix) && words.next().is_some_and(|word| word.eq_ignore_ascii_case(code))
+}
+
+pub(super) async fn greeting(l: &mut Line) -> Result<()> {
+    let mut reader = Reader { l, left: 8192, keep: 8192, data: vec![], over: false, tail: vec![] };
+    reader.take(None).await?;
+    if std::str::from_utf8(&reader.data).ok().is_some_and(|line| status(line, "*", "OK")) {
+        Ok(())
+    } else {
+        Err(net("IMAP", false, "an unexpected greeting"))
+    }
+}
+
 // A mailbox list can have literal names. Bound the reply before keeping them in memory.
 pub(super) async fn list(m: &mut Imap, pattern: &str) -> Result<Lines> {
     list_command(m, &format!("LIST \"\" {}", quote(pattern))).await
@@ -181,20 +227,47 @@ fn internal_date(row: &Row) -> Option<i64> {
 
 /// `UID FETCH`, keeping up to `keep` bytes of each answer. A refusal is an answer too.
 async fn fetch(m: &mut Imap, uids: &str, items: &str, keep: usize) -> Result<Fetched> {
+    fetch_with_limit(m, uids, items, keep, ANSWERS).await
+}
+
+pub(super) async fn fetch_one(m: &mut Imap, uid: u32, items: &str, limit: usize) -> Result<Row> {
+    let mut answer = fetch_with_limit(m, &uid.to_string(), items, limit, limit + AROUND).await?;
+    if answer.broken || answer.refused.is_some() || answer.rows.len() != 1 {
+        return Err(organize::changed());
+    }
+    let row = answer.rows.pop().ok_or_else(organize::changed)?;
+    if !matches!(row.exact("UID"), Some(Item::Atom(value)) if organize::number(value) == Some(uid)) {
+        return Err(organize::changed());
+    }
+    Ok(row)
+}
+
+async fn fetch_with_limit(
+    m: &mut Imap,
+    uids: &str,
+    items: &str,
+    keep: usize,
+    budget: usize,
+) -> Result<Fetched> {
     m.n += 1;
     let tag = format!("a{} ", m.n);
     m.l.write("IMAP", false, format!("{tag}UID FETCH {uids} ({items})\r\n").as_bytes()).await?;
     let mut out = Fetched { rows: vec![], broken: false, refused: None };
-    let mut r = Reader { l: &mut m.l, left: ANSWERS, keep, data: vec![], over: false, tail: vec![] };
+    let mut r = Reader { l: &mut m.l, left: budget, keep, data: vec![], over: false, tail: vec![] };
     loop {
         let (data, over) = r.answer().await?;
         if let Some(status) = data.strip_prefix(tag.as_bytes()) {
-            if !status.get(..2).is_some_and(|s| s.eq_ignore_ascii_case(b"OK")) {
+            let code = status.split(u8::is_ascii_whitespace).next().unwrap_or_default();
+            if over || !code.eq_ignore_ascii_case(b"OK") {
                 let rest = String::from_utf8_lossy(status).trim().chars().take(200).collect::<String>();
                 out.refused =
                     Some(Error::new(Code::InvalidInput, format!("The mail server refused: {rest}")));
             }
             return Ok(out);
+        }
+        let mut words = data.split(u8::is_ascii_whitespace);
+        if words.next() == Some(b"*") && words.next().is_some_and(|word| word.eq_ignore_ascii_case(b"BYE")) {
+            return Err(net("IMAP", false, "closed"));
         }
         match structure::answer(&data) {
             _ if over => out.broken = true,

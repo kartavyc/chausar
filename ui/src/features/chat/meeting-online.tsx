@@ -8,6 +8,7 @@ import { openPanel } from "@/shell/panel";
 import { AnswerDraft } from "./meeting-ai";
 import { reference, VisitHistory } from "./meeting-history";
 import { PrivateNotes } from "./meeting-excerpts";
+import { LiveTranscript } from "./meeting-live";
 import { RecoverParticipant } from "./meeting-reconcile";
 import { useRequest } from "./meeting-request";
 
@@ -271,7 +272,8 @@ function Participant({
   const [status, setStatus] = useState<MeetingStatus>();
   const [tracking, track] = useState(false);
   const { busy, error, run } = useRequest(() => track(false));
-  const [departure, setDeparture] = useState<"requested" | "unknown">();
+  const [departure, setDeparture] = useState<"pending" | "requested" | "unknown">();
+  const [watching, watch] = useState(false);
   const [transcript, read] = useState<MeetingTranscript>();
   const [draft, write] = useState("");
   const [approved, approve] = useState<string>();
@@ -285,7 +287,10 @@ function Participant({
         const current = await call("meetings.status", { id });
         setStatus(current);
         setDeparture(undefined);
-        if (!current.reply_review || current.reply_review !== token) approve(undefined);
+        if (!current.reply_review || current.reply_review !== token) {
+          approve(undefined);
+          watch(false);
+        }
         report?.(current.leave_requested && !ended.includes(current.phase) ? "leaving" : current.phase);
         if (ended.includes(current.phase)) {
           track(false);
@@ -293,6 +298,7 @@ function Participant({
         }
       } catch (e) {
         approve(undefined);
+        watch(false);
         report?.("unknown");
         setStatus(undefined);
         throw e;
@@ -306,7 +312,7 @@ function Participant({
     return () => clearTimeout(timer);
   }, [tracking, busy]);
   function reply() {
-    if (!token || !approved || !draft.trim()) return;
+    if (departure || !token || !approved || !draft.trim()) return;
     void run(async () => {
       approve(undefined);
       setOutcome(undefined);
@@ -321,8 +327,10 @@ function Participant({
     });
   }
   function leave() {
-    approve(undefined);
     void run(async () => {
+      setDeparture("pending");
+      watch(false);
+      takeDraft("");
       try {
         await call("meetings.leave", { id });
         setDeparture("requested");
@@ -335,10 +343,15 @@ function Participant({
       }
     });
   }
+  function takeDraft(message: string) {
+    write(message);
+    approve(undefined);
+    setOutcome(undefined);
+  }
   const requested = departure === "requested" || status?.leave_requested;
   const phase = status?.phase ?? visit.terminal ?? (error ? "unknown" : "requested");
   const waiting = ["requested", "joining", "waiting"].includes(phase);
-  const canLeave = departure !== "unknown" && (status?.can_leave ?? !visit.terminal);
+  const canLeave = !departure && (status?.can_leave ?? !visit.terminal);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -391,18 +404,12 @@ function Participant({
               label={t("Check status every 10 seconds while open")}
             />
           )}
-          {token && !requested && (
+          {token && !requested && !departure && (
             <section className="flex flex-col gap-3 border-t border-line pt-3">
-              <AnswerDraft
-                id={id}
-                participant={token}
-                transcript={transcript}
-                use={(message) => {
-                  write(message);
-                  approve(undefined);
-                  setOutcome(undefined);
-                }}
-              />
+              <LiveTranscript id={id} participant={token} watching={watching} watch={watch} use={takeDraft} />
+              {!watching && (
+                <AnswerDraft id={id} participant={token} transcript={transcript} use={takeDraft} />
+              )}
               <Field
                 label={t("Reply in meeting chat")}
                 hint={t("Everyone in this meeting can read it. Chat must be enabled.")}
@@ -412,11 +419,7 @@ function Participant({
                   value={draft}
                   autoComplete="off"
                   maxLength={1000}
-                  onChange={(e) => {
-                    write(e.target.value);
-                    approve(undefined);
-                    setOutcome(undefined);
-                  }}
+                  onChange={(e) => takeDraft(e.target.value)}
                 />
               </Field>
               {draft.trim() && (
@@ -461,10 +464,10 @@ function Participant({
               {transcript ? t("Refresh transcript") : t("Review meeting transcript")}
             </Button>
           )}
-          {status?.captions === "pending" && (
+          {!watching && status?.captions === "pending" && (
             <p className="text-sm text-fg2">{t("Captions are not ready. Check again after the meeting.")}</p>
           )}
-          {status?.captions === "unavailable" && (
+          {!watching && status?.captions === "unavailable" && (
             <p>{t("No captions are available. They may be disabled or expired.")}</p>
           )}
           <PrivateNotes scope={scope} visit={visit} transcript={transcript} />

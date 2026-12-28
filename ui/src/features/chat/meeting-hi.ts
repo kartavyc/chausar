@@ -1,4 +1,26 @@
 export const meetingHi = {
+  "Live transcript": "लाइव लिखी हुई बातचीत",
+  "Show live transcript": "लाइव लिखी हुई बातचीत दिखाएँ",
+  "Stop viewing": "देखना बंद करें",
+  "Read available captions from this visit. The live view and its suggestions are cleared when it closes.":
+    "इस बार की बैठक के उपलब्ध कैप्शन पढ़ें। लाइव दृश्य बंद करने पर कैप्शन और सुझाव हट जाएँगे।",
+  "Checking for live captions": "लाइव कैप्शन की जाँच हो रही है",
+  "Recall.ai has no captions ready for this visit. They may become available after the meeting.":
+    "Recall.ai पर इस बार की बैठक के कैप्शन अभी तैयार नहीं हैं। वे बैठक के बाद उपलब्ध हो सकते हैं।",
+  "Recall.ai could not provide captions for this visit.": "Recall.ai इस बार की बैठक के कैप्शन उपलब्ध नहीं करा सका।",
+  "The live transcript was interrupted. Checking again shortly.":
+    "लाइव लिखी हुई बातचीत रुक गई। थोड़ी देर में फिर जाँच होगी।",
+  "Live captions stopped. Check the participant’s status before starting again.":
+    "लाइव कैप्शन रुक गए। फिर शुरू करने से पहले प्रतिभागी की स्थिति जाँचें।",
+  "This engine does not support the live transcript.": "इस इंजन में लाइव लिखी हुई बातचीत की सुविधा उपलब्ध नहीं है।",
+  "Showing the latest available captions": "सबसे नए उपलब्ध कैप्शन दिख रहे हैं",
+  "Some captions are missing from this view.": "यहाँ कुछ कैप्शन उपलब्ध नहीं हैं।",
+  "Speaker captions": "वक्ताओं के कैप्शन",
+  "Review a private answer": "निजी जवाब की समीक्षा करें",
+  "Paste a chat message addressed to Chausar": "चौसर के लिए लिखा चैट संदेश चिपकाएँ",
+  "Chausar does not receive incoming meeting chat.": "चौसर को बैठक की चैट के संदेश नहीं मिलते।",
+  "Use chat message for a private answer": "निजी जवाब के लिए चैट संदेश इस्तेमाल करें",
+  "Private answer draft": "निजी जवाब का मसौदा",
   "Last update at {time}": "पिछली जानकारी {time} पर मिली",
   "Google Meet": "Google Meet",
   "Invite Chausar to Google Meet": "चौसर को Google Meet में बुलाएँ",
