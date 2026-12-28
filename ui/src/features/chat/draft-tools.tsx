@@ -66,6 +66,9 @@ export function DraftTools({
                   <span className="text-sm font-medium text-fail">{t("Delivery not confirmed")}</span>
                 )}
                 {entry.replyTo !== undefined && <p className="text-sm text-fg2">{t("Reply to a message")}</p>}
+                {!!entry.quotes?.length && (
+                  <p className="text-sm text-fg2">{t("Quoted passages ({n})", { n: entry.quotes.length })}</p>
+                )}
                 {entry.mentions?.map((mention, index) => (
                   <p key={index} className="truncate text-sm text-fg2">
                     <bdi>@{mention.label}</bdi>

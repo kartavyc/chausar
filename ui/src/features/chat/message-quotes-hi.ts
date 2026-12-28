@@ -1,0 +1,26 @@
+export const messageQuotesHi = {
+  "Quote a passage": "अंश उद्धृत करें",
+  "Select the words you want to quote.": "जिन शब्दों को उद्धृत करना है, उन्हें चुनें।",
+  "Original message text {n}": "मूल संदेश के शब्द {n}",
+  "Select up to 2,000 characters for each passage.": "हर अंश के लिए अधिकतम 2,000 वर्ण चुनें।",
+  "Add passage": "अंश जोड़ें",
+  "Quoted passages": "उद्धृत अंश",
+  "Quoted passages ({n})": "उद्धृत अंश ({n})",
+  "Original passage unavailable": "मूल अंश उपलब्ध नहीं है",
+  "Remove passage {n}": "अंश {n} हटाएँ",
+  "Comment for passage {n}": "अंश {n} पर टिप्पणी",
+  "Add a comment": "टिप्पणी जोड़ें",
+  "Choose passage again": "अंश फिर से चुनें",
+  "Move comment to message": "टिप्पणी संदेश में ले जाएँ",
+  "Go to original message": "मूल संदेश पर जाएँ",
+  "That passage is already in the draft.": "यह अंश पहले से मसौदे में है।",
+  "Quote up to 10 passages in one message.": "एक संदेश में अधिकतम 10 अंश उद्धृत करें।",
+  "Remove the quoted passages before choosing another reply.": "दूसरा जवाब चुनने से पहले उद्धृत अंश हटाएँ।",
+  "The message and quote comments are too long.": "संदेश और अंशों की टिप्पणियाँ बहुत लंबी हैं।",
+  "Remove selected tools, skills, or browser context before sending quoted passages.":
+    "उद्धृत अंश भेजने से पहले चुने गए टूल, कौशल या ब्राउज़र का संदर्भ हटाएँ।",
+  "This engine cannot send quoted passages.": "यह इंजन उद्धृत अंश नहीं भेज सकता।",
+  "Remove quoted passages before asking a side question.": "अलग सवाल पूछने से पहले उद्धृत अंश हटाएँ।",
+  "The original passages are unavailable. Add text or take this message back.":
+    "मूल अंश उपलब्ध नहीं हैं। कुछ लिखें या यह संदेश वापस लें।",
+};

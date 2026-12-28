@@ -24,6 +24,7 @@ chausar_kernel::machine! {
 pub(crate) struct Admission {
     request_key: Option<String>,
     fingerprint: String,
+    quoted: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,18 +56,20 @@ impl Admission {
         named_run: Option<&str>,
         return_to: Option<&str>,
     ) -> Result<Option<Self>> {
-        if !matches!(c.actor, Actor::Owner | Actor::Person { role: chausar_kernel::Role::Member, .. })
-            || c.approval().is_some()
-            || named_run.is_some()
-            || return_to.is_some()
-            || !i.to.is_empty()
-            || i.reply_to.is_some()
-            || i.mode.is_some_and(|mode| mode != SendMode::Auto)
-            || i.page_excerpt.is_some()
-            || !i.skills.is_empty()
-            || i.requested_tool.is_some()
-            || i.text.trim().is_empty()
-            || i.text.len() > MAX_DRAFT
+        let quoted = !i.quotes.is_empty();
+        if !quoted
+            && (!matches!(c.actor, Actor::Owner | Actor::Person { role: chausar_kernel::Role::Member, .. })
+                || c.approval().is_some()
+                || named_run.is_some()
+                || return_to.is_some()
+                || !i.to.is_empty()
+                || i.reply_to.is_some()
+                || i.mode.is_some_and(|mode| mode != SendMode::Auto)
+                || i.page_excerpt.is_some()
+                || !i.skills.is_empty()
+                || i.requested_tool.is_some()
+                || i.text.trim().is_empty()
+                || i.text.len() > MAX_DRAFT)
         {
             return Ok(None);
         }
@@ -79,7 +82,7 @@ impl Admission {
                 digest(&(id.simple().to_string(), &c.actor, c.authenticated_device()))
             })
             .transpose()?;
-        Ok(Some(Self { request_key, fingerprint: digest(&(i, &c.actor, c.authenticated_device()))? }))
+        Ok(Some(Self { request_key, fingerprint: digest(&(i, &c.actor, c.authenticated_device()))?, quoted }))
     }
 
     pub(crate) fn duplicate(&self, c: &Ctx, tx: &Tx, room: &str) -> Result<Option<MessageSent>> {
@@ -112,15 +115,26 @@ impl Admission {
         if !present || self.fingerprint != fingerprint {
             return Err(changed());
         }
+        if self.quoted
+            && !tx
+                .prepare_cached(
+                    "SELECT 1 FROM message_parts WHERE message_id=?1 AND body->>'$.type'='message_quote'
+             UNION ALL SELECT 1 FROM queued_messages WHERE id=?1 AND state IN ('waiting','held','after_stop')
+             AND EXISTS(SELECT 1 FROM json_each(files) WHERE value->>'$.type'='message_quote') LIMIT 1",
+                )?
+                .exists([&id])?
+        {
+            return Err(changed());
+        }
         Ok(Some(match response {
             Some(saved) => serde_json::from_str(&saved)?,
             None => accepted(id),
         }))
     }
 
-    /// Keep the admission outcome, never the prompt. A queued follow-up may
+    /// Keep the admission outcome, never the prompt. A queued message may
     /// move to the transcript or be cancelled before its writer reconnects.
-    pub(crate) fn remember_follow_up(&self, tx: &Tx, room: &str, sent: &MessageSent) -> Result<()> {
+    pub(crate) fn remember(&self, tx: &Tx, room: &str, sent: &MessageSent) -> Result<()> {
         let Some(key) = &self.request_key else { return Ok(()) };
         tx.execute(
             "INSERT INTO channel_continuations(conversation_id, request_key, fingerprint, message_id, response)
@@ -138,8 +152,8 @@ impl Admission {
         m: &QueuedMessage,
         people: &[String],
     ) -> Result<Option<MessageSent>> {
-        // A deterministic follow-up is already bound to an existing task.
-        if m.follow_up.is_some() {
+        // A deterministic follow-up has its own task. Quoted sends go straight to the chat.
+        if self.quoted || m.follow_up.is_some() {
             return Ok(None);
         }
         let Some(channel) = conversation::limits::channel(chat) else { return Ok(None) };

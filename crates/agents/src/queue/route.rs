@@ -184,6 +184,9 @@ fn interrupt(c: Ctx, i: QueueSteer) -> Result<chausar_kernel::Done> {
         if conv.active.len() != 1 {
             return Err(Error::conflict("The reply changed. Check the queue again."));
         }
+        if m.text.is_empty() && super::quotes::held_without_content(tx, &conv, &m.files)? {
+            return Err(super::quotes::removed_from_queue());
+        }
         let r = reviewed_reply(tx, &c, &i, &m, &conv, None)?;
         if r.parent_run_id.is_some() || (c.actor != Actor::Owner && Sender::of(&r.actor) != m.sender) {
             return Err(Error::conflict("This reply cannot take that message. It is still in line."));
@@ -211,6 +214,7 @@ fn new_chat(c: Ctx, i: QueueNewChat, side: bool) -> Result<Conversation> {
             return Err(chausar_kernel::people::nothing_here());
         }
         if m.reply_to.is_some()
+            || super::quotes::references(&m.files).next().is_some()
             || m.to.len() > 1
             || matches!(conv.kind, ConversationKind::Group | ConversationKind::Work)
             || (side && (conv.kind != ConversationKind::Direct || conv.parent_id.is_some() || m.requested_tool.is_some()))

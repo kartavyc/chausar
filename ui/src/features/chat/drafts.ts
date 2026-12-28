@@ -10,6 +10,7 @@ import { t } from "@/i18n";
 import { store, useStore, type Store } from "@/kit";
 import { readMentions, type AgentMention } from "./composer-tokens";
 import { readChannelReceipt, type ChannelReceipt } from "./channel-send-receipt";
+import { readQuotes, type CheckedQuote } from "./message-quote-range";
 
 /** Non-serializable. Only the original window may retry with these bytes. */
 export type FileTransfer = {
@@ -41,6 +42,7 @@ type Contents = {
   home?: { agent: string; update?: string };
   /** Only the message ID. Resolve its current text in this chat, never from storage. */
   replyTo?: string;
+  quotes?: CheckedQuote[];
   text: string;
   files: Attached[];
   mentions?: AgentMention[];
@@ -54,7 +56,14 @@ type State = Contents & { saved: Saved[]; unsaved?: boolean };
 export type DraftStore = Store<State> & { refresh?: () => void; forNewHomeDrafts?: (id?: string) => void };
 export function hasContents(d: Contents) {
   return Boolean(
-    d.text || d.replyTo !== undefined || d.files.length || d.mentions?.length || d.tool || d.skill || d.tab,
+    d.text ||
+    d.replyTo !== undefined ||
+    d.quotes?.length ||
+    d.files.length ||
+    d.mentions?.length ||
+    d.tool ||
+    d.skill ||
+    d.tab,
   );
 }
 export function needsOriginalWindow(draft: State) {
@@ -82,13 +91,14 @@ export function hasVolatileDraft() {
 
 // Store only uploaded references. An incomplete upload must never silently
 // disappear on reload. A desktop screen selection stays in memory exclusively.
-function encode({ text, files, mentions, choice, skill, tool, tab, replyTo, home, team }: Contents) {
+function encode({ text, files, mentions, choice, skill, tool, tab, replyTo, quotes, home, team }: Contents) {
   return {
     home,
     team,
     text,
     mentions,
     replyTo,
+    quotes: readQuotes(quotes),
     choice,
     skill,
     tab: readTab(tab),
@@ -120,6 +130,7 @@ function read(key: string): State {
       tool,
       tab,
       replyTo,
+      quotes,
       home,
       team,
       channelReceipt,
@@ -129,6 +140,7 @@ function read(key: string): State {
         text,
         channelReceipt: readChannelReceipt(channelReceipt),
         mentions: readMentions(mentions),
+        quotes: readQuotes(quotes),
         team:
           team === undefined
             ? undefined

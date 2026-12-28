@@ -161,6 +161,10 @@ pub enum Part {
     WebExcerpt {
         text: String,
     },
+    /// The source stays in its own message and is resolved when read.
+    MessageQuote {
+        quote: crate::message::MessageQuote,
+    },
     /// The provider's public summary of its reasoning.
     Thinking {
         text: String,
@@ -272,6 +276,7 @@ impl Part {
             Part::PaidMedia { media } => Some(media.plain()),
             Part::TeamPost { .. }
             | Part::AutomatedUpdate { .. }
+            | Part::MessageQuote { .. }
             | Part::RoomDigest { .. }
             | Part::ContextReset
             | Part::Thinking { .. }

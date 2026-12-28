@@ -54,6 +54,8 @@ import { BrowserBeside } from "@/features/browser/beside";
 import { reviewAgentMentions } from "./mention-review";
 import { requestedSelections } from "./composer-tokens";
 import { channelRecoveryError, type DraftAttempt } from "./channel-send-receipt";
+import { DraftQuoteList, useCheckedQuotes } from "./message-quotes";
+import { type CheckedQuote, maxQuotes, quoteKey, quoteTextFits, withoutPassage } from "./message-quote-range";
 export { useDraftText, useSetDraft } from "./drafts";
 export type Draft = {
   computer?: Selection;
@@ -69,12 +71,13 @@ export type Draft = {
   /** The given IDs came from selected agents in the composer. */
   explicitTo?: boolean;
   reply_to?: string;
+  quotes?: CheckedQuote[];
   choice?: Choice;
   returnTo?: { parent: string; agent: string };
 };
 export type ComposerHandle = {
   continuation: () => void;
-  quote: (words: string) => void;
+  quote: (words: string | CheckedQuote) => void | boolean;
   replyTo: (id: string) => void;
   focus: () => void;
   add: (files: Iterable<File>) => void;
@@ -148,6 +151,10 @@ export function Composer({
   const draft = useStore(draftSource);
   const recovering = draft.channelReceipt?.review === true;
   const { text: savedText, choice, replyTo, mentions: selectedMentions } = draft;
+  const quotes = draft.quotes ?? [];
+  const quoting = quotes.length > 0;
+  const quoteSupported = useCheckedQuotes();
+  const [staleQuotes, setStaleQuotes] = useState<{ key: string; passages: ReadonlySet<string> }>();
   const mentioned = selectedMentions?.map((a) => a.id) ?? [];
   const roster = conversation?.agent_ids;
   useLayoutEffect(() => {
@@ -257,9 +264,35 @@ export function Composer({
           : undefined;
   const target = targets?.length === 1 ? targets[0] : undefined;
   const to = mentioned.length ? mentioned : team.filter((a) => mentions(text, a.name)).map((a) => a.id);
-  const quote = (words: string) => {
-    draftSource.set((d) => ({ ...d, text: quotedDraft(d.text, words) }));
+  const editQuote = (value: CheckedQuote, index?: number, reselected = false) => {
+    if (!conversationId || !quoteSupported || !mayRead || sending || recovering || side) return false;
+    const current = draftSource.get();
+    const passages = current.quotes ?? [];
+    if (passages.some((q, i) => i !== index && quoteKey(q) === quoteKey(value))) {
+      toastError({ message: t("That passage is already in the draft.") });
+      return false;
+    }
+    if (index == null && passages.length >= maxQuotes) {
+      toastError({ message: t("Quote up to 10 passages in one message.") });
+      return false;
+    }
+    const next = index == null ? [...passages, value] : passages.map((q, i) => (i === index ? value : q));
+    draftSource.set({ ...current, replyTo: undefined, quotes: next });
+    if (reselected) {
+      setStaleQuotes((state) => {
+        if (state?.key !== draftKey) return state;
+        const keys = new Set(state.passages);
+        keys.delete(quoteKey(value));
+        return { key: draftKey, passages: keys };
+      });
+    }
+    return true;
+  };
+  const quote = (words: string | CheckedQuote) => {
+    if (typeof words === "string") draftSource.set((d) => ({ ...d, text: quotedDraft(d.text, words) }));
+    else if (!editQuote(words)) return false;
     requestAnimationFrame(() => area.current?.focus());
+    return true;
   };
   const suggest = useSuggest(
     side ? "" : text,
@@ -290,6 +323,10 @@ export function Composer({
     },
     quote,
     replyTo: (id) => {
+      if (draftSource.get().quotes?.length) {
+        toastError({ message: t("Remove the quoted passages before choosing another reply.") });
+        return;
+      }
       draftSource.set((d) => ({ ...d, replyTo: id }));
       area.current?.focus();
     },
@@ -317,10 +354,23 @@ export function Composer({
   );
   const tab = suggest.tabs.chosen;
   const request = requestedSelections(target?.id, to, suggest.pin, suggest.tool);
-  const selectionBlocked = suggest.blocked || filesBlocked;
+  const quoteTooLong = quoting && !quoteTextFits(text, quotes);
+  const quoteConflict = quoting && (!!tab || !!element || !!suggest.pin || !!suggest.tool);
+  const selectionBlocked =
+    suggest.blocked ||
+    filesBlocked ||
+    (quoting && (!quoteSupported || !mayRead || quoteTooLong || quoteConflict));
   const blocked = selectionBlocked || !request;
   const canSteer =
-    !tab && !element && working && !files.length && !side && !otherRequest && !suggest.pin && !suggest.tool;
+    !tab &&
+    !element &&
+    working &&
+    !files.length &&
+    !quoting &&
+    !side &&
+    !otherRequest &&
+    !suggest.pin &&
+    !suggest.tool;
   const save =
     !side &&
     !scratch &&
@@ -334,7 +384,8 @@ export function Composer({
           area.current?.focus();
         }
       : undefined;
-  const empty = !text.trim() && !ready.length && !element && !tab?.elements?.some((element) => element.share);
+  const empty =
+    !text.trim() && !ready.length && !element && !quoting && !tab?.elements?.some((element) => element.share);
   const sideBlocked =
     side &&
     (!aside.enabled ||
@@ -343,6 +394,7 @@ export function Composer({
       !!suggest.pin ||
       !!suggest.tool ||
       !!tab ||
+      quoting ||
       !!element);
   const waiting = !side && checkingRecipient;
   const hasSideWork = useHas("messages.start_side_work");
@@ -360,6 +412,7 @@ export function Composer({
     !conversation.queued &&
     !side &&
     !replying &&
+    !quoting &&
     !mentioned.length &&
     !files.length &&
     !element &&
@@ -379,8 +432,8 @@ export function Composer({
     if (
       waiting ||
       draftSource.get() !== draft ||
-      (computer && (tab || element || mentioned.length || suggest.pin || suggest.tool)) ||
-      (route && (element || mentioned.length || suggest.pin || suggest.tool)) ||
+      (computer && (quoting || tab || element || mentioned.length || suggest.pin || suggest.tool)) ||
+      (route && (quoting || element || mentioned.length || suggest.pin || suggest.tool)) ||
       replyBlocked ||
       empty ||
       selectionBlocked ||
@@ -425,6 +478,7 @@ export function Composer({
             : request),
         ...(mentioned.length > 0 && { explicitTo: true }),
         reply_to: replyTo,
+        ...(quoting && { quotes }),
         returnTo: withResult ? returnTo : undefined,
         ...(!conversationId && owner && choice ? { choice } : {}),
       };
@@ -448,16 +502,29 @@ export function Composer({
       removeSaved(draftSource, outgoing);
       if (element) dropSentElement();
     } catch (e) {
+      const error = asError(e);
       const next = draftSource.get();
-      if (asError(e).code !== "uncertain") {
+      if (error.code !== "uncertain") {
         if (!hasContents(next) && !next.choice) restore(draftSource, outgoing, "rejected");
         else draftSource.set((d) => recoverRejected(d, outgoing));
       } else {
         if (scratch) restore(draftSource, outgoing);
         if (element) dropSentElement();
       }
+      const indices = (error.data as { unavailable_quotes?: unknown } | null)?.unavailable_quotes;
+      if (quoting && Array.isArray(indices)) {
+        setStaleQuotes({
+          key: draftKey,
+          passages: new Set(
+            indices.flatMap((index) =>
+              Number.isInteger(index) && quotes[index] ? [quoteKey(quotes[index])] : [],
+            ),
+          ),
+        });
+        void queries.invalidateQueries({ queryKey: ["messages.get", workspace.id] });
+      }
       if (computer) throw e;
-      toastError(asError(e));
+      toastError(error);
     } finally {
       setSending(false);
     }
@@ -499,7 +566,8 @@ export function Composer({
   };
 
   const retryOriginal = async () => {
-    if (waiting || sending || draftSource.get() !== draft) return;
+    if (waiting || sending || draftSource.get() !== draft || (quoting && (!quoteSupported || !mayRead)))
+      return;
     const pins = draft.files.flatMap(({ file }) => (file ? [file] : []));
     if (pins.length !== draft.files.length) {
       toastError(channelRecoveryError());
@@ -513,15 +581,38 @@ export function Composer({
           text: draft.text.trim(),
           files: pins.map((file) => file.id),
           ...(pins.length && { expect_files: pins }),
+          ...(quoting && { quotes }),
           to: [],
         },
         { source: draftSource, key: draftKey, id },
       );
       removeSaved(draftSource, id);
-    } catch {
+    } catch (e) {
       const current = draftSource.get();
-      if (!hasContents(current) && !current.choice) restore(draftSource, id);
-      toastError(channelRecoveryError());
+      const error = asError(e);
+      const indices = (error.data as { unavailable_quotes?: unknown } | null)?.unavailable_quotes;
+      if (quoting && error.code === "conflict" && Array.isArray(indices)) {
+        draftSource.set((d) => ({
+          ...d,
+          saved: d.saved.map((entry) =>
+            entry.id === id ? { ...entry, channelReceipt: undefined, uncertain: false } : entry,
+          ),
+        }));
+        if (!hasContents(current) && !current.choice) restore(draftSource, id);
+        setStaleQuotes({
+          key: draftKey,
+          passages: new Set(
+            indices.flatMap((index) =>
+              Number.isInteger(index) && quotes[index] ? [quoteKey(quotes[index])] : [],
+            ),
+          ),
+        });
+        void queries.invalidateQueries({ queryKey: ["messages.get", workspace.id] });
+        toastError(error);
+      } else {
+        if (!hasContents(current) && !current.choice) restore(draftSource, id);
+        toastError(channelRecoveryError());
+      }
     } finally {
       setSending(false);
     }
@@ -541,9 +632,15 @@ export function Composer({
         {draft.files.length > 0 && (
           <p className="truncate px-3 text-sm text-fg2">{draft.files.map(({ name }) => name).join(", ")}</p>
         )}
+        {conversationId && <DraftQuoteList quotes={quotes} chat={conversationId} />}
         <DraftTools source={draftSource} save={save} busy={sending} focus={() => area.current?.focus()} />
         <div className="flex justify-end p-1.5">
-          <Button kind="primary" busy={sending} disabled={waiting} onClick={() => void retryOriginal()}>
+          <Button
+            kind="primary"
+            busy={sending}
+            disabled={waiting || (quoting && (!quoteSupported || !mayRead))}
+            onClick={() => void retryOriginal()}
+          >
             {t("Retry original send")}
           </Button>
         </div>
@@ -574,6 +671,7 @@ export function Composer({
           !text &&
           !mentioned.length &&
           !files.length &&
+          !quoting &&
           !element &&
           !sending &&
           !working &&
@@ -622,6 +720,40 @@ export function Composer({
               )}
             </span>
             <IconButton size="sm" icon={X} label={t("Do not reply to this")} onClick={clearReply} />
+          </p>
+        )}
+        {conversationId && !side && (
+          <DraftQuoteList
+            quotes={quotes}
+            chat={conversationId}
+            stale={staleQuotes?.key === draftKey ? staleQuotes.passages : undefined}
+            change={
+              sending ? undefined : (index, passage, reselected) => editQuote(passage, index, reselected)
+            }
+            remove={
+              sending
+                ? undefined
+                : (index, keep) =>
+                    draftSource.set((d) => ({
+                      ...d,
+                      ...withoutPassage(d.quotes ?? [], index, d.text, keep),
+                    }))
+            }
+          />
+        )}
+        {quoteTooLong && (
+          <p role="alert" className="px-3 text-sm text-fail">
+            {t("The message and quote comments are too long.")}
+          </p>
+        )}
+        {quoteConflict && (
+          <p role="alert" className="px-3 text-sm text-fail">
+            {t("Remove selected tools, skills, or browser context before sending quoted passages.")}
+          </p>
+        )}
+        {quoting && !quoteSupported && (
+          <p role="alert" className="px-3 text-sm text-fail">
+            {t("This engine cannot send quoted passages.")}
           </p>
         )}
         <AttachmentTray state={tray} busy={sending} />
@@ -680,6 +812,8 @@ export function Composer({
               t("You cannot open a side conversation here.")
             ) : mentioned.length ? (
               t("Remove agent mentions before asking a side question.")
+            ) : quoting ? (
+              t("Remove quoted passages before asking a side question.")
             ) : sideBlocked ? (
               t("Remove attachments and selected tools before asking a side question.")
             ) : (
@@ -758,7 +892,7 @@ export function Composer({
                     draft={draftSource}
                     conversation={conversation}
                     agent={target}
-                    disabled={sending || !!element || !!voice.mode || talking}
+                    disabled={sending || quoting || !!element || !!voice.mode || talking}
                     send={(selection, id) => send(false, { selection, id })}
                   />
                 </>
@@ -767,7 +901,7 @@ export function Composer({
               {owner && !scratch && (
                 <ElementPicker
                   key={"element" + draftKey}
-                  disabled={sending || !!element || !!voice.mode || talking}
+                  disabled={sending || quoting || !!element || !!voice.mode || talking}
                   attach={(lines) => setPickedElement({ key: draftKey, lines })}
                 />
               )}
@@ -790,6 +924,7 @@ export function Composer({
                   source={draftSource}
                   disabled={
                     sending ||
+                    quoting ||
                     !!element ||
                     voice.mode !== null ||
                     (areaKey === "home" && recipients?.length === 0)
@@ -844,6 +979,7 @@ export function Composer({
           {onRoute &&
             !side &&
             !replying &&
+            !quoting &&
             !mentioned.length &&
             text.trim() &&
             !tab &&

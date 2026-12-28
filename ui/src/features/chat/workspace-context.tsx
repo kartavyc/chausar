@@ -117,6 +117,7 @@ export function WorkspaceBrowse(props: (Props | Preview) & { close: () => void }
                     </p>
                     <AddQuote
                       value={(words) =>
+                        typeof words === "string" &&
                         quote(file.path + " · " + t("Version {n}", { n: file.version }) + "\n" + words)
                       }
                     >

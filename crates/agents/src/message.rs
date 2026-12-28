@@ -10,12 +10,14 @@ use serde_json::json;
 mod forward;
 pub(crate) mod image;
 mod ops;
+pub(crate) mod quotes;
 pub(crate) mod side_result;
 mod team_post;
 pub(crate) use ops::register;
 pub use ops::{
     MessageEdit, MessageEditRow, MessageHit, MessagePin, MessageReact, MessagesList, MessagesSearch,
 };
+pub use quotes::MessageQuote;
 
 chausar_kernel::machine! {
     /// One message from first word to finished.

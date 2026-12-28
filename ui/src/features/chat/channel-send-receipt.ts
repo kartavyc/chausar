@@ -4,8 +4,17 @@ import type { Server } from "@/engine/servers";
 import { t } from "@/i18n";
 import type { Draft } from "./composer";
 import type { DraftStore } from "./drafts";
+import type { CheckedQuote } from "./message-quote-range";
 
-export type ChannelReceipt = { id: string; scope: string; review?: boolean; mode?: "auto" };
+type SendRequest = MessageSend & { quotes?: CheckedQuote[] };
+type QuoteAddress = { to: string[]; mode?: NonNullable<MessageSend["mode"]> };
+export type ChannelReceipt = {
+  id: string;
+  scope: string;
+  review?: boolean;
+  mode?: "auto";
+  quoteAddress?: QuoteAddress;
+};
 export type DraftAttempt = { source: DraftStore; key: string; id: string };
 export type ChannelAttempt = DraftAttempt & { server: Server; person?: Me };
 
@@ -21,7 +30,16 @@ export function readChannelReceipt(receipt?: ChannelReceipt) {
       scope: receipt.scope,
       review: receipt.review === true,
       mode: receipt.mode === "auto" ? receipt.mode : undefined,
+      quoteAddress: readQuoteAddress(receipt.quoteAddress),
     };
+}
+
+function readQuoteAddress(value: unknown): QuoteAddress | undefined {
+  if (!value || typeof value !== "object" || !("to" in value) || !Array.isArray(value.to)) return;
+  if (value.to.some((id) => typeof id !== "string" || !id)) return;
+  const mode = "mode" in value ? value.mode : undefined;
+  if (mode !== undefined && mode !== "auto" && mode !== "queue" && mode !== "steer") return;
+  return { to: value.to, mode };
 }
 
 export function channelRecoveryError() {
@@ -35,22 +53,24 @@ export function channelRecoveryError() {
 export async function channelSendRequest(
   chat: Conversation,
   draft: Draft,
-  request: MessageSend,
+  request: SendRequest,
   attempt?: ChannelAttempt,
-): Promise<MessageSend> {
+): Promise<SendRequest> {
   if (!attempt) return request;
   const { source, id, key, server, person } = attempt;
   const parked = () => source.get().saved.find((saved) => saved.id === id && saved.uncertain);
   const entry = parked();
   if (!entry) throw channelRecoveryError();
   const receipt = entry.channelReceipt;
+  const quoted = !!request.quotes?.length;
   if (!person || (person.role !== "owner" && person.role !== "member")) {
-    if (receipt) throw channelRecoveryError();
+    if (receipt || quoted) throw channelRecoveryError();
     return request;
   }
 
   if (
     !receipt &&
+    !quoted &&
     (chat.kind !== "group" ||
       chat.parent_id ||
       chat.origin === "history_import" ||
@@ -72,7 +92,12 @@ export async function channelSendRequest(
   // The engine checks for an existing admission before checking the roster.
   // If there is no receipt, the original roster still guards a new admission.
   const candidate = receipt
-    ? { ...request, expected_agents: entry.team ?? request.expected_agents, mode: receipt.mode }
+    ? {
+        ...request,
+        expected_agents: entry.team ?? request.expected_agents,
+        mode: receipt.quoteAddress?.mode ?? receipt.mode,
+        to: receipt.quoteAddress?.to ?? request.to,
+      }
     : request;
   // The owner identity can hide its paired device ID. Bind to the authenticated
   // connection in that case without storing its credential or another copy of the text.
@@ -93,7 +118,11 @@ export async function channelSendRequest(
   const scope = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
   if (parked() !== entry) throw channelRecoveryError();
   if (receipt) {
-    if (receipt.scope !== scope || (request.mode != null && request.mode !== receipt.mode))
+    if (
+      receipt.scope !== scope ||
+      quoted !== !!receipt.quoteAddress ||
+      (request.mode != null && request.mode !== candidate.mode)
+    )
       throw channelRecoveryError();
     return { ...candidate, request_id: receipt.id };
   }
@@ -101,6 +130,7 @@ export async function channelSendRequest(
     id: crypto.randomUUID(),
     scope,
     mode: request.mode === "auto" ? request.mode : undefined,
+    ...(quoted && { quoteAddress: { to: request.to ?? [], mode: request.mode ?? undefined } }),
   };
   source.set((state) => ({
     ...state,

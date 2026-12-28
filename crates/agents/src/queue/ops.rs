@@ -110,9 +110,13 @@ fn queue_event(
             }
             super::skills::verify(tx,&chat,&m)?;
             super::request::check(tx,&chat,&m)?;
+            if m.text.is_empty() && super::quotes::held_without_content(tx, &chat, &m.files)? {
+                return Err(super::quotes::removed_from_queue());
+            }
             super::owner_origin::queue_changed(tx, c, &mut m)?;
             tx.execute(
-                "UPDATE queued_messages SET reason='' WHERE id=? AND reason IN ('recipient_unavailable','skill_unavailable','tool_unavailable')",
+                "UPDATE queued_messages SET reason='' WHERE id=? AND reason IN
+                 ('recipient_unavailable','skill_unavailable','tool_unavailable','quote_unavailable')",
                 [id],
             )?;
         }
@@ -180,6 +184,9 @@ pub(crate) fn register(s: &mut Setup) {
             c.write(|tx| {
                 let mut m = item(tx, &ws, &i.id)?;
                 require_author(&c, &m.sender)?;
+                if super::quotes::references(&m.files).next().is_some() {
+                    super::quotes::check_text(&text, super::quotes::references(&m.files))?;
+                }
                 if let Some(seen) = &i.seen {
                     seen.check(&m)?;
                 }

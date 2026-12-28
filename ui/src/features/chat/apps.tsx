@@ -148,7 +148,7 @@ export function ChatApp({
       </div>
       <div ref={inline} style={{ minHeight: dialog && !side.here ? height : undefined }} />
       {createPortal(
-        <AddQuote value={quote ?? null}>
+        <AddQuote value={quote ? (words) => typeof words === "string" && quote(words) : null}>
           {children ?? (
             <ViewBody
               view={view}

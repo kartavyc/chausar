@@ -46,6 +46,8 @@ import type { useChatBackdrop } from "./backdrop";
 import type { useForwardMessage } from "./forward-message";
 import { copyMessage, useMessageMenu, useMessageMenuGesture } from "./message-menu";
 import { useChatPreference } from "./chat-preferences";
+import { QuoteMessageAction, SentQuote } from "./message-quotes";
+import { messageQuotes, quoteKey } from "./message-quote-range";
 
 import { replyWords } from "@/features/content/reply-words";
 
@@ -154,6 +156,14 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
             : undefined
         }
       >
+        {messageQuotes(parts).map((quote, index) => (
+          <SentQuote
+            key={`${quoteKey(quote)}:${index}`}
+            quote={quote}
+            chat={m.conversation_id}
+            goTo={p.onGoTo}
+          />
+        ))}
         <Parts
           messageId={m.id}
           requestingChat={m.sender.kind === "agent" && !imported ? m.conversation_id : undefined}
@@ -271,6 +281,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
                 onClick={() => p.onReply?.(m)}
               />
             )}
+            {!teamPost && !readerUpdate && <QuoteMessageAction message={m} />}
             {lesson && (
               <Teach
                 hint={lesson}

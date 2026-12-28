@@ -320,6 +320,12 @@ fn for_model(c: &Connection, m: &Message, teammate_thread: bool, model_client: b
     if model_client && matches!(m.sender, Sender::Owner | Sender::Person { .. }) {
         return untrusted("model client", &plain(&m.parts));
     }
+    let checked_quotes = || {
+        m.parts.iter().filter_map(|part| match part {
+            Part::MessageQuote { quote } => message::quotes::for_model(c, m, quote),
+            _ => None,
+        })
+    };
     if m.sender != Sender::Owner {
         // A teammate's file receipt belongs to the person reading the chat.
         // Only its original, checked delivery adds file inputs to the model.
@@ -333,12 +339,18 @@ fn for_model(c: &Connection, m: &Message, teammate_thread: bool, model_client: b
         } else {
             plain(&m.parts)
         };
-        return if text.is_empty() { text } else { said(c, &m.sender, &text) };
+        return (!text.is_empty())
+            .then(|| said(c, &m.sender, &text))
+            .into_iter()
+            .chain(checked_quotes())
+            .collect::<Vec<_>>()
+            .join("\n\n");
     }
     m.parts
         .iter()
         .filter_map(|part| match part {
             Part::Text { text } => Some(crate::mark::owner_text(text)),
+            Part::MessageQuote { quote } => message::quotes::for_model(c, m, quote),
             _ => part.plain(),
         })
         .collect::<Vec<_>>()
@@ -548,16 +560,19 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
             && !asked.iter().any(|x| x.id == m.id)
     });
     for m in new_to_me {
-        let t = plain(&m.parts);
-        if t.is_empty() {
+        let text = match &m.sender {
+            Sender::Owner | Sender::Person { .. } => for_model(c, &m, teammate_thread, model_client),
+            _ => plain(&m.parts),
+        };
+        if text.is_empty() {
             continue;
         }
         // Its own words are here only when another model said them, before a switch.
         meanwhile.push(match &m.sender {
-            Sender::Agent { agent_id } if *agent_id == a.id => format!("You said:\n{}", note("you", &t)),
-            Sender::Owner | Sender::Person { .. } if model_client => for_model(c, &m, teammate_thread, true),
-            Sender::Owner => format!("The owner: {}", for_model(c, &m, teammate_thread, false)),
-            who => said(c, who, &t),
+            Sender::Agent { agent_id } if *agent_id == a.id => format!("You said:\n{}", note("you", &text)),
+            Sender::Owner if !model_client => format!("The owner: {text}"),
+            Sender::Owner | Sender::Person { .. } => text,
+            who => said(c, who, &text),
         });
     }
     if !meanwhile.is_empty() {

@@ -144,6 +144,49 @@ it("keeps a definitely rejected draft separate from newer writing and allows a f
   expect(calls[1]![1].request_id).not.toBe(calls[0]![1].request_id);
 });
 
+it("retries a quoted send after reopening the draft with its original passages, comments and recipients", async () => {
+  const first = await import("@/features/chat/drafts");
+  const source = first.draftStore(key);
+  const quotes = [
+    { message_id: "msg_original", revision: 10, part: 0, start: 1, end: 12, comment: "Check this" },
+    { message_id: "msg_same", revision: 20, part: 0, start: 6, end: 11, comment: "Compare this" },
+  ];
+  const addressed = { ...draft, quotes, mode: "queue", explicitTo: true, to: ["layout"] } as const;
+  const input = { ...addressed, to: [...addressed.to] };
+  const { call, calls } = engine(async ({ request_id }) => {
+    if (!calls.slice(0, -1).some((entry) => entry[1].request_id === request_id)) throw { code: "uncertain" };
+    return { message_id: "msg_recovered", delivery: "queued" };
+  });
+  write(source);
+  source.set((state) => ({ ...state, quotes }));
+  const id = first.park(source, true);
+  await expect(sendDraft(call, room, input, { ...writer, source, id })).rejects.toMatchObject({
+    code: "uncertain",
+  });
+  expect(calls[0]![1]).toMatchObject({ quotes, to: ["layout"], mode: "queue" });
+  expect(calls[0]![1].request_id).toBeTruthy();
+
+  vi.resetModules();
+  const reopened = await import("@/features/chat/drafts");
+  const saved = reopened.draftStore(key);
+  reopened.restore(saved, id, "open");
+  expect(saved.get().quotes).toEqual(quotes);
+  const retry = reopened.park(saved, true);
+  await expect(
+    sendDraft(
+      call,
+      { ...room, agent_ids: ["lead"] },
+      { ...draft, quotes },
+      {
+        ...writer,
+        source: saved,
+        id: retry,
+      },
+    ),
+  ).resolves.toMatchObject({ message_id: "msg_recovered" });
+  expect(calls[1]).toEqual(calls[0]);
+});
+
 it("refuses replay for a different writer, engine, workspace, discussion or attachment revision", async () => {
   const { draftStore, park, restore } = await import("@/features/chat/drafts");
   const source = draftStore(key);

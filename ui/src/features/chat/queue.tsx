@@ -26,6 +26,8 @@ import { type QueueDrafts, useQueueDrafts } from "./queue-drafts";
 import { AddToReply, queueReplies, steeringReason, type Reply } from "./queue-reply";
 import { QueueTool } from "./queue-tool";
 import { SavedTool } from "./use-tool-choice";
+import { DraftQuoteList } from "./message-quotes";
+import { messageQuotes } from "./message-quote-range";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, IconButton, Menu, Textarea, cx, toast } from "@/kit";
 import { go } from "@/shell/router";
@@ -271,12 +273,15 @@ function Waiting({
   const seen = { text: m.text, state: m.state };
   const held = m.state === "held";
   const stopped = m.state === "after_stop";
+  const quotes = messageQuotes(m.files);
+  const unavailableQuote = m.reason === "quote_unavailable";
   const handoff = m.reason === "handoff_limit";
   const interrupt = onlyActive && replies.length === 1 ? replies[0]?.run : undefined;
   const canReorder = movable && can("messages.queue_reorder");
-  const canTransfer = mine && transfer && can("messages.queue_new_chat") && can("conversations.create");
+  const canTransfer =
+    !quotes.length && mine && transfer && can("messages.queue_new_chat") && can("conversations.create");
   const canTransferSide =
-    mine && transferSide && can("messages.queue_side_chat") && can("conversations.create");
+    !quotes.length && mine && transferSide && can("messages.queue_side_chat") && can("conversations.create");
   const pending =
     routing ||
     sendAgain.isPending ||
@@ -384,7 +389,9 @@ function Waiting({
                 ? t("The requested skill or access changed. Check it before retrying.")
                 : m.reason === "recipient_unavailable"
                   ? t("Recipient unavailable. Restore the agent in this chat before sending again.")
-                  : t("Held after Stop")}
+                  : unavailableQuote
+                    ? t("The original passages are unavailable. Add text or take this message back.")
+                    : t("Held after Stop")}
           </span>
         )}
         {held && <span className="block truncate text-xs text-wait-strong">{t("Waiting for edits")}</span>}
@@ -395,7 +402,7 @@ function Waiting({
         )}
         {!handoff && (
           <span className="block truncate narrow:line-clamp-2 narrow:whitespace-normal narrow:wrap-anywhere">
-            {m.text || t("Files")}
+            {m.text || (quotes.length ? t("Quoted passages ({n})", { n: quotes.length }) : t("Files"))}
           </span>
         )}
       </span>
@@ -406,7 +413,7 @@ function Waiting({
       {(mine || (handoff && continueHandoff)) && stopped && can("messages.queue_continue") && (
         <Button
           size="sm"
-          disabled={pending}
+          disabled={pending || (unavailableQuote && !m.text)}
           busy={sendAgain.isPending}
           onClick={() =>
             sendAgain.mutate(
@@ -505,6 +512,11 @@ function Waiting({
           pending={pending}
           indent={canReorder}
         />
+      )}
+      {!!quotes.length && (
+        <div className="w-full pb-2">
+          <DraftQuoteList quotes={quotes} chat={m.conversation_id} />
+        </div>
       )}
     </li>
   );

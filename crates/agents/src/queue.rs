@@ -3,6 +3,7 @@
 use crate::agent;
 use crate::conversation::{self, Conversation, ConversationKind, ConversationState};
 use crate::hand::{self, Hand};
+use crate::message::quotes::{self, MessageQuote};
 use crate::message::{self, MessageState, NewMessage};
 use crate::run::flow::{self, NewRun};
 use crate::run::live::Live;
@@ -63,7 +64,7 @@ pub enum SendMode {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct MessageSend {
-    /// Reuse the same key to recover the receipt for an automatically routed send.
+    /// Required with checked passages. Reuse the same key to recover an accepted send.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
     /// Ordered team seen while composing. A different lead is a different destination.
@@ -80,6 +81,9 @@ pub struct MessageSend {
     pub expect_files: Option<Vec<AttachmentRevision>>,
     pub mode: Option<SendMode>,
     pub reply_to: Option<String>,
+    /// Checked passages, in the order chosen by the writer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub quotes: Vec<MessageQuote>,
     /// Skills to use for this message.
     pub skills: Vec<String>,
     /// Exact revision ids in the order of skills. Older callers bind the current versions on send.
@@ -529,6 +533,8 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
                     Some("skill_unavailable")
                 } else if request::check(tx, c, &m).is_err() {
                     Some("tool_unavailable")
+                } else if m.text.is_empty() && quotes::held_without_content(tx, c, &m.files)? {
+                    Some("quote_unavailable")
                 } else {
                     None
                 };
@@ -563,10 +569,10 @@ pub fn deliver_next(tx: &Tx, c: &Conversation) -> Result<bool> {
 
 async fn prepare(c: &Ctx, i: MessageSend) -> Result<QueuedMessage> {
     let text = i.text.trim().to_string();
-    if text.is_empty() && i.files.is_empty() {
+    if text.is_empty() && i.files.is_empty() && i.quotes.is_empty() {
         return Err(Error::invalid("Write something or attach a file."));
     }
-    if text.len() > 400_000 {
+    if text.len() > quotes::MAX_MESSAGE {
         return Err(
             Error::invalid("That is too long for one message.").recovery("Attach it as a file instead.")
         );
@@ -623,6 +629,8 @@ pub(crate) async fn send_checked(
     return_to: Option<&str>,
 ) -> Result<MessageSent> {
     let ws = c.workspace()?.to_string();
+    quotes::validate(c, &i)?;
+    let mut quoted = i.quotes.clone();
     let mode = i.mode.unwrap_or_default();
     let expected = i.expected_agents.clone();
     let routing = channel_routing::automatic::Admission::new(c, &i, named_run, return_to)?;
@@ -639,7 +647,7 @@ pub(crate) async fn send_checked(
         if openai::private_chat(tx, &conv.id)? {
             return Err(Error::conflict("Wait for the current reply or resume the chat."));
         }
-        if conv.kind == ConversationKind::Group {
+        if conv.kind == ConversationKind::Group || !quoted.is_empty() {
             conversation::channel::writer(tx,c,&ws)?;
         }
         if expected.as_ref().is_some_and(|ids| *ids != conv.agent_ids) {
@@ -663,7 +671,14 @@ pub(crate) async fn send_checked(
         let sender = Sender::of(&c.actor);
         let people = Hand::of(tx, &c.actor)?.people();
         crate::access::check_chat(tx, &ws, &people, &conv.id)?;
-        let follow_up = if named_run.is_none() {
+        quotes::check(tx, &conv, &quoted)?;
+        let attachments = !m.files.is_empty();
+        let has_quotes = !quoted.is_empty();
+        m.files.extend(quoted.drain(..).map(|mut quote| {
+            quote.comment = quote.comment.trim().to_owned();
+            Part::MessageQuote { quote }
+        }));
+        let follow_up = if named_run.is_none() && !has_quotes {
             channel_routing::follow_up::target(tx, &conv, &m, &c.actor, mode)?
         } else {
             None
@@ -676,7 +691,7 @@ pub(crate) async fn send_checked(
         for id in &who {
             crate::access::check(tx, &ws, &people, id)?;
         }
-        if (!m.files.is_empty() || !m.skills.is_empty() || m.requested_tool.is_some())
+        if (attachments || !m.skills.is_empty() || m.requested_tool.is_some())
             && crate::access::limited(tx, &ws, &people)?
         {
             return Err(chausar_kernel::people::agents::unavailable());
@@ -698,8 +713,8 @@ pub(crate) async fn send_checked(
             |r| r.get(0),
         )?;
         let admit = |sent: MessageSent, push: Option<route::Push>| -> Result<_> {
-            if m.follow_up.is_some() && let Some(routing) = &routing {
-                routing.remember_follow_up(tx, &conv.id, &sent)?;
+            if (m.follow_up.is_some() || has_quotes) && let Some(routing) = &routing {
+                routing.remember(tx, &conv.id, &sent)?;
             }
             Ok((sent, push))
         };

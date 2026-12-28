@@ -24,6 +24,7 @@ function confirmsFirst(
     draft.computer ||
     draft.requested_tool ||
     draft.skills?.length ||
+    draft.quotes?.length ||
     draft.browserExcerpt
   )
     return false;
@@ -102,6 +103,7 @@ export async function sendDraft(
     page_excerpt: reviewed?.excerpt,
     mode: d.mode,
     reply_to: d.reply_to,
+    ...(d.quotes?.length && { quotes: d.quotes }),
     to: c.kind === "group" && !d.explicitTo ? [] : d.to,
   };
   return call("messages.send", await channelSendRequest(c, d, request, attempt));

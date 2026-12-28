@@ -29,6 +29,7 @@ import { flowHi } from "./flow-hi";
 import { interactiveHi } from "./interactive-hi";
 import { voiceHi } from "./voice-hi";
 import { elementPickerHi } from "./element-picker-hi";
+import { messageQuotesHi } from "./message-quotes-hi";
 
 import { teammateHi } from "./teammate-hi";
 
@@ -43,6 +44,7 @@ export const hi = {
   "Other chats": "अन्य चैट",
   ...memoryServiceHi,
   ...elementPickerHi,
+  ...messageQuotesHi,
   "Browser handoff": "ब्राउज़र का नियंत्रण",
   "Browser handoff {n}": "ब्राउज़र का नियंत्रण {n}",
   "This tab is unavailable. Ask the agent to open it again.":

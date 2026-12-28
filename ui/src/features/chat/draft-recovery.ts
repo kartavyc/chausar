@@ -21,6 +21,7 @@ function plain(d: State | Entry) {
     !d.channelReceipt &&
     !d.home &&
     d.replyTo === undefined &&
+    !d.quotes?.length &&
     !d.choice &&
     !d.tab &&
     !d.mentions?.length &&

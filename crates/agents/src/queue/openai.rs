@@ -122,6 +122,9 @@ fn owns_event(k: &Kernel, e: &Event) -> Result<bool> {
 }
 
 pub(super) fn send(c: &Ctx, request: Option<&str>, input: MessageSend) -> Result<MessageSent> {
+    if !input.quotes.is_empty() {
+        return Err(Error::invalid("Send text only in this conversation."));
+    }
     let ws = c.workspace()?;
     let mcp = request.is_some_and(|request| request.starts_with(chausar_server::MCP_REQUEST_PREFIX));
     let title = if mcp { mcp::TITLE } else { CLIENT_TITLE };
