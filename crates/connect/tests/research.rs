@@ -242,3 +242,48 @@ async fn checking_keys_rejects_redirects_and_ignores_echoed_values() {
     assert_eq!(hits.load(SeqCst), 0);
     k.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_allowance_cannot_exceed_the_account_limit_or_price_an_unknown_call() {
+    let hits = Arc::new(Hits::default());
+    let url =
+        serve(axum::Router::new().route("/exa/search", post(exa_search)).with_state(hits.clone())).await;
+    let k = kernel(None).await;
+    let owner = testkit::owner(&k);
+    let bot = testkit::agent(&k, "agent_research");
+    let exa =
+        connect(&owner, "exa", json!({"key":"exa-key"}), json!({"base_url":format!("{url}/exa")})).await;
+    let monid = ready_connection(&k, "monid", "data@example.test");
+    for id in [&exa, &monid] {
+        owner
+            .call("connections.allowance_set", json!({"id":id,"monthly":{"minor":1000,"currency":"USD"}}))
+            .await
+            .unwrap();
+    }
+    let view = owner.call("permissions.spending_limit", json!({})).await.unwrap();
+    owner
+        .call(
+            "permissions.set_spending_limit",
+            json!({
+                "workspace_id":view["workspace_id"],"revision":view["revision"],
+                "limit":{"period":"day","timezone":"UTC","amount":{"minor":2,"currency":"USD"}}
+            }),
+        )
+        .await
+        .unwrap();
+    let unknown =
+        json!({"provider":"acme","endpoint":"company","input":{"price":{"minor":1,"currency":"USD"}}});
+    assert_eq!(bot.call("monid.run", unknown).await.unwrap_err().code, Code::BudgetExceeded);
+    let search = json!({"connection_id":exa,"query":"chairs","limit":3});
+    let first = bot.call("exa.search", search.clone()).await.unwrap();
+    assert_eq!(bot.call("exa.search", search).await.unwrap(), first);
+    for caller in [&owner, &bot] {
+        let error = caller.call("exa.search", json!({"query":"desks","limit":3})).await.unwrap_err();
+        assert_eq!(error.code, Code::BudgetExceeded);
+    }
+    assert_eq!(hits.exa.load(SeqCst), 1);
+    let view = owner.call("permissions.spending_limit", json!({})).await.unwrap();
+    assert_eq!(view["spent"]["minor"], 2);
+    assert_eq!(view["reserved"]["minor"], 0);
+    k.shutdown().await;
+}

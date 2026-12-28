@@ -33,6 +33,7 @@
 //! within the second before the next mark when nothing left in between.
 
 use crate::db::Tx;
+use crate::policy::spending;
 use crate::vault::{BROWSER_SAVED_SIGNIN_PREFIX, browser_saved_signin_glob, clear_browser_saved_signins};
 use crate::{Kernel, Ms, Result, hold};
 use rusqlite::types::{Value as Sql, ValueRef};
@@ -156,6 +157,9 @@ struct Mark {
     /// The place it was written in ([`place`]). Empty in a mark from before places.
     #[serde(default)]
     place: String,
+    // A database rollback must not silently raise or clear the host's ceiling.
+    #[serde(default)]
+    spending_limit: Option<String>,
     /// Rows by table, each a list of `[column, value]`.
     carried: BTreeMap<String, Vec<Vec<(String, Value)>>>,
     newest: BTreeMap<String, Vec<(Value, Row)>>,
@@ -261,6 +265,9 @@ fn now_mark(c: &Connection, at: Ms) -> Result<Mark> {
         seq,
         at,
         place: String::new(),
+        spending_limit: c
+            .query_row("SELECT value FROM settings WHERE key=?", [spending::KEY], |r| r.get(0))
+            .optional()?,
         carried: BTreeMap::new(),
         newest: BTreeMap::new(),
         still: BTreeMap::new(),
@@ -455,9 +462,17 @@ fn put_back(
         }
         if let Some(m) = from {
             carry(tx, m, &mut carried, &mut not_put_back)?;
+            if let Some(limit) = &m.spending_limit {
+                tx.execute(
+                    "INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET value=?2, updated_at=?3",
+                    params![spending::KEY, limit, tx.now],
+                )?;
+            }
             // A mark from before the receipts were kept beside it has them inside.
             let mut left = left.to_vec();
             left.extend(m.carried.get("receipts").into_iter().flatten().cloned());
+            let payments = in_savepoint(tx, || receipts::carry_payments(tx, &left));
+            settle("account_payments", left.len(), payments, &mut carried, &mut not_put_back);
             let r = in_savepoint(tx, || receipts::carry(tx, &left));
             settle("receipts", left.len(), r, &mut carried, &mut not_put_back);
             let r = in_savepoint(tx, || uses::carry(tx, used));
@@ -819,7 +834,12 @@ mod receipts {
         if !has(c, "receipts")? {
             return Ok(vec![]);
         }
-        let list = KEPT.join(",");
+        // Keep amount and period with the attempt. A whole-table snapshot of
+        // all past payments would make every external action slower over time.
+        let list = format!(
+            "{}, (SELECT json_array(id,at,currency,minor) FROM account_payments WHERE receipt_id=receipts.id)",
+            KEPT.join(",")
+        );
         let (sql, arg) = match ids {
             None => (format!("SELECT {list} FROM receipts"), None),
             Some(ids) => (
@@ -829,7 +849,13 @@ mod receipts {
         };
         let mut q = c.prepare(&sql)?;
         let map = |r: &rusqlite::Row| {
-            (0..KEPT.len()).map(|i| Ok((KEPT[i].to_string(), sql_json(r.get_ref(i)?)))).collect()
+            let mut row: Row = (0..KEPT.len())
+                .map(|i| Ok((KEPT[i].to_string(), sql_json(r.get_ref(i)?))))
+                .collect::<rusqlite::Result<_>>()?;
+            if let Some(payment) = r.get::<_, Option<String>>(KEPT.len())? {
+                row.push(("payment".into(), Value::String(payment)));
+            }
+            Ok(row)
         };
         let out = match arg {
             None => q.query_map([], map)?.collect::<rusqlite::Result<_>>()?,
@@ -959,6 +985,20 @@ mod receipts {
         by_id.into_values().collect()
     }
 
+    pub(super) fn carry_payments(tx: &Tx, left: &[Row]) -> Result<(usize, usize)> {
+        let mut n = 0;
+        for row in left {
+            let Some(Value::String(payment)) = col(row, "payment") else { continue };
+            let (id, at, currency, minor): (i64, Ms, String, i64) = serde_json::from_str(payment)?;
+            let receipt = col(row, "id").map(json_sql).unwrap_or(Sql::Null);
+            n += tx.execute(
+                "INSERT INTO account_payments(id,receipt_id,at,currency,minor) VALUES(?1,?2,?3,?4,?5)
+                 ON CONFLICT(receipt_id) DO UPDATE SET id=?1,at=?3,currency=?4,minor=?5 WHERE id<?1",
+                params![id, receipt, at, currency, minor],
+            )?;
+        }
+        Ok((n, 0))
+    }
     /// Put what left back into the copy. A receipt the copy has is brought forward to the mark's;
     /// one it lacks is added. One the copy holds under the same key but as another receipt does
     /// not fit: what the copy has for that key then counts as may have left, so `Ctx::external`

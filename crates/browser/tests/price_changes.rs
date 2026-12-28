@@ -103,6 +103,7 @@ async fn serve() -> (String, Shop) {
                 ))
             }),
         )
+        .route("/explicit", get(|| async { page(&format!("<p>Total INR 500</p>{ORDER}")) }))
         .route("/none", get(|| async { page(&format!("<p>1 chair</p>{ORDER}")) }))
         .route("/indian", get(|| async { page(&format!("<p>1 sofa</p><p>Total: ₹ 1,00,000.50</p>{ORDER}")) }))
         // A form that sends a different amount from the one on the page.
@@ -451,5 +452,64 @@ async fn a_spending_limit_covers_only_a_total_that_is_read_for_certain() {
     assert_eq!(e.code, chausar_kernel::Code::ApprovalRequired);
     Hub::of(&k).unwrap().stop_all().await;
     assert!(shop.orders.lock().unwrap().is_empty());
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_account_limit_never_grants_a_press_and_a_changed_quote_releases_its_hold() {
+    use chausar_kernel::Code;
+
+    let Some(k) = start(Autonomy::Autonomous, &[]).await else { return };
+    let (base, shop) = serve().await;
+    let (ws, now) = (testkit::first_workspace(&k), k.now());
+    let urls = ["/currency", "/mixed", "/none", "/explicit", "/cart"].map(|p| format!("{base}{p}"));
+    k.db()
+        .write(|tx| chausar_net::seen::remember(tx, &ws, urls.iter().map(String::as_str), now).map(|_| ()))
+        .unwrap();
+    let (me, bot) = (testkit::owner(&k), testkit::agent(&k, "buyer"));
+    let read = || me.call("permissions.spending_limit", json!({}));
+    let set = |view: Value, currency: &str, minor: i64| {
+        me.call(
+            "permissions.set_spending_limit",
+            json!({
+                "workspace_id":ws,"revision":view["revision"],
+                "limit":{"period":"day","timezone":"UTC","amount":{"minor":minor,"currency":currency}}
+            }),
+        )
+    };
+    set(read().await.unwrap(), "USD", 50_001).await.unwrap();
+    let (tab, id) = ask(&bot, &urls[0], "Place order").await;
+    let q = me.call("approvals.get", json!({"id":id})).await.unwrap();
+    assert!(q["facts"]["amount"].is_null() && q["facts"]["payment"].is_null());
+    let (answer, end) = yes_then_rest(&me, &id, &q).await;
+    answer.unwrap();
+    assert_eq!(end["state"], "failed");
+    bot.call("browser.close", json!({"tab":tab})).await.unwrap();
+    let view = read().await.unwrap();
+    assert_eq!(view["remaining"]["minor"], 50_001);
+    assert_eq!(view["reserved"]["minor"], 0);
+    for url in &urls[1..] {
+        if url.ends_with("/cart") {
+            // Rs alone does not identify INR even with an INR limit.
+            set(view.clone(), "INR", 50_000).await.unwrap();
+        }
+        let tab = bot.call("browser.open", json!({"url":url})).await.unwrap()["id"].clone();
+        let page = bot.call("browser.snapshot", json!({"tab":tab})).await.unwrap();
+        let e = bot
+            .call("browser.click", json!({"tab":tab,"ref":button(&page,"Place order")}))
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, Code::BudgetExceeded, "{url}: {e:?}");
+        bot.call("browser.close", json!({"tab":tab})).await.unwrap();
+    }
+    assert!(shop.orders.lock().unwrap().is_empty());
+    let (_, id) = ask(&bot, &urls[3], "Place order").await;
+    let q = me.call("approvals.get", json!({"id":id})).await.unwrap();
+    let (answer, end) = yes_then_rest(&me, &id, &q).await;
+    answer.unwrap();
+    assert_eq!(end["state"], "done", "{end}");
+    assert_eq!(read().await.unwrap()["remaining"]["minor"], 0);
+    assert_eq!(shop.orders.lock().unwrap().len(), 1);
+    Hub::of(&k).unwrap().stop_all().await;
     k.shutdown().await;
 }

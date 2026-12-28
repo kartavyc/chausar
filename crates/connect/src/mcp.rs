@@ -1321,12 +1321,18 @@ async fn call_bound(
     if t.effect.leaves_chausar() {
         let key = crate::tools::action_key(name, &Value::Object(args.clone()));
         let mut outage = reconnect::Receipt::default();
+        let options = chausar_kernel::external::ReceiptOptions {
+            payment: (t.effect == Effect::Spend)
+                .then_some(chausar_kernel::policy::spending::Payment { amount: None, key: None }),
+            project: None,
+        };
         let receipt = ctx
-            .external(
+            .external_with_options(
                 name,
                 &key,
                 &format!("Use {} on {}", t.name, s.title),
                 Value::Object(args.clone()),
+                options,
                 || async { outage.dispatch(run().await) },
             )
             .await

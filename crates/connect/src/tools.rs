@@ -7,6 +7,7 @@ use crate::connection::{self, Connection, ConnectionState};
 use crate::hub::Hub;
 use crate::manifest::{Manifest, SignInKind, Verb};
 use chausar_kernel::{Code, Ctx, Dispatch, Effect, Error, Facts, Money, Result, ToolSource, ToolSpec};
+use chausar_kernel::{external::ReceiptOptions, policy::spending::Payment};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -202,6 +203,18 @@ pub fn facts_for(m: &Manifest, v: &Verb, input: &Value) -> Facts {
     Facts {
         recipient,
         recipients,
+        payment: (v.effect == Effect::Spend).then(|| {
+            // Use the same key as run_checked. A customer's payment link
+            // names money too, but is a Send and never debits the owner.
+            let mut request = input.clone();
+            if let Some(o) = request.as_object_mut() {
+                o.remove("connection_id");
+            }
+            Payment {
+                amount: amount.clone(),
+                key: Some(action_key(&format!("{}.{}", m.id, v.name), &request)),
+            }
+        }),
         amount,
         object_id: s(&v.facts.object_id),
         connector: Some(m.id.clone()),
@@ -413,12 +426,15 @@ pub(crate) async fn run_checked(
             summary = format!("{summary}, with the files {}", sent.join(", "));
         }
         let mut request = input.clone();
-        if direct {
+        if direct || facts.payment.is_some() {
             request["connection_id"] = json!(row.id);
+        }
+        if direct {
             request["mailbox"] = json!(email::binding(&row));
         }
+        let options = ReceiptOptions { payment: facts.payment, project: Some(connector_result) };
         let receipt = ctx
-            .external_with_approval_result(&tool, &key, &summary, request.clone(), Some(connector_result), || async {
+            .external_with_options(&tool, &key, &summary, request.clone(), options, || async {
                 if direct && !crate::who::account(ctx, &row.id).is_some_and(|now| {
                     connection::works(&now) && !now.orphaned && email::binding(&now) == email::binding(&row)
                 }) {
@@ -615,6 +631,10 @@ impl ToolSource for Tools {
             let server = ctx.workspace().ok().and_then(|ws| {
                 ctx.read(|db| crate::mcp::list(db, ws)).ok()?.into_iter().find_map(|server| {
                     let tool = server.tools.iter().find(|tool| tool.tool == name)?;
+                    if tool.effect == Effect::Spend {
+                        // MCP input and server descriptions cannot certify a maximum price.
+                        f.payment = Some(Payment { amount: None, key: None });
+                    }
                     crate::mcp::email::review(ctx, &server, tool, input, &mut f);
                     if server.account_of.is_some() {
                         // A person needs the account label on the request as well as the receipt.

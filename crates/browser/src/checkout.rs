@@ -192,6 +192,17 @@ pub(crate) fn quote(r: &crate::agreement::Reading, control: &str) -> Result<Opti
     Ok(quote)
 }
 
+// The review can show a local price such as “Rs 500”, but a shared balance
+// cannot distinguish rupees or pounds from different countries by that mark.
+pub(crate) fn limit_amount(look: &crate::reading::Look) -> Option<Money> {
+    let amount = look.quote.as_ref().ok()?.as_ref()?;
+    let ambiguous = look.reading.page.iter().filter_map(|p| amount_line(p.text.trim())).any(|value| {
+        let lower = value.to_ascii_lowercase();
+        lower.contains("rs") || lower.contains('£')
+    });
+    (!ambiguous).then(|| amount.clone())
+}
+
 pub(crate) fn start(
     c: &Ctx,
     h: &Arc<Hub>,

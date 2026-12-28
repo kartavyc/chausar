@@ -72,6 +72,11 @@ pub struct Facts {
     /// asked every time, because only a person can tell what the page costs (safety finding 81).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quoted: bool,
+    /// A checkout or paid connector can trigger a stricter account check.
+    /// Never saved as a price that a standing permission can cover.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub payment: Option<crate::policy::spending::Payment>,
     /// Customer or other business object the call is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object_id: Option<String>,

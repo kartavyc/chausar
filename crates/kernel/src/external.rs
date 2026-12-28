@@ -147,6 +147,12 @@ pub fn uncertain(r: &Receipt) -> Error {
         .data(serde_json::json!({ "receipt_id": r.id }))
 }
 
+#[derive(Default)]
+pub struct ReceiptOptions {
+    pub payment: Option<crate::policy::spending::Payment>,
+    pub project: Option<fn(&str, &Value) -> Value>,
+}
+
 impl Ctx {
     /// Perform one external action exactly as many times as we can prove is safe.
     ///
@@ -184,6 +190,25 @@ impl Ctx {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Dispatch>,
     {
+        self.external_with_options(tool, key, summary, request, ReceiptOptions { payment: None, project }, f)
+            .await
+    }
+
+    /// As `external`, with a payment reservation or a projection proving the complete operation.
+    pub async fn external_with_options<F, Fut>(
+        &self,
+        tool: &str,
+        key: &str,
+        summary: &str,
+        request: Value,
+        options: ReceiptOptions,
+        f: F,
+    ) -> Result<Receipt>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Dispatch>,
+    {
+        let ReceiptOptions { payment, project } = options;
         let ws = self.workspace_opt();
         let prepared = self.k.db().write_as(&self.actor.to_string(), |tx| {
             self.check_action(tx)?;
@@ -192,10 +217,19 @@ impl Ctx {
                 .optional()?;
             match old {
                 Some(r) => match r.state {
+                    ReceiptState::Confirmed if payment.is_some() && (r.tool != tool || r.request != request) => {
+                        Err(Error::conflict("This key was used for a different payment."))
+                    }
                     ReceiptState::Confirmed => Ok(Err(r)),
                     ReceiptState::Sending | ReceiptState::Uncertain => Err(uncertain(&r)),
                     ReceiptState::Failed | ReceiptState::NotDone => {
                         self.hold_first(tx)?;
+                        // Only a proven failure can reach this branch. Check the new
+                        // attempt in today's period, with today's price and limit.
+                        tx.execute("DELETE FROM account_payments WHERE receipt_id=?", [&r.id])?;
+                        if let Some(payment) = &payment {
+                            payment.reserve(tx, &r.id)?;
+                        }
                         tx.execute("UPDATE receipts SET attempts=attempts+1, request=?, summary=?, error=NULL WHERE id=?", params![request.to_string(), summary, r.id])?;
                         tx.advance::<ReceiptMachine>(&r.id, ReceiptEvent::TryAgain, None)?;
                         self.remember_call(tx, &r.id, r.attempts + 1)?;
@@ -205,6 +239,9 @@ impl Ctx {
                 None => {
                     self.hold_first(tx)?;
                     let id = new_id("rct");
+                    if let Some(payment) = &payment {
+                        payment.reserve(tx, &id)?;
+                    }
                     tx.execute(
                         "INSERT INTO receipts(id,workspace_id,tool,key,summary,request,state,attempts,run_id,step,created_at,updated_at) VALUES(?,?,?,?,?,?,'sending',1,?,?,?,?)",
                         params![id, ws, tool, key, summary, request.to_string(), self.actor.run_id(), self.actor.step(), tx.now, tx.now],

@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) mod agent_email;
 pub(crate) mod defaults;
+pub mod spending;
 pub use agent_email::{AgentEmailAccess, AgentEmailGrant};
 
 pub(crate) const NO_PERMISSION: &str = "No standing permission covers this yet.";
@@ -625,6 +626,9 @@ fn judge(c: &rusqlite::Connection, now: Ms, q: &Question, check_quota: bool) -> 
     };
     if let Some(p) = rules.iter().copied().find(|p| p.rule == Rule::Deny) {
         return Ok(say(Rule::Deny, Some(p), format!("\"{}\" does not allow it.", p.title)));
+    }
+    if let Some(payment) = &q.facts.payment {
+        payment.preview(c, now, q.workspace_id, q.tool)?;
     }
     // Nobody who asked to be forgotten is written to again, whatever a rule allows.
     if q.effect >= Effect::Send {

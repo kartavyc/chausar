@@ -11,6 +11,7 @@ use crate::snapshot_delta::Baseline;
 pub use crate::snapshot_delta::SnapshotChanges;
 use base64::Engine;
 use chausar_kernel::{Actor, Code, Ctx, Dispatch, Effect, Error, Facts, NewEvent, Op, Result, Setup, new_id};
+use chausar_kernel::{external::ReceiptOptions, policy::spending::Payment};
 use chausar_net::seen::Verdict as Address;
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
@@ -1129,6 +1130,7 @@ async fn consequential_facts(c: Ctx, v: Value, verb: &'static str, effect: Effec
     let pays = effect == Effect::Spend;
     // A price read from a page never grants standing permission.
     f.quoted = pays;
+    f.payment = pays.then_some(Payment { amount: None, key: None });
     // The page's own box: its words, and nothing read from a page that waits for the answer.
     let boxed = match v.get("tab").and_then(Value::as_str) {
         Some(tab) => confirmation(&c, tab).await,
@@ -1164,6 +1166,11 @@ async fn consequential_facts(c: Ctx, v: Value, verb: &'static str, effect: Effec
         None => (None, None, None, true),
     };
     f.content = content;
+    if let Some(payment) = &mut f.payment
+        && v["double"] != true
+    {
+        payment.amount = look.as_ref().and_then(crate::checkout::limit_amount);
+    }
     match ctl {
         Some(ctl) => {
             let name = if ctl.name.is_empty() {
@@ -1599,12 +1606,23 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         }
         // What the owner read, or what the page said just now when nobody was asked.
         let (verb, pays) = (crate::reading::verb(level), crate::reading::pays(level));
-        let agreed = match c.agreed()? {
-            Some(f) if !f.shown.is_empty() => f.shown,
-            _ => crate::reading::look_at(&t, el.as_ref(), verb, pays)
-                .await
-                .map(|l| l.shown)
-                .unwrap_or_default(),
+        let approved = c.agreed()?.filter(|f| !f.shown.is_empty());
+        // The price is only a ceiling check. The complete approval still
+        // binds the press, including the page and the exact denomination.
+        let before = if approved.is_none() || (pays && !matches!(a, Action::Dialog { .. })) {
+            crate::reading::look_at(&t, el.as_ref(), verb, pays).await
+        } else {
+            None
+        };
+        let quote = before.as_ref().and_then(crate::checkout::limit_amount);
+        let agreed = approved.map(|f| f.shown).or_else(|| before.map(|l| l.shown)).unwrap_or_default();
+        let options = ReceiptOptions {
+            payment: pays.then(|| Payment {
+                // One quote cannot bound two presses.
+                amount: if matches!(a, Action::Click { double: true, .. }) { None } else { quote.clone() },
+                key: None,
+            }),
+            project: None,
         };
         // A yes is to this press: never answered with the receipt of an older one (rule 7).
         let key = format!("{}:{}", send_key(&t, a, el.as_ref(), &url).await, c.approval().unwrap_or("none"));
@@ -1625,7 +1643,7 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
         let h = hub(c)?;
         let reviewed = pays && !free && c.approval().is_some();
         let receipt = c
-            .external(tool, &key, &summary, request, || async move {
+            .external_with_options(tool, &key, &summary, request, options, || async move {
                 let control =
                     match crate::foreground::dispatch(&c2, &t2, view.generation, Some(&document)).await {
                         Ok(guard) => guard,
@@ -1672,6 +1690,11 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                             )
                             .recovery("Take a new snapshot, and ask again for what the page says now."),
                         );
+                    }
+                    if pays && crate::checkout::limit_amount(&now) != quote {
+                        return Dispatch::Rejected(Error::conflict(
+                            "The checkout total changed. Review the payment again.",
+                        ));
                     }
                     if reviewed {
                         total = match now.quote {
@@ -1733,7 +1756,8 @@ async fn perform(c: &Ctx, tab: &str, a: &Action, level: Effect, shown: Option<(&
                         }
                         Dispatch::Confirmed(json!({"url": u, "title": title, "page_says": says}))
                     }
-                    Err(e) if e.code == Code::Timeout => Dispatch::Unknown(e.message),
+                    // Once raw input starts a lost browser reply cannot prove the shop did nothing.
+                    Err(e) if pays || e.code == Code::Timeout => Dispatch::Unknown(e.message),
                     Err(e) => Dispatch::Rejected(e),
                 }
             })

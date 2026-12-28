@@ -57,6 +57,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 8,
         sql: "ALTER TABLE approvals ADD COLUMN native_permission_delivery TEXT CHECK(native_permission_delivery IN ('waiting','withheld','cancelled','uncertain','sent'));",
     },
+    Migration { module: "kernel", version: 9, sql: include_str!("policy/spending.sql") },
 ];
 
 crate::machine! {
@@ -503,6 +504,7 @@ pub(crate) fn register(s: &mut Setup) {
     s.job("kernel.approval_expiry", approval::ApprovalExpiry);
     s.job(crate::forget::AGAIN, crate::forget::Again);
     policy::defaults::register(s);
+    policy::spending::register(s);
     crate::hold::register(s);
     let o = &mut s.ops;
 
