@@ -74,4 +74,30 @@ export const reviewHi = {
     "इस बीच डैशबोर्ड बदल गया। आपकी टिप्पणी यहीं है। नया संस्करण देखकर उस पर टिप्पणी करें।",
   "The dashboard changed. Check the new version first.": "डैशबोर्ड बदल गया है। पहले नया संस्करण देखें।",
   "This card is no longer on the dashboard.": "यह कार्ड अब डैशबोर्ड पर नहीं है।",
+
+  "Ask the original agent": "पेज बनाने वाले एजेंट से पूछें",
+  "Ask the original agent again": "पेज बनाने वाले एजेंट से फिर पूछें",
+  "Request draft": "मसौदा माँगें",
+  "Original agent · {agent}": "पेज बनाने वाला एजेंट · {agent}",
+  "Original chat · {chat}": "मूल चैट · {chat}",
+  "The agent gets the items below, its profile, standing instructions and basic workspace details. This saved run has no tools or chat history. You review the draft before publishing.":
+    "एजेंट को नीचे की चीज़ें, अपनी प्रोफ़ाइल, स्थायी निर्देश और कार्यस्थान की बुनियादी जानकारी मिलती है। यह काम सहेजा जाता है। इसमें कोई टूल या पिछली चैट नहीं मिलती। प्रकाशित करने से पहले आप मसौदा जाँचेंगे।",
+  "The original agent is working on a draft. You can close this window.":
+    "पेज बनाने वाला एजेंट मसौदा तैयार कर रहा है। आप यह विंडो बंद कर सकते हैं।",
+  "The agent could not make a draft.": "एजेंट मसौदा नहीं बना सका।",
+  "Request stopped": "अनुरोध रोक दिया गया",
+  "Stop request": "अनुरोध रोकें",
+  "The previous draft is no longer waiting for review.": "पिछला मसौदा अब जाँच के लिए उपलब्ध नहीं है।",
+  "The dashboard changed since this request. Check the current version before asking again.":
+    "इस अनुरोध के बाद डैशबोर्ड बदल गया है। फिर पूछने से पहले मौजूदा संस्करण जाँचें।",
+  "Resolve and stop the request?": "टिप्पणी हल करके अनुरोध रोक दें?",
+  "The agent is still working. Its answer will be discarded.":
+    "एजेंट अभी काम कर रहा है। उसका जवाब हटा दिया जाएगा।",
+  "Draft from the original agent": "पेज बनाने वाले एजेंट का मसौदा",
+  "One suggestion could not be used.": "एक सुझाव का इस्तेमाल नहीं हो सका।",
+  "{n} suggestions could not be used.": "{n} सुझावों का इस्तेमाल नहीं हो सका।",
+  "Check the changes to keep. Saving a selection replaces this draft. Review it again before publishing.":
+    "जो बदलाव रखने हैं उन्हें चुनें। चयन सहेजने से इस मसौदे की जगह नया मसौदा बन जाएगा। प्रकाशित करने से पहले इसे फिर जाँचें।",
+  "Card sizes and positions are selected together so cards fit.":
+    "कार्ड ठीक से रखने के लिए उनके आकार और जगह एक साथ चुने जाते हैं।",
 };

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Dashboard, Comment, Page } from "@/contracts";
+import { group, pickedRevision } from "@/features/dashboards/picked-revision";
 import { selection, readEdits, revise, stillCurrent } from "../../src/features/dashboards/revision";
 
 const page: Page = {
@@ -129,4 +130,55 @@ describe("Dashboard suggestions", () => {
     expect(page.widgets![1]?.options?.text).toBe("private body");
     expect(revise(page, shared, [edits[0]!], note).widgets?.slice(1)).toEqual(page.widgets!.slice(1));
   });
+});
+
+it("keeps layout changes together, places the new note last and preserves private sources", () => {
+  const original = { ...page, id: "first" };
+  const d = {
+    id: "board",
+    version: 2,
+    title: "Leads",
+    pages: [original, { id: "other", title: "Other" }],
+    created_by: "owner",
+    created_at: 1,
+    updated_at: 2,
+    published: false,
+  };
+  const request = {
+    id: "r",
+    state: "ready" as const,
+    agent_id: "maker",
+    at: 2,
+    left_out: 0,
+    scope: {
+      id: d.id,
+      comment: chosen.id,
+      stamp: 0,
+      version: d.version,
+      page: "first",
+      cards: ["real"],
+      notes: false,
+      request: "",
+    },
+  };
+  const width = { widget_id: "real", field: "width" as const, card: "Leads", before: "6", after: "12" };
+  const move = { widget_id: "memo", field: "place" as const, card: "Actions", before: "7, 1", after: "1, 4" };
+  const add = {
+    widget_id: "new",
+    field: "add_note" as const,
+    card: "Next steps",
+    before: "",
+    after: "Call on Friday",
+  };
+  expect(group(width)).toBe(group(move));
+  expect(group(add)).not.toBe(group(move));
+  const picked = pickedRevision(d, request, [width, move, add])!;
+  expect(picked.pages[1]).toEqual(d.pages[1]);
+  const widgets = picked.pages[0]!.widgets!;
+  expect(widgets[0]?.query).toEqual(page.widgets![0]!.query);
+  expect(widgets[1]).toMatchObject({ layout: { y: 3 }, options: { text: "private body" } });
+  expect(widgets[2]?.query).toEqual(page.widgets![2]!.query);
+  expect(widgets[3]).toMatchObject({ id: "new", layout: { y: 6 }, options: { text: add.after } });
+  expect(pickedRevision({ ...d, version: 3 }, request, [width])).toBeUndefined();
+  expect(pickedRevision(d, request, [{ ...width, widget_id: "memo" }])).toBeUndefined();
 });

@@ -1,9 +1,11 @@
 import { cardPage, reportOf } from "./report-data";
 import { useEffect, useRef, useState } from "react";
-import type { Comment, Dashboard } from "@/contracts";
+import type { Comment, Dashboard, PageRoutineList, RevisionBrief, RevisionScope } from "@/contracts";
 import { asError, type EngineError, useCall, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Select, Textarea } from "@/kit";
+import { Preview } from "./review-preview";
+import { originFor } from "./revision-request";
 import { useCan } from "@/shell/role";
 import {
   type Edit,
@@ -28,6 +30,8 @@ type Props = {
   widget?: string;
   /** Answer this open comment with a draft. The dashboard itself is not saved. */
   from?: Comment;
+  /** Present only when asking the maker for a durable draft. */
+  origins?: PageRoutineList[];
   close: () => void;
   saved: () => void;
 };
@@ -40,23 +44,34 @@ function toggled<T>(old: Set<T>, id: T, on: boolean) {
   return next;
 }
 
-export function ReviewBoard({ d, initial, widget: about, from: comment, close, saved }: Props) {
+export function ReviewBoard({ d, initial, widget: about, from: comment, origins, close, saved }: Props) {
   // Keep a snapshot of everything the person approved sharing. A changing
   // query must never put different content behind the same checkboxes.
   const [base] = useState(d);
   const [from] = useState(comment);
   const widget = from?.widget_id ?? about;
+  const prior = origins && from?.request?.scope;
+  const retry = prior && prior.version === base.version && prior.stamp === from?.stamp ? prior : undefined;
   const [index, show] = useState(() => {
+    if (origins) {
+      const eligible = (p: Dashboard["pages"][number]) =>
+        originFor(p, origins) && (!widget || p.widgets?.some((w) => w.id === widget));
+      const last = base.pages.findIndex((p) => p.id === retry?.page && eligible(p));
+      const first = base.pages.findIndex(eligible);
+      if (first >= 0) return last >= 0 ? last : first;
+    }
     const requested = base.pages.findIndex(
       (p) => cardPage(p) && (widget ? p.widgets?.some((w) => w.id === widget) : p.id === initial),
     );
     return requested >= 0 ? requested : base.pages.findIndex(cardPage);
   });
   const page = base.pages[index];
-  const [ids, select] = useState(new Set<string>(widget ? [widget] : []));
+  const again = retry && retry.page === page?.id ? retry : undefined;
+  const [ids, select] = useState(() => new Set<string>(again?.cards ?? (widget ? [widget] : [])));
   const [chosen, include] = useState<Comment[]>(from ? [from] : []);
-  const [notes, share] = useState(false);
-  const [request, write] = useState("");
+  const [notes, share] = useState(again?.notes ?? false);
+  const [request, write] = useState(again?.request ?? "");
+  const [reviewed, keep] = useState<{ scope: RevisionScope; brief: RevisionBrief; chat: string }>();
   const [step, go] = useState<Step>("choose");
   const [edits, propose] = useState<Edit[]>([]);
   const [accepted, accept] = useState(new Set<Edit>());
@@ -85,12 +100,28 @@ export function ReviewBoard({ d, initial, widget: about, from: comment, close, s
     const to = updated.widgets?.[i]?.layout;
     return to?.x !== w.layout?.x || to?.y !== w.layout?.y;
   });
-  const stale = obsolete || !stillCurrent(base, d, chosen, all.data ?? []);
-  const tooLong = input.length > 12000;
+  const origin = origins && originFor(page, origins);
+  const latest = all.data?.find((c) => c.id === from?.id);
+  const stale =
+    obsolete ||
+    !stillCurrent(base, d, chosen, all.data ?? []) ||
+    !!(
+      from &&
+      (latest?.draft || latest?.request?.id !== from.request?.id || latest?.request?.state === "working")
+    ) ||
+    !!(
+      origins &&
+      (!origin ||
+        all.error ||
+        (reviewed &&
+          (reviewed.chat !== origin.conversation_id || reviewed.brief.agent_id !== origin.agent_id)))
+    );
+  const tooLong = !origins && input.length > 12000;
   const canAsk = !!(request.trim() || chosen.length) && !tooLong && (scope.canAdd || scope.cards.length > 0);
   const back = () => {
     fail(undefined);
     warn("");
+    keep(undefined);
     go("choose");
   };
 
@@ -110,11 +141,48 @@ export function ReviewBoard({ d, initial, widget: about, from: comment, close, s
         call("dashboards.comments", { id: base.id }, signal),
       ]);
       if (signal.aborted) return false;
-      if (stillCurrent(base, board, chosen, list)) return true;
+      const subject = from && list.find((c) => c.id === from.id);
+      if (
+        stillCurrent(base, board, chosen, list) &&
+        !subject?.draft &&
+        subject?.request?.id === from?.request?.id
+      )
+        return true;
       invalidate(true);
       return false;
     };
     try {
+      if (origins) {
+        if (!from || !origin || !page?.id) return;
+        if (step === "choose") {
+          const chosenScope: RevisionScope = {
+            id: base.id,
+            version: base.version,
+            comment: from.id,
+            stamp: from.stamp,
+            page: page.id,
+            cards: scope.cards.map((w) => w.id!),
+            notes,
+            request,
+          };
+          const brief = await call("dashboards.revision_brief", chosenScope, signal);
+          if (signal.aborted) return;
+          keep({ scope: chosenScope, brief, chat: origin.conversation_id });
+          go("check");
+        } else if (reviewed) {
+          await call(
+            "dashboards.revision_ask",
+            {
+              scope: reviewed.scope,
+              content: reviewed.brief.content,
+              after: from.request?.id ?? null,
+            },
+            signal,
+          );
+          if (!signal.aborted) saved();
+        }
+        return;
+      }
       if (!(await current())) return;
       if (save) {
         const change = {
@@ -160,25 +228,36 @@ export function ReviewBoard({ d, initial, widget: about, from: comment, close, s
       accept(new Set());
       go("compare");
     } catch (e) {
-      if (!signal.aborted) fail(asError(e));
+      if (!signal.aborted) {
+        const problem = asError(e);
+        fail(problem);
+        if (origins && step === "check") {
+          keep(undefined);
+          go("choose");
+          void all.refetch();
+        }
+      }
     } finally {
       pending.current = null;
       if (!signal.aborted) working(false);
     }
   }
 
+  const submitting = busy && (step === "compare" || (!!origins && step === "check"));
   return (
     <Dialog
       open
       width="lg"
       onOpenChange={(o) => {
-        if (!o && !(busy && step === "compare")) close();
+        if (!o && !submitting) close();
       }}
       title={
         step === "choose"
-          ? from
-            ? t("Draft a revision")
-            : t("Suggest edits")
+          ? origins
+            ? t("Ask the original agent")
+            : from
+              ? t("Draft a revision")
+              : t("Suggest edits")
           : step === "check"
             ? t("Review request")
             : t("Compare changes")
@@ -186,7 +265,7 @@ export function ReviewBoard({ d, initial, widget: about, from: comment, close, s
       about={t("Page {page} · Version {n}", { page: t(page.title), n: base.version })}
       actions={
         <>
-          <Button onClick={close} disabled={busy && step === "compare"}>
+          <Button onClick={close} disabled={submitting}>
             {t("Close")}
           </Button>
           {step !== "choose" && (
@@ -195,7 +274,12 @@ export function ReviewBoard({ d, initial, widget: about, from: comment, close, s
             </Button>
           )}
           {step === "choose" ? (
-            <Button kind="primary" onClick={() => go("check")} disabled={stale || !canAsk}>
+            <Button
+              kind="primary"
+              busy={busy}
+              onClick={() => (origins ? void run() : go("check"))}
+              disabled={stale || !canAsk}
+            >
               {t("Review request")}
             </Button>
           ) : (
@@ -206,7 +290,9 @@ export function ReviewBoard({ d, initial, widget: about, from: comment, close, s
               disabled={stale || !canAsk || (step === "compare" && !changes.length)}
             >
               {step === "check"
-                ? t("Ask AI")
+                ? origins
+                  ? t("Request draft")
+                  : t("Ask AI")
                 : from
                   ? t("Save draft ({n})", { n: changes.length })
                   : t("Apply selected ({n})", { n: changes.length })}
@@ -215,7 +301,7 @@ export function ReviewBoard({ d, initial, widget: about, from: comment, close, s
         </>
       }
     >
-      <div key={step} className="space-y-4 wrap-anywhere">
+      <div key={step} inert={busy && step === "choose"} className="space-y-4 wrap-anywhere">
         {stale && (
           <p role="alert" className="text-danger">
             {t(
@@ -239,7 +325,7 @@ export function ReviewBoard({ d, initial, widget: about, from: comment, close, s
                   options={base.pages.map((p, i) => ({
                     value: String(i),
                     label: t(p.title),
-                    disabled: !!reportOf(p),
+                    disabled: origins ? !originFor(p, origins) : !!reportOf(p),
                   }))}
                   onChange={(value) => {
                     show(Number(value));
@@ -313,7 +399,7 @@ export function ReviewBoard({ d, initial, widget: about, from: comment, close, s
             {tooLong && <p role="alert">{t("Too much text. Choose fewer items or shorten the request.")}</p>}
           </>
         )}
-        {step === "check" && <Preview scope={scope} />}
+        {step === "check" && <Preview scope={scope} reviewed={reviewed} />}
         {step === "compare" && (
           <>
             <p>
@@ -376,52 +462,6 @@ export function Compared({ before, after, label }: { before: string; after: stri
         <p className="whitespace-pre-wrap font-medium">{after || "—"}</p>
       </div>
     </div>
-  );
-}
-
-function Preview({ scope }: { scope: Selection }) {
-  const { request, cards, comments } = scope.context;
-  return (
-    <>
-      <p>
-        {t(
-          "Your lead agent gets the items below plus its profile, standing instructions and basic workspace details such as name, currency, language and time zone. This run is saved. It has no tools.",
-        )}
-      </p>
-      <p className="text-sm text-fg2">
-        {t(
-          "Record rows and filters are excluded. Remove any private details in the text before sending. Your usual AI charges may apply.",
-        )}
-      </p>
-      {request && <p className="whitespace-pre-wrap rounded-lg bg-wash p-3">{request}</p>}
-      {cards.map((c) => (
-        <div key={c.card} className="rounded-lg border border-line p-3">
-          <p className="font-medium">
-            {t("Card {n}", { n: c.card })} · {c.title}
-          </p>
-          <p className="text-sm text-fg2">
-            {c.kind} {c.width && c.height && " · " + c.width + " × " + c.height}
-          </p>
-          {c.note && <p className="whitespace-pre-wrap">{c.note}</p>}
-        </div>
-      ))}
-      {comments.map((c, i) => (
-        <p key={i} className="whitespace-pre-wrap border-l-2 border-line pl-3">
-          {c.card ? t("Card {n}", { n: c.card }) : t("Comment")} · {c.text}
-        </p>
-      ))}
-      <details>
-        <summary className="cursor-pointer text-sm">{t("Exact request and selected data")}</summary>
-        <pre
-          dir="auto"
-          className="max-h-56 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-wash p-3 text-sm"
-        >
-          {reviewPrompt}
-          {"\n\n"}
-          {JSON.stringify(scope.context, null, 2)}
-        </pre>
-      </details>
-    </>
   );
 }
 
