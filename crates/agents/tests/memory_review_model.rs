@@ -42,6 +42,16 @@ fn text(v: &Value, key: &str) -> String {
 fn reviews(brain: &Scripted) -> usize {
     brain.seen().iter().filter(|s| s.system.contains("You look back at finished work")).count()
 }
+// Connecting a provider checks it with a fixed request. No chat or review should
+// reach this account before the owner approves it and the quiet period elapses.
+fn only_connection_check(brain: &Scripted) {
+    let requests = brain.seen();
+    assert_eq!(requests.len(), 1);
+    let probe = &requests[0];
+    assert_eq!(probe.text(), "This is a connection test. Reply with the single word: ready");
+    assert!(probe.history.is_empty() && probe.tools.is_empty() && probe.session.is_none());
+}
+
 fn separate() -> Value {
     json!({"provider_id":"studio","model":MODEL,"effort":"low"})
 }
@@ -140,7 +150,7 @@ async fn only_the_agreed_ai_reviews_and_it_gets_no_tools() {
     assert_eq!(saved["selection"]["provider"], "Desk account");
     let chat = s.chat().await;
     s.say(&chat).await;
-    assert_eq!(s.other.seen().len(), 0, "a chat never moves to the separate AI");
+    only_connection_check(&s.other);
     s.quiet().await;
     assert_eq!((reviews(&s.own), reviews(&s.other), s.learned()), (0, 1, 1));
     let seen = s.other.last().unwrap();
@@ -207,7 +217,7 @@ async fn it_is_off_until_the_owner_agrees_to_a_named_and_allowed_account_and_mod
     let shown = look(separate()).await;
     assert!(shown["memory_ai"]["selection"].is_null());
     assert_eq!(shown["memory_ai"]["needs_consent"], true);
-    assert_eq!(s.other.seen().len(), 0);
+    only_connection_check(&s.other);
 }
 
 #[tokio::test(flavor = "multi_thread")]
