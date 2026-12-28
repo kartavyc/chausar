@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import type { ChatJobs, Conversation, Task } from "../../src/contracts";
+import type { Approval, ChatAlertPause, ChatJobs, Conversation, Run, Task } from "../../src/contracts";
 
 test("keep a finished background task across turns, review its thread and quote without sending", async ({
   page,
@@ -270,4 +270,110 @@ test("chat list reads one status batch with no result bodies and opens waiting w
   await all.getByRole("button", { name: /Publish checklist/ }).click();
   await expect(all.getByText(/First draft/)).toBeVisible();
   await page.screenshot({ path: info.outputPath("waiting.png") });
+});
+
+test("desktop quick switch orders approvals, waiting work, replies and background tasks by their changes", async ({
+  app,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const ws = await app.workspace("Print activity");
+  const other = await app.workspace("Separate shop");
+  const create = (title: string, workspace = ws) =>
+    app.call("conversations.create", { title }, workspace) as Promise<Conversation>;
+  const draftChat = await create("Fold guide");
+  const reply = await create("Delivery notes");
+  const waiting = await create("Paper choices");
+  const consent = await create("Copy review");
+  const secret = await create("Other shop notebook", other);
+  await app.call("tasks.create", { title: "Other shop job", agent_id: secret.agent_ids[0] }, other);
+
+  const prerequisite = (await app.call("tasks.create", { title: "Confirm stock" }, ws)) as Task;
+  const background = (await app.call(
+    "tasks.create",
+    {
+      title: "Reserve sample stock",
+      agent_id: draftChat.agent_ids[0],
+      about: { type: "conversation", id: draftChat.id },
+      depends_on: [prerequisite.id],
+    },
+    ws,
+  )) as Task;
+  const pause = (await app.call("conversations.alert_pause", { id: reply.id }, ws)) as ChatAlertPause;
+  await app.call(
+    "conversations.set_alert_pause",
+    { id: reply.id, mode: "mute", revision: pause.revision },
+    ws,
+  );
+
+  const send = async (chat: Conversation, text: string) => {
+    const { run_id } = (await app.call("messages.send", { conversation_id: chat.id, text }, ws)) as {
+      run_id: string;
+    };
+    return () => app.call("runs.get", { id: run_id }, ws) as Promise<Run>;
+  };
+  app.ai.turns.push({
+    when: "Find a paper size",
+    steps: [
+      () => ({ tool: { name: "messages.ask", input: { question: "Which size?", person_only: true } } }),
+    ],
+  });
+  const question = await send(waiting, "Find a paper size");
+  await expect.poll(async () => (await question()).state).toBe("waiting");
+  await app.call("agents.update", { id: consent.agent_ids[0], autonomy: "suggest" }, ws);
+  app.ai.turns.push({
+    when: "Prepare a sample note",
+    steps: [
+      () => ({ tool: { name: "files.write", input: { path: "sample.txt", text: "Synthetic sample" } } }),
+    ],
+  });
+  await send(consent, "Prepare a sample note");
+  const pending = async () => (await app.call("approvals.list", { state: "pending" }, ws)) as Approval[];
+  await expect.poll(async () => (await pending())[0]?.tool).toBe("files.write");
+  const approval = (await pending())[0]!;
+
+  await app.open(page, "/chat/" + draftChat.id, ws);
+  const draft = page.getByRole("textbox", { name: "Message Chausar", exact: true }).first();
+  await draft.fill("Keep these layout notes as a draft");
+  const quick = page.getByRole("button", { name: /Quick switch/ });
+  await quick.click();
+  const dialog = page.getByRole("dialog", { name: "Agents and chats" });
+  const feed = dialog.getByRole("region", { name: "Recent activity" });
+  await feed.getByRole("button", { name: "Show more" }).click();
+  const activity = feed.getByRole("list").getByRole("link");
+  const approvalRow = activity.filter({ hasText: "Approval needed" });
+  const waitRow = activity.filter({ hasText: waiting.title });
+  const taskRow = activity.filter({ hasText: background.title });
+  const replyRow = activity.filter({ hasText: reply.title });
+  await expect(approvalRow).toHaveAttribute("href", "/approvals?panel=approval:" + approval.id);
+  await expect(waitRow).toContainText("Waiting");
+  await expect(taskRow).toContainText("Waiting for another task");
+  await expect(dialog).not.toContainText(/Other shop|Keep these layout notes/);
+
+  // A reply arrives while the list is open. Muting suppresses the alert, but the unread marker remains.
+  const delivery = await send(reply, "Check the packing slip");
+  await expect.poll(async () => (await delivery()).state).toBe("done");
+  await expect(activity.first()).toContainText(reply.title);
+  await expect(replyRow.getByLabel("Chat alerts muted")).toBeVisible();
+  await expect(replyRow.getByLabel("1 unread")).toBeVisible();
+  await expect(replyRow).not.toContainText("Check the packing slip");
+
+  // A task that was created before the other work moves ahead when its prerequisite is dropped.
+  await app.call("tasks.update", { id: prerequisite.id, event: "cancel" }, ws);
+  const changed = (await app.call("tasks.get", { id: background.id }, ws)) as Task;
+  await expect(activity.first()).toContainText(background.title);
+  await expect(taskRow).toContainText("Needs your help");
+  await expect(taskRow.locator("time")).toHaveAttribute(
+    "datetime",
+    new Date(changed.updated_at).toISOString(),
+  );
+  await expect(taskRow).toHaveAttribute("href", "/work?panel=task:" + background.id);
+
+  await replyRow.click();
+  await expect(page).toHaveURL(new RegExp("/chat/" + reply.id));
+  await quick.click();
+  await feed.getByRole("button", { name: "Show more" }).click();
+  await dialog.getByRole("link", { name: /Fold guide.*Draft/ }).click();
+  await expect(draft).toHaveValue("Keep these layout notes as a draft");
+  expect(await pending()).toHaveLength(1);
 });

@@ -1,15 +1,27 @@
-import { ChevronRight, MessagesSquare, NotebookPen, Pin, Plus, Users } from "lucide-react";
+import {
+  BellOff,
+  ChevronRight,
+  Layers3,
+  MessagesSquare,
+  NotebookPen,
+  Pin,
+  Plus,
+  ShieldQuestion,
+  Users,
+} from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Agent, Conversation, Run } from "@/contracts";
-import { useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
+import type { Agent, Run } from "@/contracts";
+import { useCurrentServer, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { Face, useAgents } from "@/features/agents/use-agents";
 import { showRecent } from "@/features/chat/shortcuts";
 import { useDraftKey, useHasDraft } from "@/features/chat/drafts";
 import { busy, progress, progressLabel } from "@/features/chat/progress";
-import { useRecentChats } from "@/features/home/recent-chats";
+import { useMuted } from "@/features/home/notice-delivery";
+import { taskWords } from "@/features/work/words";
 import { t } from "@/i18n";
-import { Button, Dialog, ErrorNote, StateLabel, Tip, Waiting, cx, useStore, when } from "@/kit";
+import { Button, Dialog, ErrorNote, StateLabel, Time, Tip, Waiting, cx, useStore } from "@/kit";
+import { activityRows } from "./activity-rows";
 import { useAsleep } from "./asleep";
 import { showActivity, ui } from "./layout";
 import { useCan } from "./role";
@@ -30,16 +42,14 @@ function useAllowed() {
   return has && needs.every(can) && online;
 }
 
-// Use the same first page as Home. Pinned chats come first in conversations.list,
-// so their order can never tell us which agents are actually working.
-const limit = 50;
-function useJobs(before?: string) {
-  const result = useOp(
-    "runs.list",
-    { open: true, limit, before_id: before },
-    { topics: ["messages", "tasks", "approvals"], every: 60000 },
-  );
-  const jobs = result.error ? [] : (result.data ?? []).filter((r) => r.kind !== "ask");
+const accessTopics = ["devices", "privacy", "workspaces"];
+const runTopics = [...accessTopics, "messages", "tasks", "approvals"];
+function useJobs() {
+  const workspace = useWorkspace().id;
+  const result = useOp("runs.list", { open: true, limit: 50 }, { topics: runTopics, every: 60000 });
+  const jobs = result.error
+    ? []
+    : (result.data ?? []).filter((r) => r.kind !== "ask" && r.workspace_id === workspace);
   return { result, jobs };
 }
 
@@ -123,9 +133,10 @@ export function ActivitySwitcher() {
   const open = useStore(ui, (v) => v.activity);
   const allowed = useAllowed();
   const workspace = useWorkspace();
+  const server = useCurrentServer().id;
   // Closing on disconnect, account change and workspace change prevents a previously
   // opened switcher from silently populating with a different member's activity.
-  useEffect(() => () => close(), [workspace.id]);
+  useEffect(() => () => close(), [server, workspace.id]);
   useEffect(() => {
     if (open && !allowed) close();
   }, [open, allowed]);
@@ -142,17 +153,46 @@ function Activity() {
   const can = useCan();
   const asleep = useAsleep();
   const [expanded, expand] = useState(false);
-  const recent = useRecentChats();
-  // Pinned chats are returned first. Keep a few recent chats reachable even with many pins.
-  const chats = recent.data ?? [];
-  const first = chats.filter((c) => c.pinned).slice(0, 3);
-  const shown = expanded ? chats : [...first, ...chats.filter((c) => !c.pinned).slice(0, 5 - first.length)];
-  const starters = team.filter((a) => a.state === "active");
+  const workspace = useWorkspace().id;
+  const chats = useOp("conversations.list", { limit: 200 }, { topics: accessTopics });
+  const { result: openRuns, jobs } = useJobs();
+  const recentRuns = useOp("runs.list", { limit: 50 }, { topics: runTopics });
   const notes = useHasAll(["tasks.board", "tasks.list", "tasks.create", "tasks.update"]);
+  const taskAccess = notes && can("tasks.list") && can("tasks.get") && can("tasks.board");
+  const approvalOps = useHasAll(["approvals.list", "approvals.get", "approvals.answer"]);
+  const approvalAccess =
+    approvalOps && can("approvals.list") && can("approvals.get") && can("approvals.answer");
+  const tasks = useOp(
+    "tasks.list",
+    { limit: 200 },
+    { enabled: taskAccess, topics: [...accessTopics, "runs"] },
+  );
+  const approvals = useOp(
+    "approvals.list",
+    { state: "pending" },
+    { enabled: approvalAccess, topics: accessTopics },
+  );
+  const rows = activityRows(
+    workspace,
+    chats.error ? [] : (chats.data ?? []),
+    [...jobs, ...(recentRuns.error ? [] : (recentRuns.data ?? []))],
+    taskAccess && !tasks.error ? (tasks.data ?? []) : [],
+    approvalAccess && !approvals.error ? (approvals.data ?? []) : [],
+  );
+  const reads = [
+    chats,
+    openRuns,
+    recentRuns,
+    ...(taskAccess ? [tasks] : []),
+    ...(approvalAccess ? [approvals] : []),
+  ];
+  const loading = reads.some((read) => read.isLoading);
+  const error = reads.find((read) => read.error)?.error;
+  const starters = team.filter((a) => a.state === "active");
   const writes = can("messages.send") && can("conversations.create");
   return (
-    <div className="space-y-5" aria-busy={recent.isLoading || query.isLoading}>
-      {notes && (
+    <div className="space-y-5" aria-busy={loading || query.isLoading}>
+      {notes && can("tasks.board") && (
         <Link
           to="/work/notes"
           onClick={close}
@@ -163,10 +203,11 @@ function Activity() {
           <ChevronRight size={14} aria-hidden />
         </Link>
       )}
-      <Jobs byId={byId} asleep={asleep} />
-      <section>
-        <div className="mb-1 flex items-center justify-between">
-          <h3 className="font-semibold">{t("Pinned and recent chats")}</h3>
+      <section aria-labelledby="switch-activity-heading">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h3 id="switch-activity-heading" className="font-semibold">
+            {t("Recent activity")}
+          </h3>
           <div className="flex flex-wrap justify-end gap-3 text-sm font-medium text-accent-text">
             <button
               type="button"
@@ -183,23 +224,31 @@ function Activity() {
             </Link>
           </div>
         </div>
-        {recent.error ? (
-          <ErrorNote error={recent.error} onRetry={() => void recent.refetch()} />
-        ) : !recent.data ? (
-          <Waiting rows={1} />
-        ) : recent.data.length ? (
-          <div className="-mx-2">
-            {shown.map((chat) => (
-              <Chat key={chat.id} chat={chat} byId={byId} asleep={asleep} />
+        {error && (
+          <ErrorNote
+            error={error}
+            onRetry={() => {
+              for (const read of reads) if (read.error) void read.refetch();
+            }}
+          />
+        )}
+        {loading && !rows.length && <Waiting rows={1} />}
+        {!loading && !error && !rows.length && (
+          <p className="py-2 text-sm text-mute">{t("No recent activity")}</p>
+        )}
+        {rows.length > 0 && (
+          <ul className="-mx-2">
+            {rows.slice(0, expanded ? undefined : 5).map((entry) => (
+              <li key={entry.key}>
+                <ActivityLink entry={entry} byId={byId} asleep={asleep} />
+              </li>
             ))}
-            {(expanded || shown.length < chats.length) && (
-              <Button kind="ghost" size="sm" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-                {expanded ? t("Show less") : t("More chats")}
-              </Button>
-            )}
-          </div>
-        ) : (
-          <p className="py-2 text-sm text-mute">{t("Your conversations will appear here.")}</p>
+          </ul>
+        )}
+        {rows.length > 5 && (
+          <Button kind="ghost" size="sm" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            {expanded ? t("Show less") : t("Show more")}
+          </Button>
         )}
       </section>
       {query.error ? (
@@ -239,100 +288,102 @@ function Activity() {
   );
 }
 
-type State = { byId: Map<string, Agent>; asleep: boolean };
+type Entry = ReturnType<typeof activityRows>[number];
 const row = "group flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-inner touch:min-h-11";
 
-function Jobs({ byId, asleep }: State) {
-  const [pages, setPages] = useState<string[]>([]);
-  const { result, jobs } = useJobs(pages.at(-1));
-  const [expanded, expand] = useState(false);
-  const more = result.data?.length === limit;
-  const work = jobs.toSorted((a, b) => Number(busy(b)) - Number(busy(a)));
-  if (result.error) return <ErrorNote error={result.error} onRetry={() => void result.refetch()} />;
-  if (!result.data)
-    return (
-      <p role="status" className="text-sm text-mute">
-        {t("Checking activity")}
-      </p>
-    );
-  if (!jobs.length && !more && !pages.length) return null;
+function ActivityLink({ entry, byId, asleep }: { entry: Entry; byId: Map<string, Agent>; asleep: boolean }) {
+  const { at } = entry;
+  if (entry.kind === "chat") return <ChatLink entry={entry} byId={byId} asleep={asleep} />;
+  const approval = entry.kind === "approval" ? entry.approval : undefined;
+  const run = entry.kind === "approval" ? undefined : entry.run;
+  const task = entry.kind === "task" ? entry.task : undefined;
+  const agent = byId.get(task?.agent_id ?? run?.agent_id ?? "");
+  const title = cleanText(approval?.title ?? task?.title ?? run?.title ?? "");
+  const to =
+    entry.kind === "approval"
+      ? "/approvals?panel=approval:" + encodeURIComponent(entry.approval.id)
+      : entry.kind === "run"
+        ? "/chat/" + entry.run.conversation_id
+        : entry.run && entry.task.state === "working"
+          ? "/chat/" + entry.run.conversation_id
+          : "/work?panel=task:" + encodeURIComponent(entry.task.id);
+  const runState = run?.state === "queued" && agent?.state === "paused" ? "paused" : run?.state;
   return (
-    <section>
-      <h3 className="mb-1 font-semibold">{t("Agent activity")}</h3>
-      <div className="-mx-2">
-        {work.slice(0, expanded ? undefined : 4).map((r) => {
-          const agent = byId.get(r.agent_id);
-          return (
-            <Link key={r.id} to={"/chat/" + r.conversation_id} onClick={close} className={row}>
-              <Face agent={agent} size={32} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium" title={agentName(agent)}>
-                  {agentName(agent)}
-                </span>
-                <span className="block truncate text-sm text-fg2" title={cleanText(r.title)}>
-                  {cleanText(r.title) || t("Open chat")}
-                </span>
-              </span>
-              {asleep ? (
-                <span className="text-sm text-fg2">{t("Business asleep")}</span>
-              ) : (
-                <StateLabel state={r.state === "queued" && agent?.state === "paused" ? "paused" : r.state} />
-              )}
-              <ChevronRight aria-hidden size={15} className="shrink-0 text-mute" />
-            </Link>
-          );
-        })}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {jobs.length > 4 && (
-          <Button kind="ghost" size="sm" onClick={() => expand(!expanded)}>
-            {expanded ? t("Show less") : t("Show more")}
-          </Button>
+    <Link to={to} onClick={close} className={row}>
+      {entry.kind === "approval" ? (
+        <ShieldQuestion aria-hidden size={22} />
+      ) : task ? (
+        <Layers3 aria-hidden size={22} />
+      ) : (
+        <Face agent={agent} size={22} />
+      )}
+      <span className="min-w-0 flex-1">
+        {entry.kind !== "approval" && (
+          <span className="block truncate text-sm text-fg2">{agentName(agent)}</span>
         )}
-        {pages.length > 0 && (
-          <Button size="sm" onClick={() => setPages(pages.slice(0, -1))}>
-            {t("Newer work")}
-          </Button>
-        )}
-        {more && (
-          <Button
-            size="sm"
-            onClick={() => {
-              expand(false);
-              setPages([...pages, result.data.at(-1)!.id]);
-            }}
-          >
-            {t("Older work")}
-          </Button>
-        )}
-      </div>
-    </section>
+        <RowTitle title={title || t("Open chat")} />
+      </span>
+      {approval ? (
+        <span className="text-sm text-wait-strong">{t("Approval needed")}</span>
+      ) : asleep && run && busy(run) ? (
+        <span className="text-sm text-fg2">{t("Business asleep")}</span>
+      ) : task && (task.state !== "working" || !runState) ? (
+        <StateLabel state={task.state} words={taskWords} />
+      ) : (
+        runState && <StateLabel state={runState} />
+      )}
+      <Time at={at} className="shrink-0 text-xs text-mute" />
+    </Link>
   );
 }
 
-// Only a marker for this account's draft. Keep message text out of the switcher.
-function Chat({ chat, byId, asleep }: State & { chat: Conversation }) {
+function RowTitle({ title }: { title: string }) {
+  return (
+    <span
+      title={title}
+      className="block truncate font-medium group-focus-visible:whitespace-normal group-focus-visible:wrap-anywhere"
+    >
+      {title}
+    </span>
+  );
+}
+
+// The switcher needs only a marker for this account's draft.
+function ChatLink({
+  entry,
+  byId,
+  asleep,
+}: {
+  entry: Extract<Entry, { kind: "chat" }>;
+  byId: Map<string, Agent>;
+  asleep: boolean;
+}) {
+  const { chat, run, at } = entry;
   const draft = useHasDraft(useDraftKey(chat.id));
   const { state } = progress(chat, asleep, byId);
-  const label = progressLabel(state);
-  const agent = byId.get(chat.agent_ids[0] ?? "");
+  const blocked = chat.active.some((active) => active.state === "blocked");
+  const waiting = chat.active.some((active) => active.state === "waiting");
+  const status = state === "asleep" ? state : blocked ? "blocked" : waiting ? "waiting" : state;
+  const snoozed = useMuted(chat.alerts_paused_until ?? 0);
+  const alerts =
+    chat.alerts_paused_until === 0 ? t("Chat alerts muted") : snoozed ? t("Chat alerts snoozed") : null;
+  const runTitle = run && cleanText(run.title);
+  const title = cleanText(chat.title) || t("Conversation");
   return (
     <Link to={"/chat/" + chat.id} onClick={close} className={row}>
       {chat.kind === "group" ? (
         <Users aria-label={t("Team chat")} size={22} className="text-mute shrink-0" />
       ) : (
-        <Face agent={agent} size={22} />
+        <Face agent={byId.get(chat.agent_ids[0] ?? "")} size={22} />
       )}
-      <span
-        title={cleanText(chat.title)}
-        className={cx(
-          "min-w-0 flex-1 truncate group-focus-visible:whitespace-normal group-focus-visible:wrap-anywhere",
-          chat.unread > 0 && "font-semibold",
+      <span className="min-w-0 flex-1">
+        <RowTitle title={title} />
+        {runTitle && runTitle !== title && state && (
+          <span className="block truncate text-sm text-fg2">{runTitle}</span>
         )}
-      >
-        {cleanText(chat.title) || t("Conversation")}
       </span>
       {chat.pinned && <Pin aria-label={t("Pinned")} size={13} className="shrink-0 text-mute" />}
+      {alerts && <BellOff aria-label={alerts} size={14} className="shrink-0 text-mute" />}
       {draft && <span className="text-sm font-medium text-accent-text">{t("Draft")}</span>}
       {chat.unread > 0 && (
         <span
@@ -342,7 +393,14 @@ function Chat({ chat, byId, asleep }: State & { chat: Conversation }) {
           {chat.unread}
         </span>
       )}
-      <span className="max-w-[30%] truncate text-sm text-mute">{label || when(chat.last_at)}</span>
+      {status === "blocked" ? (
+        <StateLabel state={status} />
+      ) : status ? (
+        <span className="max-w-[30%] truncate text-sm text-mute">{progressLabel(status)}</span>
+      ) : run?.state === "failed" || run?.state === "over_budget" ? (
+        <StateLabel state={run.state} />
+      ) : null}
+      <Time at={at} className="shrink-0 text-xs text-mute" />
     </Link>
   );
 }

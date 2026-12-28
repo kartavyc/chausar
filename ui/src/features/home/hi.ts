@@ -206,6 +206,8 @@ export const hi = {
   "Open assignments": "बाकी काम",
   "Quick switch": "झटपट बदलें",
   "Checking activity": "काम जाँच रहे हैं",
+  "No recent activity": "हाल में कोई गतिविधि नहीं",
+  "Approval needed": "मंज़ूरी चाहिए",
   "More chats": "और चैट",
   "Agents and chats": "एजेंट और चैट",
   "Pinned and recent chats": "पिन की गई और हाल की चैट",

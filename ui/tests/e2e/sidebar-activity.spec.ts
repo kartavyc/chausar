@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "./fixtures";
 import { workspaceName } from "../../src/engine/workspace-name";
-import type { Agent, Conversation, Run, Workspace } from "../../src/contracts";
+import type { Agent, Conversation, Run, Task, Workspace } from "../../src/contracts";
 
 test("sidebar sections fold independently with a keyboard and keep pinned and active links visible", async ({
   app,
@@ -202,11 +202,11 @@ test("quick switch by keyboard keeps recent work alongside many pins and clears 
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Agents and chats" });
   await expect(dialog.getByRole("link", { name: /Today’s calls/ })).toBeVisible();
-  await expect(dialog.getByRole("link", { name: /Quarterly placement/ })).toHaveCount(3);
+  await expect(dialog.getByRole("link", { name: /Quarterly placement/ })).toHaveCount(4);
   await expect(dialog).not.toContainText("No longer in roster");
   await expect(dialog).not.toContainText("Supplier calendar");
   await page.screenshot({ path: info.outputPath("many.png") });
-  await dialog.getByRole("button", { name: "More chats" }).click();
+  await dialog.getByRole("button", { name: "Show more" }).click();
   await expect(dialog.getByRole("link", { name: /Quarterly placement/ })).toHaveCount(25);
   await expect(dialog.getByRole("link", { name: /Today’s calls/ })).toBeVisible();
   await expect(dialog.getByRole("link", { name: /1 Quarterly placement/ }).first()).toContainText(long);
@@ -220,13 +220,30 @@ test("quick switch by keyboard keeps recent work alongside many pins and clears 
   await expect(dialog).not.toContainText("Today’s calls");
 });
 
-test("a paired reader can reopen an allowed chat but never sees a different member's draft or a new chat action", async ({
+test("a paired reader can reopen allowed work without seeing drafts or restricted work", async ({
   app,
   page,
   browser,
 }) => {
   const ws = await app.workspace("Shared room");
   const chat = (await app.call("conversations.create", { title: "Planning notes" }, ws)) as Conversation;
+  const restricted = (await app.call("agents.create", { name: "Restricted editor" }, ws)) as Agent;
+  const privateChat = (await app.call(
+    "conversations.create",
+    { title: "Restricted notebook", agent_ids: [restricted.id] },
+    ws,
+  )) as Conversation;
+  const prerequisite = (await app.call("tasks.create", { title: "Collect a sample" }, ws)) as Task;
+  await app.call(
+    "tasks.create",
+    {
+      title: "Restricted background task",
+      agent_id: restricted.id,
+      about: { type: "conversation", id: privateChat.id },
+      depends_on: [prerequisite.id],
+    },
+    ws,
+  );
   await app.open(page, "/chat/" + chat.id, ws);
   await page
     .getByRole("textbox", { name: /Message/ })
@@ -244,14 +261,21 @@ test("a paired reader can reopen an allowed chat but never sees a different memb
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: pair.code, name: "Observer" }),
     });
-    const { ok } = (await res.json()) as { ok: { token: string } };
+    const { ok } = (await res.json()) as { ok: { token: string; device_id: string } };
+    await app.call(
+      "devices.set_agents",
+      { id: ok.device_id, workspace_id: ws, agents: { [chat.agent_ids[0]!]: "view" } },
+      ws,
+    );
     await panel.goto(app.url + "/#token=" + ok.token);
     await panel.getByRole("button", { name: /Quick switch/ }).click();
     const dialog = panel.getByRole("dialog", { name: "Agents and chats" });
     const notes = dialog.getByRole("link", { name: /Planning notes/ });
     await expect(notes).toBeVisible();
+    await expect(dialog.locator("[aria-busy=false]").filter({ has: notes })).toBeVisible();
     await expect(dialog).not.toContainText("Draft");
     await expect(dialog).not.toContainText("Internal working notes");
+    await expect(dialog).not.toContainText("Restricted");
     await expect(dialog.getByRole("heading", { name: "Start a chat with" })).toHaveCount(0);
     await notes.click();
     await expect(panel).toHaveURL(new RegExp("/chat/" + chat.id));
