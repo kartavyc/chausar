@@ -102,6 +102,17 @@ pub(super) fn discard_session(tx: &Tx, run: &Run) -> Result<()> {
 
 /// Keep the original inputs marked as delivered. Only a reviewed continuation may proceed.
 pub(super) fn fail_if_dispatched(tx: &Tx, run: &Run, taken: Option<&str>) -> Result<Option<Run>> {
+    // Access may be revoked before recovery can establish who owns the Codex thread.
+    // Stopping work in that case must not schedule an account-side deletion.
+    if run.turn_open
+        && taken.is_none()
+        && tx
+            .prepare_cached("SELECT 1 FROM runs WHERE id=? AND turn=? AND codex_provider IS NOT NULL")?
+            .exists(params![run.id, run.turn])?
+        && !crate::access::run_is_allowed(tx, run)?
+    {
+        return fail_unverified(tx, run);
+    }
     fail_dispatched(tx, run, taken, SessionEnd::Release)
 }
 
