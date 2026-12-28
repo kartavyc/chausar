@@ -51,30 +51,39 @@ const primitives = {
   ID: "string",
   Boolean: "boolean",
 };
-function scalar(name) {
+function scalar(name, write = false) {
   if (!Object.hasOwn(primitives, name))
     throw Error(
       "Provide the GraphQL schema for this query. Custom scalars must be converted to a supported input type.",
     );
+  if (write && name === "Int")
+    return { type: "integer", minimum: -2147483648, maximum: 2147483647 };
   return { type: primitives[name] };
 }
-function fromNode(node) {
-  if (node.kind === Kind.NON_NULL_TYPE) return fromNode(node.type);
-  if (node.kind === Kind.LIST_TYPE)
-    return { type: "array", items: fromNode(node.type) };
-  return scalar(node.name.value);
+function nullable(schema, nonNull) {
+  return nonNull ? schema : { anyOf: [schema, { type: "null" }] };
 }
-// A small recursive schema can expand into a very large tool definition.
-export function fromSchema(
-  type,
-  depth = 0,
-  budget = { left: 4096 },
-  write = false,
-) {
+function inputLimit(depth, budget) {
   if (--budget.left < 0) throw Error("Too many input fields.");
   if (depth > 7)
     throw Error("This query has recursive or deeply nested inputs.");
-  if (isNonNullType(type)) return fromSchema(type.ofType, depth, budget, write);
+}
+function fromNode(node, depth, budget) {
+  inputLimit(depth, budget);
+  const nonNull = node.kind === Kind.NON_NULL_TYPE;
+  if (nonNull) node = node.type;
+  const schema = node.kind === Kind.LIST_TYPE
+    ? { type: "array", items: fromNode(node.type, depth + 1, budget) }
+    : scalar(node.name.value);
+  return nullable(schema, nonNull);
+}
+// A small recursive schema can expand into a very large tool definition.
+export function fromSchema(type, depth = 0, budget = { left: 4096 }, write = false) {
+  inputLimit(depth, budget);
+  const nonNull = isNonNullType(type);
+  return nullable(schemaFor(nonNull ? type.ofType : type, depth, budget, write), nonNull);
+}
+function schemaFor(type, depth, budget, write) {
   if (isListType(type))
     return {
       type: "array",
@@ -86,7 +95,7 @@ export function fromSchema(
     return { type: "string", enum: type.getValues().map((v) => v.name) };
   }
   if (isInputObjectType(type)) {
-    if (write && type.isOneOf) throw Error("Unsupported exclusive input.");
+    if (type.isOneOf) throw Error("Unsupported exclusive input.");
     const properties = Object.create(null),
       required = [];
     for (const field of Object.values(type.getFields())) {
@@ -96,9 +105,7 @@ export function fromSchema(
     }
     return { type: "object", properties, required };
   }
-  if (write && type.name === "Int")
-    return { type: "integer", minimum: -2147483648, maximum: 2147483647 };
-  return scalar(type.name);
+  return scalar(type.name, write);
 }
 
 export function readQueries(source, schemaSource = "") {
@@ -106,6 +113,8 @@ export function readQueries(source, schemaSource = "") {
 }
 
 export function compileQueries(source, schema) {
+  if (Buffer.byteLength(source) > 8_000_000)
+    throw Error("Choose a description under 8 MB.");
   const doc = parse(source, { maxTokens: 20000 });
   const names = new Set();
   for (const node of doc.definitions) {
@@ -140,7 +149,7 @@ export function compileQueries(source, schema) {
         throw Error("Each variable needs a different name.");
       variables[key] = schema
         ? fromSchema(typeFromAST(schema, declaration.type), 0, budget)
-        : fromNode(declaration.type);
+        : fromNode(declaration.type, 0, budget);
       if (
         declaration.type.kind === Kind.NON_NULL_TYPE &&
         !declaration.defaultValue

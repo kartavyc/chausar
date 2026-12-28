@@ -61,6 +61,7 @@ test("SDL and exported introspection generate the same validated, isolated reads
     assert.equal(sales.args[1].type, "Int!");
     assert.deepEqual(sales.omitted, ["extra"]);
     assert.deepEqual(sales.tool.required, ["filter"]);
+    assert.deepEqual(sales.tool.variables.limit, { type: "integer" });
     assert.deepEqual(sales.tool.variables.filter.properties.days.items.enum, [
       "MON",
       "TUE",
@@ -73,6 +74,7 @@ test("SDL and exported introspection generate the same validated, isolated reads
     );
     assert.match(other.tool.query, /__typename/);
     assert.equal(count.args[0].type, "[[String!]!]");
+    assert.deepEqual(count.tool.variables.tags.anyOf[1], { type: "null" });
     assert.equal(upload.unsupported, "input");
     assert.equal(invalid.unsupported, "name");
     assert.equal(mutation.unsupported, "mutation");

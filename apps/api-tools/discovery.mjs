@@ -5,6 +5,7 @@ import {
   getNamedType,
   getNullableType,
   isLeafType,
+  isNonNullType,
   isRequiredArgument,
 } from "graphql";
 import { compileQueries, fromSchema, graphSchema } from "./imports.mjs";
@@ -19,6 +20,7 @@ function bridgeName(name) {
 
 function supported(input, depth = 0) {
   if (depth > 8) return false;
+  input = input.anyOf?.[0] ?? input;
   if (input.items) return supported(input.items, depth + 1);
   return Object.entries(input.properties ?? {}).every(
     ([name, child]) => bridgeName(name) && supported(child, depth + 2),
@@ -64,7 +66,7 @@ function starter(field, schema) {
       arg.defaultValue === undefined ? arg.type : getNullableType(arg.type);
     let usable = false;
     try {
-      usable = bridgeName(arg.name) && supported(fromSchema(type, 0, budget));
+      usable = bridgeName(arg.name) && supported(fromSchema(arg.type, 0, budget));
     } catch {
       // Unsupported optional inputs can be left out of the starter.
     }
@@ -107,6 +109,13 @@ export function discover(source) {
         if (draft.query) {
           try {
             [row.tool] = compileQueries(draft.query, schema);
+            // A nullable variable lets the argument default apply when omitted.
+            // The argument's declared type still rules out an explicit null.
+            for (const arg of field.args) {
+              const input = row.tool.variables[arg.name];
+              if (isNonNullType(arg.type) && input?.anyOf)
+                row.tool.variables[arg.name] = input.anyOf[0];
+            }
             row.omitted = draft.omitted;
           } catch {
             row.unsupported = "query";

@@ -31,6 +31,10 @@ function address(s) {
   return url;
 }
 function validate(value, schema) {
+  if (schema.anyOf) {
+    if (value !== null) validate(value, schema.anyOf[0]);
+    return;
+  }
   const { type } = schema;
   if (type === "object") {
     check(
@@ -117,35 +121,54 @@ function limits(value, budget) {
   return result;
 }
 
-function fieldFor(schema, doc, depth = 0, budget) {
+function fieldFor(schema, doc, depth = 0, budget, graphql = false) {
   check(depth <= 8, "Too many levels of fields.");
   const value = deref(doc, schema, budget && "schemas");
+  // The GraphQL importer uses this exact form to mark a nullable input.
+  if (graphql && Object.hasOwn(value ?? {}, "anyOf")) {
+    const variants = value.anyOf;
+    check(
+      Object.keys(value).length === 1 &&
+        Array.isArray(variants) &&
+        variants.length === 2 &&
+        typeof variants[0]?.type === "string" &&
+        !Object.hasOwn(variants[0], "anyOf") &&
+        variants[1]?.type === "null" &&
+        Object.keys(variants[1]).length === 1,
+      "Expected a nullable GraphQL input.",
+    );
+    return { anyOf: [fieldFor(variants[0], doc, depth, budget, graphql), { type: "null" }] };
+  }
   const constraints = limits(value, budget);
   if (value?.type === "array")
     return {
       type: "array",
-      items: fieldFor(value.items, doc, depth + 1, budget),
+      items: fieldFor(value.items, doc, depth + 1, budget, graphql),
       maxItems: 500,
       ...constraints,
     };
   if (value?.type === "object") {
+    const properties =
+      value.properties === undefined && budget && value.additionalProperties === false
+        ? {}
+        : value.properties;
     check(
-      value.properties &&
+      properties &&
         !value.additionalProperties &&
         (!budget ||
-          (typeof value.properties === "object" &&
-            !Array.isArray(value.properties) &&
-            Object.keys(value.properties).length > 0 &&
+          (typeof properties === "object" &&
+            !Array.isArray(properties) &&
+            (Object.keys(properties).length > 0 || value.additionalProperties === false) &&
             (value.additionalProperties === undefined || value.additionalProperties === false) &&
             (value.required === undefined || Array.isArray(value.required)))),
       "Expected named fields.",
     );
     check(
-      (value.required ?? []).every((k) => Object.hasOwn(value.properties, k)),
+      (value.required ?? []).every((k) => Object.hasOwn(properties, k)),
       "Unknown required field.",
     );
     return shape(
-      Object.entries(value.properties).map(([name, schema]) => ({
+      Object.entries(properties).map(([name, schema]) => ({
         name,
         schema,
         needed: value.required?.includes(name),
@@ -153,6 +176,7 @@ function fieldFor(schema, doc, depth = 0, budget) {
       doc,
       depth + 1,
       budget,
+      graphql,
     );
   }
   check(
@@ -166,12 +190,12 @@ function fieldFor(schema, doc, depth = 0, budget) {
   }
   return field;
 }
-function shape(fields, doc = {}, depth = 0, budget) {
+function shape(fields, doc = {}, depth = 0, budget, graphql = false) {
   const properties = Object.create(null),
     required = [];
   for (const { name, schema, needed } of fields) {
     check(nameOK(name) && !Object.hasOwn(properties, name), "Unsupported or duplicate field");
-    properties[name] = fieldFor(schema, doc, depth, budget);
+    properties[name] = fieldFor(schema, doc, depth, budget, graphql);
     if (needed) required.push(name);
   }
   return { type: "object", properties, required, additionalProperties: false };
@@ -261,9 +285,8 @@ function openApi(config, tools) {
       check(
         media?.schema &&
           !media.encoding &&
-          Object.keys(body.content).length === 1 &&
-          deref(spec, media.schema, "schemas").type === "object",
-        "Expected one JSON object body.",
+          Object.keys(body.content).length === 1,
+        "Expected one typed JSON body.",
       );
       inputs.push({ name: "body", schema: media.schema, needed: true });
     }
@@ -338,13 +361,17 @@ function mutation(entry) {
     let type = declaration;
     let input = schema;
     check(typeof type === "string" && type.length <= 256, "Invalid declaration.");
-    while (input?.type === "array") {
+    for (;;) {
+      if (input?.anyOf) {
+        check(!type.endsWith("!"), "Non-null input must exclude null.");
+        input = input.anyOf[0];
+      }
       if (type.endsWith("!")) type = type.slice(0, -1);
+      if (input?.type !== "array") break;
       check(type.startsWith("[") && type.endsWith("]"), "Invalid list declaration.");
       type = type.slice(1, -1);
       input = input.items;
     }
-    if (type.endsWith("!")) type = type.slice(0, -1);
     const scalars = {
       String: "string",
       ID: "string",
@@ -361,7 +388,7 @@ function mutation(entry) {
     );
     return { name, schema, needed: declaration.endsWith("!") };
   });
-  const inputSchema = shape(fields, {}, 0, writeBudget());
+  const inputSchema = shape(fields, {}, 0, writeBudget(), true);
   const list = (values) => (values.length ? "(" + values.join(", ") + ")" : "");
   const declarations = list(args.map((a) => "$" + a.name + ": " + a.declaration));
   const values = list(args.map((a) => a.name + ": $" + a.name));
@@ -384,6 +411,10 @@ function savedRead({ name, query, variables = {}, required = [] }) {
       schema: typeof type === "string" ? { type } : type,
       needed: required.includes(name),
     })),
+    {},
+    0,
+    undefined,
+    true,
   );
   return { query, inputSchema };
 }

@@ -57,7 +57,7 @@ function mutation(field) {
     return {
       name: arg.name,
       declaration: String(type),
-      schema: fromSchema(type, 0, budget, true),
+      schema: fromSchema(arg.type, 0, budget, true),
     };
   });
   return { name: field.name, args, composite: !isLeafType(getNamedType(field.type)) };

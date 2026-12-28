@@ -24,7 +24,7 @@ const sdl = `
     upload(file: Blob!): Boolean
   }
   enum Day { MON TUE }
-  input Edit { count: Int!, label: String }
+  input Edit { count: Int!, label: String, labels: [String], enabled: Boolean! = true }
   type Item { id: ID!, privateField: String }
   scalar Blob
 `;
@@ -177,7 +177,8 @@ test("write schemas fail closed on unknown shapes, references, routes and confli
   assert.throws(() => compile({ name: "items", spec, base: endpoint, allow: ["edit"] }));
   for (const schema of [
     { type: "object", additionalProperties: true },
-    { type: "string" },
+    { type: "string", pattern: ".*" },
+    { type: "array", items: {} },
     { $ref: "https://ignored.invalid/schema" },
     { $ref: "#/components/schemas/Edit" },
     ...[
@@ -284,6 +285,57 @@ test("only distinct JSON actions are offered and the total form limit applies to
   );
 });
 
+test("reviewed JSON writes carry bounded arrays, scalar values and explicitly empty objects", async (t) => {
+  const { calls, address } = await service(t, (res) => res.end('{"ok":true}'));
+  const { install, run } = fixture(t);
+  const doc = structuredClone(spec);
+  doc.paths["/read"].get.operationId = "edit";
+  const batchSchema = {
+    type: "array",
+    minItems: 1,
+    maxItems: 2,
+    items: { $ref: "#/components/schemas/Edit" },
+  };
+  for (const [path, name, schema] of [
+    ["/bulk", "bulk", batchSchema],
+    ["/enabled", "toggle", { type: "boolean" }],
+    ["/confirm", "confirm", { type: "object", additionalProperties: false }],
+  ]) {
+    doc.paths[path] = {
+      post: {
+        operationId: name,
+        requestBody: { content: { "application/json": { schema } } },
+      },
+    };
+  }
+  const batch = [{ count: 1 }, { count: 5 }];
+  for (const [pick, name, good, invalid] of [
+    ["2", "bulk", batch, [[], [{ count: 6 }], [...batch, { count: 1 }], {}]],
+    ["3", "toggle", false, ["false", 0]],
+    ["4", "confirm", {}, [{ unknown: true }]],
+  ]) {
+    const beforeSetup = calls.length;
+    const { args, settings } = install(address, "4", JSON.stringify(doc), pick, name);
+    assert.doesNotMatch(settings, /components|ignored.invalid|remove/);
+    assert.equal(calls.length, beforeSetup);
+    const { tool, results } = await run(args, [
+      [name, { body: good }],
+      [name, {}],
+      [name, { body: good, headers: { Host: "elsewhere.invalid" } }],
+      ["remove", {}],
+      ...[null, ...invalid].map((body) => [name, { body }]),
+    ]);
+    assert.deepEqual(tool.inputSchema.required, ["body"]);
+    assert.equal(results[0].result.content[0].text, '{"ok":true}');
+    for (const denied of results.slice(1)) assert.equal(denied.result.isError, true);
+  }
+  assert.deepEqual(calls, [
+    ["POST", "/v1/bulk", "application/json", batch],
+    ["POST", "/v1/enabled", "application/json", false],
+    ["POST", "/v1/confirm", "application/json", {}],
+  ]);
+});
+
 test("GraphQL exports produce a single checked mutation and allow only its declared variables", async (t) => {
   const { calls, address } = await service(t, (res) =>
     res.end('{"data":{"revise":{"__typename":"Item"}},"extensions":{"trace":"private sample"}}'),
@@ -303,12 +355,19 @@ test("GraphQL exports produce a single checked mutation and allow only its decla
     "mutation revise($input: Edit!, $days: [Day!], $notify: Boolean) { revise(input: $input, days: $days, notify: $notify) { __typename } }";
   assert.ok(log.includes(document));
   const valid = { input: { count: 3 }, days: ["MON"] };
+  const explicitNulls = { input: { count: 3, label: null, labels: [null, "ok"] }, days: null };
   const { tool, results } = await run(args, [
     ["revise", valid],
+    ["revise", explicitNulls],
     ["archive", {}],
     ["revise", {}],
     ["revise", { input: {} }],
     ["revise", { ...valid, days: ["FRI"] }],
+    ["revise", { ...valid, days: [null] }],
+    ["revise", { ...valid, notify: null }],
+    ["revise", { ...valid, input: { count: null } }],
+    ["revise", { ...valid, input: { count: 1, enabled: null } }],
+    ["revise", { ...valid, input: { count: 1, labels: [1] } }],
     ["revise", { input: { count: 2147483648 } }],
     ["revise", { ...valid, query: "mutation { archive }" }],
     ["revise", { ...valid, operationName: "archive" }],
@@ -317,20 +376,16 @@ test("GraphQL exports produce a single checked mutation and allow only its decla
   ]);
   assert.match(tool.description, /^WRITE · GraphQL mutation revise/);
   assert.deepEqual(tool.inputSchema.required, ["input"]);
-  assert.equal(results[0].result.content[0].text, '{"data":{"revise":{"__typename":"Item"}}}');
-  for (const denied of results.slice(1)) assert.equal(denied.result.isError, true);
-  assert.deepEqual(calls, [
-    [
-      "POST",
-      "/v1",
-      "application/json",
-      {
-        query: document,
-        operationName: "revise",
-        variables: valid,
-      },
-    ],
-  ]);
+  assert.deepEqual(tool.inputSchema.properties.days.anyOf[1], { type: "null" });
+  for (const confirmed of results.slice(0, 2))
+    assert.equal(confirmed.result.content[0].text, '{"data":{"revise":{"__typename":"Item"}}}');
+  for (const denied of results.slice(2)) assert.equal(denied.result.isError, true);
+  assert.deepEqual(calls, [valid, explicitNulls].map((variables) => [
+    "POST", "/v1", "application/json", { query: document, operationName: "revise", variables },
+  ]));
+  const nonNull = JSON.parse(settings);
+  nonNull.mutations[0].args[0].schema = { anyOf: [nonNull.mutations[0].args[0].schema, { type: "null" }] };
+  assert.throws(() => compile(nonNull), /Non-null/);
   const config = JSON.parse(settings);
   config.mutations[0].args[0].declaration = "Edit!) { archive } #";
   assert.throws(() => compile(config));

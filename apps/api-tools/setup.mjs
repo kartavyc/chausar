@@ -2,7 +2,7 @@
 // All configuration stays on disk. The first network request happens in Chausar.
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
-import { readFileSync, writeFileSync, mkdtempSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,9 +26,22 @@ function safe(s) {
 }
 function localSchema(path) {
   try {
-    const file = statSync(path);
-    if (file.isFile() && file.size <= 8_000_000)
-      return readFileSync(path, "utf8");
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const file = fstatSync(fd);
+      if (file.isFile() && file.size <= 8_000_000) {
+        // Detect growth during the read without allocating beyond the limit.
+        const contents = Buffer.alloc(file.size + 1);
+        let offset = 0;
+        while (offset < contents.length) {
+          const bytes = readSync(fd, contents, offset, contents.length - offset, null);
+          if (bytes === 0) return contents.toString("utf8", 0, offset);
+          offset += bytes;
+        }
+      }
+    } finally {
+      closeSync(fd);
+    }
   } catch {
     // Keep private file paths out of errors.
   }
@@ -148,7 +161,7 @@ async function main() {
     );
     const offered = readQueries(
       raw,
-      schemaPath ? readFileSync(schemaPath, "utf8") : "",
+      schemaPath ? localSchema(schemaPath) : "",
     );
     offered.forEach((q, i) =>
       console.log(
