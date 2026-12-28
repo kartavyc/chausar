@@ -39,6 +39,7 @@ import { type Area, useAreas } from "./areas";
 import { Asleep } from "./asleep";
 import { CommandKey, useCommands } from "./commands";
 import { placeIn } from "./desktop";
+import { DesktopBadge } from "./desktop-badge";
 import { useDesktopMenu } from "./desktop-menu";
 import { DeviceSignOut } from "./sign-out";
 import { ConnectScreen } from "./connect";
@@ -148,6 +149,7 @@ function WorkspaceDesk({
 }) {
   return (
     <WorkspaceProvider workspace={workspace}>
+      <DesktopBadge />
       {archived ? (
         <Suspense fallback={<Waiting />}>
           <SharedArchive chat={archived} />

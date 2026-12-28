@@ -7,6 +7,7 @@ mod account_passkey;
 mod activity;
 mod app_menu;
 mod awake;
+mod badge;
 mod chat_drop;
 mod computer;
 mod dock;
@@ -104,8 +105,11 @@ fn window<'a>(
         .title("Chausar")
         .initialization_script(init_script(app))
         .on_page_load(|window, page| {
-            if window.label() == "main" && page.event() == tauri::webview::PageLoadEvent::Started {
-                joined_notices::clear(window.app_handle());
+            if page.event() == tauri::webview::PageLoadEvent::Started {
+                badge::clear(window.app_handle(), window.label());
+                if window.label() == "main" {
+                    joined_notices::clear(window.app_handle());
+                }
             }
             if page.event() == tauri::webview::PageLoadEvent::Finished {
                 window.state::<Startup>().record(Milestone::Navigation {
@@ -260,6 +264,7 @@ fn show_main(app: &AppHandle) {
     let main = w.clone();
     let _ = w.run_on_main_thread(move || {
         if main.show().is_ok() {
+            badge::main_visible(main.app_handle(), true);
             account_passkey::reopen_window(&main.as_ref().window());
         }
         let _ = main.unminimize();
@@ -364,8 +369,6 @@ fn damaged(app: &AppHandle, detail: String) {
         });
 }
 
-/// Keeps the engine up, the menu bar item current, the dock badge on "needs you" only, and tells
-/// the person when something new needs them.
 /// Shows what is new in `notices.list` of every workspace. What was already open when the app
 /// started is on Home, not news; in the quiet hours nothing is shown and it waits until they end; a
 /// briefing or subscription warning is shown only by the device that claims it first.
@@ -527,9 +530,7 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
                 },
                 Ordering::Relaxed,
             );
-            for w in app.webview_windows().values() {
-                let _ = w.set_badge_count(if needs > 0 { Some(needs) } else { None });
-            }
+            badge::needs(&app, needs);
             // What the computer says by itself, every fifteen seconds, for every workspace this
             // engine holds: the engine lists one notice per open thing in each workspace's language
             // (several requests at once are one notice) and says whether it is the quiet hours.
@@ -539,6 +540,7 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
             }
             round = round.wrapping_add(1);
         } else {
+            badge::needs(&app, 0);
             tray::observe(&app, None, None, std::time::Instant::now());
             #[cfg(target_os = "macos")]
             activity::mac::publish(&app, None);
@@ -591,6 +593,7 @@ pub fn run() {
         .manage(QuitPrompt::default())
         .manage(notify::Pending::default())
         .manage(joined_notices::Notices::default())
+        .manage(badge::Badge::default())
         .manage(chat_drop::Drops::default())
         .manage(updates::Updates::default())
         .manage(Arc::new(organization_sign_in::SignIn::default()))
@@ -599,6 +602,9 @@ pub fn run() {
             activity::activity_strip,
             app_menu::desktop_menu,
             awake::keep_awake,
+            badge::begin_badge,
+            badge::report_badge,
+            badge::end_badge,
             picture::browser_picture,
             chat_drop::take_chat_drop,
             palettes::device_palettes,
@@ -754,6 +760,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Destroyed => {
+                badge::clear(window.app_handle(), window.label());
                 if dock::is_dock(window.label()) {
                     window.state::<chat_drop::Drops>().closed(window.label());
                 }
@@ -778,6 +785,7 @@ pub fn run() {
                 picture::mac::end_source(window.label());
                 api.prevent_close();
                 let _ = window.hide();
+                badge::main_visible(window.app_handle(), false);
             }
             WindowEvent::CloseRequested { .. } => account_passkey::close_window(window),
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) => {
