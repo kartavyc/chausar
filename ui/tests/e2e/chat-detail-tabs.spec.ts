@@ -225,7 +225,8 @@ test("paired members do not get owner channel controls on a copied tab address",
   await expect(page.getByRole("main")).toBeVisible();
   await page.goto(app.url + panelPath(channel.id, "channel-settings:" + channel.id));
   const panel = details(page);
-  await expect(panel.getByText("Team chat settings are unavailable here.")).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Shared channel memory" })).toBeVisible();
   await expect(panel.getByLabel("Purpose")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Open team chat settings" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Save" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open team chat settings" })).toBeVisible();
 });

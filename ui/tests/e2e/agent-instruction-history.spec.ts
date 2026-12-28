@@ -7,7 +7,9 @@ type History = Output<"agents.instruction_history">;
 type Restore = Input<"agents.restore_instructions">;
 
 async function chooseVersion(dialog: Locator, name: RegExp) {
-  await dialog.getByRole("combobox", { name: "Earlier version" }).press("Enter");
+  const picker = dialog.getByRole("combobox", { name: "Earlier version" });
+  await expect(picker).toBeEnabled();
+  await picker.press("Enter");
   await dialog.page().getByRole("option", { name }).press("Enter");
 }
 

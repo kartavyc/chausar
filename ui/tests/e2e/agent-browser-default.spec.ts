@@ -23,6 +23,7 @@ test("new tabs use only a granted profile and never switch silently after access
   await profile.click();
   await expect(page.getByRole("option")).toHaveCount(2);
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toBeHidden();
   await access([agent, other]);
   await profile.click();
   const label = "Named · Shared · " + id.slice(-6);
