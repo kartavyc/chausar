@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { KEYS, expect, test } from "./fixtures";
+import { KEYS, expect, test, sendFromHome } from "./fixtures";
 
 test("only the owner can open browser sessions from a direct link or a side panel", async ({
   app,
@@ -83,8 +83,7 @@ test("a private approval picture is temporary and the owner can still decline af
       ],
     });
     await fresh.open(page, "/", ws);
-    await page.getByRole("textbox").first().fill(request);
-    await page.keyboard.press("Enter");
+    await sendFromHome(page, request);
     const preview = page.getByRole("button", { name: "Open the picture of the page" });
     await expect(preview).toBeVisible({ timeout: 14_000 });
     await preview.click();

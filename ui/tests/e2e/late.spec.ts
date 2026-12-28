@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "./fixtures";
+import { expect, test, sendFromHome } from "./fixtures";
 
 type Approval = { id: string; state: string };
 
@@ -13,8 +13,7 @@ function answerableUntil(home: string, id: string, at: number) {
 async function ask(page: import("@playwright/test").Page, app: import("./fixtures").Stage, name: string) {
   const ws = await app.workspace(name, { gemini: true });
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill("Make an advert for the garlands");
-  await page.keyboard.press("Enter");
+  await sendFromHome(page, "Make an advert for the garlands");
   const card = page.getByRole("article", { name: /Generate a picture/ });
   await expect(card.getByText(/^Estimated .*0\.07/)).toBeVisible();
   await expect(card.getByRole("button", { name: "Approve order", exact: true })).toBeVisible();

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "./fixtures";
+import { expect, test, sendFromHome } from "./fixtures";
 
 type Approval = { id: string; actor: { kind: string; agent_id?: string } };
 type Agent = { id: string; name: string };
@@ -19,8 +19,7 @@ for (const language of ["en", "hi"])
     // One that imitates the owner is shown as an agent wherever it is named.
     const you = (await app.call("agents.create", { name: "You" }, ws)) as Agent;
     await app.open(page, "/", ws);
-    await page.getByRole("textbox").first().fill("Make an advert for the garlands");
-    await page.keyboard.press("Enter");
+    await sendFromHome(page, "Make an advert for the garlands");
     // The title is in Hindi in Hindi (and says "gemini_images" in both), so it is found by the tool.
     const card = page.getByRole("article", { name: /Google Gemini images/ });
     await expect(card.getByText(/^Estimated .*0\.07/)).toBeVisible();

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { deflateSync } from "node:zlib";
-import { expect, test } from "./fixtures";
+import { expect, test, sendFromHome } from "./fixtures";
 
 /** What an agent's `show` adds to its message: a card naming a thing. */
 function attach(home: string, conversation: string, cards: { kind: string; id: string }[]) {
@@ -76,8 +76,7 @@ for (const [language, width] of [
       ws,
     )) as { id: string };
     await app.open(page, "/", ws);
-    await page.getByRole("textbox").first().fill("Hello");
-    await page.keyboard.press("Enter");
+    await sendFromHome(page, "Hello");
     await page.waitForURL(/\/chat\//);
     const conversation = new URL(page.url()).pathname.split("/").pop() ?? "";
     await expect
@@ -182,8 +181,7 @@ for (const [language, width, scheme] of [
       ws,
     )) as { asset: { id: string } };
     await app.open(page, "/", ws);
-    await page.getByRole("textbox").first().fill("Hello");
-    await page.keyboard.press("Enter");
+    await sendFromHome(page, "Hello");
     await page.waitForURL(/\/chat\//);
     const conversation = new URL(page.url()).pathname.split("/").pop() ?? "";
     await expect(page.getByRole("article").nth(1)).toBeVisible();

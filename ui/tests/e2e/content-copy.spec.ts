@@ -1,16 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@playwright/test";
 import type { ContentProject, Quote, Render, GenerationProvider } from "../../src/contracts";
-import { type Stage, expect, test } from "./fixtures";
+import { type Stage, expect, test, sendFromHome } from "./fixtures";
 import { picture } from "./pictures";
 
 /** A completed, local test response with an attached media card, as produced by show. */
 async function showAsset(app: Stage, page: Page, ws: string, id: string) {
   await app.open(page, "/", ws);
-  const request = page.getByRole("textbox", { name: /Ask .+ to do something/ });
-  await request.fill("Show the poster");
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
-  await request.press("Enter");
+  await sendFromHome(page, "Show the poster");
   await page.waitForURL(/\/chat\//);
   const conversation = new URL(page.url()).pathname.split("/").pop() ?? "";
   const db = new DatabaseSync(app.home + "/chausar.sqlite");

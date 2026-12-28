@@ -184,4 +184,13 @@ export const test = base.extend<
     { scope: "worker" },
   ],
 });
+// Home keeps the editor usable while it checks the recipient. Enter during
+// that check intentionally leaves the draft unsent (see home-recipient).
+export async function sendFromHome(page: Page, request: string) {
+  const draft = page.getByRole("main").getByRole("textbox").first();
+  await draft.fill(request);
+  await expect(page.getByRole("button", { name: /^(Send|भेजें)$/ })).toBeEnabled();
+  await draft.press("Enter");
+}
+
 export { KEYS, expect };

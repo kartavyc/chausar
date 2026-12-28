@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "./fixtures";
+import { expect, test, sendFromHome } from "./fixtures";
 
 /** What Codex sends through ACP when it wants to run a command and write a file, as the engine keeps it. */
 const act = {
@@ -44,8 +44,7 @@ for (const [language, width] of [
   }) => {
     const ws = await app.workspace(`Tara Tailors ${language}`, { gemini: true });
     await app.open(page, "/", ws);
-    await page.getByRole("textbox").first().fill("Make an advert for the shirts");
-    await page.keyboard.press("Enter");
+    await sendFromHome(page, "Make an advert for the shirts");
     let a: { id: string } | undefined;
     await expect
       .poll(async () => ([a] = (await app.call("approvals.list", {}, ws)) as { id: string }[]) && a?.id)

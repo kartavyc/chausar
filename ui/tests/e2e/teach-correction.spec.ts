@@ -1,4 +1,4 @@
-import { test, expect } from "./fixtures";
+import { test, expect, sendFromHome } from "./fixtures";
 import type { Conversation, Skill } from "../../src/contracts";
 
 test("an owner teaches one rule from a reply, keeps supporting files and turns reviews off", async ({
@@ -85,8 +85,7 @@ test("an owner teaches one rule from a reply, keeps supporting files and turns r
 test("a proposal from this reply can be reviewed without accepting it", async ({ page, app }) => {
   const ws = await app.workspace("Bakul Sweets");
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill("Please pack orders better from now on");
-  await page.keyboard.press("Enter");
+  await sendFromHome(page, "Please pack orders better from now on");
   await page.getByRole("button", { name: "Review suggested skill" }).click();
   const dialog = page.getByRole("dialog", { name: "pack-orders" });
   await expect(dialog).toContainText("Two boxes broke last week");

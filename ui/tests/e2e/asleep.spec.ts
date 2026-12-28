@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "./fixtures";
+import { expect, test, sendFromHome } from "./fixtures";
 
 // After an update, or when a backup is brought back, a business is asleep until the owner looks. Somebody
 // who writes to it then must be told, on the page they are on, and what they wrote goes on afterwards.
@@ -17,8 +17,7 @@ test("a sleeping business says so on every page and answers once it is switched 
   const notice = page.getByRole("status").filter({ hasText: "Mehta Homes is asleep" });
   await expect(notice).toBeVisible();
 
-  await page.getByRole("textbox").first().fill("Hi, what model is this?");
-  await page.keyboard.press("Enter");
+  await sendFromHome(page, "Hi, what model is this?");
   await expect(page).toHaveURL(/\/chat\/.+/);
   await expect(notice).toBeVisible();
   await expect(page.getByText(/starts when this business is switched on/)).toBeVisible();

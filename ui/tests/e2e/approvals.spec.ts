@@ -1,7 +1,7 @@
 import { picture } from "./pictures";
 import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@playwright/test";
-import { type Stage, expect, test } from "./fixtures";
+import { type Stage, expect, test, sendFromHome } from "./fixtures";
 
 type Money = { minor: number; currency: string };
 type Approval = {
@@ -43,8 +43,7 @@ async function askAndEdit(page: Page, app: Stage, ws: string) {
     ],
   });
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill(request);
-  await page.keyboard.press("Enter");
+  await sendFromHome(page, request);
   const card = page.getByRole("article", { name: /Generate a video/ });
   const pay = card.getByRole("button", { name: "Approve order", exact: true });
   await expect(card.getByText(/^Estimated .*0\.35/)).toBeVisible();
@@ -109,8 +108,7 @@ test("allowed from now on, it still sends the edit, within the limits that were 
 test("what changed after the yes is not done, and can be asked again", async ({ page, app }) => {
   const ws = await app.workspace("Champa Flowers", { gemini: true });
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill("Make an advert for the garlands");
-  await page.keyboard.press("Enter");
+  await sendFromHome(page, "Make an advert for the garlands");
   const cards = page.getByRole("article", { name: /Generate a picture/ });
   const pay = cards.getByRole("button", { name: "Approve order", exact: true });
   await expect(cards.getByText(/^Estimated .*0\.07/)).toBeVisible();
@@ -151,8 +149,7 @@ test("an invalid quantity blocks payment and explains how to fix it before the o
 }) => {
   const ws = await app.workspace("Mogra Studio", { gemini: true });
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill("Make an advert for the flowers");
-  await page.keyboard.press("Enter");
+  await sendFromHome(page, "Make an advert for the flowers");
   const card = page.getByRole("article", { name: /Generate a picture/ });
   const pay = card.getByRole("button", { name: "Approve order", exact: true });
   await expect(card.getByText(/^Estimated .*0\.07/)).toBeVisible();

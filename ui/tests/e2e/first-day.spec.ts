@@ -1,5 +1,5 @@
 /** What a first day showed was confusing (docs/reviews/first-day-critic.md), walked as a person would. */
-import { expect, test } from "./fixtures";
+import { expect, test, sendFromHome } from "./fixtures";
 
 test("a picture from a service not connected yet offers to connect it, never to pay", async ({
   page,
@@ -7,8 +7,7 @@ test("a picture from a service not connected yet offers to connect it, never to 
 }) => {
   const ws = await app.workspace("Bela Garlands");
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill("Make an advert for the garlands");
-  await page.keyboard.press("Enter");
+  await sendFromHome(page, "Make an advert for the garlands");
   const card = page.getByRole("article", { name: /Generate a picture with Google Gemini images/ });
   await expect(
     card.getByText("Google Gemini is not connected yet. Connect it, and this is asked again with its price."),

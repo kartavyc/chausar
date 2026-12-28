@@ -13,7 +13,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, test, KEYS, type Stage } from "./fixtures";
+import { expect, test, KEYS, type Stage, sendFromHome } from "./fixtures";
 import { installLocalSpeech, realSpeech } from "./local-speech";
 
 const wav = process.env.VOICE_WAV ?? "";
@@ -226,8 +226,7 @@ test("talking: answers are read aloud, the person cuts in, and the agent hears w
   await fakeMicrophone(page);
   await fakeVoice(page);
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill("Hello");
-  await page.keyboard.press("Enter");
+  await sendFromHome(page, "Hello");
   await expect(page.getByRole("article", { name: "Chausar said" }).first()).toContainText("short answer");
   await page.waitForTimeout(500);
   await page.getByRole("button", { name: "Voice mode" }).click();
@@ -329,8 +328,7 @@ test("an answer shows the sources its work really opened", async ({ page, fresh:
     ws,
   );
   await app.open(page, "/", ws);
-  await page.getByRole("textbox").first().fill("Please look at my files");
-  await page.keyboard.press("Enter");
+  await sendFromHome(page, "Please look at my files");
   const said = page.getByRole("article", { name: "Chausar said" });
   const line = said.getByRole("button", { name: "1 source" });
   await expect(line).toBeVisible({ timeout: 20_000 });
@@ -357,8 +355,7 @@ for (const language of ["en", "hi"] as const)
       await app.open(page, "/", ws);
       const tag = `${language}-${colorScheme}`;
       // Sources, opened with the keyboard.
-      await page.getByRole("textbox").first().fill("Please look at my files");
-      await page.keyboard.press("Enter");
+      await sendFromHome(page, "Please look at my files");
       const line = page
         .getByRole("article")
         .getByRole("button", { expanded: false })
