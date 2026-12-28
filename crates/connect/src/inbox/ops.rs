@@ -547,6 +547,48 @@ async fn send_facts(ctx: Ctx, v: Value) -> Facts {
     f
 }
 
+/// Delivery details for a request that was allowed by an agent email rule.
+/// Never return the delivery job, its authority, or the full message metadata.
+#[derive(Serialize, JsonSchema)]
+struct AgentMailCard {
+    id: String,
+    thread_id: String,
+    recipient: String,
+    subject: Option<String>,
+    text: String,
+    state: OutboxState,
+    scheduled_for: Option<Ms>,
+    error: Option<String>,
+}
+
+fn agent_mail(c: &Ctx, run: &str) -> Result<Vec<AgentMailCard>> {
+    let ws = c.workspace()?;
+    c.read(|db| {
+        let mut query = db.prepare_cached(
+            "SELECT m.id,m.thread_id,json_extract(m.meta,'$.agent_mail_to'),coalesce(m.subject,t.subject),
+                    m.text,o.state,o.scheduled_for,o.error
+             FROM inbox_messages m JOIN inbox_outbox o ON o.id=m.id AND o.workspace_id=m.workspace_id
+             JOIN inbox_threads t ON t.id=m.thread_id AND t.workspace_id=m.workspace_id
+             WHERE m.workspace_id=? AND m.direction='out' AND json_extract(m.meta,'$.agent_mail_run')=?
+             ORDER BY m.sent_at,m.id",
+        )?;
+        Ok(query
+            .query_map(params![ws, run], |r| {
+                Ok(AgentMailCard {
+                    id: r.get(0)?,
+                    thread_id: r.get(1)?,
+                    recipient: r.get(2)?,
+                    subject: r.get(3)?,
+                    text: r.get(4)?,
+                    state: enum_col(r, "state")?,
+                    scheduled_for: r.get(6)?,
+                    error: r.get(7)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    })
+}
+
 pub fn register(s: &mut Setup) {
     s.job(FOLLOW_UP_JOB, FollowUpTimer);
     super::reminders::register(s);
@@ -601,11 +643,16 @@ pub fn register(s: &mut Setup) {
             send::send(&c, i).await
         },
     );
+    o.add(
+        Op::read("inbox.agent_mail", "Review allowed email for a chat run").ui_only().owner_only(),
+        |c: Ctx, i: ById| async move { agent_mail(&c, &i.id) },
+    );
     o.add(Op::write("inbox.discard", "Throw away a draft"), |c: Ctx, i: ById| async move {
         let ws = c.workspace()?.to_string();
         c.write(|tx| {
             super::message(tx, &ws, &i.id)?;
             tx.advance::<OutboxMachine>(&i.id, OutboxEvent::Discard, Some("discarded"))?;
+            tx.execute("UPDATE inbox_outbox SET scheduled_for=NULL WHERE id=?", [&i.id])?;
             Ok(())
         })?;
         Ok::<Done, Error>(DONE)

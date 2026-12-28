@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use std::sync::{Arc, OnceLock};
 
 pub const DISPATCH_JOB: &str = "inbox.dispatch";
+const AGENT_MAIL_DELAY_MS: Ms = 10_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Template {
@@ -653,6 +654,15 @@ async fn try_dispatch(
         _ => return done(m),
     }
     ctx.read(|db| super::routing::verify(db, &t, &m))?;
+    // Replaying a key or naming the queued draft must neither send early nor restart
+    // the countdown. Only the durable job carries the original permission to delivery.
+    let dispatcher = matches!(&ctx.actor, Actor::System { name } if name == DISPATCH_JOB);
+    if state == OutboxState::Queued
+        && m.meta["agent_mail_run"].is_string()
+        && (!dispatcher || email_grant.is_none() || m.scheduled_for.is_some_and(|at| at > ctx.k.now()))
+    {
+        return done(m);
+    }
     let to = recipient(ctx, &t)?;
     check_recipient(&t.channel, Some(&to))?;
     let template: Option<Template> =
@@ -717,16 +727,49 @@ async fn try_dispatch(
         };
         let s = super::settings(tx, &ws)?;
         let latest = super::thread(tx, &ws, &t.id)?;
-        let Some((from, to)) = s.quiet_from.zip(s.quiet_to) else { return Ok(false) };
-        let q = Quiet { from, to };
-        let tz = super::timezone(tx, &ws);
         let active = latest
             .last_inbound_at
             .is_some_and(|l| tx.now.saturating_sub(l) < s.active_minutes as i64 * MINUTE);
-        if active || !q.contains(&tz, tx.now) {
+        let mut at = tx.now;
+        if !active && let Some((from, to)) = s.quiet_from.zip(s.quiet_to) {
+            let q = Quiet { from, to };
+            let tz = super::timezone(tx, &ws);
+            if q.contains(&tz, tx.now) {
+                at = q.next_open(&tz, tx.now);
+            }
+        }
+        // The owner granted this exact agent and address. Give them a chance to
+        // stop delivery even in an active conversation. A longer quiet period wins.
+        let mut countdown = false;
+        if !dispatcher && EMAIL.contains(&t.channel.as_str()) {
+            // A parallel submission may have read the same draft before we queued it.
+            if tx
+                .prepare_cached(
+                    "SELECT 1 FROM inbox_outbox o JOIN inbox_messages m ON m.id=o.id
+                 WHERE o.id=? AND o.state='queued' AND json_extract(m.meta,'$.agent_mail_run') IS NOT NULL",
+                )?
+                .exists([id])?
+            {
+                return Ok(true);
+            }
+            if let (Some(_), Actor::Agent { run_id, .. }) = (email_grant, &ctx.actor) {
+                if state == OutboxState::Queued {
+                    return Ok(true);
+                }
+                if super::timer::owns(tx, id)? {
+                    return Err(Error::conflict("This message already has a delivery schedule."));
+                }
+                at = at.max(tx.now + AGENT_MAIL_DELAY_MS);
+                tx.execute(
+                    "UPDATE inbox_messages SET meta=json_set(meta,'$.agent_mail_run',?,'$.agent_mail_to',?) WHERE id=?",
+                    params![run_id, to, id],
+                )?;
+                countdown = true;
+            }
+        }
+        if at <= tx.now {
             return Ok(false);
         }
-        let at = q.next_open(&tz, tx.now);
         super::reminders::guard(tx, &t, &m)?;
         tx.execute("UPDATE inbox_outbox SET scheduled_for=? WHERE id=?", params![at, id])?;
         tx.execute(
@@ -740,7 +783,8 @@ async fn try_dispatch(
             )?;
         }
         if state != OutboxState::Queued {
-            tx.advance::<OutboxMachine>(id, OutboxEvent::Queue, Some("quiet hours"))?;
+            let reason = if countdown { "allowed agent email" } else { "quiet hours" };
+            tx.advance::<OutboxMachine>(id, OutboxEvent::Queue, Some(reason))?;
         }
         if !super::timer::owns(tx, id)? {
             tx.enqueue(
@@ -750,7 +794,7 @@ async fn try_dispatch(
                     json!({"message_id":id,"file_reader":pinned.then_some(&reader.actor),"email_grant":email_grant}),
                 )
                 .at(at)
-                .dedupe(format!("dispatch:{id}")),
+                .dedupe(format!("dispatch:{id}:{at}")),
             )?;
         }
         Ok(true)
@@ -815,7 +859,7 @@ async fn try_dispatch(
             None if t.external_thread.starts_with("new:") => (None, vec![]),
             None => ctx.read(|c| threading(c, &t.id))?,
         };
-        if m.author.starts_with("workflow:") {
+        if m.author.starts_with("workflow:") || email_grant.is_some() {
             input["auto_submitted"] = json!(if irt.is_some() || !t.external_thread.starts_with("new:") {
                 "auto-replied"
             } else {

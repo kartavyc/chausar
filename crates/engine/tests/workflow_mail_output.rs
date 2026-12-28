@@ -230,6 +230,15 @@ async fn email_outputs_keep_the_trigger_reply_and_explicit_new_account_through_a
 
 #[tokio::test(flavor = "multi_thread")]
 async fn queued_agent_mail_rechecks_the_exact_rule_before_the_mailbox_receives_it() {
+    check_agent_mail(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn allowed_mail_can_be_stopped_and_replaying_the_key_never_sends_early() {
+    check_agent_mail(false).await;
+}
+
+async fn check_agent_mail(quiet: bool) {
     use chausar_providers::testkit::{PROVIDER, Scripted, Step, module};
 
     let mailbox =
@@ -251,7 +260,11 @@ async fn queued_agent_mail_rechecks_the_exact_rule_before_the_mailbox_receives_i
         )?;
         Ok(())
     }).unwrap();
-    c.call("inbox.settings_save", json!({"quiet_from":0,"quiet_to":22,"active_minutes":1})).await.unwrap();
+    if quiet {
+        c.call("inbox.settings_save", json!({"quiet_from":0,"quiet_to":22,"active_minutes":1}))
+            .await
+            .unwrap();
+    }
     let agent = c
         .call(
             "agents.create",
@@ -278,30 +291,49 @@ async fn queued_agent_mail_rechecks_the_exact_rule_before_the_mailbox_receives_i
         if first.is_null() {
             first = rule["id"].clone();
         }
-        let result = sender
-            .call(
-                "inbox.send",
-                json!({"channel":"gmail","from":{"connection_id":"con_desk","account_id":"desk"},
-            "to":address,"subject":"Feedback","text":"The proof is ready.","key":format!("proof-{address}")}),
-            )
-            .await
-            .unwrap();
+        let input = json!({"channel":"gmail","from":{"connection_id":"con_desk","account_id":"desk"},
+            "to":address,"subject":"Feedback","text":"The proof is ready.","key":format!("proof-{address}")});
+        let result = sender.call("inbox.send", input).await.unwrap();
         assert_eq!(result["state"], "queued", "{result}");
+        let wait = if quiet { 12 * HOUR } else { 10_000 };
+        assert_eq!(result["scheduled_for"], testkit::START + wait);
     }
+    let cards = c.call("inbox.agent_mail", json!({"id":run})).await.unwrap();
+    assert_eq!(cards.as_array().unwrap().len(), 2);
+    assert_eq!(cards[0]["subject"], "Feedback");
+    assert_eq!(cards[0]["state"], "queued");
+    assert_eq!(c.call("inbox.agent_mail", json!({"id":"another-run"})).await.unwrap(), json!([]));
+    assert!(sender.call("inbox.agent_mail", json!({"id":run})).await.is_err());
     assert!(mailbox.sent.lock().unwrap().is_empty());
-    c.call("permissions.remove", json!({"id":first,"agent_email_for":agent})).await.unwrap();
-    k.clock().advance(13 * HOUR);
+    if quiet {
+        c.call("permissions.remove", json!({"id":first,"agent_email_for":agent})).await.unwrap();
+        k.clock().advance(13 * HOUR);
+    } else {
+        k.clock().advance(9_999);
+        for card in cards.as_array().unwrap() {
+            let key = format!("proof-{}", card["recipient"].as_str().unwrap());
+            let result = c.call("inbox.send", json!({"draft_id":card["id"],"key":key})).await.unwrap();
+            assert_eq!(result["state"], "queued");
+            assert_eq!(result["scheduled_for"], testkit::START + 10_000);
+            if card["recipient"] == "cancel@shop.test" {
+                c.call("inbox.discard", json!({"id":card["id"]})).await.unwrap();
+            }
+        }
+        assert!(mailbox.sent.lock().unwrap().is_empty());
+        k.clock().advance(1);
+    }
     testkit::eventually("both scheduled messages settled", || {
         count(&c, "SELECT count(*) FROM inbox_outbox WHERE state IN ('sent','discarded')") == 2
     })
     .await;
     assert_eq!(
-        count(
-            &c,
-            "SELECT count(*) FROM inbox_outbox WHERE state='discarded' AND scheduled_for IS NULL AND error IS NOT NULL"
-        ),
+        count(&c, "SELECT count(*) FROM inbox_outbox WHERE state='discarded' AND scheduled_for IS NULL"),
         1
     );
+    let cards = c.call("inbox.agent_mail", json!({"id":run})).await.unwrap();
+    let stopped = cards.as_array().unwrap().iter().find(|m| m["state"] == "discarded").unwrap();
+    assert_eq!(stopped["recipient"], "cancel@shop.test");
+    assert_eq!(stopped["error"].is_string(), quiet);
     {
         let sent = mailbox.sent.lock().unwrap();
         assert_eq!(sent.len(), 1);
