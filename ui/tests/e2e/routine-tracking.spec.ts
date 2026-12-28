@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { RoutineLog, RoutineRow } from "../../src/contracts";
 import { viewer } from "./dashboard-viewer";
-import { expect, test, type Stage } from "./fixtures";
+import { KEYS, expect, test, type Stage } from "./fixtures";
 import { pairMember } from "./pair-member";
 
 const copy = {
@@ -121,6 +121,7 @@ for (const lang of ["en", "hi"] as const) {
     fresh: app,
     page,
   }) => {
+    await app.call("providers.connect", { id: "openai", key: KEYS.good });
     const { ws, id, draft, read, history } = await parcelRoutine(app, words.title);
     const { id: parcel } = (await app.call(
       "objects.create",

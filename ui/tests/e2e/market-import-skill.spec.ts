@@ -25,7 +25,7 @@ test("a skill folder stays local until enabled and never replaces a concurrent c
   const mine = async (id = ws) =>
     ((await app.call("skills.list", {}, id)) as Skill[]).filter((s) => s.name.startsWith("project-handoff"));
   await app.open(page, "/market?kind=skill", ws);
-  const jpeg = await page.evaluate(() => {
+  const dataUrl = await page.evaluate(() => {
     const canvas = window.document.createElement("canvas");
     canvas.width = 16;
     canvas.height = 12;
@@ -36,7 +36,18 @@ test("a skill folder stays local until enabled and never replaces a concurrent c
     context.fillRect(4, 3, 8, 6);
     return canvas.toDataURL("image/jpeg", 0.8);
   });
-  const jpegBytes = Buffer.from(jpeg.split(",")[1]!, "base64");
+  // Chromium can add an ICC profile after the JFIF header. Skills accept only
+  // metadata-free images, so omit that segment from the valid test file.
+  const encoded = Buffer.from(dataUrl.split(",")[1]!, "base64");
+  const next = encoded.readUInt16BE(2) === 0xffe0 ? 4 + encoded.readUInt16BE(4) : 2;
+  const jpegBytes =
+    encoded.readUInt16BE(next) === 0xffe2
+      ? Buffer.concat([
+          encoded.subarray(0, next),
+          encoded.subarray(next + 2 + encoded.readUInt16BE(next + 2)),
+        ])
+      : encoded;
+  const jpeg = "data:image/jpeg;base64," + jpegBytes.toString("base64");
   await writeFile(folder + "/references/preview.jpg", jpegBytes);
   await writeFile(folder + "/references/template.html", template);
   await mkdir(invalid);
