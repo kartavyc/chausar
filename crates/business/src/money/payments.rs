@@ -91,6 +91,17 @@ pub(super) fn prepare(
     now: Ms,
     i: PaymentInput,
 ) -> Result<PreparedPayment> {
+    prepare_with_bank_review(c, db, ws, now, i, None)
+}
+
+pub(super) fn prepare_with_bank_review(
+    c: &Ctx,
+    db: &Connection,
+    ws: &str,
+    now: Ms,
+    i: PaymentInput,
+    review: Option<&str>,
+) -> Result<PreparedPayment> {
     if i.invoice.is_some() && !i.allocations.is_empty() {
         return Err(Error::invalid("Choose one invoice or split the payment across invoices."));
     }
@@ -124,11 +135,8 @@ pub(super) fn prepare(
         )));
     }
     let from_statement = evidence.bank_id().is_some();
-    let invoice_buyer = |inv: &Object| super::reconcile::current_buyer(db, ws, text(&inv.fields, "customer"));
     let mut customer = inv0.as_ref().and_then(|inv| text(&inv.fields, "customer")).map(str::to_owned);
-    if from_statement {
-        customer = inv0.as_ref().map(invoice_buyer).transpose()?.flatten().map(|buyer| buyer.id);
-    }
+    let mut requested_customer_matches = true;
     let mut seen = Vec::new();
     let mut invoices = Vec::new();
     for a in &allocs {
@@ -170,12 +178,19 @@ pub(super) fn prepare(
         }
         seen.push(a.invoice.clone());
         let amount = Money::new(a.minor, &cur)?.display();
-        let invoice_customer = if from_statement {
-            let buyer = invoice_buyer(&inv)?;
+        // The receipt uses the issued invoices' payer. The bank review shows only a live buyer.
+        let invoice_customer = text(&inv.fields, "customer");
+        if customer.as_deref() != invoice_customer {
+            customer = None;
+        }
+        let review_customer = if from_statement {
+            let buyer = super::reconcile::current_buyer(db, ws, invoice_customer)?;
             let mut words = vec![text(&inv.fields, "number").unwrap_or(&inv.id), &amount];
             words.extend(buyer.as_ref().map(|b| b.title.as_str()));
             let mut shown = Shown::new("Invoice", words.join(" · "));
-            shown.digest = buyer.as_ref().map(|b| util::sha256_hex(b.id.as_bytes()));
+            shown.digest = invoice_customer.map(|id| {
+                util::sha256_hex(json!([id, buyer.as_ref().map(|b| &b.id)]).to_string().as_bytes())
+            });
             invoices.push(shown);
             buyer.map(|b| b.id)
         } else {
@@ -183,17 +198,17 @@ pub(super) fn prepare(
                 "Invoice",
                 format!("{} · {} · {amount}", inv.title, crate::yes::customer(db, ws, &inv.fields)),
             ));
-            text(&inv.fields, "customer").map(str::to_owned)
+            None
         };
-        if customer != invoice_customer {
-            customer = None;
+        if let Some(requested) = i.customer.as_deref() {
+            requested_customer_matches &= review_customer.as_deref().or(invoice_customer) == Some(requested);
         }
     }
     // A retained buyer can be used only through the issued invoices this payment settles.
     let payer = if allocs.is_empty() {
         i.customer.as_deref().map(|id| billing_party(db, ws, id)).transpose()?
     } else {
-        if i.customer.as_deref().is_some_and(|id| Some(id) != customer.as_deref()) {
+        if !requested_customer_matches {
             return Err(Error::invalid("The payment customer must match every invoice it pays."));
         }
         None
@@ -204,9 +219,10 @@ pub(super) fn prepare(
         Some(d) => util::parse_date(d)?,
         None => place.day(now),
     });
-    evidence.check_payment(db, ws, amount, &cur, &day, &allocs)?;
+    let received = Money::new(amount, &cur)?;
+    let review_shown = evidence.check_payment(db, ws, &received, &day, &allocs, review)?;
     let mut shown = vec![
-        Shown::money("Amount received", &Money::new(amount, &cur)?),
+        Shown::money("Amount received", &received),
         Shown::new("Received", &day),
         Shown::new("Payment method", &method),
     ];
@@ -218,7 +234,19 @@ pub(super) fn prepare(
     }
     shown.extend(i.reference.as_deref().map(|reference| Shown::new("Reference", reference)));
     shown.extend(invoices);
-    shown.extend(evidence.shown());
+    let mut evidence_shown = evidence.shown();
+    if let (Some(line), Some(source)) = (evidence.bank_id(), evidence_shown.first_mut()) {
+        // Bind recording approvals to this use of the statement line, including the direct
+        // payment operation, whose input does not carry a bank review proof.
+        let transition: Option<i64> = db.query_row(
+            "SELECT max(id) FROM transitions WHERE workspace_id=?1 AND machine='bank_line' AND entity_id=?2",
+            params![ws, line],
+            |r| r.get(0),
+        )?;
+        source.digest = transition.map(|id| util::sha256_hex(id.to_string().as_bytes()));
+    }
+    shown.extend(evidence_shown);
+    shown.extend(review_shown);
     shown.push(Shown::new(
         "After your yes",
         match (method.as_str(), allocs.is_empty()) {
@@ -298,6 +326,16 @@ pub(crate) fn record(c: &Ctx, tx: &Tx, ws: &str, i: PaymentInput) -> Result<Obje
     save(c, tx, ws, prepare(c, tx, ws, tx.now, i)?, "money.payment_record")
 }
 
+/// The lines attached when reconciling an existing receipt. Original bank evidence stays claimed.
+pub(crate) fn linked_statement_lines(db: &Connection, ws: &str, payment: &Object) -> Result<Vec<String>> {
+    let original = text(&payment.fields, "bank_line").map(str::trim);
+    let mut query = db.prepare_cached(
+        "SELECT id FROM bank_lines WHERE workspace_id=?1 AND payment_id=?2 AND state='matched'
+           AND id IS NOT ?3 ORDER BY id",
+    )?;
+    Ok(query.query_map(params![ws, payment.id, original], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Clear, bounce or reverse a payment, then settle every invoice it touched.
 pub fn payment_step(tx: &Tx, ws: &str, id: &str, ev: PaymentEvent, reason: Option<&str>) -> Result<Object> {
     let p = load_typed(tx, ws, id, "payment")?;
@@ -305,6 +343,24 @@ pub fn payment_step(tx: &Tx, ws: &str, id: &str, ev: PaymentEvent, reason: Optio
         ensure_reversible(tx, ws, id)?;
     }
     step::<PaymentMachine>(tx, ws, id, ev, reason)?;
+    if matches!(ev, PaymentEvent::Reverse) {
+        for line in linked_statement_lines(tx, ws, &p)? {
+            // Retain the exact old claim in the transition. The new transition also invalidates
+            // review proofs made before the line was matched.
+            tx.advance::<BankLineMachine>(&line, BankLineEvent::Unmatch, Some(id))?;
+            tx.execute(
+                "UPDATE bank_lines SET payment_id=NULL WHERE workspace_id=?1 AND id=?2",
+                params![ws, line],
+            )?;
+            tx.emit(chausar_kernel::NewEvent::new(
+                ws,
+                "money",
+                "line_restored",
+                &line,
+                json!({"record": id}),
+            ))?;
+        }
+    }
     for inv in allocations(&p) {
         settle(tx, ws, &inv.0)?;
     }

@@ -639,6 +639,8 @@ export const hi: Words = {
   "It counts as received, and settles its invoices.": "इसे मिला हुआ माना जाएगा, और इसके इनवॉइस चुकता होंगे।",
   "It counts as recorded by mistake, and its invoices are open again. Chausar moves no money.":
     "इसे ग़लती से दर्ज माना जाएगा, और इसके इनवॉइस फिर बकाया होंगे। Chausar कोई पैसा नहीं भेजता।",
+  "Released statement lines can be matched again.":
+    "स्टेटमेंट की जिन प्रविष्टियों का मिलान हटेगा, उन्हें फिर से मिलाया जा सकेगा।",
   "It is ended by hand": "इसे हाथ से ख़त्म किया जाता है",
   "It is now": "अभी इसकी स्थिति",
   "It was merged into": "इसमें मिलाया गया था",

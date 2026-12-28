@@ -31,6 +31,7 @@ export function BankMatch({ line, close }: { line: StatementLine; close: () => v
   const canIgnore = useMay("money.bank_ignore");
   const [category, setCategory] = useState("other");
   const [choice, setChoice] = useState<Choice>();
+  const sameDayReceipts = choice?.review.receipts.filter((receipt) => receipt.date_matches) ?? [];
   const current = choice?.review.line ?? review.data?.line ?? line;
   const amount = money({ minor: current.amount_minor, currency: current.currency });
   const busy = record.isPending || link.isPending || setAside.isPending;
@@ -102,6 +103,15 @@ export function BankMatch({ line, close }: { line: StatementLine; close: () => v
             ) : (
               <>
                 <InvoiceDetails invoice={choice.target.invoice} line={current} />
+                {sameDayReceipts.length > 0 && (
+                  <ul className="divide-y divide-line border-y border-line">
+                    {sameDayReceipts.map((receipt) => (
+                      <li key={receipt.payment} className="py-2">
+                        <ReceiptDetails receipt={receipt} line={current} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <p>{t("Record {amount} as a new payment on this invoice.", { amount })}</p>
                 {canRecord && (
                   <Button

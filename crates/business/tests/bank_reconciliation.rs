@@ -116,6 +116,122 @@ async fn existing_receipt_reconciles_without_posting_a_second_installment() {
     k.shutdown().await;
 }
 
+#[tokio::test]
+async fn cheque_reference_blocks_new_income_and_links_after_clearing() {
+    let k = testkit::kernel(vec![Box::new(Business)]).await;
+    let c = testkit::owner(&k);
+    let invoice = invoice(&c, &customer(&c, "Cedar Fixtures").await).await;
+    let cheque = call(
+        &c,
+        RECORD,
+        json!({"invoice":invoice,"amount_minor":25_000,"method":"cheque", "reference":"test-25",
+            "received_on":"2026-01-02"}),
+    )
+    .await;
+    let imported = call(&c, IMPORT, json!({"csv":CSV})).await;
+    let line = &imported["lines"][0]["id"];
+    let pending = call(&c, REVIEW, json!({"line":line})).await;
+    assert_eq!(pending["receipts"][0]["payment"], cheque["id"]);
+    assert_eq!(pending["receipts"][0]["status"], "not_cleared");
+    assert_eq!(pending["invoices"], json!([]));
+    refuse(&c, LINK, link(&pending, &cheque["id"]), Code::Conflict).await;
+    refuse(&c, CONFIRM, json!({"line":line,"invoice":invoice,"review":pending["proof"]}), Code::Conflict)
+        .await;
+
+    call(&c, "money.payment_step", json!({"id":cheque["id"],"event":"clear"})).await;
+    let cleared = call(&c, REVIEW, json!({"line":line})).await;
+    assert_eq!(cleared["receipts"][0]["status"], "can_link");
+    assert_eq!(cleared["receipts"][0]["reference_matches"], true);
+    assert_eq!(cleared["receipts"][0]["date_matches"], false);
+    refuse(&c, LINK, link(&pending, &cheque["id"]), Code::Conflict).await;
+    refuse(&c, CONFIRM, json!({"line":line,"invoice":invoice,"review":cleared["proof"]}), Code::Conflict)
+        .await;
+    refuse(&c, RECORD, json!({"bank_line":line,"invoice":invoice,"amount_minor":25_000}), Code::Conflict)
+        .await;
+    let matched = call(&c, LINK, link(&cleared, &cheque["id"])).await;
+    assert_eq!(matched["payment_id"], cheque["id"]);
+
+    let second_csv = CSV.replace("Fixture transfer", "Cheque deposit from corrected export");
+    let second = call(&c, IMPORT, json!({"csv":second_csv})).await;
+    let line = &second["lines"][0]["id"];
+    let duplicate = call(&c, REVIEW, json!({"line":line})).await;
+    assert_eq!(duplicate["receipts"][0]["status"], "already_linked");
+    refuse(&c, CONFIRM, json!({"line":line,"invoice":invoice,"review":duplicate["proof"]}), Code::Conflict)
+        .await;
+    assert_eq!(call(&c, "objects.get", json!({"id":invoice})).await["fields"]["balance"]["minor"], 75_000);
+    assert_eq!(call(&c, "objects.query", json!({"type":"payment"})).await["total"], 1);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_different_buyer_and_reference_allow_an_explicitly_reviewed_bank_credit() {
+    let k = testkit::kernel(vec![Box::new(Business)]).await;
+    let c = testkit::owner(&k);
+    let cedar = customer(&c, "Cedar Fixtures").await;
+    let birch = customer(&c, "Birch Supplies").await;
+    let a = invoice(&c, &cedar).await;
+    let another_a = invoice(&c, &cedar).await;
+    let b = invoice(&c, &birch).await;
+    let recorded = receipt(&c, &a, Some("BANK-A")).await;
+    let csv = "Date,Description,Credit,Reference\n2026-01-06,Cedar Birch credit,250.00,BANK-B\n";
+    let imported = call(&c, IMPORT, json!({"csv":csv})).await;
+    let line = &imported["lines"][0]["id"];
+    let review = call(&c, REVIEW, json!({"line":line})).await;
+    assert_eq!(review["receipts"][0]["payment"], recorded["id"]);
+    assert_eq!(review["receipts"][0]["reference_differs"], true);
+    let offered = review["invoices"].as_array().unwrap();
+    assert_eq!(offered.len(), 1);
+    assert_eq!(offered[0]["invoice"], b);
+    refuse(&c, CONFIRM, json!({"line":line,"invoice":b}), Code::Conflict).await;
+    refuse(&c, RECORD, json!({"bank_line":line,"invoice":b,"amount_minor":25_000}), Code::Conflict).await;
+    for wrong in [&a, &another_a] {
+        refuse(&c, CONFIRM, json!({"line":line,"invoice":wrong,"review":review["proof"]}), Code::Conflict)
+            .await;
+    }
+
+    call(&c, "objects.update", json!({"id":cedar,"fields":{"name":"Cedar Workshop"}})).await;
+    refuse(&c, CONFIRM, json!({"line":line,"invoice":b,"review":review["proof"]}), Code::Conflict).await;
+    let review = call(&c, REVIEW, json!({"line":line})).await;
+    let paid = call(&c, CONFIRM, json!({"line":line,"invoice":b,"review":review["proof"]})).await;
+    assert_ne!(paid["id"], recorded["id"]);
+    assert_eq!(call(&c, "money.bank_lines", json!({"state":"matched"})).await[0]["payment_id"], paid["id"]);
+    assert_eq!(call(&c, "objects.get", json!({"id":a})).await["fields"]["balance"]["minor"], 75_000);
+    assert_eq!(call(&c, "objects.get", json!({"id":b})).await["fields"]["balance"]["minor"], 75_000);
+    assert_eq!(call(&c, "objects.query", json!({"type":"payment"})).await["total"], 2);
+    k.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_matching_or_missing_reference_still_blocks_a_new_payment_for_another_buyer() {
+    let k = testkit::kernel(vec![Box::new(Business)]).await;
+    let c = testkit::owner(&k);
+    let a = invoice(&c, &customer(&c, "Cedar Fixtures").await).await;
+    let b = invoice(&c, &customer(&c, "Birch Supplies").await).await;
+    receipt(&c, &a, Some("BANK-A")).await;
+    for reference in ["bank-a", "", "N/A"] {
+        let csv = format!("Date,Description,Credit,Reference\n2026-01-06,Birch credit,250.00,{reference}\n");
+        let imported = call(&c, IMPORT, json!({"csv":csv})).await;
+        let line = &imported["lines"][0]["id"];
+        let review = call(&c, REVIEW, json!({"line":line})).await;
+        assert_eq!(review["invoices"], json!([]));
+        assert_eq!(review["receipts"][0]["reference_differs"], false);
+        refuse(&c, CONFIRM, json!({"line":line,"invoice":b,"review":review["proof"]}), Code::Conflict).await;
+    }
+    let csv = "Date,Description,Credit,Reference\n2026-01-06,Birch credit,250.00,BANK-B\n";
+    let imported = call(&c, IMPORT, json!({"csv":csv})).await;
+    let line = &imported["lines"][0]["id"];
+    let before = call(&c, REVIEW, json!({"line":line})).await;
+    assert_eq!(before["invoices"][0]["invoice"], b);
+    receipt(&c, &a, None).await;
+    refuse(&c, CONFIRM, json!({"line":line,"invoice":b,"review":before["proof"]}), Code::Conflict).await;
+    let after = call(&c, REVIEW, json!({"line":line})).await;
+    assert_eq!(after["invoices"], json!([]));
+    refuse(&c, CONFIRM, json!({"line":line,"invoice":b,"review":after["proof"]}), Code::Conflict).await;
+    assert_eq!(call(&c, "money.bank_lines", json!({"state":"matched"})).await, json!([]));
+    assert_eq!(call(&c, "objects.query", json!({"type":"payment"})).await["total"], 2);
+    k.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ambiguous_and_stale_reviews_write_nothing_and_a_receipt_can_only_be_linked_once() {
     let k = testkit::kernel(vec![Box::new(Business)]).await;

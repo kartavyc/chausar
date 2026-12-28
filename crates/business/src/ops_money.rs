@@ -9,14 +9,21 @@ use crate::money::recurring::{self, DuePlan};
 use crate::money::reports::{self, Period};
 use crate::money::{calc, render};
 use crate::objects::{self, Object};
+use crate::says::{payment_step_objects, refund_objects};
 use chausar_kernel::approval::{self, ApprovalState};
+use chausar_kernel::policy::{self, Question, Rule};
 use chausar_kernel::{
-    Actor, Ctx, Dispatch, Effect, Error, Facts, Machine, Ms, Op, Receipt, Result, Setup, Tx,
+    Actor, Autonomy, Code, Ctx, Dispatch, Effect, Error, Facts, Machine, Ms, Op, Receipt, Result, Setup, Tx,
 };
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+const BANK_REVIEW: &str = "money.bank_review";
+const PAYMENT_STEP: &str = "money.payment_step";
+const REFUND_RECORD: &str = "money.refund_record";
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Id {
@@ -279,6 +286,112 @@ fn short_hash(s: &str) -> String {
 fn about(id: String, summary: String) -> Facts {
     Facts { object_id: Some(id).filter(|x| !x.is_empty()), summary: Some(summary), ..Default::default() }
 }
+
+fn bank_review(db: &Connection, ws: &str, id: &str) -> Result<(impl Serialize + JsonSchema + use<>, Facts)> {
+    let review = reconcile::review(db, ws, id)?;
+    let mut subjects = BTreeSet::new();
+    subjects.extend(review.line.payment_id.iter());
+    for receipt in &review.receipts {
+        subjects.insert(&receipt.payment);
+        subjects.extend(receipt.buyer_id.iter());
+        for invoice in &receipt.invoices {
+            subjects.insert(&invoice.id);
+            subjects.extend(invoice.buyer_id.iter());
+        }
+    }
+    for invoice in &review.invoices {
+        subjects.insert(&invoice.invoice);
+        subjects.extend(invoice.buyer_id.iter());
+    }
+    let facts = Facts {
+        object_id: Some(review.line.id.clone()),
+        object_ids: subjects.into_iter().cloned().collect(),
+        content: Some(review.proof.clone()),
+        ..Default::default()
+    };
+    Ok((review, facts))
+}
+
+fn check_bank_review(c: &Ctx, db: &Connection, ws: &str, facts: &Facts) -> Result<()> {
+    if !matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
+        return Ok(());
+    }
+    // Check the exact result about to leave this operation. New candidates or rules may have
+    // appeared after the initial policy decision.
+    let snapshot = db.unchecked_transaction()?;
+    let approved = c.approval().map(|id| approval::get(&snapshot, id)).transpose()?.filter(|a| {
+        a.state == ApprovalState::Approved
+            && a.tool == BANK_REVIEW
+            && a.workspace_id == ws
+            && a.actor == c.actor
+    });
+    let mut authors = c.hands(&snapshot)?;
+    if let Some(a) = &approved {
+        for agent in &a.agents {
+            if !authors.contains(agent) {
+                authors.push(agent.clone());
+            }
+        }
+    }
+    let decision = policy::recheck(
+        &snapshot,
+        c.k.now(),
+        &Question {
+            workspace_id: ws,
+            agent_id: c.actor.agent_id(),
+            workflow_id: c.actor.workflow_id(),
+            authors: &authors,
+            tool: BANK_REVIEW,
+            usual: Effect::Read,
+            effect: Effect::Read,
+            facts,
+            autonomy: Autonomy::Suggest,
+            timezone: "UTC",
+        },
+    )?;
+    if decision.rule == Rule::Deny || decision.rule == Rule::Ask && approved.is_none() {
+        return Err(Error::new(Code::Denied, decision.because));
+    }
+    if approved.is_some_and(|a| a.facts.content != facts.content) {
+        return Err(Error::conflict("The statement or payment details changed since review.")
+            .recovery("Open the statement line again and review the latest details."));
+    }
+    Ok(())
+}
+
+fn check_payment_subjects(
+    c: &Ctx,
+    tx: &Tx,
+    ws: &str,
+    tool: &str,
+    id: &str,
+    subjects: impl FnOnce(&Object) -> Result<Vec<String>>,
+) -> Result<()> {
+    if !matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
+        return Ok(());
+    }
+    let Some(a) = c.approval().map(|id| approval::get(tx, id)).transpose()?.filter(|a| {
+        a.workspace_id == ws
+            && a.tool == tool
+            && a.state == ApprovalState::Approved
+            && a.facts.bound.is_some()
+    }) else {
+        return Err(Error::new(Code::Denied, "This payment change needs its own approval."));
+    };
+    let mut facts = a.facts;
+    let current = subjects(&docs::load_typed(tx, ws, id, "payment")?)?;
+    // Older approvals did not list secondary subjects. Still check the live subjects and let
+    // the existing input, record stamps and review checks govern whether that yes still holds.
+    if facts.object_id.as_deref() != Some(id) || !facts.object_ids.is_empty() && facts.object_ids != current {
+        return Err(Error::conflict("The payment details changed after approval."));
+    }
+    facts.object_ids = current;
+    if let Some(refusal) = approval::policy_denial(c, tx, tool, &facts, &a.agents)? {
+        return Err(refusal);
+    }
+    Ok(())
+}
+
 fn ev<E: Copy>(name: &str, all: &[(&str, E)]) -> chausar_kernel::Result<E> {
     all.iter().find(|(n, _)| *n == name).map(|x| x.1).ok_or_else(|| {
         Error::invalid(format!("\"{name}\" is not a step here."))
@@ -634,8 +747,8 @@ pub fn register(st: &mut Setup) {
         },
     );
     o.add(
-        payment_review::once(Op::write("money.payment_step", "Clear, bounce or reverse a payment"))
-            .facts_in(crate::says::of("money.payment_step"))
+        payment_review::once(Op::write(PAYMENT_STEP, "Clear, bounce or reverse a payment"))
+            .facts_in(crate::says::of(PAYMENT_STEP))
             .shows_or(crate::yes::work::payment_step),
         |c: Ctx, i: Step| async move {
             let ws = c.workspace()?.to_string();
@@ -648,19 +761,30 @@ pub fn register(st: &mut Setup) {
                 ],
             )?;
             c.write(|tx| {
-                payment_review::approved(&c, tx, &ws, "money.payment_step", None)?;
+                check_payment_subjects(&c, tx, &ws, PAYMENT_STEP, &i.id, |payment| {
+                    payment_step_objects(tx, &ws, payment, Some(&i.event))
+                })?;
+                if matches!(e, PaymentEvent::Reverse) && c.approval().is_some() {
+                    let shown = crate::yes::work::payment_step_terms(tx, &ws, &i)?;
+                    payment_review::approved(&c, tx, &ws, PAYMENT_STEP, Some(&shown))?;
+                }
                 payments::payment_step(tx, &ws, &i.id, e, i.reason.as_deref())
             })
         },
     );
     o.add(
-        payment_review::once(Op::write("money.refund_record", "Record a refund paid back"))
-            .facts_in(crate::says::of("money.refund_record"))
+        payment_review::once(Op::write(REFUND_RECORD, "Record a refund paid back"))
+            .facts_in(crate::says::of(REFUND_RECORD))
             .shows_or(payments::refund_shown)
             .describe("Records money already returned to a customer. Chausar does not move the money."),
         |c: Ctx, i: RefundInput| async move {
             let ws = c.workspace()?.to_string();
-            c.write(|tx| payments::refund(&c, tx, &ws, i))
+            c.write(|tx| {
+                check_payment_subjects(&c, tx, &ws, REFUND_RECORD, &i.payment, |payment| {
+                    Ok(refund_objects(Some(payment), i.invoice.as_deref(), i.credit_note.as_deref()))
+                })?;
+                payments::refund(&c, tx, &ws, i)
+            })
         },
     );
     o.add(Op::write("money.expense_record", "Record an expense").facts_in(crate::says::of("money.expense_record")).describe("Records a cost, optionally for a customer, order, service or project. Agents record their own run costs with run_id; the same run is recorded once."), |c: Ctx, i: ExpenseInput| async move {
@@ -762,12 +886,25 @@ pub fn register(st: &mut Setup) {
         },
     );
     o.add(
-        Op::read("money.bank_review", "Review a statement line")
+        Op::read(BANK_REVIEW, "Review a statement line")
+            .facts_in(|c: Ctx, v: Value| async move {
+                let Some(id) = v["line"].as_str() else { return Facts::default() };
+                let facts = c.workspace().and_then(|ws| c.read(|db| Ok(bank_review(db, ws, id)?.1)));
+                facts.unwrap_or_else(|error| Facts {
+                    object_id: Some(id.to_owned()),
+                    unread: Some(error),
+                    ..Default::default()
+                })
+            })
             .describe("Shows possible receipts and open invoices for a statement line, and returns a proof for this review."),
         |c: Ctx, i: LineId| async move {
             let ws = c.workspace()?;
             let id = i.line.ok_or_else(|| Error::invalid("Choose a statement line to review."))?;
-            c.read(|db| reconcile::review(db, ws, &id))
+            c.read(|db| {
+                let (review, facts) = bank_review(db, ws, &id)?;
+                check_bank_review(&c, db, ws, &facts)?;
+                Ok(review)
+            })
         },
     );
     o.add(

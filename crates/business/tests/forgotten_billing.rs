@@ -188,3 +188,72 @@ async fn forgotten_buyer_can_only_be_used_to_settle_their_original_invoices() {
     }
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn bank_settlement_uses_only_the_issued_invoices_retained_payer() {
+    let k = testkit::kernel(vec![Box::new(Business)]).await;
+    let c = testkit::owner(&k);
+    let customer = buyer(&c).await;
+    let first = issue(&c, &customer).await;
+    let second = issue(&c, &customer).await;
+    let third = issue(&c, &customer).await;
+    let renamed = "Spruce Workshop";
+    call(&c, "objects.update", json!({"id":customer,"fields":{"name":renamed}})).await;
+    call(&c, "privacy.forget", json!({"subject":customer})).await;
+
+    let statement = call(
+        &c,
+        "money.bank_import",
+        json!({"csv":"Date,Description,Credit,Reference\n2026-01-06,Test transfer,50.00,TEST-A\n2026-01-08,Another transfer,25.00,TEST-B\n"}),
+    )
+    .await;
+    let split = &statement["lines"][0]["id"];
+    let single = &statement["lines"][1]["id"];
+    let review = call(&c, "money.bank_review", json!({"line":split})).await;
+    assert_private(&review.to_string());
+    let confirm = json!({"line":split,"review":review["proof"],"allocations":[
+        {"invoice":first,"minor":2500},{"invoice":second,"minor":2500}
+    ]});
+    let (_, facts) = c.facts("money.bank_confirm", &confirm).await.unwrap();
+    assert!(facts.unread.is_none(), "{:?}", facts.unread);
+    assert_private(&serde_json::to_string(&facts.shown).unwrap());
+    let split_payment = call(&c, "money.bank_confirm", confirm).await;
+
+    refused(
+        &c,
+        "money.payment_record",
+        json!({"bank_line":single,"customer":customer,"amount_minor":2500}),
+        Code::NotFound,
+    )
+    .await;
+    let single_payment = call(
+        &c,
+        "money.payment_record",
+        json!({"bank_line":single,"invoice":third,"customer":customer,"amount_minor":2500}),
+    )
+    .await;
+
+    for payment in [split_payment, single_payment] {
+        assert_eq!(payment["fields"]["customer"], customer);
+        assert_eq!(payment["state"], "cleared");
+        let id = payment["id"].as_str().unwrap();
+        let check = call(&c, "money.document_check", json!({"id":id})).await;
+        assert_eq!(check["missing"], json!([]));
+        let html = c
+            .read(|db| {
+                let ws = c.workspace()?;
+                let payment = objects::load(db, ws, id)?;
+                paper::html(db, ws, &payment)
+            })
+            .unwrap();
+        assert!(html.contains(BUYER), "{html}");
+        for erased in [renamed, TAX_ID, REGION, EMAIL, STREET] {
+            assert!(!html.contains(erased), "{html}");
+        }
+    }
+    for id in [first, second, third] {
+        assert_eq!(call(&c, "objects.get", json!({"id":id})).await["state"], "paid");
+    }
+    refused(&c, "objects.get", json!({"id":customer}), Code::NotFound).await;
+    k.shutdown().await;
+}

@@ -57,35 +57,50 @@ pub async fn offer_accept(c: Ctx, v: Value) -> Result<Vec<Shown>> {
 }
 pub async fn payment_step(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let i: Step = parse(v)?;
-    let ws = c.workspace()?.to_string();
-    c.read(|db| {
-        let p = docs::load_typed(db, &ws, &i.id, "payment")?;
-        let cur = p.fields.get("amount").and_then(|a| a["currency"].as_str()).unwrap_or("INR").to_string();
-        let from = p.state.as_deref().and_then(PaymentMachine::parse);
-        let mut out = vec![Shown::new(
-            "Payment",
-            format!("{} from {}", field_money(&p.fields, "amount", &cur), customer(db, &ws, &p.fields)),
-        )];
-        out.extend(docs::text(&p.fields, "received_on").map(|d| Shown::new("Received", d)));
-        for (inv, minor) in payments::allocations(&p) {
-            out.push(Shown::new("Invoice", format!("{}, {}", named(db, &ws, &inv), amount(minor, &cur))));
-        }
-        out.extend(from.map(|s| Shown::new("It is now", PaymentMachine::explain(s))));
-        out.push(match i.event.as_str() {
-            "clear" => Shown::new("After your yes", "It counts as received, and settles its invoices."),
-            "bounce" => Shown::new("After your yes", "It counts as not received. Its invoices stay unpaid."),
-            "reverse" => {
-                payments::ensure_reversible(db, &ws, &i.id)?;
-                Shown::new(
-                    "After your yes",
-                    "It counts as recorded by mistake, and its invoices are open again. Chausar moves no money.",
-                )
+    let ws = c.workspace()?;
+    c.read(|db| payment_step_terms(db, ws, &i))
+}
+
+pub(crate) fn payment_step_terms(db: &Connection, ws: &str, i: &Step) -> Result<Vec<Shown>> {
+    let p = docs::load_typed(db, ws, &i.id, "payment")?;
+    let cur = p.fields.get("amount").and_then(|a| a["currency"].as_str()).unwrap_or("INR");
+    let from = p.state.as_deref().and_then(PaymentMachine::parse);
+    let mut out = vec![Shown::new(
+        "Payment",
+        format!("{} from {}", field_money(&p.fields, "amount", cur), customer(db, ws, &p.fields)),
+    )];
+    out.extend(docs::text(&p.fields, "received_on").map(|d| Shown::new("Received", d)));
+    for (inv, minor) in payments::allocations(&p) {
+        out.push(Shown::new("Invoice", format!("{}, {}", named(db, ws, &inv), amount(minor, cur))));
+    }
+    out.extend(from.map(|s| Shown::new("It is now", PaymentMachine::explain(s))));
+    let effect = match i.event.as_str() {
+        "clear" => Shown::new("After your yes", "It counts as received, and settles its invoices."),
+        "bounce" => Shown::new("After your yes", "It counts as not received. Its invoices stay unpaid."),
+        "reverse" => {
+            payments::ensure_reversible(db, ws, &i.id)?;
+            let linked = payments::linked_statement_lines(db, ws, &p)?;
+            for id in &linked {
+                let line = crate::money::reconcile::line(db, ws, id)?;
+                out.push(Shown::new(
+                    "Bank statement line",
+                    format!("{} · {} · {}", line.id, line.on_date, line.description),
+                ));
+                out.extend(line.reference.map(|reference| Shown::new("Bank reference", reference)));
             }
-            other => return Err(Error::invalid(format!("A payment has no step \"{other}\"."))),
-        });
-        out.extend(reason(&i));
-        Ok(out)
-    })
+            if !linked.is_empty() {
+                out.push(Shown::new("After your yes", "Released statement lines can be matched again."));
+            }
+            Shown::new(
+                "After your yes",
+                "It counts as recorded by mistake, and its invoices are open again. Chausar moves no money.",
+            )
+        }
+        other => return Err(Error::invalid(format!("A payment has no step \"{other}\"."))),
+    };
+    out.push(effect);
+    out.extend(reason(i));
+    Ok(out)
 }
 /// A plan as it bills: for whom, each line with its tax, the total, how often and until when.
 fn plan(db: &Connection, ws: &str, title: &str, f: &Fields) -> Result<Vec<Shown>> {

@@ -428,8 +428,15 @@ pub(super) fn open_line(db: &Connection, ws: &str, id: &str) -> Result<BankLine>
     Ok(line)
 }
 
-fn payment_input(line: &BankLine, i: ConfirmInput) -> PaymentInput {
-    PaymentInput {
+fn prepare_credit(
+    c: &Ctx,
+    db: &Connection,
+    ws: &str,
+    now: chausar_kernel::Ms,
+    line: &BankLine,
+    i: ConfirmInput,
+) -> Result<payments::PreparedPayment> {
+    let input = PaymentInput {
         amount: Amount { amount_minor: Some(line.amount_minor), amount: None },
         currency: Some(line.currency.clone()),
         method: Some("bank_transfer".into()),
@@ -439,7 +446,8 @@ fn payment_input(line: &BankLine, i: ConfirmInput) -> PaymentInput {
         reference: line.reference.clone().or_else(|| Some(line.description.chars().take(80).collect())),
         bank_line: Some(line.id.clone()),
         ..Default::default()
-    }
+    };
+    payments::prepare_with_bank_review(c, db, ws, now, input, i.review.as_deref())
 }
 
 fn expense_shown(line: &BankLine, i: &ConfirmInput) -> Result<Vec<Shown>> {
@@ -461,8 +469,7 @@ pub(crate) async fn confirm_shown(c: Ctx, v: serde_json::Value) -> Result<Vec<Sh
         let db = &snapshot;
         let line = open_line(db, ws, &i.line)?;
         if line.amount_minor > 0 {
-            receipts::check_review(db, ws, &line, i.review.as_deref())?;
-            return Ok(payments::prepare(&c, db, ws, c.k.now(), payment_input(&line, i))?.shown);
+            return Ok(prepare_credit(&c, db, ws, c.k.now(), &line, i)?.shown);
         }
         expense_shown(&line, &i)
     })
@@ -473,14 +480,7 @@ pub(crate) fn confirm(c: &Ctx, tx: &Tx, ws: &str, i: ConfirmInput) -> Result<Obj
     let line = open_line(tx, ws, &i.line)?;
     let tool = "money.bank_confirm";
     if line.amount_minor > 0 {
-        receipts::check_review(tx, ws, &line, i.review.as_deref())?;
-        return payments::save(
-            c,
-            tx,
-            ws,
-            payments::prepare(c, tx, ws, tx.now, payment_input(&line, i))?,
-            tool,
-        );
+        return payments::save(c, tx, ws, prepare_credit(c, tx, ws, tx.now, &line, i)?, tool);
     }
     payment_review::approved(c, tx, ws, tool, Some(&expense_shown(&line, &i)?))?;
     let made = payments::expense(

@@ -5,7 +5,7 @@ use super::reconcile::{self, BankLine, StatementSource};
 use crate::util::sha256_hex;
 use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::shown::Shown;
-use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, Tx};
+use chausar_kernel::{Actor, Code, Ctx, Error, Money, Op, Result, Tx};
 use rusqlite::{Connection, OptionalExtension};
 
 pub(crate) fn once(op: Op) -> Op {
@@ -87,20 +87,23 @@ impl Evidence {
         &self,
         db: &Connection,
         ws: &str,
-        amount: i64,
-        currency: &str,
+        received: &Money,
         date: &str,
         allocations: &[Allocation],
-    ) -> Result<()> {
+        review: Option<&str>,
+    ) -> Result<Vec<Shown>> {
         if let Self::Bank(line) = self {
-            if line.amount_minor != amount || line.currency != currency || line.on_date != date {
+            if line.amount_minor != received.minor
+                || line.currency != received.currency
+                || line.on_date != date
+            {
                 return Err(Error::invalid(
                     "The bank statement line must show the same amount received, currency and date.",
                 ));
             }
-            reconcile::check_new_payment(db, ws, line, allocations)?;
+            return reconcile::check_new_payment(db, ws, line, allocations, review);
         }
-        Ok(())
+        Ok(Vec::new())
     }
 
     pub(super) fn shown(&self) -> Vec<Shown> {

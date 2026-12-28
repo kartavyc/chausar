@@ -3,7 +3,12 @@
 //! the actual input with the type's own name, never field names or filters. Lookups that fail
 //! fall back to plainer words; this never errors.
 
-use crate::{money::docs, query::Query, types, util};
+use crate::{
+    money::{docs, payments},
+    objects::Object,
+    query::Query,
+    types, util,
+};
 use chausar_kernel::{Ctx, Facts, Money};
 use chrono::{Datelike, NaiveDate};
 use futures::future::BoxFuture;
@@ -40,6 +45,33 @@ fn payment_invoices(v: &Value) -> impl Iterator<Item = &str> {
     s(v, "invoice").into_iter().chain(
         v.get("allocations").and_then(Value::as_array).into_iter().flatten().filter_map(|a| s(a, "invoice")),
     )
+}
+
+pub(crate) fn payment_step_objects(
+    db: &Connection,
+    ws: &str,
+    payment: &Object,
+    event: Option<&str>,
+) -> chausar_kernel::Result<Vec<String>> {
+    let mut ids: Vec<_> = payments::allocations(payment).into_iter().map(|(invoice, _)| invoice).collect();
+    if event == Some("reverse") {
+        ids.extend(payments::linked_statement_lines(db, ws, payment)?);
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
+}
+
+pub(crate) fn refund_objects(
+    payment: Option<&Object>,
+    invoice: Option<&str>,
+    credit_note: Option<&str>,
+) -> Vec<String> {
+    let invoice = invoice.map(str::to_owned).or_else(|| match payments::allocations(payment?).as_slice() {
+        [(id, _)] => Some(id.clone()),
+        _ => None,
+    });
+    invoice.into_iter().chain(credit_note.map(str::to_owned)).collect()
 }
 
 fn words(k: &str) -> String {
@@ -391,7 +423,18 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
         "money.offer_save" => format!("Prepare an offer for {}", l.name(s(v, "customer"))),
         "money.offer_send" => format!("Mark {} as sent", l.name(id)),
         "money.offer_accept" => format!("Accept {}", l.name(id)),
-        "money.offer_step" | "money.order_step" | "money.recurring_step" | "money.payment_step" => {
+        "money.offer_step" | "money.order_step" | "money.recurring_step" => {
+            format!("{} {}", event(v), l.name(id))
+        }
+        "money.payment_step" => {
+            object_ids = id
+                .and_then(|id| {
+                    l.db(|db| {
+                        let payment = docs::load_typed(db, &ws, id, "payment")?;
+                        payment_step_objects(db, &ws, &payment, s(v, "event"))
+                    })
+                })
+                .unwrap_or_default();
             format!("{} {}", event(v), l.name(id))
         }
         "money.order_create" => format!("Record an order for {}", l.name(s(v, "customer"))),
@@ -444,15 +487,14 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
             }
         }
         "money.refund_record" => {
-            let payment = s(v, "payment");
-            let cur = payment
-                .and_then(|id| l.db(|db| docs::load_typed(db, &ws, id, "payment")))
-                .map(|p| crate::money::payments::currency_of_payment(&p))
-                .unwrap_or_else(|| l.currency());
+            let payment_id = s(v, "payment");
+            let payment = payment_id.and_then(|id| l.db(|db| docs::load_typed(db, &ws, id, "payment")));
+            object_ids = refund_objects(payment.as_ref(), s(v, "invoice"), s(v, "credit_note"));
+            let cur = payment.as_ref().map(payments::currency_of_payment).unwrap_or_else(|| l.currency());
             amount = serde_json::from_value::<crate::money::payments::Amount>(v.clone())
                 .ok()
                 .and_then(|a| Money::new(a.get(&cur, "amount refunded").ok()?, &cur).ok());
-            object_id = payment.map(str::to_string);
+            object_id = payment_id.map(str::to_string);
             format!("Refund {}", amount.as_ref().map(|m| m.display()).unwrap_or_else(|| "a payment".into()))
         }
         "money.expense_record" => {
