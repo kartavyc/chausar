@@ -323,6 +323,9 @@ pub fn alert_save(tx: &Tx, ws: &str, dashboard: &str, mut a: Alert) -> Result<Al
     if d.pages.iter().flat_map(|p| &p.widgets).any(|w| w.id == a.widget_id && w.kind == "records") {
         return Err(Error::invalid("A live table cannot trigger alerts."));
     }
+    if d.pages.iter().flat_map(|p| &p.widgets).any(|w| w.id == a.widget_id && w.kind == "chart") {
+        return Err(Error::invalid("A manually entered chart cannot trigger alerts."));
+    }
     if !matches!(a.op.as_str(), "gt" | "gte" | "lt" | "lte" | "eq") {
         return Err(Error::invalid("Compare with gt, gte, lt, lte or eq."));
     }

@@ -38,6 +38,7 @@ import { SourceRecords } from "./source-records";
 import { PrintTable } from "./print-content";
 import type { Column } from "@/kit/table";
 import { FileMarkdown } from "@/kit/markdown";
+import { ManualChart } from "./chart-editor";
 
 const WORDS = { ...MONEY, ...PEOPLE };
 
@@ -49,6 +50,7 @@ export function Widget({
   loading,
   presenting = false,
   printing = false,
+  editChart,
 }: {
   w: W;
   d: Dashboard;
@@ -56,6 +58,7 @@ export function Widget({
   loading: boolean;
   presenting?: boolean;
   printing?: boolean;
+  editChart?: () => void;
 }) {
   const l = w.layout ?? { x: 0, y: 0, w: 6, h: 3 };
   const s = useMemo(() => shapeWidget(w, data), [w, data]);
@@ -88,13 +91,15 @@ export function Widget({
           (s.as === "chart" || s.as === "stat" || (s.as === "note" && drill(w.query, {}))) && (
             <Drill key={d.version} title={t(w.title)} s={s} query={w.query} />
           )}
-        {!readOnly && <Options d={d} w={w} act={setDoing} />}
+        {!readOnly && <Options d={d} w={w} act={setDoing} editChart={editChart} />}
       </header>
       <div className="min-h-0 flex-1 overflow-auto">
         {data === undefined && loading ? (
           <Waiting rows={2} />
         ) : w.kind === "records" ? (
           <LiveTable w={w} data={data} presenting={readOnly} />
+        ) : w.kind === "chart" ? (
+          <ManualChart key={d.version} w={w} data={data} printing={printing} />
         ) : isPin(w) ? (
           <PinnedData w={w} data={data} presenting={readOnly} printing={printing} />
         ) : (
@@ -114,7 +119,17 @@ export function Widget({
 }
 
 /** What can be done to one widget. */
-function Options({ d, w, act }: { d: Dashboard; w: W; act: (a: "edit" | "watch" | "talk") => void }) {
+function Options({
+  d,
+  w,
+  act,
+  editChart,
+}: {
+  d: Dashboard;
+  w: W;
+  act: (a: "edit" | "watch" | "talk") => void;
+  editChart?: () => void;
+}) {
   const save = useAction("dashboards.save");
   const may = useMay("dashboards.save");
   const watch = useMay("dashboards.alert_save");
@@ -130,12 +145,12 @@ function Options({ d, w, act }: { d: Dashboard; w: W; act: (a: "edit" | "watch" 
       }
       items={[
         may &&
-          (w.kind !== "records" || (canQuery && canRead)) && {
+          (w.kind === "chart" ? !!editChart : w.kind !== "records" || (canQuery && canRead)) && {
             label: w.kind === "records" ? t("Edit live table") : t("Change it"),
-            onSelect: () => act("edit"),
+            onSelect: w.kind === "chart" ? editChart : () => act("edit"),
           },
         watch &&
-          w.kind !== "records" &&
+          !["records", "chart"].includes(w.kind) &&
           !isPin(w) && {
             label: t("Watch this number"),
             disabled: w.kind === "text",

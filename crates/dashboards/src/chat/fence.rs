@@ -1,7 +1,7 @@
 //! A text reply can contain several charts as well as private prose, other code
 //! and examples. Resolve exactly one closed block at the selected line. The
-//! caller supplies neither chart data nor Markdown, and a public report only
-//! ever prints the projected columns as escaped cells.
+//! pinning caller supplies neither chart data nor Markdown. Both pinned and
+//! manually entered charts project their columns as plain cells.
 
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -158,12 +158,33 @@ fn chart(language: &str, lines: Vec<&str>) -> Option<Value> {
     let flag = |k| if config.contains_key(k) { get(k).parse::<bool>().ok() } else { Some(false) };
     let (stacked, horizontal) = (flag("stacked")?, flag("horizontal")?);
     let kind = config.get("type").copied().unwrap_or(language).to_ascii_lowercase();
-    let kind = kind.as_str();
+    if language != "chart" && language != kind {
+        return None;
+    }
+    table(&kind, get("title"), get("unit"), stacked, horizontal, lines)
+}
+
+/// The dashboard editor supplies the chart settings separately from the cells.
+pub(crate) fn csv(kind: &str, unit: &str, stacked: bool, horizontal: bool, source: &str) -> Option<Value> {
+    if source.encode_utf16().count() > 48_000 || unit.encode_utf16().count() > 140 {
+        return None;
+    }
+    let lines = source.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>();
+    table(kind, "", unit, stacked, horizontal, lines.into_iter())
+}
+
+fn table<'a>(
+    kind: &str,
+    title: &str,
+    unit: &str,
+    stacked: bool,
+    horizontal: bool,
+    mut lines: impl ExactSizeIterator<Item = &'a str>,
+) -> Option<Value> {
     let labels = cells(lines.next()?)?;
     let x = labels.first()?.to_ascii_lowercase();
     if !(1..=366).contains(&lines.len())
         || !dimensions(kind, labels.len(), lines.len())
-        || (language != "chart" && language != kind)
         || (stacked && !matches!(kind, "bar" | "area"))
         || (horizontal && (kind != "bar" || stacked || labels.len() != 2))
         || labels.iter().any(String::is_empty)
@@ -197,7 +218,7 @@ fn chart(language: &str, lines: Vec<&str>) -> Option<Value> {
     }
     Some(json!({
         "type":"table", "columns":columns, "rows":rows,
-        "plot":{"kind":kind,"title":get("title"),"unit":get("unit"),"stacked":stacked,"horizontal":horizontal}
+        "plot":{"kind":kind,"title":title,"unit":unit,"stacked":stacked,"horizontal":horizontal}
     }))
 }
 

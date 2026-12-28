@@ -111,6 +111,8 @@ export const hi: Words = {
   "See what publishing would share": "देखें कि प्रकाशित करने से क्या साझा होगा",
   "Snapshot history": "स्नैपशॉट का इतिहास",
   "Snapshots can be daily or weekly.": "स्नैपशॉट रोज़ाना या साप्ताहिक हो सकते हैं।",
+  "Check the chart data and chart type.": "चार्ट के आँकड़े और उसका प्रकार जाँचें।",
+  "A manually entered chart cannot trigger alerts.": "हाथ से दर्ज किए गए चार्ट से सूचनाएँ नहीं भेजी जा सकतीं।",
   "Some widgets do not work yet, so nothing was saved.": "कुछ विजेट अभी काम नहीं करते, इसलिए कुछ नहीं सहेजा गया।",
   "Someone changed this dashboard since you opened it.": "आपके खोलने के बाद किसी ने यह डैशबोर्ड बदल दिया।",
   "Start from a template": "टेम्पलेट से शुरू करें",

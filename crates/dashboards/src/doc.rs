@@ -5,8 +5,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub const KINDS: &[&str] =
-    &["stat", "table", "records", "bar", "line", "area", "pie", "funnel", "list", "text", "goal", "queue"];
+pub const KINDS: &[&str] = &[
+    "stat", "table", "records", "bar", "line", "area", "pie", "funnel", "list", "text", "goal", "queue",
+    "chart",
+];
 /// Read operations a widget may call besides `objects.query`.
 pub const READ_OPS: &[&str] = &[
     "objects.query",
@@ -45,7 +47,7 @@ pub struct Widget {
     pub kind: String,
     pub title: String,
     /// An `objects.query` input (it has `type`), or `{op, input}` for a whitelisted read operation.
-    /// Text widgets have none.
+    /// Text and manually entered charts have none.
     #[serde(default)]
     pub query: Option<Value>,
     #[serde(default)]
@@ -206,6 +208,23 @@ pub async fn run(c: &Ctx, w: &Widget) -> Result<Value> {
     }
     if w.kind == "records" {
         return crate::records::read(c, w).await;
+    }
+    if w.kind == "chart" {
+        let invalid = || Error::invalid("Check the chart data and chart type.");
+        let text = |key: &str| w.options.get(key).and_then(Value::as_str);
+        let flag = |key: &str| w.options.get(key).map_or(Some(false), Value::as_bool);
+        if w.query.is_some() {
+            return Err(invalid());
+        }
+        let spec = crate::chat::fence::csv(
+            text("chart").ok_or_else(invalid)?,
+            text("unit").unwrap_or_default().trim(),
+            flag("stacked").ok_or_else(invalid)?,
+            flag("horizontal").ok_or_else(invalid)?,
+            text("csv").ok_or_else(invalid)?,
+        )
+        .ok_or_else(invalid)?;
+        return Ok(json!({"spec": spec}));
     }
     let Some((op, input)) = call_of(w)? else {
         return Ok(json!({"text": w.options.get("text").cloned().unwrap_or(Value::Null)}));

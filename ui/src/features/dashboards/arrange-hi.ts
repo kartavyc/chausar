@@ -1,13 +1,51 @@
 export const arrangeHi = {
-  "Adjust the card size or add a note.": "कार्ड का आकार बदलें या नोट जोड़ें।",
+  "Adjust the card size or add another card.": "कार्ड का आकार बदलें या दूसरा कार्ड जोड़ें।",
   "No cards on this page yet.": "इस पन्ने पर अभी कोई कार्ड नहीं है।",
-  "Use Arrange to add a note or move a card here. You can also pin a chart from Chat or add a live table from Records.":
-    "सजाएँ से नोट जोड़ें या कार्ड यहाँ लाएँ। चैट से चार्ट या रिकॉर्ड से लाइव तालिका भी जोड़ सकते हैं।",
-  "Add a note or move a card here from another page.": "नोट जोड़ें या दूसरे पन्ने से कोई कार्ड यहाँ लाएँ।",
+  "Use Arrange to add a chart or note. You can also pin a chart from Chat or add a live table from Records.":
+    "चार्ट या नोट जोड़ने के लिए ‘सजाएँ’ चुनें। चैट से चार्ट पिन कर सकते हैं या रिकॉर्ड से लाइव तालिका जोड़ सकते हैं।",
+  "Add a chart or note, or move a card here from another page.":
+    "चार्ट या नोट जोड़ें, या दूसरे पन्ने से कोई कार्ड यहाँ लाएँ।",
+  "Add chart": "चार्ट जोड़ें",
+  "Calendar heatmap": "कैलेंडर हीटमैप",
+  "Candlestick chart": "कैंडलस्टिक चार्ट",
+  "Chart data (CSV)": "चार्ट के आँकड़े (CSV)",
+  "Chart data can appear in shared snapshots and reports. Leave out private details.":
+    "चार्ट के आँकड़े साझा की गई प्रतियों और रिपोर्ट में दिख सकते हैं। निजी जानकारी न डालें।",
+  "Chart data is unavailable.": "चार्ट के आँकड़े उपलब्ध नहीं हैं।",
+  "Chart preview": "चार्ट की झलक",
+  "Check the chart data on {page}.": "{page} पर चार्ट के आँकड़े जाँचें।",
+  "Check the columns, rows and values for this chart type.": "इस प्रकार के चार्ट के लिए कॉलम, पंक्तियाँ और मान जाँचें।",
+  "Enter column headings on the first line. Separate values with commas, one row per line.":
+    "पहली पंक्ति में कॉलम के नाम लिखें। हर पंक्ति में मानों के बीच कॉमा लगाएँ।",
+  "Gantt chart": "गैंट चार्ट",
+  Gauge: "गेज",
+  "Horizontal bars": "आड़ी पट्टियाँ",
+  "Sankey diagram": "सैंकी आरेख",
+  "Scatter plot": "स्कैटर चार्ट",
+  "Stack series": "श्रृंखलाएँ एक के ऊपर एक दिखाएँ",
+  "Use a label column followed by one to five number columns.":
+    "पहले नाम का कॉलम रखें, फिर संख्याओं के एक से पाँच कॉलम रखें।",
+  "Use at most 48,000 characters of chart data.": "चार्ट के आँकड़े 48,000 वर्णों तक रखें।",
+  "Use a label column and a value column.": "एक कॉलम नाम का और एक मान का रखें।",
+  "Use value and target columns with one row. The target must be greater than zero.":
+    "एक पंक्ति में मान और लक्ष्य के कॉलम रखें। लक्ष्य शून्य से बड़ा होना चाहिए।",
+  "Use a label column and one to five number columns, with 3 to 12 rows.":
+    "नाम का एक कॉलम और संख्याओं के एक से पाँच कॉलम रखें। 3 से 12 पंक्तियाँ दें।",
+  "Use date (YYYY-MM-DD) and value columns.": "तारीख (YYYY-MM-DD) और मान के कॉलम रखें।",
+  "Use numeric X and Y columns. A third column can label each point.":
+    "X और Y के कॉलम में संख्याएँ रखें। तीसरे कॉलम में हर बिंदु का नाम दे सकते हैं।",
+  "Use date (YYYY-MM-DD), open, high, low and close columns in that order.":
+    "इस क्रम में कॉलम रखें — तारीख (YYYY-MM-DD), शुरुआती, सबसे बड़ा, सबसे छोटा और अंतिम मान।",
+  "Use task, start date and end date columns (YYYY-MM-DD). A fourth column can name the group.":
+    "काम, शुरू होने की तारीख और खत्म होने की तारीख (YYYY-MM-DD) के कॉलम रखें। चौथे कॉलम में समूह का नाम दे सकते हैं।",
+  "Use source, destination and value columns.": "स्रोत, गंतव्य और मान के कॉलम रखें।",
   "Add note": "नोट जोड़ें",
   "Add page": "पन्ना जोड़ें",
   "Another edit was saved. Your draft is still here. Save a separate dashboard in this workspace to keep both. Comments, alerts and shared links stay with the original.":
     "इस बीच एक और बदलाव सहेजा गया है। आपका मसौदा यहाँ है। दोनों रखने के लिए इसी कार्यस्थान में अलग डैशबोर्ड सहेजें। टिप्पणियाँ, सूचनाएँ और साझा लिंक मूल डैशबोर्ड पर ही रहेंगे।",
+  "Another edit was saved. Reopen the dashboard to make changes with the current reviewer access.":
+    "इस बीच एक और बदलाव सहेजा गया है। समीक्षकों की मौजूदा पहुँच के साथ बदलाव करने के लिए डैशबोर्ड फिर से खोलें।",
+  "This dashboard is limited to named reviewers.": "यह डैशबोर्ड सिर्फ़ चुने हुए समीक्षक देख सकते हैं।",
   "Arrange dashboard": "डैशबोर्ड सजाएँ",
   Arrange: "सजाएँ",
   "Arranged dashboard": "डैशबोर्ड सजाया",

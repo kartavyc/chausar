@@ -207,8 +207,8 @@ fn details(d: &Value, op: &str) -> String {
     "<p class=muted>This widget has no printable summary.</p>".into()
 }
 
-/// A public copy contains only the visible headings and cells, never chat identifiers.
-fn pinned(w: &Widget, data: &Value) -> String {
+/// A fixed chart or table contains only the visible headings and cells.
+fn fixed_data(w: &Widget, data: &Value) -> String {
     let spec = &data["spec"];
     let mut columns = Vec::new();
     let (headers, rows) = if let Some(x) = spec["x"].as_str() {
@@ -222,14 +222,19 @@ fn pinned(w: &Widget, data: &Value) -> String {
             columns.push((key, label));
         }
     }
-    let mut html = String::from("<p class=muted>Fixed figures from chat");
-    if let Some(time) = data["created_at"].as_i64().and_then(chrono::DateTime::from_timestamp_millis) {
-        html.push_str(&format!(" · {}", time.format("%Y-%m-%d %H:%M UTC")));
+    let mut html = String::new();
+    if crate::chat::pinned(w) {
+        html.push_str("<p class=muted>Fixed figures from chat");
+        if let Some(time) = data["created_at"].as_i64().and_then(chrono::DateTime::from_timestamp_millis) {
+            html.push_str(&format!(" · {}", time.format("%Y-%m-%d %H:%M UTC")));
+        }
+        if let Some(unit) = w.options.get("unit").and_then(Value::as_str).filter(|u| !u.is_empty()) {
+            html.push_str(&format!(" · {}", esc(unit)));
+        }
+        html.push_str("</p>");
+    } else if let Some(unit) = spec["plot"]["unit"].as_str().filter(|u| !u.is_empty()) {
+        html.push_str(&format!("<p class=muted>{}</p>", esc(unit)));
     }
-    if let Some(unit) = w.options.get("unit").and_then(Value::as_str).filter(|u| !u.is_empty()) {
-        html.push_str(&format!(" · {}", esc(unit)));
-    }
-    html.push_str("</p>");
     let values = spec[rows].as_array().map(Vec::as_slice).unwrap_or_default();
     if let Some(figure) = charts::figure(spec, &columns, values) {
         html.push_str(&figure);
@@ -261,7 +266,7 @@ fn widget(w: &Widget, data: Option<&Value>) -> String {
         Some(d) if d.get("error").is_some() => {
             format!("<p class=muted>Could not load: {}</p>", esc(d["error"].as_str().unwrap_or("")))
         }
-        Some(d) if crate::chat::pinned(w) => pinned(w, d),
+        Some(d) if w.kind == "chart" || crate::chat::pinned(w) => fixed_data(w, d),
         Some(d) if w.kind == "text" => format!("<p>{}</p>", esc(d["text"].as_str().unwrap_or(""))),
         Some(d) => {
             let op = w.query.as_ref().and_then(|q| q["op"].as_str()).unwrap_or_default();

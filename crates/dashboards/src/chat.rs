@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
-mod fence;
+pub(super) mod fence;
 
 pub const OP: &str = "dashboards.chat_data";
 

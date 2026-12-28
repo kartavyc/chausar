@@ -253,7 +253,7 @@ function MetricDisplay({ metrics }: { metrics: Metric[] }) {
 
 // Send only the figures the page presents. Omit source records, keys, notes and customer lists.
 function figures(w: Card, input: unknown) {
-  if (isPin(w) || w.kind === "records") return null;
+  if (isPin(w) || w.kind === "records" || w.kind === "chart") return null;
   const s = shapeWidget(w, input);
   switch (s.as) {
     case "stat":
@@ -314,7 +314,9 @@ export function Question({
   });
   if (!enabled) return null;
   const review = route.error ? undefined : route.data;
-  const hasFigures = page.widgets?.some((w) => !isPin(w) && !["text", "records", "report"].includes(w.kind));
+  const hasFigures = page.widgets?.some(
+    (w) => !isPin(w) && !["text", "records", "report", "chart"].includes(w.kind),
+  );
   if (!hasFigures && !review?.conversation_id && !context) return null;
   const open = () => {
     if (!review) return;

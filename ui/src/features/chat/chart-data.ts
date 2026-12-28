@@ -2,7 +2,7 @@
  * Numeric columns use internal keys. The label column keeps its heading for CSV output.
  * A malformed value invalidates the preview rather than becoming a zero.
  */
-const kinds = [
+export const chartKinds = [
   "bar",
   "line",
   "area",
@@ -16,7 +16,7 @@ const kinds = [
   "gantt",
   "sankey",
 ] as const;
-type Kind = (typeof kinds)[number];
+type Kind = (typeof chartKinds)[number];
 export type ChartData = {
   kind: Kind;
   title: string;
@@ -27,7 +27,8 @@ export type ChartData = {
   horizontal: boolean;
 };
 export const isChartLanguage = (language: string) =>
-  language === "chart" || kinds.some((kind) => language === kind);
+  language === "chart" || chartKinds.some((kind) => language === kind);
+export const chartSourceLimit = 48000;
 
 function fields(line: string) {
   const cells: string[] = [];
@@ -94,11 +95,8 @@ function validDimensions(kind: Kind, n: number, count: number) {
 }
 
 export function readChart(language: string, source: string): ChartData | null {
-  if (!isChartLanguage(language) || source.length > 48000) return null;
-  const lines = source
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  if (!isChartLanguage(language) || source.length > chartSourceLimit) return null;
+  const lines = chartLines(source);
   if (lines.length > 372) return null;
   const config = new Map<string, string>();
   while (lines.length) {
@@ -110,6 +108,33 @@ export function readChart(language: string, source: string): ChartData | null {
     config.set(key, value);
     lines.shift();
   }
+  return readTable(language, config, lines);
+}
+
+function chartLines(source: string) {
+  return source
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/** The dashboard editor already has controls for the chart settings. */
+export function readChartTable(
+  kind: Kind,
+  source: string,
+  { title, unit, stacked, horizontal }: Pick<ChartData, "title" | "unit" | "stacked" | "horizontal">,
+): ChartData | null {
+  if (source.length > chartSourceLimit || unit.length > 140) return null;
+  const config = new Map([
+    ["title", title],
+    ["unit", unit],
+    ["stacked", String(stacked)],
+    ["horizontal", String(horizontal)],
+  ]);
+  return readTable(kind, config, chartLines(source));
+}
+
+function readTable(language: string, config: Map<string, string>, lines: string[]): ChartData | null {
   const header = fields(lines.shift() ?? "");
   if (!header || !lines.length || lines.length > 366) return null;
   const rows: string[][] = [];
@@ -128,7 +153,7 @@ export function checkedChart(
   rows: string[][],
 ): ChartData | null {
   const type = config.get("type")?.toLowerCase() ?? language;
-  const kind = kinds.find((k) => k === type);
+  const kind = chartKinds.find((k) => k === type);
   if (!kind || (language !== "chart" && language !== kind)) return null;
   const flags = ["stacked", "horizontal"];
   if (flags.some((k) => config.has(k) && !["true", "false"].includes(config.get(k)!))) return null;

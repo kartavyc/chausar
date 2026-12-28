@@ -276,9 +276,9 @@ async fn take(c: &Ctx, id: &str, timer: Option<(&str, i64)>) -> Result<Option<st
     let mut d = c.read(|db| {
         if timer.is_some() { store::get(db, c.k.now(), &ws, id) } else { reviewers::read(c, db, id) }
     })?;
-    // Scheduled history never reads or retains replies.
+    // Number history does not retain fixed charts, replies or live record tables.
     for p in &mut d.pages {
-        p.widgets.retain(|w| !chat::pinned(w) && w.kind != "records");
+        p.widgets.retain(|w| !chat::pinned(w) && !matches!(w.kind.as_str(), "records" | "chart"));
     }
     let data = data(c, &d, None).await?;
     let alerts = c.read(|db| store::alerts(db, &ws, id))?;
@@ -432,7 +432,7 @@ impl Module for Dashboards {
             |c: Ctx, i: Save| async move {
                 let ws = c.workspace()?.to_string();
                 let prior = match (i.id.as_deref(),i.version) {
-                    (Some(id),Some(version)) if i.pages.iter().flat_map(|p| &p.widgets).any(|w|chat::pinned(w) || w.kind=="records" || w.kind=="report") => {
+                    (Some(id),Some(version)) if i.pages.iter().flat_map(|p| &p.widgets).any(|w|chat::pinned(w) || matches!(w.kind.as_str(), "records" | "report" | "chart")) => {
                         let saved = c.read(|db|reviewers::read(&c,db,id))?;
                         if saved.version!=version {
                             return Err(Error::conflict("Someone changed this dashboard since you opened it.")

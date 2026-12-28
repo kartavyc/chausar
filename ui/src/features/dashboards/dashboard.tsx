@@ -6,7 +6,7 @@ import { ReportView } from "./report-view";
 import { ReportActions, ReportEditor, type ReportDraft, useReportAccess } from "./report-editor";
 import { SwitchDashboard } from "./library";
 import { SavedNumbers } from "./history";
-import { Arrange } from "./arrange";
+import { Arrange, ArrangeEditor } from "./arrange";
 import { useBoardData } from "./board-data";
 import { liveTables, privateTableNote } from "./records";
 import { RefreshCw, MoreHorizontal, FilePlus2, ChartColumn } from "lucide-react";
@@ -81,7 +81,7 @@ function Regular({ id }: { id: string }) {
 
 function tracksFigures(d: Dashboard) {
   return d.pages.some((p) =>
-    p.widgets?.some((w) => !isPin(w) && w.kind !== "records" && w.kind !== "text" && w.kind !== "report"),
+    p.widgets?.some((w) => !isPin(w) && !["records", "text", "report", "chart"].includes(w.kind)),
   );
 }
 
@@ -95,6 +95,8 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
   const page = d.pages.find((p) => p.id === chosen) ?? d.pages[0];
   const report = reportOf(page);
   const [draft, edit] = useState<ReportDraft>();
+  const [arranging, setArranging] = useState<{ base: Dashboard; page?: string; card?: string }>();
+  const arrange = (card?: string) => setArranging({ base: d, page: page?.id, card });
   const rights = useReportAccess();
   const online = useStatus().state === "online";
   const saved = (id: string) => {
@@ -106,22 +108,12 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
   const canBuild = useRecordPage();
   const records = canBuild && d.pages.length < 20;
   const add = rights.edit && online && d.pages.length < 20;
-  const fixed = page?.widgets?.length && page.widgets.every(isPin);
+  const fixed = page?.widgets?.length && page.widgets.every((w) => w.kind === "chart" || isPin(w));
   const [presenting, present] = useState(false);
   const [history, showHistory] = useState(false);
   const dynamic = tracksFigures(d);
   const data = useBoardData(d, page);
   const pageOptions = d.pages.map((p) => ({ value: p.id ?? "", label: t(p.title) }));
-  const arrange = (
-    <Arrange
-      d={d}
-      page={page?.id}
-      onSaved={(id) => {
-        refresh();
-        setPage(id);
-      }}
-    />
-  );
   return (
     <Page
       title={t(d.title)}
@@ -129,7 +121,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
       up={{ to: "/dashboards", label: t("Dashboards") }}
       actions={
         <>
-          {arrange}
+          <Arrange open={() => arrange()} />
           <IconButton
             icon={RefreshCw}
             label={t("Refresh dashboard")}
@@ -205,6 +197,19 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
         )
       }
     >
+      {arranging && can("dashboards.save") && (
+        <ArrangeEditor
+          base={arranging.base}
+          current={d}
+          initial={arranging.page}
+          card={arranging.card}
+          close={() => setArranging(undefined)}
+          saved={(id) => {
+            refresh();
+            setPage(id);
+          }}
+        />
+      )}
       {canBuild && building && (
         <RecordPage
           dashboard={d}
@@ -228,7 +233,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
           {can("dashboards.save") && (
             <p className="mt-1">
               {t(
-                "Use Arrange to add a note or move a card here. You can also pin a chart from Chat or add a live table from Records.",
+                "Use Arrange to add a chart or note. You can also pin a chart from Chat or add a live table from Records.",
               )}
             </p>
           )}
@@ -267,6 +272,7 @@ function Board({ d, refresh }: { d: Dashboard; refresh: () => void }) {
                 w={w}
                 data={data.error ? undefined : data.data?.[w.id ?? ""]}
                 loading={data.isPending}
+                editChart={() => arrange(w.id)}
               />
             ))}
           </div>

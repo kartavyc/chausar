@@ -10,7 +10,15 @@ const color = (i: number) => "var(--c" + (1 + (i % 5)) + ")";
 const short = (s: string) => (s.length > 18 ? s.slice(0, 17) + "…" : s);
 
 /** The same underlying data remains available, even if a plot can't be drawn. */
-export function SpecialPlot({ chart, presenting = false }: { chart: ChartData; presenting?: boolean }) {
+export function SpecialPlot({
+  chart,
+  presenting = false,
+  exact = false,
+}: {
+  chart: ChartData;
+  presenting?: boolean;
+  exact?: boolean;
+}) {
   const { kind, rows, header, title } = chart;
   const quote = use(AddQuote);
   const [show, set] = useState(false);
@@ -24,7 +32,9 @@ export function SpecialPlot({ chart, presenting = false }: { chart: ChartData; p
   const table = {
     type: "table",
     columns: header.map((label, i) => ({ label, key: "c" + i, numeric: numeric(i) })),
-    rows: rows.map((row) => Object.fromEntries(row.map((v, i) => ["c" + i, numeric(i) ? Number(v) : v]))),
+    rows: rows.map((row) =>
+      Object.fromEntries(row.map((v, i) => ["c" + i, !exact && numeric(i) ? Number(v) : v])),
+    ),
   };
   return (
     <>

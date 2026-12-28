@@ -2,15 +2,16 @@ import type { Dashboard, Layout, Widget } from "@/contracts";
 
 export type Draft = Pick<Dashboard, "title" | "pages"> & { page: number; card: number };
 
-export function start(d: Dashboard, pageId?: string): Draft {
+export function start(d: Dashboard, pageId?: string, cardId?: string): Draft {
+  const page = Math.max(
+    0,
+    d.pages.findIndex((p) => p.id === pageId),
+  );
   return {
     title: d.title,
     pages: d.pages,
-    page: Math.max(
-      0,
-      d.pages.findIndex((p) => p.id === pageId),
-    ),
-    card: 0,
+    page,
+    card: cardId ? Math.max(0, d.pages[page]?.widgets?.findIndex((w) => w.id === cardId) ?? 0) : 0,
   };
 }
 
@@ -71,11 +72,13 @@ export function setCard(s: Draft, patch: Partial<Widget>): Draft {
   );
 }
 
-export function addNote(s: Draft, note: Widget): Draft {
+export function addCard(s: Draft, card: Widget): Draft {
   const items = s.pages[s.page]?.widgets ?? [];
   if (items.length >= 40) return s;
-  return replace(s, [...items, note], items.length);
+  return replace(s, [...items, card], items.length);
 }
+
+export { addCard as addNote };
 
 export function toPage(s: Draft, target: number): Draft {
   const items = s.pages[s.page]?.widgets ?? [];

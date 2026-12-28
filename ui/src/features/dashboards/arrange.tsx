@@ -18,56 +18,43 @@ import { Button, Dialog, ErrorNote, Field, IconButton, Input, Select, Textarea, 
 import { useMay } from "@/shell/role";
 import { useNarrow } from "@/shell/layout";
 import { go } from "@/shell/router";
-import { type Draft, addNote, movePage, reorder, setCard, start, toPage } from "./layout";
+import { type Draft, addCard, movePage, reorder, setCard, start, toPage } from "./layout";
+import { ChartFields, chartDraft } from "./chart-editor";
 
 type Edit = (draft: Draft, field?: string) => void;
 const label = (name: string) => (name.trim() ? t(name) : t("Untitled"));
 const note = (w: Widget) => (typeof w.options?.text === "string" ? w.options.text : "");
 
-export function Arrange({
-  d,
-  page,
-  onSaved,
-}: {
-  d: Dashboard;
-  page?: string;
-  onSaved: (id: string) => void;
-}) {
-  const [base, open] = useState<Dashboard>();
+export function Arrange({ open }: { open: () => void }) {
   const narrow = useNarrow();
   const may = useMay("dashboards.save");
   if (!may) return null;
-  return (
-    <>
-      {narrow ? (
-        <IconButton icon={Grid2X2} label={t("Arrange")} onClick={() => open(d)} />
-      ) : (
-        <Button icon={Grid2X2} size="sm" onClick={() => open(d)}>
-          {t("Arrange")}
-        </Button>
-      )}
-      {base && (
-        <Editor base={base} current={d} initial={page} close={() => open(undefined)} saved={onSaved} />
-      )}
-    </>
+  return narrow ? (
+    <IconButton icon={Grid2X2} label={t("Arrange")} onClick={open} />
+  ) : (
+    <Button icon={Grid2X2} size="sm" onClick={open}>
+      {t("Arrange")}
+    </Button>
   );
 }
 
-function Editor({
+export function ArrangeEditor({
   base,
   current,
   initial,
+  card,
   close,
   saved,
 }: {
   base: Dashboard;
   current: Dashboard;
   initial?: string;
+  card?: string;
   close: () => void;
   saved: (page: string) => void;
 }) {
   const [history, set] = useState<{ draft: Draft; past: Draft[]; field?: string }>(() => ({
-    draft: start(base, initial),
+    draft: start(base, initial, card),
     past: [],
   }));
   const { draft: s, past } = history;
@@ -96,9 +83,9 @@ function Editor({
     });
   const removePage = () =>
     update({ ...s, pages: s.pages.filter((_, i) => i !== s.page), page: Math.max(0, s.page - 1), card: 0 });
-  const create = () =>
+  const createNote = () =>
     update(
-      addNote(s, {
+      addCard(s, {
         id: crypto.randomUUID(),
         kind: "text",
         title: t("Next steps"),
@@ -106,18 +93,34 @@ function Editor({
         options: { text: "" },
       }),
     );
+  const createChart = () =>
+    update(
+      addCard(s, {
+        id: crypto.randomUUID(),
+        kind: "chart",
+        title: t("Chart"),
+        layout: { x: 0, y: 0, w: 6, h: 5 },
+        options: { chart: "bar", csv: "" },
+      }),
+    );
   const title = s.title.trim();
   const invalidPage = s.pages.find((p) => !p.title.trim() || p.widgets?.some((w) => !w.title.trim()));
-  const cannotCopy = changed && hasReports(base);
+  const invalidChart = s.pages.find((p) => p.widgets?.some((w) => w.kind === "chart" && !chartDraft(w)));
+  const restricted = !!(base.restricted || current.restricted);
+  const cannotCopy = changed && (hasReports(base) || restricted);
   const why = cannotCopy
-    ? t("Report pages cannot be copied here.")
+    ? restricted
+      ? t("This dashboard is limited to named reviewers.")
+      : t("Report pages cannot be copied here.")
     : !past.length
       ? t("Make a change first")
       : !title || new TextEncoder().encode(title).length > 200
         ? t("Use a shorter, nonempty dashboard name.")
         : invalidPage
           ? t("Check the page and card names on {page}.", { page: label(invalidPage.title) })
-          : undefined;
+          : invalidChart
+            ? t("Check the chart data on {page}.", { page: label(invalidChart.title) })
+            : undefined;
   const commit = () => {
     if (save.isPending || why) return;
     save.mutate(
@@ -181,13 +184,17 @@ function Editor({
       <fieldset disabled={save.isPending} className="flex min-w-0 flex-col gap-3 text-sm">
         {changed && (
           <p role="alert" className="rounded-md bg-inner p-3">
-            {cannotCopy
+            {restricted
               ? t(
-                  "Another edit was saved. Close this editor and reopen the dashboard before rearranging reports.",
+                  "Another edit was saved. Reopen the dashboard to make changes with the current reviewer access.",
                 )
-              : t(
-                  "Another edit was saved. Your draft is still here. Save a separate dashboard in this workspace to keep both. Comments, alerts and shared links stay with the original.",
-                )}
+              : cannotCopy
+                ? t(
+                    "Another edit was saved. Close this editor and reopen the dashboard before rearranging reports.",
+                  )
+                : t(
+                    "Another edit was saved. Your draft is still here. Save a separate dashboard in this workspace to keep both. Comments, alerts and shared links stay with the original.",
+                  )}
           </p>
         )}
         {save.error && save.error.code !== "conflict" && <ErrorNote error={save.error} />}
@@ -231,8 +238,16 @@ function Editor({
           <Button size="sm" icon={Plus} disabled={s.pages.length >= 20} onClick={addPage}>
             {t("Add page")}
           </Button>
-          <Button size="sm" icon={FileText} disabled={!!report || cards.length >= 40} onClick={create}>
+          <Button size="sm" icon={FileText} disabled={!!report || cards.length >= 40} onClick={createNote}>
             {t("Add note")}
+          </Button>
+          <Button
+            size="sm"
+            icon={ChartColumn}
+            disabled={!!report || cards.length >= 40}
+            onClick={createChart}
+          >
+            {t("Add chart")}
           </Button>
         </div>
         {report ? (
@@ -252,12 +267,12 @@ function Editor({
               />
               <p className="mt-2 text-xs text-mute">
                 {cards.length === 1
-                  ? t("Adjust the card size or add a note.")
+                  ? t("Adjust the card size or add another card.")
                   : cards.length
                     ? t(
                         "Choose a card to edit. Drag cards or use the arrows to reorder. Phones show cards in this order.",
                       )
-                    : t("Add a note or move a card here from another page.")}
+                    : t("Add a chart or note, or move a card here from another page.")}
               </p>
             </div>
             {active && <Inspector key={active.id} s={s} w={active} update={update} choices={choices} />}
@@ -429,6 +444,12 @@ function Inspector({
             {t("Notes can appear in shared snapshots and reports. Leave out private details.")}
           </p>
         </>
+      )}
+      {w.kind === "chart" && (
+        <ChartFields
+          w={w}
+          change={(options, field) => update(setCard(s, { options }), field && `${w.id}:${field}`)}
+        />
       )}
       {choices.length > 1 && (
         <Field label={t("Move to page")}>
