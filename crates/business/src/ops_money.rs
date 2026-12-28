@@ -11,7 +11,7 @@ use crate::money::{calc, render};
 use crate::objects::{self, Object};
 use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::{
-    Actor, Code, Ctx, Dispatch, Effect, Error, Facts, Machine, Money, Ms, Op, Receipt, Result, Setup, Tx,
+    Actor, Ctx, Dispatch, Effect, Error, Facts, Machine, Money, Ms, Op, Receipt, Result, Setup, Tx,
 };
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -627,11 +627,7 @@ pub fn register(st: &mut Setup) {
         payment_review::once(Op::write("money.payment_record", "Record a payment received"))
             .facts_in(crate::says::of("money.payment_record"))
             .shows_or(payments::record_shown)
-            .describe("Records money already received against one invoice or split across several. Tax deducted at source settles too. A cheque waits until cleared. Agents must give the evidence: the bank statement line, or the id of the message or file that shows it. Undo with money.payment_step reverse.")
-            .facts(|v| {
-                let amount = v.get("amount_minor").and_then(Value::as_i64).zip(v.get("currency").and_then(Value::as_str)).and_then(|(n, c)| Money::new(n, c).ok());
-                Facts { amount, ..about(s(v, "invoice"), "Record a payment received".into()) }
-            }),
+            .describe("Records money already received against one invoice or split across several. Tax deducted at source settles too. A cheque waits until cleared. For owner review, agents must give an unused bank statement line or the id of a message or file that shows the payment. Undo with money.payment_step reverse."),
         |c: Ctx, i: PaymentInput| async move {
             let ws = c.workspace()?;
             c.write(|tx| payments::record(&c, tx, ws, i))
@@ -661,8 +657,7 @@ pub fn register(st: &mut Setup) {
         payment_review::once(Op::write("money.refund_record", "Record a refund paid back"))
             .facts_in(crate::says::of("money.refund_record"))
             .shows_or(payments::refund_shown)
-            .describe("Records money already returned to a customer. Chausar does not move the money.")
-            .facts(|v| about(s(v, "payment"), "Record a refund".into())),
+            .describe("Records money already returned to a customer. Chausar does not move the money."),
         |c: Ctx, i: RefundInput| async move {
             let ws = c.workspace()?.to_string();
             c.write(|tx| payments::refund(&c, tx, &ws, i))
@@ -770,8 +765,7 @@ pub fn register(st: &mut Setup) {
         payment_review::once(Op::write("money.bank_confirm", "Confirm a bank line"))
             .facts_in(crate::says::of("money.bank_confirm"))
             .shows_or(reconcile::confirm_shown)
-            .describe("Records the payment (or the expense, for money out) for a statement line and marks it matched.")
-            .facts(|v| about(s(v, "invoice"), "Match a bank line".into())),
+            .describe("Records the payment (or the expense, for money out) for a statement line and marks it matched."),
         |c: Ctx, i: ConfirmInput| async move {
             let ws = c.workspace()?.to_string();
             let out: Object = c.write(|tx| reconcile::confirm(&c, tx, &ws, i))?;

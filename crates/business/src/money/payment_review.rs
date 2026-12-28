@@ -5,7 +5,7 @@ use crate::util::sha256_hex;
 use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::shown::Shown;
 use chausar_kernel::{Actor, Code, Ctx, Error, Op, Result, Tx};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension};
 
 pub(crate) fn once(op: Op) -> Op {
     op.owners_yes("The owner reviews each payment change.").fixed_approval()
@@ -136,13 +136,16 @@ fn document(db: &Connection, ws: &str, id: &str) -> Result<Option<Vec<Shown>>> {
             .query_row(
                 "SELECT version, sha256, size FROM files WHERE workspace_id=?1 AND id=?2",
                 [ws, id],
-                |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, u64>(2)?)),
+                |r| Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)),
             )
             .optional()?
     {
         let path = chausar_files::store::copyable_revision(db, ws, id, version, &hash)?;
         return Ok(path.filter(|_| size > 0).map(|path| {
-            vec![Shown::new("Evidence file", format!("{id} · {path}")), Shown::file(&path, size, &hash)]
+            vec![
+                Shown::new("Evidence file", format!("{id} · {path}")),
+                Shown::file(&path, size.unsigned_abs(), &hash),
+            ]
         }));
     }
     if has_table(db, "inbox_messages")?

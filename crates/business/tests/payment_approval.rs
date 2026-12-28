@@ -205,11 +205,20 @@ async fn edited_evidence_and_an_approval_for_another_installment_cannot_be_reuse
 
 #[tokio::test]
 async fn evidence_withdrawn_as_approval_is_saved_cannot_be_posted() {
-    let (k, me, bot) = bench(Autonomy::Autonomous).await;
+    let (k, me, _) = bench(Autonomy::Autonomous).await;
+    let flow = k.ctx(
+        Actor::Workflow {
+            workflow_id: "wf_payment_test".into(),
+            run_id: "run_payment_test".into(),
+            step: Some("book".into()),
+            reach: None,
+        },
+        Some(me.workspace().unwrap()),
+    );
     let invoice = issue_invoice(&me).await;
     let file = proof(&me, "withheld.txt", "Synthetic receipt pending review.").await;
     let a = request(
-        &bot,
+        &flow,
         RECORD,
         json!({"invoice":invoice, "amount_minor":25_000, "evidence":file,
         "reference":"withdraw proof during approval"}),
@@ -226,12 +235,12 @@ async fn evidence_withdrawn_as_approval_is_saved_cannot_be_posted() {
     k.shutdown().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn bank_confirmation_and_recording_share_the_same_single_use_line() {
     let (k, me, bot) = bench(Autonomy::Autonomous).await;
     let invoice = issue_invoice(&me).await;
     let imported = ok(&me, "money.bank_import", json!({
-        "csv":"Txn Date,Narration,Ref No,Debit,Credit\n06/01/2026,Installment A,TESTA,,250.00\n06/01/2026,Installment B,TESTB,,250.00\n06/01/2026,Debit fixture,TESTC,250.00,\n"
+            "csv":"Txn Date,Narration,Ref No,Debit,Credit\n06/01/2026,Installment A,TESTA,,250.00\n06/01/2026,Installment B,TESTB,,250.00\n06/01/2026,Debit fixture,TESTC,250.00,\n06/01/2026,Concurrent installment,TESTD,,250.00\n"
     })).await;
     let lines = imported["lines"].as_array().unwrap();
     let line = |reference: &str| lines.iter().find(|l| l["reference"] == reference).unwrap()["id"].clone();
@@ -265,6 +274,19 @@ async fn bank_confirmation_and_recording_share_the_same_single_use_line() {
     assert_eq!(payment_count(&me), 2);
     let matched = ok(&me, "money.bank_lines", json!({"state":"matched"})).await;
     assert_eq!(matched.as_array().unwrap().len(), 2);
+
+    let concurrent = line("TESTD");
+    let spawn = |tool: &'static str, input: Value| {
+        let ctx = me.clone();
+        tokio::spawn(async move { ctx.call(tool, input).await })
+    };
+    let direct = spawn(RECORD, json!({"bank_line":concurrent,"amount_minor":25_000}));
+    let match_line = spawn(CONFIRM, json!({"line":concurrent}));
+    let (direct, match_line) = tokio::join!(direct, match_line);
+    let results = [direct.unwrap(), match_line.unwrap()];
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "{results:?}");
+    assert_eq!(results.iter().find_map(|r| r.as_ref().err()).unwrap().code, Code::NotAllowedNow);
+    assert_eq!(payment_count(&me), 3);
     k.shutdown().await;
 }
 

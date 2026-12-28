@@ -11,7 +11,7 @@ use chausar_kernel::{Code, Ctx, Error, Op, RecordStage, Result, Setup};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 
 const CREATE: &str = "objects.customer_create";
