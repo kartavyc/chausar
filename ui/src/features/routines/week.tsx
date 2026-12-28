@@ -8,6 +8,7 @@ import { openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
 import { downloadSchedule } from "./calendar";
+import { CalendarFeed } from "./calendar-feed";
 import { EditRoutine } from "./edit";
 import { ScheduleTimezone, useScheduleClock } from "./timezone";
 import { dayReader, proposedTime, shift, weekOf } from "./week-days";
@@ -256,6 +257,7 @@ export function Week() {
                 </span>
               </div>
             )}
+            {owner && <CalendarFeed />}
           </>
         )}
       </Load>

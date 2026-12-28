@@ -2,6 +2,14 @@ import type { Words } from "../../said-match";
 
 /** What the server crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check this workspace’s calendar subscription": "इस कार्यस्थल की कैलेंडर सदस्यता जाँचें",
+  "Manage this workspace’s calendar subscription": "इस कार्यस्थल की कैलेंडर सदस्यता सँभालें",
+  "Show the private calendar link": "कैलेंडर का निजी लिंक दिखाएँ",
+  "Only the owner on this computer can manage calendar links.":
+    "कैलेंडर लिंक सिर्फ़ इस कंप्यूटर पर मौजूद मालिक सँभाल सकते हैं।",
+  "The calendar link changed. Check it again.": "कैलेंडर का लिंक बदल गया है। इसे फिर जाँचें।",
+  "Open an active workspace on the local engine to use a calendar link.":
+    "कैलेंडर लिंक के लिए इस कंप्यूटर के इंजन पर कोई सक्रिय कार्यस्थल खोलें।",
   "Routine buttons you approved work with a private chat on this engine.":
     "आपके मंज़ूर किए हुए रूटीन के बटन इस इंजन की निजी चैट में काम करते हैं।",
   "See chat colours in this workspace": "इस कार्यक्षेत्र में चैट के रंग देखें",

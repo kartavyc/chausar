@@ -70,6 +70,7 @@ impl Module for Workflows {
         engine::jobs::register(s);
         trigger::register(s);
         routines::register(s);
+        s.provide(std::sync::Arc::new(chausar_server::RoutineCalendar(routines::week::calendar::document)));
     }
     async fn start(&self, k: &Kernel) -> Result<()> {
         k.db().write_as("system:routines", routines::deadline::recover)?;

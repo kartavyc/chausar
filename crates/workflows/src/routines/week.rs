@@ -1,5 +1,7 @@
 //! Everything that runs by itself, on one calendar.
 
+pub(crate) mod calendar;
+
 use super::{LogOutcome, list, timezone};
 use crate::def::TriggerConfig;
 use crate::library;

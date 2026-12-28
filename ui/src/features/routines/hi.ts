@@ -1,4 +1,23 @@
 export const hi = {
+  "Calendar subscription": "कैलेंडर की सदस्यता",
+  "Anyone with this link on this computer can see routine names and times in {workspace} for the next 30 days. Keep Chausar running for updates.":
+    "इस कंप्यूटर पर जिसके पास भी यह लिंक है, वह {workspace} में अगले 30 दिनों के नियमित कामों के नाम और समय देख सकता है। बदलाव पाने के लिए Chausar चालू रखें।",
+  "Open an active workspace on the local engine to use a calendar link.":
+    "कैलेंडर लिंक के लिए इस कंप्यूटर के इंजन पर कोई सक्रिय कार्यस्थल खोलें।",
+  "Create private link": "निजी लिंक बनाएँ",
+  "Show private link": "निजी लिंक दिखाएँ",
+  "Private calendar link": "कैलेंडर का निजी लिंक",
+  "Paste this link into a calendar app on this computer. Cloud calendars cannot fetch it. Keep the link private.":
+    "इस कंप्यूटर के कैलेंडर ऐप में यह लिंक पेस्ट करें। क्लाउड कैलेंडर इसे नहीं खोल सकते। लिंक निजी रखें।",
+  "Copy link": "लिंक कॉपी करें",
+  "Replace link": "लिंक बदलें",
+  "Turn off subscription": "सदस्यता बंद करें",
+  "Replace the calendar link?": "कैलेंडर का लिंक बदलें?",
+  "Turn off this subscription?": "यह सदस्यता बंद करें?",
+  "The old link will stop working. Subscribe again with the new link.":
+    "पुराना लिंक काम करना बंद कर देगा। नए लिंक से फिर सदस्यता लें।",
+  "Calendars will stop receiving updates. Previously saved events may stay in your calendar.":
+    "कैलेंडर में आगे के बदलाव नहीं दिखेंगे। पहले से सहेजे गए कार्यक्रम आपके कैलेंडर में रह सकते हैं।",
   "Agent access to this routine": "इस नियमित काम के लिए एजेंट की पहुँच",
   "Agent access could not be checked.": "एजेंट की पहुँच की जाँच नहीं हो सकी।",
   "{agent} can start this routine until": "{agent} इस समय तक यह नियमित काम शुरू कर सकता है",

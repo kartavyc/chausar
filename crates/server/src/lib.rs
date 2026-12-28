@@ -27,6 +27,8 @@ pub use openai::{MODEL_CHAT_PREFIX, ModelClientWork};
 mod protocol;
 pub mod pwa;
 pub mod resources;
+mod routine_feed;
+pub use routine_feed::RoutineCalendar;
 mod saved_signins;
 pub mod servers;
 pub mod teammates;
@@ -133,6 +135,7 @@ impl Module for ServerModule {
         audit_forwarding::register(s);
         follow_ups::register(s);
         resources::register(s);
+        routine_feed::register(s);
         servers::register(s);
         transfer::register(s);
     }
@@ -293,6 +296,13 @@ pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
         .merge(devices::scim::routes(app.k.clone()))
         .merge(pwa::routes(cfg.ui.clone()))
         .merge(transfer::http::routes(app.clone()));
+    if cfg.addr.ip().is_loopback() {
+        r = r.merge(
+            Router::new()
+                .route("/api/routine-calendar/{workspace}/{file}", get(routine_feed::get))
+                .with_state(app.clone()),
+        );
+    }
     if cfg.openai_compat {
         r = r.merge(openai::routes(app.k.clone(), cfg.addr.ip().is_loopback()));
     }
