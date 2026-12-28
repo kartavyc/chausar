@@ -2,6 +2,17 @@ import type { Words } from "../../said-match";
 
 /** What the connect crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check voice note writing": "वॉइस नोट को लिखने की सेटिंग देखें",
+  "Choose whether voice notes are written down": "चुनें कि वॉइस नोट को लिखना है या नहीं",
+  "Open a voice note": "वॉइस नोट खोलें",
+  "This voice note cannot be written down again.": "इस वॉइस नोट को दोबारा नहीं लिखा जा सकता।",
+  "This voice note's file is not on this computer.": "इस वॉइस नोट की फ़ाइल इस कंप्यूटर पर नहीं है।",
+  "Voice notes can only be written down for a connected Telegram bot.":
+    "सिर्फ़ जुड़े हुए Telegram बॉट के वॉइस नोट लिखे जा सकते हैं।",
+  "Write a voice note down again": "वॉइस नोट दोबारा लिखें",
+  "Writing down the voice note took too long.": "वॉइस नोट लिखने में बहुत समय लग गया।",
+  "Writing down voice notes is off for the account that received this one.":
+    "जिस खाते पर यह वॉइस नोट आया है, उसमें वॉइस नोट लिखने की सुविधा बंद है।",
   "Cancel a sender pairing code": "भेजने वाले को जोड़ने का कोड रद्द करें",
   "Check sender pairing": "भेजने वाले का जुड़ाव जाँचें",
   "Give it to the person another way, such as in person or by phone.":

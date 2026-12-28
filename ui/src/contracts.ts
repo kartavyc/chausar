@@ -18927,6 +18927,30 @@ export type VoiceMessage = {
   audio: string;
 };
 
+export type VoiceNoteFile = {
+  name: string;
+  mime: string;
+  base64: string;
+};
+
+export type VoiceNotes = {
+  write_down: boolean;
+  /** Whether this engine can turn a voice note into audio its recognizer takes. */
+  can_convert: boolean;
+  /** Whether this engine has a recognizer of its own. `voice.local_status` says if it is ready. */
+  can_write_down: boolean;
+};
+
+export type VoiceNotesAccount = {
+  connection_id: string;
+};
+
+export type VoiceNotesSet = {
+  connection_id: string;
+  /** Keep each voice note sent to this bot and write it down on this computer. */
+  write_down: boolean;
+};
+
 export type VoiceRecipient = {
   agent_id: string;
   provider_id: string;
@@ -22057,6 +22081,14 @@ export interface Ops {
   "inbox.thread": { input: ById; output: ThreadView };
   /** List inbox conversations (read) */
   "inbox.threads": { input: ThreadsQuery; output: ThreadRow[] };
+  /** Open a voice note (read) */
+  "inbox.voice_note_audio": { input: ById; output: VoiceNoteFile };
+  /** Write a voice note down again (write) */
+  "inbox.voice_note_retry": { input: ById; output: Done };
+  /** Check voice note writing (read) */
+  "inbox.voice_notes": { input: VoiceNotesAccount; output: VoiceNotes };
+  /** Choose whether voice notes are written down (write) */
+  "inbox.voice_notes_set": { input: VoiceNotesSet; output: VoiceNotes };
   /** Watch for a direct email reply (write) */
   "inbox.watch_reply": { input: StartReplyWatch; output: ReplyWatch };
   /** Send one reviewed WhatsApp reply (send) */

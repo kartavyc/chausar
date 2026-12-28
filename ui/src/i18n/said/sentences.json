@@ -3781,6 +3781,10 @@
       "crate": "connect"
     },
     {
+      "text": "Check voice note writing",
+      "crate": "connect"
+    },
+    {
       "text": "Check what is being sent.",
       "crate": "workflows"
     },
@@ -4766,6 +4770,10 @@
     },
     {
       "text": "Choose whether to check an Outlook folder for new mail",
+      "crate": "connect"
+    },
+    {
+      "text": "Choose whether voice notes are written down",
       "crate": "connect"
     },
     {
@@ -11659,6 +11667,10 @@
     {
       "text": "Open a terminal",
       "crate": "files"
+    },
+    {
+      "text": "Open a voice note",
+      "crate": "connect"
     },
     {
       "text": "Open a web page",
@@ -22877,6 +22889,14 @@
       "crate": "connect"
     },
     {
+      "text": "This voice note cannot be written down again.",
+      "crate": "connect"
+    },
+    {
+      "text": "This voice note's file is not on this computer.",
+      "crate": "connect"
+    },
+    {
       "text": "This was approved on the candidate's page, so you have to send it yourself.",
       "crate": "careers"
     },
@@ -24013,6 +24033,10 @@
       "crate": "content"
     },
     {
+      "text": "Voice notes can only be written down for a connected Telegram bot.",
+      "crate": "connect"
+    },
+    {
       "text": "Voice recordings kept on this computer.",
       "crate": "server"
     },
@@ -24881,6 +24905,10 @@
       "crate": "agents"
     },
     {
+      "text": "Write a voice note down again",
+      "crate": "connect"
+    },
+    {
       "text": "Write a workflow from a description",
       "crate": "workflows"
     },
@@ -25007,6 +25035,14 @@
     {
       "text": "Write your answer first.",
       "crate": "careers"
+    },
+    {
+      "text": "Writing down the voice note took too long.",
+      "crate": "connect"
+    },
+    {
+      "text": "Writing down voice notes is off for the account that received this one.",
+      "crate": "connect"
     },
     {
       "text": "Written",
