@@ -486,8 +486,8 @@
       {
         "id": "OB-workspace-014",
         "status": "partial",
-        "file": "crates/engine/tests/issued_buyers.rs",
-        "note": "Six local checks passed for buyer details, erased customers and split receipts. Independent review found further issues with agent-created customers, duplicate payments, merged records, recurring schedule changes and older invoice letters. Connected payment sync also remains open."
+        "file": "ui/tests/e2e/money-documents.spec.ts",
+        "note": "Local checks cover owner review of agent-created customers, invoice allocation, receipt reuse, split approvals, bank reversals and settlement of a retained invoice after erasure. Historical reversal links, connected payment sync and full cross-module erasure still need verification."
       },
       {
         "id": "OB-workspace-015",
@@ -1092,8 +1092,8 @@
       {
         "id": "OB-communications-016",
         "status": "partial",
-        "file": "ui/tests/e2e/event-routine.spec.ts",
-        "note": "Signed, filtered events start a reviewed routine once. Secrets are shown only at creation or confirmed replacement. An obsolete review cannot replace a newer secret. Hosted relay and scoped key handoff are still open."
+        "file": "ui/tests/e2e/routine-webhook-access.spec.ts",
+        "note": "Signed events and filters start a reviewed routine. Owners can give one agent expiring access to submit events without revealing the secret. Local tests covered delivery IDs, expiry and revocation before approval in English and Hindi. The hosted relay is unverified."
       },
       {
         "id": "OB-communications-017",
@@ -1254,8 +1254,8 @@
       {
         "id": "OB-workflows-002",
         "status": "partial",
-        "file": "ui/tests/e2e/workflow-another-trial.spec.ts",
-        "note": "Tests cover branching, loops, approvals and model steps. A finished manual run can start a separate trial with different answers on the reviewed version. Continuing a live run keeps the original inputs."
+        "file": "ui/tests/e2e/workflow-current-retry.spec.ts",
+        "note": "The owner can review a failed run against current settings. Local checks covered a corrected tool input, a fresh approval and reuse of a previous send. Changed reviews were refused. Trials with different answers stayed separate. Wider provider and recovery checks remain open."
       },
       {
         "id": "OB-workflows-003",
