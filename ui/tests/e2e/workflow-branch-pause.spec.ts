@@ -63,17 +63,17 @@ for (const hi of [false, true]) {
         localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })),
       );
     const editorPath = `/workflows/${id}`;
-    const openEditor = async () => {
+    const openEditor = async (status = "prepared") => {
       await app.open(page, editorPath, ws);
       const list = page.getByRole("button", { name: hi ? "सूची में दिखाएँ" : "Show as a list", exact: true });
       await list.click();
-      await page.getByRole("button", { name: /^Prepare sample/, pressed: false }).click();
+      await page.getByRole("button", { name: `Prepare sample ${status}`, exact: true }).click();
     };
     const pause = page.getByRole("switch", { name: hi ? "इस शाखा को रोकें" : "Pause this branch" });
     const publish = page.getByRole("button", { name: hi ? "चालू करें" : "Make it live", exact: true });
     const runName = hi ? "चलाएँ" : "Run it";
     const start = async () => {
-      await page.getByRole("button", { name: runName, exact: true }).click();
+      await page.getByRole("main").getByRole("button", { name: runName, exact: true }).click();
       await page
         .getByRole("dialog", { name: hi ? "अभी चलाएँ" : "Run it now" })
         .getByRole("button", { name: runName, exact: true })
@@ -88,7 +88,7 @@ for (const hi of [false, true]) {
     expect((await get()).live_version).toBe(version);
     expect((await runs()).runs).toHaveLength(0);
 
-    await openEditor();
+    await openEditor(pausedName);
     await expect(pause).toBeChecked();
     await publish.click();
     await expect.poll(async () => (await get()).live_version).toBe(version + 1);
@@ -105,7 +105,7 @@ for (const hi of [false, true]) {
       ]),
     );
     await app.open(page, `/workflows/runs/${paused.id}`, ws);
-    await page.getByRole("button", { name: /^Prepare sample/, pressed: false }).click();
+    await page.getByRole("button", { name: /^Prepare sample/ }).click();
     await expect(
       page.getByText(
         hi ? "यह शाखा रुकी हुई है, इसलिए यह कदम छोड़ दिया गया" : "Skipped because this branch is paused",
@@ -113,7 +113,7 @@ for (const hi of [false, true]) {
       ),
     ).toBeVisible();
 
-    await openEditor();
+    await openEditor(pausedName);
     await pause.click();
     await expect.poll(async () => (await gate())?.paused).toBeUndefined();
     await expect.poll(async () => (await get()).hash).toBe(hash);
