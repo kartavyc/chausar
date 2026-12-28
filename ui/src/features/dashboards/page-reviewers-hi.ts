@@ -13,8 +13,8 @@ export const pageReviewersHi = {
     "{device} को संस्करण {n} से आगे “{page}” को सिर्फ़ पढ़ने की पहुँच दें?",
   "This device keeps any access to other pages. The dashboard stays restricted.":
     "दूसरे पेजों की मौजूदा पहुँच इस डिवाइस के पास रहेगी। डैशबोर्ड की पहुँच सीमित रहेगी।",
-  "This restricts the entire dashboard and closes existing public links. Paired reviewers will see only the pages you grant to their devices.":
-    "इससे पूरे डैशबोर्ड की पहुँच सीमित हो जाएगी और मौजूदा सार्वजनिक लिंक बंद हो जाएँगे। समीक्षा करने वाले सिर्फ़ वही पेज देख पाएँगे जिनकी पहुँच उनके डिवाइस को दी गई है।",
+  "This restricts the entire dashboard and closes existing public links. It also turns off dashboard alerts for the workspace. Paired reviewers will see only the pages you grant to their devices.":
+    "इससे पूरे डैशबोर्ड की पहुँच सीमित हो जाएगी और मौजूदा सार्वजनिक लिंक बंद हो जाएँगे। इस कार्यस्थान में डैशबोर्ड के अलर्ट भी बंद हो जाएँगे। समीक्षा करने वाले सिर्फ़ वही पेज देख पाएँगे जिनकी पहुँच उनके डिवाइस को दी गई है।",
   "This device can read this page and its future versions while it has access to the workspace.":
     "जब तक इस डिवाइस के पास कार्यस्थान की पहुँच है, यह इस पेज और इसके आने वाले संस्करणों को पढ़ सकता है।",
   "Page access or its version changed. Go back and review the latest details.":
@@ -22,6 +22,8 @@ export const pageReviewersHi = {
   "This dashboard is restricted to the pages granted to each paired reviewer.":
     "समीक्षा करने वाला हर जुड़ा डिवाइस इस डैशबोर्ड पर सिर्फ़ वे पेज देख सकता है जिनकी पहुँच उसे दी गई है।",
   "Reviewer device": "समीक्षा करने वाला डिवाइस",
+  "Check the device ID. An email address in a device name is not verified.":
+    "डिवाइस की आईडी जाँचें। डिवाइस के नाम में लिखे ईमेल पते की पुष्टि नहीं की गई है।",
   "First visible version": "पहला दिखने वाला संस्करण",
   "Review grant": "दी जाने वाली पहुँच देखें",
   "Pair a team member or viewer with access to this workspace to add a page reviewer.":

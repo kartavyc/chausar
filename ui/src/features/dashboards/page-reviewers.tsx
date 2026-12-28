@@ -37,7 +37,9 @@ export function PageReviewers({
 }) {
   const list = useQuery({
     ...opQuery(useEngine(), useWorkspace().id, "dashboards.page_reviewers", target, [
+      "account",
       "devices",
+      "holds",
       "workspaces",
     ]),
     refetchOnMount: "always",
@@ -46,7 +48,7 @@ export function PageReviewers({
   });
   const call = useCall();
   const [picked, pick] = useState("");
-  const [start, setStart] = useState<number>();
+  const [start, setStart] = useState<{ revision: string; version: number }>();
   const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<EngineError>();
@@ -54,7 +56,11 @@ export function PageReviewers({
   const info = !list.error && list.isFetchedAfterMount ? list.data : undefined;
   const available = info?.devices.filter((device) => device.first_version == null) ?? [];
   const selected = available.find((device) => device.device_id === picked);
-  const first = start !== undefined && info?.versions.includes(start) ? start : target.version;
+  // Never carry an earlier history choice into a new review or to a different device.
+  const first =
+    start && start.revision === info?.revision && info.versions.includes(start.version)
+      ? start.version
+      : target.version;
   const changed =
     review && (review.input.version !== target.version || review.input.revision !== info?.revision);
   const removing = review?.input.first_version === null;
@@ -139,7 +145,7 @@ export function PageReviewers({
                 ? t("This device keeps any access to other pages. The dashboard stays restricted.")
                 : review.restrict
                   ? t(
-                      "This restricts the entire dashboard and closes existing public links. Paired reviewers will see only the pages you grant to their devices.",
+                      "This restricts the entire dashboard and closes existing public links. It also turns off dashboard alerts for the workspace. Paired reviewers will see only the pages you grant to their devices.",
                     )
                   : t(
                       "This device can read this page and its future versions while it has access to the workspace.",
@@ -173,7 +179,10 @@ export function PageReviewers({
                 <Field label={t("Reviewer device")}>
                   <Select
                     value={selected?.device_id}
-                    onChange={pick}
+                    onChange={(id) => {
+                      if (picked && picked !== id) setStart(undefined);
+                      pick(id);
+                    }}
                     disabled={busy}
                     options={available.map((device) => ({
                       value: device.device_id,
@@ -182,10 +191,13 @@ export function PageReviewers({
                     className="w-full"
                   />
                 </Field>
+                <p className="text-sm text-fg2">
+                  {t("Check the device ID. An email address in a device name is not verified.")}
+                </p>
                 <Field label={t("First visible version")}>
                   <Select
                     value={String(first)}
-                    onChange={(value) => setStart(Number(value))}
+                    onChange={(value) => setStart({ revision: info.revision, version: Number(value) })}
                     disabled={busy}
                     options={info.versions.map((version) => ({
                       value: String(version),

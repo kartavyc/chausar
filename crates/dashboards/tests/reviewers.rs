@@ -1,7 +1,7 @@
 //! Real paired identities and operation boundaries, with fictional dashboard data.
 use chausar_dashboards::{Dashboards, hash};
 use chausar_kernel::{
-    Actor, Autonomy, Code, Ctx, Kernel, Migration, Module, Op, Role, Setup,
+    Actor, Autonomy, Code, Ctx, Kernel, Migration, Module, Op, Role, Setup, base, hold,
     kernel::SharedPage,
     testkit::{self, agent, first_workspace, owner},
 };
@@ -216,6 +216,106 @@ async fn a_claimed_identity_stale_edit_or_replaced_workspace_grant_cannot_confer
     ok(&member, READ, target(&d)).await;
     ok(&me, "devices.revoke", json!({"id":"member"})).await;
     assert!(member.call(READ, target(&d)).await.is_err());
+}
+
+#[tokio::test]
+async fn matching_email_labels_never_identify_a_reader_and_owner_session_changes_require_a_new_review() {
+    let k = kernel().await;
+    let me = owner(&k);
+    let a = pair(&k, "a", Role::Member);
+    let b = pair(&k, "b", Role::Member);
+    let d = save(&me, None, "Private draft").await;
+    let latest = save(&me, Some(&d), "Ready").await;
+    let email = "reader@example.test";
+    k.db()
+        .write(|tx| {
+            tx.execute("UPDATE devices SET name=? WHERE id IN ('a','b')", [email])?;
+            tx.execute("INSERT INTO email_accounts VALUES ('reader',?,?)", params![email, tx.now])?;
+            Ok(())
+        })
+        .unwrap();
+    let login = |revision: &str| {
+        k.db()
+            .write(|tx| {
+                tx.execute(
+                    "INSERT OR REPLACE INTO account_sessions
+                     (device,account_id,started_at,expires_at,generation) VALUES('host','reader',?,?,?)",
+                    params![tx.now, tx.now + 60_000, revision],
+                )?;
+                base::set_setting(tx, "account:desktop_revision", &json!(revision))
+            })
+            .unwrap();
+    };
+    login("one");
+    let stale = edit(&me, &latest, "a", Some(2)).await;
+    let by_email = edit(&me, &latest, email, Some(2)).await;
+    assert_eq!(me.call(SET, by_email).await.unwrap_err().code, Code::Conflict);
+    ok(&me, "account.sign_out", json!({})).await;
+    login("two");
+    assert_eq!(me.call(SET, stale).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(ok(&me, SETTINGS, target(&latest)).await["restricted"], false);
+    ok(&me, SET, edit(&me, &latest, "a", Some(2)).await).await;
+    let revoke = edit(&me, &latest, "a", None).await;
+    k.clock().advance(60_000);
+    assert_eq!(me.call(SET, revoke).await.unwrap_err().code, Code::Conflict);
+    ok(&a, READ, target(&latest)).await;
+    assert!(a.call(READ, target(&d)).await.is_err());
+    assert!(b.call(READ, target(&latest)).await.is_err());
+    ok(&me, SET, edit(&me, &latest, "a", None).await).await;
+    assert!(a.call(READ, target(&latest)).await.is_err());
+}
+
+#[tokio::test]
+async fn updating_an_existing_link_invalidates_a_pending_grant_that_would_close_it() {
+    let k = kernel().await;
+    let me = owner(&k);
+    pair(&k, "a", Role::Member);
+    let d = save(&me, None, "First copy").await;
+    let id = json!({"id":d["id"]});
+    let preview = ok(&me, "dashboards.publish_preview", id.clone()).await;
+    ok(&me, "dashboards.publish", json!({"id":d["id"],"content":preview["content"]})).await;
+    let next = save(&me, Some(&d), "New copy").await;
+    let grant = edit(&me, &next, "a", Some(2)).await;
+    let update = ok(&me, "dashboards.update_link_preview", id.clone()).await;
+    ok(&me, "dashboards.update_link", json!({"id":d["id"],"content":update["content"]})).await;
+    assert_eq!(me.call(SET, grant).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(ok(&me, "dashboards.get", id.clone()).await["published"], true);
+    ok(&me, SET, edit(&me, &next, "a", Some(2)).await).await;
+    assert_eq!(ok(&me, "dashboards.get", id).await["published"], false);
+}
+
+#[tokio::test]
+async fn edits_cannot_cross_an_alert_replacement_or_a_workspace_hold() {
+    let k = kernel().await;
+    let me = owner(&k);
+    let ws = first_workspace(&k);
+    let a = pair(&k, "a", Role::Viewer);
+    let d = save(&me, None, "Ready").await;
+    let id = json!({"id":d["id"]});
+    let mut watch = json!({"id":d["id"],"alert":{
+        "id":"watch","widget_id":"notice","title":"Threshold","op":"gt","value":1
+    }});
+    ok(&me, "dashboards.alert_save", watch.clone()).await;
+    let grant = edit(&me, &d, "a", Some(1)).await;
+    watch["alert"]["value"] = json!(2);
+    ok(&me, "dashboards.alert_save", watch).await;
+    assert_eq!(me.call(SET, grant).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(ok(&me, "dashboards.alerts", id.clone()).await[0]["enabled"], true);
+    let grant = edit(&me, &d, "a", Some(1)).await;
+    ok(&me, "dashboards.hold", json!({"id":d["id"], "take":true})).await;
+    assert_eq!(me.call(SET, grant).await.unwrap_err().code, Code::Conflict);
+    ok(&me, SET, edit(&me, &d, "a", Some(1)).await).await;
+    let revoke = edit(&me, &d, "a", None).await;
+    k.db().write(|tx| hold::put(tx, &ws, hold::Why::Leaving)).unwrap();
+    assert!(me.call(SETTINGS, target(&d)).await.is_err());
+    assert!(me.call(SET, revoke.clone()).await.is_err());
+    assert!(a.call(READ, target(&d)).await.is_err());
+    assert!(a.call("dashboards.get", id).await.is_err());
+    k.db().write(|tx| hold::lift(tx, &ws)).unwrap();
+    assert_eq!(me.call(SET, revoke).await.unwrap_err().code, Code::Conflict);
+    ok(&a, READ, target(&d)).await;
+    ok(&me, SET, edit(&me, &d, "a", None).await).await;
+    assert!(a.call(READ, target(&d)).await.is_err());
 }
 
 #[tokio::test]

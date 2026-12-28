@@ -107,7 +107,8 @@ fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageRe
         return Err(Error::new(Code::Denied, "Only the owner on this computer can change page access."));
     }
     let ws = c.workspace()?;
-    let d = store::get(db, c.k.now(), ws, &target.id)?;
+    let now = c.k.now();
+    let d = store::get(db, now, ws, &target.id)?;
     if d.version != target.version {
         return Err(discussion::outdated(d.version));
     }
@@ -115,7 +116,7 @@ fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageRe
         return Err(nothing_here());
     }
     let versions = versions(db, &d, &target.page)?;
-    let audience = team_access(db, ws, &c.actor, c.k.now())?;
+    let audience = team_access(db, ws, &c.actor, now)?;
     let mut devices = Vec::new();
     let mut generations = Vec::new();
     let mut q = db.prepare(
@@ -158,6 +159,17 @@ fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageRe
         [&d.id],
         |r| r.get(0),
     )?;
+    // A confirmation must not outlive the host login or a workspace lock.
+    // Updating a link in place or editing an alert can also leave its id unchanged.
+    let last_change: Option<i64> = db.query_row(
+        "SELECT max(seq) FROM events INDEXED BY events_entity
+         WHERE workspace_id=?1 AND entity_id IN (?1,?2)
+         AND ((topic='holds' AND entity_id=?1)
+           OR (topic='dashboards' AND entity_id=?2 AND kind IN ('published','alert_saved')))",
+        params![ws, d.id],
+        |r| r.get(0),
+    )?;
+    let owner = chausar_server::desktop_account_scope(db, now)?;
     let revision = hash(
         &json!([
             ws,
@@ -165,6 +177,9 @@ fn settings(c: &Ctx, db: &Connection, target: &PageReviewersIn) -> Result<PageRe
             d.version,
             target.page,
             d.reviewer_revision,
+            d.held_by,
+            owner,
+            last_change,
             links,
             alerts,
             audience.revision,
