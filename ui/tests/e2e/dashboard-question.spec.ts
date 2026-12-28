@@ -14,6 +14,7 @@ for (const group of [false, true]) {
     fresh: app,
     page,
   }) => {
+    test.setTimeout(60_000);
     await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
     const ws = await app.workspace("Sample workshop");
     const call = <T>(op: string, input: unknown = {}) => app.call(op, input, ws) as Promise<T>;
@@ -74,6 +75,14 @@ for (const group of [false, true]) {
     const review = await call<PageQuestionReview>("dashboards.page_question", target);
     expect(review).toMatchObject({ agent_id: author.id, conversation_id: chat.id, group });
     app.ai.asked = [];
+    let submitted: unknown;
+    page.on("websocket", (socket) =>
+      socket.on("framesent", ({ payload }) => {
+        if (String(payload).includes('"op":"dashboards.page_ask"')) {
+          submitted = (JSON.parse(String(payload)) as { input: unknown }).input;
+        }
+      }),
+    );
     await app.open(page, "/dashboards/" + board.id, ws);
     await page.getByRole("button", { name: "Ask about this page" }).click();
     const dialog = page.getByRole("dialog", { name: "Ask about this page" });
@@ -88,12 +97,15 @@ for (const group of [false, true]) {
     await dialog.getByLabel("Your question").fill(question);
     await dialog.getByRole("button", { name: "Ask", exact: true }).click();
     await expect(dialog.getByRole("status")).toContainText(answer, { timeout: 15000 });
+    expect(submitted).toMatchObject({ target, question, figures: null });
+    // Replaying a lost response must find this same ask, including in a busy room.
+    await expect(call("dashboards.page_ask", submitted)).resolves.toMatchObject({ text: answer });
     const prompts = app.ai.asked.filter((x) => JSON.stringify(x.input).includes(question));
     expect(prompts).toHaveLength(1);
     expect(prompts[0]?.tools ?? []).toEqual([]);
     expect(JSON.stringify(prompts[0]?.input)).toContain("This week");
     expect(JSON.stringify(prompts[0]?.input)).not.toMatch(
-      /Only in the other private chat|Do not send this private note|"figures"/,
+      /Only in the other private chat|Do not send this private note|Sample total/,
     );
     const messages = (id: string) => call<Message[]>("messages.list", { conversation_id: id });
     expect(

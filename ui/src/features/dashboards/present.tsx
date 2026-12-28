@@ -332,7 +332,7 @@ export function Question({
             ? t("Access or the chat changed. Reopen the page before asking.")
             : t("Ask about this page")
         }
-        disabled={!data || !review}
+        disabled={!data || !review || route.isFetching}
         onClick={open}
       />
       {context && (
