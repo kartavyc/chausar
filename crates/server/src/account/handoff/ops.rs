@@ -67,7 +67,19 @@ pub(in crate::account) fn register(s: &mut Setup) {
             let ws = c.workspace()?;
             c.write(|tx| {
                 let offer = pending(tx, ws, tx.now)?.filter(|o| o.id == input.id).ok_or_else(stale)?;
-                tx.advance::<NameOffer>(&offer.id, OfferEvent::Cancel, None)?;
+                end_offer(tx, &offer.id, OfferEvent::Cancel)?;
+                changed(tx, ws)
+            })?;
+            Ok(DONE)
+        },
+    );
+    s.ops.add(
+        Op::write("team_names.decline", "Decline a shared workspace naming offer").ui_only().for_team(),
+        |c: Ctx, input: TeamNameOfferId| async move {
+            let ws = c.workspace()?;
+            c.write(|tx| {
+                let offer = recipient(&c, tx, tx.now, &input.id)?;
+                end_offer(tx, &offer.id, OfferEvent::Decline)?;
                 changed(tx, ws)
             })?;
             Ok(DONE)
@@ -130,7 +142,7 @@ pub(in crate::account) fn register(s: &mut Setup) {
             let former = c.write(|tx| {
                 let (_, device, _) = grant(tx, ws)?.filter(|(g, _, _)| g.id == input.id).ok_or_else(stale)?;
                 if let Some(offer) = pending(tx, ws, tx.now)? {
-                    tx.advance::<NameOffer>(&offer.id, OfferEvent::Cancel, None)?;
+                    end_offer(tx, &offer.id, OfferEvent::Cancel)?;
                 }
                 tx.execute("DELETE FROM team_name_grants WHERE id=?", [&input.id])?;
                 changed(tx, ws)?;

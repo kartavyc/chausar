@@ -241,12 +241,14 @@ fn sign_out(c: &Ctx, tx: &Tx) -> Result<Done> {
     Ok(DONE)
 }
 
-/// Discard account credentials when explicitly restoring a backup, even when its event
-/// sequence and lineage match the current database. Older backups may lack these tables.
+/// Discard account credentials and naming authority on explicit restore, even when the
+/// event sequence and lineage match the current database. Older backups may lack these tables.
 pub fn clear_restored_account_credentials(db: &mut Connection) -> chausar_kernel::rusqlite::Result<()> {
     let tx = db.transaction()?;
     // A session contains any fresh email proof. Delete sessions first because they can reference a key.
-    for table in ["account_sessions", "account_requests", "account_passkeys"] {
+    for table in
+        ["account_sessions", "account_requests", "account_passkeys", "team_name_offers", "team_name_grants"]
+    {
         let exists = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='table' AND name=?)",
             [table],

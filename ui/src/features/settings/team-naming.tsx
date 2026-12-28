@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { asError, type EngineError, useCall, useOp } from "@/engine";
+import { asError, type EngineError, useCall, useHas, useOp } from "@/engine";
 import { CodeField, PersonCheck } from "@/features/account/code-fields";
 import { checkPage } from "@/features/account/check-page";
 import { t } from "@/i18n";
@@ -8,13 +8,18 @@ import { Button, ErrorNote, Field, Input, Section, Select, confirm, full, useNow
 import type { TeamNameAssignment, TeamNameTarget } from "@/contracts";
 
 export function useTeamNaming() {
-  return useOp("team_names.status", {}, { every: 30_000, topics: ["account", "devices", "workspaces"] });
+  return useOp(
+    "team_names.status",
+    {},
+    { every: 30_000, topics: ["account", "devices", "team_names", "workspaces"] },
+  );
 }
 
 type Query = ReturnType<typeof useTeamNaming>;
 
 export function TeamNaming({ status }: { status: Query }) {
   const call = useCall();
+  const canDecline = useHas("team_names.decline");
   const now = useNow(true);
   const [selected, selectDevice] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -59,7 +64,7 @@ export function TeamNaming({ status }: { status: Query }) {
       if (yes) await call("team_names.offer", { target, review: reviewed.review });
     });
 
-  if (!host && !offer && !info.grant) return null;
+  if (!host && !offer && !info.grant && !error) return null;
   return (
     <Section title={t("Shared workspace naming")}>
       <div className="space-y-3">
@@ -143,8 +148,35 @@ export function TeamNaming({ status }: { status: Query }) {
               ? t("Connect a confirmed team member device before offering naming control.")
               : t("Sign in to the email account on this computer before offering a handoff.")}
           </p>
-        ) : offer && page ? (
-          <AcceptOffer key={offer.id} offer={offer} page={page} run={run} busy={busy} now={now} />
+        ) : offer ? (
+          <>
+            <p>
+              {t("The owner offered you naming control for {workspace}.", {
+                workspace: offer.workspace_name,
+              })}
+            </p>
+            {page && <AcceptOffer key={offer.id} offer={offer} page={page} run={run} busy={busy} now={now} />}
+            {canDecline && (
+              <Button
+                kind="ghost"
+                busy={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const yes = await confirm({
+                      title: t("Decline naming offer?"),
+                      about: t("This closes the offer to rename {workspace}.", {
+                        workspace: offer.workspace_name,
+                      }),
+                      action: t("Decline offer"),
+                    });
+                    if (yes) await call("team_names.decline", { id: offer.id });
+                  })
+                }
+              >
+                {t("Decline naming offer")}
+              </Button>
+            )}
+          </>
         ) : null}
         {error && <ErrorNote error={error} />}
       </div>
@@ -170,7 +202,6 @@ function AcceptOffer({
   const canAccept = challenge && challenge.expires_at > now;
   return (
     <>
-      <p>{t("The owner offered you naming control for {workspace}.", { workspace: offer.workspace_name })}</p>
       <p className="text-fg2">{t("Verify {email} to accept on this device.", { email: offer.email })}</p>
       {canAccept ? (
         <form

@@ -20,8 +20,8 @@ chausar_kernel::machine! {
         Cancelled = "cancelled" final ("The offer was cancelled."),
         Expired = "expired" final ("The offer expired."),
     }
-    events OfferEvent { Accept = "accept", Cancel = "cancel", Expire = "expire" }
-    Pending: Accept => Accepted, Cancel => Cancelled, Expire => Expired;
+    events OfferEvent { Accept = "accept", Cancel = "cancel", Decline = "decline", Expire = "expire" }
+    Pending: Accept => Accepted, Cancel => Cancelled, Decline => Cancelled, Expire => Expired;
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -295,9 +295,9 @@ fn recipient(c: &Ctx, db: &Connection, now: i64, id: &str) -> Result<Offer> {
     Ok(offer)
 }
 
-pub(super) fn recipient_email(c: &Ctx, db: &Connection, now: i64, id: &str) -> Result<(String, String)> {
+pub(super) fn recipient_email(c: &Ctx, db: &Connection, now: i64, id: &str) -> Result<(String, String, i64)> {
     let offer = recipient(c, db, now, id)?;
-    Ok((offer.device_id, offer.email))
+    Ok((offer.device_id, offer.email, offer.expires_at))
 }
 
 fn grant(db: &Connection, ws: &str) -> Result<Option<(TeamNameAssignment, String, i64)>> {
@@ -401,6 +401,34 @@ fn changed(tx: &Tx, ws: &str) -> Result<()> {
     Ok(())
 }
 
+fn end_offer(tx: &Tx, id: &str, event: OfferEvent) -> Result<()> {
+    tx.advance::<NameOffer>(id, event, None)?;
+    codes::close_naming(tx, id)
+}
+
+pub(super) fn forget_account(tx: &Tx, account: &str) -> Result<()> {
+    let offers = tx
+        .prepare(
+            "SELECT id,shared_id FROM team_name_offers
+             WHERE (owner_account_id=?1 OR account_id=?1) AND state='pending'",
+        )?
+        .query_map([account], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+    for (id, ws) in offers {
+        codes::close_naming(tx, &id)?;
+        changed(tx, &ws)?;
+    }
+    let grant = tx
+        .prepare("SELECT workspace_id FROM team_name_grants WHERE account_id=?")?
+        .query_map([account], |r| r.get::<_, String>(0))?
+        .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+    for ws in grant {
+        changed(tx, &ws)?;
+    }
+    // Both tables remove the affected rows when the email identity is deleted.
+    Ok(())
+}
+
 fn start(c: &Ctx, tx: &Tx, ws: &str, input: &StartTeamNameOffer) -> Result<()> {
     let (review, offer) = review(c, tx, ws, &input.target, tx.now)?;
     if review.review != input.review || service(c, tx)?.is_none() {
@@ -415,7 +443,7 @@ fn start(c: &Ctx, tx: &Tx, ws: &str, input: &StartTeamNameOffer) -> Result<()> {
         })
         .optional()?
     {
-        tx.advance::<NameOffer>(&id, OfferEvent::Expire, None)?;
+        end_offer(tx, &id, OfferEvent::Expire)?;
     }
     tx.execute("DELETE FROM team_name_offers WHERE shared_id=?", [ws])?;
     tx.execute(
@@ -450,7 +478,7 @@ fn accept(c: &Ctx, tx: &Tx, ws: &str, input: &AcceptTeamNameOffer) -> Result<Opt
         return Err(stale());
     }
     tx.advance::<codes::EmailCode>(&input.request_id, codes::CodeEvent::Use, None)?;
-    tx.advance::<NameOffer>(&offer.id, OfferEvent::Accept, None)?;
+    end_offer(tx, &offer.id, OfferEvent::Accept)?;
     tx.execute(
         "INSERT INTO team_name_grants(id,workspace_id,account_id,device_id,device_revision,lineage,accepted_at)
          VALUES(?,?,?,?,?,?,?) ON CONFLICT(workspace_id) DO UPDATE SET id=excluded.id, account_id=excluded.account_id,

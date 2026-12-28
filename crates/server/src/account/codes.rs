@@ -90,6 +90,26 @@ pub(super) fn close(tx: &Tx, device: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+fn naming_namespace(offer: &str) -> String {
+    format!("name_code_{}", crate::devices::hash(offer))
+}
+
+pub(super) fn close_naming(tx: &Tx, offer: &str) -> Result<()> {
+    // Existing challenges also require the live offer when verified. New IDs let us
+    // close its challenges immediately without touching a device's other email proofs.
+    let ids = tx
+        .prepare(
+            "SELECT id FROM account_requests
+             WHERE substr(id,1,length(?1)+1)=(?1 || '_') AND state IN ('sending','open')",
+        )?
+        .query_map([naming_namespace(offer)], |r| r.get::<_, String>(0))?
+        .collect::<chausar_kernel::rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        tx.advance::<EmailCode>(&id, CodeEvent::Close, None)?;
+    }
+    Ok(())
+}
+
 pub(super) fn prune(tx: &Tx) -> Result<()> {
     tx.execute(
         "DELETE FROM account_requests WHERE created_at<=? OR state IN ('used','closed')",
@@ -166,15 +186,19 @@ fn reserve(
     let device = device.as_str();
     let config = service(c, tx)?.ok_or_else(missing)?;
     prune(tx)?;
-    let address = match purpose {
+    let expires_at = tx.now + LIFETIME;
+    let (address, expires_at) = match purpose {
         Purpose::Login(email) => {
             if super::session(tx, device, tx.now)?.is_some() {
                 return Err(Error::conflict("Sign out of the current email account first."));
             }
-            email.clone()
+            (email.clone(), expires_at)
         }
-        Purpose::Delete(seen) => address(&deletion::recipient(c, tx, tx.now, seen)?)?,
-        Purpose::TeamName(id) => address(&super::handoff::recipient_email(c, tx, tx.now, id)?.1)?,
+        Purpose::Delete(seen) => (address(&deletion::recipient(c, tx, tx.now, seen)?)?, expires_at),
+        Purpose::TeamName(id) => {
+            let (_, email, deadline) = super::handoff::recipient_email(c, tx, tx.now, id)?;
+            (address(&email)?, expires_at.min(deadline))
+        }
     };
     let email = address.text();
     let mailbox = mac(c, tx, &["mailbox", &address.key()])?.finalize().into_bytes().to_vec();
@@ -211,7 +235,10 @@ fn reserve(
             .recovery("Do a fresh person check in a minute. Hourly limits also apply."));
     }
     close(tx, Some(device))?;
-    let id = new_id("email");
+    let id = match purpose {
+        Purpose::TeamName(offer) => new_id(&naming_namespace(offer)),
+        _ => new_id("email"),
+    };
     let verifier = purpose.verifier(c, tx, &id, &email, code)?.finalize().into_bytes().to_vec();
     let destination = destination(c, tx, &email)?;
     tx.execute(
@@ -223,7 +250,7 @@ fn reserve(
          VALUES(?,?,?,?,?,'sending',?,?)",
         params![id, device, destination, purpose.name(), verifier, tx.now, tx.now],
     )?;
-    Ok((EmailChallenge { request_id: id, expires_at: tx.now + LIFETIME }, config, email))
+    Ok((EmailChallenge { request_id: id, expires_at }, config, email))
 }
 
 pub(super) async fn request(c: Ctx, input: RequestEmailCode) -> Result<EmailChallenge> {
@@ -264,7 +291,12 @@ pub(super) async fn issue(c: Ctx, purpose: Purpose<'_>, proof: &str) -> Result<E
                 "This person asked to be forgotten, so Chausar does not contact them.",
             ));
         }
-        delivery::send(&c, &config, id, &email, &code, purpose).await
+        delivery::send(&c, &config, id, &email, &code, purpose, || c.read(active)).await?;
+        c.write(|tx| {
+            active(tx)?;
+            tx.advance::<EmailCode>(id, CodeEvent::Sent, None)?;
+            Ok(())
+        })
     }
     .await;
     if let Err(e) = delivered {
@@ -280,11 +312,6 @@ pub(super) async fn issue(c: Ctx, purpose: Purpose<'_>, proof: &str) -> Result<E
         })?;
         return Err(e);
     }
-    c.write(|tx| {
-        active(tx)?;
-        tx.advance::<EmailCode>(id, CodeEvent::Sent, None)?;
-        Ok(())
-    })?;
     Ok(challenge)
 }
 

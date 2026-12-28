@@ -5,6 +5,7 @@ use chausar_kernel::rusqlite::params;
 const RECIPIENT: &str = "rhea@example.test";
 const NEXT: &str = "dev@example.test";
 const STATE: &str = "team_names.status";
+const DECLINE: &str = "team_names.decline";
 
 struct Team {
     host: Ctx,
@@ -17,6 +18,10 @@ struct Team {
 
 async fn team() -> Team {
     let (host, inbox) = start().await;
+    team_from(host, inbox).await
+}
+
+async fn team_from(host: Ctx, inbox: Inbox) -> Team {
     let verified = challenge(&host, &inbox).await;
     host.call(VERIFY, verified).await.unwrap();
     let team = host
@@ -108,6 +113,19 @@ async fn visible(c: &Ctx, id: &str) -> Option<Value> {
 
 fn name(grant_id: &Value, desired: &str) -> Value {
     json!({"grant_id":grant_id,"expected_name":"Shared Studio","name":desired})
+}
+
+fn request_naming(id: &Value) -> Value {
+    json!({"id":id,"proof":Uuid::new_v4().to_string()})
+}
+
+fn code_state(c: &Ctx, id: &Value) -> String {
+    c.read(|db| {
+        Ok(db.query_row("SELECT state FROM account_requests WHERE id=?", [id.as_str().unwrap()], |r| {
+            r.get(0)
+        })?)
+    })
+    .unwrap()
 }
 
 #[tokio::test]
@@ -206,12 +224,18 @@ async fn cancelling_expiring_and_changing_either_identity_make_offers_unusable()
     let first = t.host.call(STATE, json!({})).await.unwrap()["offer"]["id"].clone();
     let answer = proof(&t, &t.first, &first).await;
     t.host.call("team_names.cancel", json!({"id":first})).await.unwrap();
+    assert_eq!(code_state(&t.host, &answer["request_id"]), "closed");
+    assert_eq!(t.first.call(DECLINE, json!({"id":first})).await.unwrap_err().code, Code::Conflict);
     assert!(t.first.call("team_names.accept", answer).await.is_err());
     assert!(t.host.call("team_names.offer", original_review).await.is_err());
 
     let first = offer(&t, "first", RECIPIENT).await;
-    t.host.k.clock().advance(DAY);
+    t.host.k.clock().advance(DAY - MINUTE);
+    let expired = t.first.call("team_names.request_code", request_naming(&first)).await.unwrap();
+    assert_eq!(expired["expires_at"], t.host.k.now() + MINUTE);
+    t.host.k.clock().advance(MINUTE);
     assert!(t.first.call(STATE, json!({})).await.unwrap()["offer"].is_null());
+    assert_eq!(t.first.call(DECLINE, json!({"id":first})).await.unwrap_err().code, Code::Conflict);
     assert!(t.first.call("team_names.request_code", json!({"id":first,"proof":"unused"})).await.is_err());
 
     let reviewed = review(&t.host, "first", RECIPIENT).await;
@@ -227,6 +251,8 @@ async fn cancelling_expiring_and_changing_either_identity_make_offers_unusable()
     assert!(t.host.call("team_names.offer", reviewed).await.is_err());
 
     let first = offer(&t, "first", RECIPIENT).await;
+    assert_eq!(code_state(&t.host, &expired["request_id"]), "closed");
+    t.host.k.clock().advance(MINUTE);
     let answer = proof(&t, &t.first, &first).await;
     t.host.call(OUT, json!({})).await.unwrap();
     let verified = challenge(&t.host, &t.inbox).await;
@@ -236,17 +262,203 @@ async fn cancelling_expiring_and_changing_either_identity_make_offers_unusable()
 
     let second = offer(&t, "second", NEXT).await;
     let answer = proof(&t, &t.second, &second).await;
-    t.host
-        .k
-        .db()
-        .write(|tx| {
-            tx.execute("UPDATE devices SET revoked_at=? WHERE id='second'", [tx.now])?;
-            Ok(())
-        })
-        .unwrap();
+    let sessions = t.host.k.ext::<Sessions>().unwrap();
+    let (_, revoked) = sessions.open("second");
+    t.host.call("devices.revoke", json!({"id":"second"})).await.unwrap();
+    assert!(revoked.is_cancelled());
+    assert_eq!(code_state(&t.host, &answer["request_id"]), "closed");
+    assert!(t.second.call(DECLINE, json!({"id":second})).await.is_err());
     assert!(t.second.call("team_names.accept", answer).await.is_err());
     assert!(t.host.call(STATE, json!({})).await.unwrap()["grant"].is_null());
     t.host.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn only_the_current_recipient_can_decline_and_it_leaves_existing_naming_control_in_place() {
+    let t = team().await;
+    let first = offer(&t, "first", RECIPIENT).await;
+    let answer = proof(&t, &t.first, &first).await;
+    t.first.call("team_names.accept", answer).await.unwrap();
+    let second = offer(&t, "second", NEXT).await;
+    let answer = proof(&t, &t.second, &second).await;
+    let input = json!({"id":second});
+    let unprotected =
+        t.host.k.ctx(Actor::Person { device_id: "second".into(), role: Role::Member }, Some(&t.ws));
+    let outside = t.host.k.ctx(t.second.actor.clone(), Some(&t.hidden)).with_device(Some("second"), true);
+    let owner_device = paired(&t.host.k, "paired-owner");
+    for other in [&t.first, &t.host, &owner_device, &unprotected, &outside] {
+        assert!(other.call(DECLINE, input.clone()).await.is_err());
+    }
+    assert!(t.second.call(DECLINE, json!({"id":first})).await.is_err());
+
+    let other_proof = challenge_for(&owner_device, &t.inbox, "unrelated@example.test").await;
+    let mail_count = t.inbox.lock().unwrap().len();
+    let seq = t.host.k.db().last_seq().unwrap();
+    assert_eq!(t.second.call(DECLINE, input.clone()).await.unwrap(), json!({"ok":true}));
+    assert!(t.host.k.db().last_seq().unwrap() > seq);
+    assert_eq!(t.inbox.lock().unwrap().len(), mail_count);
+    assert!(t.second.call(DECLINE, input).await.is_err());
+    assert_eq!(code_state(&t.host, &answer["request_id"]), "closed");
+    assert!(t.second.call("team_names.accept", answer).await.is_err());
+    assert!(t.second.call("team_names.request_code", request_naming(&second)).await.is_err());
+    let status = t.host.call(STATE, json!({})).await.unwrap();
+    assert!(status["offer"].is_null());
+    assert_eq!(status["grant"]["id"], first);
+    assert!(t.second.call("workspaces.update", json!({"id":t.ws,"name":"No grant"})).await.is_err());
+    owner_device.call(VERIFY, other_proof).await.unwrap();
+
+    let replacement = offer(&t, "second", NEXT).await;
+    assert_ne!(replacement, second);
+    assert!(t.second.call(DECLINE, json!({"id":second})).await.is_err());
+    assert_eq!(t.second.call(STATE, json!({})).await.unwrap()["offer"]["id"], replacement);
+    t.host.call("devices.set_agents", json!({"id":"second","workspace_id":t.ws,"agents":{}})).await.unwrap();
+    assert_eq!(t.second.call(DECLINE, json!({"id":replacement})).await.unwrap(), json!({"ok":true}));
+    t.first.call("team_names.rename", name(&first, "Still assigned")).await.unwrap();
+    t.host.call("devices.revoke", json!({"id":"first"})).await.unwrap();
+    assert!(
+        t.first
+            .call(
+                "team_names.rename",
+                json!({
+                    "grant_id":first, "expected_name":"Still assigned", "name":"Revoked device"
+                })
+            )
+            .await
+            .is_err()
+    );
+    assert!(t.host.call("workspaces.update", json!({"id":t.ws,"name":"Host choice"})).await.is_ok());
+    t.host.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn decline_accept_and_host_cancel_each_commit_at_most_one_outcome() {
+    let t = team().await;
+    let id = offer(&t, "first", RECIPIENT).await;
+    let answer = proof(&t, &t.first, &id).await;
+    let (declined, accepted) = tokio::join!(
+        t.first.call(DECLINE, json!({"id":id})),
+        t.first.call("team_names.accept", answer.clone()),
+    );
+    assert_ne!(declined.is_ok(), accepted.is_ok());
+    let status = t.host.call(STATE, json!({})).await.unwrap();
+    assert!(status["offer"].is_null());
+    assert_eq!(status["grant"]["id"] == id, accepted.is_ok());
+    assert_eq!(code_state(&t.host, &answer["request_id"]), if accepted.is_ok() { "used" } else { "closed" });
+
+    let id = offer(&t, "second", NEXT).await;
+    let (declined, cancelled) = tokio::join!(
+        t.second.call(DECLINE, json!({"id":id})),
+        t.host.call("team_names.cancel", json!({"id":id})),
+    );
+    assert_ne!(declined.is_ok(), cancelled.is_ok());
+    assert!(t.host.call(STATE, json!({})).await.unwrap()["offer"].is_null());
+    t.host.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn delivery_in_flight_cannot_reopen_a_declined_cancelled_or_expired_offer() {
+    for end in [DECLINE, "team_names.cancel", "expiry"] {
+        let pause = Arc::new(PauseDelivery::default());
+        let (host, inbox) = start_at(Autonomy::Suggest, Some(pause.clone())).await;
+        let t = team_from(host, inbox).await;
+        let id = offer(&t, "first", RECIPIENT).await;
+        t.host.k.clock().advance(DAY - MINUTE);
+        let stop = async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), pause.started.notified()).await.unwrap();
+            match end {
+                DECLINE => t.first.call(end, json!({"id":id})).await.unwrap(),
+                "expiry" => {
+                    t.host.k.clock().advance(MINUTE);
+                    assert_eq!(
+                        t.first.call(DECLINE, json!({"id":id})).await.unwrap_err().code,
+                        Code::Conflict
+                    );
+                    Value::Null
+                }
+                _ => t.host.call(end, json!({"id":id})).await.unwrap(),
+            };
+            pause.resume.notify_one();
+        };
+        let (request, ()) = tokio::join!(t.first.call("team_names.request_code", request_naming(&id)), stop);
+        assert!(request.is_err());
+        let state: String = t
+            .host
+            .read(|db| {
+                Ok(db
+                    .query_row("SELECT state FROM account_requests WHERE device='first'", [], |r| r.get(0))?)
+            })
+            .unwrap();
+        assert_eq!(state, "closed");
+        assert!(t.first.call(STATE, json!({})).await.unwrap()["offer"].is_null());
+        t.host.k.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn deleting_either_offer_account_invalidates_it_and_deleting_the_grantee_ends_the_grant() {
+    for email in [EMAIL, NEXT, RECIPIENT] {
+        let (host, inbox) = start_with_recipient(Autonomy::Suggest, None, Arc::new(Mutex::new(email))).await;
+        let t = team_from(host, inbox).await;
+        let grant = offer(&t, "first", RECIPIENT).await;
+        let answer = proof(&t, &t.first, &grant).await;
+        t.first.call("team_names.accept", answer).await.unwrap();
+        let id = offer(&t, "second", NEXT).await;
+        let pending = proof(&t, &t.second, &id).await;
+
+        let owner = if email == EMAIL {
+            t.host.clone()
+        } else {
+            let owner = paired(&t.host.k, "deleting-owner-device");
+            t.host.k.clock().advance(MINUTE);
+            owner.call(VERIFY, challenge_for(&owner, &t.inbox, email).await).await.unwrap();
+            owner
+        };
+        let review = owner.call("account.review_deletion", json!({})).await.unwrap();
+        t.host.k.clock().advance(MINUTE);
+        let confirm = owner
+            .call(
+                "account.request_deletion_code",
+                json!({"review":review["review"], "proof":Uuid::new_v4().to_string()}),
+            )
+            .await
+            .unwrap();
+        let delete = json!({
+            "review":review["review"], "request_id":confirm["request_id"], "confirm":true,
+            "code":t.inbox.lock().unwrap().last().unwrap().expose()
+        });
+        owner.call("account.delete", delete).await.unwrap();
+
+        let status = t.host.call(STATE, json!({})).await.unwrap();
+        assert_eq!(status["offer"]["id"] == id, email == RECIPIENT);
+        assert_eq!(
+            t.first.call("team_names.rename", name(&grant, "Authority check")).await.is_ok(),
+            email != RECIPIENT
+        );
+        match email {
+            EMAIL => assert_eq!(code_state(&t.host, &pending["request_id"]), "closed"),
+            NEXT => {
+                let exists = t
+                    .host
+                    .read(|db| {
+                        Ok(db.query_row(
+                            "SELECT EXISTS(SELECT 1 FROM account_requests WHERE id=?)",
+                            [pending["request_id"].as_str().unwrap()],
+                            |r| r.get::<_, bool>(0),
+                        )?)
+                    })
+                    .unwrap();
+                assert!(!exists);
+            }
+            _ => assert_eq!(code_state(&t.host, &pending["request_id"]), "open"),
+        }
+        if email != RECIPIENT {
+            assert!(t.second.call(DECLINE, json!({"id":id})).await.is_err());
+            assert!(t.second.call("team_names.accept", pending).await.is_err());
+        }
+        assert!(t.first.call("people.me", json!({})).await.is_ok());
+        assert!(t.host.call("workspaces.update", json!({"id":t.ws,"name":"Host control"})).await.is_ok());
+        t.host.k.shutdown().await;
+    }
 }
 
 #[tokio::test]
@@ -299,6 +511,7 @@ async fn automation_cannot_offer_or_accept_naming_at_any_autonomy() {
                 ("team_names.accept", json!({"id":"offer","request_id":"request","code":"synthetic"})),
                 ("team_names.rename", name(&json!("grant"), "Attempted")),
                 ("team_names.cancel", json!({"id":"offer"})),
+                (DECLINE, json!({"id":"offer"})),
                 ("team_names.reclaim", json!({"id":"grant"})),
             ] {
                 assert!(actor.call(op, input).await.is_err(), "{op}");

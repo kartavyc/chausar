@@ -71,6 +71,7 @@ pub(super) async fn send(
     email: &str,
     code: &Secret,
     purpose: Purpose<'_>,
+    before_send: impl FnOnce() -> Result<()> + Send,
 ) -> Result<()> {
     let (subject, instructions) = match purpose {
         Purpose::Login(_) => (
@@ -79,7 +80,7 @@ pub(super) async fn send(
         ),
         Purpose::TeamName(_) => (
             "Chausar shared workspace naming code / चौसर की साझा कार्यस्थल नामकरण पुष्टि",
-            "Use this code within 10 minutes on the team device where you asked to accept shared workspace naming. Keep the code to yourself. You can ignore this message if you did not request it.\n\nसाझा कार्यस्थल का नाम बदलने की ज़िम्मेदारी स्वीकार करने के लिए उसी टीम डिवाइस पर 10 मिनट के भीतर यह कोड डालें जहाँ आपने इसे माँगा था। कोड किसी से साझा न करें। अगर आपने कोड नहीं माँगा था तो इस ईमेल को अनदेखा करें।",
+            "Use this code within 10 minutes and before the offer expires, on the same team device that requested it. Keep the code to yourself. You can ignore this message if you did not request it.\n\nइस कोड को उसी टीम डिवाइस पर डालें जहाँ आपने इसे माँगा था। इसे 10 मिनट के भीतर और प्रस्ताव समाप्त होने से पहले डालें। कोड किसी से साझा न करें। अगर आपने कोड नहीं माँगा था तो इस ईमेल को अनदेखा करें।",
         ),
         Purpose::Delete(_) => (
             "Chausar account deletion code / चौसर खाता मिटाने का कोड",
@@ -99,6 +100,9 @@ pub(super) async fn send(
         "Send a one-time email code",
         json!({}),
         || async {
+            if let Err(error) = before_send() {
+                return Dispatch::Rejected(error);
+            }
             match request.send().await {
                 Ok(reply) if reply.status().is_client_error() => Dispatch::Rejected(Error::unavailable(
                     "Resend refused the email. Check the sender and key on this computer.",
