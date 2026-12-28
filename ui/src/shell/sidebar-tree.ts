@@ -19,6 +19,7 @@ export type Entry = {
   | { kind: "channels"; chat: string }
   | { kind: "people"; me: string; peer: string }
 );
+export type AgentEntry = Extract<Entry, { kind: "agents" }>;
 
 export type Folder = { id: string; label: string };
 export type Pin = "top" | "folder";

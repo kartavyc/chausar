@@ -5,7 +5,7 @@ import { Face } from "@/features/agents/use-agents";
 import { t, tn } from "@/i18n";
 import { ContextMenu, Dot, Menu, Spinner, Tip, cx, type MenuItem } from "@/kit";
 import type { Organization } from "./sidebar-folders";
-import type { Entry, Folder as Group } from "./sidebar-tree";
+import type { AgentEntry, Entry, Folder as Group } from "./sidebar-tree";
 
 type Actions = {
   org: Organization;
@@ -14,7 +14,7 @@ type Actions = {
   asleep: boolean;
   openingId: string | null;
   canStartChat: (agent: Agent) => boolean;
-  menuFor: (a: Agent, ref: RefObject<HTMLElement | null>) => MenuItem[];
+  menuFor: (entry: AgentEntry, ref: RefObject<HTMLElement | null>) => MenuItem[];
   onOpen: (e: Entry) => void;
   onNewChat: (a: Agent) => void;
 };
@@ -278,11 +278,7 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
   const paused = agent?.state === "paused";
   const working = !asleep && agent?.state === "active" && agent.activity === "working";
   const waiting = !asleep && agent?.state === "active" && agent.activity === "waiting";
-  const menu: MenuItem[] = [
-    ...(agent ? actions.menuFor(agent, row.ref) : []),
-    "separator",
-    ...org.entryMenu(entry, siblings),
-  ];
+  const menu = entry.kind === "agents" ? actions.menuFor(entry, row.ref) : org.entryMenu(entry, siblings);
   const openLook =
     "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:outline-2 focus-visible:outline-focus";
   const badge = org.tree.pin(entry.id) && <Pin size={12} className="shrink-0 text-mute" aria-hidden />;
@@ -390,6 +386,73 @@ function SidebarRow({ actions, entry, siblings }: { actions: Actions; entry: Ent
             </Tip>
           )}
           {row.button(name, menu, entry.kind === "people" ? t("Person options") : undefined)}
+        </div>
+      </li>
+    </ContextMenu>
+  );
+}
+
+export function RailAgentRow({
+  entry,
+  active,
+  busy,
+  asleep,
+  onOpen,
+  menuFor,
+}: {
+  entry: AgentEntry;
+  active: boolean;
+  busy: boolean;
+  asleep: boolean;
+  onOpen: () => void;
+  menuFor: Actions["menuFor"];
+}) {
+  const row = useRowMenu();
+  const { agent, label, unread } = entry;
+  const items = menuFor(entry, row.ref);
+  const working = !asleep && agent.state === "active" && agent.activity === "working";
+  const waiting = !asleep && agent.state === "active" && agent.activity === "waiting";
+  return (
+    <ContextMenu items={items}>
+      <li className="group/rail relative" onKeyDown={row.key}>
+        <Tip text={label} side="right">
+          <button
+            type="button"
+            aria-label={label}
+            aria-describedby={unread > 0 ? row.description : undefined}
+            aria-busy={busy || undefined}
+            onClick={onOpen}
+            data-sidebar-row={entry.id}
+            className={cx(
+              "relative flex h-[2.125rem] w-full items-center justify-center rounded-lg pr-2 transition-colors touch:h-11 [@media(max-height:780px)_and_(pointer:fine)]:h-[1.75rem]",
+              active ? "bg-surface shadow-sm ring-1 ring-inset ring-line" : "hover:bg-hover",
+            )}
+          >
+            <span className={cx("relative shrink-0", agent.state === "paused" && "opacity-55")}>
+              <Face agent={agent} size={20} />
+              {working && (
+                <span
+                  aria-hidden
+                  className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-accent ring-1 ring-surface"
+                />
+              )}
+            </span>
+            {(unread > 0 || waiting) && <Dot className="absolute right-0.5 top-0.5" />}
+          </button>
+        </Tip>
+        {unread > 0 && (
+          <span id={row.description} className="sr-only">
+            {tn(unread, "1 unread message", "{n} unread messages")}
+          </span>
+        )}
+        <div
+          className={cx(
+            "absolute -right-1 bottom-0 rounded-md bg-surface touch:bg-transparent",
+            !row.open &&
+              "opacity-0 group-hover/rail:opacity-100 group-focus-within/rail:opacity-100 touch:opacity-100",
+          )}
+        >
+          {row.button(label, items)}
         </div>
       </li>
     </ContextMenu>

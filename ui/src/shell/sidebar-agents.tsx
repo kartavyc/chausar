@@ -16,10 +16,11 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import type { Agent } from "@/contracts";
+import type { Agent, Me } from "@/contracts";
 import {
   asError,
   opQuery,
@@ -31,22 +32,22 @@ import {
   useStatus,
   useWorkspace,
 } from "@/engine";
-import { agentName } from "@/features/agents/names";
-import { Face, useAgents } from "@/features/agents/use-agents";
+import { useAgents } from "@/features/agents/use-agents";
 import { getChatAgentFilter, subscribeChatAgentFilter } from "@/features/chat/chat-filter";
 import { useDirectDrafts } from "@/features/chat/direct-drafts";
 import { useAgentActions } from "@/features/agents/actions";
 import { t } from "@/i18n";
-import { ContextMenu, Dot, Menu, Tip, cx, toastError, type MenuItem } from "@/kit";
+import { Menu, Tip, cx, toastError, type MenuItem } from "@/kit";
 import { compactAgents, agentConversations } from "./agent-folders";
 import { pickAgentChat } from "./agent-attention";
 import { useAsleep } from "./asleep";
 import { ui } from "./layout";
-import { useCan, useOwner } from "./role";
+import { agentAccess, useCan, useOwner } from "./role";
 import { go, match, usePlace } from "./router";
-import { SidebarRows } from "./sidebar-agent-rows";
+import { RailAgentRow, SidebarRows } from "./sidebar-agent-rows";
+import { useSidebarAgentChatActions } from "./sidebar-agent-chat-actions";
 import { useSidebarFolders } from "./sidebar-folders";
-import type { Entry, SidebarTree } from "./sidebar-tree";
+import type { AgentEntry, Entry, SidebarTree } from "./sidebar-tree";
 
 const SubmissionDialog = lazy(async () => ({
   default: (await import("@/features/market/sharing")).SubmissionDialog,
@@ -59,7 +60,7 @@ export function SidebarAgents({ rail }: { rail: boolean }) {
   const can = useCan();
   const server = useCurrentServer();
   const workspace = useWorkspace();
-  const me = useOp("people.me", {}, { topics: ["devices"] });
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
   const reader = me.data;
   if (
     !online ||
@@ -73,7 +74,14 @@ export function SidebarAgents({ rail }: { rail: boolean }) {
     return null;
   const scope = JSON.stringify([server.url, workspace.id, reader.role, reader.device_id]);
   return (
-    <WorkspaceAgents key={scope} rail={rail} scope={scope} serverId={server.id} workspaceId={workspace.id} />
+    <WorkspaceAgents
+      key={scope}
+      rail={rail}
+      scope={scope}
+      serverId={server.id}
+      workspaceId={workspace.id}
+      reader={reader}
+    />
   );
 }
 
@@ -101,10 +109,14 @@ function useActiveAgentId(serverId: string, workspaceId: string): string | undef
 function CollapsedAgentsMenu({
   tree,
   onPick,
+  menuFor,
+  returnTo,
   trigger,
 }: {
   tree: SidebarTree;
   onPick: (entry: Entry) => void;
+  menuFor: (entry: AgentEntry, ref: RefObject<HTMLElement | null>) => MenuItem[];
+  returnTo: RefObject<HTMLElement | null>;
   trigger: ReactNode;
 }) {
   const items: MenuItem[] = [];
@@ -116,7 +128,14 @@ function CollapsedAgentsMenu({
       items.push({
         label: row.label,
         hint: row.unread > 0 ? t("{n} unread", { n: row.unread }) : undefined,
-        onSelect: () => onPick(row),
+        ...(row.kind === "agents"
+          ? {
+              items: [
+                { label: t("Open chat"), icon: MessageSquare, onSelect: () => onPick(row) },
+                ...menuFor(row, returnTo),
+              ],
+            }
+          : { onSelect: () => onPick(row) }),
       });
   }
   add(tree.rows("top"), t("Pinned"));
@@ -145,11 +164,13 @@ function WorkspaceAgents({
   scope,
   serverId,
   workspaceId,
+  reader,
 }: {
   rail: boolean;
   scope: string;
   serverId: string;
   workspaceId: string;
+  reader: Me;
 }) {
   const engine = useEngine();
   const can = useCan();
@@ -209,25 +230,29 @@ function WorkspaceAgents({
           unread,
         })),
   });
+  const agents = useMemo(
+    () => (query.error ? [] : (query.data ?? []).filter((a) => agentAccess(reader, [a.id], "view"))),
+    [query.data, query.error, reader],
+  );
   const org = useSidebarFolders(
     scope,
     workspaceId,
-    query.error ? [] : (query.data ?? []),
+    agents,
     channels && !chats.error ? (chats.data ?? []) : [],
     direct && !directory.error && directory.isFetchedAfterMount ? directory.data : undefined,
   );
   const { tree } = org;
   const title = tree.entries.some((e) => e.kind !== "agents") ? t("Your team") : t("Your agents");
   const closed = org.closed("all") && !rail;
-  const returnTo = useRef<HTMLButtonElement>(null);
+  const overflow = useRef<HTMLButtonElement>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   // Changing the main chat or its visible panel cancels a pending selection.
   useLayoutEffect(() => () => controllerRef.current?.abort(), [place]);
 
-  const visible = [...tree.rows("top"), ...tree.below("")].flatMap((e) =>
-    e.kind === "agents" ? [e.agent] : [],
-  );
+  const agentEntries = [...tree.rows("top"), ...tree.below("")].filter((e) => e.kind === "agents");
+  const visible = agentEntries.map((e) => e.agent);
+  const chatActions = useSidebarAgentChatActions({ agents: visible, canStartChat, asleep });
   if (!tree.entries.length && !tree.folders.length) return null;
 
   const navigate = (to: string) => {
@@ -292,46 +317,61 @@ function WorkspaceAgents({
     }
   };
 
-  const menuFor = (agent: Agent, ref: RefObject<HTMLElement | null> = returnTo): MenuItem[] => [
-    canReadChats && {
-      label: t("Latest chat"),
-      icon: MessageSquare,
-      disabled: openingId !== null,
-      onSelect: () => void openAgentChat(agent, true),
-    },
-    canStartChat(agent) && {
-      label: t("New conversation"),
-      icon: MessageSquarePlus,
-      onSelect: () => navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`),
-    },
-    canReadChats && {
-      label: t("Show chats"),
-      icon: ListFilter,
-      onSelect: () => navigate(`/chat?agent=${encodeURIComponent(agent.id)}`),
-    },
-    "separator",
-    canOpenProfile && {
-      label: t("Agent details"),
-      icon: Bot,
-      onSelect: () => navigate(`/agents/${encodeURIComponent(agent.id)}`),
-    },
-    {
-      label: t("More"),
-      icon: Ellipsis,
-      items: [
-        ...controls.actions(agent, () => ref, "sidebar"),
-        canShare &&
-          !agent.lead && {
-            label: t("Submit to Marketplace"),
-            icon: Share2,
-            onSelect: () => publish(agent.id),
-          },
-      ],
-    },
-  ];
+  const menuFor = (entry: AgentEntry, ref: RefObject<HTMLElement | null>): MenuItem[] => {
+    const { agent } = entry;
+    const parent = tree.parent(entry.id);
+    const siblings =
+      tree.pin(entry.id) === "top"
+        ? tree.rows("top")
+        : parent
+          ? tree.rows(parent)
+          : (tree.sections.find((section) => section.id === entry.kind)?.rows ?? []);
+    return [
+      canReadChats && {
+        label: t("Latest chat"),
+        icon: MessageSquare,
+        disabled: openingId !== null,
+        onSelect: () => void openAgentChat(agent, true),
+      },
+      canStartChat(agent) && {
+        label: t("New conversation"),
+        icon: MessageSquarePlus,
+        onSelect: () => navigate(`/chat/new?with=${encodeURIComponent(agent.id)}`),
+      },
+      ...chatActions.items(agent, ref),
+      canReadChats && {
+        label: t("Show chats"),
+        icon: ListFilter,
+        onSelect: () => navigate(`/chat?agent=${encodeURIComponent(agent.id)}`),
+      },
+      "separator",
+      canOpenProfile && {
+        label: t("Agent details"),
+        icon: Bot,
+        onSelect: () => navigate(`/agents/${encodeURIComponent(agent.id)}`),
+      },
+      {
+        label: t("More"),
+        icon: Ellipsis,
+        items: [
+          ...controls.actions(agent, () => ref, "sidebar"),
+          canShare &&
+            !agent.lead && {
+              label: t("Submit to Marketplace"),
+              icon: Share2,
+              onSelect: () => publish(agent.id),
+            },
+        ],
+      },
+      "separator",
+      ...org.entryMenu(entry, siblings),
+    ];
+  };
   const panels = (
     <>
+      {chatActions.dialog}
       {controls.panels}
+      {org.dialog}
       {publishing && canShare && visible.some((a) => a.id === publishing) && (
         <Suspense>
           <SubmissionDialog agent={publishing} close={() => publish(undefined)} />
@@ -340,58 +380,36 @@ function WorkspaceAgents({
     </>
   );
   if (rail) {
-    const railAgents = compactAgents(visible, RAIL_LIMIT, activeId).shown.slice(0, RAIL_LIMIT);
-    const hasMore = tree.entries.length > railAgents.length;
+    const railAgents = new Set(compactAgents(visible, RAIL_LIMIT, activeId).shown.slice(0, RAIL_LIMIT));
+    const rows = agentEntries.filter((entry) => railAgents.has(entry.agent));
+    const hasMore = tree.entries.length > railAgents.size;
     return (
       <section aria-label={title} className="mt-4 [@media(max-height:780px)]:mt-1">
         <div className="flex h-7 items-center [@media(max-height:780px)_and_(pointer:fine)]:h-6">
           <span className="mx-auto h-px w-5 bg-line-strong" aria-hidden />
         </div>
         <ul className="flex flex-col gap-px">
-          {railAgents.map((agent) => {
-            const name = agentName(agent);
-            const active = activeId === agent.id;
-            const working = !asleep && agent.state === "active" && agent.activity === "working";
-            const waiting = !asleep && agent.state === "active" && agent.activity === "waiting";
-            return (
-              <li key={agent.id} className="relative">
-                <ContextMenu items={menuFor(agent)}>
-                  <span className="block">
-                    <Tip text={name} side="right">
-                      <button
-                        type="button"
-                        aria-label={name}
-                        aria-busy={openingId === agent.id || undefined}
-                        onClick={() => void openAgentChat(agent)}
-                        className={cx(
-                          "relative flex h-[2.125rem] w-full items-center justify-center rounded-lg transition-colors touch:h-11 [@media(max-height:780px)_and_(pointer:fine)]:h-[1.75rem]",
-                          active ? "bg-surface shadow-sm ring-1 ring-inset ring-line" : "hover:bg-hover",
-                        )}
-                      >
-                        <span className={cx("relative shrink-0", agent.state === "paused" && "opacity-55")}>
-                          <Face agent={agent} size={20} />
-                          {working && (
-                            <span
-                              aria-hidden
-                              className="absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-accent ring-1 ring-surface"
-                            />
-                          )}
-                        </span>
-                        {(agent.unread > 0 || waiting) && <Dot className="absolute right-1.5 top-1.5" />}
-                      </button>
-                    </Tip>
-                  </span>
-                </ContextMenu>
-              </li>
-            );
-          })}
+          {rows.map((entry) => (
+            <RailAgentRow
+              key={entry.id}
+              entry={entry}
+              active={activeId === entry.agent.id}
+              busy={openingId === entry.agent.id}
+              asleep={asleep}
+              onOpen={() => handleOpen(entry)}
+              menuFor={menuFor}
+            />
+          ))}
           {hasMore && (
             <li className="relative">
               <CollapsedAgentsMenu
                 tree={tree}
                 onPick={handleOpen}
+                menuFor={menuFor}
+                returnTo={overflow}
                 trigger={
                   <button
+                    ref={overflow}
                     type="button"
                     aria-label={t("More in {group}", { group: title })}
                     className="relative flex h-[2.125rem] w-full items-center justify-center rounded-lg text-mute hover:bg-hover hover:text-fg touch:h-11 [@media(max-height:780px)_and_(pointer:fine)]:h-[1.75rem]"
@@ -430,8 +448,11 @@ function WorkspaceAgents({
           <CollapsedAgentsMenu
             tree={tree}
             onPick={handleOpen}
+            menuFor={menuFor}
+            returnTo={overflow}
             trigger={
               <button
+                ref={overflow}
                 type="button"
                 aria-label={t("More in {group}", { group: title })}
                 className="grid size-6 place-items-center rounded-md text-fg2 hover:bg-press hover:text-fg touch:size-9"
@@ -444,7 +465,6 @@ function WorkspaceAgents({
         <Tip text={t("New sidebar folder")} side="right">
           <button
             type="button"
-            ref={returnTo}
             aria-label={t("New sidebar folder")}
             onClick={org.create}
             className="grid size-6 place-items-center rounded-md text-mute hover:bg-hover hover:text-fg touch:size-9"
@@ -467,7 +487,6 @@ function WorkspaceAgents({
         }}
         closed={closed}
       />
-      {org.dialog}
       {panels}
     </section>
   );
