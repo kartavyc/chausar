@@ -7,6 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod branch_quotes;
 mod forward;
 pub(crate) mod image;
 mod ops;
@@ -395,29 +396,31 @@ pub(crate) const COPY_HISTORY: &str = "state<>'writing' AND NOT EXISTS (
 /// Copy finished messages up to `upto` into another conversation.
 pub fn copy(tx: &Tx, from: &str, to: &str, upto: i64) -> Result<()> {
     let mut q = tx.prepare(&format!(
-        "SELECT id FROM messages WHERE conversation_id=? AND seq<=? AND {COPY_HISTORY} ORDER BY seq"
+        "SELECT id, updated_at FROM messages WHERE conversation_id=? AND seq<=? AND {COPY_HISTORY} ORDER BY seq"
     ))?;
-    let ids: Vec<String> =
-        q.query_map(params![from, upto], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-    let mut map = std::collections::HashMap::new();
-    for old in ids {
+    let sources: Vec<(String, Ms)> =
+        q.query_map(params![from, upto], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut map = std::collections::HashMap::<String, branch_quotes::CopiedMessage>::new();
+    for (old, source_revision) in sources {
         let id = new_id("msg");
         let reply: Option<String> =
             tx.query_row("SELECT reply_to FROM messages WHERE id=?", [&old], |r| r.get(0))?;
-        let reply = reply.and_then(|r| map.get(&r).cloned());
-        tx.execute(
+        let reply = reply.as_ref().and_then(|r| map.get(r)).map(|m| &m.id);
+        let revision = tx.query_row(
             "INSERT INTO messages(id,workspace_id,conversation_id,sender,agent_id,device_id,state,reply_to,provider,model,text,pinned,edited_at,created_at,updated_at)
-             SELECT ?1,workspace_id,?2,sender,agent_id,device_id,state,?3,provider,model,text,pinned,edited_at,created_at,updated_at FROM messages WHERE id=?4",
+             SELECT ?1,workspace_id,?2,sender,agent_id,device_id,state,?3,provider,model,text,pinned,edited_at,created_at,updated_at FROM messages WHERE id=?4
+             RETURNING updated_at",
             params![id, to, reply, old],
+            |r| r.get(0),
         )?;
         tx.execute("INSERT INTO message_parts(message_id,idx,item,body) SELECT ?1,idx,item,body FROM message_parts WHERE message_id=?2", params![id, old])?;
         tx.execute(
             "INSERT INTO messages_fts(rowid,text) SELECT seq,text FROM messages WHERE id=? AND text<>''",
             [&id],
         )?;
-        map.insert(old, id);
+        map.insert(old, branch_quotes::CopiedMessage { id, source_revision, revision });
     }
-    Ok(())
+    branch_quotes::remap(tx, to, &map)
 }
 /// The past changed, so runtimes must not keep working from their own copy of it.
 pub fn forget_sessions(tx: &Tx, conversation: &str, from_seq: i64) -> Result<()> {
