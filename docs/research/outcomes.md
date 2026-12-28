@@ -156,6 +156,8 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 | Start → Program access | Ask again before connecting after cancellation, failure or disconnection in English and Hindi. | first-program-consent | 2 | |
 | Agents → Personal alerts | Override the default for one reader, restore inheritance and close the editor after access is withdrawn. | agent-member-notification-preference | 3 | |
 | Chat → Manage an agent | Reach saved permissions, folders and memory at both widths. Review removal and keep shared conversations. Check the member view after revocation. Check a local voice after reload and remove an email rule while the panel is open. | agent-settings-access | 5 | |
+| Agents → Team queue | In English and Hindi, follow eligible team work through cancellation and back to zero while unread counts remain independent. | agent-channel-work | 2 | |
+| Agents → Script and email access | Create and revoke a single-agent key, protect shared keys, review an exact address, cancel removal and require approval in English and Hindi. | agent-settings-policy | 2 | |
 | Chat → Agent alerts | Use the keyboard to mute and restore notifications in English and Hindi. | agent-settings-notifications | 2 | |
 | Chat → Agent picture | Choose who gets a generated portrait. Save the reviewed crop and discard it on loss of owner access. | chat-agent-portrait | 3 | |
 | Chat → Tool names | Filter repeated calls by exact name without showing arguments. Keep the choice on the device. | chat-tool-names | 1 | trace.png steps.png |
@@ -232,6 +234,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Connections → Tool selection | Restrict a server to selected tools. Add a tool to its listing and verify the new tool stays blocked. | tool-selection | 1 | |
 | Connections → GitHub device sign-in | Start from the preset, verify the sign-in address, abandon a code and retry. Keep the decision with the owner. | mcp-device | 1 | |
 | Chat → Context use | Check a measured limit, reuse and summary timing. Reading usage cannot send another prompt or invent a missing limit. | chat-usage | 2 | usage.png usage-mobile.png |
+| Chat → Shorten or reset history | Keep the transcript while resetting or summarizing a chat. Check that a standalone command leaves the current reply and waiting prompt intact. Delete a chat during a reply. | direct-chat-lifecycle | 6 | |
 | Chat → Stop a paid order | Check the estimate and outstanding charge warning. Require one delivery or failure notice in the original chat across two restarts. | chat-paid-media | 2 | pending.png delivery.png failure.png |
 | Careers → Employer submission | Send once. Recover interrupted submissions from the employer journal, including a lost local receipt. Check the number of requests and the report. | careers-application-bridge | 3 | |
 | Workflows → Recover edits | Lose the engine, edit from another window and restore an earlier version. Keep unsaved drafts private. Saving and restoring cannot publish or start a run. | workflow-autosave | 10 | |
@@ -255,6 +258,7 @@ See [the product references](feature-sources.md) for the tasks behind these chec
 | Workflows → Edit tool input | Navigate to the nested input with the wrong type and correct it in the editor. | workflow-typed-tool-input | 1 | |
 | Marketplace → Import skills | Review installed versions and proposed replacements. Keep agent access intact across selective pack imports, conflicts and recovery. | market-import-skill | 10 | |
 | Workflows → Retry a failed step | Review changed inputs, block another attempt while a tool is active, and keep completed work when retrying nested loops after restart. | workflow-current-retry | 6 | |
+| Workflows → Pause a branch | Publish a pause, check the skipped branch and completed sibling, then resume the branch without changing the earlier run. | workflow-branch-pause | 2 | |
 | Sidebar → Copy an agent | Copy the selected ID from the keyboard menu. Review a duplicate in place and discard the review if the original was archived. | sidebar-agent-identity | 3 | |
 | Chat → Discussion tabs | Reopen channel settings from a discussion, restore reports in the right tab and keep owner controls out of a member's copied link. | chat-detail-tabs | 4 | |
 | Sidebar → Agent notifications | Mute one agent from the keyboard, recover a stale change and prevent a paired member from muting the agent. | sidebar-agent-notifications | 4 | |
