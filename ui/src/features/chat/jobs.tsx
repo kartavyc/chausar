@@ -17,6 +17,7 @@ import type { ChatJob, ChatJobFocus, ChatJobs as Page, Conversation } from "@/co
 import { useHas, useOp, useStatus } from "@/engine";
 import { agentName, cleanText } from "@/features/agents/names";
 import { useWho } from "@/features/agents/use-agents";
+import { ArchiveTask } from "@/features/work/archive";
 import { NewTask } from "@/features/work/new-task";
 import { taskProblem, taskWords } from "@/features/work/words";
 import { t } from "@/i18n";
@@ -39,6 +40,8 @@ const tag = (j: ChatJob) => (j.state === "working" && j.run_state ? j.run_state 
 // even when the job's public title is unchanged.
 const attempt = (job: ChatJob) => JSON.stringify([job.id, job.agent_id, job.run_id, job.attempts]);
 const count = (p: Page) => p.active + p.attention + p.completed;
+// An engine from before the archive sends no number for it.
+const archivedCount = (p: Page) => p.archived ?? 0;
 function words(j: ChatJob) {
   if (j.state === "working") {
     if (j.run_state === "queued") return t("In line");
@@ -167,6 +170,7 @@ function ReviewJob({ job, scope, close, quote, leave = close }: Review) {
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg2">
             <Status job={job} />
+            {job.archived_at != null && <span>{t("Archived")}</span>}
             <bdi>{agentName(byId.get(job.agent_id))}</bdi>
             {job.attempts > 1 && <span>{t("Attempt {n}", { n: job.attempts })}</span>}
             <Time at={job.ended_at ?? job.updated_at} />
@@ -205,6 +209,7 @@ function ReviewJob({ job, scope, close, quote, leave = close }: Review) {
             {t("View progress")}
           </Button>
         )}
+        <ArchiveTask task={job} size="sm" done={close} />
         {job.attempts > 1 && can("runs.get") && can("runs.list") && (
           <Button
             kind="ghost"
@@ -235,12 +240,14 @@ function AllJobs({
   const [offset, move] = useState(0);
   const [current, select] = useState<string>();
   const page = useOp("tasks.chat_jobs", { id: chat.id, focus, offset }, { topics });
+  const archive = useHas("tasks.archive");
   const { byId } = useWho();
   const filters: [ChatJobFocus | undefined, string][] = [
     [undefined, t("All tasks")],
     ["attention", t("Needs your help")],
     ["active", t("In progress")],
     ["completed", t("Finished")],
+    ...(archive ? [["archived", t("Archived")] as [ChatJobFocus, string]] : []),
   ];
   return (
     <Dialog
@@ -268,7 +275,10 @@ function AllJobs({
               select(undefined);
             }}
           >
-            {name} {page.data && !page.error && (f ? page.data[f] : count(page.data))}
+            {name}{" "}
+            {page.data &&
+              !page.error &&
+              (f === "archived" ? archivedCount(page.data) : f ? page.data[f] : count(page.data))}
           </Button>
         ))}
       </div>
@@ -315,7 +325,9 @@ function AllJobs({
                         {agentName(byId.get(job.agent_id))} · <Time at={job.ended_at ?? job.updated_at} />
                       </span>
                     </span>
-                    {job.state === "done" && reviewed[scope + job.id] !== job.revision ? (
+                    {job.state === "done" &&
+                    job.archived_at == null &&
+                    reviewed[scope + job.id] !== job.revision ? (
                       <span className="shrink-0 text-xs font-medium text-link">{t("New result")}</span>
                     ) : (
                       <Status job={job} />
@@ -392,7 +404,13 @@ function JobStrip({ chat, quote, scope }: Props & { scope: string }) {
   if (!enabled) return null;
   if (dialog === "new" && can("tasks.create"))
     return <NewTask conversation={chat} onClose={() => setDialog(undefined)} />;
-  if (status.state !== "online" || page.error || !data || (!count(data) && !dialog && !initial)) return null;
+  if (
+    status.state !== "online" ||
+    page.error ||
+    !data ||
+    (!count(data) && !archivedCount(data) && !dialog && !initial)
+  )
+    return null;
   return (
     <section
       aria-label={t("Background tasks")}
@@ -415,10 +433,11 @@ function JobStrip({ chat, quote, scope }: Props & { scope: string }) {
             t("In progress") + " " + data.active,
             t("Needs your help") + " " + data.attention,
             t("Finished") + " " + data.completed,
+            ...(archivedCount(data) ? [t("Archived") + " " + archivedCount(data)] : []),
           ].join(", ")}
           onClick={() => setDialog("all")}
         >
-          {t("Tasks")} {count(data)}
+          {t("Tasks")} {count(data) || null}
         </Button>
         <div
           ref={bar}

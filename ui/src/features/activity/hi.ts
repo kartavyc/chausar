@@ -43,6 +43,7 @@ export const hi = {
   "Changed a {thing}": "{thing} बदला",
   "Removed a {thing}": "{thing} हटाया",
   "Archived a {thing}": "{thing} संग्रह में रखा",
+  "Restored a {thing}": "{thing} वापस लाया गया",
   "Linked a {thing}": "{thing} जोड़ा",
   "New {thing} came in": "नया {thing} आया",
   "Only the owner can say.": "यह सिर्फ़ मालिक बता सकते हैं।",

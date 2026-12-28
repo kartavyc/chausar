@@ -1,11 +1,12 @@
-//! The owner can put quiet workspace tasks out of the Work board's active list.
+//! The owner can put quiet workspace tasks out of the Work board's active list. A task the owner
+//! archives (`archive`) uses the same placement, and only the owner brings that one back.
 
 use super::in_workspace;
 use chausar_kernel::{
     Actor, ById, Code, Ctx, DAY, DONE, Effect, Empty, Error, JobCtx, JobHandler, Ms, NewEvent, NewJob, Op,
-    Outcome, Result, Setup, Tx, base, hold,
+    Outcome, Result, Setup, Tx, base, enum_col, hold,
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -20,25 +21,49 @@ chausar_kernel::machine! {
     states Placement {
         OnBoard = "on_board" ("This task is on the Work board."),
         SetAside = "set_aside" ("This task was set aside."),
+        Archived = "archived" ("This task was archived."),
     }
-    events PlacementEvent { SetAside = "set_aside", Restore = "restore" }
-    OnBoard: SetAside => SetAside;
-    SetAside: Restore => OnBoard;
+    events PlacementEvent { SetAside = "set_aside", Archive = "archive", Restore = "restore" }
+    OnBoard: SetAside => SetAside, Archive => Archived;
+    SetAside: Restore => OnBoard, Archive => Archived;
+    Archived: Restore => OnBoard;
 }
 
 pub(super) const IS_SET_ASIDE: &str =
     "EXISTS (SELECT 1 FROM task_set_aside p WHERE p.id=t.id AND p.state='set_aside')";
 
-pub(super) fn date(db: &Connection, id: &str) -> Result<Option<Ms>> {
-    Ok(db.query_row(
-        "SELECT max(updated_at) FROM task_set_aside WHERE id=? AND state='set_aside'",
-        [id],
-        |r| r.get(0),
-    )?)
+pub(super) const IS_ARCHIVED: &str =
+    "EXISTS (SELECT 1 FROM task_set_aside p WHERE p.id=t.id AND p.state='archived')";
+pub(super) const IS_OFF_BOARD: &str =
+    "EXISTS (SELECT 1 FROM task_set_aside p WHERE p.id=t.id AND p.state<>'on_board')";
+
+/// Where a task is kept while it is off the Work board, and since when.
+pub(super) fn off_board(db: &Connection, id: &str) -> Result<Option<(Placement, Ms)>> {
+    Ok(db
+        .prepare_cached("SELECT state,updated_at FROM task_set_aside WHERE id=? AND state<>'on_board'")?
+        .query_row([id], |r| Ok((enum_col(r, "state")?, r.get("updated_at")?)))
+        .optional()?)
 }
 
+/// Take a task off the board, with the first placement recorded as the board itself.
+pub(super) fn place(tx: &Tx, ws: &str, id: &str, event: PlacementEvent) -> Result<()> {
+    tx.execute(
+        "INSERT INTO task_set_aside(id,workspace_id,state,updated_at) VALUES(?,?,'on_board',?)
+         ON CONFLICT(id) DO NOTHING",
+        params![id, ws, tx.now],
+    )?;
+    tx.advance::<PlacementMachine>(id, event, None)?;
+    Ok(())
+}
+
+/// Any change to a quiet task brings it back to the board. Archived work stays as it is until the
+/// owner restores it, so every way to change or start a task passes here first.
 pub(super) fn restore(tx: &Tx, ws: &str, id: &str) -> Result<()> {
-    if date(tx, id)?.is_some() {
+    let placed = off_board(tx, id)?;
+    if matches!(placed, Some((Placement::Archived, _))) {
+        return Err(super::archive::archived());
+    }
+    if placed.is_some() {
         tx.advance::<PlacementMachine>(id, PlacementEvent::Restore, None)?;
         // A restored task gets another full quiet period.
         tx.execute("UPDATE tasks SET updated_at=? WHERE id=?", params![tx.now, id])?;
@@ -87,7 +112,7 @@ fn sweep(tx: &Tx, ws: &str) -> Result<usize> {
     let ids: Vec<String> = {
         let mut q = tx.prepare_cached(&format!(
             "SELECT t.id FROM tasks t WHERE t.workspace_id=?1 AND t.state='todo' AND t.updated_at<=?2
-             AND NOT {IS_SET_ASIDE}
+             AND NOT {IS_OFF_BOARD}
              AND coalesce(json_extract(t.about,'$.type'),'')<>'conversation'
              AND (t.due_at IS NULL OR t.due_at<=?3)
              AND NOT EXISTS (
@@ -122,12 +147,7 @@ fn sweep(tx: &Tx, ws: &str) -> Result<usize> {
             .collect::<rusqlite::Result<_>>()?
     };
     for id in &ids {
-        tx.execute(
-            "INSERT INTO task_set_aside(id,workspace_id,state,updated_at) VALUES(?,?,'on_board',?)
-             ON CONFLICT(id) DO NOTHING",
-            params![id, ws, tx.now],
-        )?;
-        tx.advance::<PlacementMachine>(id, PlacementEvent::SetAside, None)?;
+        place(tx, ws, id, PlacementEvent::SetAside)?;
         tx.emit(NewEvent::new(ws, "tasks", "set_aside", id, json!({})))?;
     }
     Ok(ids.len())

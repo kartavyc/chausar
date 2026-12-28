@@ -96,6 +96,9 @@ fn results(db: &Connection, task: &Task) -> Result<Vec<HandoffResult>> {
 
 fn options(db: &Connection, task: &Task, target: &str) -> Result<HandoffOptions> {
     super::recovery::before_retry(task)?;
+    if task.archived_at.is_some() {
+        return Err(super::archive::archived());
+    }
     let ws = &task.workspace_id;
     let agent = agent::in_workspace(db, ws, target)?;
     routing::check(db, ws, task.about.as_ref(), Some(target), Some(agent.updated_at))?;

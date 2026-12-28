@@ -27,6 +27,7 @@ const verbs: Record<string, string> = {
   updated: "Changed a {thing}",
   deleted: "Removed a {thing}",
   archived: "Archived a {thing}",
+  restored: "Restored a {thing}",
   linked: "Linked a {thing}",
   received: "New {thing} came in",
 };

@@ -15,6 +15,7 @@ export function checklistItem(task: Task, room: Conversation) {
     task.about?.type === "conversation" &&
     task.about.id === room.id &&
     task.origin.startsWith("checklist:") &&
+    task.archived_at == null &&
     (task.state === "todo" || task.state === "done") &&
     !task.agent_id &&
     !task.run_id &&

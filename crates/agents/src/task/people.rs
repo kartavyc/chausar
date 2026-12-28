@@ -123,6 +123,7 @@ pub(super) fn register(s: &mut Setup) {
                 let mut q = db.prepare_cached(
                     "SELECT a.revision,a.assigned_at FROM task_people a JOIN tasks t ON t.id=a.task_id
                        WHERE a.person_key=? AND t.workspace_id=? AND a.person_key<>a.from_key
+                       AND NOT EXISTS (SELECT 1 FROM task_set_aside p WHERE p.id=t.id AND p.state='archived')
                        AND t.state NOT IN ('done','cancelled') ORDER BY a.assigned_at DESC,a.revision DESC LIMIT 50"
                 )?;
                 let rows = q.query_map(params![key,ws], |r| {

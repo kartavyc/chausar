@@ -275,7 +275,7 @@ function ChatTasks({
   close: () => void;
   newTask: () => void;
 }) {
-  const { tasks, controls, pager, filtered } = useTaskSearch(undefined, c.id);
+  const { tasks, controls, pager, filtered, archived } = useTaskSearch(undefined, c.id);
   const [search, showSearch] = useState(false);
   const expanded = search || filtered;
   const { byId } = useAgents();
@@ -304,7 +304,7 @@ function ChatTasks({
         )}
       </header>
       {tasks.data?.tasks.some(
-        (task) => !!task.agent_id && !["done", "cancelled", "failed"].includes(task.state),
+        (task) => !archived && !!task.agent_id && !["done", "cancelled", "failed"].includes(task.state),
       ) && (
         <p className="mt-2 text-sm text-fg2">
           {t("These tasks run separately. Pausing or archiving the chat leaves them running.")}
@@ -316,7 +316,13 @@ function ChatTasks({
       <Load query={tasks}>
         {({ tasks: rows }) =>
           rows.length === 0 ? (
-            <p className="mt-3 text-sm text-mute">{filtered ? t("No matching tasks") : t("No tasks yet")}</p>
+            <p className="mt-3 text-sm text-mute">
+              {archived
+                ? t("No matching archived tasks")
+                : filtered
+                  ? t("No matching tasks")
+                  : t("No tasks yet")}
+            </p>
           ) : (
             <>
               {c.state !== "archived" &&

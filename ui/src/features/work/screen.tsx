@@ -48,7 +48,7 @@ function Board() {
   const [who, setWho] = useQueryValue("who");
   const [isNew, setNew] = useQueryValue("new");
   const may = useMay("tasks.create");
-  const { tasks, filtered, controls, pager, overview, setAside } = useTaskSearch(who ?? undefined);
+  const { tasks, filtered, controls, pager, overview, setAside, archived } = useTaskSearch(who ?? undefined);
   return (
     <Page
       title={t("Work")}
@@ -100,9 +100,11 @@ function Board() {
               title={
                 setAside
                   ? t("No matching set-aside tasks")
-                  : filtered
-                    ? t("No matching tasks")
-                    : t("No tasks yet")
+                  : archived
+                    ? t("No matching archived tasks")
+                    : filtered
+                      ? t("No matching tasks")
+                      : t("No tasks yet")
               }
               action={
                 !filtered && may && <Button onClick={() => setNew("1")}>{t("Give someone a task")}</Button>
@@ -110,6 +112,8 @@ function Board() {
             />
           ) : setAside ? (
             <Group key="set_aside" title={t("Set-aside tasks")} list={list} byId={byId} />
+          ) : archived ? (
+            <Group key="archived" title={t("Archived tasks")} list={list} byId={byId} />
           ) : (
             groups.map((g) => {
               const here = list.filter((x) => g.states.includes(x.state));

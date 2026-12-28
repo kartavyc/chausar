@@ -1,5 +1,7 @@
+import { archiveHi } from "./archive-hi";
 import { notesHi } from "./notes-hi";
 export const hi = {
+  ...archiveHi,
   "Set-aside settings": "काम अलग रखने की सेटिंग",
   "Set-aside tasks": "अलग रखे गए काम",
   "Task set aside": "काम अलग रखा गया है",

@@ -1,4 +1,5 @@
 //! Search the whole board before taking a page. Don't hide today's work behind completed history.
+use super::set_aside::{IS_ARCHIVED, IS_OFF_BOARD, IS_SET_ASIDE};
 use super::{Task, load};
 use chausar_kernel::{Ctx, Op, Setup};
 use rusqlite::params;
@@ -15,6 +16,8 @@ struct TaskBoard {
     offset: u32,
     /// Search tasks that were set aside, instead of the regular Work board.
     set_aside: bool,
+    /// Only archived tasks, in this chat when one is named. They are left out otherwise.
+    archived: bool,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
@@ -59,13 +62,15 @@ fn search(c: &Ctx, i: TaskBoard) -> chausar_kernel::Result<TaskPage> {
                 };
                 Some(k)
             } else {None};
-            let is_set_aside = super::set_aside::IS_SET_ASIDE;
-            let placement = if i.set_aside {
-                is_set_aside.to_owned()
+            let placement = if i.archived {
+                IS_ARCHIVED.to_owned()
+            } else if i.set_aside {
+                IS_SET_ASIDE.to_owned()
             } else if i.conversation_id.is_none() {
-                format!("NOT {is_set_aside}")
+                format!("NOT {IS_OFF_BOARD}")
             } else {
-                "1".into()
+                // A chat keeps showing its quiet tasks.
+                format!("NOT {IS_ARCHIVED}")
             };
             let mut q=db.prepare_cached(&format!(
                 "SELECT * FROM tasks t WHERE workspace_id=?1 AND (?2 IS NULL OR agent_id=?2)

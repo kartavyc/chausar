@@ -15,6 +15,7 @@ import { taskReview, taskSnapshot, useTaskTeam } from "./review";
 import { useMay } from "@/shell/role";
 import { openPanel } from "@/shell/panel";
 import { setAsideAt } from "./set-aside";
+import { ArchiveTask } from "./archive";
 
 /** One task: what was asked, how it went, the proof, and what can be done with it now. */
 export default function TaskPanel({ id }: PanelProps) {
@@ -29,6 +30,7 @@ export default function TaskPanel({ id }: PanelProps) {
   const viewProgress = useMay("runs.get");
   const mayRestore = useMay("tasks.restore_set_aside");
   const hasRestore = useHas("tasks.restore_set_aside");
+  const mayBringBack = useMay("tasks.restore");
   const pending = again.isPending || update.isPending || restore.isPending;
   return (
     <Panel title={t("Task")} tabTitle={!task.error ? task.data?.title : null}>
@@ -39,12 +41,24 @@ export default function TaskPanel({ id }: PanelProps) {
           const retry = x.agent_id ? delegate && eligible : may;
           const ready = !x.waiting_for?.length;
           const parked = setAsideAt(x) != null;
+          // Nothing here changes archived work until it is restored.
+          const archived = x.archived_at != null;
+          const edit = may && !archived;
           const review = needsActionReview(x);
           return (
             <>
               <h3 className="text-lg font-semibold text-balance">{x.title}</h3>
               <div className="mb-5 mt-1.5 text-sm">
                 {parked ? t("Task set aside") : <StateLabel state={x.state} words={taskWords} />}
+                {archived && (
+                  <p className="mt-2 text-fg2">
+                    <span className="font-medium text-fg">{t("Task archived")}</span>
+                    {" · "}
+                    {mayBringBack
+                      ? t("Everything about this task is kept. Restore it to change or continue it.")
+                      : t("Everything about this task is kept. The owner can restore it.")}
+                  </p>
+                )}
               </div>
               {x.problem && (!x.waiting_for?.length || !isDependencyProblem(x.problem)) && (
                 <div className="mb-5 rounded-md bg-inner px-3 py-2.5">
@@ -66,7 +80,7 @@ export default function TaskPanel({ id }: PanelProps) {
                     {t("Restore to board")}
                   </Button>
                 )}
-                {!review && ready && ((retry && (over || x.state === "stuck")) || canStart) && (
+                {!archived && !review && ready && ((retry && (over || x.state === "stuck")) || canStart) && (
                   <Button
                     kind={x.state === "stuck" || x.state === "failed" ? "primary" : "plain"}
                     busy={update.isPending || again.isPending}
@@ -105,8 +119,8 @@ export default function TaskPanel({ id }: PanelProps) {
                     {t("View progress")}
                   </Button>
                 )}
-                {may && !review && <Finish key={`finish-${x.id}`} task={x} disabled={pending} />}
-                {may && !review && (!over || x.state === "failed") && (
+                {edit && !review && <Finish key={`finish-${x.id}`} task={x} disabled={pending} />}
+                {edit && !review && (!over || x.state === "failed") && (
                   <Button
                     disabled={pending}
                     kind="ghost"
@@ -115,10 +129,11 @@ export default function TaskPanel({ id }: PanelProps) {
                     {t("Drop it")}
                   </Button>
                 )}
+                <ArchiveTask key={`archive-${x.id}`} task={x} disabled={pending} />
               </div>
               {x.run_id && <Helpers key={x.run_id} run={{ id: x.run_id }} />}
-              <Responsible key={`person-${x.id}`} task={x} disabled={pending} />
-              <Handoff key={x.id} task={x} disabled={pending || !delegate || review} />
+              <Responsible key={`person-${x.id}`} task={x} disabled={pending} readOnly={archived} />
+              <Handoff key={x.id} task={x} disabled={pending || !delegate || review || archived} />
               <Facts
                 rows={[
                   [t("Due"), x.due_at && date(x.due_at, { weekday: true })],

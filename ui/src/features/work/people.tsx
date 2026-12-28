@@ -64,7 +64,15 @@ export function PersonPicker({
   );
 }
 
-export function Responsible({ task, disabled }: { task: Task; disabled: boolean }) {
+export function Responsible({
+  task,
+  disabled,
+  readOnly,
+}: {
+  task: Task;
+  disabled: boolean;
+  readOnly?: boolean;
+}) {
   const { people, me, name, error } = useResponsiblePeople();
   const may = useMay("tasks.assign_person");
   const [decision, set] = useState<{ original: Task; person?: TaskPerson }>();
@@ -72,7 +80,14 @@ export function Responsible({ task, disabled }: { task: Task; disabled: boolean 
   const key = task.responsibility?.person_key ?? undefined;
   const mine = !!key && me?.key === key;
   if (!people.length && !key) return null;
-  if (!may || !me || (!me.owner && key && !mine) || task.state === "done" || task.state === "cancelled") {
+  if (
+    readOnly ||
+    !may ||
+    !me ||
+    (!me.owner && key && !mine) ||
+    task.state === "done" ||
+    task.state === "cancelled"
+  ) {
     return key ? (
       <p className="mb-4 text-sm text-fg2">
         {t("Person responsible")} · {name(key)}

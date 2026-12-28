@@ -5,12 +5,13 @@ import { useQueryValue } from "@/shell/router";
 import { t } from "@/i18n";
 import { Button, SearchField, Select } from "@/kit";
 
-type WorkFocus = TaskFocus | "set_aside";
+type WorkFocus = TaskFocus | "set_aside" | "archived";
 
 export function useTaskSearch(agent?: string, conversation?: string) {
   const [search, setSearch] = useState("");
   const mine = useHas("tasks.people");
   const canViewSetAside = useHas("tasks.restore_set_aside");
+  const canViewArchive = useHas("tasks.archive");
   const options = [
     { value: "all", label: t("All tasks") },
     ...(mine ? [{ value: "mine" as const, label: t("Mine") }] : []),
@@ -22,11 +23,13 @@ export function useTaskSearch(agent?: string, conversation?: string) {
     ...(!conversation && canViewSetAside
       ? [{ value: "set_aside" as const, label: t("Set-aside tasks") }]
       : []),
+    ...(canViewArchive ? [{ value: "archived" as const, label: t("Archived tasks") }] : []),
   ] satisfies { value: WorkFocus; label: string }[];
   const [filter, setFilter] = useQueryValue("focus");
-  const [inChat, setInChat] = useState<TaskFocus>("all");
+  const [inChat, setInChat] = useState<WorkFocus>("all");
   const focus = conversation ? inChat : (options.find(({ value }) => value === filter)?.value ?? "all");
   const setAside = focus === "set_aside";
+  const archived = focus === "archived";
   const [page, go] = useState({ agent, conversation, offset: 0 });
   const offset = page.agent === agent && page.conversation === conversation ? page.offset : 0;
   const move = (next: number) => go({ agent, conversation, offset: next });
@@ -35,10 +38,11 @@ export function useTaskSearch(agent?: string, conversation?: string) {
     {
       agent_id: agent,
       conversation_id: conversation,
-      focus: setAside ? "all" : focus,
+      focus: setAside || archived ? "all" : focus,
       search,
       offset,
       ...(setAside ? { set_aside: true } : {}),
+      ...(archived ? { archived: true } : {}),
     },
     { topics: ["agents", "runs", "devices"] },
   );
@@ -47,6 +51,7 @@ export function useTaskSearch(agent?: string, conversation?: string) {
   return {
     tasks,
     setAside,
+    archived,
     filtered,
     overview: !search && focus === "all" && !offset && tasks.isSuccess ? results : undefined,
     controls: (
@@ -72,7 +77,7 @@ export function useTaskSearch(agent?: string, conversation?: string) {
           options={options}
           onChange={(v) => {
             move(0);
-            if (conversation) setInChat(v as TaskFocus);
+            if (conversation) setInChat(v as WorkFocus);
             else setFilter(v === "all" ? null : v);
           }}
         />

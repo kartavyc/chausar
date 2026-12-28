@@ -24,6 +24,8 @@ enum ChatJobFocus {
     Active,
     Completed,
     Attention,
+    /// Archived work, whatever state it was in. The other views leave it out.
+    Archived,
 }
 
 #[derive(Default, Serialize, JsonSchema)]
@@ -31,6 +33,7 @@ struct ChatJobs {
     active: u32,
     completed: u32,
     attention: u32,
+    archived: u32,
     jobs: Vec<ChatJob>,
     more: bool,
 }
@@ -47,6 +50,8 @@ struct ChatJob {
     attempts: u32,
     updated_at: Ms,
     ended_at: Option<Ms>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archived_at: Option<Ms>,
     result: Option<String>,
     problem: Option<String>,
     evidence_count: u32,
@@ -61,7 +66,7 @@ struct ChatJob {
 const LINKED: &str = "
 WITH linked AS MATERIALIZED (
     SELECT t.id, t.updated_at, c.id AS chat_id,
-        CASE WHEN t.state IN ('stuck','failed') THEN 0 WHEN t.state='done' THEN 2 ELSE 1 END AS bucket
+        CASE WHEN k.id IS NOT NULL THEN 3 WHEN t.state IN ('stuck','failed') THEN 0 WHEN t.state='done' THEN 2 ELSE 1 END AS bucket
     FROM tasks t
     JOIN agents a ON a.id=t.agent_id AND a.workspace_id=t.workspace_id AND a.hidden=0
     LEFT JOIN runs p ON p.id=t.parent_run_id AND p.workspace_id=t.workspace_id
@@ -69,7 +74,8 @@ WITH linked AS MATERIALIZED (
     JOIN conversations c ON c.workspace_id=t.workspace_id AND c.state<>'archived'
         AND c.kind IN ('direct','group') AND c.id=CASE WHEN t.parent_run_id IS NULL
             THEN json_extract(t.about,'$.id') ELSE p.conversation_id END
-    WHERE t.workspace_id=?1 AND t.state<>'cancelled' AND t.parent_id IS NULL
+    LEFT JOIN task_set_aside k ON k.id=t.id AND k.state='archived'
+    WHERE t.workspace_id=?1 AND (t.state<>'cancelled' OR k.id IS NOT NULL) AND t.parent_id IS NULL
         AND c.id IN (SELECT value FROM json_each(?2))
         AND ((t.parent_run_id IS NULL AND json_extract(t.hand,'$.by.kind') IN ('owner','person')
             AND json_extract(t.about,'$.type')='conversation')
@@ -86,15 +92,16 @@ WITH linked AS MATERIALIZED (
 
 const JOBS: &str = ", totals AS (
     SELECT count(*) FILTER (WHERE bucket=0) AS attention, count(*) FILTER (WHERE bucket=1) AS active,
-           count(*) FILTER (WHERE bucket=2) AS completed FROM linked
+           count(*) FILTER (WHERE bucket=2) AS completed, count(*) FILTER (WHERE bucket=3) AS archived FROM linked
 ), page AS (
-    SELECT * FROM linked WHERE ?3 IS NULL OR bucket=?3
+    SELECT * FROM linked WHERE CASE WHEN ?3 IS NULL THEN bucket<3 ELSE bucket=?3 END
     ORDER BY bucket,updated_at DESC,id DESC LIMIT ?4 OFFSET ?5
 )
 SELECT totals.*, r.state AS run_state, t.id,t.title,t.state,t.agent_id,t.conversation_id,t.run_id,t.attempts,t.updated_at,t.ended_at,
        CASE WHEN t.state='done' THEN substr(t.result,1,901) END AS result,
        CASE WHEN t.state IN ('stuck','failed') THEN substr(t.problem,1,901) END AS problem,
-       json_array_length(t.evidence) AS evidence_count
+       json_array_length(t.evidence) AS evidence_count,
+       (SELECT k.updated_at FROM task_set_aside k WHERE k.id=t.id AND k.state='archived') AS archived_at
 FROM totals LEFT JOIN page ON TRUE LEFT JOIN tasks t ON t.id=page.id LEFT JOIN runs r ON r.id=t.run_id
 ORDER BY page.bucket,page.updated_at DESC,page.id DESC";
 
@@ -117,6 +124,7 @@ fn jobs(c: &Ctx, input: ChatJobsQuery) -> Result<ChatJobs> {
         ChatJobFocus::Attention => 0,
         ChatJobFocus::Active => 1,
         ChatJobFocus::Completed => 2,
+        ChatJobFocus::Archived => 3,
     });
     c.read(|db| {
         let tx = db.unchecked_transaction()?;
@@ -144,6 +152,7 @@ fn jobs(c: &Ctx, input: ChatJobsQuery) -> Result<ChatJobs> {
             out.attention = r.get("attention")?;
             out.active = r.get("active")?;
             out.completed = r.get("completed")?;
+            out.archived = r.get("archived")?;
             let Some(id) = r.get::<_, Option<String>>("id")? else { break };
             if out.jobs.len() == PAGE {
                 out.more = true;
@@ -164,6 +173,7 @@ fn jobs(c: &Ctx, input: ChatJobsQuery) -> Result<ChatJobs> {
                 attempts: r.get("attempts")?,
                 updated_at: r.get("updated_at")?,
                 ended_at: r.get("ended_at")?,
+                archived_at: r.get("archived_at")?,
                 result: preview(r.get("result")?),
                 problem: preview(r.get("problem")?),
                 evidence_count: r.get("evidence_count")?,
@@ -215,7 +225,7 @@ struct ChatJobStamp {
 const ACTIVITY: &str = ", ranked AS (
     SELECT id, chat_id, bucket, count(*) OVER (PARTITION BY chat_id,bucket) AS total,
         row_number() OVER (PARTITION BY chat_id,bucket ORDER BY updated_at DESC,id DESC) AS n
-    FROM linked
+    FROM linked WHERE bucket<3
 )
 SELECT ranked.chat_id, ranked.bucket, ranked.total,
     t.id, t.agent_id, t.run_id, t.attempts, t.state, t.updated_at, t.ended_at

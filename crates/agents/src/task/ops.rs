@@ -41,7 +41,7 @@ pub struct TasksList {
     pub parent_id: Option<String>,
     /// Only tasks about this record.
     pub about: Option<About>,
-    /// Leave out finished and cancelled ones.
+    /// Leave out finished, cancelled and archived ones.
     pub open: bool,
     pub limit: Option<u32>,
 }
@@ -97,7 +97,10 @@ impl JobHandler for Due {
         let d: DueOf = job.payload()?;
         job.k.db().write(|tx| {
             let Ok(t) = get(tx, &d.id) else { return Ok(()) };
-            if t.due_at != Some(d.at) || matches!(t.state, TaskState::Done | TaskState::Cancelled) {
+            if t.due_at != Some(d.at)
+                || t.archived_at.is_some()
+                || matches!(t.state, TaskState::Done | TaskState::Cancelled)
+            {
                 return Ok(());
             }
             tx.execute("UPDATE tasks SET overdue=1, updated_at=? WHERE id=?", params![tx.now, t.id])?;
@@ -112,6 +115,7 @@ impl JobHandler for Due {
 }
 
 pub(crate) fn register(s: &mut Setup) {
+    super::archive::register(s);
     super::board::register(s);
     super::chat_follow_ups::register(s);
     super::chat_jobs::register(s);
@@ -143,11 +147,12 @@ pub(crate) fn register(s: &mut Setup) {
     o.add(Op::read("tasks.list", "List tasks").describe("The Work board: what is to do, being done, stuck and finished."), |c: Ctx, i: TasksList| async move {
         let ws = c.workspace()?.to_string();
         c.read(|db| {
-            let mut q = db.prepare_cached(
-                "SELECT * FROM tasks WHERE workspace_id=?1 AND (?2 IS NULL OR state=?2) AND (?3 IS NULL OR agent_id=?3) AND (?4 IS NULL OR parent_id=?4)
-                 AND (?5=0 OR state NOT IN ('done','cancelled')) AND (?6 IS NULL OR (json_extract(about,'$.type')=?6 AND json_extract(about,'$.id')=?7))
+            let mut q = db.prepare_cached(&format!(
+                "SELECT * FROM tasks t WHERE workspace_id=?1 AND (?2 IS NULL OR state=?2) AND (?3 IS NULL OR agent_id=?3) AND (?4 IS NULL OR parent_id=?4)
+                 AND (?5=0 OR (state NOT IN ('done','cancelled') AND NOT {})) AND (?6 IS NULL OR (json_extract(about,'$.type')=?6 AND json_extract(about,'$.id')=?7))
                  ORDER BY priority DESC, position, created_at LIMIT ?8",
-            )?;
+                super::set_aside::IS_ARCHIVED,
+            ))?;
             let (kind, about) = i.about.map_or((None, None), |a| (Some(a.kind), Some(a.id)));
             let mut rows = q.query(params![ws, i.state.map(TaskState::as_str), i.agent_id, i.parent_id, i.open, kind, about, i.limit.unwrap_or(200).clamp(1, 1000)])?;
             let mut out: Vec<Task> = vec![];

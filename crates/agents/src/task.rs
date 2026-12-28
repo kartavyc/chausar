@@ -17,6 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+mod archive;
 mod board;
 mod change;
 pub(crate) mod chat_follow_ups;
@@ -101,6 +102,9 @@ pub struct Task {
     /// When the task was set aside on the Work board.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub set_aside_at: Option<Ms>,
+    /// When the owner archived it. It stays as it is until the owner restores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<Ms>,
     /// Everyone who wrote it, changed its words or set it going.
     #[serde(skip)]
     hand: Option<Hand>,
@@ -137,6 +141,8 @@ fn load(c: &Connection, r: &Row) -> Result<Task> {
     let workspace_id: String = r.get("workspace_id")?;
     let run_id: Option<String> = r.get("run_id")?;
     let state = enum_col(r, "state")?;
+    let placed = set_aside::off_board(c, &id)?;
+    let since = |place: set_aside::Placement| placed.filter(|p| p.0 == place).map(|p| p.1);
     let review_required = recovery::required(c, &workspace_id, &id, run_id.as_deref())?;
     let mut q = c.prepare_cached(
         "SELECT l.needs_id, t.state FROM task_links l JOIN tasks t ON t.id=l.needs_id
@@ -185,7 +191,8 @@ fn load(c: &Connection, r: &Row) -> Result<Task> {
         created_at: r.get("created_at")?,
         ended_at: r.get("ended_at")?,
         updated_at: r.get("updated_at")?,
-        set_aside_at: set_aside::date(c, &id)?,
+        set_aside_at: since(set_aside::Placement::SetAside),
+        archived_at: since(set_aside::Placement::Archived),
         hand: r.get::<_, Option<String>>("hand")?.map(|s| serde_json::from_str(&s)).transpose()?,
         review_required,
         id,
@@ -217,7 +224,7 @@ pub(crate) fn still_delegated(db: &Connection, id: &str, child: &Run, parent: &s
 fn link(tx: &Tx, ws: &str, id: &str, needs: &[String]) -> Result<()> {
     tx.execute("DELETE FROM task_links WHERE task_id=?", [id])?;
     for n in needs {
-        in_workspace(tx, ws, n)?;
+        let needed = in_workspace(tx, ws, n)?;
         // Following the new need back must never reach this task.
         let circle: bool = tx.query_row(
             "WITH RECURSIVE up(id) AS (SELECT ?1 UNION SELECT l.needs_id FROM task_links l JOIN up ON l.task_id=up.id) SELECT EXISTS(SELECT 1 FROM up WHERE id=?2)",
@@ -229,7 +236,10 @@ fn link(tx: &Tx, ws: &str, id: &str, needs: &[String]) -> Result<()> {
                 .recovery("Remove one of the links."));
         }
         tx.execute("INSERT OR IGNORE INTO task_links(task_id,needs_id) VALUES(?,?)", [id, n])?;
-        set_aside::restore(tx, ws, n)?;
+        // A finished result can be used from the archive. Anything else would never finish there.
+        if needed.archived_at.is_none() || needed.state != TaskState::Done {
+            set_aside::restore(tx, ws, n)?;
+        }
     }
     Ok(())
 }
@@ -493,6 +503,9 @@ pub fn run_resumed(tx: &Tx, run: &Run) -> Result<()> {
         {
             return Err(routing::changed());
         }
+        if t.archived_at.is_some() {
+            return Err(archive::archived());
+        }
         if matches!(run.state, RunState::Failed | RunState::OverBudget | RunState::Blocked) {
             routing::check(tx, &t.workspace_id, t.about.as_ref(), Some(&run.agent_id), None)?;
         }
@@ -618,7 +631,9 @@ fn finish(tx: &Tx, t: &Task, result: Option<String>, proof: Vec<Evidence>) -> Re
     let body = untrusted("a teammate", &cut(t.result.as_deref().unwrap_or("(no result given)"), 8000));
     tell(tx, &t, kind::TASK_DONE, &format!("{} is done. Result:\n{body}", t.called()), true)?;
     for d in dependents(tx, &t.id)? {
-        if matches!(d.state, TaskState::Waiting | TaskState::Stuck)
+        // Finishing this never starts archived work. Restoring it notices what is done by then.
+        if d.archived_at.is_none()
+            && matches!(d.state, TaskState::Waiting | TaskState::Stuck)
             && d.run_id.is_none()
             && needs_met(tx, &d.id)?
         {

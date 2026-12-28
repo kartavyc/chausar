@@ -56,7 +56,8 @@ pub fn waking(c: &Connection, ws: &str) -> Result<Vec<Waking>> {
         ));
     }
     let mut q = c.prepare(
-        "SELECT id, title, due_at FROM tasks WHERE workspace_id=? AND due_at IS NOT NULL AND agent_id IS NOT NULL AND state IN ('todo','waiting') ORDER BY due_at",
+        "SELECT id, title, due_at FROM tasks WHERE workspace_id=? AND due_at IS NOT NULL AND agent_id IS NOT NULL AND state IN ('todo','waiting')
+         AND NOT EXISTS (SELECT 1 FROM task_set_aside p WHERE p.id=tasks.id AND p.state='archived') ORDER BY due_at",
     )?;
     for r in
         q.query_map([ws], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?
