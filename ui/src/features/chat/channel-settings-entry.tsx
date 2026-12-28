@@ -1,5 +1,5 @@
 import { Settings2 } from "lucide-react";
-import { type Conversation, useHasAll, useWorkspace } from "@/engine";
+import { type Conversation, useHas, useHasAll, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { IconButton } from "@/kit";
 import { openPanel } from "@/shell/panel";
@@ -14,6 +14,21 @@ export function useChannelSettingsAccess() {
   return supported && owner === true && can("conversations.get") && can("conversations.channel");
 }
 
+export function useChannelMemoryAccess() {
+  const supported = useHas("conversations.channel_memories");
+  const can = useCan();
+  return supported && can("conversations.get") && can("conversations.channel_memories");
+}
+
+export function channelMemoryTarget(chat: Conversation, current: string | undefined, workspace: string) {
+  return chat.state === "open" &&
+    !chat.channel_id &&
+    chat.agent_ids.length > 0 &&
+    chat.agent_access !== "none"
+    ? channelSettingsTarget(chat, current, workspace)
+    : undefined;
+}
+
 export function channelSettingsTarget(chat: Conversation, current: string | undefined, workspace: string) {
   if (
     chat.id !== current ||
@@ -25,11 +40,15 @@ export function channelSettingsTarget(chat: Conversation, current: string | unde
   return threadChannel(chat);
 }
 
-export function ChannelSettingsButton({ chat }: { chat: Conversation }) {
+export function ChannelSettingsButton({ chat, settings }: { chat: Conversation; settings: boolean }) {
   const current = usePanelChat();
   const allowed = useChannelSettingsAccess();
-  const target = channelSettingsTarget(chat, current, useWorkspace().id);
-  return allowed && target ? (
+  const memory = useChannelMemoryAccess();
+  const workspace = useWorkspace().id;
+  const target =
+    (allowed && settings && channelSettingsTarget(chat, current, workspace)) ||
+    (memory && channelMemoryTarget(chat, current, workspace));
+  return target ? (
     <IconButton
       icon={Settings2}
       label={t("Open team chat settings")}

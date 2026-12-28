@@ -422,6 +422,16 @@ export const hi: Words = {
     "प्रोजेक्ट का यह फ़ोल्डर या फ़ाइल इस बातचीत में उपलब्ध नहीं है।",
   "See team chat settings": "टीम की बातचीत की सेटिंग देखें",
   "Change team chat settings": "टीम की बातचीत की सेटिंग बदलें",
+  "See team chat memories": "टीम की चैट की यादें देखें",
+  "Save a team chat memory": "टीम की चैट में याद सहेजें",
+  "Forget a team chat memory": "टीम की चैट से याद मिटाएँ",
+  "Write a memory of up to 500 characters.": "याद के लिए ज़्यादा से ज़्यादा 500 अक्षर लिखें।",
+  "This chat has 32 memories. Forget one before adding another.":
+    "इस चैट में 32 यादें हैं। नई याद जोड़ने से पहले एक याद मिटाएँ।",
+  "The chat or its memories changed. Review them and try again.":
+    "चैट या उसकी यादें बदल गई हैं। उन्हें जाँचें और फिर कोशिश करें।",
+  "Wait for the current reply to finish before changing memories.":
+    "यादें बदलने से पहले मौजूदा जवाब पूरा होने तक रुकें।",
   "Choose 1 to 16 active assignments and 0 to 32 automatic handoffs.":
     "एक साथ चलने वाले कामों के लिए 1 से 16 और अपने आप काम सौंपने के लिए 0 से 32 तक चुनें।",
   "Only the owner can continue a handoff that reached its limit.": "सीमा पर रुका काम केवल मालिक आगे सौंप सकते हैं।",

@@ -8,6 +8,7 @@ import { Button, Dialog, ErrorNote, Field, IconButton, Input, List, Row, Waiting
 import { t } from "@/i18n";
 import { useCan } from "@/shell/role";
 import { go } from "@/shell/router";
+import { ChannelMemory } from "./channel-memory";
 import { ChannelPicture, EditChannelSettings, type TeamChatSettings } from "./channel-settings-editor";
 import { ChannelSettingsButton } from "./channel-settings-entry";
 import { RoomDigestButton } from "./room-digest";
@@ -85,7 +86,7 @@ function Channel({ chat }: { chat: Conversation }) {
             onClick={() => go("/files?" + new URLSearchParams({ path: folder }))}
           />
         )}
-        {available && settings && <ChannelSettingsButton chat={chat} />}
+        {available && <ChannelSettingsButton chat={chat} settings={!!settings} />}
         {can("conversations.list") && (
           <Button
             kind="ghost"
@@ -204,6 +205,7 @@ function Channel({ chat }: { chat: Conversation }) {
               actions={actions}
             >
               {fields}
+              <ChannelMemory chat={chat} />
             </Dialog>
           )}
         </EditChannelSettings>

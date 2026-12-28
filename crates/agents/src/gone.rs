@@ -46,6 +46,15 @@ fn conversation(c: &Connection, id: &str) -> Result<Item> {
     };
     let history = hex::encode(Sha256::digest(keys));
     let mut version = format!("{n}:{}:{}:{settings}:{history}", last.unwrap_or(0), upd.unwrap_or(0));
+    let mut detail = format!("{n} messages, everything said in it");
+    let mut q =
+        c.prepare_cached("SELECT revision FROM channel_memories WHERE conversation_id=? ORDER BY id")?;
+    let memories = q.query_map([id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    if !memories.is_empty() {
+        version.push(':');
+        version.push_str(&hex::encode(Sha256::digest(serde_json::to_vec(&memories)?)));
+        detail.push_str(&format!(", {} memories", memories.len()));
+    }
     if let Some(sides) = crate::conversation::message_sides::removal_revision(c, id)? {
         version.push(':');
         version.push_str(&sides);
@@ -54,7 +63,7 @@ fn conversation(c: &Connection, id: &str) -> Result<Item> {
         id: id.into(),
         version,
         name: if title.trim().is_empty() { "A conversation without a title".into() } else { title },
-        detail: format!("{n} messages, everything said in it"),
+        detail,
         ..Default::default()
     })
 }

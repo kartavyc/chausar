@@ -99,6 +99,7 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("conversations.cart", Agents(View)),
         ("conversations.cart_quantity", Agents(Chat)),
         ("conversations.channel", Agents(View)),
+        ("conversations.channel_memories", Agents(View)),
         ("conversations.channel_alerts", Agents(View)),
         ("conversations.set_channel_alerts", Agents(View)),
         ("conversations.alert_pause", Agents(View)),

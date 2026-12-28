@@ -41,6 +41,16 @@ pub fn forget(tx: &Tx, f: &Forget) -> Result<Vec<Kept>> {
             memory::delete(tx, ws, &text(id))?;
         }
     }
+    let mut rooms = BTreeSet::new();
+    for (id, r) in rows(tx, "channel_memories", "id", &["text", "conversation_id"], ws)? {
+        if r[0].as_ref().is_some_and(|t| who.is_in(t)) {
+            tx.execute("DELETE FROM channel_memories WHERE workspace_id=? AND id=?", [ws, &text(id)])?;
+            rooms.extend(r[1].clone());
+        }
+    }
+    for room in rooms {
+        conversation::channel_memory::notify(tx, ws, &room)?;
+    }
     let mut named = steps(tx, ws, who)?;
     named.extend(messages(tx, ws, who, &tasks)?);
     in_progress(tx, ws)?;

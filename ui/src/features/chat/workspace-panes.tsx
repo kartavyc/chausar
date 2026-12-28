@@ -13,7 +13,12 @@ import { usePath } from "@/shell/router";
 import { ResultsPicker } from "./results-picker";
 import { SideChats } from "./side-chats";
 import { threadChannel } from "./thread-list";
-import { channelSettingsTarget, useChannelSettingsAccess } from "./channel-settings-entry";
+import {
+  channelMemoryTarget,
+  channelSettingsTarget,
+  useChannelMemoryAccess,
+  useChannelSettingsAccess,
+} from "./channel-settings-entry";
 import { memberNoticeAgent, useMemberNoticeAccess } from "@/features/agents/member-notice-access";
 
 export default function WorkspacePanes({ id }: PanelProps) {
@@ -25,6 +30,7 @@ export default function WorkspacePanes({ id }: PanelProps) {
   const owner = useOwner();
   const memberNoticeAccess = useMemberNoticeAccess();
   const editChannel = useChannelSettingsAccess();
+  const readMemory = useChannelMemoryAccess();
   const terminal = useAgentTerminal();
   const ws = useWorkspace().id;
   const files = useHas("files.list") && can("files.list");
@@ -36,7 +42,9 @@ export default function WorkspacePanes({ id }: PanelProps) {
         <Load query={query}>
           {(chat) => {
             const agent = chat.agent_ids.length === 1 ? byId.get(chat.agent_ids[0]!) : undefined;
-            const channel = editChannel ? channelSettingsTarget(chat, id, ws) : undefined;
+            const channel =
+              (editChannel && channelSettingsTarget(chat, id, ws)) ||
+              (readMemory && channelMemoryTarget(chat, id, ws));
             return (
               <div className="flex flex-col items-start gap-3">
                 {files && (

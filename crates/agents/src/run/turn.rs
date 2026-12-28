@@ -612,7 +612,8 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     if k.stopping().is_cancelled() {
         if let Some(id) = result.as_ref().ok().and_then(|e| e.session.as_deref()) {
             k.db().write(|tx| {
-                if t.private_project(tx)?
+                if told.channel_memory
+                    || t.private_project(tx)?
                     || conversation::history_changed_since(tx, &t.run.conversation_id, told.history_mark)?
                 {
                     session::leave_from_turn(tx, &t.run, &t.r.provider_id, id)?;
@@ -701,7 +702,8 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     }
     let now = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
     let private_memory = crate::memory::allows_private(tx, run)?;
-    let s = if !private_memory && now.id.is_some() && !now.shared_memory_only {
+    let facts = conversation::channel_memory::recall(tx, run)?;
+    let s = if now.id.is_some() && (!facts.is_empty() || !private_memory && !now.shared_memory_only) {
         // This binding may include private results from before the scope changed
         // or from a turn that ran before we began tracking its memory scope.
         session::drop_all(tx, &run.conversation_id, Some(&a.id), Some(&r.provider_id))?;
@@ -742,7 +744,8 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
     }
     let mut prompt_guard = waits::private_results(ctx, tx, &run, &mut inputs)?;
     let voice = crate::queue::voice::take(ctx, tx, &run, r, &inputs, &mut prompt_guard)?;
-    let told = context::assemble(tx, &run, &a, &s, &inputs)?;
+    let told = context::assemble_turn(tx, &run, &a, &s, &inputs, &facts)?;
+    conversation::channel_memory::guard(ctx, &run, facts, &mut prompt_guard)?;
     if private_memory && s.id.is_some() && now.shared_memory_only {
         // Mark the reused session before dispatch, even if the provider does not finish.
         tx.execute(
@@ -815,6 +818,7 @@ impl Turn<'_> {
             };
             if let Some(s) = session
                 && (run.as_ref().is_none_or(|r| r.turn != self.run.turn)
+                    || told.channel_memory
                     || self.private_project(tx)?
                     || conversation::history_changed_since(tx, &self.run.conversation_id, told.history_mark)?)
             {
@@ -834,7 +838,9 @@ impl Turn<'_> {
         seen: i64,
         usage: Option<&Usage>,
     ) -> Result<()> {
-        if self.supervised_excerpt || self.private_project(tx)? {
+        // A later requester may have joined since these facts were reviewed.
+        // Never resume a provider copy that could bypass the audience check.
+        if told.channel_memory || self.supervised_excerpt || self.private_project(tx)? {
             return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));
         }
         let chat = &self.run.conversation_id;

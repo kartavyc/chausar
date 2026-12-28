@@ -973,4 +973,24 @@ export const hi = {
     "यह चैट दिखाती है कि वह कैसा चला। नियमित काम पहले की तरह चलता और रिपोर्ट देता है।",
   "This chat is already waiting for that routine.": "यह चैट पहले से उस नियमित काम का इंतज़ार कर रही है।",
   "No routine to wait for": "इंतज़ार के लिए कोई नियमित काम नहीं है",
+  "Shared channel memory": "चैट की साझा यादें",
+  "People with access to this chat can read its shared memories. Agents can use them in replies here.":
+    "जिन लोगों को यह चैट पढ़ने की अनुमति है, वे इसकी साझा यादें पढ़ सकते हैं। एजेंट यहाँ जवाब देते समय उनका इस्तेमाल कर सकते हैं।",
+  "No shared memories yet.": "अभी कोई साझा याद नहीं है।",
+  "Memory text": "याद में क्या रखें",
+  "Use up to 500 characters. Keep passwords and keys out.":
+    "ज़्यादा से ज़्यादा 500 अक्षर लिखें। पासवर्ड और कुंजियाँ इसमें न लिखें।",
+  "Add memory": "याद जोड़ें",
+  "Edit memory": "याद बदलें",
+  "Save memory": "याद सहेजें",
+  "Forget memory": "याद मिटाएँ",
+  "Remove this memory from the team chat?": "यह याद टीम की चैट से मिटाएँ?",
+  "Sharing paused. Review this memory before sharing it with people who can read this chat.":
+    "इस याद को साझा करना रुका है। इसे उन लोगों के साथ साझा करने से पहले जाँचें जिन्हें यह चैट पढ़ने की अनुमति है।",
+  "Review to share": "साझा करने से पहले जाँचें",
+  "Save and share": "सहेजें और साझा करें",
+  "Shared memories changed. Review the latest list and try again.":
+    "साझा यादें बदल गई हैं। नई सूची जाँचें और फिर कोशिश करें।",
+  "This chat has 32 memories. Forget one before adding another.":
+    "इस चैट में 32 यादें हैं। नई याद जोड़ने से पहले एक याद मिटाएँ।",
 };

@@ -6,7 +6,13 @@ import { Empty, ErrorNote, Waiting, toast } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { closePanel, Panel } from "@/shell/panel";
 import { usePanelNotes } from "@/shell/panel-tabs";
-import { channelSettingsTarget, useChannelSettingsAccess } from "./channel-settings-entry";
+import { ChannelMemory } from "./channel-memory";
+import {
+  channelMemoryTarget,
+  channelSettingsTarget,
+  useChannelMemoryAccess,
+  useChannelSettingsAccess,
+} from "./channel-settings-entry";
 import { EditChannelSettings, type TeamChatSettings } from "./channel-settings-editor";
 import { usePanelChat } from "./side-panel-chat";
 import { threadChannel } from "./thread-list";
@@ -17,11 +23,14 @@ export default function ChannelSettingsPanel({ id }: PanelProps) {
   const workspace = useWorkspace().id;
   const current = usePanelChat();
   const allowed = useChannelSettingsAccess();
-  const enabled = allowed && !!current;
+  const memory = useChannelMemoryAccess();
+  const enabled = (allowed || memory) && !!current;
   const anchor = useOp("conversations.get", { id: current ?? "" }, { enabled, topics });
   const chat = anchor.error ? undefined : anchor.data;
-  const matches = chat && channelSettingsTarget(chat, current, workspace) === id;
-  const main = useOp("conversations.get", { id }, { enabled: !!matches && current !== id, topics });
+  const settingsMatch = chat && allowed && channelSettingsTarget(chat, current, workspace) === id;
+  const memoryMatch = chat && memory && channelMemoryTarget(chat, current, workspace) === id;
+  const matches = settingsMatch || memoryMatch;
+  const main = useOp("conversations.get", { id }, { enabled: !!settingsMatch && current !== id, topics });
   const root = current === id ? chat : main.error ? undefined : main.data;
   const title = t("Team chat settings");
   const unavailable = <Empty title={t("Team chat settings are unavailable here.")} />;
@@ -41,7 +50,12 @@ export default function ChannelSettingsPanel({ id }: PanelProps) {
       !root.channel_id &&
       threadChannel(root) === id &&
       root.state !== "archived" ? (
-        <Settings id={id} refreshing={anchor.isFetching || (current !== id && main.isFetching)} />
+        <>
+          {settingsMatch && (
+            <Settings id={id} refreshing={anchor.isFetching || (current !== id && main.isFetching)} />
+          )}
+          {memoryMatch && <ChannelMemory chat={root} />}
+        </>
       ) : (
         unavailable
       );

@@ -343,6 +343,10 @@ fn tie(c: &Connection, id: &str) -> Result<Option<Tie>> {
     };
     match id.split('_').next().unwrap_or_default() {
         "cnv" => conversation(c, id),
+        "cmem" => match one("SELECT conversation_id FROM channel_memories WHERE id=?")? {
+            Some(Some(chat)) => conversation(c, &chat),
+            _ => Ok(Some(Tie::Gone)),
+        },
         // The shared inbox has messages of its own, under the same name.
         "msg" => match one("SELECT conversation_id FROM messages WHERE id=?1
              UNION ALL SELECT conversation_id FROM queued_messages WHERE id=?1 LIMIT 1")?

@@ -16,6 +16,7 @@ use serde_json::json;
 
 pub(crate) mod alert_pause;
 pub(crate) mod channel;
+pub(crate) mod channel_memory;
 mod clear_channel;
 pub(crate) mod folder_access;
 pub(crate) mod folders;
@@ -411,7 +412,8 @@ pub(crate) fn history_changed_since(db: &Connection, chat: &str, mark: i64) -> R
         || db
             .prepare_cached(
                 "SELECT 1 FROM events WHERE seq>? AND entity_id=? AND topic='conversations'
-            AND (kind IN ('cleared','deleted','context_reset') OR (kind='updated' AND json_extract(data,'$.audience_changed')=1))",
+                 AND (kind IN ('cleared','deleted','context_reset') OR (kind='updated'
+                 AND (json_extract(data,'$.audience_changed')=1 OR json_extract(data,'$.memory_changed')=1)))",
             )?
             .exists(params![mark, chat])?)
 }
@@ -735,6 +737,7 @@ pub(crate) fn register(s: &mut Setup) {
     products::register(s);
     s.machine::<ConversationMachine>();
     channel::register(s);
+    channel_memory::register(s);
     folders::register(s);
     folder_access::register(s);
     import::register(s);

@@ -196,6 +196,7 @@ impl<'a> Packet<'a> {
         cut: i64,
         blocks: &mut Vec<String>,
         before_inputs: usize,
+        facts: &[String],
     ) -> Result<Vec<Past>> {
         let mut room = Room::new(session);
         // A partial request could lose a correction, refusal or other condition.
@@ -203,6 +204,17 @@ impl<'a> Packet<'a> {
             return Err(
                 Error::invalid("That is too long for one message.").recovery("Attach it as a file instead.")
             );
+        }
+        // The live request has priority. Only include whole, marked facts,
+        // leaving most of the remaining window for the transcript.
+        let mut share = Room { chars: (room.chars / 4).min(4096), tokens: room.tokens / 4 };
+        let mut at = before_inputs;
+        for fact in facts {
+            let marked = untrusted("shared memory for this chat only", fact);
+            if share.take(&marked) && room.take(&marked) {
+                blocks.insert(at, marked);
+                at += 1;
+            }
         }
         let chat = &self.run.conversation_id;
         let (summary, upto): (Option<String>, i64) = db.query_row(

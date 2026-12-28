@@ -268,6 +268,7 @@ pub fn undelivered(c: &Connection, run: &str) -> Result<Vec<Told>> {
 
 pub struct Assembled {
     pub(crate) history_mark: i64,
+    pub(crate) channel_memory: bool,
     pub(crate) shared_memory_only: bool,
     pub(crate) workspace_rules_revision: i64,
     pub input: Vec<Input>,
@@ -510,6 +511,18 @@ fn replay(
 
 /// Everything new for this turn, and the past for a runtime that does not remember it.
 pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Told]) -> Result<Assembled> {
+    assemble_turn(c, run, a, s, inputs, &[])
+}
+
+// Room memories require a fresh grant check under the turn opener's write lock.
+pub(crate) fn assemble_turn(
+    c: &Connection,
+    run: &Run,
+    a: &Agent,
+    s: &Session,
+    inputs: &[Told],
+    facts: &[String],
+) -> Result<Assembled> {
     let w = base::workspace(c, &run.workspace_id)?;
     let conv = conversation::get(c, &run.conversation_id)?;
     if conv.workspace_id != run.workspace_id || a.workspace_id != run.workspace_id || a.id != run.agent_id {
@@ -713,13 +726,14 @@ pub fn assemble(c: &Connection, run: &Run, a: &Agent, s: &Session, inputs: &[Tol
         );
     }
     let history = if let Some(packet) = packet {
-        packet.fill(c, s, cut, &mut blocks, before_inputs)?
+        packet.fill(c, s, cut, &mut blocks, before_inputs, facts)?
     } else {
         replay(c, &conv, a, floor, cut, last, model_client)?
     };
     let memories = recalled.into_iter().map(|m| m.id).collect();
     Ok(Assembled {
         history_mark: crate::forget::mark(c)?,
+        channel_memory: !facts.is_empty(),
         shared_memory_only: !private_memory,
         workspace_rules_revision: agent::workspace_rules::applied_revision(c, &a.id)?,
         input: vec![Input::Text { text: blocks.join("\n\n") }],
