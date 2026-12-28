@@ -95,7 +95,8 @@ fn mark(text: &str) -> String {
         text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
     format!("{:08x}", h as u32)
 }
-/// Ends the name of a session that was kept from its own tools.
+/// Marks a session that must never be resumed or shortened, because its
+/// own tools were held back or it received a one-turn recording.
 const HELD: &str = "!held";
 fn split(session: &str) -> (&str, &str) {
     session.rsplit_once('#').unwrap_or((session, ""))

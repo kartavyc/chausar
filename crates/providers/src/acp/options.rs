@@ -71,37 +71,51 @@ pub fn can(hello: &Value) -> Capabilities {
 }
 pub fn models(about: &Value, hello: &Value) -> Vec<ModelInfo> {
     let capabilities = can(hello);
-    let model = |id: &str, name: &str, what: &Value, is_default: bool| ModelInfo {
+    let model = |id: &str, item: &Value, is_default: bool, only: bool| ModelInfo {
         id: id.into(),
-        name: name.into(),
-        description: what.as_str().map(Into::into),
+        name: item["name"].as_str().unwrap_or_default().into(),
+        description: item["description"].as_str().map(Into::into),
         context_window: None,
         max_output: None,
         efforts: vec![],
         hosted: None,
         is_default,
-        capabilities: capabilities.clone(),
+        // The handshake describes the program as a whole. With a choice of
+        // models it cannot by itself establish which ones accept recordings.
+        capabilities: Capabilities {
+            audio: capabilities.audio
+                && crate::VoiceAttachment::named_model(id)
+                && item
+                    .get("inputModalities")
+                    .map_or(only, |types| types.as_array().is_some_and(|a| a.iter().any(|x| x == "audio"))),
+            ..capabilities.clone()
+        },
     };
-    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     if let Some(o) = option(&about["configOptions"], "model") {
         let all = values(o);
         return all
             .iter()
             .map(|v| {
                 model(
-                    &text(&v["value"]),
-                    &text(&v["name"]),
-                    &v["description"],
+                    v["value"].as_str().unwrap_or_default(),
+                    v,
                     v["value"] == o["currentValue"],
+                    all.len() == 1,
                 )
             })
             .collect();
     }
     // How it was done before session options existed.
     let m = &about["models"];
-    let all = m["availableModels"].as_array().into_iter().flatten();
-    all.map(|v| {
-        model(&text(&v["modelId"]), &text(&v["name"]), &v["description"], v["modelId"] == m["currentModelId"])
-    })
-    .collect()
+    let Some(all) = m["availableModels"].as_array() else { return vec![] };
+    all.iter()
+        .map(|v| {
+            model(
+                v["modelId"].as_str().unwrap_or_default(),
+                v,
+                v["modelId"] == m["currentModelId"],
+                all.len() == 1,
+            )
+        })
+        .collect()
 }

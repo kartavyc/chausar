@@ -106,6 +106,16 @@ impl Wire for Chat {
         messages.extend(a.talk.iter().cloned());
         let mut b = json!({ "model": a.model, "messages": messages, "stream": true });
         if self.0 == Flavour::OpenRouter
+            && a.talk.iter().any(|message| {
+                message["role"] == "user"
+                    && message["content"]
+                        .as_array()
+                        .is_some_and(|parts| parts.iter().any(|part| part["type"] == "input_audio"))
+            })
+        {
+            b["provider"]["allow_fallbacks"] = false.into();
+        }
+        if self.0 == Flavour::OpenRouter
             && let Some(tier) = a.service_tier
         {
             b["service_tier"] = tier.wire().into();

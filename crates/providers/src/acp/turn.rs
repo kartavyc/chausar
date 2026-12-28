@@ -17,12 +17,9 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 // A restarted program can advertise different capabilities from the saved catalogue.
-fn voice_block(
-    able: &Capabilities,
-    model: Option<&str>,
-    voice: Option<crate::VoiceAttachment>,
-) -> Option<Value> {
-    let clip = voice.filter(|v| able.audio && Some(v.model.as_str()) == model)?;
+fn voice_block(model: Option<&ModelInfo>, voice: Option<crate::VoiceAttachment>) -> Option<Value> {
+    let model = model?;
+    let clip = voice.filter(|v| model.capabilities.audio && v.model == model.id)?;
     Some(json!({"type":"audio", "mimeType":"audio/wav", "data":clip.data}))
 }
 
@@ -89,7 +86,7 @@ impl Acp {
         about: &Value,
         chosen: Option<&str>,
         effort: Option<Effort>,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<ModelInfo>> {
         let found = models(about, &live.hello);
         if !found.is_empty() {
             self.known.lock().unwrap_or_else(|p| p.into_inner()).models.clone_from(&found);
@@ -148,7 +145,7 @@ impl Acp {
                 Err(e) => tracing::debug!(provider = self.about.id, %e, "kept its own thinking level"),
             }
         }
-        Ok(current)
+        Ok(current.and_then(|id| found.into_iter().find(|m| m.id == id)))
     }
 
     /// Keep it from using its own tools, as far as it lets us. There is no switch for that in the
@@ -406,6 +403,11 @@ impl Acp {
         // A session may or may not keep the mode it was put in. So held work always gets a new one,
         // and ordinary work never goes on in one that was held.
         let given_up = req.session.take_if(|s| !req.own_tools || s.ends_with(HELD));
+        // Never add a recording to a reusable session, including when the
+        // provider accepts the prompt but the turn is interrupted.
+        if voice.is_some() {
+            req.session = None;
+        }
         let cancel = req.cancel.clone();
         let start = async {
             self.initialize(live).await?;
@@ -427,7 +429,14 @@ impl Acp {
             _ = cancel.cancelled() => return Err(fault::stopped()),
             r = start => r?,
         };
-        let told = mark(&req.system) + if req.own_tools { "" } else { HELD };
+        let audio = voice_block(
+            model.as_ref(),
+            voice.filter(|_| {
+                req.input.iter().any(|p| matches!(p, Input::Text { text } if !text.trim().is_empty()))
+            }),
+        );
+        let model = model.map(|m| m.id);
+        let told = mark(&req.system) + if req.own_tools && audio.is_none() { "" } else { HELD };
         let able = self.able(&live.hello);
         // The review lives in this cell only, so nothing resumes it or opens it later to delete it.
         let keep = (able.sessions && !live.goal_review).then(|| format!("{id}#{told}"));
@@ -477,7 +486,7 @@ impl Acp {
             first.push(text(t));
         }
         first.extend(Self::blocks(&req.input, able.images, attached).await?);
-        first.extend(voice_block(&able, model.as_deref(), voice));
+        first.extend(audio);
         if let Some(s) = &req.output_schema {
             first.push(text(schema::instruct(s)));
         }
@@ -718,15 +727,33 @@ impl Asks {
 #[cfg(test)]
 #[test]
 fn voice_requires_a_live_audio_handshake_and_the_reviewed_model() {
-    let clip = || Some(crate::VoiceAttachment { model: "sample".into(), data: "fixture".into() });
-    let able =
-        |audio| super::options::can(&json!({"agentCapabilities":{"promptCapabilities":{"audio":audio}}}));
+    let wav = "UklGRiQZAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAZAAAA".to_owned() + &"A".repeat(8532);
+    let clip = || crate::VoiceAttachment::wav("sample".into(), wav.clone());
+    let live = |audio: bool, options: Value| {
+        models(
+            &json!({"configOptions":[{"category":"model","options":options}]}),
+            &json!({"agentCapabilities":{"promptCapabilities":{"audio":audio}}}),
+        )
+    };
+    let one = json!([{"value":"sample"}]);
+    let listed = live(true, one.clone());
     assert_eq!(
-        voice_block(&able(true), Some("sample"), clip()),
-        Some(json!({"type":"audio","mimeType":"audio/wav","data":"fixture"}))
+        voice_block(listed.first(), clip()),
+        Some(json!({"type":"audio","mimeType":"audio/wav","data":wav}))
     );
-    assert_eq!(voice_block(&able(false), Some("sample"), clip()), None);
-    assert_eq!(voice_block(&able(true), Some("different"), clip()), None);
-    assert_eq!(voice_block(&able(true), None, clip()), None);
-    assert_eq!(voice_block(&able(true), Some("sample"), None), None);
+    assert_eq!(voice_block(live(false, one).first(), clip()), None);
+    assert_eq!(voice_block(None, clip()), None);
+    assert_eq!(voice_block(listed.first(), None), None);
+    let several = live(
+        true,
+        json!([
+            {"value":"sample"},
+            {"value":"different","inputModalities":["audio"]},
+        ]),
+    );
+    assert_eq!(voice_block(several.first(), clip()), None);
+    assert!(several.last().unwrap().capabilities.audio);
+    assert_eq!(voice_block(several.last(), clip()), None);
+    let muted = live(true, json!([{"value":"sample","inputModalities":["text"]}]));
+    assert_eq!(voice_block(muted.first(), clip()), None);
 }

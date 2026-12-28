@@ -26,9 +26,13 @@ fn audio() -> String {
 }
 
 fn payload(wire: &dyn Wire, info: Option<ModelInfo>, share: bool) -> Value {
-    let model = "sample".to_owned();
-    let clip = share.then(|| VoiceAttachment::wav(model.clone(), audio()).unwrap());
-    let user = user_input(wire, &[Part::Text("कल क्या है?".into())], info.as_ref(), clip);
+    payload_for(wire, info, share.then_some("sample"))
+}
+
+fn payload_for(wire: &dyn Wire, info: Option<ModelInfo>, approved: Option<&str>) -> Value {
+    let model = info.as_ref().map_or("sample", |m| &m.id).to_owned();
+    let clip = approved.and_then(|id| VoiceAttachment::wav(id.into(), audio()));
+    let user = user_input(wire, &[Part::Text("कल क्या है?".into())], &model, info.as_ref(), clip);
     wire.body(&Ask {
         model,
         system: String::new(),
@@ -66,7 +70,7 @@ fn gemini_keeps_the_transcript_and_original_wav_together_only_when_approved() {
     let muted = Gemini
         .models(&json!({"models":[{"name":"models/gemini-2.5-flash","inputModalities":["TEXT"]}]}))
         .pop();
-    assert!(!payload(&Gemini, muted, true).to_string().contains(&audio()));
+    assert!(!payload_for(&Gemini, muted, Some("gemini-2.5-flash")).to_string().contains(&audio()));
 }
 
 #[test]
@@ -76,11 +80,20 @@ fn chat_audio_requires_input_support_and_a_compatible_wire() {
         .models(&json!({"data":[{"id":"sample","architecture":{"input_modalities":["text","audio"]}}]}))
         .pop();
     let expected = json!([{"type":"text","text":"कल क्या है?"},{"type":"input_audio","input_audio":{"format":"wav","data":audio()}}]);
-    assert_eq!(payload(&chat, model.clone(), true)["messages"][0]["content"], expected);
+    let shared = payload(&chat, model.clone(), true);
+    assert_eq!(shared["messages"][0]["content"], expected);
+    assert_eq!(shared["provider"]["allow_fallbacks"], false);
+    let clip = VoiceAttachment::wav("sample".into(), audio());
+    let empty = [Part::Text("  ".into())];
+    assert_eq!(user_input(&chat, &empty, "sample", model.as_ref(), clip), chat.user(&empty));
     let custom = Chat(Flavour::Other);
     let explicit = custom.models(&json!({"data":[{"id":"sample","input_modalities":["audio"]}]})).pop();
-    assert_eq!(payload(&custom, explicit, true)["messages"][0]["content"], expected);
-    assert_eq!(payload(&chat, model.clone(), false)["messages"][0]["content"], "कल क्या है?");
+    let compatible = payload(&custom, explicit, true);
+    assert_eq!(compatible["messages"][0]["content"], expected);
+    assert!(compatible.get("provider").is_none());
+    let ordinary = payload(&chat, model.clone(), false);
+    assert_eq!(ordinary["messages"][0]["content"], "कल क्या है?");
+    assert!(ordinary.get("provider").is_none());
     let output_only =
         chat.models(&json!({"data":[{"id":"sample","architecture":{"output_modalities":["audio"]}}]})).pop();
     for info in [output_only, None] {
@@ -89,6 +102,22 @@ fn chat_audio_requires_input_support_and_a_compatible_wire() {
     for body in [payload(&Responses, model.clone(), true), payload(&Chat(Flavour::Ollama), model, true)] {
         assert!(!body.to_string().contains(&audio()));
         assert!(body.to_string().contains("कल क्या है?"));
+    }
+}
+
+#[test]
+fn voice_never_follows_a_backup_model_or_an_automatic_route() {
+    let chat = Chat(Flavour::OpenRouter);
+    for id in ["backup", "openrouter/auto", "openrouter/free", "default", "auto"] {
+        let info = chat
+            .models(&json!({"data":[{"id":id,"architecture":{"input_modalities":["text","audio"]}}]}))
+            .pop()
+            .unwrap();
+        let approved = if id == "backup" { "sample" } else { id };
+        let body = payload_for(&chat, Some(info), Some(approved));
+        assert_eq!(body["model"], id);
+        assert_eq!(body["messages"][0]["content"], "कल क्या है?");
+        assert!(!body.to_string().contains(&audio()));
     }
 }
 

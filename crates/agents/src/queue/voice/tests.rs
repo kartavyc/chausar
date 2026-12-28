@@ -79,7 +79,7 @@ async fn voice_belongs_to_one_unedited_message_and_one_authorized_model() {
     guard().unwrap();
 
     // A later message queues as text, with no WAV in the queue entry or the editable draft.
-    let queued = c.call("voice.send_message", request).await.unwrap();
+    let queued = c.call("voice.send_message", request.clone()).await.unwrap();
     assert_eq!(queued["delivery"], "queued");
     let queue = c.call("messages.queue", json!({"conversation_id":chat})).await.unwrap();
     assert!(!queue.to_string().contains("UklGR"));
@@ -87,6 +87,38 @@ async fn voice_belongs_to_one_unedited_message_and_one_authorized_model() {
     assert_eq!(store.0.lock().unwrap().len(), 1);
     c.call("messages.queue_edit", json!({"id":queued["message_id"],"text":"Edited"})).await.unwrap();
     assert!(store.0.lock().unwrap().is_empty());
+    // Same client, same model, different signed-in account. Neither a pending
+    // upload nor an old review from an open Voice window may follow it.
+    c.write(|tx| {
+        tx.emit(chausar_kernel::NewEvent {
+            workspace_id: None,
+            topic: "providers".into(),
+            kind: "review_account_changed".into(),
+            entity_id: "fixture".into(),
+            data: json!({}),
+        })?;
+        Ok(())
+    })
+    .unwrap();
+    let changed = c.call("voice.chat_target", query.clone()).await.unwrap();
+    assert_eq!(changed["model"], to["model"]);
+    assert_ne!(changed["client_id"], to["client_id"]);
+    assert!(guard().is_err());
+    let stale = c.call("voice.send_message", request).await.unwrap();
+    assert_eq!(stale["delivery"], "queued");
+    assert!(store.0.lock().unwrap().is_empty());
+    let mut conflicting = models[0].clone();
+    conflicting.is_default = false;
+    conflicting.capabilities.audio = false;
+    c.write(|tx| {
+        tx.execute(
+            "UPDATE providers SET models=? WHERE id='fixture'",
+            [json!([models[0], conflicting]).to_string()],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(c.call("voice.chat_target", query.clone()).await.unwrap().is_null());
     c.write(|tx| {
         tx.execute("UPDATE providers SET models='[]' WHERE id='fixture'", [])?;
         Ok(())

@@ -41,11 +41,14 @@ pub(super) enum Mode {
 fn user_input(
     wire: &dyn Wire,
     parts: &[Part],
+    selected: &str,
     info: Option<&ModelInfo>,
     voice: Option<crate::VoiceAttachment>,
 ) -> Value {
     let mut user = wire.user(parts);
     if let Some(voice) = voice
+        && voice.model == selected
+        && parts.iter().any(|p| matches!(p, Part::Text(text) if !text.trim().is_empty()))
         && info.is_some_and(|model| model.capabilities.audio)
         && let Some(audio) = wire.voice(&voice.data)
     {
@@ -77,15 +80,14 @@ pub(super) async fn turn(
     if api.manual.as_ref().is_some_and(|chosen| chosen != &selected) {
         return Err(crate::fault::no_model(api.id(), api.name(), Some(&selected)));
     }
-    let voice = voice.filter(|v| v.model == selected);
     let (model, service_tier) = match (api.kind, openrouter::selection(&selected)) {
         (super::Kind::OpenRouter, Some((model, Some(tier)))) if api.openrouter_offers(model, tier).await => {
-            (model.to_owned(), Some(tier))
+            (model, Some(tier))
         }
         (super::Kind::OpenRouter, Some(_)) => return Err(openrouter::tier_unavailable()),
-        _ => (selected, None),
+        _ => (selected.as_str(), None),
     };
-    let info = api.info(&model).await;
+    let info = api.info(model).await;
     if service_tier.is_some() && info.is_none() {
         return Err(openrouter::tier_unavailable());
     }
@@ -99,17 +101,17 @@ pub(super) async fn turn(
         talk.push(wire.past(false, "Continue our conversation."));
     }
     talk.extend(req.history.iter().map(|p| wire.past(p.from_agent, &p.text)));
-    talk.push(user_input(wire, &read(&req.input).await?, info.as_ref(), voice));
+    talk.push(user_input(wire, &read(&req.input).await?, &selected, info.as_ref(), voice));
     if format.is_none()
         && let Some(s) = &req.output_schema
     {
         talk.push(wire.user(&[Part::Text(schema::instruct(s))]));
     }
     let start = talk.clone();
-    let _ = events.send(TurnEvent::Started { session: None, model: Some(model.clone()) }).await;
+    let _ = events.send(TurnEvent::Started { session: None, model: Some(model.to_owned()) }).await;
 
     let mut ask = Ask {
-        model,
+        model: model.to_owned(),
         system: std::mem::take(&mut req.system),
         talk,
         tools,

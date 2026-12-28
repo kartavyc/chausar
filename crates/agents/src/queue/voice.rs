@@ -30,6 +30,14 @@ struct VoiceRecipient {
     model: String,
 }
 
+// The same program can switch signed-in accounts without replacing its client.
+// Include that change in the opaque value the owner reviewed.
+fn voice_client(db: &Connection, hub: &ProviderHub, r: &Resolved) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let revision = hub.review_account_revision(db, r)?;
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(&(&r.client_id, revision))?)))
+}
+
 fn recipient(
     db: &Connection,
     k: &Kernel,
@@ -58,9 +66,9 @@ fn recipient(
     let Some(model) = hub.voice_model(db, &r)? else { return Ok(None) };
     Ok(Some(VoiceRecipient {
         agent_id: agent.id,
+        client_id: voice_client(db, &hub, &r)?,
         provider_id: r.provider_id,
         provider_name: r.provider_name,
-        client_id: r.client_id,
         model,
     }))
 }
@@ -163,6 +171,7 @@ pub(crate) fn take(
         return Ok(None);
     };
     let to = &binding.recipient;
+    let Some(hub) = c.k.ext::<ProviderHub>() else { return Ok(None) };
     if messages.next().is_some()
         || run.actor != Actor::Owner
         || run.kind != run::RunKind::Chat
@@ -172,7 +181,7 @@ pub(crate) fn take(
         || run.workspace_id != binding.workspace_id
         || run.conversation_id != binding.conversation_id
         || r.provider_id != to.provider_id
-        || r.client_id != to.client_id
+        || voice_client(tx, &hub, r)? != to.client_id
         || r.model.as_ref().is_some_and(|m| m != &to.model)
         || !binding.current(tx, &c.k)?
         || !binding.unchanged(tx, &id)?

@@ -74,10 +74,21 @@ pub struct VoiceAttachment {
 }
 
 impl VoiceAttachment {
+    // A routing alias can delegate to a different model for every request, even
+    // when the catalogue advertises audio for the route as a whole.
+    pub(crate) fn named_model(id: &str) -> bool {
+        let name = id.split([':', '#']).next().unwrap_or_default().to_ascii_lowercase();
+        id.trim() == id
+            && !matches!(
+                name.as_str(),
+                "" | "auto" | "default" | "usual" | "openrouter/auto" | "openrouter/free"
+            )
+    }
+
     /// Accept only Voice mode's canonical 16 kHz mono PCM envelope. No metadata or extra chunks.
     pub fn wav(model: String, data: String) -> Option<Self> {
         let codec = base64::engine::general_purpose::STANDARD;
-        if data.len() > 5_120_060 {
+        if !Self::named_model(&model) || data.len() > 5_120_060 {
             return None;
         }
         let bytes = codec.decode(&data).ok()?;

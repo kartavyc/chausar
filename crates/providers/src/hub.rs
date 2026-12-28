@@ -175,11 +175,17 @@ impl ProviderHub {
         if p.reach.client_id != r.client_id {
             return Ok(None);
         }
-        Ok(p.models
-            .into_iter()
-            .find(|m| r.model.as_ref().map_or(m.is_default, |id| id == &m.id))
-            .filter(|m| m.capabilities.audio)
-            .map(|m| m.id))
+        let mut candidates =
+            p.models.iter().filter(|m| r.model.as_ref().map_or(m.is_default, |id| id == &m.id));
+        let Some(model) = candidates.next() else { return Ok(None) };
+        if candidates.next().is_some()
+            || !model.capabilities.audio
+            || !crate::VoiceAttachment::named_model(&model.id)
+            || p.models.iter().filter(|m| m.id == model.id).count() != 1
+        {
+            return Ok(None);
+        }
+        Ok(Some(model.id.clone()))
     }
 
     /// Read the provider's sign-in warning for this local selection without starting its runtime.
