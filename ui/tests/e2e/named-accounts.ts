@@ -2,7 +2,14 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 
 /** A local tool with two independently identified accounts. */
-export async function namedAccounts() {
+export async function namedAccounts(
+  tool: { name: string; description: string; inputSchema: object } = {
+    name: "lookup",
+    description: "Look up a word",
+    inputSchema: { type: "object", properties: {} },
+  },
+) {
+  const received: unknown[] = [];
   const seen: string[] = [];
   const calls: string[] = [];
   const server = createServer(async (req, res) => {
@@ -23,7 +30,10 @@ export async function namedAccounts() {
       res.writeHead(202).end();
       return;
     }
-    if (message.method === "tools/call") calls.push(bearer);
+    if (message.method === "tools/call") {
+      calls.push(bearer);
+      received.push(message.params);
+    }
     const result =
       message.method === "initialize"
         ? {
@@ -33,13 +43,7 @@ export async function namedAccounts() {
           }
         : message.method === "tools/list"
           ? {
-              tools: [
-                {
-                  name: "lookup",
-                  description: "Look up a word",
-                  inputSchema: { type: "object", properties: {} },
-                },
-              ],
+              tools: [tool],
             }
           : message.method === "tools/call"
             ? { content: [{ type: "text", text: "A match in your notes" }] }
@@ -54,5 +58,5 @@ export async function namedAccounts() {
   if (!address || typeof address === "string") throw Error("Missing local test server");
   const url = "http://127.0.0.1:" + address.port + "/mcp";
 
-  return { server, seen, calls, url };
+  return { server, seen, calls, received, url };
 }
