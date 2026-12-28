@@ -77,9 +77,9 @@ function Unavailable() {
 function LiveBoard({ id, page, here }: { id: string; page: string | null; here: boolean }) {
   const ws = useWorkspace();
   const dash = useQuery({
-    ...opQuery(useEngine(), ws.id, "dashboards.get", { id }),
+    ...opQuery(useEngine(), ws.id, "dashboards.get", { id }, ["devices", "workspaces"]),
     refetchOnMount: "always",
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
   });
   if (dash.error) {
     const error = asError(dash.error);
@@ -133,10 +133,14 @@ function LiveLink({ dashboard, page, close }: { dashboard: Dashboard; page?: str
       open
       onOpenChange={(o) => !o && close()}
       title={t("Share live dashboard")}
-      about={t(
-        "This link opens a live presentation for devices already paired with {name}. It gives no new access.",
-        { name: ws.name },
-      )}
+      about={
+        dashboard.restricted
+          ? t("This link opens the page on paired devices with review access.")
+          : t(
+              "This link opens a live presentation for devices already paired with {name}. It gives no new access.",
+              { name: ws.name },
+            )
+      }
       actions={
         <>
           <Button
@@ -175,7 +179,7 @@ function LiveLink({ dashboard, page, close }: { dashboard: Dashboard; page?: str
               : t("Figures refresh as records change. A read-only snapshot keeps its original numbers.")}
           </p>
         </div>
-        {canManage && <Viewers />}
+        {canManage && !dashboard.restricted && <Viewers />}
       </div>
     </Dialog>
   );

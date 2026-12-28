@@ -172,7 +172,7 @@ fn load(
     who: &Actor,
     only: Option<&str>,
 ) -> Result<Vec<Comment>> {
-    let board = store::get(c, now, ws, id)?;
+    let board = crate::reviewers::full(store::get(c, now, ws, id)?, matches!(who, Actor::Owner))?;
     let mut q = c.prepare(
         "SELECT c.id, c.widget_id, c.text, c.actor, c.at, c.version, c.state, c.stamp, c.resolved_by,
            (SELECT r.id FROM dashboard_revisions r WHERE r.comment_id=c.id AND r.state='ready'),
@@ -226,7 +226,7 @@ fn one(c: &Connection, now: Ms, ws: &str, id: &str, who: &Actor, comment: &str) 
 }
 
 fn write(tx: &Tx, ws: &str, i: &CommentIn, who: &Actor) -> Result<Comment> {
-    let board = store::get(tx, tx.now, ws, &i.id)?;
+    let board = crate::reviewers::edit(tx, ws, &i.id)?;
     let text = i.text.trim();
     if text.is_empty() || text.len() > 4000 {
         return Err(Error::invalid("Write a comment of up to 4,000 characters."));
@@ -248,7 +248,12 @@ fn write(tx: &Tx, ws: &str, i: &CommentIn, who: &Actor) -> Result<Comment> {
         "dashboards",
         "commented",
         &i.id,
-        json!({"comment": id, "widget": i.widget, "version": board.version}),
+        if board.restricted {
+            // Widget IDs can contain the card title. Only announce a refresh.
+            json!({})
+        } else {
+            json!({"comment": id, "widget": i.widget, "version": board.version})
+        },
     ))?;
     one(tx, tx.now, ws, &i.id, who, &id)
 }
@@ -263,7 +268,7 @@ pub(crate) fn step(tx: &Tx, id: &str, event: CommentEvent) -> Result<()> {
 
 /// Also gives the agent's run that nobody needs any more.
 fn resolve(tx: &Tx, ws: &str, i: &CommentResolve, who: &Actor) -> Result<(Comment, Option<String>)> {
-    store::get(tx, tx.now, ws, &i.id)?;
+    crate::reviewers::edit(tx, ws, &i.id)?;
     let subject = find(tx, ws, &i.id, &i.comment)?;
     if !may_resolve(who, &subject.author) {
         return Err(Error::new(
@@ -305,7 +310,10 @@ pub fn register(o: &mut Registry) {
         Op::read("dashboards.comments", "Comments on a dashboard").facts_in(says::of("dashboards.comments")),
         |c: Ctx, i: crate::Id| async move {
             let ws = c.workspace()?.to_string();
-            c.read(|db| load(db, c.k.now(), &ws, &i.id, &c.actor, None))
+            c.read(|db| {
+                let db = db.unchecked_transaction()?;
+                load(&db, c.k.now(), &ws, &i.id, &c.actor, None)
+            })
         },
     );
     o.add(

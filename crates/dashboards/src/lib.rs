@@ -18,6 +18,7 @@ pub mod render;
 mod report_html;
 mod reports;
 mod request;
+mod reviewers;
 mod revision;
 pub mod says;
 mod sharing;
@@ -46,6 +47,7 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { module: "dashboards", version: 4, sql: include_str!("discussion.sql") },
     Migration { module: "dashboards", version: 5, sql: include_str!("page_routine.sql") },
     Migration { module: "dashboards", version: 6, sql: include_str!("revision_request.sql") },
+    Migration { module: "dashboards", version: 7, sql: include_str!("reviewers.sql") },
 ];
 const SNAPSHOT_JOB: &str = "dashboards.snapshot";
 
@@ -262,7 +264,9 @@ pub async fn snapshot(c: &Ctx, id: &str) -> Result<store::Snapshot> {
 }
 async fn take(c: &Ctx, id: &str, timer: Option<(&str, i64)>) -> Result<Option<store::Snapshot>> {
     let ws = c.workspace()?.to_string();
-    let mut d = c.read(|db| store::get(db, c.k.now(), &ws, id))?;
+    let mut d = c.read(|db| {
+        if timer.is_some() { store::get(db, c.k.now(), &ws, id) } else { reviewers::read(c, db, id) }
+    })?;
     // Scheduled history never reads or retains replies.
     for p in &mut d.pages {
         p.widgets.retain(|w| !chat::pinned(w) && w.kind != "records");
@@ -282,6 +286,9 @@ async fn take(c: &Ctx, id: &str, timer: Option<(&str, i64)>) -> Result<Option<st
             if changed == 0 {
                 return Ok(None);
             }
+        }
+        if timer.is_none() {
+            reviewers::edit(tx, &ws, id)?;
         }
         store::snapshot_save(tx, &ws, &d, &Value::Object(data.clone())).map(Some)
     })?
@@ -306,7 +313,18 @@ async fn take(c: &Ctx, id: &str, timer: Option<(&str, i64)>) -> Result<Option<st
                 "severity": "medium", "evidence": [d.id, snap.id],
                 "suggestion": {"title": "Open the dashboard", "op": "dashboards.get", "input": {"id": d.id}},
             });
-            if let Err(e) = Box::pin(c.call("insights.raise", finding)).await {
+            // Restriction can race the handoff to the workspace-wide insight.
+            let (board, room, version) = (d.id.clone(), ws.clone(), d.version);
+            let delivery = c.clone().with_write_check(move |db| {
+                let open: bool = db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM dashboards WHERE id=? AND workspace_id=? AND version=?
+                     AND archived_at IS NULL AND reviewer_revision IS NULL)",
+                    params![board, room, version],
+                    |r| r.get(0),
+                )?;
+                open.then_some(()).ok_or_else(chausar_kernel::people::nothing_here)
+            });
+            if let Err(e) = Box::pin(delivery.call("insights.raise", finding)).await {
                 c.write(|tx| watch::retry(tx, &ws, &a, got))?;
                 return Err(e);
             }
@@ -380,14 +398,14 @@ impl Module for Dashboards {
         chat::register(o);
         question::register(o);
         reports::register(o);
+        reviewers::register(o);
         reader_state::register(o);
         discussion::register(o);
         revision::register(o);
         o.add(
             Op::read("dashboards.list", "Dashboards").facts_in(says::of("dashboards.list")),
             |c: Ctx, _: chausar_kernel::Empty| async move {
-                let ws = c.workspace()?.to_string();
-                let mut rows = c.read(|db| store::list(db, c.k.now(), &ws))?;
+                let mut rows = reviewers::list(&c)?;
                 for row in &mut rows {
                     reports::strip_sources(row);
                 }
@@ -396,10 +414,7 @@ impl Module for Dashboards {
         );
         o.add(
             Op::read("dashboards.get", "Open a dashboard").facts_in(says::of("dashboards.get")),
-            |c: Ctx, i: Id| async move {
-                let ws = c.workspace()?.to_string();
-                c.read(|db| store::get(db, c.k.now(), &ws, &i.id))
-            },
+            |c: Ctx, i: Id| async move { reviewers::get(&c, &i.id) },
         );
         o.add(
             Op::write("dashboards.save", "Save a dashboard").facts_in(says::of("dashboards.save"))
@@ -408,7 +423,7 @@ impl Module for Dashboards {
                 let ws = c.workspace()?.to_string();
                 let prior = match (i.id.as_deref(),i.version) {
                     (Some(id),Some(version)) if i.pages.iter().flat_map(|p| &p.widgets).any(|w|chat::pinned(w) || w.kind=="records" || w.kind=="report") => {
-                        let saved = c.read(|db|store::get(db,c.k.now(),&ws,id))?;
+                        let saved = c.read(|db|reviewers::read(&c,db,id))?;
                         if saved.version!=version {
                             return Err(Error::conflict("Someone changed this dashboard since you opened it.")
                                 .data(json!({"version":saved.version})));
@@ -431,9 +446,23 @@ impl Module for Dashboards {
         o.add(
             Op::read("dashboards.data", "Numbers for a dashboard").facts_in(says::of("dashboards.data")),
             |c: Ctx, i: DataIn| async move {
-                let ws = c.workspace()?.to_string();
-                let d = c.read(|db| store::get(db, c.k.now(), &ws, &i.id))?;
-                data(&c, &d, i.page.as_deref()).await
+                let d = reviewers::get(&c, &i.id)?;
+                if d.restricted && i.page.as_ref().is_some_and(|page| !d.pages.iter().any(|p| p.id == *page))
+                {
+                    return Err(chausar_kernel::people::nothing_here());
+                }
+                let values = data(&c, &d, i.page.as_deref()).await?;
+                // A live widget can finish after a grant is changed or withdrawn.
+                if !matches!(c.actor, chausar_kernel::Actor::Owner) {
+                    let now = reviewers::get(&c, &i.id)?;
+                    if now.version != d.version
+                        || now.pages != d.pages
+                        || now.reviewer_revision != d.reviewer_revision
+                    {
+                        return Err(chausar_kernel::people::nothing_here());
+                    }
+                }
+                Ok(values)
             },
         );
         o.add(
@@ -445,7 +474,11 @@ impl Module for Dashboards {
             Op::read("dashboards.versions", "Earlier versions").facts_in(says::of("dashboards.versions")),
             |c: Ctx, i: Id| async move {
                 let ws = c.workspace()?.to_string();
-                c.read(|db| store::versions(db, c.k.now(), &ws, &i.id))
+                c.read(|db| {
+                    let db = db.unchecked_transaction()?;
+                    reviewers::read(&c, &db, &i.id)?;
+                    store::versions(&db, c.k.now(), &ws, &i.id)
+                })
             },
         );
         o.add(
@@ -454,10 +487,9 @@ impl Module for Dashboards {
             |c: Ctx, i: Restore| async move {
                 let ws = c.workspace()?.to_string();
                 let (d, current) = c.read(|db| {
-                    Ok((
-                        store::version_doc(db, &ws, &i.id, i.version)?,
-                        store::get(db, c.k.now(), &ws, &i.id)?.version,
-                    ))
+                    let db = db.unchecked_transaction()?;
+                    let current = reviewers::read(&c, &db, &i.id)?.version;
+                    Ok((store::version_doc(&db, &ws, &i.id, i.version)?, current))
                 })?;
                 if i.current.is_some_and(|v| v != current) {
                     return Err(Error::conflict("Someone changed this dashboard since you opened it.")
@@ -467,6 +499,11 @@ impl Module for Dashboards {
                 c.write(|tx| {
                     // The source is a saved version from this workspace, never caller-supplied pages.
                     if matches!(c.actor, chausar_kernel::Actor::Owner) {
+                        // Restoring an older document must not deliver pre-grant content as a new edit.
+                        tx.execute(
+                            "DELETE FROM dashboard_page_reviewers WHERE dashboard_id=? AND first_version>?",
+                            params![i.id, i.version],
+                        )?;
                         return store::save_report(
                             tx,
                             &ws,
@@ -519,7 +556,11 @@ impl Module for Dashboards {
             Op::read("dashboards.snapshots", "Snapshot history").facts_in(says::of("dashboards.snapshots")),
             |c: Ctx, i: history::SnapshotList| async move {
                 let ws = c.workspace()?.to_string();
-                c.read(|db| history::load(db, &ws, i, c.k.now()))
+                c.read(|db| {
+                    let db = db.unchecked_transaction()?;
+                    reviewers::read(&c, &db, &i.id)?;
+                    history::load(&db, &ws, i, c.k.now())
+                })
             },
         );
         o.add(
@@ -557,7 +598,11 @@ impl Module for Dashboards {
             Op::read("dashboards.alerts", "Watched numbers").facts_in(says::of("dashboards.alerts")),
             |c: Ctx, i: Id| async move {
                 let ws = c.workspace()?.to_string();
-                c.read(|db| store::alerts(db, &ws, &i.id))
+                c.read(|db| {
+                    let db = db.unchecked_transaction()?;
+                    reviewers::read(&c, &db, &i.id)?;
+                    store::alerts(&db, &ws, &i.id)
+                })
             },
         );
         o.add(
@@ -586,9 +631,9 @@ impl Module for Dashboards {
                 .facts_in(says::of("dashboards.export"))
                 .describe("One self-contained HTML page with the numbers as they are now."),
             |c: Ctx, i: Id| async move {
-                let ws = c.workspace()?.to_string();
-                let d = c.read(|db| store::get(db, c.k.now(), &ws, &i.id))?;
+                let d = c.read(|db| reviewers::read(&c, db, &i.id))?;
                 let html = report(&c, &d).await?;
+                c.read(|db| reviewers::read(&c, db, &i.id))?;
                 Ok(Html {
                     filename: format!(
                         "{}.html",
@@ -603,9 +648,10 @@ impl Module for Dashboards {
                 .describe("The page as it would be published, who could see it, and `content`, which dashboards.publish needs so the page shared is the page that was approved."),
             |c: Ctx, i: PreviewRequest| async move {
                 sharing::check(&c, i.protection)?;
-                let ws = c.workspace()?.to_string();
-                let d = c.read(|db| store::get(db, c.k.now(), &ws, &i.id))?;
+                let d = c.read(|db| reviewers::read(&c,db,&i.id))?;
+                reviewers::publishable(&d)?;
                 let (html, content, _) = preview(&c, &d, i.protection, Stamp::Include).await?;
+                c.read(|db| reviewers::publishable(&reviewers::read(&c,db,&i.id)?))?;
                 let html = sharing::with_reader(html, &reader_state::targets(&d.pages)?, None);
                 Ok(PublishPreview { protection: i.protection, content, title: d.title, audience: i.protection.map_or(AUDIENCE, LinkProtection::audience).into(), html })
             },
@@ -614,8 +660,9 @@ impl Module for Dashboards {
             Op::new(Effect::Publish, "dashboards.publish", "Publish a snapshot").facts_in(|c: Ctx, v: Value| async move {
                 // The page as it is now: after a yes, it is published only if this is still the same.
                 let mut f = says::of("dashboards.publish")(c.clone(), v.clone()).await;
-                if let (Ok(ws), Ok(i)) = (c.workspace(), serde_json::from_value::<Publish>(v))
-                    && let Ok(d) = c.read(|db| store::get(db, c.k.now(), ws, &i.id))
+                if let Ok(i) = serde_json::from_value::<Publish>(v)
+                    && let Ok(d) = c.read(|db| reviewers::read(&c,db,&i.id))
+                    && !d.restricted
                     && let Ok((_, content, _)) = preview(&c, &d, i.protection, Stamp::Omit).await
                 {
                     f.content = Some(content);
@@ -627,7 +674,8 @@ impl Module for Dashboards {
             |c: Ctx, i: Publish| async move {
                 sharing::check(&c, i.protection)?;
                 let ws = c.workspace()?.to_string();
-                let d = c.read(|db| store::get(db, c.k.now(), &ws, &i.id))?;
+                let d = c.read(|db| reviewers::read(&c,db,&i.id))?;
+                reviewers::publishable(&d)?;
                 let (html, content, generation) = preview(&c, &d, i.protection, Stamp::Include).await?;
                 if content != i.content {
                     return Err(Error::conflict("This dashboard changed since it was shown for sharing, so it was not published.")
@@ -650,6 +698,7 @@ impl Module for Dashboards {
                 let receipt = c.external("dashboards.publish", &key, &description, json!({"dashboard": d.id, "version": d.version, "content": content}), || async move {
                     let r = k.db().write(|tx| {
                         let current = store::get(tx, tx.now, &ws2, &id2)?;
+                        reviewers::publishable(&current)?;
                         if closed(tx, &id2, tx.now)? != generation || current.version != d.version {
                             return Err(Error::conflict("This dashboard changed since it was shown for sharing, so it was not published."));
                         }
@@ -679,7 +728,7 @@ impl Module for Dashboards {
         o.add(Op::write("dashboards.unpublish", "Close every published link").facts_in(says::of("dashboards.unpublish")).describe("The links stop working at once."), |c: Ctx, i: Id| async move {
             let ws = c.workspace()?.to_string();
             let n = c.write(|tx| {
-                store::get(tx, tx.now, &ws, &i.id)?;
+                reviewers::edit(tx, &ws, &i.id)?;
                 let n = tx.execute("UPDATE dashboard_shares SET revoked_at=? WHERE dashboard_id=? AND revoked_at IS NULL", params![tx.now, i.id])?;
                 tx.emit(chausar_kernel::NewEvent::new(&ws, "dashboards", "unpublished", &i.id, json!({})))?;
                 Ok(n)

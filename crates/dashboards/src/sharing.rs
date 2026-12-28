@@ -85,7 +85,7 @@ enum Page {
 
 pub(super) const LIVE_SHARE: &str =
     "FROM dashboard_shares s JOIN dashboards d ON d.id=s.dashboard_id AND d.workspace_id=s.workspace_id
-     WHERE s.token_hash=?1 AND s.revoked_at IS NULL AND d.archived_at IS NULL
+     WHERE s.token_hash=?1 AND s.revoked_at IS NULL AND d.archived_at IS NULL AND d.reviewer_revision IS NULL
        AND (s.expires_at IS NULL OR s.expires_at>?2)";
 
 pub(super) fn token_hash(token: &str) -> Option<String> {

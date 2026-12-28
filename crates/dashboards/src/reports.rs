@@ -118,7 +118,7 @@ fn writer(c: &Ctx) -> Result<()> {
 }
 
 fn put(tx: &Tx, ws: &str, i: ReportSave) -> Result<Dashboard> {
-    let board = store::get(tx, tx.now, ws, &i.id)?;
+    let board = crate::reviewers::edit(tx, ws, &i.id)?;
     let idx = source(&board, i.version, i.page.as_deref(), tx.actor())?;
     let old = idx.map(|n| &board.pages[n]);
     let title = title(&i.title)?.to_owned();
@@ -156,7 +156,7 @@ fn put(tx: &Tx, ws: &str, i: ReportSave) -> Result<Dashboard> {
 }
 
 fn remove(tx: &Tx, ws: &str, i: ReportRemove) -> Result<Dashboard> {
-    let board = store::get(tx, tx.now, ws, &i.id)?;
+    let board = crate::reviewers::edit(tx, ws, &i.id)?;
     let idx = source(&board, i.version, Some(&i.page), tx.actor())?.ok_or_else(protected)?;
     if board.pages.len() == 1 {
         return Err(Error::invalid("Add another page before removing the last report."));
@@ -171,8 +171,7 @@ fn remove(tx: &Tx, ws: &str, i: ReportRemove) -> Result<Dashboard> {
 async fn shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     writer(&c)?;
     let id = v["id"].as_str().ok_or_else(protected)?;
-    let ws = c.workspace()?;
-    let board = c.read(|db| store::get(db, c.k.now(), ws, id))?;
+    let board = c.read(|db| crate::reviewers::read(&c, db, id))?;
     let version = v["version"].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(protected)?;
     let idx = source(&board, version, v["page"].as_str(), &c.actor.to_string())?;
     let mut lines =

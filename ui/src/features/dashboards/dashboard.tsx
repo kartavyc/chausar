@@ -11,14 +11,14 @@ import { useBoardData } from "./board-data";
 import { liveTables, privateTableNote } from "./records";
 import { RefreshCw, MoreHorizontal, FilePlus2, ChartColumn } from "lucide-react";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { Dashboard } from "@/contracts";
-import { useAction, useOp, useStatus, useWorkspace } from "@/engine";
+import { asError, opQuery, useAction, useEngine, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
   ErrorNote,
   IconButton,
-  Load,
   Menu,
   Page,
   Segmented,
@@ -38,12 +38,14 @@ import { Comments, Versions } from "./notes";
 import { ShareDialog } from "./share-dialog";
 import { Widget } from "./widget";
 import { Present, Question } from "./present";
-import { useCan } from "@/shell/role";
+import { useCan, useOwner } from "@/shell/role";
 import { isPin, hasPins } from "./pinned";
 import { LiveButton, LiveDashboard } from "./live";
 import { DesktopPages } from "./desktop-pages";
 import { PageRoutines } from "./page-routine";
 import { PrintPage } from "./print-page";
+import { PageReviewers } from "./page-reviewers";
+import { ReviewedDashboard } from "./reviewed-page";
 
 export default function DashboardScreen({ params }: ScreenProps) {
   const id = params.id ?? "";
@@ -58,12 +60,21 @@ export default function DashboardScreen({ params }: ScreenProps) {
 
 function Regular({ id }: { id: string }) {
   const ws = useWorkspace().id;
-  const dash = useOp("dashboards.get", { id });
-  if (dash.error) return <ErrorNote error={dash.error} onRetry={() => void dash.refetch()} />;
-  return (
-    <Load query={dash}>
-      {(d) => <Board key={JSON.stringify([ws, d.id])} d={d} refresh={() => void dash.refetch()} />}
-    </Load>
+  const owner = useOwner();
+  const dash = useQuery({
+    ...opQuery(useEngine(), ws, "dashboards.get", { id }, ["devices", "workspaces"]),
+    refetchOnMount: "always",
+    refetchInterval: 15_000,
+  });
+  if (dash.error) return <ErrorNote error={asError(dash.error)} onRetry={() => void dash.refetch()} />;
+  const d = dash.data;
+  if (!d || (owner !== true && !dash.isFetchedAfterMount) || (d.restricted && owner === undefined))
+    return <Waiting />;
+  const key = JSON.stringify([ws, d.id]);
+  return d.restricted && !owner ? (
+    <ReviewedDashboard key={key} d={d} />
+  ) : (
+    <Board key={key} d={d} refresh={() => void dash.refetch()} />
   );
 }
 
@@ -273,8 +284,11 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
   const can = useCan();
   const [sharing, setSharing] = useState(false);
   const { share, dialog } = useSendItem();
-  const [doing, setDoing] = useState<"words" | "versions" | "talk" | "suggest" | null>(null);
+  const [doing, setDoing] = useState<"words" | "versions" | "talk" | "suggest" | "reviewers" | null>(null);
   const canReview = useReview();
+  const hasReviewers = useHasAll(["dashboards.page_reviewers", "dashboards.set_page_reviewer"]);
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  const manageReviewers = hasReviewers && !me.error && me.data?.host_owner === true;
   const { query } = usePlace();
   const page = d.pages.find((p) => p.id === query.get("page")) ?? d.pages[0];
   const pageId = page?.id;
@@ -336,6 +350,8 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
           { label: t("Earlier versions"), onSelect: () => setDoing("versions") },
           { label: t("Comments"), onSelect: () => setDoing("talk") },
           "separator",
+          manageReviewers &&
+            !!pageId && { label: t("Page reviewers"), onSelect: () => setDoing("reviewers") },
           canReport &&
             can("dashboards.export") && {
               label: t("Download as a page"),
@@ -356,22 +372,23 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
               onSelect: () => schedule.mutate({ id: d.id, every: d.schedule === "daily" ? null : "daily" }),
             },
           "separator",
-          d.published && (!d.protected_until || d.protected_until > now)
-            ? can("dashboards.unpublish") && {
-                label: t("Stop sharing by link"),
-                hint: d.protected_until
-                  ? t("Access ends {date}", { date: full(d.protected_until) })
-                  : t("Stops snapshot links only. Manage live viewers separately."),
-                disabled: unpublish.isPending,
-                onSelect: () => unpublish.mutate({ id: d.id }),
-              }
-            : canReport &&
-              can("dashboards.publish") &&
-              can("dashboards.publish_preview") && {
-                label: t("Share a read-only link"),
-                hint: t("Anyone with the link sees today's numbers"),
-                onSelect: () => setSharing(true),
-              },
+          !d.restricted &&
+            (d.published && (!d.protected_until || d.protected_until > now)
+              ? can("dashboards.unpublish") && {
+                  label: t("Stop sharing by link"),
+                  hint: d.protected_until
+                    ? t("Access ends {date}", { date: full(d.protected_until) })
+                    : t("Stops snapshot links only. Manage live viewers separately."),
+                  disabled: unpublish.isPending,
+                  onSelect: () => unpublish.mutate({ id: d.id }),
+                }
+              : canReport &&
+                can("dashboards.publish") &&
+                can("dashboards.publish_preview") && {
+                  label: t("Share a read-only link"),
+                  hint: t("Anyone with the link sees today's numbers"),
+                  onSelect: () => setSharing(true),
+                }),
           can("dashboards.hold") && {
             label: mine ? t("Let agents change it") : t("Only I change it"),
             hint: mine ? undefined : t("Agents can still comment"),
@@ -394,7 +411,16 @@ function More({ d, refresh, openHistory }: { d: Dashboard; refresh: () => void; 
       {doing === "words" && <ChangeInWords id={d.id} close={() => setDoing(null)} />}
       {doing === "versions" && <Versions d={d} close={() => setDoing(null)} />}
       {doing === "talk" && <Comments d={d} close={() => setDoing(null)} />}
-      {sharing && (
+      {doing === "reviewers" && manageReviewers && page && pageId && (
+        <PageReviewers
+          key={pageId}
+          target={{ id: d.id, page: pageId, version: d.version }}
+          title={page.title}
+          close={() => setDoing(null)}
+          refresh={refresh}
+        />
+      )}
+      {sharing && !d.restricted && (
         <ShareDialog
           d={d}
           onClose={() => {

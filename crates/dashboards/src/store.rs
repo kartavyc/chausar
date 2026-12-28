@@ -1,6 +1,6 @@
 //! Saved dashboards, their versions, snapshots and alerts.
 
-use crate::doc::Doc;
+use crate::{doc::Doc, reviewers};
 use chausar_kernel::{Code, Error, Ms, NewEvent, Result, Tx, new_id};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -18,6 +18,10 @@ pub struct Dashboard {
     /// `daily` or `weekly` snapshots, if any.
     pub schedule: Option<String>,
     pub published: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restricted: bool,
+    #[serde(skip)]
+    pub(super) reviewer_revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protected_until: Option<Ms>,
     pub created_by: String,
@@ -27,12 +31,13 @@ pub struct Dashboard {
 
 const COLS: &str = "id, title, doc, version, held_by, schedule, created_by, created_at, updated_at, \
   EXISTS(SELECT 1 FROM dashboard_shares s WHERE s.dashboard_id=dashboards.id AND s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at>?1)), \
-  (SELECT max(s.expires_at) FROM dashboard_shares s WHERE s.dashboard_id=dashboards.id AND s.revoked_at IS NULL AND s.expires_at>?1)";
+  (SELECT max(s.expires_at) FROM dashboard_shares s WHERE s.dashboard_id=dashboards.id AND s.revoked_at IS NULL AND s.expires_at>?1), reviewer_revision";
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Dashboard> {
     let mut doc: Doc = serde_json::from_str(&r.get::<_, String>(2)?).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(e))
     })?;
     crate::doc::page_ids(&mut doc.pages);
+    let reviewer_revision: Option<String> = r.get(11)?;
     Ok(Dashboard {
         id: r.get(0)?,
         title: r.get(1)?,
@@ -44,6 +49,8 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Dashboard> {
         created_at: r.get(7)?,
         updated_at: r.get(8)?,
         published: r.get(9)?,
+        restricted: reviewer_revision.is_some(),
+        reviewer_revision,
         protected_until: r.get(10)?,
     })
 }
@@ -61,7 +68,7 @@ pub fn get(c: &Connection, now: Ms, ws: &str, id: &str) -> Result<Dashboard> {
 pub(super) fn shareable(c: &Connection, ws: &str, id: &str, page: &str, version: u32) -> Result<bool> {
     let body: Option<String> = c
         .query_row(
-            "SELECT doc FROM dashboards WHERE workspace_id=? AND id=? AND version=? AND archived_at IS NULL",
+            "SELECT doc FROM dashboards WHERE workspace_id=? AND id=? AND version=? AND archived_at IS NULL AND reviewer_revision IS NULL",
             params![ws, id, version],
             |row| row.get(0),
         )
@@ -92,7 +99,7 @@ pub fn save(
     version: Option<u32>,
     note: Option<&str>,
 ) -> Result<Dashboard> {
-    let pages = if let Some(id) = id { Some(get(tx, tx.now, ws, id)?) } else { None };
+    let pages = if let Some(id) = id { Some(reviewers::edit(tx, ws, id)?) } else { None };
     let mut checked = doc.clone();
     crate::reports::preserve(
         &mut checked.pages,
@@ -135,7 +142,7 @@ fn persist(
             id
         }
         Some(id) => {
-            let cur = get(tx, tx.now, ws, id)?;
+            let cur = reviewers::edit(tx, ws, id)?;
             if let Some(v) = version
                 && v != cur.version
             {
@@ -145,6 +152,14 @@ fn persist(
             if cur.held_by.as_deref() == Some("owner") && is_agent(&actor) {
                 return Err(Error::new(Code::NotAllowedNow, "The owner has taken over this dashboard.")
                     .recovery("Suggest the change in a comment instead, or ask the owner to hand it back."));
+            }
+            if cur.restricted {
+                // A future page reusing a removed id must start without grants.
+                tx.execute(
+                    "DELETE FROM dashboard_page_reviewers WHERE dashboard_id=? AND NOT EXISTS (
+                     SELECT 1 FROM json_each(?, '$.pages') WHERE value->>'$.id'=page_id)",
+                    params![id, body],
+                )?;
             }
             tx.execute(
                 "UPDATE dashboards SET title=?, doc=?, version=version+1, updated_at=? WHERE id=?",
@@ -169,7 +184,7 @@ fn persist(
 }
 
 pub fn hold(tx: &Tx, ws: &str, id: &str, take: bool) -> Result<Dashboard> {
-    get(tx, tx.now, ws, id)?;
+    reviewers::edit(tx, ws, id)?;
     if is_agent(tx.actor()) {
         return Err(Error::new(Code::Denied, "Only the owner can take over or hand back a dashboard."));
     }
@@ -210,7 +225,7 @@ pub fn version_doc(c: &Connection, ws: &str, id: &str, v: u32) -> Result<Doc> {
 }
 
 pub fn archive(tx: &Tx, ws: &str, id: &str) -> Result<()> {
-    let d = get(tx, tx.now, ws, id)?;
+    let d = reviewers::edit(tx, ws, id)?;
     if tx.actor() != "owner" && d.pages.iter().any(crate::reports::is_report) {
         return Err(Error::new(Code::Denied, "Only the owner can remove a dashboard with reports."));
     }
@@ -223,7 +238,7 @@ pub fn archive(tx: &Tx, ws: &str, id: &str) -> Result<()> {
 }
 
 pub fn set_schedule(tx: &Tx, ws: &str, id: &str, schedule: Option<&str>, next: Option<Ms>) -> Result<()> {
-    get(tx, tx.now, ws, id)?;
+    reviewers::edit(tx, ws, id)?;
     if let Some(s) = schedule
         && !matches!(s, "daily" | "weekly")
     {
@@ -293,7 +308,12 @@ fn yes() -> bool {
     true
 }
 pub fn alert_save(tx: &Tx, ws: &str, dashboard: &str, mut a: Alert) -> Result<Alert> {
-    let d = get(tx, tx.now, ws, dashboard)?;
+    let d = reviewers::edit(tx, ws, dashboard)?;
+    if d.restricted && a.enabled {
+        // Insight notices have a workspace-wide audience.
+        let op = "dashboards.alert_save";
+        return Err(Error::new(Code::NotAllowedNow, format!("{op} is not available here.")));
+    }
     if !d.pages.iter().flat_map(|p| &p.widgets).any(|w| w.id == a.widget_id) {
         return Err(Error::invalid("That widget is not on this dashboard."));
     }

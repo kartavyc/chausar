@@ -127,7 +127,7 @@ pub fn crossed(tx: &Tx, ws: &str, d: &Dashboard, a: &Alert, got: i64) -> Result<
         "SELECT last_value FROM dashboard_alerts
          WHERE workspace_id=?1 AND dashboard_id=?2 AND id=?3 AND enabled=1
          AND widget_id=?4 AND title=?5 AND measure IS ?6 AND op=?7 AND value=?8
-         AND EXISTS(SELECT 1 FROM dashboards WHERE workspace_id=?1 AND id=?2 AND version=?9 AND archived_at IS NULL)",
+         AND EXISTS(SELECT 1 FROM dashboards WHERE workspace_id=?1 AND id=?2 AND version=?9 AND archived_at IS NULL AND reviewer_revision IS NULL)",
         params![ws,d.id,a.id,a.widget_id,a.title,encode(a)?,a.op,a.value,d.version],|r| r.get(0),
     ).optional()?;
     let Some(previous) = previous else {

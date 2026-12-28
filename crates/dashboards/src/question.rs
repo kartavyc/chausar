@@ -1,7 +1,7 @@
 //! The saved page, never a caller-supplied agent or chat, chooses the audience.
 //! Ask in the existing thread so the agent runner records the reply there and
 //! applies its normal chat access, history, tool and idempotency checks.
-use crate::{discussion, hash, store};
+use crate::{discussion, hash};
 use chausar_kernel::{
     Actor, Code, Ctx, Error, Op, Result, Role, base, op::Registry, people::agents::AgentLevel,
 };
@@ -181,7 +181,7 @@ fn review(c: &Ctx, db: &Connection, target: &PageQuestionTarget) -> Result<PageQ
     } else {
         json!(chausar_server::desktop_account_scope(db, now)?)
     };
-    let d = store::get(db, now, ws, &target.id)?;
+    let d = crate::reviewers::read(c, db, &target.id)?;
     if d.version != target.version {
         return Err(discussion::outdated(d.version));
     }

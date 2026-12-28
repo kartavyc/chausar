@@ -31,8 +31,8 @@ pub fn facts(c: &Ctx, name: &str, v: &Value) -> Facts {
             c.read(|db| {
                 Ok(db
                     .query_row(
-                        "SELECT title FROM dashboards WHERE id = ?1 AND workspace_id = ?2",
-                        [id, &ws],
+                        "SELECT title FROM dashboards WHERE id = ?1 AND workspace_id = ?2 AND (reviewer_revision IS NULL OR ?3)",
+                        rusqlite::params![id,ws,matches!(c.actor, chausar_kernel::Actor::Owner)],
                         |r| r.get::<_, String>(0),
                     )
                     .optional()?)

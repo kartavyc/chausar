@@ -57,7 +57,7 @@ pub fn words(html: &str) -> String {
 
 fn dashboard(c: &Ctx, id: &str) -> Result<(String, Dashboard)> {
     let ws = c.workspace()?.to_string();
-    let d = c.read(|db| store::get(db, c.k.now(), &ws, id))?;
+    let d = c.read(|db| crate::reviewers::read(c, db, id))?;
     Ok((ws, d))
 }
 
@@ -67,7 +67,9 @@ pub async fn publish(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let i: Publish = parse(v)?;
     sharing::check(&c, i.protection)?;
     let (_, d) = dashboard(&c, &i.id)?;
+    crate::reviewers::publishable(&d)?;
     let (html, content, _) = preview(&c, &d, i.protection, crate::Stamp::Omit).await?;
+    c.read(|db| crate::reviewers::publishable(&crate::reviewers::read(&c, db, &i.id)?))?;
     if content != i.content {
         return Err(Error::conflict(
             "This dashboard changed since it was shown for sharing, so it is not published.",

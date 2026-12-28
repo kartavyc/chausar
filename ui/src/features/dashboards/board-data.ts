@@ -9,7 +9,7 @@ import { isPin } from "./pinned";
 export function useBoardData(d: Dashboard, page: Page | undefined, live = false) {
   const online = useStatus().state === "online";
   const has = useHas("dashboards.data");
-  const privateRows = !!reportOf(page) || page?.widgets?.some((w) => w.kind === "records");
+  const privateRows = d.restricted || !!reportOf(page) || page?.widgets?.some((w) => w.kind === "records");
   const options = opQuery(
     useEngine(),
     useWorkspace().id,
@@ -25,6 +25,8 @@ export function useBoardData(d: Dashboard, page: Page | undefined, live = false)
       "invoices",
       "payments",
       "insights",
+      "devices",
+      "workspaces",
       ...(page?.widgets?.some(isPin) ? ["messages", "conversations"] : []),
     ],
   );

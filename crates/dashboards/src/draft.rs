@@ -105,7 +105,7 @@ pub async fn draft(c: &Ctx, i: DraftIn) -> Result<Drafted> {
     let ws = c.workspace()?.to_string();
     let types = Box::pin(c.call("objects.types", json!({}))).await?;
     let current = match &i.id {
-        Some(id) => Some(c.read(|db| store::get(db, c.k.now(), &ws, id))?),
+        Some(id) => Some(c.read(|db| crate::reviewers::read(c, db, id))?),
         None => None,
     };
     let base = format!(

@@ -244,4 +244,11 @@ export const hi: Words = {
   "Wait for it, or stop it first.": "इंतज़ार करें या पहले इसे रोकें।",
   "What would be shared changed since you looked at it.": "आपके देखने के बाद साझा की जाने वाली जानकारी बदल गई है।",
   "Write a request of up to 2,000 characters.": "2,000 अक्षरों तक का अनुरोध लिखें।",
+  "Review page access": "पेज की पहुँच देखें",
+  "Change page access": "पेज की पहुँच बदलें",
+  "Read a shared page version": "साझा पेज का संस्करण पढ़ें",
+  "Page access changed. Open the sharing settings again.": "पेज की पहुँच बदल गई है। साझा करने की सेटिंग फिर से खोलें।",
+  "Only the owner on this computer can change page access.": "सिर्फ़ इस कंप्यूटर पर मालिक पेज की पहुँच बदल सकता है।",
+  "Pages shared with named reviewers cannot have public links.":
+    "चुने हुए समीक्षकों के साथ साझा किए गए पेज के सार्वजनिक लिंक नहीं बन सकते।",
 };

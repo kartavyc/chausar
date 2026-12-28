@@ -4,11 +4,13 @@ import { historyHi } from "./history-hi";
 import { watchHi } from "./watch-hi";
 import { reviewHi } from "./review-hi";
 import { pageRoutineHi } from "./page-routine-hi";
+import { pageReviewersHi } from "./page-reviewers-hi";
 import { arrangeHi } from "./arrange-hi";
 import { yearHi } from "./year-hi";
 export const hi = {
   ...reportHi,
   ...pageRoutineHi,
+  ...pageReviewersHi,
   "Print / Save PDF": "प्रिंट करें / PDF सहेजें",
   "Live tables stay in the workspace.": "लाइव तालिकाएँ इसी कार्यस्थान में रहती हैं।",
   "Add a note or chart to print this page. Live tables stay in the workspace.":
