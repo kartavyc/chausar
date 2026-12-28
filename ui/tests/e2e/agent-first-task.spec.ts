@@ -1,5 +1,6 @@
 import type { Agent, Conversation, Message, MessageSend, Pairing, Run } from "../../src/contracts";
 import { expect, KEYS, test, type Stage } from "./fixtures";
+import { caller } from "./seed";
 
 async function welcome(app: Stage, ws: string, agent: string) {
   const chats = (await app.call("conversations.list", { agent_id: agent }, ws)) as Conversation[];
@@ -130,23 +131,15 @@ test("an in-flight first task is rejected after the member loses access", async 
       ws,
     );
   await grants("chat");
-  let release: (() => void) | undefined;
-  let rejected = false;
+  let pending: MessageSend | undefined;
   await page.routeWebSocket("**/rpc", (socket) => {
     const server = socket.connectToServer();
-    let id: number | undefined;
     socket.onMessage((raw) => {
       const frame = JSON.parse(String(raw));
-      if (frame.op === "messages.send") {
-        id = frame.id;
-        release = () => server.send(raw);
-      } else server.send(raw);
+      if (frame.op === "messages.send") pending = frame.input;
+      else server.send(raw);
     });
-    server.onMessage((raw) => {
-      const frame = JSON.parse(String(raw));
-      if (id !== undefined && frame.id === id) rejected = !!frame.error;
-      socket.send(raw);
-    });
+    server.onMessage((raw) => socket.send(raw));
   });
   await page.addInitScript(
     ([host, id]) => localStorage.setItem("chausar.workspace", JSON.stringify({ [host]: id })),
@@ -156,10 +149,13 @@ test("an in-flight first task is rejected after the member loses access", async 
   await page.goto(`${app.url}/chat/${chat.id}`);
   const card = page.getByRole("region", { name: "First task", exact: true });
   await card.getByRole("button", { name: question.options![0]!, exact: true }).click();
-  await expect.poll(() => release !== undefined).toBe(true);
+  await expect.poll(() => pending?.request_id).toBe(question.id);
   await grants("view");
-  release!();
-  await expect.poll(() => rejected).toBe(true);
+  // Changing grants closes the original socket. Submit the same request under the
+  // same member credential on a new connection, as a retry would.
+  await expect(caller(app.url, member.token)("messages.send", pending!, ws)).rejects.toThrow(
+    "You need permission to chat with this agent.",
+  );
   await expect(card.getByRole("button")).toHaveCount(0);
   expect(await current()).toEqual(question);
   expect(await messages()).toHaveLength(1);

@@ -4,6 +4,9 @@ Use this map for the changed desktop paths. See the [acceptance scenarios](accep
 
 | Entry | Try to break the promise | Test | Minimum | Saved evidence |
 | --- | --- | --- | --- | --- |
+| Agents → First task | Reply with a suggestion or write in Hindi. Restart, reject a duplicate and retry a pending answer after losing write access. | agent-first-task | 3 | |
+| Settings → AI backups | Give three accounts the same model. Exhaust two in order and verify that a pinned selection waits and a refusal stops. | ai-backup-order | 1 | |
+| Settings → AI usage | Run a model and an agent in one workflow, restart and compare the daily breakdown with the exported costs. | ai-usage | 3 | |
 | Start → Look for AI apps | Delay discovery, fail it and retry. Keep the key option available throughout and never claim that a failed scan found no programs. | provider-discovery | 1 | |
 | Settings → Managed Codex copies | Review a simulated update, cancel it and check that switching copies is separate. Test the host with a local fixture and keep controls private. | codex-copies | 5 | codex-copy.png codex-mobile.png progress.png |
 | Start → Choose an AI | Explore without connecting. Restore an unsent draft, its file and intended agent after setup. Check a failed connection first. | first-start | 4 | start.png explore.png resumed.png |
