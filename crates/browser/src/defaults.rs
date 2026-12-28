@@ -1,6 +1,6 @@
 //! Which sign-ins to use for a new tab when the agent has not specified one.
 //! An unavailable default blocks opening. Never substitute a different account.
-use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Facts, NewEvent, Op, Result, Setup};
+use chausar_kernel::{Actor, Code, Ctx, Effect, Error, Facts, NewEvent, Op, Result, Setup, Tx};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -69,6 +69,25 @@ async fn check(c: &Ctx, agent: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn save(tx: &Tx, ws: &str, agent: &str, choice: &str, expected: &str) -> Result<()> {
+    if read(tx, ws, agent)? != expected {
+        return Err(Error::new(
+            Code::NotAllowedNow,
+            "This browser choice changed. Reload it and choose again.",
+        ));
+    }
+    if !allowed(tx, ws, agent, choice)? {
+        return Err(unavailable());
+    }
+    tx.execute(
+        "INSERT INTO browser_agent_defaults(workspace_id, agent_id, choice) VALUES(?,?,?)
+         ON CONFLICT(workspace_id,agent_id) DO UPDATE SET choice=excluded.choice",
+        params![ws, agent, choice],
+    )?;
+    tx.emit(NewEvent::new(ws, "browser_profiles", "default_changed", agent, json!({})))?;
+    Ok(())
+}
+
 pub fn register(s: &mut Setup) {
     s.ops.add(
         Op::read("browser.profile_default", "Check an agent’s default browser profile").ui_only(),
@@ -88,21 +107,7 @@ pub fn register(s: &mut Setup) {
             check(&c, &i.agent).await?;
             let ws = c.workspace()?;
             c.write(|tx| {
-                if read(tx, ws, &i.agent)? != i.expected {
-                    return Err(Error::new(
-                        Code::NotAllowedNow,
-                        "This browser choice changed. Reload it and choose again.",
-                    ));
-                }
-                if !allowed(tx, ws, &i.agent, &i.choice)? {
-                    return Err(unavailable());
-                }
-                tx.execute(
-                    "INSERT INTO browser_agent_defaults(workspace_id, agent_id, choice) VALUES(?,?,?)
-                     ON CONFLICT(workspace_id,agent_id) DO UPDATE SET choice=excluded.choice",
-                    params![ws, i.agent, i.choice],
-                )?;
-                tx.emit(NewEvent::new(ws, "browser_profiles", "default_changed", &i.agent, json!({})))?;
+                save(tx, ws, &i.agent, &i.choice, &i.expected)?;
                 Ok(BrowserDefault { choice: i.choice, available: true })
             })
         },

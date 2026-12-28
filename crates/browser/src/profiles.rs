@@ -4,6 +4,7 @@
 
 use crate::hub::Hub;
 use crate::model::{ProfileKind, Tab, TabEvent};
+use chausar_kernel::kernel::{BrowserProfileGrant, CopyBrowserProfile, InvalidateBrowserRefs};
 use chausar_kernel::{Actor, Code, Ctx, DONE, Effect, Error, Facts, NewEvent, Op, Result, Setup, Tx};
 use rusqlite::{OptionalExtension, params};
 use schemars::JsonSchema;
@@ -166,7 +167,70 @@ pub(crate) fn close_profile_tabs(tx: &Tx, ws: &str, profile: &str) -> Result<u32
     Ok(open.len() as u32)
 }
 
+fn save_agents(tx: &Tx, ws: &str, id: &str, mut agents: Vec<String>) -> Result<bool> {
+    agents.sort();
+    agents.dedup();
+    if agents.len() > 200 || agents.iter().any(|a| a.trim().is_empty() || a.len() > 100) {
+        return Err(Error::invalid("That list of agents is not valid."));
+    }
+    let revoked = profile_agents(tx, id)?.iter().any(|a| agents.binary_search(a).is_err());
+    tx.execute("DELETE FROM browser_profile_agents WHERE profile_id=?", [id])?;
+    for a in &agents {
+        tx.execute(
+            "INSERT INTO browser_profile_agents(profile_id,workspace_id,agent_id,created_at) VALUES(?,?,?,?)",
+            params![id, ws, a, tx.now],
+        )?;
+    }
+    if revoked {
+        tx.execute(
+            "DELETE FROM browser_tab_shares WHERE workspace_id=?1
+             AND tab_id IN (SELECT id FROM browser_tabs WHERE workspace_id=?1 AND profile_id=?2)
+             AND agent_id NOT IN (SELECT agent_id FROM browser_profile_agents WHERE profile_id=?2)",
+            params![ws, id],
+        )?;
+    }
+    tx.emit(NewEvent::new(ws, "browser_profiles", "updated", id, json!({"agents": agents})))?;
+    Ok(revoked)
+}
+
+// The new agent has no browser grants. Add just the one the owner selected, using the
+// current list so another owner's changes cannot be undone by an old copy dialog.
+fn grant_copy(
+    c: &Ctx,
+    tx: &Tx,
+    source: &str,
+    target: &str,
+    profile: &BrowserProfileGrant,
+) -> Result<InvalidateBrowserRefs> {
+    let ws = c.workspace()?;
+    let id = &profile.id;
+    if ["browser.open", "browser.profile_agents", "browser.profile_default_set"]
+        .iter()
+        .any(|op| c.k.ops().get(op).is_none())
+    {
+        return Err(Error::conflict("This agent’s browser profile is unavailable."));
+    }
+    crate::defaults::recheck(tx, ws, source, id)?;
+    let named: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM browser_profiles
+         WHERE workspace_id=? AND id=? AND kind='named' AND name=?)",
+        params![ws, id, profile.name],
+        |r| r.get(0),
+    )?;
+    if !named || profile.name.trim().is_empty() || matches!(id.as_str(), "own" | "shared") {
+        return Err(Error::conflict("This agent’s browser profile is unavailable."));
+    }
+    let mut agents = profile_agents(tx, id)?;
+    agents.push(target.to_owned());
+    save_agents(tx, ws, id, agents)?;
+    crate::defaults::save(tx, ws, target, id, "shared")?;
+    let hub = Hub::of(&c.k)?;
+    let id = id.clone();
+    Ok(Box::new(move || hub.invalidate_profile_refs(&id, true)))
+}
+
 pub fn register(s: &mut Setup) {
+    s.provide(std::sync::Arc::new(CopyBrowserProfile(grant_copy)));
     let o = &mut s.ops;
     o.add(
         Op::new(Effect::Admin, "browser.profile_agents", "Choose which agents may use a browser profile")
@@ -199,33 +263,8 @@ pub fn register(s: &mut Setup) {
                     ));
                 }
             }
-            let mut agents = i.agents.clone();
-            agents.sort();
-            agents.dedup();
-            if agents.len() > 200 || agents.iter().any(|a| a.trim().is_empty() || a.len() > 100) {
-                return Err(Error::invalid("That list of agents is not valid."));
-            }
             let hub = Hub::of(&c.k)?;
-            let revoked = c.write(|tx| {
-                let revoked = profile_agents(tx, &i.id)?.iter().any(|a| agents.binary_search(a).is_err());
-                tx.execute("DELETE FROM browser_profile_agents WHERE profile_id=?", [&i.id])?;
-                for a in &agents {
-                    tx.execute(
-                        "INSERT INTO browser_profile_agents(profile_id,workspace_id,agent_id,created_at) VALUES(?,?,?,?)",
-                        params![i.id, ws, a, tx.now],
-                    )?;
-                }
-                if revoked {
-                    tx.execute(
-                        "DELETE FROM browser_tab_shares WHERE workspace_id=?1
-                         AND tab_id IN (SELECT id FROM browser_tabs WHERE workspace_id=?1 AND profile_id=?2)
-                         AND agent_id NOT IN (SELECT agent_id FROM browser_profile_agents WHERE profile_id=?2)",
-                        params![ws, i.id],
-                    )?;
-                }
-                tx.emit(NewEvent::new(&ws, "browser_profiles", "updated", &i.id, json!({"agents": agents})))?;
-                Ok(revoked)
-            })?;
+            let revoked = c.write(|tx| save_agents(tx, &ws, &i.id, i.agents))?;
             hub.invalidate_profile_refs(&i.id, !revoked);
             Ok(DONE)
         },

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::plan::free::Bar;
 use crate::types::*;
-use chausar_kernel::kernel::{CheckInCopy, CopyCheckIns};
+use chausar_kernel::kernel::{BrowserProfileGrant, CheckInCopy, CopyBrowserProfile, CopyCheckIns};
 use chausar_kernel::{Actor, Autonomy, ById, Ctx, Effect, Empty, Error, Facts, NewEvent, Op, Setup};
 use chausar_providers::runtime::Effort;
 use chausar_providers::{Choice, ProviderHub};
@@ -152,6 +152,9 @@ pub struct AgentDuplicate {
     /// Only the owner may select recurring check-ins. Routine ID to reviewed revision.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub check_ins: std::collections::BTreeMap<String, String>,
+    /// Owner only. Grant access to the reviewed named profile and use it for new tabs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_browser_profile: Option<BrowserProfileGrant>,
 }
 
 fn copy_revision(a: &Agent) -> String {
@@ -160,8 +163,21 @@ fn copy_revision(a: &Agent) -> String {
     hex::encode(Sha256::digest(all.to_string()))
 }
 
+fn require_profile_review(c: &Ctx, reviewed: bool) -> chausar_kernel::Result<()> {
+    if !matches!(c.actor, Actor::Owner) || c.approval().is_some() || !reviewed {
+        return Err(Error::new(
+            chausar_kernel::Code::Denied,
+            "Only the owner can grant browser access when reviewing a copy.",
+        ));
+    }
+    Ok(())
+}
+
 fn duplicate(c: Ctx, i: AgentDuplicate) -> chausar_kernel::Result<Agent> {
     let ws = c.workspace()?;
+    if i.grant_browser_profile.is_some() {
+        require_profile_review(&c, i.expected.is_some())?;
+    }
     if (i.expected.is_some() || !i.check_ins.is_empty())
         && (!matches!(c.actor, chausar_kernel::Actor::Owner) || c.approval().is_some())
     {
@@ -170,7 +186,7 @@ fn duplicate(c: Ctx, i: AgentDuplicate) -> chausar_kernel::Result<Agent> {
     if i.expected.is_none() && !i.check_ins.is_empty() {
         return Err(Error::invalid("Review this agent before copying check-ins."));
     }
-    c.write(|tx| {
+    let (copy, invalidate) = c.write(|tx| {
         let a = in_workspace(tx, ws, &i.id)?;
         if a.state == super::AgentState::Archived
             || i.expected.as_ref().is_some_and(|v| v != &copy_revision(&a))
@@ -205,8 +221,21 @@ fn duplicate(c: Ctx, i: AgentDuplicate) -> chausar_kernel::Result<Agent> {
                 },
             )?;
         }
-        Ok(copy)
-    })
+        let invalidate = if let Some(profile) = &i.grant_browser_profile {
+            let grant =
+                c.k.ext::<CopyBrowserProfile>()
+                    .filter(|_| crate::toolbox::profile_allows(&copy.profile.tools, "browser.open"))
+                    .ok_or_else(|| Error::conflict("Browser access is unavailable for this copy."))?;
+            Some((grant.0)(&c, tx, &a.id, &copy.id, profile)?)
+        } else {
+            None
+        };
+        Ok((copy, invalidate))
+    })?;
+    if let Some(invalidate) = invalidate {
+        invalidate();
+    }
+    Ok(copy)
 }
 
 /// What an agent may change about itself or a teammate without the owner: how it looks in the list.
@@ -459,6 +488,12 @@ pub(crate) fn register(s: &mut Setup) {
     o.add(
         Op::new(Effect::Admin, "agents.duplicate", "Duplicate an agent")
             .describe("Make a copy with the same settings, its own folder and no history.")
+            .ready(|c, v| async move {
+                if !v["grant_browser_profile"].is_null() {
+                    require_profile_review(&c, v["expected"].is_string())?;
+                }
+                Ok(())
+            })
             .facts(|_| copy_facts(None))
             .facts_in(|c, v| async move {
                 let who = v["id"].as_str().and_then(|id| c.read(|db| get(db, id)).ok());

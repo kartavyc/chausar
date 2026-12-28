@@ -1,14 +1,24 @@
 import { CalendarClock, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { Agent, RoutineRow } from "@/contracts";
-import { asError, EngineError, useAction, useCall, useHas, useWorkspace } from "@/engine";
+import type { Agent, BrowserProfileGrant, RoutineRow } from "@/contracts";
+import {
+  asError,
+  EngineError,
+  useAction,
+  useCall,
+  useHas,
+  useHasAll,
+  useOperations,
+  useWorkspace,
+} from "@/engine";
 import { CheckInSummary } from "@/features/routines/check-in-ai";
 import { whenOf } from "@/features/routines/words";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Input, Waiting, toast } from "@/kit";
-import { useCan } from "@/shell/role";
+import { useAgentAccess, useCan, useOwner } from "@/shell/role";
 import { go } from "@/shell/router";
-import { agentName } from "./names";
+import { agentName, cleanName } from "./names";
+import { allowsTool } from "./tool-access";
 import { useAgents } from "./use-agents";
 import { autonomy } from "./words";
 
@@ -40,7 +50,21 @@ function suggest(a: Agent, all: Agent[]) {
   return name;
 }
 
-type Review = { agent: Agent; rows: ReturnType<typeof choices> };
+export async function namedDefaultForCopy(
+  call: ReturnType<typeof useCall>,
+  agent: Pick<Agent, "state" | "id" | "tools">,
+  signal: AbortSignal,
+): Promise<BrowserProfileGrant | undefined> {
+  if (agent.state === "archived" || !allowsTool(agent, "browser.open")) return;
+  const saved = await call("browser.profile_default", { agent: agent.id }, signal);
+  if (!saved.available || !saved.choice || ["own", "shared"].includes(saved.choice)) return;
+  const profiles = await call("browser.profiles", {}, signal);
+  const p = profiles.find((item) => item.id === saved.choice);
+  if (p?.kind === "named" && cleanName(p.name) && p.agents?.includes(agent.id) && p.agents.length < 200)
+    return { id: p.id, name: p.name };
+}
+
+type Review = { agent: Agent; rows: ReturnType<typeof choices>; profile?: BrowserProfileGrant };
 export function CopyAgent({
   agent,
   returnTo,
@@ -56,11 +80,27 @@ export function CopyAgent({
   const call = useCall();
   const can = useCan();
   const routines = useHas("routines.list") && can("routines.list") && can("routines.save");
+  const owner = useOwner();
+  const access = useAgentAccess();
+  const schema = useOperations().data?.get("agents.duplicate")?.input_schema as
+    { properties?: Record<string, unknown> } | undefined;
+  const browser =
+    useHasAll([
+      "browser.open",
+      "browser.profile_default",
+      "browser.profiles",
+      "browser.profile_agents",
+      "browser.profile_default_set",
+    ]) &&
+    !!schema?.properties?.grant_browser_profile &&
+    owner === true &&
+    access([agent.id], "manage");
   const { query } = useAgents();
   const [name, rename] = useState(() => suggest(agent, query.data ?? []));
   const [review, set] = useState<Review>();
   const [failure, fail] = useState<ReturnType<typeof asError>>();
   const [selected, choose] = useState<string[]>([]);
+  const [grant, allow] = useState<BrowserProfileGrant>();
   const [refresh, reload] = useState(0);
   const copy = useAction("agents.duplicate", { quiet: true });
   const lock = useRef(false);
@@ -72,23 +112,29 @@ export function CopyAgent({
       call("agents.get", { id: agent.id }, stop.signal),
       routines ? call("routines.list", {}, stop.signal) : Promise.resolve([]),
     ]).then(
-      ([a, rows]) => {
+      async ([a, rows]) => {
         if (stop.signal.aborted) return;
         if (a.id !== agent.id || a.workspace_id !== ws.id) {
           fail(new EngineError({ code: "not_found", message: t("This agent is unavailable.") }));
           return;
         }
-        set({ agent: a, rows: choices(a, rows) });
+        // Browser access is optional. A failed lookup must leave an ordinary copy available.
+        const profile = browser
+          ? await namedDefaultForCopy(call, a, stop.signal).catch(() => undefined)
+          : undefined;
+        if (!stop.signal.aborted) set({ agent: a, rows: choices(a, rows), profile });
       },
       (error) => {
         if (!stop.signal.aborted) fail(asError(error));
       },
     );
     return () => stop.abort();
-  }, [agent.id, call, routines, refresh, ws.id]);
+  }, [agent.id, browser, call, routines, refresh, ws.id]);
 
   const a = review?.agent.id === agent.id && review.agent.workspace_id === ws.id ? review.agent : undefined;
   const expected = a?.copy_revision;
+  const profile = browser && a ? review?.profile : undefined;
+  const granting = !!profile && profile === grant;
   const rows = routines ? (review?.rows ?? []) : [];
   const unavailable = !!a && (!expected || a.state === "archived");
   const busy = copy.isPending;
@@ -98,6 +144,7 @@ export function CopyAgent({
     set(undefined);
     fail(undefined);
     choose([]);
+    allow(undefined);
     copy.reset();
     reload((n) => n + 1);
   }
@@ -108,7 +155,13 @@ export function CopyAgent({
       rows.filter(({ row }) => selected.includes(row.id)).map(({ row }) => [row.id, row.revision]),
     );
     copy.mutate(
-      { id: agent.id, expected, name: name.trim(), check_ins },
+      {
+        id: agent.id,
+        expected,
+        name: name.trim(),
+        check_ins,
+        ...(granting && { grant_browser_profile: profile }),
+      },
       {
         onError: () => {
           lock.current = false;
@@ -140,7 +193,7 @@ export function CopyAgent({
             {t("Cancel")}
           </Button>
           <Button kind="primary" busy={busy} disabled={disabled} onClick={save}>
-            {t("Create copy")}
+            {granting ? t("Create copy and grant access") : t("Create copy")}
           </Button>
         </>
       }
@@ -182,10 +235,26 @@ export function CopyAgent({
                 )}
                 {a.network && <p>{t("Commands can use the internet.")}</p>}
                 <p className="text-mute">
-                  {t(
-                    "Chats, memories and individual approvals stay with the original. The copy starts with the shared browser. Review permissions next.",
-                  )}
+                  {t("Chats, memories and individual approvals stay with the original.")}
+                  {!granting && <> {t("The copy starts with the shared browser.")}</>}
                 </p>
+                {profile && (
+                  <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
+                    <Checkbox
+                      checked={granting}
+                      disabled={busy || !!copy.error}
+                      onChange={(on) => allow(on ? profile : undefined)}
+                      label={t("Give the copy access to browser profile {profile}", {
+                        profile: cleanName(profile.name) + " · " + profile.id.slice(-6),
+                      })}
+                    />
+                    <p className="pl-6 text-xs text-mute">
+                      {t(
+                        "If you grant access, new tabs use this profile. The copy can use its signed-in accounts where permitted.",
+                      )}
+                    </p>
+                  </div>
+                )}
                 {a.instructions && (
                   <details>
                     <summary className="cursor-pointer font-medium">{t("Instructions")}</summary>

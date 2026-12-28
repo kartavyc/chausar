@@ -64,6 +64,21 @@ pub struct CheckInCopy<'a> {
     pub selected: &'a BTreeMap<String, String>,
 }
 
+/// An explicit owner grant for the new agent, bound to the named default seen in review.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserProfileGrant {
+    pub id: String,
+    pub name: String,
+}
+
+/// Browser checks and saves access in the copy transaction, then invalidates live references
+/// after commit, outside the database lock.
+pub type InvalidateBrowserRefs = Box<dyn FnOnce()>;
+pub struct CopyBrowserProfile(
+    pub fn(&Ctx, &crate::Tx, &str, &str, &BrowserProfileGrant) -> Result<InvalidateBrowserRefs>,
+);
+
 /// Resolve a reader inside this transaction. Private to read receipts and
 /// display labels. Never grants authority to act from a different device.
 pub struct ChatReader {

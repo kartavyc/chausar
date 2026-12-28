@@ -533,6 +533,9 @@ export const hi: Words = {
   "Choose up to 200 conversations.": "ज़्यादा से ज़्यादा 200 चैट चुनें।",
   "Background tasks in this chat": "इस चैट के साथ चलने वाले काम",
   "Check replies before marking work finished": "काम पूरा बताने से पहले जवाब जाँचें",
+  "Only the owner can grant browser access when reviewing a copy.":
+    "कॉपी की समीक्षा करते समय सिर्फ़ मालिक ब्राउज़र की पहुँच दे सकते हैं।",
+  "Browser access is unavailable for this copy.": "इस कॉपी के लिए ब्राउज़र की पहुँच उपलब्ध नहीं है।",
   "Only the owner can copy check-ins.": "सिर्फ़ मालिक नियमित जाँचों की कॉपी बना सकता है।",
   "Review this agent before copying check-ins.": "नियमित जाँचों की कॉपी बनाने से पहले इस एजेंट को देखें।",
   "This agent changed. Review the agent before copying it.": "यह एजेंट बदल गया है। कॉपी बनाने से पहले इसे फिर से देखें।",
