@@ -230,6 +230,7 @@ test("a single Grok replay saves reviewed quotations and only hands them off aft
   page,
 }) => {
   const ws = await app.workspace("Print studio");
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   app.ai.asked = [];
   await app.open(page, "/chat/new", ws);
   await page.getByRole("button", { name: "Import a chat" }).click();
@@ -278,7 +279,6 @@ test("a single Grok replay saves reviewed quotations and only hands them off aft
   expect(await app.call("runs.list", {}, ws)).toEqual([]);
   expect(app.ai.asked).toEqual([]);
 
-  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const question = "Explain the paper recommendation.";
   const answer = "Thicker paper holds its shape.";
   app.ai.turns.push({ when: question, steps: [() => ({ text: answer })] });

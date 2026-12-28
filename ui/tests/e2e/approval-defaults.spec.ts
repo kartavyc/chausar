@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 const section = (page: Page) => page.getByRole("region", { name: "Approval defaults" });
 const accountMode = (page: Page) => section(page).getByRole("combobox", { name: "Account approval default" });
@@ -11,6 +11,7 @@ test("approval defaults follow the account, copy into one workspace, and rejoin 
   context,
   page,
 }) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good, base_url: fresh.ai.url });
   const studio = await fresh.workspace("Fictional paper studio");
   const shop = await fresh.workspace("Fictional stationery shop");
   const other = await context.newPage();

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@playwright/test";
 import type { Agent, Conversation, Pairing, Workspace } from "../../src/contracts";
-import { expect, test, type Stage } from "./fixtures";
+import { expect, KEYS, test, type Stage } from "./fixtures";
 
 const activity = "/activity";
 const end = "2024-03-11";
@@ -69,6 +69,7 @@ test("Activity recap can retry a failed read and reports the chosen days in the 
   page,
   fresh: app,
 }) => {
+  await app.call("providers.connect", { id: "openai", key: KEYS.good, base_url: app.ai.url });
   const workspace = await seedWorkspace(app, "Sample inventory desk", "Supply reviewer");
   await seedWorkspace(app, "Separate inventory desk", "Other warehouse reviewer");
   const failure = Promise.withResolvers<void>();

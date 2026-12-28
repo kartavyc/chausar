@@ -1,14 +1,16 @@
 import { readFile } from "node:fs/promises";
 import type { Agent, Skill } from "../../src/contracts";
-import { expect, test } from "./fixtures";
+import { expect, KEYS, test } from "./fixtures";
 
 test("copies a selection from a server ZIP into the current workspace for review", async ({
   fresh,
   second,
   page,
 }) => {
+  await fresh.call("providers.connect", { id: "openai", key: KEYS.good, base_url: fresh.ai.url });
   const source = await fresh.workspace("Print studio");
   const otherSource = await fresh.workspace("Binding studio");
+  await second.call("providers.connect", { id: "openai", key: KEYS.good, base_url: second.ai.url });
   const target = await second.workspace("Proofing bench");
   const makeSkill = (name: string, workspace: string) =>
     fresh.call(
