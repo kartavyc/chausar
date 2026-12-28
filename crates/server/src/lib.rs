@@ -261,15 +261,6 @@ impl Config {
 }
 
 pub fn router(app: App, extra: &[Box<dyn Routes>], cfg: &Config) -> Router {
-    router_with_saved_signins(app, extra, cfg, None)
-}
-
-fn router_with_saved_signins(
-    app: App,
-    extra: &[Box<dyn Routes>],
-    cfg: &Config,
-    saved_signin_grant: Option<saved_signins::Grant>,
-) -> Router {
     let limit = Arc::new(guard::RateLimit::pairing());
     let mut r = Router::new()
         .route("/rpc", get(rpc))
@@ -279,6 +270,7 @@ fn router_with_saved_signins(
         )
         .route("/api/shutdown", post(shutdown))
         .route("/health", get(|| async { Json(json!({ "ok": true, "version": chausar_kernel::VERSION })) }))
+        .route(saved_signins::PATH, axum::routing::any(|| async { StatusCode::NOT_FOUND }))
         .with_state(app.clone())
         .merge(
             Router::new()
@@ -296,8 +288,7 @@ fn router_with_saved_signins(
         )
         .merge(devices::scim::routes(app.k.clone()))
         .merge(pwa::routes(cfg.ui.clone()))
-        .merge(transfer::http::routes(app.clone()))
-        .merge(saved_signins::routes(app.clone(), saved_signin_grant));
+        .merge(transfer::http::routes(app.clone()));
     if cfg.openai_compat {
         r = r.merge(openai::routes(app.k.clone(), cfg.addr.ip().is_loopback()));
     }
@@ -379,24 +370,41 @@ pub async fn serve(
             };
     }
     let stop = app.k.stopping();
-    let grant = saved_signins::Grant::publish(app.k.home().root()).ok();
-    let r = router_with_saved_signins(app, &extra, &cfg, grant);
+    let private = match saved_signins::transport::bind(app.clone(), local, stop.child_token()).await {
+        Ok(private) => Some(private),
+        Err(error) => {
+            tracing::warn!(%error, "saved sign-in listener unavailable");
+            None
+        }
+    };
+    let r = router(app, &extra, &cfg);
     ready(local);
-    match acceptor {
-        Some(a) => {
-            let service = r
-                .layer(axum::middleware::from_fn(tls::peer_addr))
-                .into_make_service_with_connect_info::<tls::Peer>();
-            axum::serve(tls::TlsListener::new(listener, a)?, service)
-                .with_graceful_shutdown(async move { stop.cancelled().await })
-                .await?
+    let ordinary = async move {
+        match acceptor {
+            Some(a) => {
+                let service = r
+                    .layer(axum::middleware::from_fn(tls::peer_addr))
+                    .into_make_service_with_connect_info::<tls::Peer>();
+                axum::serve(tls::TlsListener::new(listener, a)?, service)
+                    .with_graceful_shutdown(async move { stop.cancelled().await })
+                    .await
+            }
+            None => {
+                let service = r.into_make_service_with_connect_info::<SocketAddr>();
+                axum::serve(listener, service)
+                    .with_graceful_shutdown(async move { stop.cancelled().await })
+                    .await
+            }
         }
-        None => {
-            let service = r.into_make_service_with_connect_info::<SocketAddr>();
-            axum::serve(listener, service)
-                .with_graceful_shutdown(async move { stop.cancelled().await })
-                .await?
+    };
+    if let Some(private) = private {
+        tokio::pin!(ordinary);
+        tokio::select! {
+            result = &mut ordinary => result?,
+            () = private => ordinary.await?,
         }
+    } else {
+        ordinary.await?;
     }
     Ok(())
 }

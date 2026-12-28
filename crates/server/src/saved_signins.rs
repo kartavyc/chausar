@@ -1,5 +1,7 @@
-//! The desktop shell submits the six saved sign-in operations here. The
+//! The desktop shell submits the saved sign-in operations here. The
 //! ordinary owner token alone never admits one of these requests.
+
+pub(crate) mod transport;
 
 use crate::{Admitted, ApiError, App, guard::DirectHost};
 use axum::body::to_bytes;
@@ -12,7 +14,6 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
-use std::io::Write;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -54,19 +55,7 @@ impl Grant {
             proof: Self::mac(token.as_bytes()).finalize().into_bytes().into(),
             attachment: Default::default(),
         };
-        let temporary = home.join(format!(".chausar-saved-signins-{}", uuid::Uuid::new_v4()));
-        let mut opts = std::fs::OpenOptions::new();
-        opts.create_new(true).write(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-        let mut file = opts.open(&temporary)?;
-        let written = file.write_all(token.as_bytes());
-        drop(file);
-        let result = written.and_then(|()| std::fs::rename(&temporary, home.join("saved-signins.token")));
-        if result.is_err() {
-            let _ = std::fs::remove_file(temporary);
-        }
-        result?;
+        transport::publish_owner_file(&home.join("saved-signins.token"), token.as_bytes())?;
         Ok(grant)
     }
 
@@ -117,11 +106,8 @@ struct Call {
     input: Value,
 }
 
-pub(crate) fn routes(app: App, grant: Option<Grant>) -> Router {
-    Router::new()
-        .route(PATH, put(attach).delete(detach).post(call))
-        .with_state((app, grant))
-        .layer(axum::middleware::map_response(no_store))
+fn routes(app: App, grant: Grant) -> Router {
+    Router::new().route(PATH, put(attach).delete(detach).post(call)).with_state((app, grant))
 }
 
 async fn no_store(mut response: Response) -> Response {
@@ -136,13 +122,13 @@ pub(crate) async fn ordinary_http(OpPath(name): OpPath<String>, request: Request
     next.run(request).await
 }
 
-fn admit(app: &App, grant: Option<&Grant>, request: &Request) -> Result<(), ApiError> {
+fn admit(app: &App, grant: &Grant, request: &Request) -> Result<(), ApiError> {
     let headers = request.headers();
     if request.extensions().get::<DirectHost>().is_none()
         || request.uri().query().is_some()
         || headers.contains_key("x-chausar-relay")
         || headers.contains_key(header::ORIGIN)
-        || !grant.is_some_and(|grant| grant.accepts(headers))
+        || !grant.accepts(headers)
     {
         return Err(saved_signins::denied().into());
     }
@@ -152,13 +138,9 @@ fn admit(app: &App, grant: Option<&Grant>, request: &Request) -> Result<(), ApiE
     Ok(())
 }
 
-async fn attach(
-    State((app, grant)): State<(App, Option<Grant>)>,
-    request: Request,
-) -> Result<Json<Value>, ApiError> {
-    let grant = grant.ok_or_else(saved_signins::denied)?;
+async fn attach(State((app, grant)): State<(App, Grant)>, request: Request) -> Result<Json<Value>, ApiError> {
     tokio::task::spawn_blocking(move || {
-        admit(&app, Some(&grant), &request)?;
+        admit(&app, &grant, &request)?;
         let headers = request.headers();
         let ok = if headers.contains_key(SESSION) {
             if !grant.session(headers)?.renew() {
@@ -174,13 +156,9 @@ async fn attach(
     .map_err(|_| attachment_unavailable())?
 }
 
-async fn detach(
-    State((app, grant)): State<(App, Option<Grant>)>,
-    request: Request,
-) -> Result<Json<Value>, ApiError> {
-    let grant = grant.ok_or_else(saved_signins::denied)?;
+async fn detach(State((app, grant)): State<(App, Grant)>, request: Request) -> Result<Json<Value>, ApiError> {
     tokio::task::spawn_blocking(move || {
-        admit(&app, Some(&grant), &request)?;
+        admit(&app, &grant, &request)?;
         grant.session(request.headers())?.close();
         Ok(Json(json!({ "ok": true })))
     })
@@ -192,12 +170,8 @@ fn attachment_unavailable() -> Error {
     Error::unavailable("Chausar could not complete the saved sign-in request.")
 }
 
-async fn call(
-    State((app, grant)): State<(App, Option<Grant>)>,
-    request: Request,
-) -> Result<Json<Value>, ApiError> {
-    let grant = grant.as_ref().ok_or_else(saved_signins::denied)?;
-    admit(&app, Some(grant), &request)?;
+async fn call(State((app, grant)): State<(App, Grant)>, request: Request) -> Result<Json<Value>, ApiError> {
+    admit(&app, &grant, &request)?;
     let headers = request.headers();
     let session = grant.session(headers)?;
     // Parse only after admission, without logging parser errors. Their wording
@@ -212,7 +186,7 @@ async fn call(
     let (parts, body) = request.into_parts();
     let bytes = to_bytes(body, MAX_IMPORT_BODY).await.map_err(|_| invalid())?;
     let admission = Request::from_parts(parts, axum::body::Body::empty());
-    admit(&app, Some(grant), &admission)?;
+    admit(&app, &grant, &admission)?;
     let Call { op, workspace, input } = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
     if bytes.len() > MAX_BODY && op != "browser.saved_signins_import" {
         return Err(invalid().into());
@@ -221,7 +195,7 @@ async fn call(
         .k
         .ctx(Actor::Owner, workspace.as_deref())
         .call_saved_signins_rechecking(&session, &op, input, move || {
-            admit(&app, Some(grant), &admission).map_err(|error| error.0)
+            admit(&app, &grant, &admission).map_err(|error| error.0)
         })
         .await?;
     Ok(Json(json!({ "ok": output })))
@@ -300,7 +274,7 @@ mod tests {
                 json!({"op":SECRET_OP,"workspace":"pause","input":{"profile":"fixture"}}).to_string(),
             ))
             .unwrap();
-        let state = State((App { k: k.clone(), gate: Arc::new(TestGate) }, Some(grant)));
+        let state = State((App { k: k.clone(), gate: Arc::new(TestGate) }, grant));
         let reset = async {
             paused.entered.notified().await;
             k.db()
@@ -373,7 +347,7 @@ mod tests {
                 request = request.header(key, value);
             }
             let request = request.body(Body::from(body.as_str().to_owned())).unwrap();
-            let response = match call(State((app.clone(), Some(grant.clone()))), request).await {
+            let response = match call(State((app.clone(), grant.clone())), request).await {
                 Ok(ok) => ok.into_response(),
                 Err(e) => e.into_response(),
             };
@@ -391,7 +365,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let grant = Grant::publish(home.path()).unwrap();
         let proof = std::fs::read_to_string(home.path().join("saved-signins.token")).unwrap();
-        let state = || State((app.clone(), Some(grant.clone())));
+        let state = || State((app.clone(), grant.clone()));
         let request = |method, session: Option<&str>, workspace| {
             let mut builder = Request::builder()
                 .method(method)

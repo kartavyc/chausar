@@ -1333,6 +1333,7 @@ name = "chausar-server"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "chausar-kernel",
@@ -1361,6 +1362,7 @@ dependencies = [
  "tracing",
  "uuid",
  "webauthn-rs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
