@@ -4,9 +4,10 @@
 
 mod common;
 
-use chausar_kernel::mark::{self, CARRIED, NEWEST, ONLY_GROWS, STILL, WITH_CHILDREN};
+use chausar_kernel::mark::{self, CARRIED, NEWEST, ONLY_GROWS, RESTORE_TRIGGERS, STILL, WITH_CHILDREN};
 use chausar_kernel::rusqlite::{self, Connection, types::ValueRef};
-use chausar_kernel::{Clock, Home, Kernel, testkit};
+use chausar_kernel::{Actor, Clock, Home, Kernel, Role, testkit};
+use chausar_server::{Gate, devices};
 use common::*;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -155,7 +156,6 @@ fn seed(k: &Kernel, ws: &str) {
                 ("INSERT INTO suppressions(workspace_id,hash,kind,reason,at) VALUES(?1,'sup{n}','email','asked',1)", 2),
                 ("INSERT INTO money_series(workspace_id,series,period,last) VALUES(?1,'INV{n}','2026-27',3)", 2),
                 ("INSERT INTO outreach_suppressions(id,workspace_id,kind,value,match_key,reason,added_by,created_at) VALUES('osp{n}',?1,'email','x{n}@example.test','x{n}@example.test','asked','owner',1)", 2),
-                ("INSERT INTO devices(id,name,role,token_hash,created_at) VALUES('dev{n}','Phone {n}','owner','th{n}',1)", 2),
                 ("INSERT INTO careers_access(workspace_id,agent_id,mode,at) VALUES(?1,'agt_{n}','read',1)", 2),
             ] {
                 for i in 1..=n {
@@ -167,6 +167,16 @@ fn seed(k: &Kernel, ws: &str) {
                     }
                 }
             }
+            for n in 1..=3 {
+                tx.execute(
+                    "INSERT INTO devices(id,name,role,token_hash,created_at) VALUES(?,?,'owner',?,1)",
+                    [format!("dev{n}"), format!("Phone {n}"), devices::hash(&format!("cd_fixture_{n}"))],
+                )?;
+            }
+            tx.execute(
+                "INSERT INTO device_custom_role_assignments(device_id,workspace_id) VALUES('dev3',?)",
+                [ws],
+            )?;
             Ok(())
         })
         .unwrap();
@@ -182,13 +192,14 @@ async fn a_full_home_put_back_keeps_what_was_decided_later_and_loses_nothing() {
     mailbox(&k);
     let mut w = Writer { c: &me, failed: vec![] };
     let _ = person(&mut w).await;
-    w.w("outreach", "consent.record", json!({ "address": EMAIL, "purpose": "newsletter", "granted": true, "evidence": { "source": "form:footer", "text": "Yes, the monthly letter.", "given_by": "person" } })).await;
-    w.w(
-        "kernel",
-        "permissions.save",
-        json!({ "title": "Send freely", "rule": "allow", "scope": {}, "limits": {} }),
-    )
-    .await;
+    me.call("consent.record", json!({ "address": EMAIL, "purpose": "newsletter", "granted": true, "evidence": { "source": "form:footer", "text": "Yes, the monthly letter.", "given_by": "person" } })).await.unwrap();
+    let standing = me
+        .call(
+            "permissions.save",
+            json!({ "policy": { "title": "Send freely", "rule": "allow", "scope": { "effects": ["send"] } } }),
+        )
+        .await
+        .unwrap();
     seed(&k, &ws);
     let agent = me.call("agents.create", json!({"name":"Nira"})).await.unwrap()["id"].clone();
     let pixels = "6f42daff".repeat(96 * 96);
@@ -213,7 +224,8 @@ async fn a_full_home_put_back_keeps_what_was_decided_later_and_loses_nothing() {
     let had = everything(&k);
 
     // Later: a consent withdrawn through the module, and something decided in every carried table.
-    w.w("outreach", "consent.record", json!({ "address": EMAIL, "purpose": "newsletter", "granted": false, "evidence": { "source": "reply", "text": "Please stop.", "given_by": "person" } })).await;
+    me.call("consent.record", json!({ "address": EMAIL, "purpose": "newsletter", "granted": false, "evidence": { "source": "reply", "text": "Please stop.", "given_by": "person" } })).await.unwrap();
+    me.call("permissions.remove", json!({"id":standing["id"]})).await.unwrap();
     me.call("connections.remove", json!({"id":removed})).await.unwrap();
     k.db()
         .write(|tx| {
@@ -224,10 +236,11 @@ async fn a_full_home_put_back_keeps_what_was_decided_later_and_loses_nothing() {
         .unwrap();
     me.call("agents.update", json!({"id":agent,"tools":["files.*"]})).await.unwrap();
     let decided = decide_later(&k);
-    // And changed in place: a device revoked, a rule narrowed.
+    // A revocation and a downgrade must take effect even while the restored workspace is held.
+    me.call("devices.revoke", json!({"id":"dev2"})).await.unwrap();
+    me.call("devices.set_role", json!({"id":"dev3","role":"viewer","workspaces":[ws]})).await.unwrap();
     k.db()
         .write(|tx| {
-            tx.execute("UPDATE devices SET revoked_at=5 WHERE id='dev2'", [])?;
             tx.execute("UPDATE policies SET limits='{\"per_day\":2}' WHERE id='pol_s2'", [])?;
             Ok(())
         })
@@ -301,11 +314,24 @@ async fn a_full_home_put_back_keeps_what_was_decided_later_and_loses_nothing() {
         }
     }
     assert!(lost.is_empty(), "rows of the copy went missing:\n{}", lost.join("\n"));
-    let check = testkit::owner(&k)
-        .call("consent.check", json!({ "address": EMAIL, "purpose": "newsletter", "channel": "email" }))
-        .await
-        .unwrap();
-    assert_eq!(check["withdrawn"], true, "{check}");
+    let gate = devices::DeviceGate { owner: "fixture host token".into() };
+    assert!(gate.admit(&k, "cd_fixture_1").is_none(), "the removed device was admitted");
+    assert!(gate.admit(&k, "cd_fixture_2").is_none(), "the revoked device was admitted");
+    let device = gate.admit(&k, "cd_fixture_3").expect("the downgraded device was admitted");
+    assert!(matches!(device.actor, Actor::Person { device_id, role: Role::Viewer } if device_id == "dev3"));
+
+    let consent = json!({"address":EMAIL,"purpose":"newsletter","channel":"email"});
+    let withdrawn = owner.call("consent.check", consent.clone()).await.unwrap();
+    assert_eq!(withdrawn["allowed"], false, "{withdrawn}");
+    assert_eq!(withdrawn["withdrawn"], true, "{withdrawn}");
+    let waking = owner.call("transfer.waking", json!({"workspace_id":ws})).await.unwrap();
+    let removed_rule = format!("kernel:rule:{}", standing["id"].as_str().unwrap());
+    assert!(!waking["items"].as_array().unwrap().iter().any(|item| item["id"] == removed_rule.as_str()));
+    owner.call("transfer.wake", json!({"workspace_id":ws,"seen":waking["content"],"keep":{}})).await.unwrap();
+    assert!(!k.is_held(&ws));
+    let rules = owner.call("permissions.list", json!({})).await.unwrap();
+    assert!(rules.as_array().unwrap().iter().all(|rule| rule["rule"] != "allow" || rule["enabled"] == false));
+    assert_eq!(owner.call("consent.check", consent).await.unwrap(), withdrawn);
     let filled: Vec<_> = carried.iter().filter(|t| had.get(**t).is_some_and(|r| !r.is_empty())).collect();
     eprintln!("carried tables with rows in the copy: {filled:?}\ndecided later: {decided:?}");
     assert!(decided.len() >= 8, "too little decided later to show anything: {decided:?}");
@@ -330,9 +356,9 @@ async fn guarded_tables_and_parents_are_handled_on_purpose() {
     let (guarded, parents) = k
         .db()
         .read(|c| {
-            let mut q = c.prepare("SELECT DISTINCT tbl_name FROM sqlite_master WHERE type='trigger'")?;
-            let guarded: BTreeSet<String> =
-                q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            let mut q = c.prepare("SELECT tbl_name, name FROM sqlite_master WHERE type='trigger'")?;
+            let guarded: BTreeSet<(String, String)> =
+                q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
             let mut parents = BTreeSet::new();
             for t in tables(c) {
                 let mut q = c.prepare(&format!("SELECT \"table\" FROM pragma_foreign_key_list('{t}')"))?;
@@ -343,12 +369,16 @@ async fn guarded_tables_and_parents_are_handled_on_purpose() {
             Ok((guarded, parents))
         })
         .unwrap();
-    for t in &guarded {
-        assert!(
-            !touched.contains(t.as_str()) || ONLY_GROWS.contains(&t.as_str()),
-            "{t} guards itself with triggers and is put back: list it in ONLY_GROWS, or take it out"
-        );
-    }
+    let guarded_mutations: BTreeSet<_> = guarded
+        .iter()
+        .map(|(table, trigger)| (table.as_str(), trigger.as_str()))
+        .filter(|(table, _)| touched.contains(table) && !ONLY_GROWS.contains(table))
+        .collect();
+    assert_eq!(
+        guarded_mutations,
+        RESTORE_TRIGGERS.iter().copied().collect(),
+        "review every trigger on tables restore can update or delete"
+    );
     let want: BTreeSet<&str> = touched.iter().copied().filter(|t| parents.contains(*t)).collect();
     let have: BTreeSet<&str> = WITH_CHILDREN.iter().copied().collect();
     assert_eq!(

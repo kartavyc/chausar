@@ -498,25 +498,29 @@ fn had_lineage(tx: &Tx) -> Result<Option<String>> {
 /// Never by emptying a table and filling it again: that would set off a module's triggers (consents
 /// are never removed) and take child rows along. Rows are compared by primary key: what is missing
 /// is added, what differs is changed, and only what the mark no longer has is removed. A table
-/// that only grows ([`ONLY_GROWS`], or one with triggers) gets additions only. Each table goes in
-/// its own savepoint; what does not go in is named in `not_put_back`, and the engine starts anyway.
+/// that only grows ([`ONLY_GROWS`], or one with unreviewed triggers) gets additions only. Each
+/// table goes in its own savepoint; what does not go in is named in `not_put_back`.
 fn carry(tx: &Tx, m: &Mark, counts: &mut BTreeMap<String, usize>, failed: &mut Vec<NotPut>) -> Result<()> {
     for (t, rows) in &m.carried {
         if t == "receipts" || !has(tx, t)? {
             continue;
         }
-        let only_grows = ONLY_GROWS.contains(&t.as_str()) || has_triggers(tx, t)?;
+        let only_grows = ONLY_GROWS.contains(&t.as_str()) || has_unreviewed_triggers(tx, t)?;
         let r = in_savepoint(tx, || table(tx, t, rows, only_grows));
         settle(t, rows.len(), r, counts, failed);
     }
     for (t, rows) in &m.newest {
-        let Some((_, key, _)) = NEWEST.iter().find(|(x, _, _)| x == t) else { continue };
+        let Some((_, key, cols)) = NEWEST.iter().find(|(x, _, _)| x == t) else { continue };
         if !has(tx, t)? {
             continue;
         }
         let r = in_savepoint(tx, || {
             let (mut n, mut misfit) = (0, 0);
             for (k, vals) in rows {
+                let vals: Vec<_> = vals.iter().filter(|(c, _)| cols.contains(&c.as_str())).collect();
+                if vals.is_empty() {
+                    continue;
+                }
                 let set = vals.iter().map(|(c, _)| format!("\"{c}\"=?")).collect::<Vec<_>>().join(",");
                 let mut args: Vec<Sql> = vals.iter().map(|(_, v)| json_sql(v)).collect();
                 args.push(json_sql(k));
@@ -558,11 +562,18 @@ fn carry(tx: &Tx, m: &Mark, counts: &mut BTreeMap<String, usize>, failed: &mut V
 
 /// Tables the mark only ever adds to, whatever their triggers say.
 pub const ONLY_GROWS: &[&str] = &["consent_records", "forgotten_addresses", "policy_uses"];
+/// Triggers reviewed against the writes restore makes, by table and trigger name.
+pub const RESTORE_TRIGGERS: &[(&str, &str)] = &[
+    // NEWEST writes the profile, so the archive trigger cannot run.
+    ("agents", "channel_folders_agent_archived"),
+    // CARRIED keeps the resulting revision after the trigger runs on an update.
+    ("devices", "device_handoff_revision"),
+];
 /// NEWEST updates columns in place, preserving an agent's portrait when its
-/// permissions change. STILL deletes a removed connection and
-/// intentionally cascades to its private inbox facts, which must not outlive it.
+/// permissions change. A retained device is also updated in place. Deleting a device
+/// or connection absent from the mark intentionally cascades to its dependent records.
 /// No whole-table CARRIED replacement may silently detach child rows.
-pub const WITH_CHILDREN: &[&str] = &["agents", "connections", "inbox_people", "routines"];
+pub const WITH_CHILDREN: &[&str] = &["agents", "connections", "devices", "inbox_people", "routines"];
 
 /// What could not be put back as it was at the mark.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -572,16 +583,20 @@ pub struct NotPut {
     pub rows: usize,
 }
 
-fn has_triggers(c: &Connection, t: &str) -> Result<bool> {
-    Ok(c.query_row("SELECT 1 FROM sqlite_master WHERE type='trigger' AND tbl_name=?", [t], |_| Ok(()))
-        .optional()?
-        .is_some())
+fn has_unreviewed_triggers(c: &Connection, t: &str) -> Result<bool> {
+    let mut q = c.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name=?")?;
+    for name in q.query_map([t], |r| r.get::<_, String>(0))? {
+        if !RESTORE_TRIGGERS.contains(&(t, name?.as_str())) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 fn primary_key(c: &Connection, t: &str) -> Result<Vec<String>> {
     let mut q = c.prepare(&format!("SELECT name FROM pragma_table_info('{t}') WHERE pk>0 ORDER BY pk"))?;
     Ok(q.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
 }
-fn in_savepoint(tx: &Tx, f: impl FnOnce() -> Result<(usize, usize)>) -> Result<(usize, usize)> {
+fn in_savepoint<T>(tx: &Tx, f: impl FnOnce() -> Result<T>) -> Result<T> {
     tx.execute_batch("SAVEPOINT carry")?;
     match f() {
         Ok(v) => {
@@ -667,17 +682,38 @@ fn table(tx: &Tx, t: &str, rows: &[Row], only_grows: bool) -> Result<(usize, usi
             Some(v) if v.iter().zip(&row).all(|(a, (_, b))| a == b) => {}
             Some(_) if only_grows => {}
             Some(_) => {
-                let rest: Vec<&&(String, Value)> = row.iter().filter(|(c, _)| !pk.contains(c)).collect();
+                let rest: Vec<_> = row.iter().copied().filter(|(c, _)| !pk.contains(c)).collect();
                 if rest.is_empty() {
                     continue;
                 }
                 let set = rest.iter().map(|(c, _)| format!("\"{c}\"=?")).collect::<Vec<_>>().join(",");
                 let mut args: Vec<Sql> = rest.iter().map(|(_, v)| json_sql(v)).collect();
-                args.extend(key_args);
-                match tx.execute(
-                    &format!("UPDATE \"{t}\" SET {set} WHERE {at}"),
-                    rusqlite::params_from_iter(args),
-                ) {
+                args.extend(key_args.iter().cloned());
+                let update = || -> Result<usize> {
+                    Ok(tx.execute(
+                        &format!("UPDATE \"{t}\" SET {set} WHERE {at}"),
+                        rusqlite::params_from_iter(args),
+                    )?)
+                };
+                let revision =
+                    rest.iter().find_map(|(c, v)| (t == "devices" && c == "handoff_revision").then_some(v));
+                let changed = if let Some(revision) = revision {
+                    // Restore the already-recorded revision after the live trigger observes the
+                    // access change. A put-back forks the lineage that handoffs are bound to.
+                    in_savepoint(tx, || {
+                        let n = update()?;
+                        let mut args = vec![json_sql(revision), json_sql(revision)];
+                        args.extend(key_args);
+                        tx.execute(
+                            &format!("UPDATE devices SET handoff_revision=? WHERE handoff_revision IS NOT ? AND {at}"),
+                            rusqlite::params_from_iter(args),
+                        )?;
+                        Ok(n)
+                    })
+                } else {
+                    update()
+                };
+                match changed {
                     Ok(_) => n += 1,
                     Err(_) => misfit += 1,
                 }
