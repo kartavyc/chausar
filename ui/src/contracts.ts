@@ -6541,6 +6541,8 @@ export type HandoffDetails = {
   instructions: string;
   /** Completed work stays complete. A title starts a new, linked piece of work. */
   follow_up_title?: string | null;
+  /** Exact revisions of workspace files selected for the replacement's first turn. */
+  files?: AttachmentRevision[];
 };
 
 export type HandoffExpected = {
@@ -6551,6 +6553,7 @@ export type HandoffExpected = {
 export type HandoffOptions = {
   revision: string;
   results: HandoffResult[];
+  file_limit?: number | null;
 };
 
 export type HandoffReason = "failed" | "path_not_taken" | "earlier_failure" | "stopped" | "interrupted";

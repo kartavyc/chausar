@@ -2349,6 +2349,10 @@
       "crate": "business"
     },
     {
+      "text": "Batch action",
+      "crate": "connect"
+    },
+    {
       "text": "Bcc",
       "crate": "connect"
     },
@@ -3070,6 +3074,10 @@
     },
     {
       "text": "Chausar can only forget its own copy. Delete them in the calendar service too, or they come back the next time it is read.",
+      "crate": "connect"
+    },
+    {
+      "text": "Chausar cannot check every action in this batch.",
       "crate": "connect"
     },
     {
@@ -14359,6 +14367,10 @@
     {
       "text": "Request one file by its name, including the extension if it has one.",
       "crate": "agents"
+    },
+    {
+      "text": "Request smaller batches or use the individual tools.",
+      "crate": "connect"
     },
     {
       "text": "Requires a work or school account with Microsoft Teams access.",
