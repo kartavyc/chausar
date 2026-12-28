@@ -8,10 +8,11 @@ impl Flow<'_, '_> {
     pub(super) fn failed(&mut self, mut s: Step, e: Error) -> Result<()> {
         let i = self.node(&s.node_id)?;
         tracing::debug!(run = %self.run.id, step = %s.tag(), error = ?e, "step failed");
-        s.ports = match self.plan.node(i).on_error() {
-            OnError::Stop => vec![],
-            OnError::Branch => vec!["error".into()],
-            OnError::Continue => match s.kind {
+        let review = agent_review::linked(&s) || (s.kind == Kind::Workflow && e.code == Code::Uncertain);
+        s.ports = match (review, self.plan.node(i).on_error()) {
+            (true, _) | (_, OnError::Stop) => vec![],
+            (_, OnError::Branch) => vec!["error".into()],
+            (_, OnError::Continue) => match s.kind {
                 Kind::Condition => vec!["no".into()],
                 Kind::Switch => vec!["other".into()],
                 Kind::Each => vec!["done".into(), OUT.into()],
@@ -27,6 +28,9 @@ impl Flow<'_, '_> {
         }
         if !self.active() {
             return Ok(());
+        }
+        if review {
+            return self.fail_run(Some(&s.node_id), &s.iter, e);
         }
         // The innermost loop that tolerates failures gives up on this round only.
         let mut round = s.iter.as_str();
@@ -86,7 +90,9 @@ impl Flow<'_, '_> {
         // Keep the wait on a step that may continue later, so its deadline is not reset.
         let wait = s.wait.take().filter(|_| how == StepEvent::Stop);
         s.turn += 1;
-        s.resume = wait.and_then(|w| Some(json!({"until": w.until?})));
+        if how != StepEvent::Stop || !s.resume.as_ref().is_some_and(|r| r["agent_run"].is_string()) {
+            s.resume = wait.and_then(|w| Some(json!({"until": w.until?})));
+        }
         if how != StepEvent::Stop {
             s.finished_at = Some(self.tx.now);
         }
@@ -143,6 +149,9 @@ impl Flow<'_, '_> {
     }
     /// Continue a failed run: everything finished stays, everything else is put back to work.
     pub fn retry(&mut self) -> Result<()> {
+        if let agent_review::Review::Pending(pending) = agent_review::status(self.tx, &self.run)? {
+            return Err(pending.error());
+        }
         self.advance_run(RunEvent::Retry, None)?;
         self.tx
             .execute("UPDATE workflow_runs SET error=NULL, finished_at=NULL WHERE id=?", [&self.run.id])?;
@@ -151,6 +160,12 @@ impl Flow<'_, '_> {
         let mut rounds: Vec<String> = all.iter().map(|s| s.iter.clone()).collect();
         for mut s in all {
             if s.state == StepState::Stopped || (s.state == StepState::Failed && s.ports.is_empty()) {
+                if agent_review::requires_review(&s)
+                    && !agent_review::linked(&s)
+                    && let Some(id) = agent_review::target(self.tx, &self.run.workspace_id, &s)?
+                {
+                    s.resume = Some(agent_review::link(&id, s.cost_micros.unwrap_or_default()));
+                }
                 s.turn += 1;
                 (s.attempt, s.error, s.output, s.finished_at) = (0, None, None, None);
                 store::put_step(self.tx, &s)?;

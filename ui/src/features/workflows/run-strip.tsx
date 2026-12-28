@@ -3,8 +3,9 @@ import { X } from "lucide-react";
 import type { Load } from "@/kit";
 import type { ComponentProps } from "react";
 import type { WorkflowRunView } from "@/contracts";
-import { useAction, useCall, useOp } from "@/engine";
+import { useAction, useCall, useHas, useOp } from "@/engine";
 import { t } from "@/i18n";
+import { said } from "@/i18n/said";
 import {
   Button,
   Elapsed,
@@ -18,6 +19,7 @@ import {
   toastError,
 } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
+import { useMay } from "@/shell/role";
 import { go } from "@/shell/router";
 import { AnotherTrial } from "./another-trial";
 import { handsLine } from "./hands";
@@ -99,13 +101,22 @@ function Fixes({
   onStep: (node: string) => void;
   onFix?: () => void;
 }) {
-  const why = useOp("workflows.diagnose", { id: run.id });
+  const why = useOp("workflows.diagnose", { id: run.id }, { topics: ["runs", "workflow_steps"] });
   const call = useCall();
   const d = why.data;
   const has = (kind: string) => d?.fixes.find((f) => f.kind === kind);
   const connect = has("connect");
+  const review = has("answer")?.target;
+  const mayReview = useMay("runs.get");
+  const canReview = useHas("runs.get") && mayReview && canOpen("run");
+  const agent = useOp("runs.get", { id: review ?? "" }, { enabled: Boolean(review && canReview) });
   return (
     <>
+      {review && canReview && agent.data?.id === review && agent.data.workspace_id === run.workspace_id && (
+        <Button size="sm" onClick={() => openPanel("run", review)}>
+          {t("Review the agent's work")}
+        </Button>
+      )}
       {has("retry") && !(run.parent_step_id && run.routine_log?.outcome === "failed") && (
         <Button
           size="sm"
@@ -137,8 +148,8 @@ function Fixes({
       {(d || run.error) && (
         <div className="order-last flex w-full items-start gap-2 pb-1">
           <span className="min-w-0 flex-1 text-fg2">
-            {d?.what ?? run.error?.message}
-            {d?.fixes[0] && <span className="text-mute"> {d.fixes[0].text}</span>}
+            {said(t(d?.what ?? run.error?.message ?? ""))}
+            {d?.fixes[0] && <span className="text-mute"> {said(t(d.fixes[0].text))}</span>}
           </span>
           {d?.node && (
             <button

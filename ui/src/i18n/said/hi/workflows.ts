@@ -2,6 +2,12 @@ import type { Words } from "../../said-match";
 
 /** What the workflows crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "The agent's work needs to be checked.": "एजेंट के काम की जाँच करनी है।",
+  "Check what the agent did, add a note when continuing its work, and wait for it to finish.":
+    "देखें कि एजेंट ने क्या किया। उसका काम आगे बढ़ाते समय एक नोट जोड़ें और उसके पूरा होने का इंतज़ार करें।",
+  "The original agent run is unavailable.": "एजेंट का मूल काम उपलब्ध नहीं है।",
+  "Check what the agent did.": "देखें कि एजेंट ने क्या किया।",
+  "The agent's result could not be checked.": "एजेंट के नतीजे की जाँच नहीं हो सकी।",
   "The selected workflow version has changed. Review it again.":
     "वर्कफ़्लो का चुना हुआ संस्करण बदल गया है। इसे फिर से जाँचें।",
   "Move reviewed schedules to another time zone": "समीक्षा किए गए कामों का समय क्षेत्र बदलें",

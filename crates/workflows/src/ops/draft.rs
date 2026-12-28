@@ -9,6 +9,7 @@ use super::library::pick;
 use super::runs;
 use crate::def::{Definition, Node};
 use crate::diff::{Change, diff};
+use crate::engine::agent_review::{self, Review};
 use crate::engine::store::{self, Step, WaitKind};
 use crate::graph::layout;
 use crate::machines::{DraftEvent, DraftMachine, DraftState, RunState, StepState};
@@ -104,7 +105,7 @@ pub struct WorkflowDiagnosis {
 pub struct Fix {
     pub kind: FixKind,
     pub text: String,
-    /// The app to connect, or the request to answer.
+    /// The app to connect, request to answer, or agent run to review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
 }
@@ -115,7 +116,8 @@ pub enum FixKind {
     /// Continue the run where it stopped.
     Retry,
     Connect,
-    /// Answer a question, a request or an uncertain action.
+    /// Answer a question or a request. On a failed run, review the agent run and
+    /// use `runs.resume` with a note before continuing the workflow.
     Answer,
     /// Change the step.
     Edit,
@@ -551,6 +553,33 @@ fn diagnose(ctx: &Ctx, id: &str) -> Result<WorkflowDiagnosis> {
         };
         let node = e.node_id.as_deref().and_then(|n| def.node(n)).cloned();
         let name = node.as_ref().map(|n| format!("\"{}\" did not work. ", n.label())).unwrap_or_default();
+        let step = steps.into_iter().find(|s| {
+            Some(&s.node_id) == e.node_id.as_ref() && s.iter == e.iter && s.state == StepState::Failed
+        });
+        if run.state == RunState::Failed {
+            let action = match agent_review::status(c, &run)? {
+                Review::Pending(pending) => {
+                    let error = pending.error();
+                    let target = if matches!(ctx.actor, Actor::Owner | Actor::Person { .. }) {
+                        pending.agent_run
+                    } else {
+                        None
+                    };
+                    Some((
+                        e.error.message.clone(),
+                        fix(FixKind::Answer, error.recovery.as_deref().unwrap_or(&error.message), target),
+                    ))
+                }
+                Review::Ready if e.error.code == Code::Uncertain => Some((
+                    "The agent finished its work.".into(),
+                    fix(FixKind::Retry, "Use the agent's result to continue the workflow.", None),
+                )),
+                _ => None,
+            };
+            if let Some((what, action)) = action {
+                return Ok(WorkflowDiagnosis { run_id: id.into(), step, node, what, fixes: vec![action] });
+            }
+        }
         let again = fix(FixKind::Retry, "Try that step again. What is already done is not repeated.", None);
         let edit = |why: &str| fix(FixKind::Edit, why, e.node_id.clone());
         let draft = fix(FixKind::Draft, "Let an agent look at it and propose a change.", None);
@@ -567,9 +596,6 @@ fn diagnose(ctx: &Ctx, id: &str) -> Result<WorkflowDiagnosis> {
             Code::Internal => vec![again, draft],
             _ => vec![edit(told.as_deref().unwrap_or("Change the step's settings.")), draft, again],
         };
-        let step = steps
-            .into_iter()
-            .find(|s| Some(&s.node_id) == e.node_id.as_ref() && s.state == StepState::Failed);
         Ok(WorkflowDiagnosis {
             run_id: id.into(),
             step,
@@ -597,7 +623,7 @@ pub fn register(s: &mut Setup) {
         |c: Ctx, i: ById| async move { cancel(&c, &i.id) },
     );
     o.add(
-        Op::read("workflows.diagnose", "Find out why a run stopped").describe("The step that failed or waits, what went into it, what happened in plain words, and what can be done."),
+        Op::read("workflows.diagnose", "Find out why a run stopped").describe("The step that failed or waits, what went into it, what happened in plain words, and what can be done. An answer fix on a failed run points to the original agent run. Check the action and use runs.resume with that id and a note, then continue the workflow once the agent finishes."),
         |c: Ctx, i: ById| async move { diagnose(&c, &i.id) },
     );
     o.add(

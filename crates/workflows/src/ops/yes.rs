@@ -5,6 +5,7 @@ use super::library::{WorkflowPublish, meant, starts, step_lines};
 use super::runs::WorkflowStart;
 use crate::def::{CatchUp, Definition};
 use crate::diff::diff;
+use crate::engine::agent_review::{self, Review};
 use crate::engine::store;
 use crate::http::{WebCall, address};
 use crate::library;
@@ -248,6 +249,9 @@ pub async fn retry(ctx: Ctx, v: Value) -> Result<Vec<Shown>> {
     let ws = ctx.workspace()?.to_string();
     let (r, def) = ctx.read(|c| {
         let r = super::runs::mine(c, &ws, v["id"].as_str().unwrap_or_default())?;
+        if let Review::Pending(pending) = agent_review::status(c, &r)? {
+            return Err(pending.error());
+        }
         let def = store::definition(c, &r.hash)?;
         Ok((r, def))
     })?;

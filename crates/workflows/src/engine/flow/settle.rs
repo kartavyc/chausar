@@ -19,6 +19,10 @@ impl Flow<'_, '_> {
                 self.moved(&s.iter)
             }
             Verdict::Fail(e) => self.failed(s, e),
+            Verdict::AgentReview { run_id, cost, error } => {
+                s.resume = Some(agent_review::link(&run_id, cost));
+                self.failed(s, error)
+            }
             Verdict::Wait(w) => self.wait(s, w),
             Verdict::Rounds => {
                 let w = Wait::new(WaitKind::Loop, format!("loop:{}", s.id), "Working through the list.");

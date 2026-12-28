@@ -2,8 +2,8 @@
 //! follows from it are saved together, so a crash leaves either the step undone or its successors
 //! already lined up, never something in between.
 
-use super::data;
 use super::store::{self, NewStep, Progress, Run, RunError, Step, Wait, WaitKind};
+use super::{agent_review, data};
 use crate::compare;
 use crate::def::*;
 use crate::graph::{Next, Plan, Seen};
@@ -33,6 +33,11 @@ pub enum Verdict {
     },
     Wait(Wait),
     Fail(Error),
+    AgentReview {
+        run_id: String,
+        cost: i64,
+        error: Error,
+    },
     /// Start or go on with the rounds of a loop.
     Rounds,
 }
@@ -223,7 +228,9 @@ impl<'a, 't> Flow<'a, 't> {
     /// Save a step that is over and free what it held.
     fn close(&self, s: &mut Step, e: StepEvent, why: Option<&str>) -> Result<()> {
         s.wait = None;
-        s.resume = None;
+        if e != StepEvent::Fail || !agent_review::linked(s) {
+            s.resume = None;
+        }
         s.finished_at = Some(self.tx.now);
         s.started_at = s.started_at.or(Some(self.tx.now));
         store::put_step(self.tx, s)?;

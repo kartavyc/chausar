@@ -1,6 +1,9 @@
 import { preflightHi } from "./preflight-hi";
 export const hi = {
   ...preflightHi,
+  "Review the agent's work": "एजेंट के काम की समीक्षा करें",
+  "The agent finished its work.": "एजेंट का काम पूरा हो गया।",
+  "Use the agent's result to continue the workflow.": "वर्कफ़्लो आगे बढ़ाने के लिए एजेंट का नतीजा इस्तेमाल करें।",
   "Empty text": "खाली टेक्स्ट",
   "Item {n}": "आइटम {n}",
   "Edit as JSON or formula": "JSON या सूत्र के रूप में बदलें",

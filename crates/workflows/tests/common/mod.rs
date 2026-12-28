@@ -35,6 +35,8 @@ pub struct World {
     /// Who asked it.
     pub askers: Mutex<Vec<Actor>>,
     pub runs: Mutex<BTreeMap<String, (String, Value)>>,
+    /// Count each new agent run as a synthetic action.
+    pub agent_actions: AtomicBool,
     /// How far each agent may go. One that is not here prepares.
     pub levels: Mutex<BTreeMap<String, Autonomy>>,
     /// The only tools of the work that the agents are in.
@@ -244,6 +246,9 @@ fn agents(s: &mut Setup, world: &Arc<World>) {
             if !w.runs.lock().unwrap().contains_key(&id) {
                 w.asked.lock().unwrap().push(i.clone());
                 w.askers.lock().unwrap().push(c.actor.clone());
+                if w.agent_actions.load(SeqCst) {
+                    w.done.lock().unwrap().push("agent action".into());
+                }
                 let next = w.answers.lock().unwrap().pop();
                 let (state, answer) = match next {
                     Some(v) => ("done", v),
@@ -267,7 +272,29 @@ fn agents(s: &mut Setup, world: &Arc<World>) {
                 return Ok(json!({"id": i.id, "state": "working", "tools": *w.tools.lock().unwrap()}));
             }
             let (state, v) = w.runs.lock().unwrap().get(&i.id).cloned().ok_or_else(|| Error::not_found("run", &i.id))?;
-            Ok(json!({"id": i.id, "state": state, "result": v["text"], "data": v["data"], "waiting": v["waiting"], "used": {"cost_micros": 1500}}))
+            Ok(json!({"id": i.id, "state": state, "result": v["text"], "data": v["data"], "waiting": v["waiting"], "error": v["error"], "used": {"cost_micros": 1500}}))
+        }
+    });
+    let w = world.clone();
+    s.ops.add(Op::write("runs.resume", "Continue stopped work").ui_only(), move |c: Ctx, i: Value| {
+        let w = w.clone();
+        async move {
+            let id = i["id"].as_str().unwrap();
+            {
+                let mut runs = w.runs.lock().unwrap();
+                let (state, v) = runs.get_mut(id).ok_or_else(|| Error::not_found("run", id))?;
+                if state != "failed" || v["error"]["code"] != "uncertain" {
+                    return Err(Error::conflict("The fixture is not awaiting review."));
+                }
+                if i["note"].as_str().is_none_or(|n| n.trim().is_empty()) {
+                    return Err(Error::new(Code::Uncertain, "Add a review note."));
+                }
+                *state = "working".into();
+            }
+            c.write(|tx| {
+                tx.emit(NewEvent::new(c.workspace()?, "runs", "state", id, json!({"to":"working"})))
+            })?;
+            Ok(json!({"id":id,"state":"working"}))
         }
     });
     let w = world.clone();

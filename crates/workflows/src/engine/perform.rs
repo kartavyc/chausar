@@ -3,6 +3,7 @@
 //! A step is claimed in one transaction and recorded in another. In between, the process may die.
 //! `recover` is what happens then: look things up again, trust the receipt, or ask the owner.
 
+use super::agent_review;
 use super::data;
 use super::flow::{Flow, Verdict};
 use super::store::{self, Mode, Preview, Run, Step, Wait, WaitKind};
@@ -595,19 +596,34 @@ async fn think(k: &Kernel, w: &Work, input: &Value) -> Report {
             Err(e) => return trouble(k.now(), w, true, e).into(),
         },
     };
+    let prior = agent_review::accounted(w.step.resume.as_ref());
     let house = k.ctx(Actor::system("workflows"), Some(&w.run.workspace_id));
     let run = match house.call("runs.get", json!({"id": id})).await {
         Ok(r) => r,
-        Err(e) => return trouble(k.now(), w, true, e).into(),
+        Err(e) => {
+            return Verdict::AgentReview {
+                run_id: id,
+                cost: prior.unwrap_or_default(),
+                error: Error::new(Code::Uncertain, "The agent's result could not be checked.")
+                    .detail(e.to_string()),
+            }
+            .into();
+        }
     };
     let state = run["state"].as_str().unwrap_or_default();
     if !settled(state) {
-        return waiting(&id).into();
+        return waiting(&id, prior).into();
     }
-    let cost = run.pointer("/used/cost_micros").and_then(Value::as_i64);
+    let total = run.pointer("/used/cost_micros").and_then(Value::as_i64).unwrap_or_default();
+    let cost = Some(total.saturating_sub(prior.unwrap_or_default()));
     let report = |verdict| Report { verdict, preview: None, cost };
     if state != "done" {
-        return report(trouble(k.now(), w, true, ended(&run)));
+        let error = ended(&run);
+        return if error.code == Code::Uncertain || prior.is_some() {
+            report(Verdict::AgentReview { run_id: id, cost: total, error })
+        } else {
+            report(trouble(k.now(), w, true, error))
+        };
     }
     let mut output = json!({"text": run["result"].as_str().unwrap_or_default(), "run_id": id});
     if !cfg.answer.is_empty() {
@@ -625,10 +641,10 @@ async fn think(k: &Kernel, w: &Work, input: &Value) -> Report {
     }
     report(Verdict::out(output))
 }
-fn waiting(id: &str) -> Verdict {
+fn waiting(id: &str, prior: Option<i64>) -> Verdict {
     Verdict::Wait(
         Wait::new(WaitKind::Agent, format!("agent_run:{id}"), "An agent is working on it.")
-            .data(json!({"agent_run": id})),
+            .data(prior.map_or_else(|| json!({"agent_run": id}), |cost| agent_review::link(id, cost))),
     )
 }
 async fn ask(k: &Kernel, w: &Work, cfg: &AgentConfig, input: &Value) -> Result<String> {
