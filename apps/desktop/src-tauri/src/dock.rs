@@ -88,7 +88,7 @@ pub async fn agent_dock(
                 Some(id) if valid_chat_id(&id) => format!("/chat/{id}"),
                 _ => return Err("Invalid chat.".into()),
             };
-            super::navigate(&app, &path);
+            super::navigate(&app, path);
             hide(&window)
         }
         _ => return Err("Unknown dock control.".into()),
