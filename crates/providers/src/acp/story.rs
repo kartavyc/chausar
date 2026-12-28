@@ -453,10 +453,11 @@ impl Story {
                     out.extend(self.child_helpers.launch(call, &all));
                 }
             }
-            if self.network
-                && !self.held
+            if !self.held
                 && all["status"] == "in_progress"
-                && let Some(text) = grok.and_then(grok::Tool::progress)
+                && let Some(tool) = grok
+                && (self.network || !tool.online_search())
+                && let Some(text) = tool.progress()
                 && self.grok_searches.insert(text)
             {
                 // Report activity immediately while the details still await permission and identity checks.
@@ -536,7 +537,7 @@ impl Story {
 
     fn report_tool(&mut self, call: &str, all: &Value, known: bool) -> Vec<TurnEvent> {
         let grok = self.grok_tool(call, all);
-        if grok.is_some_and(|tool| self.held || tool.progress().is_some() && !self.network) {
+        if grok.is_some_and(|tool| self.held || tool.online_search() && !self.network) {
             return vec![];
         }
         let mut out = vec![];
@@ -565,10 +566,19 @@ impl Story {
         if ok && self.held && self.unapproved_kind(all) {
             self.broke_out = Some(s(&all["title"]));
         }
-        if let Some(output) =
+        if let Some(media) =
             grok.and_then(|tool| tool.media_output(all, self.roots.first().map(PathBuf::as_path), ok))
         {
-            out.push(TurnEvent::ToolEnded { call: call.into(), ok, output });
+            out.push(TurnEvent::ToolEnded { call: call.into(), ok: media.ok, output: media.output });
+            if media.no_quota {
+                let text = crate::fault::limited(grok::ID, "Grok video", None).message;
+                out.push(TurnEvent::Notice { text });
+            }
+            return out;
+        }
+        if matches!(grok, Some(grok::Tool::FileSearch)) {
+            // Matches may contain private file contents or a provider-supplied diff.
+            out.push(TurnEvent::ToolEnded { call: call.into(), ok, output: Value::Null });
             return out;
         }
         let parts = || all["content"].as_array().into_iter().flatten();
