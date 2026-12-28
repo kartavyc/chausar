@@ -180,7 +180,7 @@ fn steer(c: Ctx, i: QueueSteer) -> Result<MessageSent> {
 /// the click arrives. Validate, reorder and stop in one writer transaction.
 fn interrupt(c: Ctx, i: QueueSteer) -> Result<chausar_kernel::Done> {
     c.write(|tx| {
-        let (m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
+        let (mut m, conv) = waiting(tx, &c, &i.id, &i.expected_text)?;
         if conv.active.len() != 1 {
             return Err(Error::conflict("The reply changed. Check the queue again."));
         }
@@ -188,6 +188,7 @@ fn interrupt(c: Ctx, i: QueueSteer) -> Result<chausar_kernel::Done> {
         if r.parent_run_id.is_some() || (c.actor != Actor::Owner && Sender::of(&r.actor) != m.sender) {
             return Err(Error::conflict("This reply cannot take that message. It is still in line."));
         }
+        owner_origin::queue_changed(tx, &c, &mut m)?;
         tx.execute(
             "UPDATE queued_messages SET position=(
                SELECT min(position)-1 FROM queued_messages WHERE conversation_id=?1

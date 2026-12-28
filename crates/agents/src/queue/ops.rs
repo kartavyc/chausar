@@ -76,7 +76,7 @@ fn queue_event(
 ) -> Result<()> {
     let ws = c.workspace()?.to_string();
     c.write(|tx| {
-        let m = item(tx, &ws, id)?;
+        let mut m = item(tx, &ws, id)?;
         let handoff = m.reason == super::handoff::LIMIT && matches!(e, QueueEvent::Continue);
         if handoff && c.actor != Actor::Owner {
             return Err(Error::new(Code::Denied, "Only the owner can continue a handoff that reached its limit."));
@@ -110,6 +110,7 @@ fn queue_event(
             }
             super::skills::verify(tx,&chat,&m)?;
             super::request::check(tx,&chat,&m)?;
+            super::owner_origin::queue_changed(tx, c, &mut m)?;
             tx.execute(
                 "UPDATE queued_messages SET reason='' WHERE id=? AND reason IN ('recipient_unavailable','skill_unavailable','tool_unavailable')",
                 [id],
@@ -182,10 +183,8 @@ pub(crate) fn register(s: &mut Setup) {
                 if let Some(seen) = &i.seen {
                     seen.check(&m)?;
                 }
-                if text != m.text && c.actor == Actor::Owner {
-                    super::owner_origin::include(&mut m.owner_devices, &c);
-                    tx.execute("DELETE FROM channel_owner_origins WHERE queue_id=?", [&m.id])?;
-                    super::owner_origin::save_queue(tx, &m.id, m.owner_devices.as_deref())?;
+                if text != m.text {
+                    super::owner_origin::queue_changed(tx, &c, &mut m)?;
                 }
                 tx.execute(
                     "UPDATE queued_messages SET text=?, updated_at=? WHERE id=?",

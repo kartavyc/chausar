@@ -11,7 +11,7 @@ use chausar_providers::{
     testkit::{Account, PROVIDER, Scripted, Step, data},
 };
 use common::{Desk, Fixture, World, id, text};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -189,9 +189,9 @@ async fn reviewed_and_automatic_routing_keep_the_paired_owner_on_the_assignment(
         } else {
             let review = c.call("messages.review_channel_route", draft.clone()).await.unwrap();
             assert_eq!(review["kind"], "ready");
-            c.call("messages.send_channel_route", json!({"id":review["id"],"draft":draft,"picks":picks}))
-                .await
-                .unwrap()
+            let confirm = json!({"id":review["id"],"draft":draft,"picks":picks});
+            assert!(d.call("messages.send_channel_route", confirm.clone()).await.is_err());
+            c.call("messages.send_channel_route", confirm).await.unwrap()
         };
         d.turns(seen + 2).await;
         let run = d.brain.last().unwrap().run_id;

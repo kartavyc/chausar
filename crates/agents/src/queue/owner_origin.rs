@@ -45,6 +45,15 @@ pub(super) fn save_queue(tx: &Tx, id: &str, devices: Option<&[String]>) -> Resul
     Ok(())
 }
 
+pub(super) fn queue_changed(tx: &Tx, c: &Ctx, m: &mut super::QueuedMessage) -> Result<()> {
+    if c.actor == Actor::Owner && m.owner_devices.is_some() {
+        include(&mut m.owner_devices, c);
+        tx.execute("DELETE FROM channel_owner_origins WHERE queue_id=?", [&m.id])?;
+        save_queue(tx, &m.id, m.owner_devices.as_deref())?;
+    }
+    Ok(())
+}
+
 pub(crate) fn message_edited(tx: &Tx, c: &Ctx, id: &str) -> Result<()> {
     if c.actor != Actor::Owner {
         return Ok(());

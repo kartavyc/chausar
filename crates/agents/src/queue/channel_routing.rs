@@ -145,7 +145,8 @@ fn identity(client: &Resolved) -> (&str, &str, Option<&str>, Option<chausar_prov
 fn fingerprint(c: &Ctx, draft: &Draft, s: &Snapshot, client: &Resolved, picks: &[Pick]) -> Result<[u8; 32]> {
     Ok(Sha256::digest(serde_json::to_vec(&(
         &s.chat.workspace_id,
-        c.protected_device(),
+        c.authenticated_device(),
+        c.is_paired(),
         draft,
         &s.members,
         &s.lead,

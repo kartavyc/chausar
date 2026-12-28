@@ -182,7 +182,8 @@ fn item(c: &Connection, ws: &str, id: &str) -> Result<QueuedMessage> {
         .query_row(
             "SELECT q.*, coalesce(o.devices,'null') AS owner_devices FROM queued_messages q
              LEFT JOIN channel_owner_origins o ON o.queue_id=q.id WHERE q.id=? AND q.workspace_id=?",
-            [id, ws], load,
+            [id, ws],
+            load,
         )
         .optional()?
         .ok_or_else(|| Error::not_found("queued message", id))?;
