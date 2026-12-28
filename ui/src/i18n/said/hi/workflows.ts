@@ -192,7 +192,6 @@ export const hi: Words = {
     "जिस नियमित जाँच के लिए अलग AI चुना गया है, उसे सिर्फ़ मालिक बदल सकते हैं।",
   "Choose an AI only for a recurring check-in outside a chat.":
     "अलग AI सिर्फ़ चैट के बाहर बार-बार होने वाली जाँच के लिए चुनें।",
-  "This check-in changed before it could start.": "शुरू होने से पहले इस नियमित जाँच में बदलाव हो गया।",
   "Review the check-in and run it again.": "नियमित जाँच का विवरण देखें और इसे फिर से चलाएँ।",
   "A check-in changed or cannot be copied. Review the check-ins again.":
     "एक नियमित जाँच बदल गई है या उसकी कॉपी नहीं बन सकती। जाँचों को फिर से देखें।",
