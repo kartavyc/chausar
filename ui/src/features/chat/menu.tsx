@@ -41,6 +41,7 @@ import {
   toastError,
 } from "@/kit";
 import { agentRoot, directAgent, useAgentTerminal } from "@/features/files/agent-scope";
+import { useNarrow } from "@/shell/layout";
 import { openPanel } from "@/shell/panel";
 import { useWho } from "@/features/agents/use-agents";
 import { downloadChat } from "./record";
@@ -67,6 +68,7 @@ export function ConversationMenu({
   conversation: Conversation;
   showUsage?: () => void;
 }) {
+  const narrow = useNarrow();
   const [renaming, setRenaming] = useState(false);
   const [resultsFor, setResultsFor] = useState<string>();
   const [reviewFor, setReviewFor] = useState<string>();
@@ -351,7 +353,9 @@ export function ConversationMenu({
   const readOnly = choices.every((choice) => choice === results || choice === usage);
   return (
     <>
-      {readOnly && usage && <IconButton icon={usage.icon} label={usage.label} onClick={usage.onSelect} />}
+      {readOnly && narrow && usage && (
+        <IconButton icon={usage.icon} label={usage.label} onClick={usage.onSelect} />
+      )}
       {(showUsage !== undefined || readOnly) && results && (
         <IconButton
           className={readOnly ? undefined : "narrow:hidden"}
