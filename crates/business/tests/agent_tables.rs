@@ -105,7 +105,9 @@ async fn only_an_agent_making_a_new_table_can_choose_this() {
     let me = testkit::owner(&k);
     let a = testkit::agent(&k, "agt_x");
     assert_eq!(me.call(SAVE, table("booking")).await.unwrap_err().code, Code::Denied);
-    assert_eq!(a.call(SAVE, table("customer")).await.unwrap_err().code, Code::Conflict);
+    // Customer changes require owner review before ordinary schema checks.
+    assert_eq!(a.call(SAVE, table("customer")).await.unwrap_err().code, Code::Denied);
+    assert_eq!(a.call(SAVE, table("project")).await.unwrap_err().code, Code::Conflict);
     let mut shared = table("booking");
     shared.as_object_mut().unwrap().remove("agent_owned");
     shared["origin"] = json!("agent:agt_x");
