@@ -116,9 +116,25 @@ export const hi: Words = {
   "The profile proposal is out of date. Ask the agent for a new proposal.":
     "प्रोफ़ाइल का प्रस्ताव पुराना हो गया है। एजेंट से नया प्रस्ताव माँगें।",
   "This proposal would leave the agent profile as it is.": "इस प्रस्ताव से एजेंट की प्रोफ़ाइल में कोई बदलाव नहीं होगा।",
-  "Change a custom agent picture in its settings.": "एजेंट की कस्टम तस्वीर उसकी सेटिंग में बदलें।",
   "No AI account is available.": "कोई AI खाता उपलब्ध नहीं है।",
   "Choose up to 12 backups and name the AI account for each.": "12 तक बैकअप चुनें और हर एक का AI खाता बताएँ।",
+  "Choose either a complete AI choice or individual AI changes.":
+    "या तो पूरा AI विकल्प चुनें या AI के अलग-अलग बदलाव बताएँ।",
+  "List each remaining profile change once.": "प्रोफ़ाइल का हर बाकी बदलाव एक बार लिखें।",
+  "Choose up to 64 distinct tool names listed by Chausar.": "Chausar की सूची से 64 तक अलग-अलग टूल चुनें।",
+  "Running turns keep their current AI. New turns that follow the agent use this choice.":
+    "चल रहे जवाब अपने मौजूदा AI का इस्तेमाल करेंगे। एजेंट की सेटिंग मानने वाले नए जवाब यह विकल्प इस्तेमाल करेंगे।",
+  "A program such as Codex or Claude Code may use its own tools without asking Chausar.":
+    "Codex या Claude Code जैसा प्रोग्राम Chausar से पूछे बिना अपने टूल इस्तेमाल कर सकता है।",
+  "Colour without a picture": "तस्वीर न होने पर रंग",
+  "Profile note": "प्रोफ़ाइल के बारे में",
+  "Members who use the workspace default follow this choice.":
+    "कार्यस्थान का डिफ़ॉल्ट इस्तेमाल करने वाले सदस्यों पर यह विकल्प लागू होगा।",
+  "Choose and review the picture separately in the profile chat or agent settings.":
+    "प्रोफ़ाइल की चैट या एजेंट की सेटिंग में तस्वीर अलग से चुनें और जाँचें।",
+  "Review other access changes in the agent’s settings.": "पहुँच में बाकी बदलाव एजेंट की सेटिंग में जाँचें।",
+  "Each member can change their own notifications in Agent settings.":
+    "हर सदस्य एजेंट की सेटिंग में अपनी सूचनाएँ बदल सकता है।",
   "AI model": "AI मॉडल",
   "Reasoning effort": "तर्क का स्तर",
   "Backup AI accounts, models and reasoning": "बैकअप AI खाते, मॉडल और तर्क का स्तर",

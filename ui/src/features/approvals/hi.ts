@@ -2,10 +2,24 @@ import { batchHi } from "./batch-hi";
 export const hi = {
   ...batchHi,
   "Save changes": "बदलाव सहेजें",
+  "Save reviewed changes": "जाँचे गए बदलाव सहेजें",
   Reject: "अस्वीकार करें",
   "Profile changes saved": "प्रोफ़ाइल के बदलाव सहेजे गए",
+  "Reviewed profile changes saved": "जाँचे गए प्रोफ़ाइल बदलाव सहेजे गए",
   "Profile changes rejected": "प्रोफ़ाइल के बदलाव अस्वीकार किए गए",
   "Ask the agent for a new proposal.": "एजेंट से नया प्रस्ताव माँगें।",
+  "Still to do": "बाकी काम",
+  "Workspace default account": "कार्यस्थान का डिफ़ॉल्ट खाता",
+  "Account default": "खाते का डिफ़ॉल्ट",
+  "Default reasoning": "तर्क का डिफ़ॉल्ट स्तर",
+  "Everything its permissions allow": "वह सब जिसकी इसकी अनुमतियाँ इजाज़त देती हैं",
+  "Suggest: looks and recommends, changes nothing": "सिर्फ़ सुझाव: देखता है और सलाह देता है, कुछ बदलता नहीं",
+  "Prepare: does the work inside Chausar, asks before anything leaves it":
+    "तैयारी: Chausar के अंदर काम करता है और बाहर कुछ भेजने से पहले पूछता है",
+  "Within limits: also acts outside Chausar where a rule allows it":
+    "तय सीमा में: नियम की इजाज़त होने पर Chausar के बाहर भी काम करता है",
+  "Autonomous: asks only for spending, deleting and new permissions":
+    "अपने आप: सिर्फ़ खर्च करने, मिटाने और नई अनुमतियों के लिए पूछता है",
   Empty: "खाली",
   "Emails moved": "ईमेल दूसरे फ़ोल्डर में ले गए",
   "Move emails": "ईमेल ले जाएँ",

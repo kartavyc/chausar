@@ -42,6 +42,7 @@ import { Place } from "./place";
 import { ChangedList } from "./shown";
 import { EmailReview, emailKind } from "./email";
 import { OwnPermissionOutcome, ownPermissionStanding } from "./own-permission";
+import { hasRemainingProfileChanges, RemainingProfileChanges } from "./profile-review";
 import { OWN } from "./own-request";
 import {
   aboutProfile,
@@ -73,7 +74,11 @@ function standing(a: Approval, receipt: Receipt | undefined): Standing {
   const decision = ownPermissionStanding(a);
   if (decision) return decision;
   if (a.state === "done" && aboutSideWork(a.tool)) return ["done", "Side work accepted"];
-  if (aboutProfile(a.tool) && a.state === "done") return ["done", "Profile changes saved"];
+  if (aboutProfile(a.tool) && a.state === "done")
+    return [
+      "done",
+      hasRemainingProfileChanges(a) ? "Reviewed profile changes saved" : "Profile changes saved",
+    ];
   if (aboutProfile(a.tool) && a.state === "declined")
     return ["quiet", "Profile changes rejected", CircleSlash];
   // A yes to a generation only places the order. What was charged, if anything, is known later or never.
@@ -110,7 +115,8 @@ const toPerson: Partial<Record<Effect, string>> = {
 export function yesLabel(a: Pick<Approval, "effect" | "facts" | "tool">): string {
   if (a.tool === OWN) return t("Allow once");
   if (aboutSideWork(a.tool)) return t("Start side work");
-  if (aboutProfile(a.tool)) return t("Save changes");
+  if (aboutProfile(a.tool))
+    return t(hasRemainingProfileChanges(a) ? "Save reviewed changes" : "Save changes");
   if (a.tool === "mail.move") return t("Move emails");
   if (isPaidGeneration(a)) return t("Approve order");
   const verbs: Partial<Record<Effect, string>> = {
@@ -203,7 +209,8 @@ export function ApprovalCard({
   const receipt = useOp("receipts.get", { id: check ?? "" }, { enabled: Boolean(check) });
   // Answering is the owner's alone (`approvals.answer`); a member sees the request and that.
   const owner = useOwner();
-  const canAnswer = useHas("approvals.answer") && owner === true;
+  const profileVisible = !profile || (owner === true && a.workspace_id === workspace);
+  const canAnswer = useHas("approvals.answer") && owner === true && profileVisible;
   const [mode, setMode] = useState<Mode>("ask");
   // A yes for a service with no account connected could only fail: connecting comes first.
   const missing = useNotConnected(a);
@@ -317,7 +324,7 @@ export function ApprovalCard({
   // A yes to something this wide should be a decision, not the obvious press.
   const wide = useWideAsk(a.tool, a.input);
   const [tone, words, icon] = standing(a, receipt.data);
-  const open = a.state === "pending" || all;
+  const open = profileVisible && (a.state === "pending" || all);
 
   return (
     <article
@@ -388,6 +395,9 @@ export function ApprovalCard({
         )}
         {a.state !== "pending" ? (
           <>
+            {profile && profileVisible && a.state === "done" && !open && (
+              <RemainingProfileChanges approval={a} />
+            )}
             {native && <OwnPermissionOutcome approval={a} compact={!open} />}
             {a.answer_note && <p className={cx("text-fg2", open && "mt-3")}>{a.answer_note}</p>}
             {changed ? (

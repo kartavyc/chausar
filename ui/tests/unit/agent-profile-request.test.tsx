@@ -58,6 +58,7 @@ vi.mock("@/features/chat/conversation", () => ({
     <p>{draftStore(key(conversation.id)).get().text}</p>
   ),
 }));
+vi.mock("@/features/chat/agent-model", () => ({ AgentModel: () => <button>Agent model</button> }));
 
 const agent: Agent = {
   id: "leena",
@@ -196,6 +197,7 @@ it.each([false, true])(
 it.each([
   { copy_revision: "new instructions" },
   { portrait: "replacement" },
+  { next_ai: { provider_id: "sample-provider", model: "sample-model" } },
   { id: "other" },
   { workspace_id: "other" },
   { hidden: true },
@@ -302,10 +304,12 @@ it("keeps the chat draft when the reader can no longer manage portraits from tha
   await write("Make a fern portrait.");
   await submit();
   expect(button("Generate a portrait")).toBeDefined();
+  expect(button("Agent model")).toBeDefined();
 
   session.manageChat = false;
   await render();
   expect(button("Generate a portrait")).toBeUndefined();
+  expect(button("Agent model")).toBeUndefined();
   expect(draftStore(key(chat.id)).get().text).toContain("Make a fern portrait.");
 
   session.owner = false;

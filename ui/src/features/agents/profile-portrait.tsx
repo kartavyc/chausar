@@ -1,5 +1,5 @@
 import type { Agent, Generation } from "@/contracts";
-import { useHasAll, useOp } from "@/engine";
+import { useHas, useHasAll, useOp } from "@/engine";
 import {
   ChatAssetPortrait,
   generatedPicture,
@@ -10,6 +10,8 @@ import { generationWords } from "@/features/content/words";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { ErrorNote, StateLabel, Waiting } from "@/kit";
+import { useMay } from "@/shell/role";
+import { PictureButtons } from "./portrait";
 import { PortraitGeneration, portraitGenerationOperations } from "./portrait-generation";
 
 const operations = [...portraitGenerationOperations, ...portraitReviewOperations] as const;
@@ -21,11 +23,15 @@ export type ProfilePortraits = {
 
 export function ProfilePortrait({ agent, ids, onMade }: { agent: Agent } & ProfilePortraits) {
   const supported = useHasAll(operations);
-  if (!supported) return null;
+  const hasPicture = useHas("agents.set_portrait");
+  const mayPicture = useMay("agents.set_portrait");
+  const local = hasPicture && mayPicture;
+  if (!supported && !local) return null;
   return (
     <div className="flex flex-col items-start gap-2 border-b border-line pb-2">
-      <PortraitGeneration agent={agent} onMade={onMade} />
-      {!!ids.length && (
+      {local && <PictureButtons key={agent.id} a={agent} generation={false} />}
+      {supported && <PortraitGeneration agent={agent} onMade={onMade} />}
+      {supported && !!ids.length && (
         <ul className="w-full max-h-36 space-y-2 overflow-y-auto">
           {ids.map((id) => (
             <li key={id}>

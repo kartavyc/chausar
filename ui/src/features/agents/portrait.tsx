@@ -72,8 +72,9 @@ function Colours({ a, change }: { a: Agent; change: (color: string | null) => vo
   );
 }
 
-function PictureButtons({ a }: { a: Agent }) {
+export function PictureButtons({ a, generation = true }: { a: Agent; generation?: boolean }) {
   const file = useRef<HTMLInputElement>(null);
+  const choose = useRef<HTMLButtonElement>(null);
   const ticket = useRef(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -127,6 +128,7 @@ function PictureButtons({ a }: { a: Agent }) {
       />
       <div className="flex flex-wrap gap-2">
         <Button
+          ref={choose}
           icon={ImagePlus}
           size="sm"
           busy={loading}
@@ -135,7 +137,7 @@ function PictureButtons({ a }: { a: Agent }) {
         >
           {a.portrait ? t("Replace picture") : t("Choose picture")}
         </Button>
-        <PortraitGeneration agent={a} />
+        {generation && <PortraitGeneration agent={a} />}
         {a.portrait && (
           <Button
             kind="ghost"
@@ -155,7 +157,13 @@ function PictureButtons({ a }: { a: Agent }) {
         </p>
       )}
       {choice && (
-        <CropPicture a={a} previous={choice.previous} bitmap={choice.bitmap} close={() => setChoice(null)} />
+        <CropPicture
+          a={a}
+          previous={choice.previous}
+          bitmap={choice.bitmap}
+          close={() => setChoice(null)}
+          returnTo={choose}
+        />
       )}
     </div>
   );

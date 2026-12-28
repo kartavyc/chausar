@@ -29,6 +29,8 @@ export const profileHi = {
   "Send your request in chat, then review the proposed changes before saving.":
     "अपना अनुरोध चैट में भेजें, फिर सहेजने से पहले सुझाए गए बदलाव जाँचें।",
   "What would you like to change?": "आप क्या बदलना चाहते हैं?",
+  "Picture, access and personal notification requests may need a separate step.":
+    "तस्वीर, पहुँच और निजी सूचनाओं के अनुरोधों के लिए अलग से बदलाव करना पड़ सकता है।",
   "Open chat draft": "चैट का मसौदा खोलें",
   "The agent or profile changed. Check its settings and try again.":
     "एजेंट या उसकी प्रोफ़ाइल बदल गई है। उसकी सेटिंग जाँचकर फिर से कोशिश करें।",

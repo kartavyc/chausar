@@ -63,10 +63,14 @@ fn demotion(target: &str) -> Value {
     json!({"id":target,"changes":{"autonomy":"suggest"}})
 }
 
-async fn proposal(proposer: &Ctx, target: &str) -> String {
-    let error = proposer.call(PROPOSE, demotion(target)).await.unwrap_err();
+async fn request(proposer: &Ctx, input: Value) -> String {
+    let error = proposer.call(PROPOSE, input).await.unwrap_err();
     assert_eq!(error.code, Code::ApprovalRequired, "{error:?}");
     text(&error.data.unwrap(), "approval_id")
+}
+
+async fn proposal(proposer: &Ctx, target: &str) -> String {
+    request(proposer, demotion(target)).await
 }
 
 async fn approve(d: &Desk, id: &str) {
@@ -223,5 +227,106 @@ async fn a_foreign_commit_marker_cannot_rescue_a_stale_profile_approval() {
         .await;
     assert_eq!(approval(&d.k, &card).result.unwrap()["code"], "conflict");
     assert_eq!(d.ok("agents.get", json!({"id":target})).await["autonomy"], "autonomous");
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exact_partial_review_changes_only_the_proposed_profile_fields() {
+    let d = Desk::new(Scripted::echo()).await;
+    let agent = d
+        .ok(
+            "agents.create",
+            json!({
+                "name":"Sample worker", "provider_id":PROVIDER, "model":"scripted-1", "effort":"high"
+            }),
+        )
+        .await;
+    let target = id(&agent);
+    let rgba = "eac571ff".repeat(96 * 96);
+    let portrait = d.ok("agents.set_portrait", json!({"id":target,"previous":"","rgba":rgba})).await;
+    let author = proposer(&d).await;
+    let input = json!({
+        "id":target,
+                "changes":{"role":"Dispatch coordinator", "ai":{"provider_id":PROVIDER,"model":"scripted-1"},
+                    "avatar_color":"#3366ff", "tools":["fixture.find"], "notify":"nothing"},
+        "deferred":["portrait","further_access","personal_notifications"]
+    });
+    let card = request(&author, input.clone()).await;
+    let pending = approval(&d.k, &card);
+    assert_eq!(pending.input, input);
+    assert_eq!(pending.facts.shown.iter().filter(|line| line.label == "Still to do").count(), 3);
+    assert!(pending.facts.shown.iter().any(|line| line.label == "Reasoning effort"
+        && line.before.as_deref() == Some("high")
+        && line.text.is_empty()));
+    let read = || d.ok("agents.get", json!({"id":target}));
+    assert_eq!(read().await["effort"], "high");
+    assert_eq!(d.call(PROPOSE, input).await.unwrap_err().code, Code::Denied);
+
+    approve(&d, &card).await;
+    testkit::eventually("the owner’s exact proposal is saved", || {
+        approval(&d.k, &card).state == ApprovalState::Done
+    })
+    .await;
+    let saved = read().await;
+    assert_eq!(saved["role"], "Dispatch coordinator");
+    assert_eq!(saved["provider_id"], PROVIDER);
+    assert_eq!(saved["model"], "scripted-1");
+    assert!(saved["effort"].is_null());
+    assert_eq!(saved["tools"], json!(["fixture.find"]));
+    assert_eq!(saved["notify"], "nothing");
+    assert_eq!(saved["portrait"], portrait);
+    assert_eq!(saved["avatar"]["color"], "#3366ff");
+    for field in ["name", "instructions", "autonomy", "network", "extra_dirs", "browser_profile"] {
+        assert_eq!(saved[field], agent[field], "unexpected change to {field}");
+    }
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unsupported_or_ambiguous_changes_do_not_create_a_partial_save() {
+    let d = Desk::new(Scripted::echo()).await;
+    let target = id(&d.ok("agents.create", json!({"name":"Sample worker"})).await);
+    let author = proposer(&d).await;
+    for input in [
+        json!({"id":target,"changes":{},"deferred":["portrait"]}),
+        json!({"id":target,"changes":{"role":"Dispatch","ai":{},"model":"scripted-1"}}),
+        json!({"id":target,"changes":{"role":"Dispatch","tools":["fixture.*"]}}),
+        json!({"id":target,"changes":{"role":"Dispatch","member_notify":"nothing"}}),
+        json!({"id":target,"changes":{"role":"Dispatch","ai":{"api_key":"invented"}}}),
+    ] {
+        assert_eq!(author.call(PROPOSE, input).await.unwrap_err().code, Code::InvalidInput);
+    }
+    assert_eq!(d.ok("approvals.list", json!({})).await, json!([]));
+    let card = request(&author, json!({"id":target,"changes":{"role":"Dispatch"}})).await;
+    let rejected = d.ok("approvals.answer", json!({"id":card,"approve":false})).await;
+    assert_eq!(rejected["state"], "declined");
+    assert_ne!(d.ok("agents.get", json!({"id":target})).await["role"], "Dispatch");
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_intervening_queued_ai_choice_invalidates_the_proposal() {
+    let d = Desk::new(Scripted::echo()).await;
+    let target = id(&d.ok("agents.create", json!({"name":"Sample worker","provider_id":PROVIDER})).await);
+    d.brain.then([Step::Hang]);
+    let chat = id(&d.ok("conversations.create", json!({"agent_ids":[target]})).await);
+    let run = text(&d.say(&chat, "Keep this turn open.").await, "run_id");
+    testkit::eventually("the target has an active turn", || {
+        d.brain.seen().iter().any(|turn| turn.run_id == run)
+    })
+    .await;
+    let author = proposer(&d).await;
+    let card = request(&author, json!({"id":target,"changes":{"role":"Dispatch","effort":"high"}})).await;
+    let choice = json!({"provider_id":PROVIDER,"model":"scripted-1","effort":"low"});
+    let queued = d.ok("agents.update", json!({"id":target,"ai":choice})).await;
+    assert_eq!(queued["next_ai"], choice);
+    let rejected = d
+        .call("approvals.answer", json!({"id":card,"seen":testkit::seen(&card),"approve":true}))
+        .await
+        .unwrap_err();
+    assert_eq!(rejected.code, Code::Conflict);
+    let saved = d.ok("agents.get", json!({"id":target})).await;
+    assert_eq!(saved["next_ai"], choice);
+    assert_ne!(saved["role"], "Dispatch");
     d.k.shutdown().await;
 }

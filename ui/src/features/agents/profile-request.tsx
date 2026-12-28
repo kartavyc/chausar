@@ -2,6 +2,7 @@ import { MessageSquare } from "lucide-react";
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import type { Agent, Conversation } from "@/contracts";
 import { asError, EngineError, useCall, useHasAll, useOp, useWorkspace } from "@/engine";
+import { AgentModel } from "@/features/chat/agent-model";
 import { draftStore, hasContents, needsOriginalWindow, useDraftKeys } from "@/features/chat/drafts";
 import { ProfilePortraitTarget } from "@/features/content/chat-asset-portrait";
 import { t } from "@/i18n";
@@ -25,7 +26,15 @@ function sameAgent(a: Agent, b: Agent) {
 }
 
 function sameProfile(a: Agent, b: Agent) {
-  return sameAgent(a, b) && a.copy_revision === b.copy_revision && a.portrait === b.portrait;
+  return (
+    sameAgent(a, b) &&
+    a.copy_revision === b.copy_revision &&
+    a.portrait === b.portrait &&
+    a.next_ai?.provider_id === b.next_ai?.provider_id &&
+    a.next_ai?.model === b.next_ai?.model &&
+    a.next_ai?.effort === b.next_ai?.effort &&
+    !!a.next_ai === !!b.next_ai
+  );
 }
 
 function isProfileChat(chat: Conversation, agent: Agent) {
@@ -246,6 +255,9 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
                   readOnly={opening}
                 />
               </Field>
+              <p className="text-sm text-mute">
+                {t("Picture, access and personal notification requests may need a separate step.")}
+              </p>
               {error && <ErrorNote error={error} />}
               <div className="flex justify-end">
                 <Button type="submit" kind="primary" busy={opening} disabled={!text.trim()}>
@@ -272,7 +284,12 @@ function ProfileChat({ agent, id, ids, onMade }: { agent: Agent; id: string } & 
   return (
     <ProfilePortraitTarget value={canReview ? agent : null}>
       <div className="space-y-2">
-        {canReview && <ProfilePortrait agent={agent} ids={ids} onMade={onMade} />}
+        {canReview && (
+          <div className="space-y-2">
+            <AgentModel chat={chat.data} />
+            <ProfilePortrait agent={agent} ids={ids} onMade={onMade} />
+          </div>
+        )}
         <div className="h-[min(55dvh,32rem)] min-h-0">
           <Suspense fallback={<Waiting />}>
             <Chat conversation={chat.data} beside />

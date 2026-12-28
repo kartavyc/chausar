@@ -1,6 +1,8 @@
 //! A chat request uses the settings form's write path, after an exact, one-time owner review.
 
-use super::{Agent, AgentState, AgentUpdate, Avatar, Notify, in_workspace, update, validated_patch, yes};
+use super::{
+    Agent, AgentState, AgentUpdate, Avatar, Notify, ai_choice, in_workspace, update, validated_patch, yes,
+};
 use crate::conversation::{self, ConversationKind, ConversationState};
 use crate::run::{self, Run, RunState};
 use chausar_kernel::approval::{self, Approval, ApprovalState, RecoverCommittedApproval};
@@ -17,6 +19,7 @@ use std::sync::Arc;
 
 pub(crate) const OP: &str = "agents.propose_profile";
 const COMMITTED: &str = "profile_proposal_committed";
+const REMAINING: &str = "Still to do";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +28,51 @@ struct ProfileProposal {
     id: String,
     /// Only fields the owner asked to change. Empty text clears a text field.
     changes: ProfileChanges,
+    /// Requested changes that need a separate owner action. Leave out if all changes can be proposed.
+    #[serde(default)]
+    deferred: Vec<DeferredProfileChange>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum DeferredProfileChange {
+    /// A new or replacement picture, or removal of a custom picture.
+    Portrait,
+    /// Access beyond the agent’s level, internet and tool list, including grants and folders.
+    FurtherAccess,
+    /// A member's own notifications, as distinct from the workspace default.
+    PersonalNotifications,
+}
+
+impl DeferredProfileChange {
+    fn shown(self) -> Shown {
+        match self {
+            Self::Portrait => Shown::new(
+                REMAINING,
+                "Choose and review the picture separately in the profile chat or agent settings.",
+            ),
+            Self::FurtherAccess => {
+                Shown::new(REMAINING, "Review other access changes in the agent’s settings.")
+            }
+            Self::PersonalNotifications => {
+                Shown::new(REMAINING, "Each member can change their own notifications in Agent settings.")
+            }
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ProfileAi {
+    provider_id: Option<String>,
+    model: Option<String>,
+    effort: Option<Effort>,
+}
+
+impl From<ProfileAi> for Choice {
+    fn from(ai: ProfileAi) -> Self {
+        Self { provider_id: ai.provider_id, model: ai.model, effort: ai.effort }
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -39,23 +87,49 @@ struct ProfileChanges {
     personality: Option<String>,
     /// A colour for the default icon, as #rrggbb. Empty restores its default colour.
     avatar_color: Option<String>,
+    /// Replace the complete AI choice. An empty object follows the workspace default. Omit effort
+    /// to follow the default thinking level. Do not combine with the individual AI fields.
+    ai: Option<ProfileAi>,
     /// The connected AI account ID. Empty uses the workspace default.
     provider_id: Option<String>,
     /// The model ID. Empty uses the account default.
     model: Option<String>,
     effort: Option<Effort>,
     /// The complete ordered list of backups, each with a connected AI account ID.
-    fallbacks: Option<Vec<Choice>>,
+    fallbacks: Option<Vec<ProfileAi>>,
     wait_for_ai: Option<bool>,
     autonomy: Option<Autonomy>,
     /// Whether the teammate's commands may use the internet.
     network: Option<bool>,
+    /// Replace the tool list with exact Chausar operation names. Empty follows existing permissions.
+    tools: Option<Vec<String>>,
+    /// The workspace default for this teammate. Personal notification choices are separate.
     notify: Option<Notify>,
 }
 
 impl ProfileProposal {
+    fn configured_ai(old: &Agent) -> Choice {
+        old.next_ai.clone().unwrap_or_else(|| ai_choice(&old.profile))
+    }
+
     fn patch(&self, old: &Agent) -> AgentUpdate {
         let ch = &self.changes;
+        let configured = Self::configured_ai(old);
+        let ai = ch
+            .ai
+            .clone()
+            .map(Choice::from)
+            .or_else(|| {
+                if ch.provider_id.is_none() && ch.model.is_none() && ch.effort.is_none() {
+                    return None;
+                }
+                let mut ai = configured.clone();
+                crate::types::patch(&mut ai.provider_id, ch.provider_id.clone());
+                crate::types::patch(&mut ai.model, ch.model.clone());
+                ai.effort = ch.effort.or(ai.effort);
+                Some(ai)
+            })
+            .filter(|ai| *ai != configured);
         AgentUpdate {
             id: self.id.clone(),
             name: ch.name.clone(),
@@ -67,13 +141,15 @@ impl ProfileProposal {
                 icon: old.profile.avatar.icon.clone(),
                 color: (!color.is_empty()).then(|| color.clone()),
             }),
-            provider_id: ch.provider_id.clone(),
-            model: ch.model.clone(),
-            effort: ch.effort,
-            fallbacks: ch.fallbacks.clone(),
+            ai,
+            fallbacks: ch
+                .fallbacks
+                .as_ref()
+                .map(|choices| choices.iter().cloned().map(Choice::from).collect()),
             wait_for_ai: ch.wait_for_ai,
             autonomy: ch.autonomy,
             network: ch.network,
+            tools: ch.tools.clone(),
             notify: ch.notify,
             ..Default::default()
         }
@@ -132,7 +208,16 @@ fn committed(db: &Connection, a: &Approval) -> Result<Option<Value>> {
 }
 
 fn revision(a: &Agent) -> String {
-    let before = json!([a.id, a.name, a.profile, a.portrait, a.state, a.updated_at]);
+    let mut before = vec![
+        json!(a.id),
+        json!(a.name),
+        json!(a.profile),
+        json!(a.portrait),
+        json!(a.state),
+        json!(a.updated_at),
+    ];
+    before.extend(a.next_ai.as_ref().map(|ai| json!(ai)));
+    let before = Value::Array(before);
     hex::encode(Sha256::digest(before.to_string()))
 }
 
@@ -154,6 +239,15 @@ fn ready(c: &Ctx, db: &Connection, ws: &str, v: &Value) -> Result<()> {
         return Err(Error::invalid("Use up to 16,000 characters per proposed field and leave out secrets."));
     }
     let i: ProfileProposal = chausar_kernel::op::parse(v.clone())?;
+    let ch = &i.changes;
+    if ch.ai.is_some() && (ch.provider_id.is_some() || ch.model.is_some() || ch.effort.is_some()) {
+        return Err(Error::invalid("Choose either a complete AI choice or individual AI changes."));
+    }
+    if i.deferred.len() > 3
+        || i.deferred.iter().enumerate().any(|(at, change)| i.deferred[..at].contains(change))
+    {
+        return Err(Error::invalid("List each remaining profile change once."));
+    }
     let a = target(db, ws, &i.id)?;
     validate(c, db, ws, &a, &i.patch(&a))
 }
@@ -167,22 +261,23 @@ fn target(db: &Connection, ws: &str, id: &str) -> Result<Agent> {
 }
 
 fn validate(c: &Ctx, db: &Connection, ws: &str, old: &Agent, i: &AgentUpdate) -> Result<()> {
-    let (name, _, next) = validated_patch(db, ws, old, i)?;
+    let (name, _, mut next) = validated_patch(db, ws, old, i)?;
+    let changed_primary = i.ai.is_some();
+    let primary = ai_choice(&next);
     let before = &old.profile;
-    if name == old.name && next == *before {
+    // A pending choice is what the owner can replace, even when reverting to the active choice.
+    super::set_ai(&mut next, &ai_choice(before));
+    if name == old.name && next == *before && !changed_primary {
         return Err(Error::invalid("This proposal would leave the agent profile as it is."));
     }
-    if before.avatar != next.avatar && old.portrait.is_some() {
-        return Err(Error::invalid("Change a custom agent picture in its settings."));
+    if let Some(tools) = &i.tools
+        && (tools.len() > 64
+            || tools.iter().enumerate().any(|(at, name)| {
+                tools[..at].contains(name) || !c.k.ops().get(name).is_some_and(|op| op.spec.agent)
+            }))
+    {
+        return Err(Error::invalid("Choose up to 64 distinct tool names listed by Chausar."));
     }
-    let primary =
-        Choice { provider_id: next.provider_id.clone(), model: next.model.clone(), effort: next.effort };
-    let previous = Choice {
-        provider_id: before.provider_id.clone(),
-        model: before.model.clone(),
-        effort: before.effort,
-    };
-    let changed_primary = primary != previous;
     let changed_backups = next.fallbacks != before.fallbacks;
     if changed_primary || changed_backups {
         let hub =
@@ -203,11 +298,13 @@ fn validate(c: &Ctx, db: &Connection, ws: &str, old: &Agent, i: &AgentUpdate) ->
     Ok(())
 }
 
-fn review(old: &Agent, i: &AgentUpdate) -> Result<Vec<Shown>> {
+fn review(old: &Agent, i: &AgentUpdate, deferred: &[DeferredProfileChange]) -> Result<Vec<Shown>> {
     let (_, _, next) = super::patched(old, i);
     let before = &old.profile;
     let mut lines = yes::change(old, i, &Default::default());
     lines.retain(|line| !matches!(line.label.as_str(), "AI account" | "Change"));
+    let previous = ProfileProposal::configured_ai(old);
+    let primary = i.ai.as_ref().unwrap_or(&previous);
     let choice = |c: &Choice| -> Result<String> {
         Ok(format!(
             "{} / {} / {}",
@@ -219,26 +316,27 @@ fn review(old: &Agent, i: &AgentUpdate) -> Result<Vec<Shown>> {
     let backups = |choices: &[Choice]| -> Result<String> {
         Ok(choices.iter().map(choice).collect::<Result<Vec<_>>>()?.join("\n"))
     };
-    if before.provider_id != next.provider_id {
-        lines.push(Shown::change(
-            "AI account",
-            before.provider_id.as_deref().unwrap_or_default(),
-            next.provider_id.as_deref().unwrap_or_default(),
-        ));
-    }
-    if before.model != next.model {
-        lines.push(Shown::change(
-            "AI model",
-            before.model.as_deref().unwrap_or_default(),
-            next.model.as_deref().unwrap_or_default(),
-        ));
-    }
-    if before.effort != next.effort {
-        lines.push(Shown::change(
-            "Reasoning effort",
-            before.effort.map(|e| chausar_kernel::db::enum_str(&e)).transpose()?.unwrap_or_default(),
-            next.effort.map(|e| chausar_kernel::db::enum_str(&e)).transpose()?.unwrap_or_default(),
-        ));
+    if *primary != previous {
+        let effort = |effort: Option<Effort>| -> Result<String> {
+            Ok(effort.map(|e| chausar_kernel::db::enum_str(&e)).transpose()?.unwrap_or_default())
+        };
+        lines.extend([
+            Shown::change(
+                "AI account",
+                previous.provider_id.as_deref().unwrap_or_default(),
+                primary.provider_id.as_deref().unwrap_or_default(),
+            ),
+            Shown::change(
+                "AI model",
+                previous.model.as_deref().unwrap_or_default(),
+                primary.model.as_deref().unwrap_or_default(),
+            ),
+            Shown::change("Reasoning effort", effort(previous.effort)?, effort(primary.effort)?),
+            Shown::new(
+                "Profile note",
+                "Running turns keep their current AI. New turns that follow the agent use this choice.",
+            ),
+        ]);
     }
     if before.fallbacks != next.fallbacks {
         lines.push(Shown::change(
@@ -249,11 +347,24 @@ fn review(old: &Agent, i: &AgentUpdate) -> Result<Vec<Shown>> {
     }
     if before.avatar != next.avatar {
         lines.push(Shown::change(
-            "Icon colour",
+            if old.portrait.is_some() { "Colour without a picture" } else { "Icon colour" },
             before.avatar.color.as_deref().unwrap_or_default(),
             next.avatar.color.as_deref().unwrap_or_default(),
         ));
     }
+    if (!before.tools.is_empty() || before.autonomy == Autonomy::Suggest)
+        && next.tools.is_empty()
+        && next.autonomy > Autonomy::Suggest
+    {
+        lines.push(Shown::new(
+            "Profile note",
+            "A program such as Codex or Claude Code may use its own tools without asking Chausar.",
+        ));
+    }
+    if before.notify != next.notify {
+        lines.push(Shown::new("Profile note", "Members who use the workspace default follow this choice."));
+    }
+    lines.extend(deferred.iter().copied().map(DeferredProfileChange::shown));
     Ok(lines)
 }
 
@@ -261,7 +372,7 @@ pub(super) fn register(s: &mut Setup) {
     s.provide(Arc::new(RecoverCommittedApproval(OP, committed)));
     s.ops.add(
         Op::new(Effect::Admin, OP, "Review agent profile changes")
-            .describe("Propose an exact edit to a teammate's profile at the owner's request in chat. Use agents.list for the agent ID and providers.list for connected AI accounts and their models. Include only the requested fields. The owner decides whether to save the proposal.")
+            .describe("Propose an exact edit to a teammate's profile at the owner's request in chat. Use agents.list for the agent ID and providers.list for connected AI accounts and their models. Include only the requested fields. List separately in deferred any requested portrait, other access, or personal notification changes that need the owner to act. Explain those steps in your reply. If nothing can be proposed, explain where the owner can do it instead. The owner decides whether to save the proposal.")
             .owners_yes("The owner reviews each profile change before saving it.")
             .fixed_approval()
             .ready(|c, v| async move { c.read(|db| ready(&c, db, c.workspace()?, &v)) })
@@ -281,13 +392,13 @@ pub(super) fn register(s: &mut Setup) {
                     source(&c, db, ws)?;
                     let i: ProfileProposal = chausar_kernel::op::parse(v)?;
                     let a = in_workspace(db, ws, &i.id).map_err(|e| if e.code == Code::NotFound { stale() } else { e })?;
-                    review(&a, &i.patch(&a))
+                    review(&a, &i.patch(&a), &i.deferred)
                 })
             }),
         |c: Ctx, i: ProfileProposal| async move {
             let id = c.approval().ok_or_else(|| Error::new(Code::Denied, "Save profile changes from the owner review."))?;
             let ws = c.workspace()?;
-            crate::run::revocation::save(&c, &i.id, i.changes.autonomy.is_some(), |tx| {
+            crate::run::revocation::save(&c, &i.id, i.changes.autonomy.is_some() || i.changes.tools.is_some(), |tx| {
                 let a = approval::get(tx, id)?;
                 if a.tool != OP || a.state != ApprovalState::Approved || a.actor != c.actor || a.workspace_id != ws {
                     return Err(stale());
