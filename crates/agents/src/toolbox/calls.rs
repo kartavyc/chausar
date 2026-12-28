@@ -1,11 +1,12 @@
 //! The record of tool calls: reading it, and how a call that was cut off or asked about ends.
 
-use super::{CallEvent, CallMachine, CallState, SHOWN, as_text, cut};
+use super::{CallEvent, CallMachine, CallState, SHOWN, Toolbox, as_text, cut, shown};
+use crate::conversation::folder_access::{self, DISCOVER, LIST, READ, is_tool};
 use crate::mark::untrusted;
 use crate::redact;
 use crate::run::{RunCall, outside};
 use chausar_kernel::approval::{Approval, ApprovalState};
-use chausar_kernel::{Error, Result, Tx, enum_col, json_col};
+use chausar_kernel::{Code, Error, Result, Tx, enum_col, json_col, new_id};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
@@ -37,17 +38,23 @@ pub(super) fn in_words(title: &str, summary: Option<&str>) -> Option<String> {
 }
 
 pub(super) fn load_call(r: &Row) -> rusqlite::Result<RunCall> {
+    let name: String = r.get("name")?;
+    let private = is_tool(&name);
     Ok(RunCall {
         id: r.get("id")?,
         run_id: r.get("run_id")?,
         turn: r.get("turn")?,
-        name: r.get("name")?,
+        name,
         title: r.get("title")?,
         effect: enum_col(r, "effect")?,
         state: enum_col(r, "state")?,
-        input: json_col(r, "input")?,
-        output: r.get::<_, Option<String>>("output")?.and_then(|s| serde_json::from_str(&s).ok()),
-        approval_id: r.get("approval_id")?,
+        input: if private { json!({}) } else { json_col(r, "input")? },
+        output: if private {
+            None
+        } else {
+            r.get::<_, Option<String>>("output")?.and_then(|s| serde_json::from_str(&s).ok())
+        },
+        approval_id: if private { None } else { r.get("approval_id")? },
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
     })
@@ -66,6 +73,7 @@ pub fn output(c: &Connection, run: &str, id: &str, offset: usize, limit: usize) 
             load_call,
         )
         .optional()?
+        .filter(|call| !is_tool(&call.name))
         .ok_or_else(|| Error::not_found("tool result", id))?;
     let (text, total) = cut(&as_text(&call.output.unwrap_or(Value::Null)), offset, limit.clamp(1, SHOWN));
     let next = offset + text.chars().count();
@@ -73,14 +81,88 @@ pub fn output(c: &Connection, run: &str, id: &str, offset: usize, limit: usize) 
         json!({ "text": untrusted(&call.name, &text), "offset": offset, "total": total, "next_offset": (next < total).then_some(next) }),
     )
 }
-// Run history and runs.output are shared surfaces. The private page goes
-// directly to the requesting turn, including when a read needed approval.
+// Run history and runs.output are shared surfaces. Private results belong to the requesting turn.
 pub(super) fn save_output(tx: &Tx, id: &str, out: &str) -> Result<()> {
     tx.execute(
-        "UPDATE run_calls SET output=? WHERE id=? AND name NOT IN (?,?)",
-        params![out, id, super::FOLLOW_UPS, crate::agent::profile_proposal::OP],
+        "UPDATE run_calls SET output=? WHERE id=? AND name NOT IN (?,?,?,?,?)",
+        params![out, id, super::FOLLOW_UPS, crate::agent::profile_proposal::OP, DISCOVER, LIST, READ],
     )?;
     Ok(())
+}
+
+pub(crate) fn project_called(db: &Connection, run: &str, turn: u32) -> Result<bool> {
+    Ok(db
+        .prepare_cached("SELECT 1 FROM run_calls WHERE run_id=? AND turn=? AND name IN (?,?,?)")?
+        .exists(params![run, turn, DISCOVER, LIST, READ])?)
+}
+
+pub(crate) fn project_name(flat: &str) -> Option<&'static str> {
+    [DISCOVER, LIST, READ].into_iter().find(|name| name.replace('.', "_") == flat)
+}
+
+pub(crate) fn object_input(input: Value) -> Value {
+    if let Value::String(s) = &input
+        && let Ok(object @ Value::Object(_)) = serde_json::from_str(s)
+    {
+        return object;
+    }
+    input
+}
+
+impl Toolbox {
+    /// Scoped reads leave a receipt without input, an input-derived digest, or output. They are
+    /// always checked afresh and never routed through the saved-result or approval paths.
+    pub(super) async fn project(&self, name: &str, input: Value) -> Result<Value> {
+        let denied = || Error::new(Code::Denied, "This piece of work may not use that tool.");
+        let stopped = || Error::new(Code::Cancelled, "This work was stopped.");
+        let writer = self.writer.as_ref().ok_or_else(denied)?;
+        let op = self.ctx.k.ops().get(name).ok_or_else(denied)?;
+        let id = new_id("call");
+        let provider = writer.provider();
+        self.ctx.write(|tx| {
+            if !crate::run::holds(tx, &self.run_id, self.turn)? {
+                return Err(stopped());
+            }
+            let run = crate::run::get(tx, &self.run_id)?;
+            // Do this before dispatch, even for a call that fails. The runtime can already
+            // have the model's arguments, and a crash must not make its session resumable.
+            crate::session::drop_all(tx, &run.conversation_id, Some(&run.agent_id), provider.as_deref())?;
+            tx.execute(
+                "INSERT INTO run_calls(id,workspace_id,run_id,turn,name,title,effect,idempotent,digest,input,state,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,'read',0,'','{}','started',?7,?7)",
+                params![id, run.workspace_id, self.run_id, self.turn, name, op.spec.title, tx.now],
+            )?;
+            Ok(())
+        })?;
+
+        let ctx = self.ctx.clone().with_tool_call(&id);
+        let attempt = async {
+            if !self.allowed(&op.spec) {
+                return Err(denied());
+            }
+            let check = folder_access::delivery_check(&ctx, name)?;
+            let value = ctx.call(name, input).await?;
+            Ok((check, value))
+        }
+        .await;
+        let event = if attempt.is_ok() { CallEvent::Finish } else { CallEvent::Fail };
+        self.ctx.write(|tx| {
+            if !crate::run::holds(tx, &self.run_id, self.turn)? {
+                return Err(stopped());
+            }
+            tx.advance::<CallMachine>(&id, event, None)?;
+            Ok(())
+        })?;
+        // Keep errors free of file names, schema values and approval details, even when they
+        // came from generic dispatch. Only this successful invocation can deliver its result.
+        let (check, value) = attempt.map_err(|e: Error| {
+            let code = if e.code == Code::ApprovalRequired { Code::Denied } else { e.code };
+            Error::new(code, "This project folder or file is unavailable in this chat.")
+        })?;
+        let value = json!(shown(name, &value));
+        check()?;
+        Ok(value)
+    }
 }
 /// The owner answered: the call the agent made has its ending.
 pub fn settle_asked(tx: &Tx, a: &Approval) -> Result<()> {
@@ -124,7 +206,10 @@ pub fn lose_turn(tx: &Tx, run: &str, turn: u32) -> Result<Vec<RunCall>> {
     )?;
     let mut q =
         tx.prepare_cached("SELECT * FROM run_calls WHERE run_id=? AND turn=? ORDER BY created_at, id")?;
-    let all: Vec<RunCall> = q.query_map(params![run, turn], load_call)?.collect::<rusqlite::Result<_>>()?;
+    let mut all: Vec<RunCall> =
+        q.query_map(params![run, turn], load_call)?.collect::<rusqlite::Result<_>>()?;
+    // A restarted model neither has the private result nor may assume the grant is still valid.
+    all.retain(|call| !is_tool(&call.name));
     let run = crate::run::get(tx, run)?;
     for c in &all {
         outside::ask(tx, &run, c)?;

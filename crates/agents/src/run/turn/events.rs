@@ -3,6 +3,7 @@
 use super::{Turn, UNSEEN, short};
 use crate::agent;
 use crate::context::{Assembled, Session};
+use crate::conversation::folder_access;
 use crate::redact;
 use crate::run::flow;
 use crate::run::live;
@@ -13,13 +14,8 @@ use chausar_providers::runtime::TurnEvent;
 use serde_json::{Value, json};
 
 impl Turn<'_> {
-    fn name(&self, raw: &str, title: &str, input: &Value) -> (String, String) {
-        let flat = raw.rsplit("__").next().unwrap_or(raw).replace(['.', '-'], "_");
-        if flat == "tools_call"
-            && let Some(inner) = input["name"].as_str()
-        {
-            return self.name(inner, inner, &Value::Null);
-        }
+    fn name(&self, raw: &str, title: &str) -> (String, String) {
+        let flat = flat_name(raw);
         // Runtimes may put the server's name in front: `chausar.objects_query`.
         let bare = flat.strip_prefix("chausar_").unwrap_or(&flat);
         self.names
@@ -60,15 +56,28 @@ impl Turn<'_> {
             }
             TurnEvent::ToolStarted { call, name, title, input } => {
                 self.calls += 1;
-                let through = name.replace('.', "_").ends_with("tools_call");
-                let (name, title) = self.name(&name, &title, &input);
-                let input = if through { input["input"].clone() } else { input };
+                let flat = flat_name(&name);
+                let through = matches!(flat.as_str(), "tools_call" | "chausar_tools_call");
+                let (name, title, input) = if through {
+                    let mut wrapper = toolbox::object_input(input);
+                    let Some(inner) = wrapper["name"].as_str() else { return Ok(()) };
+                    let (name, title) = self.name(inner, inner);
+                    let input = wrapper.get_mut("input").map_or(Value::Null, Value::take);
+                    (name, title, input)
+                } else {
+                    let (name, title) = self.name(&name, &title);
+                    (name, title, input)
+                };
+                if folder_access::is_tool(&name) {
+                    return Ok(());
+                }
+                let input = toolbox::object_input(input);
                 if name == "messages.ask" && crate::own::private_input::sensitive(&input) {
                     return Ok(());
                 }
-                let key = toolbox::call_key(&name, &input);
                 live::signal(self.k, &self.run, Some(title.clone()));
                 if !UNSEEN.contains(&name.as_str()) {
+                    let key = toolbox::call_key(&name, &input);
                     let part = Part::Tool {
                         call: call.clone(),
                         name,
@@ -160,4 +169,8 @@ impl Turn<'_> {
         }
         Ok(())
     }
+}
+
+fn flat_name(name: &str) -> String {
+    name.rsplit("__").next().unwrap_or(name).replace(['.', '-'], "_")
 }

@@ -2,6 +2,7 @@
 //! already happened, and every call goes through `Ctx::call` as the agent, so policy decides.
 
 use crate::agent::Agent;
+use crate::conversation::folder_access;
 use crate::mark::untrusted;
 use crate::only::{fits, within};
 use crate::plan;
@@ -23,6 +24,7 @@ use std::sync::Arc;
 mod calls;
 pub use calls::{call_key, calls, cut_off, lose_open, lose_turn, output, settle_asked};
 use calls::{in_words, load_call};
+pub(crate) use calls::{object_input, project_called, project_name};
 
 chausar_kernel::machine! {
     /// One tool call by an agent.
@@ -89,6 +91,9 @@ pub(crate) fn reviewable(t: &ToolSpec) -> bool {
 }
 /// Listed up front when the agent may use them; everything else is found with tools.search.
 const HANDY: &[&str] = &[
+    crate::conversation::folder_access::DISCOVER,
+    crate::conversation::folder_access::LIST,
+    crate::conversation::folder_access::READ,
     crate::incoming_call::REQUEST,
     crate::side_work::OP,
     crate::agent::profile_proposal::OP,
@@ -210,6 +215,11 @@ impl Toolbox {
         })
     }
     fn within(&self, name: &str) -> bool {
+        if crate::conversation::folder_access::is_tool(name)
+            && (self.read_only || !crate::conversation::folder_access::available(&self.ctx))
+        {
+            return false;
+        }
         if matches!(name, FOLLOW_UPS | CHANGE_FOLLOW_UP) && !self.private_chat {
             return false;
         }
@@ -276,11 +286,17 @@ impl Toolbox {
         }
         let flat = |s: &str| s.replace(['.', '-'], "_");
         let want = flat(name.rsplit("__").next().unwrap_or(name));
-        if want == "tools_search" || want == "tools_call" {
-            return Ok(want.replacen('_', ".", 1));
+        let bare = want.strip_prefix("chausar_").unwrap_or(&want);
+        if matches!(bare, "tools_search" | "tools_call") {
+            return Ok(bare.replacen('_', ".", 1));
         }
         if want == "view" {
             return Ok("view.show".into());
+        }
+        // Recognize a scoped read even when discovery no longer offers it. A refused call
+        // can still carry private arguments in the runtime's session.
+        if let Some(name) = project_name(bare) {
+            return Ok(name.into());
         }
         Ok(self
             .all()
@@ -544,6 +560,7 @@ impl ToolHost for Toolbox {
     async fn call(&self, name: &str, input: Value) -> Result<Value> {
         let (mut name, mut input) = (self.real_name(name).await?, input);
         if name == "tools.call" {
+            input = object_input(input);
             let inner = input["name"]
                 .as_str()
                 .ok_or_else(|| Error::invalid("Say which tool: {\"name\": ..., \"input\": {...}}."))?
@@ -554,17 +571,15 @@ impl ToolHost for Toolbox {
                 return Err(Error::invalid("Call the tool itself, not tools.call or tools.search."));
             }
         }
+        input = object_input(input);
+        if folder_access::is_tool(&name) {
+            return self.project(&name, input).await;
+        }
         // A model may know a tool from its training, or from earlier in the conversation.
         let searches = name == "tools.search" && self.only.as_ref().is_none_or(|o| !o.is_empty());
         if !searches && (!self.within(&name) || name == crate::permit::OP) {
             return Err(Error::new(Code::Denied, "This piece of work may not use that tool.")
                 .recovery("Finish with what you have been given, and say what is missing."));
-        }
-        // Some models send arguments as text.
-        if let Value::String(s) = &input
-            && let Ok(v @ Value::Object(_)) = serde_json::from_str(s)
-        {
-            input = v;
         }
         input = crate::own::private_input::safe_input(&name, input);
         if name == "tools.search" {

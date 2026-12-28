@@ -56,6 +56,9 @@ impl Writer {
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
+    pub(crate) fn provider(&self) -> Option<String> {
+        self.lock().provenance.provider.clone()
+    }
     fn write<T>(&self, f: impl FnOnce(&Tx) -> Result<T>) -> Result<T> {
         self.k.db().write(|tx| {
             if !super::holds(tx, &self.run, self.turn)? {

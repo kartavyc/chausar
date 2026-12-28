@@ -16,6 +16,8 @@ use serde_json::json;
 
 pub(crate) mod channel;
 mod clear_channel;
+pub(crate) mod folder_access;
+pub(crate) mod folders;
 mod import;
 pub(crate) mod limits;
 mod list;
@@ -680,6 +682,8 @@ pub(crate) fn register(s: &mut Setup) {
     products::register(s);
     s.machine::<ConversationMachine>();
     channel::register(s);
+    folders::register(s);
+    folder_access::register(s);
     import::register(s);
     reads::register(s);
     room_digest::register(s);
@@ -757,7 +761,9 @@ pub(crate) fn register(s: &mut Setup) {
                             return Err(Error::invalid("Change the team in the main chat."));
                         }
                     }
-                    seat(tx, &i.id, ids)?;
+                    if ids != &old.agent_ids {
+                        seat(tx, &i.id, ids)?;
+                    }
                     if group_changed {
                         channel::roster_changed(tx, &old, ids)?;
                     }

@@ -11,7 +11,7 @@ use crate::conversation;
 use crate::message::{self, MessageEvent};
 use crate::plan::{self, free::Free};
 use crate::session;
-use crate::toolbox::Toolbox;
+use crate::toolbox::{Toolbox, project_called};
 use crate::types::*;
 use chausar_kernel::{Actor, Code, Ctx, Error, Kernel, Result, Tx, kernel::WorkflowForm};
 use chausar_providers::runtime::{Ended, Input, ToolHost, TurnEvent, TurnRequest, Usage};
@@ -409,6 +409,13 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     let lost = result.as_ref().is_err_and(chausar_providers::codex::recovery::lost);
     if let Some(e) = removed.as_ref().filter(|_| result.is_err()) {
         result = Err(e.clone());
+    } else if let Err(e) = &result
+        && k.db().read(|db| project_called(db, &t.run.id, t.run.turn))?
+    {
+        // Provider errors can include snippets of the tool exchange.
+        let message =
+            if e.code == Code::Cancelled { "This work was stopped." } else { "The model stopped answering." };
+        result = Err(Error::new(e.code, message));
     }
     // A failed restore did not consume a model turn or disprove the account.
     if let Err(e) = &result
@@ -617,7 +624,7 @@ impl Turn<'_> {
         seen: i64,
         usage: Option<&Usage>,
     ) -> Result<()> {
-        if self.supervised_excerpt {
+        if self.supervised_excerpt || project_called(tx, &self.run.id, self.run.turn)? {
             return id.map_or(Ok(()), |id| session::leave_from_turn(tx, &self.run, &self.r.provider_id, id));
         }
         let chat = &self.run.conversation_id;

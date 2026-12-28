@@ -185,6 +185,7 @@ pub const FATES: &[(&str, Fate)] = &[
     ("channel_alert_preferences", ENGINE),
     ("channel_automatic_routing", THIS_COMPUTER),
     ("channel_continuations", THIS_COMPUTER),
+    ("channel_folders", THIS_COMPUTER),
     ("channel_route_requests", THIS_COMPUTER),
     ("chat_follow_ups", THIS_COMPUTER),
     ("chrome_access", THIS_COMPUTER),

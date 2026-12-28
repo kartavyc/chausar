@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use std::path::{Component, Path, PathBuf};
 
 /// Extra folders must be real, absolute and not somewhere that would hand over the computer.
-pub(super) fn resolve(c: &Connection, dirs: &mut [String]) -> Result<()> {
+pub(crate) fn resolve(c: &Connection, dirs: &mut [String]) -> Result<()> {
     if dirs.is_empty() {
         return Ok(());
     }

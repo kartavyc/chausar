@@ -37,6 +37,9 @@ tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [dev-dependencies]
 proptest.workspace = true
 # Time that can stand still, for what only happens after half a minute or an hour.
