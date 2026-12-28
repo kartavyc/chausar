@@ -297,7 +297,7 @@ fn check_recipient(tx: &Connection, c: &Conversation, to: &[String], sender: Opt
 
 // Quoting a former teammate cannot silently turn the reply into a new
 // request for the lead. A removed quote must not block the entire queue.
-fn reply_available(tx: &Tx, c: &Conversation, reply: Option<&str>) -> Result<bool> {
+fn reply_available(tx: &Connection, c: &Conversation, reply: Option<&str>) -> Result<bool> {
     let Some(id) = reply.filter(|_| c.kind == ConversationKind::Group) else { return Ok(true) };
     Ok(tx
         .prepare_cached(
@@ -310,7 +310,7 @@ fn reply_available(tx: &Tx, c: &Conversation, reply: Option<&str>) -> Result<boo
 
 /// Who answers: those named, else whoever is being replied to, else the first eligible agent.
 fn speakers(
-    tx: &Tx,
+    tx: &Connection,
     c: &Conversation,
     text: &str,
     to: &[String],
