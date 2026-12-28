@@ -311,7 +311,7 @@ function Picker({
           </div>
           <p className="mt-3 text-sm text-fg2">
             {t(
-              "Review YAML, HTML, SVG and templates as text. Still PNG or WebP images can be up to 200 KB each. Leave out scripts, private files and sign-in details.",
+              "Review YAML, HTML, SVG, templates and .snippet files as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out scripts, private files and sign-in details.",
             )}
           </p>
         </div>

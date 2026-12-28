@@ -3,8 +3,8 @@ import { readSkill, safeName, skillName, skillFolders } from "@/features/market/
 
 const text =
   "---\nname: Client review\ndescription: >\n  Check each agreed milestone.\nmetadata:\n  revision: one\n---\n\nReview before sharing.";
-function local(path: string, content: BlobPart = "A checklist.") {
-  const file = new File([content], path.split("/").pop()!);
+function local(path: string, content: BlobPart = "A checklist.", type = "") {
+  const file = new File([content], path.split("/").pop()!, { type });
   Object.defineProperty(file, "webkitRelativePath", { value: path.includes("/") ? path : "" });
   return file;
 }
@@ -67,6 +67,12 @@ it("rejects missing references, scripts, binary or invalid text, unsafe paths an
     local("Client/templates/settings.yaml", "authorization: example"),
     local("Client/templates/start.j2", "\uFEFF#!/bin/sh\necho no"),
     local("Client/templates/start.js"),
+    local("Client/templates/start.snippet", "#!/bin/sh\necho no"),
+    local("Client/templates/bad.snippet", "authorization: example"),
+    local("Client/templates/bad.snippet", new Uint8Array([0, 255])),
+    local("Client/scripts/tool.snippet", "Example"),
+    local("Client/references/bad.jsonl", '{"password":"example"}'),
+    local("Client/bad.snippet", "Example", "application/javascript"),
     local("Client/assets/brand.svg", new Uint8Array([255])),
     local("Client/note.json", JSON.stringify({ authorization: "example" })),
     local("Other/file.txt"),
@@ -89,7 +95,7 @@ it("never echoes a suspected credential from the file name, instructions or a re
     [skill(), local("Client/notes.md", sample)],
   ]) {
     await expect(readSkill(files)).rejects.toThrow(
-      /^Use plain text, small PNG images or small WebP images\. Remove scripts, private files and sign-in details first\.$/,
+      /^Use plain text, small PNG images or small WebP images\. Baseline JPEGs without metadata also work\. Remove scripts, private files and sign-in details first\.$/,
     );
   }
 });
@@ -125,7 +131,7 @@ it("rejects nested packs, shared scripts and references that escape the selected
   const other = local("Client/other/SKILL.md", text);
   const first = local("Client/first/SKILL.md", text + "\nSee ../other/SKILL.md");
   expect(() => skillFolders([skill(), other])).toThrow();
-  for (const path of ["shared/run.sh", "scripts/notes.md", "shared/.env", "shared/credentials.json", "a.jpg"])
+  for (const path of ["shared/run.sh", "scripts/notes.md", "shared/.env", "shared/credentials.json", "a.gif"])
     expect(() => skillFolders([first, other, local("Client/" + path)])).toThrow();
   expect(() => skillFolders([first, other, local("Client/A.md"), local("Client/a.md")])).toThrow();
   const picked = skillFolders([first, other])[0]!;
@@ -248,4 +254,21 @@ it("declines a shared reference that is unsafe, missing, ambiguous or in another
   // Shared files that link to each other in a circle are copied once.
   const circle = await read(link, guide("[b](b.md)"), local("Kit/shared/b.md", "[a](guide.md)"));
   expect(circle.files.map((f) => f.path)).toEqual(["shared/guide.md", "shared/b.md"]);
+});
+
+it("resolves portable skill-root references from nested documents without crossing into another skill", async () => {
+  const template = local("Client/templates/price.snippet", "Cost {{ amount }}");
+  const guide = local("Client/references/guide.md", "Read [price]({baseDir}/templates/price.snippet#cost).");
+  const document = text + "\nRead `{baseDir}/references/guide.md`.";
+  const plan = await readSkill([skill(document), template, guide]);
+  expect(plan.instructions("client-review")).toContain("Read `references/guide.md`.");
+  expect(plan.files[1]?.text).toBe("Read [price](../templates/price.snippet#cost).");
+  await expect(readSkill([skill(document), guide])).rejects.toThrow(/reference/);
+  for (const path of [
+    "{baseDir}/lost.snippet",
+    "{baseDir}/../other/price.snippet",
+    "{baseDir}/%2e%2e/other/price.snippet",
+  ]) {
+    await expect(readSkill([skill(text + "\n[price](" + path + ")"), template])).rejects.toThrow(/reference/);
+  }
 });

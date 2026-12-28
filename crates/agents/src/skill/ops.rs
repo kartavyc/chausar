@@ -97,7 +97,10 @@ pub(crate) fn register(s: &mut Setup) {
                 if let Some(id) = c.actor.agent_id() {
                     let a = crate::agent::in_workspace(tx, &ws, id)?;
                     // Proposing a change is not permission to read the previous version.
-                    if !super::given(&a, &saved) || saved.state != SkillState::Active {
+                    if !super::given(&a, &saved)
+                        || saved.state != SkillState::Active
+                        || !super::matches_request(&super::requests(tx, &c.actor)?, &saved)
+                    {
                         saved.current = None;
                     }
                 }
@@ -163,13 +166,20 @@ pub(crate) fn register(s: &mut Setup) {
                 if reader.as_ref().is_some_and(|a| !super::given(a, &s)) {
                     return Err(Error::new(Code::Denied, "The owner has not given you this skill."));
                 }
-                let pins=super::requests(tx,&c.actor)?;
+                let pins = super::requests(tx, &c.actor)?;
                 if run.as_ref().is_some_and(super::scoped) && !super::selected(&pins, &s) {
                     return Err(Error::new(Code::Denied, "The owner has not given you this skill."));
                 }
-                if !super::matches_request(&pins,&s) || pins.iter().any(|(id,name,_)| (id==&i.name || name==&i.name) && id!=&s.id) {return Err(super::changed());}
+                if !super::matches_request(&pins, &s)
+                    || pins.iter().any(|p| (p.id == i.name || p.name == i.name) && p.id != s.id)
+                {
+                    return Err(super::changed());
+                }
                 if let Some(r) = &run {
-                    tx.execute("INSERT OR IGNORE INTO skill_uses(skill_id,version,run_id,at) VALUES(?,?,?,?)", params![s.id, v.version, r.id, tx.now])?;
+                    if r.workspace_id != ws || c.actor.agent_id() != Some(r.agent_id.as_str()) {
+                        return Err(Error::new(Code::Denied, "The owner has not given you this skill."));
+                    }
+                    super::record_use(tx, r, &s, &v, &pins)?;
                 }
                 let files = v.files.iter().map(|f| f.path.clone()).collect();
                 let text = match &i.file {

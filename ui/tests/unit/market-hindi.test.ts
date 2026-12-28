@@ -26,14 +26,14 @@ describe("the marketplace's own words", () => {
     prefs.set({ ...prefs.get(), language: "hi" });
     expect(
       t(
-        "Review YAML, HTML, SVG and templates as text. Still PNG or WebP images can be up to 200 KB each. Leave out scripts, private files and sign-in details.",
+        "Review YAML, HTML, SVG, templates and .snippet files as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out scripts, private files and sign-in details.",
       ),
-    ).toMatch(/सहायक फ़ाइलों को टेक्स्ट.*PNG.*WebP/);
+    ).toMatch(/सहायक फ़ाइलों को टेक्स्ट.*PNG.*WebP.*JPEG/);
     expect(
       t(
-        "Choose one skill folder or a pack with one folder per skill. Shared files can be supported text files, PNGs or WebPs.",
+        "Choose one skill folder or a pack with one folder per skill. Shared files can be supported text files, PNGs, WebPs or baseline JPEGs.",
       ),
-    ).toMatch(/साझा फ़ाइलों के लिए मान्य टेक्स्ट.*PNG.*WebP/);
+    ).toMatch(/साझा फ़ाइलों के लिए मान्य टेक्स्ट.*PNG.*WebP.*JPEG/);
   });
   it("localises the agent template choices and what recipients get", () => {
     prefs.set({ ...prefs.get(), language: "hi" });

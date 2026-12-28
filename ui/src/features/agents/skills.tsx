@@ -29,6 +29,7 @@ import {
 } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { useOwner } from "@/shell/role";
+import { VersionFiles } from "../market/skill-resources";
 import { agentName } from "./names";
 import { useAgents } from "./use-agents";
 import { activeSkill, SkillAccess } from "./skill-access";
@@ -164,6 +165,7 @@ function SkillBody({ s, onDone, again }: { s: Skill; onDone: () => void; again: 
           <div className="rounded-md bg-inner px-3 py-2.5">
             <Markdown text={s.current.body} />
           </div>
+          <VersionFiles version={s.current} />
         </div>
       ) : (
         <p className="text-mute">{t("No version of it is in use.")}</p>
@@ -307,13 +309,9 @@ function Proposal({
               </div>
             </div>
           )}
-          {p.files.length > 0 && (
-            <p className="text-sm text-mute">
-              {t("With files: {list}", { list: p.files.map((f) => f.path).join(", ") })}
-            </p>
-          )}
         </>
       )}
+      <VersionFiles version={p} />
       {owner ? (
         <>
           {accept.error && !conflict && <ErrorNote error={accept.error} />}
@@ -428,6 +426,7 @@ function Versions({ s, owner }: { s: Skill; owner: boolean }) {
       {shown && (
         <div className="mt-2 rounded-md bg-inner px-3 py-2.5">
           <Markdown text={shown.body} />
+          <VersionFiles version={shown} />
         </div>
       )}
     </section>

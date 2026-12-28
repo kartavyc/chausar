@@ -1,8 +1,8 @@
 export const fileSkillHi = {
   "Choose a SKILL.md with a name and description between two --- lines, followed by the instructions.":
     "ऐसी SKILL.md फ़ाइल चुनें जिसमें दो --- लाइनों के बीच नाम और विवरण हों, फिर निर्देश हों।",
-  "Use plain text, small PNG images or small WebP images. Remove scripts, private files and sign-in details first.":
-    "सादा टेक्स्ट, छोटी PNG या WebP तस्वीरें इस्तेमाल करें। पहले स्क्रिप्ट, निजी फ़ाइलें और साइन इन की जानकारी हटाएँ।",
+  "Use plain text, small PNG images or small WebP images. Baseline JPEGs without metadata also work. Remove scripts, private files and sign-in details first.":
+    "सादा टेक्स्ट, छोटी PNG या WebP तस्वीरें इस्तेमाल करें। बिना मेटाडेटा वाली बेसलाइन JPEG तस्वीरें भी चलेंगी। पहले स्क्रिप्ट, निजी फ़ाइलें और साइन इन की जानकारी हटाएँ।",
   "Use one SKILL.md up to 200 KB and up to 50 supporting files totalling 1 MB after image encoding.":
     "200 KB तक की एक SKILL.md फ़ाइल और ज़्यादा से ज़्यादा 50 सहायक फ़ाइलें चुनें। तस्वीरें एन्कोड करने के बाद सहायक फ़ाइलों का कुल आकार 1 MB तक होना चाहिए।",
   "A reference is missing. Choose the whole skill folder with its supporting files.":
@@ -16,8 +16,8 @@ export const fileSkillHi = {
     "भरोसेमंद SKILL.md, कौशल फ़ोल्डर या पैक चुनें। इंस्टॉल करने से पहले आप कौशल जाँचेंगे।",
   "Choose SKILL.md to keep supporting files, or a whole folder to replace them. You’ll review all changes first.":
     "सहायक फ़ाइलें रखने के लिए SKILL.md चुनें या उन्हें बदलने के लिए पूरा फ़ोल्डर चुनें। पहले आप सारे बदलाव देखेंगे।",
-  "Choose one skill folder or a pack with one folder per skill. Shared files can be supported text files, PNGs or WebPs.":
-    "एक कौशल फ़ोल्डर या ऐसा पैक चुनें जिसमें हर कौशल का अलग फ़ोल्डर हो। साझा फ़ाइलों के लिए मान्य टेक्स्ट फ़ॉर्मैट, PNG या WebP तस्वीरें इस्तेमाल करें।",
+  "Choose one skill folder or a pack with one folder per skill. Shared files can be supported text files, PNGs, WebPs or baseline JPEGs.":
+    "एक कौशल फ़ोल्डर या ऐसा पैक चुनें जिसमें हर कौशल का अलग फ़ोल्डर हो। साझा फ़ाइलों के लिए मान्य टेक्स्ट फ़ॉर्मैट, PNG, WebP या बेसलाइन JPEG तस्वीरें इस्तेमाल करें।",
   "A reference points to a file outside this skill. Choose the whole pack and keep that file outside the other skill folders.":
     "एक ज़रूरी फ़ाइल इस कौशल के फ़ोल्डर से बाहर है। पूरा पैक चुनें और उस फ़ाइल को दूसरे कौशलों के फ़ोल्डरों से बाहर रखें।",
   "This skill has a file with the same path as a shared file. Rename one of them first.":
@@ -51,6 +51,7 @@ export const fileSkillHi = {
   "Replacement file": "नई फ़ाइल",
   "Replacement instructions": "नए निर्देश",
   "Use the instructions from {from} but keep the name {to}.": "{from} के निर्देश इस्तेमाल करें पर नाम {to} ही रखें।",
+  "Supporting files for version {n}": "संस्करण {n} की सहायक फ़ाइलें",
   "Supporting files": "सहायक फ़ाइलें",
   "Leave out the files marked as removed in this version.": "इस संस्करण में हटाई गई फ़ाइलों को शामिल न करें।",
   "Update unconfirmed. Check the installed version before trying again.":
@@ -59,10 +60,12 @@ export const fileSkillHi = {
   "Choose SKILL.md": "SKILL.md चुनें",
   "Skill folder": "कौशल का फ़ोल्डर",
   "Choose folder": "फ़ोल्डर चुनें",
-  "Review YAML, HTML, SVG and templates as text. Still PNG or WebP images can be up to 200 KB each. Leave out scripts, private files and sign-in details.":
-    "YAML, HTML, SVG और टेम्पलेट जैसी सहायक फ़ाइलों को टेक्स्ट के रूप में जाँचें। हर स्थिर PNG या WebP तस्वीर 200 KB तक की हो सकती है। स्क्रिप्ट, निजी फ़ाइलें और साइन इन की जानकारी शामिल न करें।",
+  "Review YAML, HTML, SVG, templates and .snippet files as text. Still PNG, WebP or baseline JPEG images can be up to 200 KB each. Leave out scripts, private files and sign-in details.":
+    "YAML, HTML, SVG, टेम्पलेट और .snippet जैसी सहायक फ़ाइलों को टेक्स्ट के रूप में जाँचें। हर स्थिर PNG, WebP या बेसलाइन JPEG तस्वीर 200 KB तक की हो सकती है। स्क्रिप्ट, निजी फ़ाइलें और साइन इन की जानकारी शामिल न करें।",
   "Use a still, 8-bit grayscale or RGB PNG up to 200 KB and 1024 × 1024 pixels. Export without interlacing or extra metadata.":
     "200 KB और 1024 × 1024 पिक्सेल तक की स्थिर, 8-बिट ग्रेस्केल या RGB PNG तस्वीर चुनें। इंटरलेसिंग या अतिरिक्त मेटाडेटा के बिना एक्सपोर्ट करें।",
+  "Use a baseline JPEG up to 200 KB and 1024 × 1024 pixels. Export without metadata or thumbnails.":
+    "200 KB और 1024 × 1024 पिक्सेल तक की बेसलाइन JPEG तस्वीर चुनें। मेटाडेटा और थंबनेल के बिना एक्सपोर्ट करें।",
   "Use a still WebP up to 200 KB and 1024 × 1024 pixels. Export without animation or metadata.":
     "200 KB और 1024 × 1024 पिक्सेल तक की स्थिर WebP तस्वीर चुनें। ऐनिमेशन या मेटाडेटा के बिना एक्सपोर्ट करें।",
   "This image could not be verified. Choose another image.": "इस तस्वीर की जाँच नहीं हो सकी। दूसरी तस्वीर चुनें।",

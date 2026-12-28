@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { Skill, SkillFile, SkillVersion } from "@/contracts";
+import { useRef, useState } from "react";
+import type { Skill, SkillVersion } from "@/contracts";
 import { asError, useCall, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, ErrorNote, Waiting } from "@/kit";
@@ -7,62 +7,11 @@ import { agentName } from "../agents/names";
 import { hasSkill } from "../agents/skill-access";
 import { useAgents } from "../agents/use-agents";
 import { safeName, type ImportPlan } from "./skill-file";
-import { inspectImage, isSkillImage } from "./skill-image";
+import { isSkillImage } from "./skill-image";
 import { sameSkillRevision } from "./skill-pack";
+import { FileContent, Plain, SupportingFiles } from "./skill-resources";
 
-export function Plain({ text }: { text: string }) {
-  return (
-    <pre
-      tabIndex={0}
-      className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-inner p-3 text-sm"
-    >
-      {text}
-    </pre>
-  );
-}
-
-function FileContent({ path, text }: SkillFile) {
-  return isSkillImage(path) ? <ImagePreview key={path} path={path} text={text} /> : <Plain text={text} />;
-}
-
-function ImagePreview({ path, text }: SkillFile) {
-  const [result, setResult] = useState<{ text: string; info?: Awaited<ReturnType<typeof inspectImage>> }>();
-  useEffect(() => {
-    let active = true;
-    void inspectImage(path, text).then(
-      (info) => active && setResult({ text, info }),
-      () => active && setResult({ text }),
-    );
-    return () => {
-      active = false;
-    };
-  }, [path, text]);
-  if (result?.text !== text) return <Waiting />;
-  if (!result.info) return <p role="alert">{t("This image could not be verified. Choose another image.")}</p>;
-  const { format, width, height, size } = result.info;
-  return (
-    <figure className="space-y-1">
-      <figcaption className="text-sm text-fg2">
-        {t("{format} · {size} bytes · {width} × {height} pixels", { format, size, width, height })}
-      </figcaption>
-      <img
-        src={text}
-        alt={path}
-        loading="lazy"
-        className="max-h-56 max-w-full rounded-md bg-inner object-contain"
-      />
-    </figure>
-  );
-}
-
-export function SupportingFiles({ files }: { files: SkillFile[] }) {
-  return files.map((file) => (
-    <details key={file.path} open={isSkillImage(file.path)} className="border-b border-line py-2">
-      <summary className="cursor-pointer break-all text-sm font-medium">{file.path}</summary>
-      <FileContent {...file} />
-    </details>
-  ));
-}
+export { Plain, SupportingFiles } from "./skill-resources";
 
 export function ImageReview({
   checked,

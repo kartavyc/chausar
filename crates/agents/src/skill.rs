@@ -190,10 +190,8 @@ pub fn offered(c: &Connection, a: &Agent) -> Result<Vec<Skill>> {
 
 pub(crate) fn offered_for_run(c: &Connection, a: &Agent, run: &Run) -> Result<Vec<Skill>> {
     let mut all = offered(c, a)?;
-    if scoped(run) {
-        let pins = requests_for(c, &run.id)?;
-        all.retain(|s| selected(&pins, s) && matches_request(&pins, s));
-    }
+    let pins = requests_for(c, &run.id)?;
+    all.retain(|s| (!scoped(run) || selected(&pins, s)) && matches_request(&pins, s));
     Ok(all)
 }
 
@@ -422,29 +420,61 @@ fn changed() -> Error {
     Error::conflict("This skill changed after the request. Ask again with the current version.")
 }
 
-fn requests(db: &Connection, actor: &chausar_kernel::Actor) -> Result<Vec<(String, String, String)>> {
+struct SkillPin {
+    id: String,
+    name: String,
+    revision: String,
+    requested: bool,
+}
+
+fn requests(db: &Connection, actor: &chausar_kernel::Actor) -> Result<Vec<SkillPin>> {
     let chausar_kernel::Actor::Agent { run_id, .. } = actor else { return Ok(vec![]) };
     requests_for(db, run_id)
 }
 
-fn requests_for(db: &Connection, run_id: &str) -> Result<Vec<(String, String, String)>> {
+fn requests_for(db: &Connection, run_id: &str) -> Result<Vec<SkillPin>> {
     let mut q = db.prepare_cached(
-        "SELECT ref FROM run_inputs WHERE run_id=? AND kind='news' AND ref GLOB 'skill:*' ORDER BY id",
+        "SELECT kind='news', ref FROM run_inputs
+         WHERE run_id=? AND (kind='news' OR (kind='skill_use' AND turn=0)) AND ref GLOB 'skill:*' ORDER BY id",
     )?;
-    q.query_map([run_id], |r| r.get::<_, String>(0))?
-        .map(|key| Ok(serde_json::from_str(&key?[6..])?))
+    q.query_map([run_id], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, String>(1)?)))?
+        .map(|row| {
+            let (requested, key) = row?;
+            let (id, name, revision) = serde_json::from_str(&key[6..])?;
+            Ok(SkillPin { id, name, revision, requested })
+        })
         .collect()
 }
 
-fn selected(pins: &[(String, String, String)], s: &Skill) -> bool {
-    pins.iter().any(|(id, _, _)| s.id == *id)
+// Reading a discovered skill can only restrict access. It never counts as an
+// explicit selection in a scoped chat.
+fn selected(pins: &[SkillPin], s: &Skill) -> bool {
+    pins.iter().any(|pin| pin.requested && s.id == pin.id)
 }
 
-fn matches_request(pins: &[(String, String, String)], s: &Skill) -> bool {
-    pins.iter().all(|(id, name, v)| {
-        (s.id != *id && s.name != *name)
-            || (s.id == *id && s.current.as_ref().is_some_and(|cur| cur.id == *v))
+fn matches_request(pins: &[SkillPin], s: &Skill) -> bool {
+    pins.iter().all(|pin| {
+        (s.id != pin.id && s.name != pin.name)
+            || (s.id == pin.id && s.current.as_ref().is_some_and(|cur| cur.id == pin.revision))
     })
+}
+
+/// The first read of a skill also binds later resource reads to this revision.
+/// Unlike usage statistics, the pin survives deleting and reinstalling a
+/// same-named skill. Turn zero is bookkeeping and adds no text to the prompt.
+fn record_use(tx: &Tx, run: &Run, s: &Skill, v: &SkillVersion, pins: &[SkillPin]) -> Result<()> {
+    if !pins.iter().any(|pin| pin.id == s.id) {
+        let key = serde_json::to_string(&(&s.id, &s.name, &v.id))?;
+        tx.execute(
+            "INSERT INTO run_inputs(run_id,kind,ref,text,turn,at) VALUES(?,'skill_use',?,'',0,?)",
+            params![run.id, format!("skill:{key}"), tx.now],
+        )?;
+    }
+    tx.execute(
+        "INSERT OR IGNORE INTO skill_uses(skill_id,version,run_id,at) VALUES(?,?,?,?)",
+        params![s.id, v.version, run.id, tx.now],
+    )?;
+    Ok(())
 }
 
 /// The work a skill was used for has ended.

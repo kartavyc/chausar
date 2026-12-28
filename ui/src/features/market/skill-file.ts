@@ -15,7 +15,7 @@ export type ImportPlan = {
 const unsafe = () =>
   new Error(
     t(
-      "Use plain text, small PNG images or small WebP images. Remove scripts, private files and sign-in details first.",
+      "Use plain text, small PNG images or small WebP images. Baseline JPEGs without metadata also work. Remove scripts, private files and sign-in details first.",
     ),
   );
 const large = () =>
@@ -130,11 +130,16 @@ function checkPath(path: string) {
     throw unsafe();
 }
 // Markup and templates use the same text-only storage as Markdown and checklists.
-const resourceFile = /\.(?:md|txt|csv|json|ya?ml|toml|xml|html?|css|svg|mustache|hbs|liquid|j2|jinja2?)$/i;
+const resourceFile =
+  /\.(?:md|txt|csv|tsv|json|jsonl|jsonc|snippet|tmpl|ya?ml|toml|xml|html?|css|svg|mustache|hbs|liquid|j2|jinja2?)$/i;
 const supported = (path: string) => resourceFile.test(path) || isSkillImage(path);
 function storedSize(path: string, file: File) {
   // Only the picker supplies bytes. Never open a path from a document or an alias.
-  if (file.name !== path.split("/").at(-1) || /symlink|alias|shortcut/i.test(file.type)) throw unsafe();
+  if (
+    file.name !== path.split("/").at(-1) ||
+    /symlink|alias|shortcut|executable|shellscript|javascript|ecmascript|x-python/i.test(file.type)
+  )
+    throw unsafe();
   return isSkillImage(path) ? storedImageSize(path, file.size) : file.size;
 }
 const packNote = /^(?:readme\.md|licen[cs]e(?:\.txt|\.md)?)$/i;
@@ -151,7 +156,7 @@ export const maxPackFiles = 512;
 const packError = () =>
   new Error(
     t(
-      "Choose one skill folder or a pack with one folder per skill. Shared files can be supported text files, PNGs or WebPs.",
+      "Choose one skill folder or a pack with one folder per skill. Shared files can be supported text files, PNGs, WebPs or baseline JPEGs.",
     ),
   );
 
@@ -288,7 +293,7 @@ export async function readSkill(
   // A shared file is copied into the skill at its path in the pack, so shared files still find
   // each other. Only links from the skill's own files need to point to the copy.
   const link = (at: string, text: string) =>
-    followLinks(text, (path) => {
+    followLinks(text, parentOf(at), (path) => {
       const local = resolvePath(parentOf(at), path);
       if (local !== undefined && (own.has(local) || /^skill\.md$/i.test(local))) return path;
       const target = resolvePath(name + "/" + parentOf(at), path);
@@ -305,9 +310,9 @@ export async function readSkill(
   for (const path of copied) {
     const file = shared.get(path)!;
     if (files.length + copied.size > 50 || (total += storedSize(path, file)) > 1000000) throw large();
-    const text = await readShared(path, file);
+    let text = await readShared(path, file);
     if (/\.md$/i.test(path))
-      followLinks(text, (to) => {
+      text = followLinks(text, parentOf(path), (to) => {
         const target = resolvePath(parentOf(path), to);
         if (target === undefined || !shared.has(target)) return undefined;
         if (seen.has(pathKey(target))) throw clash();

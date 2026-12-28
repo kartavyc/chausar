@@ -5,6 +5,7 @@ import type { Skill } from "@/contracts";
 import { EngineError } from "@/engine";
 import { skillFolders } from "@/features/market/skill-file";
 import { packSaveInput, packTarget, readPack, savePack, type PackWrite } from "@/features/market/skill-pack";
+import { VersionFiles } from "@/features/market/skill-resources";
 import { compareFiles, SupportingChanges } from "@/features/market/skill-revision";
 
 const source = "---\nname: Review\ndescription: Check the date.\n---\nCompare the dates.";
@@ -209,4 +210,38 @@ it("skips remaining writes after scope changes or authorization fails", async ()
     "skipped",
   ]);
   expect(denied).toHaveBeenCalledTimes(1);
+});
+
+it("shows only the selected revision's inert snippets and rows without interpreting markup", async () => {
+  const snippet = {
+    path: "templates/price.snippet",
+    text: '<img src="https://example.invalid/no">\r\n{{ total }}',
+  };
+  const rows = { path: "references/items.tsv", text: "Item\tCost\nकागज़\t100\n" };
+  const [entry] = await readPack(
+    skillFolders([
+      local("Pack/Proof/SKILL.md", source + "\nSee [example](../" + snippet.path + ")."),
+      local("Pack/Proof/" + rows.path, rows.text),
+      local("Pack/" + snippet.path, snippet.text),
+    ]),
+  );
+  if (!entry || "error" in entry) throw new Error("Expected a snippet preview");
+  const input = packSaveInput("review", entry.plan, { kind: "install" });
+  expect(input.files).toEqual([rows, snippet]);
+  const current = {
+    ...skill.current!,
+    id: "revision-2",
+    version: 2,
+    files: [{ ...snippet, text: "Replacement" }],
+  };
+  const previous = { ...skill.current!, files: input.files! };
+  const render = (version: typeof previous) => renderToStaticMarkup(createElement(VersionFiles, { version }));
+  const html = render(previous);
+  expect(html).toContain("Supporting files for version 1");
+  expect(html).toContain("&lt;img");
+  expect(html).not.toContain("<img");
+  expect(html).toContain(rows.text);
+  expect(html).not.toContain("Replacement");
+  expect(render(current)).toContain("Replacement");
+  expect(render(current)).not.toContain("example.invalid");
 });

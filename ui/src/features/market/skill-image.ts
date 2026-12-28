@@ -1,5 +1,6 @@
 import { t } from "@/i18n";
 import { decodePicture } from "../agents/portrait-pixels";
+import { invalidJpeg, validateJpeg } from "./skill-jpeg";
 import { invalid as invalidPng, validatePng } from "./skill-png";
 
 const limit = 200_000;
@@ -41,6 +42,13 @@ async function validateWebp(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 function imageType(path: string) {
+  if (/\.jpe?g$/i.test(path))
+    return {
+      format: "JPEG",
+      prefix: "data:image/jpeg;base64,",
+      validate: validateJpeg,
+      invalid: invalidJpeg,
+    };
   if (/\.png$/i.test(path))
     return { format: "PNG", prefix: "data:image/png;base64,", validate: validatePng, invalid: invalidPng };
   if (/\.webp$/i.test(path))

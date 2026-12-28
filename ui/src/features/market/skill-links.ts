@@ -40,7 +40,7 @@ export function relativePath(folder: string, target: string) {
 // Inline links and reference definitions, then paths written as ordinary text. The character before
 // a path is captured because older system web views cannot look behind a match.
 const reference =
-  /(\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*)(?:<([^<>\n]+)>|([^\s<>)]+))|(^|[\s('"\x60])((?:(?:references|assets|examples|templates)\/|\.\/)[\p{L}\p{N}\p{M}_./-]+\.[a-z0-9]+)|(^|[^\p{L}\p{N}\p{M}_./\\-])(\.\.\/[\p{L}\p{N}\p{M}_./-]+\.[a-z0-9]+)/gimu;
+  /(\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*)(?:<([^<>\n]+)>|([^\s<>)]+))|(^|[\s('"\x60])((?:(?:references|assets|examples|templates|\{baseDir\})\/|\.\/)[\p{L}\p{N}\p{M}_./-]+\.[a-z0-9]+)|(^|[^\p{L}\p{N}\p{M}_./\\-])(\.\.\/[\p{L}\p{N}\p{M}_./-]+\.[a-z0-9]+)/gimu;
 const parentPath = /(?:^|[^\p{L}\p{N}\p{M}_.-])\.\.[/\\]/u;
 const devicePath = /(?:^|[\s('<"/\x60])(?:file:\/{1,3}|[a-z]:[/\\]|~\/)/iu;
 
@@ -48,7 +48,11 @@ const devicePath = /(?:^|[\s('<"/\x60])(?:file:\/{1,3}|[a-z]:[/\\]|~\/)/iu;
  * Check every local reference in a document. `find` answers with the path to write instead, the same
  * path to leave the text alone, or undefined when the file was not chosen.
  */
-export function followLinks(text: string, find: (path: string) => string | undefined): string {
+export function followLinks(
+  text: string,
+  folder: string,
+  find: (path: string) => string | undefined,
+): string {
   const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
   const source = text.slice(bom.length);
   const follow = (whole: string) => {
@@ -61,7 +65,15 @@ export function followLinks(text: string, find: (path: string) => string | undef
     }
     if (/^(?:file:|[a-z]:[/\\]|[/\\]|~\/)/i.test(path) || path.includes("\\")) throw missing();
     if (!path || /^[a-z][a-z\d+.-]*:/i.test(path)) return whole;
-    const next = find(path);
+    // A portable skill may name its own root. Store ordinary relative links,
+    // never a device path or an instruction to expand a variable at runtime.
+    let target = path;
+    if (path.startsWith("{baseDir}/")) {
+      const rootPath = resolvePath("", path.slice("{baseDir}/".length));
+      if (!rootPath) throw outside();
+      target = relativePath(folder, rootPath);
+    }
+    const next = find(target);
     if (next === undefined) throw /(?:^|\/)\.\.(?:\/|$)/.test(path) ? outside() : missing();
     return next === path ? whole : next + whole.slice(link.length);
   };
