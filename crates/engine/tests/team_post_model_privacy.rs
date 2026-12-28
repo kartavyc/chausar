@@ -69,6 +69,7 @@ async fn shared_team_posts_stay_visible_to_people_and_out_of_model_reads() {
     let get = json!({"id":first["id"]});
     let mut reply = post("55ad81d0-8b13-47d8-8d5f-c2ad97b96bbf", "Fictional human follow-up".into());
     reply["reply_to"] = first["id"].clone();
+    reply["expected_reply_updated_at"] = first["updated_at"].clone();
     let second = op(&owner, POST, reply).await;
     assert_eq!(first["sender"]["kind"], "person");
     assert_eq!(second["sender"]["kind"], "owner");
