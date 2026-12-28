@@ -14,16 +14,16 @@ const Chat = lazy(() =>
 );
 const proposal = "agents.propose_profile";
 
-function sameProfile(reviewed: Agent, current: Agent) {
-  return (
-    current.workspace_id === reviewed.workspace_id &&
-    current.id === reviewed.id &&
-    current.state === "active" &&
-    !current.hidden &&
-    !!reviewed.copy_revision &&
-    current.copy_revision === reviewed.copy_revision &&
-    current.portrait === reviewed.portrait
-  );
+function canRequestProfile(agent: Agent) {
+  return agent.state === "active" && !agent.hidden && !!agent.copy_revision && allowsTool(agent, proposal);
+}
+
+function sameAgent(a: Agent, b: Agent) {
+  return a.workspace_id === b.workspace_id && a.id === b.id;
+}
+
+function sameProfile(a: Agent, b: Agent) {
+  return sameAgent(a, b) && a.copy_revision === b.copy_revision && a.portrait === b.portrait;
 }
 
 function isProfileChat(chat: Conversation, agent: Agent) {
@@ -45,6 +45,8 @@ const changed = () =>
     message: t("The agent or profile changed. Check its settings and try again."),
   });
 
+type ProfileReview = { displayed: Agent; saved: Agent; call: ReturnType<typeof useCall> };
+
 export function ProfileRequest({ agent }: { agent: Agent }) {
   const ws = useWorkspace();
   const owner = useOwner();
@@ -64,12 +66,9 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
     operations &&
     ws.state === "active" &&
     ws.id === agent.workspace_id &&
-    agent.state === "active" &&
-    !agent.hidden &&
-    !!agent.copy_revision &&
+    canRequestProfile(agent) &&
     access([agent.id], "manage") &&
-    access([agent.id], "chat") &&
-    allowsTool(agent, proposal);
+    access([agent.id], "chat");
   const call = useCall();
   const draftKey = useDraftKeys();
   const button = useRef<HTMLButtonElement>(null);
@@ -77,11 +76,12 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
   const request = useRef<AbortController>(undefined);
   const current = useRef<{ agent: Agent; call: typeof call }>(undefined);
   const [open, show] = useState(false);
+  const [review, setReview] = useState<ProfileReview>();
   const [text, write] = useState("");
   const [chatId, setChat] = useState<string>();
   const [opening, wait] = useState(false);
   const [error, report] = useState<EngineError>();
-  const title = t("Profile changes for {name}", { name: agentName(agent) });
+  const title = t("Profile changes for {name}", { name: agentName(review?.saved ?? agent) });
 
   useLayoutEffect(() => {
     current.current = allowed ? { agent, call } : undefined;
@@ -95,24 +95,60 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
     [],
   );
 
-  async function openDraft() {
-    const words = text.trim();
-    if (!words || !allowed || request.current) return;
+  async function run(work: (signal: AbortSignal) => Promise<void>) {
+    if (!allowed || request.current) return;
     const attempt = new AbortController();
     request.current = attempt;
     wait(true);
     report(undefined);
-    const check = () => {
-      attempt.signal.throwIfAborted();
-      if (current.current?.call !== call || !sameProfile(agent, current.current.agent)) throw changed();
-    };
     try {
-      const latest = await call("agents.get", { id: agent.id }, attempt.signal);
-      check();
-      if (!sameProfile(agent, latest)) throw changed();
-      const chat = await call("conversations.create", { agent_ids: [agent.id], title }, attempt.signal);
-      check();
-      if (!isProfileChat(chat, agent)) throw changed();
+      await work(attempt.signal);
+    } catch (issue) {
+      if (!attempt.signal.aborted) report(asError(issue));
+    } finally {
+      if (request.current === attempt) {
+        request.current = undefined;
+        wait(false);
+      }
+    }
+  }
+
+  function check(signal: AbortSignal, { displayed, saved, call }: ProfileReview) {
+    signal.throwIfAborted();
+    const active = current.current;
+    // The settings page may still show its old query result while its refresh catches up.
+    if (active?.call !== call || (!sameProfile(active.agent, displayed) && !sameProfile(active.agent, saved)))
+      throw changed();
+  }
+
+  function openRequest() {
+    if (chatId) {
+      show(true);
+      return;
+    }
+    void run(async (signal) => {
+      // Start the request with the saved profile before the owner writes anything.
+      const saved = await call("agents.get", { id: agent.id }, signal);
+      if (!sameAgent(agent, saved) || !canRequestProfile(saved)) throw changed();
+      const starting = { displayed: agent, saved, call };
+      check(signal, starting);
+      setReview(starting);
+      show(true);
+    });
+  }
+
+  function openDraft() {
+    const words = text.trim();
+    if (!words || !review) return;
+    const { saved } = review;
+    void run(async (signal) => {
+      check(signal, review);
+      const latest = await call("agents.get", { id: saved.id }, signal);
+      check(signal, review);
+      if (!canRequestProfile(latest) || !sameProfile(saved, latest)) throw changed();
+      const chat = await call("conversations.create", { agent_ids: [saved.id], title }, signal);
+      check(signal, review);
+      if (!isProfileChat(chat, saved)) throw changed();
 
       // This is a fresh chat. A draft found here belongs to the person who wrote it.
       const draft = draftStore(draftKey(chat.id));
@@ -133,35 +169,37 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
       const prompt = t(
         "Propose these profile changes for the agent with ID {id}. Ask me if anything is unclear.",
         {
-          id: agent.id,
+          id: saved.id,
         },
       );
-      draft.set({ ...before, team: [agent.id], text: prompt + "\n\n" + words });
+      draft.set({ ...before, team: [saved.id], text: prompt + "\n\n" + words });
       write("");
       setChat(chat.id);
-    } catch (issue) {
-      if (!attempt.signal.aborted) report(asError(issue));
-    } finally {
-      if (request.current === attempt) {
-        request.current = undefined;
-        wait(false);
-      }
-    }
+    });
   }
 
   const close = () => {
     request.current?.abort();
     request.current = undefined;
     wait(false);
+    report(undefined);
+    setReview(undefined);
     show(false);
   };
   if (!allowed) return null;
   return (
     <>
       <div>
-        <Button ref={button} icon={MessageSquare} aria-haspopup="dialog" onClick={() => show(true)}>
+        <Button
+          ref={button}
+          icon={MessageSquare}
+          aria-haspopup="dialog"
+          onClick={openRequest}
+          busy={!open && opening}
+        >
           {t(chatId ? "Open profile chat" : "Ask for profile changes")}
         </Button>
+        {!open && error && <ErrorNote error={error} />}
       </div>
       {open && (
         <Dialog
@@ -184,7 +222,7 @@ export function ProfileRequest({ agent }: { agent: Agent }) {
               className="space-y-3"
               onSubmit={(event) => {
                 event.preventDefault();
-                void openDraft();
+                openDraft();
               }}
             >
               <Field label={t("What would you like to change?")}>

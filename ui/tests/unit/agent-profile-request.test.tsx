@@ -129,9 +129,9 @@ afterEach(async () => {
 
 const render = (profile = agent) => act(() => root.render(<ProfileRequest agent={profile} />));
 const button = (name: string) => host.find((el) => el.tagName === "BUTTON" && el.textContent === name)[0];
-const click = (name: string) => act(() => void dispatch(host, button(name)!, "click", { button: 0 }));
+const click = (name: string) => act(async () => void dispatch(host, button(name)!, "click", { button: 0 }));
 const form = () => host.find((el) => el.tagName === "FORM")[0]!;
-const submit = () => act(() => void dispatch(host, form(), "submit"));
+const submit = () => act(async () => void dispatch(host, form(), "submit"));
 
 const textarea = () =>
   Object.entries(host.find((el) => el.tagName === "TEXTAREA")[0]!).find(([name]) =>
@@ -143,11 +143,13 @@ it("puts an unsent request in a chat bound to the reviewed agent and keeps any o
   draftStore(key("new")).set((d) => ({ ...d, text: "A different draft" }));
   await render();
   expect(button("Ask for profile changes")?.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(call).not.toHaveBeenCalled();
   await click("Ask for profile changes");
   await write("Change the job to dispatch coordinator.");
-  expect(call).not.toHaveBeenCalled();
+  expect(call).toHaveBeenCalledTimes(1);
   await submit();
   expect(call.mock.calls.map(([op, input]) => [op, input])).toEqual([
+    ["agents.get", { id: agent.id }],
     ["agents.get", { id: agent.id }],
     ["conversations.create", { agent_ids: [agent.id], title: "Profile changes for Leena" }],
   ]);
@@ -159,8 +161,29 @@ it("puts an unsent request in a chat bound to the reviewed agent and keeps any o
   expect(draftStore(key("new")).get().text).toBe("A different draft");
   await click("Close fixture dialog");
   await click("Open profile chat");
-  expect(call).toHaveBeenCalledTimes(2);
+  expect(call).toHaveBeenCalledTimes(3);
 });
+
+it.each([false, true])(
+  "starts from the saved profile whether the settings refresh completes before handoff: %s",
+  async (refreshed) => {
+    const saved = {
+      ...agent,
+      instructions: "Check the catalogue first.",
+      copy_revision: "saved instructions",
+    };
+    const checking = Promise.withResolvers<Agent>();
+    call.mockResolvedValueOnce(saved).mockReturnValueOnce(checking.promise);
+    await render();
+    await click("Ask for profile changes");
+    await write("Change the job title.");
+    await submit();
+    if (refreshed) await render({ ...saved, activity: "working" });
+    await act(async () => checking.resolve({ ...saved }));
+    expect(draftStore(key(chat.id)).get().text).toContain("Change the job title.");
+    expect(button("Open profile chat")).toBeDefined();
+  },
+);
 
 it.each([
   { copy_revision: "new instructions" },
@@ -171,30 +194,56 @@ it.each([
 ] satisfies Partial<Agent>[])(
   "preserves the prompt when the current agent differs: %j",
   async (difference) => {
-    call.mockResolvedValueOnce({ ...agent, ...difference });
     await render();
     await click("Ask for profile changes");
     await write("Change the job title.");
+    call.mockResolvedValueOnce({ ...agent, ...difference });
     await submit();
     expect(host.textContent).toContain("The agent or profile changed. Check its settings and try again.");
     expect(textarea().value).toBe("Change the job title.");
-    expect(call).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledTimes(2);
     expect(draftStore(key(chat.id)).get().text).toBe("");
   },
 );
 
 it("does not hand off a request when the profile changes during chat creation", async () => {
   const creating = Promise.withResolvers<Conversation>();
-  call.mockResolvedValueOnce(agent).mockReturnValueOnce(creating.promise);
   await render();
   await click("Ask for profile changes");
   await write("Change only the job.");
+  call.mockResolvedValueOnce(agent).mockReturnValueOnce(creating.promise);
   await submit();
-  expect(call).toHaveBeenCalledTimes(2);
+  expect(call).toHaveBeenCalledTimes(3);
   await render({ ...agent, copy_revision: "new role" });
   await act(() => creating.resolve(chat));
   expect(host.textContent).toContain("The agent or profile changed.");
   expect(textarea().value).toBe("Change only the job.");
+  expect(draftStore(key(chat.id)).get().text).toBe("");
+});
+
+it("does not write a draft into a chat for a different agent", async () => {
+  await render();
+  await click("Ask for profile changes");
+  await write("Shorten the instructions.");
+  call.mockResolvedValueOnce(agent).mockResolvedValueOnce({ ...chat, agent_ids: ["other"] });
+  await submit();
+  expect(host.textContent).toContain("The agent or profile changed.");
+  expect(textarea().value).toBe("Shorten the instructions.");
+  expect(draftStore(key(chat.id)).get().text).toBe("");
+});
+
+it("does not hand off a request when access is revoked during chat creation", async () => {
+  const creating = Promise.withResolvers<Conversation>();
+  await render();
+  await click("Ask for profile changes");
+  await write("Change only the job.");
+  call.mockResolvedValueOnce(agent).mockReturnValueOnce(creating.promise);
+  await submit();
+  session.manage = false;
+  await render();
+  const signal = call.mock.calls[2]?.[2] as AbortSignal | undefined;
+  expect(signal?.aborted).toBe(true);
+  await act(async () => creating.resolve(chat));
   expect(draftStore(key(chat.id)).get().text).toBe("");
 });
 
@@ -211,17 +260,17 @@ it("keeps both drafts when the chat already contains words", async () => {
 
 it("keeps the request editable when the dialog closes during a check", async () => {
   const checking = Promise.withResolvers<Agent>();
-  call.mockReturnValueOnce(checking.promise);
   await render();
   await click("Ask for profile changes");
   await write("Change the title only.");
+  call.mockReturnValueOnce(checking.promise);
   await submit();
   await click("Close fixture dialog");
-  const signal = call.mock.calls[0]?.[2] as AbortSignal;
+  const signal = call.mock.calls[1]?.[2] as AbortSignal;
   expect(signal.aborted).toBe(true);
-  await act(() => checking.resolve(agent));
-  expect(call).toHaveBeenCalledTimes(1);
   await click("Ask for profile changes");
+  await act(async () => checking.resolve(agent));
+  expect(call).toHaveBeenCalledTimes(3);
   expect(textarea().value).toBe("Change the title only.");
 });
 
