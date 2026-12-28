@@ -6,13 +6,17 @@ use super::{amount, customer, field_money, lines, totals};
 use crate::money::docs::{self, RecurringInput};
 use crate::money::machines::PaymentMachine;
 use crate::money::payments;
+use crate::money::recurring::{self, DueAction, Schedule};
 use crate::objects::{self, Fields, Object};
-use crate::ops_money::{RecurringStep, Step, recurring_event, recurring_party, recurring_target};
+use crate::ops_money::{
+    RecurringStep, Step, recurring_edit_target, recurring_event, recurring_run_due, recurring_target,
+};
 use crate::types::{self, FieldDef, TypeDef, TypeSave};
-use crate::{actions, insights, merge};
+use crate::{actions, insights, merge, util};
 use chausar_kernel::op::parse;
 use chausar_kernel::shown::{Shown, compared, input_in_words};
 use chausar_kernel::{ById, Code, Ctx, Error, Machine, Result};
+use chrono::NaiveDate;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -116,6 +120,11 @@ fn plan(db: &Connection, ws: &str, title: &str, f: &Fields) -> Result<Vec<Shown>
     out.extend(docs::text(f, "service").map(|s| Shown::new("Service", named(db, ws, s))));
     Ok(out)
 }
+
+fn next_draft(schedule: &Schedule, next: NaiveDate, ended: bool) -> String {
+    if !ended && schedule.includes(next) { util::fmt_date(next) } else { "None".into() }
+}
+
 pub async fn recurring_save(c: Ctx, v: Value) -> Result<Vec<Shown>> {
     let i: RecurringInput = parse(v)?;
     let ws = c.workspace()?.to_string();
@@ -127,12 +136,25 @@ pub async fn recurring_save(c: Ctx, v: Value) -> Result<Vec<Shown>> {
             &["money.recurring_save"],
             Some(i.id.as_deref().unwrap_or(&i.customer)),
         )?;
-        recurring_party(db, &ws, &i.customer)?;
-        let mut out = plan(db, &ws, &i.title, &docs::recurring_fields(db, &ws, &i)?)?;
-        if let Some(id) = &i.id {
-            let was = recurring_target(db, &ws, id, i.version)?;
+        docs::billing_party(db, &ws, &i.customer)?;
+        let was = i.id.as_deref().map(|id| recurring_edit_target(db, &ws, id, i.version)).transpose()?;
+        let fields = docs::recurring_fields(db, &ws, &i)?;
+        let schedule = Schedule::read(&fields)?;
+        let next = util::parse_date(fields["next_on"].as_str().expect("calculated recurring date"))?;
+        let ended = was.as_ref().and_then(|p| p.state.as_deref()) == Some("ended");
+        let next = next_draft(&schedule, next, ended);
+        let mut out = plan(db, &ws, &i.title, &fields)?;
+        if let Some(was) = &was {
             out = compared(&plan(db, &ws, &was.title, &was.fields)?, out);
-            out.extend(docs::text(&was.fields, "next_on").map(|d| Shown::new("Next draft", d)));
+            let previous = Schedule::read(&was.fields)?;
+            let previous_next = next_draft(&previous, previous.next(db, &ws, was)?, ended);
+            out.push(if next == previous_next {
+                Shown::new("Next draft", next)
+            } else {
+                Shown::change("Next draft", previous_next, next)
+            });
+        } else {
+            out.push(Shown::new("Next draft", next));
         }
         out.push(Shown::new(
             "After your yes",
@@ -156,30 +178,58 @@ pub async fn recurring_step(c: Ctx, v: Value) -> Result<Vec<Shown>> {
             other => return Err(Error::invalid(format!("A plan has no step \"{other}\"."))),
         });
         if i.event == "resume" {
-            let customer =
-                docs::text(&p.fields, "customer").ok_or_else(|| Error::not_found("record", &i.id))?;
-            recurring_party(db, &ws, customer)?;
-            out.extend(docs::text(&p.fields, "next_on").map(|d| Shown::new("Next draft", d)));
+            docs::document_party(db, &ws, &p)?;
+            let schedule = Schedule::read(&p.fields)?;
+            out.push(Shown::new("Next draft", next_draft(&schedule, schedule.next(db, &ws, &p)?, false)));
         }
         out.extend(reason(&i));
         Ok(out)
     })
 }
-/// Every draft that would be made now.
+/// Every draft and plan change that the run would make.
 pub async fn recurring_run(c: Ctx, _: Value) -> Result<Vec<Shown>> {
     let ws = c.workspace()?.to_string();
-    let now = c.k.clock().now();
     c.read(|db| {
+        let due = recurring_run_due(&c, db, &ws, c.k.now())?;
         let mut out = vec![];
-        for p in docs::recurring_due(db, &ws, now)? {
-            let total = field_money(&p.fields, "total", &docs::currency(&p));
-            let day = docs::text(&p.fields, "next_on").unwrap_or_default();
-            let who = customer(db, &ws, &p.fields);
-            out.push(Shown::new("Draft invoice", format!("{}, {who}, {total}, for {day}", p.title)));
+        for p in &due {
+            let plan = &p.plan;
+            let who = &p.customer.title;
+            let day = util::fmt_date(p.period);
+            match p.action {
+                DueAction::Draft(next) => {
+                    let total = field_money(&plan.fields, "total", &docs::currency(plan));
+                    out.push(Shown::new(
+                        "Draft invoice",
+                        format!("{}, {who}, {total}, for {day}", plan.title),
+                    ));
+                    out.extend(lines(plan)?);
+                    out.extend(totals(plan));
+                    out.extend(
+                        plan.fields
+                            .get("due_days")
+                            .and_then(Value::as_i64)
+                            .map(|d| Shown::new("Days to pay", d.to_string())),
+                    );
+                    let schedule = Schedule::read(&plan.fields)?;
+                    out.push(Shown::new("Next draft", next_draft(&schedule, next, false)));
+                }
+                DueAction::Advance(next) => {
+                    out.push(Shown::new("Plan", format!("{}, {who}", plan.title)));
+                    let schedule = Schedule::read(&plan.fields)?;
+                    out.push(Shown::change("Next draft", day, next_draft(&schedule, next, false)));
+                }
+                DueAction::End => {
+                    out.push(Shown::new("Plan", format!("{}, {who}", plan.title)));
+                    out.extend(docs::text(&plan.fields, "ends_on").map(|end| Shown::new("Ends on", end)));
+                    out.push(Shown::new("After your yes", "No more drafts are made, for good."));
+                }
+            }
         }
         if out.is_empty() {
             out.push(Shown::new("Draft invoice", "None: no plan is due today."));
         }
+        out[0].digest = Some(recurring::batch_content(&due));
         Ok(out)
     })
 }
@@ -297,18 +347,18 @@ pub async fn unmerge(c: Ctx, v: Value) -> Result<Vec<Shown>> {
         let j = merge::journal(db, &ws, &i.id)?.filter(|j| j["old"] != true).ok_or_else(|| {
             Error::new(Code::NotAllowedNow, "This record was not merged, so there is nothing to undo.")
         })?;
-        let into = named(db, &ws, j["into"].as_str().unwrap_or_default());
+        let into = objects::load_visible(db, &ws, j["into"].as_str().unwrap_or_default())?.title;
         let mut out = vec![
-            Shown::new("Comes back as its own record", named(db, &ws, &i.id)),
+            Shown::new("Comes back as its own record", objects::load_visible(db, &ws, &i.id)?.title),
             Shown::new("It was merged into", into),
         ];
         for m in j["moved"].as_array().into_iter().flatten() {
             let id = m["record"].as_str().unwrap_or_default();
-            let Ok(p) = objects::load(db, &ws, id) else { continue };
+            let p = objects::load_visible(db, &ws, id)?;
             let whole = m["fields"].as_object().into_iter().flatten().all(|(k, ch)| {
                 p.merged_into.is_none() && p.fields.get(k).cloned().unwrap_or(json!(null)) == ch["to"]
             });
-            let name = m["title"].as_str().unwrap_or(id);
+            let name = p.title;
             out.push(match whole {
                 true => Shown::new("Moves back with it", name),
                 false => Shown::new("Stays, changed since the merge", name),

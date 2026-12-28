@@ -5,6 +5,7 @@
 //! profit = earned less expenses. A forecast is labelled a projection and lists its assumptions.
 
 use super::docs::{minor, text};
+use super::recurring::{self, Schedule};
 use crate::objects::{self, Object};
 use crate::util::{self, Place};
 use chausar_kernel::{Ms, Result, money::div_round};
@@ -465,7 +466,7 @@ fn monthly_of(p: &Object) -> i64 {
 }
 
 pub fn recurring(c: &Connection, ws: &str) -> Result<Recurring> {
-    let plans = of_type(c, ws, "recurring_plan", &["active"], None)?;
+    let plans = recurring::active_plans(c, ws)?;
     let mut monthly = PerCurrency::new();
     for p in &plans {
         add(&mut monthly, &cur(p, "total"), monthly_of(p), &p.id);
@@ -509,20 +510,15 @@ pub fn forecast(c: &Connection, ws: &str, now: Ms, months: u32) -> Result<Foreca
             total: PerCurrency::new(),
         })
         .collect();
-    for p in of_type(c, ws, "recurring_plan", &["active"], None)? {
-        let day = p.fields.get("day").and_then(Value::as_u64).unwrap_or(1) as u32;
-        let every = match text(&p.fields, "every") {
-            Some("quarter") => 3,
-            Some("year") => 12,
-            _ => 1,
-        };
-        let end = text(&p.fields, "ends_on").and_then(|d| util::parse_date(d).ok());
-        let mut next = text(&p.fields, "next_on").and_then(|d| util::parse_date(d).ok()).unwrap_or(today);
-        while next < *starts.last().expect("months >= 1") && end.is_none_or(|e| next <= e) {
+    for p in recurring::active_plans(c, ws)? {
+        let schedule = Schedule::read(&p.fields)?;
+        let mut next = schedule.next(c, ws, &p)?;
+        while next < *starts.last().expect("months >= 1") && schedule.includes(next) {
             if let Some(i) = slot(next.max(first)) {
                 add(&mut out[i].recurring, &cur(&p, "total"), minor(&p.fields, "taxable"), &p.id);
             }
-            next = util::add_months(next, every, day);
+            let Some(after) = schedule.after(next) else { break };
+            next = after;
         }
     }
     for i in of_type(c, ws, "invoice", &["issued", "part_paid"], None)? {

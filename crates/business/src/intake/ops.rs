@@ -79,8 +79,8 @@ fn world(db: &Connection, ws: &str, l: &Layout, t: &TypeDef, set: &Fields) -> Re
         let cols: Vec<String> =
             l.key.iter().map(|k| format!("json_extract(fields,{})", types::json_path(k, None))).collect();
         let mut q = db.prepare(&format!(
-            "SELECT id, json_array({}) FROM objects WHERE workspace_id=? AND type=? AND merged_into IS NULL AND archived_at IS NULL",
-            cols.join(",")
+            "SELECT id, json_array({}) FROM objects o WHERE workspace_id=? AND type=? AND merged_into IS NULL AND archived_at IS NULL AND {}",
+            cols.join(","), objects::visible_sql("o")
         ))?;
         let mut rows = q.query(params![ws, t.name])?;
         while let Some(r) = rows.next()? {
@@ -99,8 +99,9 @@ fn world(db: &Connection, ws: &str, l: &Layout, t: &TypeDef, set: &Fields) -> Re
         }
         // Only records of the same client (and month, and whatever else the caller gives) are matched.
         let mut sql = format!(
-            "SELECT id, json_extract(fields,{}) FROM objects WHERE workspace_id=? AND type=? AND merged_into IS NULL AND archived_at IS NULL",
-            types::json_path(&link.by, None)
+            "SELECT id, json_extract(fields,{}) FROM objects o WHERE workspace_id=? AND type=? AND merged_into IS NULL AND archived_at IS NULL AND {}",
+            types::json_path(&link.by, None),
+            objects::visible_sql("o")
         );
         let mut args: Vec<String> = vec![ws.into(), target.clone()];
         for (k, v) in set {
@@ -591,7 +592,7 @@ pub fn register(s: &mut Setup) {
                 let t = types::get(tx, &ws, &spec.type_)?;
                 spec.check(&t)?;
                 if let Some(cl) = &i.client {
-                    objects::load(tx, &ws, cl)?;
+                    objects::load_visible(tx, &ws, cl)?;
                 }
                 store::propose(tx, &ws, &i.name, i.client.as_deref(), &spec)
             })?;

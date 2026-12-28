@@ -14,7 +14,7 @@ pub(super) async fn check(
     candidate: &str,
     approval: &Value,
     invoice: &Value,
-    buyer: &Value,
+    paper: &Value,
 ) {
     let ws = c.workspace().unwrap();
     testkit::eventually("the candidate's second erasure pass has ended", || {
@@ -78,6 +78,26 @@ pub(super) async fn check(
         tx.execute("INSERT INTO objects_fts(rowid,title,body) VALUES(?,'Nisha Rao','')", [seq])?;
         Ok((seq, at))
     }).unwrap();
+
+    let desk_query = json!({"type":"js_client","include_archived":true,"search":"Nisha Rao"});
+    assert_eq!(call(c, "objects.query", desk_query.clone()).await["total"], 0);
+    assert_eq!(call(c, "objects.export", desk_query).await["rows"], 0);
+    for (tool, input) in [
+        ("objects.get", json!({"id":desk,"links":true,"lineage":true})),
+        ("objects.history", json!({"id":desk})),
+        ("objects.whose", json!({"id":desk})),
+        ("objects.archive", json!({"id":desk})),
+        ("objects.update", json!({"id":desk,"fields":{"name":"Accidental rewrite"}})),
+        ("objects.link", json!({"from":desk,"to":local_customer["id"],"rel":"reference"})),
+        ("objects.link", json!({"from":local_customer["id"],"to":desk,"rel":"reference"})),
+    ] {
+        let err = c.call(tool, input).await.expect_err(tool);
+        assert_eq!(err.code, Code::NotFound, "{tool}: {err:?}");
+        assert!(!format!("{err:?}").contains("Nisha Rao"), "{tool}: {err:?}");
+    }
+    // Business runs this backfill at startup. It cannot append ownership history to the Desk's
+    // one original erasure entry or the dedicated recovery would lose its proof.
+    c.write(chausar_business::whose::note_existing).unwrap();
 
     let first = call(c, LIST, json!({})).await;
     assert_eq!(first["records"], json!([]));
@@ -172,9 +192,19 @@ pub(super) async fn check(
         })
         .unwrap();
     assert_eq!(remnants, (0, 0));
-    assert_eq!(call(c, "objects.get", json!({"id": DECOY})).await["title"], "Nisha Rao");
+    assert_eq!(c.call("objects.get", json!({"id":DECOY})).await.unwrap_err().code, Code::NotFound);
+    let decoy: String = c
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT title FROM objects WHERE workspace_id=? AND id=?",
+                [ws, DECOY],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(decoy, "Nisha Rao");
     assert_eq!(call(c, "objects.get", json!({"id": invoice_id})).await, *invoice);
-    assert_eq!(call(c, "objects.get", json!({"id": buyer["id"]})).await, *buyer);
+    assert_eq!(call(c, "money.render", json!({"id":invoice_id})).await, *paper);
     assert_eq!(call(c, "objects.get", json!({"id": local_customer["id"]})).await, local_customer);
     assert_eq!(call(&other, "objects.get", json!({"id": other_customer["id"]})).await, other_customer);
     assert_eq!(

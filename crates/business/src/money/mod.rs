@@ -8,5 +8,6 @@ pub mod machines;
 pub mod paper;
 pub mod payments;
 pub mod reconcile;
+pub(crate) mod recurring;
 pub mod render;
 pub mod reports;

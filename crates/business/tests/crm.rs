@@ -333,7 +333,17 @@ async fn recurring_plans_are_reviewed_and_stay_inert_after_forgetting_the_custom
     ok(&me, "privacy.forget", json!({"subject":cu["id"]})).await;
     assert!(me.call("approvals.answer", answer(&ask)).await.is_err());
     fails(&bot, SAVE, edit, Code::NotFound).await;
-    assert!(get(&me, &cu["id"]).await["archived"].as_bool().unwrap());
+    let retained: String = me
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT fields FROM objects WHERE workspace_id=? AND id=? AND archived_at IS NOT NULL",
+                [me.workspace()?, cu["id"].as_str().unwrap()],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&retained).unwrap(), json!({"name":"Aster Workshop"}));
+    fails(&me, "objects.get", json!({"id":cu["id"]}), Code::NotFound).await;
     fails(&bot, "objects.get", json!({"id":cu["id"]}), Code::NotFound).await;
     fails(&me, "objects.restore", json!({"id":cu["id"]}), Code::NotFound).await;
     k.clock().advance(31 * chausar_kernel::DAY);

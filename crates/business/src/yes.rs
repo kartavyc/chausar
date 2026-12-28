@@ -20,7 +20,11 @@ pub fn stamp(c: &Connection, ws: &str, id: &str) -> Result<Option<Stamp>> {
     type StampRow = (String, String, String, Option<String>, Option<i64>, Option<String>);
     let row: Option<StampRow> = c
         .query_row(
-            "SELECT type, title, fields, state, archived_at, merged_into FROM objects WHERE id=? AND workspace_id=?",
+            &format!(
+                "SELECT type, title, fields, state, archived_at, merged_into FROM objects o
+                      WHERE id=? AND workspace_id=? AND {}",
+                objects::visible_sql("o")
+            ),
             [id, ws],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
         )
@@ -321,6 +325,7 @@ pub async fn forget(c: Ctx, v: Value) -> Result<Vec<Shown>> {
 pub fn records(c: &Connection, ws: &str, ids: &[String], detail: &str) -> Result<Vec<Item>> {
     let mut out = vec![];
     for id in ids {
+        objects::check_not_forgotten(c, ws, id)?;
         let s = stamp(c, ws, id)?;
         out.push(Item {
             id: id.clone(),
@@ -364,6 +369,7 @@ pub fn merged(c: &Connection, ws: &str, into: &str, from: &[String]) -> Result<V
     let mut out = records(c, ws, &[into.to_string()], "kept, its values win")?;
     for f in from.iter().filter(|f| *f != into) {
         out.extend(records(c, ws, std::slice::from_ref(f), "folded in and archived")?);
+        crate::merge::check_links(c, ws, f)?;
         let moving: Vec<String> = crate::merge::pointing(c, ws, f)?.into_iter().map(|p| p.0).collect();
         out.extend(records(c, ws, &moving, "moves over")?);
     }

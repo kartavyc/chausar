@@ -6,7 +6,7 @@ use chausar_kernel::op::parse;
 use chausar_kernel::policy::{self, Question, Rule};
 use chausar_kernel::shown::{Shown, compared, input_in_words};
 use chausar_kernel::{Actor, Autonomy, Code, Ctx, Effect, Error, Facts, Op, Result, Setup};
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -58,41 +58,27 @@ pub fn register(s: &mut Setup) {
     );
 }
 
-fn is_customer(o: &Object) -> bool {
-    matches!(o.type_.as_str(), "customer" | "lead")
+fn is_customer(type_: &str) -> bool {
+    matches!(type_, "customer" | "lead")
 }
 
 pub fn agent_work(c: &Ctx) -> bool {
     matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { reach: Some(_), .. })
 }
 
-pub fn forgotten(db: &Connection, ws: &str, id: &str) -> Result<bool> {
-    Ok(db
-        .prepare_cached(
-            "SELECT 1 FROM object_changes WHERE workspace_id=? AND object_id=? AND kind='forgotten' LIMIT 1",
-        )?
-        .exists(params![ws, id])?)
-}
+pub(crate) use objects::forgotten;
 
 /// Existing callers still use the general record operations. Agent-authored CRM edits use the
 /// review operation, including when a record action or workflow calls the general one by name.
 pub fn check_general(c: &Ctx, db: &Connection, ws: &str, o: &Object) -> Result<()> {
-    if is_customer(o) {
-        if forgotten(db, ws, &o.id)? {
-            return Err(Error::not_found("record", &o.id));
-        }
-        if agent_work(c) {
-            return Err(Error::new(Code::Denied, "The owner reviews each change to a customer or lead.")
-                .recovery("Read the record and use objects.customer_edit."));
-        }
-    }
-    Ok(())
+    objects::check_not_forgotten(db, ws, &o.id)?;
+    check_general_kind(c, &o.type_)
 }
 
-pub fn check_general_link(c: &Ctx, db: &Connection, ws: &str, from: &str, rel: &str) -> Result<()> {
-    let o = objects::load(db, ws, from)?;
-    if is_customer(&o) && types::get(db, ws, &o.type_)?.field(rel).is_some() {
-        check_general(c, db, ws, &o)?;
+pub fn check_general_kind(c: &Ctx, type_: &str) -> Result<()> {
+    if is_customer(type_) && agent_work(c) {
+        return Err(Error::new(Code::Denied, "The owner reviews each change to a customer or lead.")
+            .recovery("Read the record and use objects.customer_edit."));
     }
     Ok(())
 }
@@ -139,8 +125,8 @@ pub fn check_version(o: &Object, version: u32) -> Result<()> {
 }
 
 fn checked(c: &Ctx, db: &Connection, ws: &str, i: &CustomerEdit) -> Result<(Object, Option<String>, Fields)> {
-    let o = objects::load(db, ws, &i.id)?;
-    if !is_customer(&o) || o.archived || o.merged_into.is_some() {
+    let o = objects::load_visible(db, ws, &i.id)?;
+    if !is_customer(&o.type_) || o.archived || o.merged_into.is_some() {
         return Err(Error::not_found("record", &i.id));
     }
     let mut tools = vec![EDIT];
@@ -161,7 +147,7 @@ fn checked(c: &Ctx, db: &Connection, ws: &str, i: &CustomerEdit) -> Result<(Obje
     let t = types::get(db, ws, &o.type_)?;
     objects::refuse_managed(&t, Managed::No)?;
     writers::check(&c.actor, &t, &i.fields, false)?;
-    let fields = objects::checked_patch(db, ws, &t, &i.fields)?;
+    let fields = objects::checked_patch(db, ws, &t, &i.fields, Managed::No)?;
     let stage = i
         .event
         .as_ref()

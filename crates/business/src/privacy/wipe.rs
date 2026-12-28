@@ -102,7 +102,7 @@ fn asked(i: &Erase) -> Result<(Vec<String>, Vec<String>)> {
 fn targets(c: &Connection, ws: &str, ids: &[String], fields: &[String]) -> Result<Vec<Target>> {
     let mut out = Vec::new();
     for id in ids {
-        let o = objects::load(c, ws, id)?;
+        let o = objects::load_visible(c, ws, id)?;
         let t = types::get(c, ws, &o.type_)?;
         objects::refuse_managed(&t, Managed::No)?;
         for k in fields {

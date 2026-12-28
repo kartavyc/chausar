@@ -22,7 +22,7 @@ fn shown(c: &Connection, ws: &str, kind: &FieldKind, v: &Value) -> Option<String
         Value::Null => return None,
         Value::String(s) if s.trim().is_empty() => return None,
         Value::String(s) if matches!(kind, FieldKind::Relation) => {
-            objects::load(c, ws, s).map(|o| o.title).unwrap_or_else(|_| s.clone())
+            objects::load_visible(c, ws, s).map(|o| o.title).unwrap_or_else(|_| s.clone())
         }
         Value::String(s) => s.clone(),
         Value::Bool(b) => if *b { "Yes" } else { "No" }.into(),
@@ -48,7 +48,7 @@ pub fn look(c: &Connection, ws: &str, w: &Watched, today: &str) -> Result<Option
     let mut lines = BTreeMap::new();
     match w.kind.as_str() {
         "record" | "due" => {
-            let Ok(o) = objects::load(c, ws, target) else { return Ok(None) };
+            let Ok(o) = objects::load_visible(c, ws, target) else { return Ok(None) };
             if o.merged_into.is_some() {
                 return Ok(None);
             }

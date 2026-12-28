@@ -97,7 +97,14 @@ pub fn project(tx: &Tx, ws: &str, p: Project, module: &str) -> Result<Projected>
             return Err(Error::invalid(format!("\"{}\" cannot be used as an extra link name.", l.rel)));
         }
         let exists: bool = tx
-            .query_row("SELECT 1 FROM objects WHERE id=? AND workspace_id=?", params![l.to, ws], |_| Ok(true))
+            .query_row(
+                &format!(
+                    "SELECT 1 FROM objects o WHERE id=? AND workspace_id=? AND {}",
+                    objects::visible_sql("o")
+                ),
+                params![l.to, ws],
+                |_| Ok(true),
+            )
             .optional()?
             .unwrap_or(false);
         if !exists {
@@ -133,6 +140,7 @@ pub fn project(tx: &Tx, ws: &str, p: Project, module: &str) -> Result<Projected>
     let body = Value::Object(fields.clone()).to_string();
     let id = match existing {
         Some((id, old_title, old_fields, old_state, archived_at, version)) => {
+            objects::check_not_forgotten(tx, ws, &id)?;
             let old: Map<String, Value> = serde_json::from_str(&old_fields).unwrap_or_default();
             if old_title == title
                 && old == fields

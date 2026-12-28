@@ -299,12 +299,12 @@ async fn erasure_requires_the_last_letter_still_linked_at_approval() {
     assert_eq!(kept["state"], "issued");
     assert_eq!(kept["fields"]["number"], invoice["fields"]["number"]);
     assert_eq!(kept["fields"]["customer"], customer);
-    let buyer = call(&c, "objects.get", json!({"id": customer})).await;
-    assert_eq!(buyer["title"], "Nisha Rao");
-    assert_eq!(buyer["archived"], true);
-    assert!(buyer["fields"]["email"].is_null());
+    assert_eq!(c.call("objects.get", json!({"id": customer})).await.unwrap_err().code, Code::NotFound);
+    let paper = call(&c, "money.render", json!({"id":kept["id"]})).await;
+    assert!(paper["html"].as_str().unwrap().contains("Nisha Rao"));
+    assert!(!paper["html"].as_str().unwrap().contains(EMAIL));
 
-    legacy::check(&c, id.as_str().unwrap(), candidate.as_str().unwrap(), &fresh["id"], &kept, &buyer).await;
+    legacy::check(&c, id.as_str().unwrap(), candidate.as_str().unwrap(), &fresh["id"], &kept, &paper).await;
 
     let other = call(
         &c,

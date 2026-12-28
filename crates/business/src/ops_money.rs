@@ -4,11 +4,13 @@ use crate::money::docs::{self, CreditInput, InvoiceInput, OfferInput, OrderInput
 use crate::money::machines::{OfferEvent, OrderEvent, PaymentEvent, RecurringEvent, RecurringMachine};
 use crate::money::payments::{self, ExpenseInput, PaymentInput, RefundInput};
 use crate::money::reconcile::{self, ConfirmInput, ImportInput};
+use crate::money::recurring::{self, DuePlan};
 use crate::money::reports::{self, Period};
 use crate::money::{calc, render};
 use crate::objects::{self, Object};
+use chausar_kernel::approval::{self, ApprovalState};
 use chausar_kernel::{
-    Actor, Code, Ctx, Dispatch, Effect, Error, Facts, Machine, Money, Op, Receipt, Result, Setup, Tx,
+    Actor, Code, Ctx, Dispatch, Effect, Error, Facts, Machine, Money, Ms, Op, Receipt, Result, Setup, Tx,
 };
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -62,14 +64,6 @@ fn require_plan_version(c: &Ctx, version: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn recurring_party(db: &Connection, ws: &str, id: &str) -> Result<Object> {
-    let customer = objects::load(db, ws, id)?;
-    if customer.merged_into.is_some() || crate::crm::forgotten(db, ws, id)? {
-        return Err(Error::not_found("record", id));
-    }
-    Ok(customer)
-}
-
 pub(crate) fn recurring_target(db: &Connection, ws: &str, id: &str, version: Option<u32>) -> Result<Object> {
     let plan = docs::load_typed(db, ws, id, "recurring_plan")?;
     if plan.archived || plan.merged_into.is_some() {
@@ -79,6 +73,28 @@ pub(crate) fn recurring_target(db: &Connection, ws: &str, id: &str, version: Opt
         crate::crm::check_version(&plan, version)?;
     }
     Ok(plan)
+}
+
+pub(crate) fn recurring_edit_target(
+    db: &Connection,
+    ws: &str,
+    id: &str,
+    version: Option<u32>,
+) -> Result<Object> {
+    let plan = recurring_target(db, ws, id, version)?;
+    docs::document_party(db, ws, &plan)?;
+    Ok(plan)
+}
+
+const RECURRING_RUN: &str = "money.recurring_run";
+
+pub(crate) fn recurring_run_due(c: &Ctx, db: &Connection, ws: &str, now: Ms) -> Result<Vec<DuePlan>> {
+    crate::crm::check_deny(c, db, ws, &[RECURRING_RUN], None)?;
+    let due = recurring::due_plans(db, ws, now)?;
+    for p in &due {
+        crate::crm::check_deny(c, db, ws, &[RECURRING_RUN], Some(&p.plan.id))?;
+    }
+    Ok(due)
 }
 
 pub(crate) fn recurring_event(plan: &Object, event: &str) -> Result<RecurringEvent> {
@@ -474,9 +490,9 @@ pub fn register(st: &mut Setup) {
         let agreed = c.agreed()?;
         c.write(|tx| {
             crate::crm::check_deny(&c, tx, &ws, &["money.recurring_save"], Some(i.id.as_deref().unwrap_or(&i.customer)))?;
-            recurring_party(tx, &ws, &i.customer)?;
+            docs::billing_party(tx, &ws, &i.customer)?;
             if let Some(id) = &i.id {
-                recurring_target(tx, &ws, id, i.version)?;
+                recurring_edit_target(tx, &ws, id, i.version)?;
             }
             let fields = docs::recurring_fields(tx, &ws, &i)?;
             if let Some(agreed) = agreed.as_ref()
@@ -506,9 +522,7 @@ pub fn register(st: &mut Setup) {
                 let plan = recurring_target(tx, &ws, id, i.version)?;
                 let event = recurring_event(&plan, &i.step.event)?;
                 if event == RecurringEvent::Resume {
-                    let customer =
-                        docs::text(&plan.fields, "customer").ok_or_else(|| Error::not_found("record", id))?;
-                    recurring_party(tx, &ws, customer)?;
+                    docs::document_party(tx, &ws, &plan)?;
                 }
                 docs::step::<RecurringMachine>(tx, &ws, id, event, i.step.reason.as_deref())?;
                 objects::load(tx, &ws, id)
@@ -516,12 +530,31 @@ pub fn register(st: &mut Setup) {
         },
     );
     o.add(
-        Op::write("money.recurring_run", "Raise due recurring drafts now")
-            .facts_in(crate::says::of("money.recurring_run"))
-            .shows_or(crate::yes::work::recurring_run),
+        Op::write(RECURRING_RUN, "Raise due recurring drafts now")
+            .facts_in(crate::says::of(RECURRING_RUN))
+            .shows_or(crate::yes::work::recurring_run)
+            .owners_yes("The owner reviews changes to recurring billing.")
+            .fixed_approval(),
         |c: Ctx, _: chausar_kernel::Empty| async move {
-            let ws = c.workspace()?.to_string();
-            let invoices = c.write(|tx| docs::recurring_run(tx, &ws))?;
+            let ws = c.workspace()?;
+            let invoices = c.write(|tx| {
+                let due = recurring_run_due(&c, tx, ws, tx.now)?;
+                if matches!(c.actor, Actor::Agent { .. } | Actor::Workflow { .. }) {
+                    let changed =
+                        || Error::conflict("The recurring billing terms changed. Ask for approval again.");
+                    let approval = approval::get(tx, c.approval().ok_or_else(changed)?)?;
+                    if approval.state != ApprovalState::Approved
+                        || approval.workspace_id != ws
+                        || approval.tool != RECURRING_RUN
+                        || approval.actor != c.actor
+                        || approval.facts.shown.first().and_then(|line| line.digest.as_deref())
+                            != Some(recurring::batch_content(&due).as_str())
+                    {
+                        return Err(changed());
+                    }
+                }
+                recurring::apply_batch(tx, ws, due)
+            })?;
             Ok(Made { invoices })
         },
     );

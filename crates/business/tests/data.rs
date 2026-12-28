@@ -120,16 +120,30 @@ async fn privacy_export_and_forget_keep_only_what_the_law_needs() {
     let issued = call(&c, "money.invoice_issue", json!({"id": inv["id"]})).await;
     let f = call(&c, "privacy.forget", json!({"subject": "asha@example.test"})).await;
     assert!(f["kept"][0]["what"].as_str().unwrap().contains("issued"), "{f}");
-    let stub = call(&c, "objects.get", json!({"id": aid})).await;
-    assert_eq!(stub["fields"], json!({"name": "Asha Rao", "tax_id": "29ZZZZZ9999Z1Z4"}));
+    assert_eq!(c.call("objects.get", json!({"id": aid})).await.unwrap_err().code, Code::NotFound);
+    let (stored, history): (String, String) = c
+        .read(|db| {
+            Ok(db.query_row(
+                "SELECT o.fields, (SELECT json_group_array(kind) FROM object_changes h
+                                   WHERE h.workspace_id=o.workspace_id AND h.object_id=o.id)
+                 FROM objects o WHERE o.workspace_id=? AND o.id=?",
+                [c.workspace()?, aid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&stored).unwrap(),
+        json!({"name": "Asha Rao", "tax_id": "29ZZZZZ9999Z1Z4"})
+    );
+    assert_eq!(serde_json::from_str::<Value>(&history).unwrap(), json!(["forgotten"]));
     let retained = call(&c, "objects.get", json!({"id": inv["id"]})).await;
     assert_eq!(retained["fields"]["customer"], aid);
     assert_eq!(retained["fields"]["number"], issued["fields"]["number"]);
     assert_eq!(c.call("objects.get", json!({"id": contact["id"]})).await.unwrap_err().code, Code::NotFound);
     let unaffected = call(&other, "objects.get", json!({"id": other_contact["id"]})).await;
     assert_eq!(unaffected["fields"], other_contact["fields"]);
-    let h = call(&c, "objects.history", json!({"id": aid})).await;
-    assert_eq!(h.as_array().unwrap().len(), 1, "old values are gone from history");
+    assert_eq!(c.call("objects.history", json!({"id": aid})).await.unwrap_err().code, Code::NotFound);
     assert_eq!(
         call(&c, "objects.query", json!({"type": "customer", "search": "pune", "include_archived": true}))
             .await["total"],

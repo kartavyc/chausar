@@ -60,12 +60,12 @@ impl Look<'_> {
     }
     fn object(&self, id: &str) -> Option<(String, String)> {
         self.db(|db| {
-            if self.c.bound() && crate::crm::forgotten(db, &self.ws, id)? {
-                return Ok(None);
-            }
             Ok(db
                 .query_row(
-                    "SELECT type, title FROM objects WHERE id = ?1 AND workspace_id = ?2",
+                    &format!(
+                        "SELECT type, title FROM objects o WHERE id = ?1 AND workspace_id = ?2 AND {}",
+                        crate::objects::visible_sql("o")
+                    ),
                     [id, &self.ws],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )

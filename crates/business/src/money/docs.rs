@@ -1,4 +1,4 @@
-//! Offers, orders, invoices, credit notes and recurring plans.
+//! Offers, orders, invoices and credit notes.
 //!
 //! Figures are priced once, from lines, and frozen: an order keeps the offer's lines, an invoice
 //! takes its share of the order, and issuing locks it with a number from a per-year series taken in
@@ -6,16 +6,18 @@
 
 use super::calc::{self, Line, LineInput, Totals, Treatment};
 use super::machines::*;
+pub use super::recurring::{
+    Every, RecurringInput, recurring_content, recurring_fields, recurring_run, recurring_save,
+};
 use crate::objects::{self, Fields, Managed, NewObject, Object, Source};
 use crate::util::{self, Place};
 use chausar_kernel::machine::Machine;
 use chausar_kernel::{Code, Error, Money, Ms, Result, Tx};
 use chrono::NaiveDate;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 pub fn m(minor: i64, currency: &str) -> Value {
     json!({"minor": minor, "currency": currency})
@@ -45,7 +47,7 @@ pub fn totals_of(f: &Fields) -> Totals {
 fn treatment_of(f: &Fields) -> Treatment {
     f.get("tax_treatment").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
 }
-fn put_totals(f: &mut Fields, cur: &str, lines: &[Line], t: &Totals, tr: Treatment) -> Result<()> {
+pub(super) fn put_totals(f: &mut Fields, cur: &str, lines: &[Line], t: &Totals, tr: Treatment) -> Result<()> {
     f.insert("currency".into(), json!(cur));
     f.insert("lines".into(), serde_json::to_value(lines)?);
     for (k, v) in [
@@ -61,12 +63,12 @@ fn put_totals(f: &mut Fields, cur: &str, lines: &[Line], t: &Totals, tr: Treatme
     f.insert("tax_lines".into(), serde_json::to_value(&t.tax_lines)?);
     Ok(())
 }
-fn cur_or(place: &Place, c: Option<String>) -> Result<String> {
+pub(super) fn cur_or(place: &Place, c: Option<String>) -> Result<String> {
     let c = c.unwrap_or_else(|| place.currency.clone()).to_uppercase();
     Money::zero(&c)?;
     Ok(c)
 }
-fn default_treatment(lines: &[LineInput], t: Option<Treatment>) -> Treatment {
+pub(super) fn default_treatment(lines: &[LineInput], t: Option<Treatment>) -> Treatment {
     t.unwrap_or(if lines.iter().any(|l| l.tax_bps > 0) { Treatment::Single } else { Treatment::None })
 }
 
@@ -91,7 +93,22 @@ pub fn load_typed(tx: &rusqlite::Connection, ws: &str, id: &str, ty: &str) -> Re
     }
     Ok(o)
 }
-fn src(s: &str) -> Source {
+
+/// A live party for new billing. Historical settlement may use a retained customer reference.
+pub(crate) fn billing_party(c: &Connection, ws: &str, id: &str) -> Result<Object> {
+    let party = objects::load_visible(c, ws, id)?;
+    if party.merged_into.is_some() {
+        return Err(Error::not_found("record", id));
+    }
+    Ok(party)
+}
+
+pub(crate) fn document_party(c: &Connection, ws: &str, doc: &Object) -> Result<Object> {
+    let id = text(&doc.fields, "customer").ok_or_else(|| Error::not_found("record", &doc.id))?;
+    billing_party(c, ws, id)
+}
+
+pub(super) fn src(s: &str) -> Source {
     Source { source: Some(s.into()) }
 }
 
@@ -138,6 +155,7 @@ pub struct OfferInput {
 }
 
 pub fn offer_save(tx: &Tx, ws: &str, i: OfferInput) -> Result<Object> {
+    billing_party(tx, ws, &i.customer)?;
     let place = util::place(tx, ws)?;
     let cur = cur_or(&place, i.currency)?;
     let tr = default_treatment(&i.lines, i.tax_treatment);
@@ -169,6 +187,7 @@ pub fn offer_save(tx: &Tx, ws: &str, i: OfferInput) -> Result<Object> {
 
 pub fn offer_send(tx: &Tx, ws: &str, id: &str) -> Result<Object> {
     let o = load_typed(tx, ws, id, "offer")?;
+    document_party(tx, ws, &o)?;
     if text(&o.fields, "number").is_none() {
         let place = util::place(tx, ws)?;
         let (n, _) = next_number(tx, ws, "OFF", place.day(tx.now), &place)?;
@@ -189,6 +208,7 @@ pub fn offer_send(tx: &Tx, ws: &str, id: &str) -> Result<Object> {
 /// Accepting freezes the offer's lines into a new order.
 pub fn offer_accept(tx: &Tx, ws: &str, id: &str) -> Result<Object> {
     let o = load_typed(tx, ws, id, "offer")?;
+    document_party(tx, ws, &o)?;
     step::<OfferMachine>(tx, ws, id, OfferEvent::Accept, None)?;
     let place = util::place(tx, ws)?;
     let mut f = Fields::new();
@@ -261,6 +281,7 @@ fn order_new(tx: &Tx, ws: &str, place: &Place, mut f: Fields) -> Result<Object> 
 }
 
 pub fn order_create(tx: &Tx, ws: &str, i: OrderInput) -> Result<Object> {
+    billing_party(tx, ws, &i.customer)?;
     let place = util::place(tx, ws)?;
     let cur = cur_or(&place, i.currency)?;
     let tr = default_treatment(&i.lines, i.tax_treatment);
@@ -464,7 +485,9 @@ pub fn invoice_save(tx: &Tx, ws: &str, i: InvoiceInput) -> Result<Object> {
         (None, Some(o)) => text(&o.fields, "customer").unwrap_or_default().to_string(),
         (None, None) => return Err(Error::invalid("Say who the invoice is for.")),
     };
+    billing_party(tx, ws, &customer)?;
     if let Some(o) = &order {
+        document_party(tx, ws, o)?;
         if matches!(o.state.as_deref(), Some("cancelled")) {
             return Err(Error::new(Code::NotAllowedNow, "That order was cancelled."));
         }
@@ -564,6 +587,7 @@ pub fn invoice_issue(
     if o.state.as_deref() != Some("draft") {
         return Err(Error::new(Code::NotAllowedNow, "Only a draft can be issued."));
     }
+    document_party(tx, ws, &o)?;
     let total = minor(&o.fields, "total");
     if total <= 0 {
         return Err(Error::invalid("An invoice needs something to pay."));
@@ -730,206 +754,4 @@ pub fn credit_note(tx: &Tx, ws: &str, i: CreditInput) -> Result<Object> {
 pub fn credits_of(c: &rusqlite::Connection, ws: &str, invoice: &str) -> Result<Vec<Object>> {
     let mut q = c.prepare(&format!("SELECT {} FROM objects WHERE workspace_id=? AND type='credit_note' AND json_extract(fields,'$.invoice')=?", objects::COLS))?;
     Ok(q.query_map(params![ws, invoice], objects::row)?.collect::<rusqlite::Result<_>>()?)
-}
-
-// ---------- recurring plans ----------
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Every {
-    Month,
-    Quarter,
-    Year,
-}
-impl Every {
-    pub fn months(self) -> i32 {
-        match self {
-            Every::Month => 1,
-            Every::Quarter => 3,
-            Every::Year => 12,
-        }
-    }
-}
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct RecurringInput {
-    #[serde(default)]
-    pub id: Option<String>,
-    /// The version read from an existing plan. Required for proposed edits.
-    #[serde(default)]
-    pub version: Option<u32>,
-    pub title: String,
-    pub customer: String,
-    pub lines: Vec<LineInput>,
-    pub every: Every,
-    /// Day of the month to invoice on; a short month uses its last day.
-    #[serde(default)]
-    pub day: Option<u32>,
-    pub starts_on: String,
-    #[serde(default)]
-    pub ends_on: Option<String>,
-    #[serde(default)]
-    pub currency: Option<String>,
-    #[serde(default)]
-    pub tax_treatment: Option<Treatment>,
-    #[serde(default)]
-    pub due_days: Option<i64>,
-    #[serde(default)]
-    pub service: Option<String>,
-}
-
-/// The plan's fields as they will be kept, worked out from what was asked for.
-pub fn recurring_fields(c: &Connection, ws: &str, i: &RecurringInput) -> Result<Fields> {
-    let place = util::place(c, ws)?;
-    let cur = cur_or(&place, i.currency.clone())?;
-    let tr = default_treatment(&i.lines, i.tax_treatment);
-    let (lines, tot) = calc::price(&i.lines, &cur, tr)?;
-    let start = util::parse_date(&i.starts_on)?;
-    let day = i.day.unwrap_or(chrono::Datelike::day(&start)).clamp(1, 31);
-    let mut f = Fields::new();
-    put_totals(&mut f, &cur, &lines, &tot, tr)?;
-    f.insert("title".into(), json!(i.title));
-    f.insert("customer".into(), json!(i.customer));
-    f.insert("every".into(), serde_json::to_value(i.every)?);
-    f.insert("day".into(), json!(day));
-    f.insert("starts_on".into(), json!(util::fmt_date(start)));
-    f.insert("ends_on".into(), json!(i.ends_on));
-    f.insert("due_days".into(), json!(i.due_days.unwrap_or(7)));
-    f.insert("service".into(), json!(i.service));
-    Ok(f)
-}
-pub fn recurring_content(fields: &Fields) -> String {
-    hex::encode(Sha256::digest(Value::Object(fields.clone()).to_string()))
-}
-
-pub fn recurring_save(
-    tx: &Tx,
-    ws: &str,
-    i: RecurringInput,
-    mut f: Fields,
-    approval: Option<&str>,
-) -> Result<Object> {
-    match i.id {
-        None => {
-            // A recovered approval job may already have committed its new plan.
-            let origin = approval.map(|id| format!("approval:{id}"));
-            if let Some(origin) = &origin
-                && let Some(id) = tx
-                    .query_row(
-                        "SELECT id FROM objects WHERE workspace_id=? AND type='recurring_plan' AND origin=?",
-                        params![ws, origin],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .optional()?
-            {
-                return objects::load(tx, ws, &id);
-            }
-            let start = util::parse_date(&i.starts_on)?;
-            let day = f["day"].as_u64().unwrap_or(1) as u32;
-            f.insert("next_on".into(), json!(util::fmt_date(util::add_months(start, 0, day))));
-            objects::create(
-                tx,
-                ws,
-                NewObject { type_: "recurring_plan".into(), fields: f, links: vec![], origin, state: None },
-                &src("money.recurring_save"),
-                Managed::Yes,
-            )
-        }
-        Some(id) => {
-            load_typed(tx, ws, &id, "recurring_plan")?;
-            objects::patch(tx, ws, &id, f, i.version, &src("money.recurring_save"), Managed::Yes)
-        }
-    }
-}
-
-/// Active plans whose next day has come.
-pub fn recurring_due(c: &Connection, ws: &str, now: Ms) -> Result<Vec<Object>> {
-    let today = util::fmt_date(util::place(c, ws)?.day(now));
-    let mut q = c.prepare(&format!(
-        "SELECT {} FROM objects WHERE workspace_id=? AND type='recurring_plan' AND state='active'
-          AND archived_at IS NULL AND merged_into IS NULL AND json_extract(fields,'$.next_on') <= ?
-          AND EXISTS (
-            SELECT 1 FROM objects customer
-             WHERE customer.id=json_extract(objects.fields,'$.customer')
-               AND customer.workspace_id=objects.workspace_id AND customer.merged_into IS NULL
-               AND NOT EXISTS (
-                 SELECT 1 FROM object_changes h WHERE h.object_id=customer.id AND h.kind='forgotten'
-               )
-          )",
-        objects::COLS
-    ))?;
-    Ok(q.query_map(params![ws, today], objects::row)?.collect::<rusqlite::Result<_>>()?)
-}
-/// Raise draft invoices for plans that are due. Never issues: issuing stays the owner's call.
-pub fn recurring_run(tx: &Tx, ws: &str) -> Result<Vec<String>> {
-    let today = util::fmt_date(util::place(tx, ws)?.day(tx.now));
-    let mut made = Vec::new();
-    for p in recurring_due(tx, ws, tx.now)? {
-        let next = util::parse_date(text(&p.fields, "next_on").unwrap_or(&today))?;
-        if let Some(end) = text(&p.fields, "ends_on").map(util::parse_date).transpose()?
-            && next > end
-        {
-            step::<RecurringMachine>(tx, ws, &p.id, RecurringEvent::End, Some("reached its end date"))?;
-            continue;
-        }
-        let period = util::fmt_date(next);
-        let exists: i64 = tx.query_row(
-            "SELECT count(*) FROM objects WHERE workspace_id=? AND type='invoice' AND json_extract(fields,'$.plan')=? AND json_extract(fields,'$.period')=?",
-            params![ws, p.id, period],
-            |r| r.get(0),
-        )?;
-        if exists == 0 {
-            let mut f = Fields::new();
-            for k in [
-                "customer",
-                "lines",
-                "currency",
-                "subtotal",
-                "discount",
-                "taxable",
-                "tax",
-                "total",
-                "tax_treatment",
-                "tax_lines",
-                "due_days",
-            ] {
-                if let Some(v) = p.fields.get(k) {
-                    f.insert(k.into(), v.clone());
-                }
-            }
-            f.insert("plan".into(), json!(p.id));
-            f.insert("period".into(), json!(period));
-            f.insert("supply_date".into(), json!(period));
-            let inv = objects::create(
-                tx,
-                ws,
-                NewObject {
-                    type_: "invoice".into(),
-                    fields: f,
-                    links: vec![],
-                    origin: Some("recurring".into()),
-                    state: None,
-                },
-                &src("money.recurring"),
-                Managed::Yes,
-            )?;
-            made.push(inv.id);
-        }
-        let every: Every = p
-            .fields
-            .get("every")
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
-            .unwrap_or(Every::Month);
-        let day = p.fields.get("day").and_then(Value::as_u64).unwrap_or(1) as u32;
-        let after = util::add_months(next, every.months(), day);
-        objects::patch(
-            tx,
-            ws,
-            &p.id,
-            Map::from_iter([("next_on".into(), json!(util::fmt_date(after)))]),
-            None,
-            &src("money.recurring"),
-            Managed::Yes,
-        )?;
-    }
-    Ok(made)
 }

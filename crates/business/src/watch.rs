@@ -192,7 +192,7 @@ async fn tool_for(c: &Ctx, i: &WatchSave) -> Result<String> {
                     }
                 }
                 _ => {
-                    let o = crate::objects::load(db, &ws, target)?;
+                    let o = crate::objects::load_visible(db, &ws, target)?;
                     if i.kind == "due" {
                         let t = crate::types::get(db, &ws, &o.type_)?;
                         let field = i.field.as_deref().unwrap_or_default();
@@ -674,6 +674,10 @@ pub fn register(s: &mut Setup) {
             let tool = tool_for(&c, &i).await?;
             let id = new_id("wch");
             c.write(|tx| {
+                if matches!(i.kind.as_str(), "record" | "due") {
+                    let target = i.target.as_deref().map(str::trim).unwrap_or_default();
+                    crate::objects::load_visible(tx, &ws, target)?;
+                }
                 let n: i64 = tx.query_row(
                     "SELECT count(*) FROM watches WHERE workspace_id=? AND state!='removed'",
                     [&ws],

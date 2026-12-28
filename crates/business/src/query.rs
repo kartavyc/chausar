@@ -375,18 +375,14 @@ fn where_clause(
     today: NaiveDate,
 ) -> Result<Built> {
     let mut params: Vec<Sql> = vec![Sql::Text(ws.into()), Sql::Text(t.name.clone())];
-    let mut parts =
-        vec!["o.workspace_id = ?".to_string(), "o.type = ?".into(), "o.merged_into IS NULL".into()];
+    let mut parts = vec![
+        "o.workspace_id = ?".to_string(),
+        "o.type = ?".into(),
+        "o.merged_into IS NULL".into(),
+        objects::visible_sql("o"),
+    ];
     if !q.include_archived {
         parts.push("o.archived_at IS NULL".into());
-    } else if matches!(t.name.as_str(), "customer" | "lead" | "person") {
-        // A billing stub stays addressable by the accounting records that need it.
-        parts.push(
-            "(o.archived_at IS NULL OR NOT EXISTS (
-            SELECT 1 FROM object_changes h WHERE h.object_id=o.id AND h.kind='forgotten'
-        ))"
-            .into(),
-        );
     }
     if q.where_.len() > 20 {
         return Err(Error::invalid("Use at most 20 filters."));
@@ -416,7 +412,12 @@ fn where_clause(
                     .ok_or_else(|| Error::invalid(format!("Filter \"{rel}\" by title or state.")))?,
             };
             let cond = condition(&rc, flt, place, today, &mut params)?;
-            parts.push(format!("EXISTS (SELECT 1 FROM object_links l JOIN objects r ON r.id = l.to_id WHERE l.from_id = o.id AND l.rel = '{rel}' AND {cond})"));
+            parts.push(format!(
+                "EXISTS (SELECT 1 FROM object_links l JOIN objects r ON r.id = l.to_id
+                WHERE l.from_id = o.id AND l.workspace_id = o.workspace_id AND r.workspace_id = o.workspace_id
+                AND l.rel = '{rel}' AND {} AND {cond})",
+                objects::visible_sql("r")
+            ));
         } else {
             let cc = col(t, &flt.field, "o")?;
             parts.push(condition(&cc, flt, place, today, &mut params)?);

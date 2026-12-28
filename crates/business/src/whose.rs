@@ -14,7 +14,7 @@
 //! client (connect's `record_belongs`) compares the two; a person's confirmation of a move is kept
 //! there, not here. A record whose memory is missing while it holds something counts as moved.
 
-use crate::objects::Fields;
+use crate::objects::{self, Fields};
 use crate::types::{self, FieldKind};
 use chausar_kernel::rusqlite::{self, Connection, OptionalExtension, params};
 use chausar_kernel::{Result, Tx};
@@ -250,6 +250,9 @@ pub fn note(tx: &Tx, ws: &str, id: &str, how: How) -> Result<()> {
 
 /// Note one record; whether its memory gained a type.
 fn note_one(tx: &Tx, ws: &str, id: &str, how: How) -> Result<bool> {
+    if objects::forgotten(tx, ws, id)? {
+        return Ok(false);
+    }
     let row: Option<(String, String, u32)> = tx
         .query_row(
             "SELECT type, fields, version FROM objects WHERE id=? AND workspace_id=? AND merged_into IS NULL",
@@ -293,8 +296,9 @@ fn note_one(tx: &Tx, ws: &str, id: &str, how: How) -> Result<bool> {
 pub fn note_existing(tx: &Tx) -> Result<usize> {
     let rows: Vec<(String, String)> = {
         let mut q = tx.prepare(&format!(
-            "SELECT o.id, o.workspace_id FROM objects o WHERE o.merged_into IS NULL
-             AND COALESCE((SELECT c.source FROM object_changes c WHERE c.object_id=o.id AND c.kind='whose' ORDER BY c.id DESC LIMIT 1), '') NOT LIKE '{SOURCE}:%'"
+            "SELECT o.id, o.workspace_id FROM objects o WHERE o.merged_into IS NULL AND {}
+             AND COALESCE((SELECT c.source FROM object_changes c WHERE c.object_id=o.id AND c.kind='whose' ORDER BY c.id DESC LIMIT 1), '') NOT LIKE '{SOURCE}:%'",
+            objects::visible_sql("o")
         ))?;
         q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
     };
@@ -338,10 +342,12 @@ pub fn swap(tx: &Tx, id: &str, from: &str, into: &str, how: How) -> Result<bool>
 /// undoing the merge swaps back exactly those.
 pub fn swap_all(tx: &Tx, ws: &str, from: &str, into: &str) -> Result<Vec<String>> {
     let rows: Vec<String> = {
-        let mut q = tx.prepare(
+        let mut q = tx.prepare(&format!(
             "SELECT DISTINCT c.object_id FROM object_changes c JOIN objects o ON o.id=c.object_id
-             WHERE c.workspace_id=? AND c.kind='whose' AND o.merged_into IS NULL AND instr(c.changes, ?) > 0",
-        )?;
+             WHERE c.workspace_id=? AND o.workspace_id=c.workspace_id AND c.kind='whose'
+             AND o.merged_into IS NULL AND instr(c.changes, ?) > 0 AND {}",
+            objects::visible_sql("o")
+        ))?;
         q.query_map(params![ws, format!("\"{from}\"")], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     let mut out = Vec::new();
@@ -355,7 +361,7 @@ pub fn swap_all(tx: &Tx, ws: &str, from: &str, into: &str) -> Result<Vec<String>
 
 /// A record's memory and what it holds now, for every type it points at or pointed at.
 pub fn of(c: &Connection, ws: &str, id: &str) -> Result<Vec<Whose>> {
-    let o = crate::objects::load(c, ws, id)?;
+    let o = objects::load_visible(c, ws, id)?;
     let (held, by_field) = now(c, ws, id, &o.type_, &o.fields)?;
     let mem = remembered(c, id)?.unwrap_or_default();
     let types: BTreeSet<String> = held.keys().cloned().chain(mem.keys().cloned()).collect();

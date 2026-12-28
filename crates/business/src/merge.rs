@@ -47,6 +47,7 @@ pub type Pointing = (String, String, Fields, Vec<String>);
 
 /// Records elsewhere whose fields point at `id`, with the fields that do.
 pub fn pointing(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<Vec<Pointing>> {
+    objects::check_not_forgotten(c, ws, id)?;
     let mut q = c.prepare(
         "SELECT DISTINCT o.id, o.title, o.fields FROM objects o, json_each(o.fields) j WHERE o.workspace_id=?1 AND o.id<>?2 AND o.merged_into IS NULL
          AND (j.value=?2 OR (j.type='array' AND EXISTS (SELECT 1 FROM json_each(j.value) x WHERE x.value=?2)))",
@@ -54,19 +55,29 @@ pub fn pointing(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<Vec<Poin
     let rows: Vec<(String, String, String)> = q
         .query_map(params![ws, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(rows
-        .into_iter()
+    rows.into_iter()
         .map(|(pid, title, raw)| {
-            let f: Fields = serde_json::from_str(&raw).unwrap_or_default();
-            let keys = f.iter().filter(|(_, v)| holds(v, id)).map(|(k, _)| k.clone()).collect();
-            (pid, title, f, keys)
+            objects::check_not_forgotten(c, ws, &pid)?;
+            let fields: Fields = serde_json::from_str(&raw).unwrap_or_default();
+            let keys = fields.iter().filter(|(_, v)| holds(v, id)).map(|(k, _)| k.clone()).collect();
+            Ok((pid, title, fields, keys))
         })
-        .collect())
+        .collect()
 }
 
-fn links_of(c: &rusqlite::Connection, id: &str) -> Result<Vec<(String, String, String)>> {
-    let mut q = c.prepare("SELECT from_id, rel, to_id FROM object_links WHERE from_id=?1 OR to_id=?1 ORDER BY from_id, rel, to_id")?;
-    Ok(q.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
+pub(crate) fn check_links(
+    c: &rusqlite::Connection,
+    ws: &str,
+    id: &str,
+) -> Result<Vec<(String, String, String)>> {
+    let mut q = c.prepare("SELECT from_id, rel, to_id FROM object_links WHERE workspace_id=?1 AND (from_id=?2 OR to_id=?2) ORDER BY from_id, rel, to_id")?;
+    let links: Vec<(String, String, String)> = q
+        .query_map(params![ws, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (from, _, to) in &links {
+        objects::check_not_forgotten(c, ws, if from == id { to } else { from })?;
+    }
+    Ok(links)
 }
 
 fn link_exists(c: &rusqlite::Connection, l: &(String, String, String)) -> Result<bool> {
@@ -81,7 +92,10 @@ fn link_exists(c: &rusqlite::Connection, l: &(String, String, String)) -> Result
 /// and records that pointed at a duplicate move over, and the duplicates are archived pointing at
 /// the kept one, each with a journal for `unmerge`.
 pub fn merge(tx: &Tx, ws: &str, into: &str, from: &[String]) -> Result<Object> {
-    let keep = objects::load(tx, ws, into)?;
+    let keep = objects::load_visible(tx, ws, into)?;
+    if keep.merged_into.is_some() {
+        return Err(Error::new(Code::NotAllowedNow, "One of those records was already merged."));
+    }
     let t = types::get(tx, ws, &keep.type_)?;
     objects::refuse_managed(&t, Managed::No)?;
     let mut fill = Fields::new();
@@ -90,13 +104,14 @@ pub fn merge(tx: &Tx, ws: &str, into: &str, from: &[String]) -> Result<Object> {
         if id == into {
             continue;
         }
-        let o = objects::load(tx, ws, id)?;
+        let o = objects::load_visible(tx, ws, id)?;
         if o.type_ != keep.type_ {
             return Err(Error::invalid("Only records of the same type can be merged."));
         }
         if o.merged_into.is_some() {
             return Err(Error::new(Code::NotAllowedNow, "One of those records was already merged."));
         }
+        check_relation_targets(tx, ws, &t, &o.fields)?;
         let mut filled = Map::new();
         for (k, v) in &o.fields {
             if t.field(k).is_some_and(|f| f.kind != FieldKind::Computed && !f.unique)
@@ -108,7 +123,7 @@ pub fn merge(tx: &Tx, ws: &str, into: &str, from: &[String]) -> Result<Object> {
             }
         }
         // Links: what there was, and which of the kept record's own were there already.
-        let links = links_of(tx, id)?;
+        let links = check_links(tx, ws, id)?;
         let mut already = Vec::new();
         for (f, rel, to) in &links {
             let moved = (
@@ -120,13 +135,23 @@ pub fn merge(tx: &Tx, ws: &str, into: &str, from: &[String]) -> Result<Object> {
                 already.push(json!([moved.0, moved.1, moved.2]));
             }
         }
-        tx.execute("UPDATE OR IGNORE object_links SET from_id=? WHERE from_id=?", params![into, id])?;
-        tx.execute("UPDATE OR IGNORE object_links SET to_id=? WHERE to_id=?", params![into, id])?;
-        tx.execute("DELETE FROM object_links WHERE from_id=? OR to_id=?", params![id, id])?;
+        tx.execute(
+            "UPDATE OR IGNORE object_links SET from_id=? WHERE workspace_id=? AND from_id=?",
+            params![into, ws, id],
+        )?;
+        tx.execute(
+            "UPDATE OR IGNORE object_links SET to_id=? WHERE workspace_id=? AND to_id=?",
+            params![into, ws, id],
+        )?;
+        tx.execute(
+            "DELETE FROM object_links WHERE workspace_id=? AND (from_id=? OR to_id=?)",
+            params![ws, id, id],
+        )?;
         // Records elsewhere that pointed at the duplicate now point at the kept one, with history.
         let mut moved = Vec::new();
         for (pid, _, fields, keys) in pointing(tx, ws, id)? {
-            let pt = types::get(tx, ws, &objects::load(tx, ws, &pid)?.type_)?;
+            let p = objects::load_visible(tx, ws, &pid)?;
+            let pt = types::get(tx, ws, &p.type_)?;
             let mut next = fields.clone();
             let mut diff = Map::new();
             let mut before = Map::new();
@@ -137,16 +162,14 @@ pub fn merge(tx: &Tx, ws: &str, into: &str, from: &[String]) -> Result<Object> {
                 before.insert(k.clone(), json!({"from": b, "to": a}));
                 next.insert(k.clone(), a);
             }
-            let version: u32 =
-                tx.query_row("SELECT version FROM objects WHERE id=?", [&pid], |r| r.get(0))?;
+            check_relation_targets(tx, ws, &pt, &next)?;
             tx.execute(
                 "UPDATE objects SET fields=?, version=?, updated_at=? WHERE id=?",
-                params![Value::Object(next.clone()).to_string(), version + 1, tx.now, pid],
+                params![Value::Object(next.clone()).to_string(), p.version + 1, tx.now, pid],
             )?;
-            let title: String = tx.query_row("SELECT title FROM objects WHERE id=?", [&pid], |r| r.get(0))?;
-            objects::resync(tx, ws, &pt, &pid, &next, &title)?;
+            objects::resync(tx, ws, &pt, &pid, &next, &p.title)?;
             let src = Source { source: Some(format!("merge:{id}:{into}")) };
-            objects::record(tx, ws, &pid, version + 1, "updated", Value::Object(diff), &src)?;
+            objects::record(tx, ws, &pid, p.version + 1, "updated", Value::Object(diff), &src)?;
             whose::swap(tx, &pid, id, into, How::Merged)?;
             tx.emit(NewEvent::new(
                 ws,
@@ -155,7 +178,7 @@ pub fn merge(tx: &Tx, ws: &str, into: &str, from: &[String]) -> Result<Object> {
                 &pid,
                 json!({"type": pt.name, "changed": keys, "source": src.source}),
             ))?;
-            moved.push(json!({"record": pid, "title": title, "fields": before}));
+            moved.push(json!({"record": pid, "title": p.title, "fields": before}));
             moved_records.push(pid);
         }
         tx.execute(
@@ -203,8 +226,9 @@ pub struct Unmerged {
 
 /// The journal of the merge that folded `id` away, if it was merged.
 pub fn journal(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<Option<Value>> {
-    let o = objects::load(c, ws, id)?;
+    let o = objects::load_visible(c, ws, id)?;
     let Some(into) = o.merged_into else { return Ok(None) };
+    objects::load_visible(c, ws, &into)?;
     let raw: Option<String> = c
         .query_row(
             "SELECT changes FROM object_changes WHERE object_id=? AND kind='merged' ORDER BY id DESC LIMIT 1",
@@ -212,9 +236,22 @@ pub fn journal(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<Option<Va
             |r| r.get(0),
         )
         .ok();
-    let j: Value = raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or(Value::Null);
+    let mut j: Value = raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or(Value::Null);
     if j["into"].as_str() != Some(into.as_str()) {
         return Ok(Some(json!({"into": into, "old": true})));
+    }
+    // A record may have been erased after the merge. Its journal entry is no longer actionable
+    // and its saved title must not appear in a later approval.
+    if let Some(moved) = j["moved"].as_array_mut() {
+        for m in moved.iter_mut() {
+            let pid = m["record"].as_str().unwrap_or_default();
+            match objects::load_visible(c, ws, pid) {
+                Ok(p) => m["title"] = json!(p.title),
+                Err(e) if e.code == Code::NotFound => *m = Value::Null,
+                Err(e) => return Err(e),
+            }
+        }
+        moved.retain(|m| !m.is_null());
     }
     Ok(Some(j))
 }
@@ -233,7 +270,7 @@ pub fn unmerge(tx: &Tx, ws: &str, id: &str) -> Result<Unmerged> {
         .recovery("Change the records that should point at it again by hand."));
     }
     let into = j["into"].as_str().unwrap_or_default().to_string();
-    let o = objects::load(tx, ws, id)?;
+    let o = objects::load_visible(tx, ws, id)?;
     let t = types::get(tx, ws, &o.type_)?;
     tx.execute(
         "UPDATE objects SET merged_into=NULL, archived_at=NULL, version=version+1, updated_at=? WHERE id=?",
@@ -247,6 +284,9 @@ pub fn unmerge(tx: &Tx, ws: &str, id: &str) -> Result<Unmerged> {
             l[1].as_str().unwrap_or_default(),
             l[2].as_str().unwrap_or_default(),
         );
+        if !present(tx, ws, f)? || !present(tx, ws, to)? {
+            continue;
+        }
         let mf = if f == id { into.as_str() } else { f };
         let mt = if to == id { into.as_str() } else { to };
         if !already.contains(&json!([mf, rel, mt])) {
@@ -260,12 +300,13 @@ pub fn unmerge(tx: &Tx, ws: &str, id: &str) -> Result<Unmerged> {
             params![ws, f, rel, to, tx.now],
         )?;
     }
+    check_relation_targets(tx, ws, &t, &o.fields)?;
     objects::resync(tx, ws, &t, id, &o.fields, &o.title)?;
     let src = Source { source: Some(format!("unmerge:{id}:{into}")) };
     let (mut back, mut left) = (Vec::new(), Vec::new());
     for m in j["moved"].as_array().into_iter().flatten() {
         let pid = m["record"].as_str().unwrap_or_default();
-        let Ok(p) = objects::load(tx, ws, pid) else { continue };
+        let p = objects::load_visible(tx, ws, pid)?;
         let pt = types::get(tx, ws, &p.type_)?;
         let mut next = p.fields.clone();
         let mut diff = Map::new();
@@ -285,6 +326,7 @@ pub fn unmerge(tx: &Tx, ws: &str, id: &str) -> Result<Unmerged> {
         if diff.is_empty() {
             continue;
         }
+        check_relation_targets(tx, ws, &pt, &next)?;
         tx.execute(
             "UPDATE objects SET fields=?, version=?, updated_at=? WHERE id=?",
             params![Value::Object(next.clone()).to_string(), p.version + 1, tx.now, pid],
@@ -302,12 +344,12 @@ pub fn unmerge(tx: &Tx, ws: &str, id: &str) -> Result<Unmerged> {
         back.push(pid.to_string());
     }
     for r in j["whose"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-        if objects::load(tx, ws, r).is_ok() {
+        if present(tx, ws, r)? {
             whose::swap(tx, r, &into, id, How::Unmerged)?;
         }
     }
     // Gaps it filled in the kept record, where they still hold what it brought.
-    let keep = objects::load(tx, ws, &into)?;
+    let keep = objects::load_visible(tx, ws, &into)?;
     let mut clear = Fields::new();
     for (k, v) in j["filled"].as_object().into_iter().flatten() {
         if keep.fields.get(k) == Some(v) && t.field(k).is_some_and(|f| !f.required) {
@@ -322,4 +364,29 @@ pub fn unmerge(tx: &Tx, ws: &str, id: &str) -> Result<Unmerged> {
     whose::note(tx, ws, id, How::First)?;
     tx.emit(NewEvent::new(ws, "objects", "restored", id, json!({"type": o.type_, "unmerged_from": into})))?;
     Ok(Unmerged { record: objects::load(tx, ws, id)?, back, left })
+}
+
+fn present(c: &rusqlite::Connection, ws: &str, id: &str) -> Result<bool> {
+    match objects::load_visible(c, ws, id) {
+        Ok(_) => Ok(true),
+        Err(e) if e.code == Code::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn check_relation_targets(
+    c: &rusqlite::Connection,
+    ws: &str,
+    t: &types::TypeDef,
+    fields: &Fields,
+) -> Result<()> {
+    for f in t.live_fields().filter(|f| f.kind == FieldKind::Relation) {
+        let Some(value) = fields.get(&f.key) else { continue };
+        for id in
+            value.as_str().into_iter().chain(value.as_array().into_iter().flatten().filter_map(Value::as_str))
+        {
+            objects::check_not_forgotten(c, ws, id)?;
+        }
+    }
+    Ok(())
 }

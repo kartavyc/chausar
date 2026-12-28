@@ -103,10 +103,44 @@ pub fn row(r: &rusqlite::Row) -> rusqlite::Result<Object> {
     })
 }
 
+/// Load stored data for internal callers, including issued money and erasure.
 pub fn load(c: &Connection, ws: &str, id: &str) -> Result<Object> {
     c.query_row(&format!("SELECT {COLS} FROM objects WHERE id=? AND workspace_id=?"), params![id, ws], row)
         .optional()?
         .ok_or_else(|| Error::not_found("record", id))
+}
+
+/// The erasure marker also covers legacy Desk stubs and survives an archive or version change.
+pub(crate) fn visible_sql(alias: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM object_changes h
+                      WHERE h.object_id={alias}.id AND h.workspace_id={alias}.workspace_id AND h.kind='forgotten')"
+    )
+}
+
+pub(crate) fn forgotten(c: &Connection, ws: &str, id: &str) -> Result<bool> {
+    Ok(c.prepare_cached(
+        "SELECT 1 FROM object_changes WHERE workspace_id=? AND object_id=? AND kind='forgotten' LIMIT 1",
+    )?
+    .exists(params![ws, id])?)
+}
+
+pub(crate) fn check_not_forgotten(c: &Connection, ws: &str, id: &str) -> Result<()> {
+    if forgotten(c, ws, id)? {
+        return Err(Error::not_found("record", id));
+    }
+    Ok(())
+}
+
+/// Generic record access. Issued documents and erasure use the raw loader for retained data.
+pub(crate) fn load_visible(c: &Connection, ws: &str, id: &str) -> Result<Object> {
+    c.prepare_cached(&format!(
+        "SELECT {COLS} FROM objects o WHERE id=? AND workspace_id=? AND {}",
+        visible_sql("o")
+    ))?
+    .query_row(params![id, ws], row)
+    .optional()?
+    .ok_or_else(|| Error::not_found("record", id))
 }
 fn lineage_of(c: &Connection, id: &str) -> Result<Map<String, Value>> {
     let raw: String = c.query_row("SELECT lineage FROM objects WHERE id=?", [id], |r| r.get(0))?;
@@ -129,7 +163,7 @@ pub fn present(o: &mut Object, t: &TypeDef, today: NaiveDate) {
 }
 
 pub fn get(c: &Connection, ws: &str, id: &str, links: bool, lineage: bool, now: Ms) -> Result<Object> {
-    let mut o = load(c, ws, id)?;
+    let mut o = load_visible(c, ws, id)?;
     let t = types::get(c, ws, &o.type_)?;
     let place = util::place(c, ws)?;
     present(&mut o, &t, place.day(now));
@@ -143,14 +177,16 @@ pub fn get(c: &Connection, ws: &str, id: &str, links: bool, lineage: bool, now: 
 }
 
 pub fn related(c: &Connection, ws: &str, id: &str, rel: Option<&str>) -> Result<Vec<Link>> {
-    let mut q = c.prepare_cached(
+    load_visible(c, ws, id)?;
+    let visible = visible_sql("o");
+    let mut q = c.prepare_cached(&format!(
         "SELECT l.rel, 'out' AS dir, o.id, o.type, o.title FROM object_links l JOIN objects o ON o.id=l.to_id
-           WHERE l.from_id=?1 AND l.workspace_id=?2 AND (?3 IS NULL OR l.rel=?3)
+           WHERE l.from_id=?1 AND l.workspace_id=?2 AND o.workspace_id=?2 AND (?3 IS NULL OR l.rel=?3) AND {visible}
          UNION ALL
          SELECT l.rel, 'in', o.id, o.type, o.title FROM object_links l JOIN objects o ON o.id=l.from_id
-           WHERE l.to_id=?1 AND l.workspace_id=?2 AND (?3 IS NULL OR l.rel=?3)
+           WHERE l.to_id=?1 AND l.workspace_id=?2 AND o.workspace_id=?2 AND (?3 IS NULL OR l.rel=?3) AND {visible}
          ORDER BY 1, 5",
-    )?;
+    ))?;
     let rows = q.query_map(params![id, ws, rel], |r| {
         Ok(Link { rel: r.get(0)?, direction: r.get(1)?, id: r.get(2)?, type_: r.get(3)?, title: r.get(4)? })
     })?;
@@ -169,6 +205,10 @@ fn not_an_amount(f: &FieldDef, cell: &str, cur: &str) -> Error {
 
 /// Check and normalise one value. `Null` means clear the field.
 pub fn validate(c: &Connection, ws: &str, f: &FieldDef, v: Value) -> Result<Value> {
+    validate_value(c, ws, f, v, Managed::No)
+}
+
+fn validate_value(c: &Connection, ws: &str, f: &FieldDef, v: Value, managed: Managed) -> Result<Value> {
     use FieldKind::*;
     if v.is_null() {
         return Ok(Value::Null);
@@ -298,14 +338,14 @@ pub fn validate(c: &Connection, ws: &str, f: &FieldDef, v: Value) -> Result<Valu
                 }
                 _ => return Err(bad(f, "should point at a record by its id.")),
             };
+            // Money operations handle admission separately. Corrections and settlement of an
+            // already issued document may still need its retained billing record.
+            let visible = if managed == Managed::No { visible_sql("o") } else { "1".into() };
+            let mut target = c.prepare_cached(&format!(
+                "SELECT type FROM objects o WHERE id=? AND workspace_id=? AND merged_into IS NULL AND {visible}"
+            ))?;
             for id in &ids {
-                let t: Option<String> = c
-                    .query_row(
-                        "SELECT type FROM objects WHERE id=? AND workspace_id=? AND merged_into IS NULL",
-                        params![id, ws],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
+                let t: Option<String> = target.query_row(params![id, ws], |r| r.get(0)).optional()?;
                 match t {
                     None => return Err(bad(f, "points at a record that does not exist.")),
                     Some(t) if !f.to.is_empty() && !f.to.contains(&t) => {
@@ -393,6 +433,9 @@ pub(crate) fn resync(tx: &Tx, ws: &str, t: &TypeDef, id: &str, fields: &Fields, 
 }
 /// Index a record again from what is stored now.
 pub(crate) fn reindex(tx: &Tx, ws: &str, id: &str) -> Result<()> {
+    if forgotten(tx, ws, id)? {
+        return unindex(tx, id);
+    }
     let o = load(tx, ws, id)?;
     let t = crate::types::get(tx, ws, &o.type_)?;
     index(tx, id, &o.title, &search_body(&t, &o.fields))
@@ -432,7 +475,7 @@ fn check_unique(tx: &Tx, ws: &str, t: &TypeDef, fields: &Fields, id: &str) -> Re
         let path = types::json_path(&f.key, None);
         let dup: Option<String> = tx
             .query_row(
-                &format!("SELECT id FROM objects WHERE workspace_id=? AND type=? AND json_extract(fields,{path})=json_extract(?, '$') AND id<>? AND merged_into IS NULL AND archived_at IS NULL LIMIT 1"),
+                &format!("SELECT id FROM objects o WHERE workspace_id=? AND type=? AND json_extract(fields,{path})=json_extract(?, '$') AND id<>? AND merged_into IS NULL AND archived_at IS NULL AND {} LIMIT 1", visible_sql("o")),
                 params![ws, t.name, v.to_string(), id],
                 |r| r.get(0),
             )
@@ -511,7 +554,7 @@ pub fn create(tx: &Tx, ws: &str, n: NewObject, src: &Source, managed: Managed) -
     let mut fields = Fields::new();
     for (k, v) in n.fields {
         let f = t.field(&k).ok_or_else(|| unknown_field(&t, &k))?;
-        let v = validate(tx, ws, f, v)?;
+        let v = validate_value(tx, ws, f, v, managed)?;
         if !v.is_null() {
             fields.insert(k, v);
         }
@@ -520,7 +563,7 @@ pub fn create(tx: &Tx, ws: &str, n: NewObject, src: &Source, managed: Managed) -
         if !fields.contains_key(&f.key)
             && let Some(d) = &f.default
         {
-            fields.insert(f.key.clone(), validate(tx, ws, f, d.clone())?);
+            fields.insert(f.key.clone(), validate_value(tx, ws, f, d.clone(), managed)?);
         }
         if f.required && fields.get(&f.key).is_none_or(Value::is_null) {
             return Err(bad(f, "is needed.").recovery(format!("Fill in {}.", f.title)));
@@ -586,12 +629,18 @@ pub(crate) fn unknown_field(t: &TypeDef, k: &str) -> Error {
 }
 
 /// Validate and normalise a patch before either showing or applying it.
-pub(crate) fn checked_patch(c: &Connection, ws: &str, t: &TypeDef, changes: &Fields) -> Result<Fields> {
+pub(crate) fn checked_patch(
+    c: &Connection,
+    ws: &str,
+    t: &TypeDef,
+    changes: &Fields,
+    managed: Managed,
+) -> Result<Fields> {
     changes
         .iter()
         .map(|(k, v)| {
             let f = t.field(k).ok_or_else(|| unknown_field(t, k))?;
-            let v = validate(c, ws, f, v.clone())?;
+            let v = validate_value(c, ws, f, v.clone(), managed)?;
             if f.required && v.is_null() {
                 return Err(bad(f, "is needed and cannot be cleared."));
             }
@@ -610,7 +659,7 @@ pub fn patch(
     src: &Source,
     managed: Managed,
 ) -> Result<Object> {
-    let old = load(tx, ws, id)?;
+    let old = load_visible(tx, ws, id)?;
     let t = types::get(tx, ws, &old.type_)?;
     refuse_managed(&t, managed)?;
     if old.merged_into.is_some() {
@@ -627,7 +676,7 @@ pub fn patch(
     let mut fields = old.fields.clone();
     let mut diff = Map::new();
     let mut changed: Vec<String> = Vec::new();
-    for (k, v) in checked_patch(tx, ws, &t, &changes)? {
+    for (k, v) in checked_patch(tx, ws, &t, &changes, managed)? {
         let before = fields.get(&k).cloned().unwrap_or(Value::Null);
         if before == v {
             continue;
@@ -682,7 +731,7 @@ pub fn move_state(
     event: &str,
     reason: Option<&str>,
 ) -> Result<Object> {
-    let o = load(tx, ws, id)?;
+    let o = load_visible(tx, ws, id)?;
     let t = types::get(tx, ws, &o.type_)?;
     refuse_managed(&t, Managed::No)?;
     let m = t.states.as_ref().ok_or_else(|| Error::invalid(format!("{} have no stages.", t.plural)))?;
@@ -768,8 +817,8 @@ pub fn link(tx: &Tx, ws: &str, from: &str, rel: &str, to: &str, src: &Source) ->
     if !types::valid_key(rel) {
         return Err(Error::invalid("Name the link with lower case letters and underscores."));
     }
-    let a = load(tx, ws, from)?;
-    let b = load(tx, ws, to)?;
+    let a = load_visible(tx, ws, from)?;
+    let b = load_visible(tx, ws, to)?;
     let t = types::get(tx, ws, &a.type_)?;
     if let Some(f) = t.field(rel) {
         if f.kind != FieldKind::Relation {
@@ -806,7 +855,8 @@ pub fn link(tx: &Tx, ws: &str, from: &str, rel: &str, to: &str, src: &Source) ->
 }
 
 pub fn unlink(tx: &Tx, ws: &str, from: &str, rel: &str, to: &str) -> Result<()> {
-    let a = load(tx, ws, from)?;
+    let a = load_visible(tx, ws, from)?;
+    check_not_forgotten(tx, ws, to)?;
     let t = types::get(tx, ws, &a.type_)?;
     if let Some(f) = t.field(rel).filter(|f| f.kind == FieldKind::Relation) {
         let v = match f.cardinality {
@@ -836,10 +886,7 @@ pub fn unlink(tx: &Tx, ws: &str, from: &str, rel: &str, to: &str) -> Result<()> 
 }
 
 pub fn archive(tx: &Tx, ws: &str, id: &str, restore: bool, managed: Managed) -> Result<Object> {
-    let o = load(tx, ws, id)?;
-    if restore && crate::crm::forgotten(tx, ws, id)? {
-        return Err(Error::not_found("record", id));
-    }
+    let o = load_visible(tx, ws, id)?;
     let t = types::get(tx, ws, &o.type_)?;
     refuse_managed(&t, managed)?;
     if restore && o.merged_into.is_some() {
@@ -878,7 +925,7 @@ pub struct Change {
     pub at: Ms,
 }
 pub fn history(c: &Connection, ws: &str, id: &str) -> Result<Vec<Change>> {
-    load(c, ws, id)?;
+    load_visible(c, ws, id)?;
     let mut q = c.prepare_cached("SELECT version, kind, changes, source, actor, at FROM object_changes WHERE object_id=? AND kind<>'whose' ORDER BY id DESC")?;
     let rows = q.query_map([id], |r| {
         Ok(Change {
@@ -896,7 +943,7 @@ pub fn history(c: &Connection, ws: &str, id: &str) -> Result<Vec<Change>> {
 /// How many objects hold a value the new field definition would refuse.
 pub fn incompatible(c: &Connection, ws: &str, type_: &str, f: &FieldDef) -> Result<usize> {
     let path = types::json_path(&f.key, None);
-    let mut q = c.prepare(&format!("SELECT 0, fields -> {path} FROM objects WHERE workspace_id=? AND type=? AND json_type(fields, {path}) IS NOT NULL"))?;
+    let mut q = c.prepare(&format!("SELECT 0, fields -> {path} FROM objects o WHERE workspace_id=? AND type=? AND json_type(fields, {path}) IS NOT NULL AND {}", visible_sql("o")))?;
     let vals: Vec<Option<String>> =
         q.query_map(params![ws, type_], |r| r.get(1))?.collect::<rusqlite::Result<_>>()?;
     let mut bad = 0;
@@ -915,7 +962,8 @@ pub fn backfill(tx: &Tx, ws: &str, t: &TypeDef, key: &str, value: &Value) -> Res
     let v = validate(tx, ws, f, value.clone())?;
     let path = types::json_path(key, None);
     let mut q = tx.prepare(&format!(
-        "SELECT id FROM objects WHERE workspace_id=? AND type=? AND json_extract(fields,{path}) IS NULL"
+        "SELECT id FROM objects o WHERE workspace_id=? AND type=? AND json_extract(fields,{path}) IS NULL AND {}",
+        visible_sql("o"),
     ))?;
     let ids: Vec<String> =
         q.query_map(params![ws, t.name], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
