@@ -178,7 +178,8 @@ pub struct MessagingScope {
     pub seq: i64,
 }
 
-pub struct MessagingScopes(pub fn(&Ctx, &Connection, Option<(&Actor, &str)>) -> Result<Vec<MessagingScope>>);
+type ResolveMessagingScopes = fn(&Ctx, &Connection, Option<(&Actor, &str)>) -> Result<Vec<MessagingScope>>;
+pub struct MessagingScopes(pub ResolveMessagingScopes);
 
 /// Connect supplies a verified Slack delivery, the current account and whether
 /// the owner linked this direct sender. A returned run owns the message in this transaction.
