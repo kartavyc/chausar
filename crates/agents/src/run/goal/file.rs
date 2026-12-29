@@ -1,8 +1,10 @@
 //! A goal can name a file a runtime wrote directly. The Files index can be
 //! absent or behind, so check the live bytes and the name that selected them.
-use super::plain_path;
+use super::{Run, plain_path};
+use crate::{access, agent, only, toolbox};
 use chausar_files::paths::RelPath;
-use chausar_kernel::{Ctx, Home, Result};
+pub(super) use chausar_files::store::reply::goal::Pin as ReplyPin;
+use chausar_kernel::{Actor, Ctx, Home, Result, Role, Tx};
 use sha2::{Digest, Sha256};
 use std::fs::{File, Metadata};
 use std::io::Read;
@@ -104,4 +106,39 @@ impl Revision {
     pub(super) fn current(&self, home: &Home, ws: &str, dir: &str, path: &str) -> bool {
         locate(home, ws, dir, path).as_ref() == Some(&self.stamp)
     }
+}
+
+/// Only the checking run may use its own private writes. No tool or reviewer
+/// receives their bytes, file identity, size or digest through this check.
+pub(super) fn reply(tx: &Tx, c: &Ctx, run: &Run, path: &str) -> Result<Option<ReplyPin>> {
+    let Ok(rel) = RelPath::parse(path) else { return Ok(None) };
+    if !plain_path(path)
+        || rel.is_root()
+        || run.kind != crate::run::RunKind::Chat
+        || !matches!(run.actor, Actor::Owner | Actor::Person { role: Role::Member, .. })
+        || !access::run_is_allowed(tx, run)?
+        || access::limited(tx, &run.workspace_id, &access::of_run(tx, &run.id)?)?
+    {
+        return Ok(None);
+    }
+    let a = agent::in_workspace(tx, &run.workspace_id, &run.agent_id)?;
+    if a.state != agent::AgentState::Active
+        || a.hidden
+        || !plain_path(&a.profile.dir)
+        || !["files.write", "files.read"].iter().all(|name| {
+            only::within(run.tools.as_deref(), name) && toolbox::profile_allows(&a.profile.tools, name)
+        })
+        || locate(c.k.home(), &run.workspace_id, &a.profile.dir, path).is_some()
+    {
+        return Ok(None);
+    }
+    let pin = |p: &RelPath| {
+        chausar_files::store::reply::goal::pin(tx, c, run.turn, &run.conversation_id, &run.actor, p)
+    };
+    if let Ok(local) = RelPath::parse(&a.profile.dir).and_then(|dir| dir.join(path))
+        && let Some(found) = pin(&local)?
+    {
+        return Ok(Some(found));
+    }
+    pin(&rel)
 }

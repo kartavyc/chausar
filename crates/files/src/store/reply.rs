@@ -1,6 +1,7 @@
 //! New direct-chat deliverables exist only on the writer's in-memory SQLite
 //! connection until a successful reply. They cannot be read, exported, backed
 //! up or mistaken for files by the watcher. A restart discards the drafts.
+pub mod goal;
 mod install;
 pub(crate) use install::{recover, retry};
 

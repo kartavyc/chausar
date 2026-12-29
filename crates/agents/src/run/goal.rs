@@ -100,6 +100,7 @@ pub fn set(c: &Ctx, i: RunGoal) -> Result<Run> {
 #[derive(Default)]
 struct Pins {
     files: Vec<(usize, String, file::Revision)>,
+    replies: Vec<(usize, String, file::ReplyPin)>,
     reads: Vec<(usize, [u8; 32])>,
 }
 
@@ -162,7 +163,13 @@ async fn by_code(
                     pins.files.push((index, path.clone(), file));
                     found(true, evidence)
                 }
-                None => found(false, format!("{path} is missing or empty.")),
+                None => match c.write(|tx| file::reply(tx, c, run, path))? {
+                    Some(pin) => {
+                        pins.replies.push((index, path.clone(), pin));
+                        found(true, format!("The file {path} is there"))
+                    }
+                    None => found(false, format!("{path} is missing or empty.")),
+                },
             }
         }
         Check::Op { op, input, path, equals, at_least } => match read(tools, op, input).await {
@@ -202,13 +209,18 @@ fn evidence(c: &Ctx, run: &Run) -> Result<String> {
     );
     let mut steps = vec![];
     for x in calls.iter().rev().take(40).rev() {
-        let o = x.output.as_ref().map(|o| cap(&o.to_string(), 1500)).unwrap_or_default();
         let how = match x.state {
             CallState::Done => "done",
             CallState::Failed => "FAILED",
             CallState::Asked => "WAITING FOR THE OWNER, not done",
             CallState::Lost | CallState::Started => "unknown",
         };
+        // The reviewer needs neither a private write nor its revision identifiers.
+        if chausar_files::store::reply::private_write(&x.name, &x.input) {
+            steps.push(format!("- {} ({how})", x.name));
+            continue;
+        }
+        let o = x.output.as_ref().map(|o| cap(&o.to_string(), 1500)).unwrap_or_default();
         steps.push(format!("- {} ({how}) input {} result {o}", x.name, cap(&x.input.to_string(), 500)));
     }
     // Commands and file changes a runtime did by itself are in the messages, not in the calls.
@@ -447,13 +459,29 @@ pub async fn judge(k: &Kernel, run: &Run, cancel: &CancellationToken) -> Result<
                 }
             }
         }
+        for (index, path, pin) in &pins.replies {
+            if current.actor != run.actor
+                || current.conversation_id != run.conversation_id
+                || file::reply(tx, &c, &current, path)?.as_ref() != Some(pin)
+            {
+                invalidate(&mut report, Some(*index));
+            }
+        }
         if report.reviewer.is_some() && tools.review_reads_revoked(tx)? {
             invalidate(&mut report, None);
         }
         flow::set_json(tx, &run.id, "report", &report)?;
         tx.execute("UPDATE runs SET checks=checks+1 WHERE id=?", [&run.id])?;
         if report.met {
-            return flow::end(tx, &run.id, RunEvent::Finish, Some("Every criterion is met"));
+            let done = flow::end(tx, &run.id, RunEvent::Finish, Some("Every criterion is met"))?;
+            // Delivery is authoritative. Roll back the verdict and completion
+            // together if release could not install a required revision.
+            for (_, _, pin) in pins.replies {
+                if !pin.published(tx)? {
+                    return Err(Error::conflict(super::deliverables::DELIVERY_WARNING));
+                }
+            }
+            return Ok(done);
         }
         let unmet: Vec<String> = report.unmet().map(|f| format!("- {}: {}", f.criterion, f.evidence)).collect();
         if run.checks + 1 < MAX_CHECKS {
