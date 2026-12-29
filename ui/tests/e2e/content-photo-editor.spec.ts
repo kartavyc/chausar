@@ -183,6 +183,7 @@ test("the Studio imports a photo transparently and cancelling a resized preview 
   const ws = await app.workspace("North Studio");
   await page.setViewportSize({ width: 390, height: 844 });
   await app.open(page, "/content", ws);
+  await page.getByRole("button", { name: "More tools" }).click();
   await page.getByRole("button", { name: "Photo editor", exact: true }).click();
   const modal = dialog(page);
   const picker = page.waitForEvent("filechooser");

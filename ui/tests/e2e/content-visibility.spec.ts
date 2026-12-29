@@ -41,6 +41,7 @@ test("imports and pastes saved AI answers, flags disputed facts, exports CSV and
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await app.open(page, "/content", ws);
+  await page.getByRole("button", { name: "More tools" }).click();
   await page.getByRole("button", { name: "AI answer visibility", exact: true }).click();
   await expect(page).toHaveURL(/\/content\/visibility(?:[?#]|$)/);
 

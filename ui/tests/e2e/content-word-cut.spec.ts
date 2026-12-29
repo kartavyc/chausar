@@ -70,6 +70,10 @@ test("cut spoken passages into a separate video with corrected captions, order a
     .toBeGreaterThan(3000);
   await page
     .getByRole("region", { name: "Create content" })
+    .getByRole("button", { name: "More tools" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "More tools" })
     .getByRole("button", { name: "Cut from words", exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: "Cut from words" });

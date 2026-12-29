@@ -65,6 +65,7 @@ test("SEO review keeps each destination separate and skips existing body links",
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   await app.open(page, "/content", ws);
+  await page.getByRole("button", { name: "More tools" }).click();
   await button("SEO link review").click();
   await expect(page).toHaveURL(/\/content\/links(?:[?#]|$)/);
   await pick(page, "Search Console pages", "Pages.csv", pages);

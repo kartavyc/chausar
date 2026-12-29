@@ -1,33 +1,19 @@
 import { SpokenText } from "@/features/chat/spoken-text";
 import { PhotoEditor } from "./photo";
-import { useCreativeTools } from "./creative-tools";
+import type { CreationAccess } from "./navigation";
 import { WordCut } from "./word-cut";
 import { Carousel } from "./carousel";
 import { ExportSet } from "./export-set";
-import {
-  GalleryHorizontalEnd,
-  Image as ImageIcon,
-  Link2,
-  Scissors,
-  SearchCheck,
-  Camera,
-  Clapperboard,
-  Megaphone,
-  Mic,
-  Sparkles,
-  MessagesSquare,
-} from "lucide-react";
+import { Camera, GalleryHorizontalEnd, Clapperboard, Megaphone, MessagesSquare } from "lucide-react";
+import { FormatStudy } from "./format-study";
+import { StudioTools, type Start } from "./studio-tools";
 import { useEffect, useRef, useState } from "react";
-import type { GenKind } from "@/contracts";
-import { asError, useHas, useOp, useWorkspace } from "@/engine";
-import { destinations } from "@/features/connections/catalog";
-import { Add } from "@/features/connections/servers";
+import { asError, useOp, useWorkspace } from "@/engine";
 import { readDraft, useDraftId, writeDraft } from "./draft";
 import { said } from "@/i18n/said";
 import { t } from "@/i18n";
 import { Button, confirm, ErrorNote, Field, Segmented, Select } from "@/kit";
-import { openPanel } from "@/shell/panel";
-import { useCan, useOwner } from "@/shell/role";
+import { useCan } from "@/shell/role";
 import { go, useQueryValue } from "@/shell/router";
 import { BriefForm, channelWord, brandOptions } from "./campaign";
 import { TOPICS, Pick } from "./common";
@@ -39,10 +25,6 @@ import { DesignForm } from "./templates";
 import { VideoForm } from "./video";
 import { WalkthroughForm } from "./walkthrough";
 
-type Start =
-  "photo" | "carousel" | "campaign" | "tour" | "cut" | "video" | { kind: GenKind; provider?: string };
-
-/** Keep the library useful before there are any files, without populating it with examples. */
 type Idea = {
   brand: string;
   photo: string;
@@ -62,11 +44,11 @@ const empty: Idea = {
   theme: "angles",
 };
 
-export function Studio() {
+export function Studio({ access }: { access: CreationAccess }) {
   const key = useDraftId("post");
-  return key ? <WorkspaceStudio key={key} draftKey={key} /> : null;
+  return key ? <WorkspaceStudio key={key} draftKey={key} access={access} /> : null;
 }
-function WorkspaceStudio({ draftKey }: { draftKey: string }) {
+function WorkspaceStudio({ draftKey, access }: { draftKey: string; access: CreationAccess }) {
   const [idea, put] = useState<Idea>(() => {
     const value = readDraft<Idea>(draftKey);
     return value && Object.values(value).every((v) => typeof v === "string") ? { ...empty, ...value } : empty;
@@ -82,39 +64,36 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
 
   const can = useCan();
   const [start, set] = useState<Start | null>(null);
-  const tools = useCreativeTools();
+  const { generate, carousel, project, design, video } = access;
   const [tool, choose] = useQueryValue("tool");
-  const photo = tools.photo && (tool === "photo" || tool === "background");
-  const cut = tools.cut && tool === "cut";
+  const photo = access.photo && (tool === "photo" || tool === "background");
+  const cut = access.cut && tool === "cut";
   const close = () => {
     set(null);
     if (photo || cut) choose(null);
   };
-  const generate = can("content.generate");
-  const carousel = useHas("content.carousel_create") && can("content.carousel_create");
-  const project = can("content.project_save");
-  const design =
-    can("content.design_from_template") &&
-    can("content.templates") &&
-    can("content.presets") &&
-    can("content.brands");
   const post = usePostContext(idea, design);
-  const video = can("content.video_create");
-
-  if (!(generate || project || design || video || tools.photo)) return null;
   return (
-    <section aria-label={t("Create content")} className="mb-6 flex min-w-0 flex-col gap-4">
-      <div className="order-2 flex flex-wrap gap-1 lg:order-none">
-        {tools.photo && (
-          <Button kind="ghost" icon={ImageIcon} onClick={() => set("photo")}>
-            {t("Photo editor")}
+    <section aria-label={t("Create content")} className="@container mb-7 flex min-w-0 flex-col gap-4">
+      {can("content.projects") && can("content.project_get") && <Recent />}
+      <div className="flex flex-wrap items-center gap-2">
+        {design && (
+          <h2 className="mr-auto text-lg font-semibold @max-[30rem]:w-full">{t("Create a post")}</h2>
+        )}
+        {video && (
+          <Button size="sm" icon={Clapperboard} onClick={() => set("video")}>
+            {t("Reel or video")}
           </Button>
         )}
         {carousel && (
-          <Button kind="ghost" icon={GalleryHorizontalEnd} onClick={() => set("carousel")}>
+          <Button size="sm" icon={GalleryHorizontalEnd} onClick={() => set("carousel")}>
             {t("Carousel")}
           </Button>
         )}
+        <StudioTools access={access} start={set} />
+      </div>
+      {design && <Post idea={idea} context={post} edit={(patch) => put((old) => ({ ...old, ...patch }))} />}
+      <div className="flex flex-wrap items-center gap-1 empty:hidden">
         {project && (
           <Button
             kind="ghost"
@@ -125,52 +104,19 @@ function WorkspaceStudio({ draftKey }: { draftKey: string }) {
             {t("Plan a campaign")}
           </Button>
         )}
-        <Button kind="ghost" icon={Link2} onClick={() => go("/content/links")}>
-          {t("SEO link review")}
-        </Button>
-        <Button kind="ghost" icon={SearchCheck} onClick={() => go("/content/visibility")}>
-          {t("AI answer visibility")}
-        </Button>
-        {video && (
-          <Button kind="ghost" icon={Clapperboard} onClick={() => set("video")}>
-            {t("Video editor")}
-          </Button>
-        )}
-        {tools.cut && (
-          <Button kind="ghost" icon={Scissors} onClick={() => set("cut")}>
-            {t("Cut from words")}
-          </Button>
-        )}
-        {project && (
-          <Button kind="ghost" icon={Camera} onClick={() => set("tour")}>
-            {t("Walkthrough")}
-          </Button>
-        )}
-        {generate && (
-          <Button kind="ghost" icon={Mic} onClick={() => set({ kind: "voice" })}>
-            {t("Voiceover")}
-          </Button>
-        )}
-        {generate && (
-          <Button kind="ghost" icon={Sparkles} onClick={() => set({ kind: "image" })}>
-            {t("Make with AI")}
-          </Button>
-        )}
-        {generate && <Connections onMake={() => set({ kind: "video", provider: "higgsfield" })} />}
+        <FormatStudy />
       </div>
-      {design && <Post idea={idea} context={post} edit={(patch) => put((old) => ({ ...old, ...patch }))} />}
-      <div className="order-3 space-y-4">
-        <Recent />
-      </div>
-      {start === "carousel" && <Carousel seed={idea} close={close} />}
-      {start === "campaign" && <BriefForm initial={design ? post.seed : undefined} onClose={close} />}
-      {(photo || (tools.photo && start === "photo")) && (
+      {start === "carousel" && carousel && <Carousel seed={idea} close={close} />}
+      {start === "campaign" && project && (
+        <BriefForm initial={design ? post.seed : undefined} onClose={close} />
+      )}
+      {(photo || (access.photo && start === "photo")) && (
         <PhotoEditor close={close} cutout={tool === "background"} />
       )}
-      {(cut || (tools.cut && start === "cut")) && <WordCut onClose={close} />}
-      {start === "video" && <VideoForm onClose={close} />}
-      {start === "tour" && <WalkthroughForm onClose={close} />}
-      {start && typeof start === "object" && (
+      {(cut || (access.cut && start === "cut")) && <WordCut onClose={close} />}
+      {start === "video" && video && <VideoForm onClose={close} />}
+      {start === "tour" && project && <WalkthroughForm onClose={close} />}
+      {generate && start && typeof start === "object" && (
         <Generate
           initialKind={start.kind}
           initialPrompt={prompt}
@@ -363,7 +309,7 @@ function Post({
   if (!options.length) return null;
   const previewName = message.trim() || workspace.name;
   return (
-    <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[5rem_minmax(0,1fr)_22rem] lg:gap-5">
+    <div className="grid min-w-0 items-start gap-4 @[42rem]:grid-cols-[4.5rem_minmax(0,1fr)_minmax(18rem,34%)] @[52rem]:gap-6">
       <Starts
         selected={template}
         options={options}
@@ -375,8 +321,8 @@ function Post({
         line={extra.trim()}
         brand={brand}
       />
-      <div className="flex min-w-0 flex-col gap-2 lg:self-stretch">
-        <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border border-line bg-inner p-4 [--poster-height:15rem] sm:[--poster-height:23rem] lg:[--poster-height:27rem]">
+      <div className="flex min-w-0 flex-col gap-2 @[42rem]:self-stretch">
+        <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl bg-inner p-4 [--poster-height:15rem] @md:[--poster-height:21rem] @[42rem]:[--poster-height:27rem]">
           {photo && !idea.photo ? (
             <button
               type="button"
@@ -395,7 +341,7 @@ function Post({
           )}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg2">
-          <span>{layout}</span>
+          {size && <span>{channelWord(size.platform)}</span>}
           {size && (
             <span className="nums">
               {size.width} × {size.height} px
@@ -405,7 +351,13 @@ function Post({
       </div>
       <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="mr-auto text-lg font-semibold">{t("Create a post")}</h2>
+          {!seeMore && selected && other.includes(selected) ? (
+            <Button kind="ghost" size="sm" onClick={() => more(true)}>
+              {said(selected.title)}
+            </Button>
+          ) : (
+            <span className="min-w-0 truncate font-medium">{layout}</span>
+          )}
           {other.length > 0 && (
             <Button kind="ghost" size="sm" onClick={() => more(!seeMore)} aria-expanded={seeMore}>
               {t("All layouts")}
@@ -438,11 +390,6 @@ function Post({
               onChange={(template) => edit({ template })}
             />
           </Field>
-        )}
-        {!seeMore && selected && other.includes(selected) && (
-          <Button kind="ghost" size="sm" onClick={() => more(true)}>
-            {said(selected.title)}
-          </Button>
         )}
         {photo && (
           <Pick
@@ -574,60 +521,5 @@ function Post({
         />
       )}
     </div>
-  );
-}
-
-/** Offer actual provider setup, without sending a prompt, uploading files or starting a paid job. */
-function Connections({ onMake }: { onMake: () => void }) {
-  const owner = useOwner();
-  const providers = useOp("content.providers", {}, { topics: [...TOPICS, "connections"] });
-  const h = providers.data?.find((p) => p.id === "higgsfield" && p.kinds.includes("video"));
-  const mcp = useHas("mcp.list");
-  if (!owner) return null;
-  return (
-    <div className="ml-auto flex flex-wrap items-center gap-1 text-sm text-fg2">
-      {providers.error && <ErrorNote error={providers.error} onRetry={() => void providers.refetch()} />}
-      {h?.connector && (
-        <span className="flex flex-wrap items-center gap-2">
-          <Button
-            aria-description={t("Photo to video")}
-            size="sm"
-            onClick={() => (h.connected ? onMake() : openPanel("connector", h.connector!))}
-          >
-            {h.connected ? t("Use Higgsfield") : t("Connect Higgsfield")}
-          </Button>
-        </span>
-      )}
-      {mcp && <Ads />}
-    </div>
-  );
-}
-
-function Ads() {
-  const [open, set] = useState(false);
-  const servers = useOp("mcp.list", {}, { topics: ["mcp_servers"] });
-  const add = useHas("mcp.add");
-  const atria = destinations.find((d) => d.name === "Atria");
-  if (servers.error) return <ErrorNote error={servers.error} onRetry={() => void servers.refetch()} />;
-  if (!atria || !servers.data) return null;
-  const server = servers.data.find(
-    (s) =>
-      s.state !== "removed" &&
-      !s.account_of &&
-      s.transport.kind === "http" &&
-      s.transport.url.replace(/\/$/, "") === atria.url,
-  );
-  if (!server && !add) return null;
-  return (
-    <span className="flex flex-wrap items-center gap-2">
-      <Button
-        aria-description={t("Ad research in chat")}
-        size="sm"
-        onClick={() => (server ? openPanel("mcp", server.id) : set(true))}
-      >
-        {server ? t("Manage Atria") : t("Connect Atria")}
-      </Button>
-      {open && <Add initial={atria} onClose={() => set(false)} />}
-    </span>
   );
 }

@@ -2,7 +2,8 @@ import { WordCut } from "./word-cut";
 import { CompareCuts } from "./compare-cuts";
 import { AssetActions, Download, Player } from "./assets";
 import { AddFiles } from "./imports";
-import { FormatStudy } from "./format-study";
+import { ContentNavigation, useContentView } from "./navigation";
+import { ProjectPreview } from "./starts";
 import { Studio } from "./studio";
 import { ChevronDown } from "lucide-react";
 import { useRef, useState } from "react";
@@ -23,13 +24,12 @@ import {
   Page,
   Row,
   Section,
-  Segmented,
   StateLabel,
   bytes,
   duration,
   toast,
 } from "@/kit";
-import { go, useQueryValue } from "@/shell/router";
+import { go } from "@/shell/router";
 import { Posts, WriteButton } from "../social/screen";
 import { useCan } from "@/shell/role";
 import { Brands } from "./brand";
@@ -43,50 +43,17 @@ import { DesignForm } from "./templates";
 import { GenerationPrice, PriceActions, Spend } from "./spend";
 import { generationWords, projectWords } from "./words";
 
-type View = "studio" | "library" | "projects" | "brand" | "generations" | "posts";
-
 export default function ContentScreen() {
-  const [view, setView] = useQueryValue("view");
-  // Posts are the social piece's; the view is there only once the engine has it.
-  const posting = useHas("social.month");
-  const can = useCan();
-  const studio =
-    can("content.design_from_template") ||
-    can("content.generate") ||
-    can("content.project_save") ||
-    can("content.video_create");
-  const shown: View =
-    view === "projects" || view === "generations" || view === "brand" || (view === "posts" && posting)
-      ? view
-      : view === "library" || !studio
-        ? "library"
-        : "studio";
+  const navigation = useContentView();
+  const { shown } = navigation;
   return (
     <Page
       title={t("Content")}
-      width={shown === "library" || shown === "studio" ? "wide" : undefined}
-      tools={
-        <Segmented
-          label={t("Show")}
-          value={shown}
-          className="h-auto! min-h-8 max-w-full flex-wrap [&_button]:px-1.5 sm:[&_button]:px-2.5"
-          onChange={(v) => setView(v === "studio" ? null : v)}
-          options={[
-            ...(studio ? [{ value: "studio" as const, label: t("Studio") }] : []),
-            { value: "library", label: t("Library") },
-            { value: "projects", label: t("Projects") },
-            { value: "brand", label: t("Brand") },
-            { value: "generations", label: t("Generations") },
-            ...(posting ? [{ value: "posts" as const, label: t("Posts") }] : []),
-          ]}
-        />
-      }
+      width={shown === "studio" || shown === "library" || shown === "posts" ? "wide" : undefined}
+      tools={<ContentNavigation {...navigation} />}
       actions={
         shown === "studio" || shown === "library" ? (
-          <>
-            {shown === "studio" && <FormatStudy />}
-            <AddFiles quiet={shown === "studio"} />
-          </>
+          <AddFiles quiet={shown === "studio"} />
         ) : shown === "projects" ? (
           <MakeNew />
         ) : shown === "generations" ? (
@@ -98,7 +65,7 @@ export default function ContentScreen() {
     >
       {(shown === "studio" || shown === "library") && (
         <>
-          {shown === "studio" && <Studio />}
+          {shown === "studio" && <Studio access={navigation.access} />}
           <Library key={shown} compact={shown === "studio"} />
         </>
       )}
@@ -117,7 +84,7 @@ function Library({ compact }: { compact: boolean }) {
   const [archived, include] = useState(false);
   const [review, compare] = useState<string>();
   const [offset, page] = useState(0);
-  const limit = 30;
+  const limit = compact ? 5 : 30;
   const assets = useOp(
     "content.assets",
     {
@@ -288,31 +255,21 @@ const exportAs: Partial<Record<ProjectSummary["kind"], "png" | "mp4">> = {
   walkthrough: "mp4",
 };
 
-function Preview({ id }: { id: string }) {
-  const a = useOp("content.asset_get", { id });
-  return a.data ? <Thumb asset={a.data.asset} small /> : <div className="size-10 rounded-md bg-inner" />;
-}
-
 function ProjectRow({ p }: { p: ProjectSummary }) {
+  const can = useCan();
   const render = useAction("content.render", {
     onSuccess: () => toast(t("Exporting {title}", { title: p.title })),
   });
   const format = exportAs[p.kind];
   return (
     <Row
-      lead={
-        p.preview_asset_id ? (
-          <Preview id={p.preview_asset_id} />
-        ) : (
-          <div className="size-10 rounded-md bg-inner" />
-        )
-      }
+      lead={<ProjectPreview project={p} />}
       title={p.title}
       sub={`${t(projectKind[p.kind])} · ${t("Version {n}", { n: p.version })}`}
       meta={<StateLabel state={p.state} words={projectWords} />}
-      onOpen={() => go(`/content/projects/${p.id}`)}
+      onOpen={can("content.project_get") ? () => go(`/content/projects/${p.id}`) : undefined}
       actions={
-        format && p.state !== "archived" ? (
+        format && can("content.render") && p.state !== "archived" ? (
           <Button
             size="sm"
             busy={render.isPending}

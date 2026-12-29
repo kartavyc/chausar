@@ -1,4 +1,10 @@
 export const studioContextHi = {
+  "Scheduled posts": "तय पोस्ट",
+  "More tools": "और टूल",
+  "All projects": "सभी प्रोजेक्ट",
+  "Source clip": "मूल क्लिप",
+  "Last export": "पिछला निर्यात",
+  "Reel or video": "रील या वीडियो",
   "Loading the design": "डिज़ाइन लोड हो रहा है",
   Goal: "लक्ष्य",
   "I have a photo for this layout. Leave space for it. No image is attached.":
