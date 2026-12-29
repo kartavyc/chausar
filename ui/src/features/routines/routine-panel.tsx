@@ -1,7 +1,7 @@
 import { Ellipsis, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import type { RoutineRow } from "@/contracts";
-import { useAction, useHas, useHasAll, useOp } from "@/engine";
+import { useAction, useHas, useOp } from "@/engine";
 import { handsLine, notOwners, sentences } from "@/features/workflows/hands";
 import { useNames } from "@/features/workflows/names";
 import { QuestionCard } from "@/features/workflows/question";
@@ -26,7 +26,7 @@ import {
 } from "@/kit";
 import type { PanelProps } from "@/shell/feature";
 import { Panel, closePanel } from "@/shell/panel";
-import { useCan, useMay, useOwner } from "@/shell/role";
+import { useMay, useOwner } from "@/shell/role";
 import { fileWatchMissingNote, fileWatchReason, isFileWatch } from "./file-watch";
 import { Link } from "@/shell/router";
 import { CheckInSummary } from "./check-in-ai";
@@ -38,14 +38,6 @@ import { currentRun, handoffLine, occurrence, routineOrigin } from "./origin";
 import { canReviewReply, RoutineReply } from "./reply";
 import { CheckScriptReview } from "./script-review";
 import { TOPICS, doing, outcomes, states, waits, whenOf } from "./words";
-
-const replyReads = [
-  "conversations.get",
-  "messages.list",
-  "workflows.run_get",
-  "runs.list",
-  "messages.get",
-] as const;
 
 /** One routine: what it does and when, whether it works, and every time it was its turn. */
 export default function RoutinePanel({ id }: PanelProps) {
@@ -173,10 +165,6 @@ function Detail({
   const [reading, setReading] = useState<RoutineRow | null>(null);
   const destination = useReportDestination(r.do);
   const reviewed = useReportDestination(reading?.do ?? r.do);
-  const can = useCan();
-  const canOpen = can("conversations.get");
-  const supportsReplyReads = useHasAll(replyReads);
-  const resolveReply = supportsReplyReads && replyReads.every(can);
   const history = useOp(
     "routines.history",
     { id: r.id, limit: 100 },
@@ -431,14 +419,12 @@ function Detail({
                         {owner && fileWatchReason(r, x)} {routineOrigin(x, names)}
                         {x.run_id && <> · {startPlace(x.started_on)}</>}
                       </span>
-                      <span className="block">
-                        <RunDestination log={x} />
-                      </span>
+                      <RunDestination log={x} showNote={x.agent_step && x.outcome === "done"} />
                       {x.outcome === "skipped"
                         ? t("An earlier run was still open.")
                         : x.outcome === "failed"
                           ? failureNote(x.note)
-                          : x.note}
+                          : !(x.agent_step && x.outcome === "done") && x.note}
                       {x.handoffs?.map((step) => (
                         <span className="block" key={JSON.stringify([step.run_id, step.node_id, step.iter])}>
                           {handoffLine(step)}
@@ -466,19 +452,7 @@ function Detail({
                         </Link>
                       )}
                       {owner && x.run_id && canReviewReply(r, x) && <RoutineReply r={r} runId={x.run_id} />}
-                      {resolveReply &&
-                        "agent_step" in x &&
-                        x.agent_step === true &&
-                        x.outcome !== "nothing_new" &&
-                        x.outcome !== "completed" && <HistoryChat log={x} />}
-                      {canOpen && x.thread_id && (
-                        <Link
-                          className="text-sm text-link hover:underline"
-                          to={`/chat/${encodeURIComponent(x.thread_id)}`}
-                        >
-                          {t("See the conversation")}
-                        </Link>
-                      )}
+                      {(x.agent_step || x.thread_id) && <HistoryChat log={x} />}
                     </div>
                   }
                   showActions

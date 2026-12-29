@@ -480,5 +480,52 @@ async fn a_scheduled_follow_up_keeps_the_actual_report_chat_after_an_edit_and_re
     let unknown = call(&c, "routines.history", id).await;
     assert!(unknown[0]["chat_id"].is_null() && unknown[0]["thread_id"].is_null());
     assert_eq!(unknown[0]["run_id"], log["run_id"]);
+    assert!(unknown[0]["note"].is_null());
+    c.k.shutdown().await;
+}
+
+#[tokio::test]
+async fn removing_the_chat_at_approval_keeps_the_answer_with_the_new_thread() {
+    let model = Scripted::new([answer("Check the new tray.")]);
+    let clock = Clock::manual(testkit::START);
+    let c = open(testkit::temp_home(), clock.clone(), &model).await;
+    call(
+        &c,
+        "permissions.save",
+        json!({"policy":{"title":"Review each question","rule":"ask","scope":{"tools":["agents.ask"]}}}),
+    )
+    .await;
+    let original = call(&c, "conversations.create", json!({"title":"Meera orders"})).await;
+    let (routine, occurrence) = start(&c, original["id"].as_str()).await;
+    testkit::eventually("ask ready for review", || {
+        c.read(|db| {
+            Ok(db
+                .prepare("SELECT 1 FROM workflow_steps WHERE run_id=? AND wait_kind='approval'")?
+                .exists([&occurrence])?)
+        })
+        .unwrap()
+    })
+    .await;
+    let pending = call(&c, "approvals.list", json!({"state":"pending"})).await;
+    let id = &pending[0]["id"];
+    let mut input = pending[0]["input"].clone();
+    assert_eq!(input.as_object_mut().unwrap().remove("conversation_id"), Some(original["id"].clone()));
+    let preview = call(&c, "approvals.preview", json!({"id":id,"input":input})).await;
+    call(&c, "approvals.answer", json!({"id":id,"approve":true,"input":input,"seen":preview["bound"]})).await;
+    finished(&c, &occurrence).await;
+    let chat = thread(&c, &routine, &occurrence).await;
+    let c = open(testkit::power_cut(&c.k).home(&c.k).await, clock, &model).await;
+    let view = call(&c, "workflows.run_get", json!({"id":occurrence})).await;
+    let log = &view["routine_log"];
+    assert_eq!(log["thread_id"], chat);
+    assert!(log["chat_id"].is_null());
+    assert_eq!(log["note"], "Check the new tray.");
+    let step = view["steps"].as_array().unwrap().iter().find(|s| s["node_id"] == "work").unwrap();
+    let ask = call(&c, "runs.get", json!({"id":step["output"]["run_id"]})).await;
+    assert_eq!(ask["conversation_id"], chat);
+    assert_eq!(ask["actor"]["run_id"], occurrence);
+    assert_eq!(ask["actor"]["workflow_id"], routine);
+    assert_eq!(ask["actor"]["step"], "work");
+    assert_eq!(call(&c, "messages.list", json!({"conversation_id":original["id"]})).await, json!([]));
     c.k.shutdown().await;
 }

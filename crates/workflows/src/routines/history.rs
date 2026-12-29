@@ -275,6 +275,10 @@ impl Log {
                 && (threads.reported_in)(db, ws, &self.routine_id, id, &chat)?
             {
                 self.chat_id = Some(chat);
+            } else if self.outcome == LogOutcome::Done {
+                // Without a chat id the kernel cannot check the reader of this
+                // copied answer (for example after the chat has gone away).
+                self.note = None;
             }
         }
         Ok(())

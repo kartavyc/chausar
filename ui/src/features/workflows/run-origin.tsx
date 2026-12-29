@@ -1,6 +1,7 @@
 import type { WorkflowRunView } from "@/contracts";
 import { useOp } from "@/engine";
 import { RunDestination } from "@/features/routines/destination";
+import { WebhookReply } from "@/features/routines/history-chat";
 import { fileWatchRunReason } from "@/features/routines/file-watch";
 import {
   callerConversation,
@@ -76,6 +77,12 @@ export function RunOrigin({ run, names }: { run: WorkflowRunView; names: Names }
       </span>
       {place}
       {log && <RunDestination log={log} />}
+      {!log &&
+        run.cause.source === "webhook" &&
+        run.state === "done" &&
+        run.definition.nodes?.some((node) => node.id === "respond" && node.kind === "agent") && (
+          <WebhookReply key={run.id} run={run} />
+        )}
       {log && can("routines.get") && can("routines.history") && (
         <Link className={link} to={`/routines?open=${encodeURIComponent(log.routine_id)}`}>
           {t("Routine history")}

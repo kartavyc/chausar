@@ -1,24 +1,44 @@
-import type { RoutineAction, RoutineLog } from "@/contracts";
-import { useOp } from "@/engine";
+import type { Conversation, RoutineAction, RoutineLog } from "@/contracts";
+import { useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { useCan } from "@/shell/role";
 
-// Earlier engines only returned the dedicated thread. Never substitute the
-// current routine's destination for an occurrence that has no evidence.
+// A routine may have been edited since the run, or the owner may have
+// changed the ask at approval. Only the occurrence knows where it went.
 export function reportChat(log: RoutineLog) {
-  return "chat_id" in log && typeof log.chat_id === "string" ? log.chat_id : undefined;
+  if (log.thread_id && log.chat_id) return;
+  return log.thread_id || log.chat_id || undefined;
 }
 
-function useChat(id?: string | null) {
+export function readableChat(chat: Conversation, id: string, workspace: string) {
+  return (
+    chat.id === id &&
+    chat.workspace_id === workspace &&
+    chat.agent_access !== "none" &&
+    !chat.origin.startsWith("model-client:")
+  );
+}
+
+export function useReportChat(id?: string | null) {
   const can = useCan();
-  const enabled = !!id && can("conversations.get");
-  const chat = useOp("conversations.get", { id: id ?? "" }, { enabled, topics: ["conversations"] });
-  return enabled && !chat.error && chat.data?.id === id ? chat.data : undefined;
+  const workspace = useWorkspace();
+  const enabled = !!id && can("conversations.get") && can("messages.list");
+  const chat = useOp(
+    "conversations.get",
+    { id: id ?? "" },
+    {
+      enabled,
+      topics: ["conversations", "devices", "workspaces", "agents"],
+    },
+  );
+  return enabled && !chat.error && chat.data && readableChat(chat.data, id, workspace.id)
+    ? chat.data
+    : undefined;
 }
 
 export function useReportDestination(action: RoutineAction) {
   const id = "prompt" in action ? action.conversation_id : null;
-  const chat = useChat(id);
+  const chat = useReportChat(id);
   const label = !("prompt" in action)
     ? undefined
     : !id
@@ -29,17 +49,23 @@ export function useReportDestination(action: RoutineAction) {
   return { id, label, ready: !id || !!chat };
 }
 
-export function RunDestination({ log }: { log: RoutineLog }) {
-  const id = reportChat(log);
-  if (log.thread_id) return <span>{t("Separate routine conversation")}</span>;
-  return id ? <ExistingChat id={id} /> : null;
+export function useOccurrenceChat(log: RoutineLog) {
+  const chat = useReportChat(reportChat(log));
+  return !log.thread_id || (chat?.kind === "work" && chat.routine_run_id === log.run_id) ? chat : undefined;
 }
 
-function ExistingChat({ id }: { id: string }) {
-  const chat = useChat(id);
+export function RunDestination({ log, showNote }: { log: RoutineLog; showNote?: boolean }) {
+  const chat = useOccurrenceChat(log);
+  if (!chat)
+    return log.agent_step && log.outcome === "done" ? <span>{t("Conversation unavailable")}</span> : null;
   return (
-    <span>
-      {chat ? t("Chat · {name}", { name: chat.title || t("The conversation") }) : t("Existing chat")}
-    </span>
+    <>
+      <span className="block">
+        {log.thread_id
+          ? t("Separate routine conversation")
+          : t("Chat · {name}", { name: chat.title || t("The conversation") })}
+      </span>
+      {showNote && log.note}
+    </>
   );
 }
