@@ -43,6 +43,10 @@ impl Desk {
     }
 
     fn focus(&mut self, label: &str) {
+        // Floating agent windows and previews don't publish a desk menu.
+        if !crate::permissions::app_label(label) || crate::dock::is_dock(label) {
+            return;
+        }
         if self.owner.as_deref() != Some(label) {
             self.reset();
             self.owner = Some(label.into());
@@ -259,6 +263,25 @@ mod tests {
         desk.focus("main-2");
         desk.focus("main");
         assert!(!desk.report("main", old, now));
+        assert_eq!(desk.selected(&key, now), None);
+    }
+
+    #[test]
+    fn compact_windows_and_previews_leave_the_last_desk_in_charge() {
+        let now = Instant::now();
+        let mut desk = Desk::default();
+        desk.focus("main-2");
+        let initial = report(&desk, 1, &["Orders"]);
+        let key = initial.entries.as_ref().unwrap()[0].key.clone();
+        assert!(desk.report("main-2", initial, now));
+        let scope = desk.scope("main-2").unwrap();
+        for label in ["compact", &format!("compact-{}", "a".repeat(64)), "preview"] {
+            desk.focus(label);
+            assert!(!desk.report(label, report(&desk, 2, &["Other"]), now));
+            assert_eq!(desk.scope("main-2"), Some(scope));
+            assert_eq!(desk.selected(&key, now), Some("main-2"));
+        }
+        desk.focus("main");
         assert_eq!(desk.selected(&key, now), None);
     }
 
