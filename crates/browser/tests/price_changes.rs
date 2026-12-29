@@ -11,7 +11,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::response::Html;
 use axum::routing::{get, post};
-use chausar_browser::{BrowserModule, chrome, hub::Hub};
+use chausar_browser::{BrowserModule, chrome, hub::Hub, page::eval};
 use chausar_files::FilesModule;
 use chausar_kernel::{Autonomy, Ctx, Kernel, Module, Setup, testkit};
 use serde_json::{Value, json};
@@ -278,12 +278,25 @@ async fn a_changed_basket_that_is_reloaded_is_refused_with_what_changed_and_a_ne
     // What the agent did: changed the basket in another tab, and reloaded the first. Neither step asks.
     bot.call("browser.open", json!({"url": format!("{base}/add40")})).await.unwrap();
     bot.call("browser.reload", json!({"tab": tab})).await.unwrap();
-    let (r, _) = yes_then_rest(&me, &id, &q).await;
-    assert!(shop.orders.lock().unwrap().is_empty(), "{r:?}");
-    let text = format!("{r:?}");
-    assert!(text.contains("changed"), "the answer says it changed: {text}");
-    // It says from what to what: the old total and the new one.
-    assert!(text.contains("500") && text.contains("20,000"), "{text}");
+    let refusal = yes(&me, &id, &q).await.unwrap_err();
+    assert_eq!(refusal.code, chausar_kernel::Code::Conflict);
+    assert!(shop.orders.lock().unwrap().is_empty());
+    let data = refusal.data.unwrap();
+    assert_eq!(data["changed"], "since_seen");
+    let change = data["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|change| change["label"] == "The page says")
+        .expect("the shop's old and new totals");
+    assert!(change["before"].as_str().unwrap().contains("Total Rs 500"), "{change}");
+    assert!(change["after"].as_str().unwrap().contains("Total Rs 20,000"), "{change}");
+
+    // The added-items tab is still in front. Return to the basket for the new review so
+    // Chrome need not deliver the pointer events to a throttled background page.
+    me.call("browser.select_tab", json!({"tab": tab})).await.unwrap();
+    let live = Hub::of(&k).unwrap().live(&tab).unwrap();
+    assert_eq!(eval(&live, "document.visibilityState").await.unwrap(), "visible");
     // Asked again about what the page says now, the owner reads Rs 20,000 and can agree to that.
     let page = bot.call("browser.snapshot", json!({"tab": tab})).await.unwrap();
     let e = bot
@@ -292,6 +305,7 @@ async fn a_changed_basket_that_is_reloaded_is_refused_with_what_changed_and_a_ne
         .unwrap_err();
     let id2 = e.data.unwrap()["approval_id"].as_str().unwrap().to_string();
     let q2 = me.call("approvals.get", json!({"id": id2})).await.unwrap();
+    assert_ne!(q2["facts"]["bound"], q["facts"]["bound"]);
     assert!(said(&q2, "The page says").contains("20,000"), "{}", q2["facts"]["shown"]);
     assert!(q2["facts"]["amount"].is_null());
     yes(&me, &id2, &q2).await.unwrap();
@@ -299,6 +313,49 @@ async fn a_changed_basket_that_is_reloaded_is_refused_with_what_changed_and_a_ne
     Hub::of(&k).unwrap().stop_all().await;
     assert_eq!(done["state"], "done", "{}", done["result"]);
     assert_eq!(shop.orders.lock().unwrap().clone(), vec![(40, 20000)]);
+    k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_failed_read_after_hover_stops_the_approved_order() {
+    let Some(k) = start(Autonomy::WithinLimits, &[]).await else { return };
+    let (base, shop) = serve().await;
+    let url = format!("{base}/cart");
+    let (ws, now) = (testkit::first_workspace(&k), k.now());
+    k.db()
+        .write(|tx| chausar_net::seen::remember(tx, &ws, [url.as_str()].into_iter(), now).map(|_| ()))
+        .unwrap();
+    let (me, bot) = (testkit::owner(&k), testkit::agent(&k, "agent_a"));
+    let (tab, id) = ask(&bot, &url, "Place order").await;
+    let q = me.call("approvals.get", json!({"id": id})).await.unwrap();
+    assert!(said(&q, "The page says").contains("Total Rs 500"));
+
+    // Leave the price and button intact. Only the first read after the pointer arrives
+    // fails, so reusing an earlier reading or trying again would actually submit the form.
+    let live = Hub::of(&k).unwrap().live(&tab).unwrap();
+    eval(
+        &live,
+        r#"window.presses = 0;
+        document.addEventListener('mousedown', () => window.presses++);
+        document.querySelector('button').addEventListener('mousemove', () => {
+            document.createTreeWalker = () => {
+                delete document.createTreeWalker;
+                window.readFailed = true;
+                throw new Error('shop read interrupted');
+            };
+        }, {once: true})"#,
+    )
+    .await
+    .unwrap();
+    yes(&me, &id, &q).await.unwrap();
+    let done = wait_done(&me, &id).await;
+    let observed = eval(&live, "[window.readFailed, window.presses]").await.unwrap();
+    Hub::of(&k).unwrap().stop_all().await;
+    assert_eq!(observed, json!([true, 0]));
+    assert_eq!(done["state"], "failed", "{done}");
+    assert_eq!(done["result"]["code"], "conflict");
+    assert_eq!(done["result"]["message"], "The page could not be read, so nothing was pressed.");
+    assert!(shop.orders.lock().unwrap().is_empty());
     k.shutdown().await;
 }
 
