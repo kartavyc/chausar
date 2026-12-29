@@ -46,7 +46,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-mac-notification-sys = "0.6"
+ring = "0.17"
 # Existing Tauri dependencies. Native password entry keeps input out of the webview.
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSGeometry", "NSData"] }

@@ -31,33 +31,38 @@ export function NoticesPoll() {
   const lang = language();
   const replyTitles = on && previews && !muted;
   const request = { language: lang, ...(replyTitles ? { reply_titles: true } : {}) };
+  const activeSpaces = (spaces.data ?? []).filter((w) => w.state === "active");
   const lists = useQueries({
-    queries: (spaces.data ?? [])
-      .filter((w) => w.state === "active")
-      .map((w) => ({
-        queryKey: ["notices.list", w.id, lang, replyTitles],
-        queryFn: () => engine.call("notices.list", request, { workspace: w.id }),
-        refetchInterval: EVERY,
-        refetchIntervalInBackground: on,
-        enabled: has,
-        meta: {
-          topics: [
-            "approvals",
-            "briefings",
-            "insights",
-            "sites",
-            "tasks",
-            "devices",
-            "agents",
-            "runs",
-            "messages",
-            "providers",
-            "routines",
-          ],
-        },
-      })),
+    queries: activeSpaces.map((w) => ({
+      queryKey: ["notices.list", w.id, lang, replyTitles],
+      queryFn: () => engine.call("notices.list", request, { workspace: w.id }),
+      refetchInterval: EVERY,
+      refetchIntervalInBackground: on,
+      enabled: has,
+      meta: {
+        topics: [
+          "approvals",
+          "briefings",
+          "insights",
+          "sites",
+          "tasks",
+          "devices",
+          "agents",
+          "runs",
+          "messages",
+          "providers",
+          "routines",
+        ],
+      },
+    })),
   });
-  const all: NoticesNow[] = spaces.isSuccess ? lists.flatMap((q) => (q.isSuccess ? [q.data] : [])) : [];
+  const all: NoticesNow[] = spaces.isSuccess
+    ? lists.flatMap((q, i) =>
+        q.isSuccess && q.data.workspace_id === activeSpaces[i]?.id && typeof q.data.quiet === "boolean"
+          ? [q.data]
+          : [],
+      )
+    : [];
   const ready = has && spaces.isSuccess && lists.every((q) => !q.isPending);
   const told = useRef<Set<string> | null>(null);
   const showing = useRef(new Map<string, Notification>());
@@ -158,7 +163,10 @@ function tell(
   if (!note) return;
   note.onclick = () => {
     window.focus();
-    if (showing.get(tag) === note) open();
+    if (showing.get(tag) === note) {
+      showing.delete(tag);
+      if (canNotify()) open();
+    }
     note.close();
   };
   showing.get(tag)?.close();

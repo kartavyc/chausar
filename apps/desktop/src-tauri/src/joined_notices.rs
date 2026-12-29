@@ -5,15 +5,20 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+#[cfg(not(target_os = "macos"))]
+use tauri::Emitter;
+use tauri::{AppHandle, Manager, WebviewWindow};
 use tauri_plugin_notification::NotificationExt;
 
 const LEASE: Duration = Duration::from_secs(45);
+#[cfg(not(target_os = "macos"))]
 const MARKER: &str = "chausar_joined_notice";
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Kind {
+    Takeover,
+    RoutineFailed,
     AgentDone,
     AgentHelp,
     Assigned,
@@ -25,6 +30,10 @@ enum Kind {
 impl Kind {
     fn title(self, hindi: bool) -> &'static str {
         match (self, hindi) {
+            (Self::Takeover, false) => "An agent needs you to take over a tab.",
+            (Self::Takeover, true) => "एक एजेंट को टैब का नियंत्रण लेने के लिए आपकी ज़रूरत है।",
+            (Self::RoutineFailed, false) => "A routine could not finish",
+            (Self::RoutineFailed, true) => "नियमित काम पूरा नहीं हुआ",
             (Self::AgentDone, false) => "Work finished",
             (Self::AgentDone, true) => "काम पूरा हुआ",
             (Self::AgentHelp, false) => "Work needs your help",
@@ -52,6 +61,8 @@ struct Entry {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
+    origin: String,
+    workspace: String,
     scope: String,
     quiet: bool,
     hindi: bool,
@@ -64,7 +75,9 @@ fn fingerprint(s: &str) -> bool {
 
 impl Snapshot {
     fn valid(&self) -> bool {
-        fingerprint(&self.scope)
+        fingerprint(&self.origin)
+            && fingerprint(&self.workspace)
+            && fingerprint(&self.scope)
             && self.entries.len() <= 64
             && self.entries.iter().all(|entry| {
                 fingerprint(&entry.id)
@@ -186,6 +199,7 @@ impl Book {
         Ok(changes)
     }
 
+    #[cfg(any(not(target_os = "macos"), test))]
     fn click(&mut self, notification: i32, now: Instant) -> Option<()> {
         let active = self.active.as_mut().filter(|s| s.live(now))?;
         let click = Click { scope: active.scope.clone()?, id: active.shown.remove(&notification)? };
@@ -261,6 +275,15 @@ pub fn update_joined_notices(
     let preferences = crate::notify::current(app);
     let state = window.state::<Notices>();
     let mut book = state.0.lock().map_err(|_| "session")?;
+    #[cfg(target_os = "macos")]
+    let route = snapshot.as_ref().map(|s| {
+        (
+            s.origin.clone(),
+            s.workspace.clone(),
+            s.scope.clone(),
+            s.entries.iter().map(|e| e.id.clone()).collect::<HashSet<_>>(),
+        )
+    });
     let changes = book.update(
         number,
         snapshot,
@@ -268,6 +291,13 @@ pub fn update_joined_notices(
         preferences.enabled,
         preferences.allows(crate::notify::now()),
     )?;
+    #[cfg(target_os = "macos")]
+    if let Some((origin, workspace, scope, current)) = &route {
+        crate::notify::mac::retire(app, |target| {
+            matches!(target, crate::notify::Click::Joined { origin: o, workspace: w, scope: s, id }
+                if o == origin && w == workspace && s == scope && !current.contains(id))
+        });
+    }
     withdraw(app, changes.withdraw);
     for (id, kind, hindi) in changes.deliver {
         let body = if hindi {
@@ -275,7 +305,27 @@ pub fn update_joined_notices(
         } else {
             "Open Chausar to see the update."
         };
-        let (title, body) = preferences.text(kind.title(hindi), body);
+        let title = kind.title(hindi);
+        #[cfg(not(target_os = "macos"))]
+        let (title, body) = preferences.text(title, body);
+        #[cfg(target_os = "macos")]
+        if let Some((origin, workspace, scope, _)) = &route
+            && let Some(key) = book.active.as_ref().and_then(|s| s.shown.get(&id))
+        {
+            crate::notify::mac::show(
+                app,
+                title,
+                body,
+                Some(crate::notify::Click::Joined {
+                    origin: origin.clone(),
+                    workspace: workspace.clone(),
+                    scope: scope.clone(),
+                    id: key.clone(),
+                }),
+                false,
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
         let _ = app.notification().builder().id(id).extra(MARKER, true).title(title).body(body).show();
     }
     Ok(())
@@ -290,6 +340,7 @@ pub fn take_joined_notice(window: WebviewWindow, number: u32) -> Option<Click> {
     window.state::<Notices>().0.lock().ok()?.take(number, Instant::now())
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn listen(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.notification().on_action(move |action| {
@@ -321,6 +372,8 @@ mod tests {
 
     fn snapshot(scope: char, things: &[char]) -> Option<Snapshot> {
         Some(Snapshot {
+            origin: "a".repeat(64),
+            workspace: "b".repeat(64),
             scope: scope.to_string().repeat(64),
             quiet: false,
             hindi: false,
@@ -400,6 +453,7 @@ mod tests {
     #[test]
     fn bridge_payload_rejects_freeform_text_and_routes() {
         let good = serde_json::json!({
+            "origin": "a".repeat(64), "workspace": "b".repeat(64),
             "scope": "1".repeat(64), "quiet": false, "hindi": true,
             "entries": [{"id": "2".repeat(64), "things": ["3".repeat(64)], "kind": "agent_done"}]
         });

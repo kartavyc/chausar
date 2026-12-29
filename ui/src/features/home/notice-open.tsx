@@ -1,120 +1,206 @@
-// A notification can outlive a sign-in, its workspace or the request itself.
-// The notification carries no route. Open only a currently visible item in the
-// original space, on the same server, using the current account's permissions.
+// No activation grants access. A retry repeats only the live checks, and only
+// while this window still belongs to the same reader and workspace.
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import type { NoticeLine } from "@/contracts";
-import { opQuery, useChosenWorkspace, useCurrentServer, useEngine, useWorkspace } from "@/engine";
-import { currentServer, servers } from "@/engine/servers";
+import {
+  useChosenWorkspace,
+  useCurrentServer,
+  useEngine,
+  useHas,
+  useHasAll,
+  useWorkspace,
+  workspaceHere,
+} from "@/engine";
+import { currentServer, savedUnchanged, servers } from "@/engine/servers";
+import { openComputerAgents } from "@/features/agents/open-computer";
 import { t } from "@/i18n";
 import { toast } from "@/kit";
 import { go } from "@/shell/router";
-import { destination } from "./notice-destination";
+import { type Click, isClick, resolveNotice, sourceServer } from "./notice-access";
 
-type Click = Pick<NoticeLine, "key" | "kind" | "at"> & { workspace_id: string; revision: string };
+export { clickFor } from "./notice-access";
 
-export function clickFor(workspace_id: string, n: NoticeLine): Click {
-  return { workspace_id, key: n.key, kind: n.kind, revision: n.things[0] ?? "", at: n.at };
-}
+type Desktop = {
+  core?: { invoke: (command: string) => Promise<unknown> };
+  window?: { getCurrentWindow?: () => { label: string } };
+};
+const bridge = () => window.__TAURI__ as Desktop | undefined;
+const allowed = async () => (await bridge()?.core?.invoke("notice_open_allowed")) === true;
+const fallback = "notice-open";
 
-function isClick(value: unknown): value is Click {
-  if (!value || typeof value !== "object") return false;
-  const c = value as Partial<Click>;
-  return (
-    typeof c.workspace_id === "string" &&
-    typeof c.kind === "string" &&
-    typeof c.key === "string" &&
-    typeof c.revision === "string" &&
-    Number.isSafeInteger(c.at)
-  );
-}
+// A deliberate switch remounts EngineProvider. Retain only the opaque
+// receipt, once, in this window. No route goes in storage or history.
+let switching: { target: Click; server: string; until: number } | undefined;
 
 export function useOpenNotice() {
   const client = useQueryClient();
   const engine = useEngine();
   const server = useCurrentServer();
   const here = useWorkspace().id;
+  const home = useHas("approvals.list");
+  const chat = useHasAll(["conversations.list", "messages.list", "messages.send"]);
   const [, choose] = useChosenWorkspace();
   const serial = useRef(0);
   const live = useRef(false);
   useLayoutEffect(() => {
     live.current = true;
     serial.current++;
+    const invalidate = () => {
+      serial.current++;
+    };
+    const stop = engine.onReset(invalidate);
+    window.addEventListener("pagehide", invalidate);
     return () => {
+      stop();
+      window.removeEventListener("pagehide", invalidate);
       live.current = false;
     };
-  }, []);
+  }, [engine, here]);
   return useCallback(
     async (target: Click) => {
       const id = ++serial.current;
+      const native = "source" in target;
       const active = () => {
         const now = currentServer(servers.get());
-        return live.current && serial.current === id && now?.url === server.url && now.token === server.token;
+        return (
+          live.current &&
+          serial.current === id &&
+          now?.id === server.id &&
+          now.url === server.url &&
+          now.token === server.token &&
+          workspaceHere(server.id) === here &&
+          (!native || savedUnchanged(servers.get()))
+        );
       };
       if (!active()) return;
-      if (
-        window.__TAURI__ &&
-        (window.__CHAUSAR__?.url !== server.url || window.__CHAUSAR__.token !== server.token)
-      ) {
-        toast(t("This notice came from this computer. Switch back to its server to see your work."));
-        return;
-      }
-      if (window.__TAURI__ && target.kind === "computer" && !target.workspace_id) {
-        go("/settings/computer");
-        return;
-      }
-      const ws = target.workspace_id;
-      const unavailable = () => toast(t("This update is no longer available. Check Home for current work."));
-      if (!ws) return;
-      try {
-        const spaces = await client.fetchQuery({
-          ...opQuery(engine, null, "workspaces.list", {}),
-          staleTime: 0,
-          retry: false,
-        });
+      const unavailable = () => {
         if (!active()) return;
-        if (!spaces.some((w) => w.id === ws && w.state === "active")) return unavailable();
-        // A delivered briefing is consumed before the notice is shown. It
-        // always opens Home and cannot choose a record or launch an action.
-        let to: string | undefined = "/";
-        if (target.kind !== "briefing") {
-          const list = await engine.call("notices.list", {}, { workspace: ws });
+        toast({
+          title: home
+            ? t("This update is no longer available. Check Home for current work.")
+            : t("This update is no longer available."),
+          about_key: fallback,
+          action:
+            home || chat
+              ? {
+                  label: home ? t("Home") : t("All chats"),
+                  run: () => {
+                    if (active()) go(home ? "/" : "/chat");
+                  },
+                }
+              : undefined,
+        });
+      };
+      const local = window.__CHAUSAR__;
+      const host = local?.url === server.url && local.token === server.token;
+      const check = async (retry: boolean) => {
+        if (!active()) return;
+        try {
+          if (native) {
+            if (target.source === "unavailable" || !local || !(await allowed())) return unavailable();
+            const original = await sourceServer(target, servers.get().servers, local);
+            if (!active()) return;
+            if (!original) return unavailable();
+            if (original.id !== server.id) {
+              if (original.login || server.login) return unavailable();
+              toast({
+                title: t("This update is on another server."),
+                about_key: fallback,
+                action: {
+                  label: t("Switch server"),
+                  run: () => {
+                    if (!active()) return;
+                    switching = { target, server: original.id, until: Date.now() + 30_000 };
+                    if (!openComputerAgents({ server, workspace: here }, original)) {
+                      switching = undefined;
+                      unavailable();
+                    }
+                  },
+                },
+              });
+              return;
+            }
+          } else if (window.__TAURI__ && !host) {
+            toast(t("This notice came from this computer. Switch back to its server to see your work."));
+            return;
+          }
+          if (engine.status.state !== "online") throw Object.assign(new Error(), { code: "unavailable" });
+          const signal = AbortSignal.timeout(10_000);
+          const valid = () => active() && engine.status.state === "online" && !signal.aborted;
+          if (
+            host &&
+            window.__TAURI__ &&
+            (native ? target.source === "computer" : target.kind === "computer" && !target.workspace_id)
+          ) {
+            const me = await engine.call("people.me", {}, { workspace: here, signal });
+            if (me.host_owner && (!native || (await allowed())) && valid()) go("/settings/computer");
+            else unavailable();
+            return;
+          }
+          const result = await resolveNotice(target, {
+            engine,
+            signal,
+            active: valid,
+            desktop: !!window.__TAURI__,
+            local: host,
+          });
+          if (!result || (native && !(await allowed())) || !valid()) return unavailable();
+          // Gate must see the same active list before switching to a newly
+          // available workspace. It otherwise defaults to its first row.
+          client.setQueryData(["workspaces.list", null, {}], result.spaces);
+          if (result.workspace !== here) choose(result.workspace);
+          go(result.path);
+        } catch (error) {
           if (!active()) return;
-          const fresh = list.list.find(
-            (n) =>
-              n.key === target.key &&
-              n.kind === target.kind &&
-              n.at === target.at &&
-              n.things[0] === target.revision,
-          );
-          to = list.workspace_id === ws && fresh ? destination(fresh) : undefined;
+          const code = (error as { code?: string })?.code;
+          if (
+            engine.status.state === "denied" ||
+            !retry ||
+            !(code === "unavailable" || code === "timeout" || engine.status.state === "connecting")
+          )
+            return unavailable();
+          let used = false;
+          toast({
+            title: t("Could not check this update. Reconnect and open Home."),
+            about_key: fallback,
+            stay: true,
+            action: {
+              label: t("Try again"),
+              run: () => {
+                if (used || !active()) return;
+                used = true;
+                void check(false);
+              },
+            },
+          });
         }
-        if (!to) return unavailable();
-        if (ws !== here) choose(ws);
-        go(to);
-      } catch {
-        if (active()) toast(t("Could not check this update. Reconnect and open Home."));
-      }
+      };
+      await check(true);
     },
-    [client, engine, server, here, choose],
+    [client, engine, server, here, home, chat, choose],
   );
 }
 
-type Desktop = { core?: { invoke: (command: string) => Promise<unknown> } };
-
 export function DesktopNoticeClicks() {
   const open = useOpenNotice();
+  const server = useCurrentServer();
+  const latest = useRef(open);
+  useLayoutEffect(() => {
+    latest.current = open;
+  }, [open]);
   useEffect(() => {
     const listen = window.__TAURI__?.event?.listen;
-    const invoke = (window.__TAURI__ as Desktop)?.core?.invoke;
-    if (!listen || !invoke) return;
+    const desktop = bridge();
+    const invoke = desktop?.core?.invoke;
+    const label = desktop?.window?.getCurrentWindow?.().label;
+    if (!listen || !invoke || (label && label !== "main")) return;
     let disposed = false;
     let off: (() => void) | undefined;
     const receive = async () => {
       if (disposed) return;
       try {
         const click = await invoke("take_notice");
-        if (!disposed && isClick(click)) await open(click);
+        if (!disposed && isClick(click)) await latest.current(click);
       } catch {
         // Older desktop shells only support simple navigation.
       }
@@ -123,13 +209,18 @@ export function DesktopNoticeClicks() {
       .then((stop) => {
         if (disposed) return stop();
         off = stop;
+        window.addEventListener("focus", receive);
+        const held = switching;
+        switching = undefined;
+        if (held?.server === server.id && held.until >= Date.now()) void latest.current(held.target);
         void receive();
       })
       .catch(() => {});
     return () => {
       disposed = true;
+      window.removeEventListener("focus", receive);
       off?.();
     };
-  }, [open]);
+  }, [server.id]);
   return null;
 }

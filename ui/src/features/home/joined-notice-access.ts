@@ -1,11 +1,28 @@
-import type { NoticeLine, Workspace } from "@/contracts";
+import type { Conversation, NoticeLine, Workspace } from "@/contracts";
 import type { Engine } from "@/engine";
+import { takeoverNotices } from "./takeover-notices";
 import { destination } from "./notice-destination";
 
-const kinds = ["agent_done", "agent_help", "assigned", "needs_you", "enquiries", "watch"] as const;
+const kinds = [
+  "takeover",
+  "routine_failed",
+  "agent_done",
+  "agent_help",
+  "assigned",
+  "needs_you",
+  "enquiries",
+  "watch",
+] as const;
 type Kind = (typeof kinds)[number];
 type Entry = { id: string; things: string[]; kind: Kind };
-export type JoinedSnapshot = { scope: string; quiet: boolean; hindi: boolean; entries: Entry[] };
+export type JoinedSnapshot = {
+  origin: string;
+  workspace: string;
+  scope: string;
+  quiet: boolean;
+  hindi: boolean;
+  entries: Entry[];
+};
 type JoinedClick = { scope: string; id: string };
 type WorkspaceIdentity = Pick<Workspace, "id" | "created_at">;
 
@@ -13,25 +30,45 @@ type Read = {
   engine: Pick<Engine, "call" | "link">;
   workspace: WorkspaceIdentity;
   hindi: boolean;
+  local?: boolean;
   active: () => boolean;
   signal: AbortSignal;
 };
 
-async function fingerprint(parts: unknown[]) {
+export async function fingerprint(parts: unknown[]) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(parts)));
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+export const noticeWorkspace = (w: WorkspaceIdentity) =>
+  fingerprint(["notice-workspace", w.id, w.created_at]);
+export const noticeOrigin = (link: Engine["link"]) => fingerprint(["notice-login", link.url, link.token]);
+
+export function accessibleChat(chat: Conversation, room: string, ws: string) {
+  return (
+    chat.id === room &&
+    chat.workspace_id === ws &&
+    chat.state === "open" &&
+    (!chat.channel_state || chat.channel_state === "open") &&
+    chat.agent_access !== "none" &&
+    (chat.alerts_paused_until == null ||
+      (chat.alerts_paused_until > 0 && chat.alerts_paused_until <= Date.now()))
+  );
+}
+
 function openable(line: NoticeLine): { kind: Kind; to: string } | null {
   const kind = kinds.find((kind) => kind === line.kind);
-  const to = kind && destination(line);
+  const to = kind === "takeover" ? line.path : kind && destination(line);
   if (!kind || !to || !line.key || !Number.isSafeInteger(line.at) || !line.things.length) return null;
   return { kind, to };
 }
 
 // Use the live authenticated connection directly. A cached workspace, permission or notice list
 // cannot authorize either a native alert or navigation after a click.
-async function readJoined({ engine, workspace, hindi, active, signal }: Read, expected?: JoinedClick) {
+async function readJoined(
+  { engine, workspace, hindi, active, signal, local = false }: Read,
+  expected?: JoinedClick,
+) {
   const valid = () => !signal.aborted && active();
   if (!valid()) return null;
   const ws = workspace.id;
@@ -42,8 +79,7 @@ async function readJoined({ engine, workspace, hindi, active, signal }: Read, ex
   ]);
   if (
     !valid() ||
-    me.host_owner ||
-    !me.device_id ||
+    (local ? !me.host_owner : me.host_owner || !me.device_id) ||
     (me.workspaces && !me.workspaces.includes(ws)) ||
     (me.may && !me.may.includes("notices.list")) ||
     !spaces.some((w) => w.id === ws && w.created_at === workspace.created_at && w.state === "active")
@@ -53,15 +89,21 @@ async function readJoined({ engine, workspace, hindi, active, signal }: Read, ex
   const scope = await fingerprint([
     "joined-notice-scope",
     engine.link.url,
-    me.device_id,
+    local ? "local-owner" : me.device_id,
     ws,
     workspace.created_at,
   ]);
   if (!valid() || (expected && expected.scope !== scope)) return null;
+  // Only the local owner needs this extra source. Local work alerts already
+  // belong to the engine supervisor, even with several windows open.
+  const requests = local ? await takeoverNotices(engine, options) : undefined;
+  if (!valid()) return null;
+  if (requests && !requests.length) return { scope, quiet: false, hindi, rows: [] };
   const snapshot = await engine.call("notices.list", { language: hindi ? "hi" : "en" }, options);
   if (!valid() || snapshot.workspace_id !== ws || typeof snapshot.quiet !== "boolean") return null;
+  const lines = requests ?? snapshot.list.filter((line) => line.kind !== "takeover");
   const rows = await Promise.all(
-    snapshot.list
+    lines
       .flatMap((line) => {
         const target = openable(line);
         return target ? [{ line, ...target }] : [];
@@ -74,15 +116,9 @@ async function readJoined({ engine, workspace, hindi, active, signal }: Read, ex
         if (room) {
           try {
             const chat = await engine.call("conversations.get", { id: room }, options);
-            if (
-              chat.id !== room ||
-              chat.workspace_id !== ws ||
-              chat.state === "archived" ||
-              chat.channel_state === "archived" ||
-              chat.agent_access === "none"
-            )
-              return null;
-          } catch {
+            if (!accessibleChat(chat, room, ws)) return null;
+          } catch (error) {
+            if (expected) throw error;
             return null;
           }
         }
@@ -102,7 +138,14 @@ export async function joinedSnapshot(read: Read): Promise<JoinedSnapshot | null>
   const checked = await readJoined(read);
   if (!checked) return null;
   const { scope, quiet, hindi, rows } = checked;
-  return { scope, quiet, hindi, entries: rows.map(({ id, things, kind }) => ({ id, things, kind })) };
+  return {
+    origin: await noticeOrigin(read.engine.link),
+    workspace: await noticeWorkspace(read.workspace),
+    scope,
+    quiet,
+    hindi,
+    entries: rows.map(({ id, things, kind }) => ({ id, things, kind })),
+  };
 }
 
 export function joinedClick(value: unknown): value is JoinedClick {
@@ -118,5 +161,6 @@ export function joinedClick(value: unknown): value is JoinedClick {
 
 export async function joinedDestination(read: Read, click: JoinedClick): Promise<string | undefined> {
   const checked = await readJoined(read, click);
+  if (checked?.quiet) return;
   return checked?.rows.find(({ id }) => id === click.id)?.to;
 }

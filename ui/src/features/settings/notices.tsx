@@ -75,7 +75,7 @@ function SystemNotices() {
         <Controls
           config={config}
           busy={busy || failed}
-          hint={t("For workspaces on this computer. Your system settings also control which notices appear.")}
+          hint={t("Applies to this device. Send a test notice to check system permission.")}
           change={(change) => void run({ change })}
           test={() => void run({ test: true, hindi: language() === "hi" })}
         />

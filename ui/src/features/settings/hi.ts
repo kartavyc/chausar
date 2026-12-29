@@ -829,8 +829,8 @@ export const hi = {
   "Shift and Enter makes a new line.": "Shift और Enter से नई पंक्ति बनती है।",
   "Enter makes a new line.": "Enter से नई पंक्ति बनती है।",
   Notices: "सूचनाएँ",
-  "For workspaces on this computer. Your system settings also control which notices appear.":
-    "इस कंप्यूटर के कार्यक्षेत्रों के लिए। कौन सी सूचनाएँ दिखेंगी, यह सिस्टम की सेटिंग पर भी निर्भर है।",
+  "Applies to this device. Send a test notice to check system permission.":
+    "यह सेटिंग इस डिवाइस के लिए है। सिस्टम की अनुमति जाँचने के लिए एक नमूना सूचना भेजें।",
   "If no test appears, allow Chausar notifications in system settings.":
     "अगर नमूना नहीं दिखता है तो सिस्टम की सेटिंग में Chausar को सूचनाएँ दिखाने की अनुमति दें।",
   "Chausar could not confirm your notice settings. Focus this window and try again.":

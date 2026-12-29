@@ -5,6 +5,7 @@ import { currentServer, servers, windowComputer } from "@/engine/servers";
 import { t } from "@/i18n";
 import { toast } from "@/kit";
 import { go } from "@/shell/router";
+import { DesktopNoticeClicks } from "./notice-open";
 import { joinedClick, joinedDestination, joinedSnapshot } from "./joined-notice-access";
 
 type Desktop = NonNullable<Window["__TAURI__"]> & {
@@ -13,8 +14,11 @@ type Desktop = NonNullable<Window["__TAURI__"]> & {
 };
 
 const EVERY = 15_000;
+const HANDOFF_TOPICS = new Set(["agents", "browser_tabs", "conversations", "devices", "workspaces"]);
 const TOPICS = new Set([
   "agents",
+  "browser_tabs",
+  "routines",
   "approvals",
   "conversations",
   "devices",
@@ -32,18 +36,20 @@ export function JoinedNotices() {
   const { id, created_at, language } = useWorkspace();
   const online = useStatus().state === "online";
   const supported = useHas("notices.list");
+  const handoffs = useHas("browser.chat_handoffs");
 
   useLayoutEffect(() => {
     const desktop = window.__TAURI__ as Desktop | undefined;
     const invoke = desktop?.core?.invoke;
     const listen = desktop?.event?.listen;
     const local = window.__CHAUSAR__;
+    const host = local?.url === server.url;
     if (
       !invoke ||
       !listen ||
       !local ||
       desktop?.window?.getCurrentWindow?.().label !== "main" ||
-      local.url === server.url ||
+      (host && (!handoffs || local.platform !== "desktop" || local.token !== server.token)) ||
       !supported ||
       !online
     )
@@ -68,6 +74,7 @@ export function JoinedNotices() {
       engine,
       workspace: { id, created_at },
       hindi: language === "hi",
+      local: host,
       active: stillHere,
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]),
     });
@@ -126,7 +133,11 @@ export function JoinedNotices() {
       engine.onStatus(stopIfChanged),
       engine.onReset(stop),
       engine.onEvent((event) => {
-        if ((!event.workspace_id || event.workspace_id === id) && TOPICS.has(event.topic)) void refresh();
+        if (
+          (!event.workspace_id || event.workspace_id === id) &&
+          (host ? HANDOFF_TOPICS : TOPICS).has(event.topic)
+        )
+          void refresh();
       }),
     ];
     const timer = setInterval(() => void refresh(), EVERY);
@@ -141,6 +152,7 @@ export function JoinedNotices() {
         if (lifetime.signal.aborted) return end(session);
         number = session;
         await refresh();
+        await receive();
       })
       .catch(stop);
 
@@ -151,6 +163,8 @@ export function JoinedNotices() {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("pagehide", stop);
     };
-  }, [engine, server, id, created_at, language, online, supported]);
-  return null;
+  }, [engine, server, id, created_at, language, online, supported, handoffs]);
+  // Home may be hidden for a reader without approvals.list. Clicks still
+  // need a trusted receiver while the desk reconnects or its areas change.
+  return window.__TAURI__ ? <DesktopNoticeClicks /> : null;
 }

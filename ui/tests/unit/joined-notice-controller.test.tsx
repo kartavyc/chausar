@@ -23,6 +23,7 @@ const engine = {
   onEvent: () => () => {},
 };
 
+vi.mock("@/features/home/notice-open", () => ({ DesktopNoticeClicks: () => null }));
 vi.mock("@/engine", () => ({
   useEngine: () => engine,
   useCurrentServer: () => selected,

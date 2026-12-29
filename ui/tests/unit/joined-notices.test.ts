@@ -68,6 +68,8 @@ describe("joined desktop notices", () => {
     f.state.lines.push({ ...line, kind: "ai_sign_in" });
     const { result, click } = await f.snapshot();
     expect(result).toEqual({
+      origin: expect.stringMatching(/^[a-f0-9]{64}$/),
+      workspace: expect.stringMatching(/^[a-f0-9]{64}$/),
       scope: expect.stringMatching(/^[a-f0-9]{64}$/),
       quiet: true,
       hindi: true,
@@ -173,4 +175,66 @@ describe("joined desktop notices", () => {
     f.state.active = true;
     expect(await joinedSnapshot(f.read())).toBeNull();
   });
+});
+
+it("only offers a current owner takeover in its exact chat, respecting agent and chat mute", async () => {
+  const f = fixture();
+  f.state.hostOwner = true;
+  let level = "needs_you";
+  let paused: number | null = null;
+  let request = "handoff_1";
+  let tabState = "asked";
+  const answer = f.call.getMockImplementation()!;
+  f.call.mockImplementation(async (op, input, options) => {
+    switch (op) {
+      case "browser.tabs":
+        return [
+          {
+            id: "tab_1",
+            state: tabState,
+            live: true,
+            reason: "private reason",
+            url: "https://private.invalid",
+          },
+        ];
+      case "agents.list":
+        return [{ id: "agent_1", workspace_id: "space_1", notify: level }];
+      case "activity.list":
+        return [
+          {
+            topic: "browser_tabs",
+            kind: "chat_handoff",
+            entity_id: "tab_1",
+            workspace_id: "space_1",
+            at: 30,
+            data: { request: "handoff_1", conversation: "channel_1", agent: "agent_1" },
+          },
+        ];
+      case "browser.chat_handoffs":
+        return [{ request, tab: "tab_1", state: "asked", live: true }];
+      case "conversations.get":
+        return { ...f.state.chat, alerts_paused_until: paused };
+      default:
+        return answer(op, input, options);
+    }
+  });
+  const read = () => ({ ...f.read(), local: true });
+  const snapshot = await joinedSnapshot(read());
+  expect(snapshot?.entries.map((x) => x.kind)).toEqual(["takeover"]);
+  expect(JSON.stringify(snapshot)).not.toMatch(/private|agent_1|tab_1|channel_1|handoff_1|space_1/);
+  const click = { scope: snapshot!.scope, id: snapshot!.entries[0]!.id };
+  expect(await joinedDestination(read(), click)).toBe("/chat/channel_1");
+  level = "nothing";
+  expect((await joinedSnapshot(read()))?.entries).toEqual([]);
+  expect(await joinedDestination(read(), click)).toBeUndefined();
+  level = "everything";
+  paused = 0;
+  expect(await joinedDestination(read(), click)).toBeUndefined();
+  paused = null;
+  request = "new_request_same_tab";
+  expect(await joinedDestination(read(), click)).toBeUndefined();
+  request = "handoff_1";
+  tabState = "person";
+  expect(await joinedDestination(read(), click)).toBeUndefined();
+  expect(f.call.mock.calls.some(([op]) => op === "browser.take")).toBe(false);
 });

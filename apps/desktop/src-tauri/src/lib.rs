@@ -368,6 +368,7 @@ fn stop_then_exit(app: &AppHandle) {
 /// started is on Home, not news; in the quiet hours nothing is shown and it waits until they end; a
 /// briefing or subscription warning is shown only by the device that claims it first.
 fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
+    let Some(connection) = e.connection() else { return };
     let Some(Value::Array(spaces)) = e.call("workspaces.list", json!({})) else { return };
     let preferences = notify::current(app);
     let several = spaces.len() > 1;
@@ -379,12 +380,14 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
             json!({})
         };
         let Some(now) = e.call_in("notices.list", input, Some(ws)) else { continue };
-        let quiet = now["quiet"] == true;
+        if now["workspace_id"] != ws || e.while_connected(&connection, || ()).is_none() {
+            continue;
+        }
+        #[cfg(target_os = "macos")]
+        notify::mac::refresh(app, w, &now["list"]);
+        let quiet = now["quiet"] != false;
         for n in now["list"].as_array().into_iter().flatten() {
-            if now["workspace_id"] != ws {
-                continue;
-            }
-            let Some(click) = notify::Click::from_notice(ws, n) else { continue };
+            let Some(click) = notify::Click::from_notice(w, n) else { continue };
             let things: Vec<String> = n["things"]
                 .as_array()
                 .into_iter()
@@ -435,7 +438,9 @@ fn tell(app: &AppHandle, e: &Engine, told: &mut HashSet<String>, first: bool) {
                 (true, Some(name)) => format!("{title} · {name}"),
                 _ => title.to_string(),
             };
-            notify::workspace(app, &title, n["body"].as_str().unwrap_or_default(), click);
+            if e.while_connected(&connection, || ()).is_some() {
+                notify::workspace(app, &title, n["body"].as_str().unwrap_or_default(), click);
+            }
         }
     }
 }
@@ -551,6 +556,8 @@ fn supervise(app: AppHandle, status: MenuItem<tauri::Wry>, mut launch_page: Opti
 pub fn run() {
     #[cfg(target_os = "linux")]
     rendering::linux::prepare();
+    #[cfg(target_os = "macos")]
+    notify::mac::install();
     let startup = Startup::new();
     let context = tauri::generate_context!();
     let shared = Arc::new(Engine::new());
@@ -595,7 +602,6 @@ pub fn run() {
         .manage(LaunchLink::default())
         .manage(page_apps::Windows::default())
         .manage(QuitPrompt::default())
-        .manage(notify::Pending::default())
         .manage(joined_notices::Notices::default())
         .manage(badge::Badge::default())
         .manage(chat_drop::Drops::default())
@@ -630,6 +636,7 @@ pub fn run() {
             voice_model::choose_voice_model,
             voice_model::finish_voice_model,
             notify::take_notice,
+            notify::notice_open_allowed,
             notify::notice_preferences,
             joined_notices::begin_joined_notices,
             joined_notices::update_joined_notices,
@@ -641,6 +648,9 @@ pub fn run() {
         ])))
         .setup(|app| {
             app.state::<Startup>().record(Milestone::Setup);
+            #[cfg(target_os = "macos")]
+            notify::mac::ready(app.handle());
+            #[cfg(not(target_os = "macos"))]
             joined_notices::listen(app.handle());
             #[cfg(target_os = "macos")]
             quit_guard::install(app.handle());

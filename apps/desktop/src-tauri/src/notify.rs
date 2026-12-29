@@ -1,12 +1,16 @@
-//! Native notifications that open the right place when clicked. On macOS the click is awaited on
-//! its own thread (Notification Center reports it); elsewhere the plugin shows the notice and the
-//! menu bar item opens the app.
+//! Notification click targets are opaque and never confer access.
+#[cfg(target_os = "macos")]
+pub(super) mod mac;
+#[cfg(any(target_os = "macos", test))]
+mod receipts;
+#[cfg(target_os = "macos")]
+pub use receipts::Target as Click;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 use tauri::{Emitter, Manager, WebviewWindow};
 
@@ -94,12 +98,25 @@ fn file(app: &AppHandle) -> Result<std::path::PathBuf, &'static str> {
 static WRITING: Mutex<()> = Mutex::new(());
 
 /// Fail quiet if an existing preference cannot be read. Never fall back to showing details.
-pub fn current(app: &AppHandle) -> Preferences {
+fn configured(app: &AppHandle) -> Preferences {
     file(app).and_then(|p| Preferences::read(&p)).unwrap_or(Preferences {
         enabled: false,
         previews: false,
         muted_until: 0,
     })
+}
+
+pub fn current(app: &AppHandle) -> Preferences {
+    let preferences = configured(app);
+    #[cfg(target_os = "macos")]
+    if !mac::permitted() {
+        return Preferences { enabled: false, previews: false, ..preferences };
+    }
+    #[cfg(target_os = "macos")]
+    if preferences.previews && !crate::screen_key::unlocked() {
+        return Preferences { previews: false, ..preferences };
+    }
+    preferences
 }
 
 #[tauri::command]
@@ -119,8 +136,18 @@ pub fn notice_preferences(
     let _guard = WRITING.lock().map_err(|_| "settings")?;
     let mut prefs = Preferences::read(&path)?;
     if let Some(change) = change {
+        #[cfg(target_os = "macos")]
+        let before = prefs;
         prefs.change(change, now())?;
         prefs.save(&path)?;
+        #[cfg(target_os = "macos")]
+        if !prefs.allows(now()) || (before.previews && !prefs.previews) {
+            mac::clear(app);
+        }
+        #[cfg(target_os = "macos")]
+        if !before.enabled && prefs.enabled {
+            mac::enable();
+        }
         if !prefs.enabled {
             super::joined_notices::disabled(app);
         }
@@ -134,51 +161,42 @@ pub fn notice_preferences(
         } else {
             "This is a test notice."
         };
-        show(app, "Chausar", message, None);
+        show(app, "Chausar", message, None, true);
     }
     Ok(prefs)
 }
 
 fn local(window: &WebviewWindow) -> bool {
-    window.url().is_ok_and(|u| match u.scheme() {
-        "tauri" => u.host_str() == Some("localhost"),
-        "http" | "https" => u.host_str() == Some("tauri.localhost"),
-        _ => false,
-    })
+    window.url().is_ok_and(|u| crate::permissions::local(window.label(), &u))
 }
 
-// A click does not grant access and carries no requested URL or preview. The
-// main window must confirm the workspace and look up the notice again before
-// going anywhere. The event carries no data, including to secondary windows.
-#[derive(Serialize, Debug)]
-pub struct Click {
-    workspace_id: String,
-    kind: String,
-    key: String,
-    revision: String,
-    at: i64,
+#[cfg(not(target_os = "macos"))]
+#[derive(Serialize)]
+pub enum Click {
+    Computer,
+    Workspace,
 }
+
+#[cfg(not(target_os = "macos"))]
 impl Click {
-    pub fn from_notice(ws: &str, n: &serde_json::Value) -> Option<Self> {
-        Some(Self {
-            workspace_id: ws.into(),
-            kind: n["kind"].as_str()?.into(),
-            key: n["key"].as_str()?.into(),
-            revision: n["things"].get(0)?.as_str()?.into(),
-            at: n["at"].as_i64()?,
-        })
+    pub fn from_notice(_: &serde_json::Value, n: &serde_json::Value) -> Option<Self> {
+        n["things"].get(0)?.as_str().map(|_| Click::Workspace)
     }
 }
 
-// A just-opened webview may not have subscribed yet. Hand it only the most
-// recent click, once, and never reuse it after an extended interruption.
-#[derive(Default)]
-pub struct Pending(Mutex<Option<(Instant, Click)>>);
-impl Pending {
-    fn take(&self) -> Option<Click> {
-        let (at, notice) = self.0.lock().ok()?.take()?;
-        (at.elapsed() < Duration::from_secs(45)).then_some(notice)
+fn allowed(app: &AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    if !crate::screen_key::unlocked() {
+        return false;
     }
+    // On cold launch the OS permission query may still be pending. It
+    // governs delivery only. A click always checks the saved device choice.
+    configured(app).allows(now())
+}
+
+#[tauri::command]
+pub fn notice_open_allowed(window: WebviewWindow) -> bool {
+    window.label() == "main" && local(&window) && allowed(window.app_handle())
 }
 
 #[tauri::command]
@@ -186,14 +204,18 @@ pub fn take_notice(window: WebviewWindow) -> Option<Click> {
     if window.label() != "main" || !local(&window) {
         return None;
     }
-    window.state::<Pending>().take()
+    #[cfg(target_os = "macos")]
+    return mac::take(window.app_handle());
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
 pub fn workspace(app: &AppHandle, title: &str, body: &str, click: Click) {
     let preferences = current(app);
     if preferences.allows(now()) {
+        #[cfg(not(target_os = "macos"))]
         let (title, body) = preferences.text(title, body);
-        show(app, title, body, Some(click));
+        show(app, title, body, Some(click), false);
     }
 }
 
@@ -201,54 +223,27 @@ pub fn workspace(app: &AppHandle, title: &str, body: &str, click: Click) {
 pub fn deliver(app: &AppHandle, title: &str, summary: &str, path: &str) {
     let preferences = current(app);
     if preferences.allows(now()) {
+        #[cfg(not(target_os = "macos"))]
         let (title, summary) = preferences.text(title, summary);
         // Device-wide control alerts are the only notices without a workspace.
-        let click = (path == "/settings/computer").then(|| Click {
-            workspace_id: String::new(),
-            kind: "computer".into(),
-            key: String::new(),
-            revision: String::new(),
-            at: 0,
-        });
-        show(app, title, summary, click);
+        let click = (path == "/settings/computer").then_some(Click::Computer);
+        show(app, title, summary, click, false);
     }
 }
 
-/// Page app notifications carry only a fixed completion message, with no report or answer.
 pub fn page_answer(app: &AppHandle, message: &str) {
     if current(app).allows(now()) {
-        use tauri_plugin_notification::NotificationExt;
-        let _ = app.notification().builder().title("Chausar").body(message).show();
+        show(app, "Chausar", message, None, false);
     }
 }
 
-fn show(app: &AppHandle, title: &str, summary: &str, click: Option<Click>) {
+fn show(app: &AppHandle, title: &str, summary: &str, click: Option<Click>, test: bool) {
     #[cfg(target_os = "macos")]
-    {
-        let (app, title, summary) = (app.clone(), title.to_string(), summary.to_string());
-        std::thread::spawn(move || {
-            let _ = mac_notification_sys::set_application(&app.config().identifier);
-            let r = mac_notification_sys::Notification::new()
-                .title(&title)
-                .message(&summary)
-                .wait_for_click(true)
-                .send();
-            if matches!(r, Ok(mac_notification_sys::NotificationResponse::Click)) {
-                let a = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    if let Ok(mut slot) = a.state::<Pending>().0.lock() {
-                        *slot = click.map(|target| (Instant::now(), target));
-                    }
-                    super::show_main(&a);
-                    let _ = a.emit_to("main", "notice-clicked", ());
-                });
-            }
-        });
-    }
+    mac::show(app, title, summary, click, test);
     #[cfg(not(target_os = "macos"))]
     {
         use tauri_plugin_notification::NotificationExt;
-        let _ = click;
+        let _ = (click, test);
         let _ = app.notification().builder().title(title).body(summary).show();
     }
 }
@@ -256,24 +251,6 @@ fn show(app: &AppHandle, title: &str, summary: &str, click: Option<Click>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_click_has_no_text_or_route_and_is_available_only_once() {
-        let value = serde_json::json!({"key":"k","kind":"watch","things":["w"],"at":3,
-            "title":"private","body":"outside","path":"//elsewhere"});
-        let click = Click::from_notice("space", &value).unwrap();
-        let pending = Pending::default();
-        *pending.0.lock().unwrap() = Some((Instant::now(), click));
-        assert_eq!(
-            serde_json::to_value(pending.take().unwrap()).unwrap(),
-            serde_json::json!({"key":"k","kind":"watch","workspace_id":"space","revision":"w","at":3})
-        );
-        assert!(pending.take().is_none());
-        *pending.0.lock().unwrap() =
-            Some((Instant::now() - Duration::from_secs(46), Click::from_notice("space", &value).unwrap()));
-        assert!(pending.take().is_none());
-        assert!(Click::from_notice("space", &serde_json::json!({})).is_none());
-    }
 
     #[test]
     fn device_defaults_hide_work_and_only_explicit_previews_show_it() {

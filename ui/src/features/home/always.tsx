@@ -1,6 +1,5 @@
 /** What Home keeps running while any screen is open. */
 import { useHasAll } from "@/engine";
-import { DesktopNoticeClicks } from "./notice-open";
 import { NoticesPoll } from "./notices-poll";
 import { DesktopNotices } from "./desktop-notices";
 import { ReviewNotices } from "./review-notices";
@@ -12,7 +11,6 @@ export function Always() {
   if (window.__TAURI__)
     return (
       <>
-        <DesktopNoticeClicks />
         <FollowUpAlerts />
         <ReviewNotices />
       </>
