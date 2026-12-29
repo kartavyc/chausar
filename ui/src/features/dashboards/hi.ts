@@ -1,3 +1,4 @@
+import { reportStartersHi } from "./report-starters-hi";
 import { reportHi } from "./report-hi";
 import { boardHi } from "./board-hi";
 import { historyHi } from "./history-hi";
@@ -8,6 +9,7 @@ import { pageReviewersHi } from "./page-reviewers-hi";
 import { arrangeHi } from "./arrange-hi";
 import { yearHi } from "./year-hi";
 export const hi = {
+  ...reportStartersHi,
   ...reportHi,
   ...pageRoutineHi,
   ...pageReviewersHi,

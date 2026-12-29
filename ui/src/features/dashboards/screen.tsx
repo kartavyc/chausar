@@ -10,6 +10,7 @@ import { useCan } from "@/shell/role";
 import { YearReview } from "./year";
 import { Recent } from "./recent";
 import { AskBox } from "./ask";
+import { ReportRequests } from "./report-requests";
 import { RecordPage, useRecordPage } from "./record-page";
 import { Library } from "./library";
 import { DesktopPages } from "./desktop-pages";
@@ -87,6 +88,7 @@ function WorkspaceDashboards() {
         <RecordPage close={() => build(false)} done={(d) => go("/dashboards/" + encodeURIComponent(d.id))} />
       )}
       <Decisions />
+      <ReportRequests />
       <Load query={list}>
         {(all) =>
           all.length ? (

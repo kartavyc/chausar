@@ -1,0 +1,278 @@
+import { act, type ComponentProps, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Dashboard, Query, Summary } from "@/contracts";
+import { ReportEditor } from "@/features/dashboards/report-editor";
+import { ReportRequests } from "@/features/dashboards/report-requests";
+import { moneyCopy } from "@/features/dashboards/report-sources";
+import { outlineFor, requestFor, starter, topics, workspaceDay } from "@/features/dashboards/report-starters";
+import { prefs } from "@/kit/prefs";
+import { dispatch, Document, type Element } from "./fake-dom";
+
+const state = vi.hoisted(() => ({
+  go: vi.fn(),
+  call: vi.fn(),
+  offer: vi.fn(),
+  open: vi.fn(),
+  read: vi.fn(),
+  denied: new Set<string>(),
+  change: new Map<number, (text: string) => void>(),
+}));
+vi.mock("@/engine", () => ({
+  useWorkspace: () => ({ id: "shop", timezone: "Asia/Kolkata" }),
+  useHasAll: () => true,
+  useStatus: () => ({ state: "online" }),
+  useCall: () => state.call,
+  useOp: (op: string, input: Query, options: { enabled?: boolean }) =>
+    options.enabled === false ? {} : state.read(op, input),
+}));
+vi.mock("@/shell/role", () => ({ useCan: () => (op: string) => !state.denied.has(op) }));
+vi.mock("@/shell/panel", () => ({ canOpen: () => true, openPanel: state.open }));
+vi.mock("@/shell/router", () => ({ go: state.go }));
+vi.mock("@/features/chat/draft-offer", () => ({ useOfferDraft: () => state.offer }));
+vi.mock("@/features/money/figures", () => ({
+  FigureLink: ({ f }: { f: { ids: string[] } }) => <button>{f.ids.join(", ")}</button>,
+}));
+vi.mock("@/features/dashboards/report-view", () => ({ ReportFrame: () => <div>Preview</div> }));
+vi.mock("@/kit", async () => ({
+  ...(await import("@/kit/format")),
+  cx: () => "",
+  SearchField: ({ onChange }: { onChange: (v: string) => void }) => {
+    state.change.set(1, onChange);
+    return null;
+  },
+  Dialog: ({ children, actions }: { children: ReactNode; actions: ReactNode }) => (
+    <div>
+      {children}
+      {actions}
+    </div>
+  ),
+  Input: ({ value, onChange }: ComponentProps<"input">) => {
+    state.change.set(0, (value) => onChange!({ target: { value } } as never));
+    return <span>{value}</span>;
+  },
+  Segmented: () => null,
+  toast: vi.fn(),
+  Button: ({ children, why, onClick }: ComponentProps<"button"> & { why?: string }) => (
+    <button disabled={!!why} onClick={onClick}>
+      {children}
+    </button>
+  ),
+  Field: ({ children, label }: { children: ReactNode; label: string }) => (
+    <label>
+      {label}
+      {children}
+    </label>
+  ),
+  Textarea: ({ value, rows, onChange }: ComponentProps<"textarea">) => {
+    state.change.set(rows ?? 3, (value) => onChange!({ target: { value } } as never));
+    return <span>{value}</span>;
+  },
+  ErrorNote: ({ error }: { error: Error }) => <p>{error.message}</p>,
+  StateLabel: ({ state }: { state: string }) => <span>{state}</span>,
+}));
+
+const summary = {
+  from: "2026-12-01",
+  to: "2026-12-30",
+  received: {
+    INR: { minor: 255075, currency: "INR", ids: ["payment-a", "payment-b"] },
+    JPY: { minor: 340, currency: "JPY", ids: ["payment-c"] },
+  },
+  expenses: {},
+  outstanding: {},
+  billed: {},
+  credited: {},
+  refunded: {},
+  tds: {},
+  earned: {},
+  profit: {},
+} satisfies Summary;
+let host: Element;
+let root: Root;
+const render = () => act(async () => root.render(<ReportRequests />));
+async function click(label: string) {
+  const button = host.find((x) => x.tagName === "BUTTON" && x.textContent.includes(label))[0];
+  if (!button) throw new Error(host.textContent);
+  await act(async () => void dispatch(host, button, "click"));
+}
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.denied.clear();
+  state.change.clear();
+  const document = new Document();
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { document, HTMLIFrameElement: class {} }));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host as never);
+  state.read.mockImplementation((op: string, input: Query) => {
+    if (op === "money.summary") return { data: summary };
+    if (op === "tasks.board") return { data: { tasks: [], more: false } };
+    if (op !== "objects.query") throw new Error(op);
+    return {
+      data: {
+        total: 1,
+        rows: [
+          {
+            id: "record1",
+            type: input.type,
+            title: "Private supplier terms",
+            workspace_id: "shop",
+            updated_at: Date.UTC(2026, 11, 30),
+            fields: { due_on: "2026-12-30" },
+          },
+        ],
+      },
+    };
+  });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  prefs.set((p) => ({ ...p, language: "en" }));
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it("keeps separate edits, checks the selected record and only offers the owner’s text to chat", async () => {
+  await render();
+  expect(state.read).not.toHaveBeenCalled();
+  await click("Meeting briefing");
+  await click("Open as draft");
+  expect(state.offer).not.toHaveBeenCalled();
+  await act(async () => state.change.get(2)!("Workshop on Thursday"));
+  await act(async () => state.change.get(5)!("Check the delivery date."));
+  await click("Plan my day");
+  expect(host.textContent).not.toContain("Workshop on Thursday");
+  expect(state.read).toHaveBeenCalledWith(
+    "objects.query",
+    expect.objectContaining({
+      type: "appointment",
+      where: expect.arrayContaining([{ field: "starts_at", op: "within_days", value: { next: 0 } }]),
+    }),
+  );
+  await click("Business figures");
+  expect(host.textContent).toContain("payment-a, payment-b");
+  await click("Status update");
+  expect(host.textContent).toContain("No matching tasks");
+  await click("Deep research");
+  await act(async () => state.change.get(1)!("supplier"));
+  expect(state.read).toHaveBeenLastCalledWith(
+    "objects.query",
+    expect.objectContaining({ type: "evidence", search: "supplier", limit: 4 }),
+  );
+  await click("Private supplier terms");
+  expect(state.open).toHaveBeenCalledWith("entry", "record1");
+  expect(state.offer).not.toHaveBeenCalled();
+  expect(state.go).not.toHaveBeenCalled();
+  await click("Meeting briefing");
+  await click("Open as draft");
+  expect(state.offer).toHaveBeenCalledExactlyOnceWith("Workshop on Thursday\n\nCheck the delivery date.");
+  expect(state.go).toHaveBeenCalledExactlyOnceWith("/chat/new");
+});
+
+it("withholds unavailable sources and never treats a failed refresh as an empty result", async () => {
+  state.denied.add("messages.send");
+  await render();
+  expect(host.textContent).toBe("");
+  state.denied.clear();
+  state.denied.add("objects.get");
+  await render();
+  await click("Business figures");
+  expect(host.textContent).toContain("aren’t available");
+  expect(state.read).not.toHaveBeenCalled();
+  state.denied.clear();
+  state.read.mockReturnValue({ data: summary, error: new Error("Try again later") });
+  await render();
+  expect(host.textContent).toContain("Try again later");
+  expect(host.textContent).not.toMatch(/payment-a|No matching records/);
+});
+
+it("uses the workspace day, keeps currencies separate and never fills missing amounts with zero", () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-29T20:00:00Z"));
+  expect(workspaceDay("Asia/Kolkata")).toBe("2026-12-30");
+  expect(workspaceDay("America/New_York")).toBe("2026-12-29");
+  const text = moneyCopy(summary);
+  expect(text).toContain("2026-12-01 to 2026-12-30");
+  expect(text).toContain("₹2,550.75");
+  expect(text).toContain("340");
+  expect(text).toContain("Expenses · No matching records");
+  expect(text).not.toMatch(/payment-|₹0/);
+  expect(moneyCopy({ ...summary, received: { INR: { minor: 450, currency: "INR", ids: [] } } })).toContain(
+    "Amount unavailable",
+  );
+});
+
+it.each(["en", "hi"] as const)(
+  "provides five distinct dated, sourced requests and unsaved report outlines in %s",
+  (language) => {
+    prefs.set((p) => ({ ...p, language }));
+    const requests = topics.map((topic) => requestFor(topic, "2026-12-30", "Asia/Kolkata"));
+    expect(new Set(requests).size).toBe(5);
+    for (const topic of topics) {
+      const request = requestFor(topic, "2026-12-30", "Asia/Kolkata");
+      const report = outlineFor(topic, "2026-12-30");
+      expect(request).toContain("2026-12-30");
+      expect(request).toContain(language === "hi" ? "लिंक और तारीख" : "original source");
+      expect(request).toContain(language === "hi" ? "जो जानकारी नहीं मिली" : "what’s missing");
+      expect(report.title).toContain(starter(topic).title);
+      expect(report.body).toContain(language === "hi" ? "स्रोत, तारीखें" : "Sources, dates");
+      expect(report.body).not.toMatch(/https?:|₹/);
+      if (language === "hi") expect(report.body + starter(topic).context).not.toMatch(/[a-z]/i);
+    }
+  },
+);
+
+it("switches new outlines until edited, and only saves a dated copy after owner review", async () => {
+  const base = {
+    id: "board",
+    title: "Costs",
+    version: 2,
+    pages: [{ id: "workshop", title: "Workshop", widgets: [] }],
+    published: false,
+    created_by: "owner",
+    created_at: 1,
+    updated_at: 2,
+  } satisfies Dashboard;
+  const done = vi.fn();
+  state.call.mockResolvedValueOnce({ html: "<p>Report text</p>" }).mockResolvedValueOnce({
+    ...base,
+    pages: [...base.pages, { id: "report", widgets: [{ kind: "report" }] }],
+  });
+  await act(async () =>
+    root.render(<ReportEditor draft={{ base }} current={base} close={vi.fn()} done={done} />),
+  );
+  await click("Meeting briefing");
+  expect(host.textContent).toContain("Last agreement and open promises");
+  await act(async () => state.change.get(0)!("Workshop accounts"));
+  await click("Business figures");
+  expect(host.textContent).not.toContain("Last agreement");
+  await click("Insert these figures");
+  expect(host.textContent).toContain("₹2,550.75");
+  expect(host.textContent).not.toMatch(/payment-a|Insert these figures|Start with an outline/);
+  expect(state.call).not.toHaveBeenCalled();
+  await click("Preview report");
+  expect(state.call).toHaveBeenCalledExactlyOnceWith(
+    "dashboards.report_preview",
+    {
+      format: "markdown",
+      body: expect.stringContaining("2026-12-01 to 2026-12-30"),
+    },
+    expect.any(AbortSignal),
+  );
+  await click("Save report");
+  expect(state.call).toHaveBeenLastCalledWith(
+    "dashboards.report_save",
+    {
+      id: "board",
+      version: 2,
+      title: "Workshop accounts",
+      format: "markdown",
+      body: state.call.mock.calls[0]![1].body,
+      page: undefined,
+    },
+    expect.any(AbortSignal),
+  );
+  expect(done).toHaveBeenCalledWith("report");
+});

@@ -1,7 +1,16 @@
 import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Dashboard, Page } from "@/contracts";
-import { type EngineError, asError, useAction, useCall, useHas, useHasAll, useStatus } from "@/engine";
+import {
+  type EngineError,
+  asError,
+  useAction,
+  useCall,
+  useHas,
+  useHasAll,
+  useStatus,
+  useWorkspace,
+} from "@/engine";
 import { t } from "@/i18n";
 import {
   Button,
@@ -17,6 +26,9 @@ import {
 } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { reportOf } from "./report-data";
+import { StarterChoices } from "./report-requests";
+import { MoneySources } from "./report-sources";
+import { outlineFor, workspaceDay, type Topic } from "./report-starters";
 import { ReportFrame } from "./report-view";
 
 type Format = "markdown" | "html";
@@ -101,6 +113,9 @@ export function ReportEditor({
   const [title, rename] = useState(page?.title ?? "");
   const [format, choose] = useState<Format>(kind);
   const [body, write] = useState(initial);
+  const { timezone } = useWorkspace();
+  // Allow switching outlines until the first body edit. Keep any title the owner typed.
+  const [outline, pick] = useState<{ topic: Topic; day: string; title: string }>();
   const [preview, review] = useState<string>();
   const [error, fail] = useState<EngineError>();
   const [busy, setBusy] = useState(false);
@@ -216,6 +231,31 @@ export function ReportEditor({
           </>
         ) : (
           <>
+            {!page && format === "markdown" && (!body || outline) && !busy && !stale && (
+              <div className="space-y-2">
+                <h3 className="font-medium">{t("Start with an outline")}</h3>
+                <StarterChoices
+                  selected={outline?.topic}
+                  choose={(topic) => {
+                    const day = workspaceDay(timezone);
+                    const next = outlineFor(topic, day);
+                    fail(undefined);
+                    if (!title.trim() || title === outline?.title) rename(next.title);
+                    write(next.body);
+                    pick({ topic, day, title: next.title });
+                  }}
+                />
+              </div>
+            )}
+            {outline?.topic === "figures" && format === "markdown" && !busy && connected && !stale && (
+              <MoneySources
+                insert={(text) => {
+                  write(outlineFor("figures", outline.day, text).body);
+                  pick(undefined);
+                  fail(undefined);
+                }}
+              />
+            )}
             <div className="flex flex-wrap items-end gap-3">
               <Field className="min-w-40 flex-1" label={t("Report title")}>
                 <Input
@@ -262,6 +302,7 @@ export function ReportEditor({
                 value={body}
                 onChange={(e) => {
                   fail(undefined);
+                  pick(undefined);
                   write(e.target.value);
                 }}
                 spellCheck={false}
