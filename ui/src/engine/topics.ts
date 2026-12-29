@@ -6,6 +6,9 @@
 const ALSO: Record<string, string[]> = {
   "people.list": ["devices"],
   "agents.list": ["runs", "messages", "queued_messages", "conversations", "tasks", "devices", "skills"],
+  // The sidebar, search and Today share this read. Whichever reads last must
+  // still hear a change of owner, next step, or stage for a candidate.
+  "careers.candidates": ["careers_candidates"],
   "content.assets": ["content_assets"],
   "content.asset_get": ["content_assets"],
   permissions: ["policies"],

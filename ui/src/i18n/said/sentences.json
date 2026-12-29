@@ -27085,6 +27085,10 @@
       "crate": "connect"
     },
     {
+      "text": "We cannot tell whether the application to {company} arrived. Check with the employer before anything else is sent.",
+      "crate": "careers"
+    },
+    {
       "text": "We could not tie this role to anything you have confirmed.",
       "crate": "careers"
     },

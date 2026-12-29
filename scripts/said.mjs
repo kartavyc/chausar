@@ -107,6 +107,7 @@ export const SCOPED = [
   },
   { file: "connect/src/inbox/sent.rs", calls: { Some: [0] }, lets: [] },
   { file: "careers/src/applications/vacancy.rs", calls: {}, lets: [], constants: ["MISMATCH", "RECOVERY"] },
+  { file: "careers/src/flags.rs", calls: {}, lets: [], returns: ["arrival_check"] },
   { file: "careers/src/lint.rs", calls: { "Finding::block": [1], "Finding::warn": [1] }, lets: [] },
   { file: "careers/src/filter.rs", calls: {}, lets: [], constants: ["UNVERIFIED", "CONTRACT_UNCONFIRMED", "WORLDWIDE_UNCONFIRMED", "NO_REMOTE"] },
   { file: "careers/src/matching.rs", calls: {}, lets: [], constants: ["CHECK_LOCATION", "CHECK_PAY", "NO_EVIDENCE"] },
@@ -359,6 +360,14 @@ export function scan(src, file = "") {
       const ps = args(tk, m, i + 1);
       for (const idx of scoped.calls[t.v])
         if (ps[idx]) take(ps[idx][0], ps[idx][1], `${scoped.file} ${t.v}`);
+      continue;
+    }
+    // A helper can return the same owner-facing sentence for several paths.
+    if (t.v === "fn" && scoped?.returns?.includes(tk[i + 1]?.v)) {
+      let body = i + 2;
+      while (body < tk.length && ![";", "{"].includes(tk[body].v)) body++;
+      if (tk[body]?.v === "{" && m[body] > body)
+        take(body + 1, m[body], `${scoped.file} ${tk[i + 1].v}`);
       continue;
     }
     // A shared policy explanation can appear on screen via more than one path.

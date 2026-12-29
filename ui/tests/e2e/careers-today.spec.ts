@@ -37,7 +37,10 @@ test("Today replaces employer interest with the current owner reminder after con
   });
   await call("careers.interview_confirm", { id: interview.id, ...(await statement("Yes")) });
   const reminder = "Call Aarav to rehearse the Orbit Labs interview";
-  const set = (on: string, text: string) => call("careers.candidate_waiting", { id: person, on, for: text });
+  const set = async (on: string, text: string) => {
+    const saved = await call("careers.candidate_waiting", { id: person, on, for: text });
+    expect(saved).toMatchObject({ waiting_on: on, waiting_for: text });
+  };
   await set("us", reminder);
   await page.reload();
   await expect(today.getByText(reminder, { exact: true })).toHaveCount(1);
