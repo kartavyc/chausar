@@ -68,10 +68,22 @@ impl Push {
         // Never push into that turn again.
         if !live.push(&self.run, self.turn, self.input, self.words) {
             if self.reserved {
-                c.write(|tx| correction::missed(tx, &self.run, self.turn, self.input))?;
                 sent.delivery = Delivery::Queued;
                 sent.run_id = None;
                 sent.reason = Some(correction::MISSED.into());
+                c.write(|tx| {
+                    correction::missed(tx, &self.run, self.turn, self.input)?;
+                    // The live turn closed after admission. A retry must recover the
+                    // actual queue result, not the tentative offer to that turn.
+                    tx.execute(
+                        "UPDATE channel_continuations SET response=?1
+                         WHERE conversation_id=(SELECT r.conversation_id FROM runs r
+                           JOIN conversations c ON c.id=r.conversation_id WHERE r.id=?2 AND c.kind='direct')
+                         AND message_id=?3 AND response->>'$.delivery'='steered' AND response->>'$.run_id'=?2",
+                        params![serde_json::to_string(sent)?, self.run, sent.message_id],
+                    )?;
+                    Ok(())
+                })?;
             } else {
                 sent.reason =
                     Some("This reply could not take the message. It was saved for the next turn.".into());

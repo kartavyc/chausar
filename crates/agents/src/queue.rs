@@ -71,7 +71,7 @@ pub enum SendMode {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct MessageSend {
-    /// Required with checked passages. Reuse the same key to recover an accepted send.
+    /// Reuse a UUID for an identical plain direct message retry. Required with checked passages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
     /// Ordered team seen while composing. A different lead is a different destination.
@@ -721,9 +721,11 @@ async fn send_inner(
         return Err(first_task::closed());
     }
     let first_answer = first_answer.map(str::to_owned);
-    let routing = channel_routing::automatic::Admission::new(c, &i, named_run, return_to)?;
-    if let Some(routing) = &routing
-        && i.request_id.is_some()
+    let admission = channel_routing::automatic::Admission::new(c, &i, named_run, return_to)?;
+    let routing = admission.as_ref().filter(|a| a.channel);
+    let keyed = i.request_id.is_some() && first_answer.is_none();
+    if let Some(routing) = routing
+        && keyed
         && let Some(sent) = c.write(|tx| routing.duplicate(c, tx, &i.conversation_id))?
     {
         return Ok(sent);
@@ -742,8 +744,13 @@ async fn send_inner(
         if expected.as_ref().is_some_and(|ids| *ids != conv.agent_ids) {
             return Err(Error::conflict("The agent for this message changed. Check the chat again."));
         }
-        if let Some(routing) = &routing
-            && let Some(sent) = routing.duplicate(c, tx, &conv.id)?
+        let direct = conv.kind == ConversationKind::Direct && keyed;
+        let receipt = if direct { admission.as_ref() } else { routing };
+        if direct && let Some(receipt) = receipt.filter(|a| a.plain) {
+            receipt.check_writer(c, tx, &ws)?;
+        }
+        if let Some(receipt) = receipt
+            && let Some(sent) = receipt.duplicate(c, tx, &conv.id)?
         {
             return Ok((sent, None));
         }
@@ -807,7 +814,7 @@ async fn send_inner(
             m.to = who.clone();
             request::check(tx,&conv,&m)?;
         }
-        if let Some(routing) = &routing
+        if let Some(routing) = routing
             && let Some(sent) = routing.enqueue(c, tx, &conv, &m, &people)?
         {
             return Ok((sent, None));
@@ -819,8 +826,10 @@ async fn send_inner(
             |r| r.get(0),
         )?;
         let admit = |sent: MessageSent, push: Option<route::Push>| -> Result<_> {
-            if (m.follow_up.is_some() || has_quotes) && let Some(routing) = &routing {
-                routing.remember(tx, &conv.id, &sent)?;
+            if let Some(receipt) = receipt
+                && (m.follow_up.is_some() || has_quotes || (direct && receipt.plain))
+            {
+                receipt.remember(tx, &conv.id, &sent)?;
             }
             Ok((sent, push))
         };

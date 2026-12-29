@@ -45,7 +45,9 @@ export function DraftTools({
       {doubtful && (
         <p role="status" className="order-first w-full px-1 py-1">
           {recovering
-            ? t("Delivery was not confirmed. Retry with the original team or set this draft aside.")
+            ? draft.channelReceipt?.direct
+              ? t("Delivery was not confirmed. Retry this message or set the draft aside.")
+              : t("Delivery was not confirmed. Retry with the original team or set this draft aside.")
             : t("Delivery was not confirmed. Check the conversation before sending again.")}
         </p>
       )}

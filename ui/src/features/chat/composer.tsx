@@ -921,7 +921,7 @@ export function Composer({
             disabled={waiting || (quoting && (!quoteSupported || !mayRead))}
             onClick={() => void retryOriginal()}
           >
-            {t("Retry original send")}
+            {draft.channelReceipt?.direct ? t("Retry this message") : t("Retry original send")}
           </Button>
         </div>
       </div>

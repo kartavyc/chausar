@@ -18,7 +18,7 @@ export function uniqueFiles(files: Attached[]) {
 
 function plain(d: State | Entry) {
   return (
-    !d.channelReceipt &&
+    (!d.channelReceipt || (d.channelReceipt.direct && !d.channelReceipt.review)) &&
     !d.home &&
     d.replyTo === undefined &&
     !d.quotes?.length &&

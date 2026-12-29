@@ -329,3 +329,43 @@ test("new chat keeps drafts and uploaded files with the selected agents across r
   await expect(draft).toHaveValue("Lata's outline");
   expect(await app.call("conversations.list", {}, ws)).toEqual([]);
 });
+
+test("retrying a direct message after a lost response reopens the original reply", async ({ page, app }) => {
+  const ws = await app.workspace("Binding orders");
+  const c = (await app.call("conversations.create", {}, ws)) as { id: string };
+  const attempts: string[] = [];
+  await page.routeWebSocket(/.*/, (socket) => {
+    const server = socket.connectToServer();
+    let dropped: number | undefined;
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame.op === "messages.send") {
+        if (!attempts.length) dropped = frame.id;
+        attempts.push(frame.input.request_id);
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      if (dropped === undefined || JSON.parse(String(message)).id !== dropped) socket.send(message);
+    });
+  });
+  await app.open(page, "/chat/" + c.id, ws);
+  await box(page).fill("Keep the quote at 15 journals. Draft only.");
+  await send(page).click();
+  const replies = page.getByRole("article");
+  await expect(replies).toHaveCount(2);
+  expect(attempts).toEqual([expect.any(String)]);
+  await page.reload();
+  await button(page, "Saved drafts (1)").click();
+  await button(page, "Open draft").click();
+  await expect(
+    page.getByRole("textbox", { name: "Draft awaiting delivery confirmation" }),
+  ).not.toBeEditable();
+  await button(page, "Retry this message").click();
+  await expect(box(page)).toBeEditable();
+  await expect(button(page, "Saved drafts (1)")).toHaveCount(0);
+  expect(attempts).toEqual([attempts[0], attempts[0]]);
+  await expect(replies).toHaveCount(2);
+  const messages = (await app.call("messages.list", { conversation_id: c.id }, ws)) as { id: string }[];
+  expect(messages).toHaveLength(2);
+});

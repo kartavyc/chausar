@@ -313,3 +313,36 @@ it("keeps the original draft when a retry finds no admission and the old roster 
     channelReceipt: { id: calls[0]![1].request_id, review: true },
   });
 });
+
+it.each([undefined, "auto", "queue", "steer"] as const)(
+  "keeps the direct message ID and %s delivery choice across reload until the writer starts over",
+  async (mode) => {
+    const initial = await import("@/features/chat/drafts");
+    const direct = { ...room, kind: "direct" as const, agent_ids: ["lead"] };
+    const source = initial.draftStore(key);
+    const { call, calls } = engine(async () => {
+      if (calls.length === 1) throw { code: "uncertain" };
+      return { message_id: "message_1", delivery: "started" };
+    });
+    write(source, direct);
+    const id = initial.park(source, true);
+    await expect(
+      sendDraft(call, direct, { ...draft, mode }, { ...writer, source, id }),
+    ).rejects.toMatchObject({
+      code: "uncertain",
+    });
+    const first = calls[0]![1];
+    expect(first.request_id).toBeTruthy();
+    vi.resetModules();
+    const { draftStore, park, restore, removeSaved } = await import("@/features/chat/drafts");
+    const resumed = draftStore(key);
+    restore(resumed, id, "open");
+    const retry = park(resumed, true);
+    await sendDraft(call, direct, draft, { ...writer, source: resumed, id: retry });
+    expect(calls[1]![1]).toEqual(first);
+    removeSaved(resumed, retry);
+    write(resumed, direct);
+    await sendDraft(call, direct, draft, { ...writer, source: resumed, id: park(resumed, true) });
+    expect(calls[2]![1].request_id).not.toBe(first.request_id);
+  },
+);

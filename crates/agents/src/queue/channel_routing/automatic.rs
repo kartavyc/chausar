@@ -25,6 +25,8 @@ pub(crate) struct Admission {
     request_key: Option<String>,
     fingerprint: String,
     quoted: bool,
+    pub(crate) channel: bool,
+    pub(crate) plain: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -61,28 +63,56 @@ impl Admission {
             && (!matches!(c.actor, Actor::Owner | Actor::Person { role: chausar_kernel::Role::Member, .. })
                 || c.approval().is_some()
                 || named_run.is_some()
-                || return_to.is_some()
-                || !i.to.is_empty()
-                || i.reply_to.is_some()
-                || i.mode.is_some_and(|mode| mode != SendMode::Auto)
-                || i.page_excerpt.is_some()
-                || !i.skills.is_empty()
-                || i.requested_tool.is_some()
-                || i.text.trim().is_empty()
-                || i.text.len() > MAX_DRAFT)
+                || return_to.is_some())
         {
             return Ok(None);
         }
-        let request_key = i
-            .request_id
-            .as_deref()
-            .map(|id| {
-                let id = uuid::Uuid::parse_str(id)
-                    .map_err(|_| Error::invalid("Use a valid channel request ID."))?;
-                digest(&(id.simple().to_string(), &c.actor, c.authenticated_device()))
-            })
-            .transpose()?;
-        Ok(Some(Self { request_key, fingerprint: digest(&(i, &c.actor, c.authenticated_device()))?, quoted }))
+        let channel = quoted
+            || (i.to.is_empty()
+                && i.reply_to.is_none()
+                && i.mode.is_none_or(|mode| mode == SendMode::Auto)
+                && i.page_excerpt.is_none()
+                && i.skills.is_empty()
+                && i.requested_tool.is_none()
+                && !i.text.trim().is_empty()
+                && i.text.len() <= MAX_DRAFT);
+        let plain = !quoted
+            && !i.spoken
+            && i.files.is_empty()
+            && i.skills.is_empty()
+            && i.requested_tool.is_none()
+            && i.browser_tab.is_none()
+            && i.page_excerpt.is_none();
+        // Explicit recipients, replies, queue choices and long text can still
+        // carry a direct request ID. Never route them as channel drafts.
+        let request_key = match i.request_id.as_deref().map(uuid::Uuid::parse_str) {
+            Some(Ok(id)) => Some(digest(&(id.simple().to_string(), &c.actor, c.authenticated_device()))?),
+            Some(Err(_)) if channel => return Err(Error::invalid("Use a valid channel request ID.")),
+            // Defer validation until the write knows this is a direct chat.
+            Some(Err(_)) if plain => None,
+            _ if !channel => return Ok(None),
+            _ => None,
+        };
+        Ok(Some(Self {
+            request_key,
+            fingerprint: digest(&(i, &c.actor, c.authenticated_device()))?,
+            quoted,
+            channel,
+            plain,
+        }))
+    }
+
+    pub(crate) fn check_writer(&self, c: &Ctx, tx: &Tx, ws: &str) -> Result<()> {
+        if self.request_key.is_none() {
+            return Err(Error::invalid("Use a valid channel request ID."));
+        }
+        if c.actor == Actor::Owner && c.is_paired() {
+            let device = c.authenticated_device().ok_or_else(chausar_kernel::people::nothing_here)?;
+            if !owner_origin::device_is_current(tx, device)? {
+                return Err(chausar_kernel::people::nothing_here());
+            }
+        }
+        conversation::channel::writer(tx, c, ws)
     }
 
     pub(crate) fn duplicate(&self, c: &Ctx, tx: &Tx, room: &str) -> Result<Option<MessageSent>> {
@@ -95,7 +125,8 @@ impl Admission {
              UNION ALL
              SELECT f.message_id, f.fingerprint, f.response,
                     EXISTS(SELECT 1 FROM messages WHERE conversation_id=?2 AND id=f.message_id)
-                 OR EXISTS(SELECT 1 FROM queued_messages WHERE conversation_id=?2 AND id=f.message_id)
+                 OR EXISTS(SELECT 1 FROM queued_messages WHERE conversation_id=?2 AND id=f.message_id
+                           AND (c.kind!='direct' OR state IN ('waiting','held','after_stop')))
                FROM channel_continuations f JOIN conversations c ON c.id=f.conversation_id
                WHERE c.workspace_id=?1 AND c.id=?2 AND f.request_key=?3",
                 [ws, room, key],
@@ -110,7 +141,11 @@ impl Admission {
             )
             .optional()?;
         let Some((id, fingerprint, response, present)) = old else { return Ok(None) };
-        conversation::channel::writer(tx, c, ws)?;
+        if self.plain {
+            self.check_writer(c, tx, ws)?;
+        } else {
+            conversation::channel::writer(tx, c, ws)?;
+        }
         crate::access::check_chat(tx, ws, &Hand::of(tx, &c.actor)?.people(), room)?;
         if !present || self.fingerprint != fingerprint {
             return Err(changed());

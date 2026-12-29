@@ -10469,7 +10469,7 @@ export type MessageRules = {
 };
 
 export type MessageSend = {
-  /** Required with checked passages. Reuse the same key to recover an accepted send. */
+  /** Reuse a UUID for an identical plain direct message retry. Required with checked passages. */
   request_id?: string | null;
   /** Ordered team seen while composing. A different lead is a different destination. */
   expected_agents?: string[] | null;

@@ -12,7 +12,8 @@ export type ChannelReceipt = {
   id: string;
   scope: string;
   review?: boolean;
-  mode?: "auto";
+  mode?: QuoteAddress["mode"];
+  direct?: boolean;
   quoteAddress?: QuoteAddress;
 };
 export type DraftAttempt = { source: DraftStore; key: string; id: string };
@@ -29,7 +30,12 @@ export function readChannelReceipt(receipt?: ChannelReceipt) {
       id: receipt.id,
       scope: receipt.scope,
       review: receipt.review === true,
-      mode: receipt.mode === "auto" ? receipt.mode : undefined,
+      direct: receipt.direct === true,
+      mode:
+        receipt.mode === "auto" ||
+        (receipt.direct === true && (receipt.mode === "queue" || receipt.mode === "steer"))
+          ? receipt.mode
+          : undefined,
       quoteAddress: readQuoteAddress(receipt.quoteAddress),
     };
 }
@@ -68,7 +74,28 @@ export async function channelSendRequest(
     return request;
   }
 
+  // Plain direct text can be replayed exactly. A browser selection, a file,
+  // or an addressed reply requires its own review before it can be sent again.
+  const direct =
+    !quoted &&
+    chat.kind === "direct" &&
+    chat.agent_ids.length === 1 &&
+    !draft.explicitTo &&
+    !draft.to.length &&
+    !request.spoken &&
+    !request.reply_to &&
+    !request.browser_tab &&
+    !request.page_excerpt &&
+    !request.skills?.length &&
+    !request.requested_tool &&
+    !request.files?.length &&
+    !entry.tab &&
+    !entry.contextMentions?.length &&
+    !!request.text?.trim() &&
+    request.text === entry.text.trim();
+  if (receipt?.direct && !direct) throw channelRecoveryError();
   if (
+    !direct &&
     !receipt &&
     !quoted &&
     (chat.kind !== "group" ||
@@ -129,7 +156,8 @@ export async function channelSendRequest(
   const channelReceipt: ChannelReceipt = {
     id: crypto.randomUUID(),
     scope,
-    mode: request.mode === "auto" ? request.mode : undefined,
+    mode: direct ? (request.mode ?? undefined) : request.mode === "auto" ? request.mode : undefined,
+    ...(direct && { direct: true }),
     ...(quoted && { quoteAddress: { to: request.to ?? [], mode: request.mode ?? undefined } }),
   };
   source.set((state) => ({
